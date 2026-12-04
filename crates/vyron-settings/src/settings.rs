@@ -16,6 +16,8 @@ pub struct Paths {
     pub state: PathBuf,
     /// The log files.
     pub logs: PathBuf,
+    /// The `settings.json` of Visual Studio Code, read under VYRON's own.
+    pub vscode: Option<PathBuf>,
 }
 
 impl Paths {
@@ -24,7 +26,9 @@ impl Paths {
     /// `%APPDATA%\vyron\VYRON` on Windows.
     pub fn system() -> Option<Paths> {
         let dirs = directories::ProjectDirs::from("dev", "vyron", "VYRON")?;
-        Some(Paths::under(dirs.config_dir(), dirs.data_dir()))
+        let mut paths = Paths::under(dirs.config_dir(), dirs.data_dir());
+        paths.vscode = crate::vscode::user_file();
+        Some(paths)
     }
 
     /// The files of VYRON under two folders (also used by the tests).
@@ -34,6 +38,7 @@ impl Paths {
             themes: config.join("themes"),
             state: data.join("state.toml"),
             logs: data.join("logs"),
+            vscode: None,
         }
     }
 }
@@ -153,6 +158,130 @@ impl Default for LayoutSettings {
     }
 }
 
+/// Files shown under others in the explorer, as in Visual Studio Code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileNesting {
+    /// Whether files are nested.
+    pub enabled: bool,
+    /// Whether nested files are shown at first.
+    pub expand: bool,
+    /// The parent (one `*` at most) → its children, separated by commas, with
+    /// `${capture}`, `${basename}`, `${extname}`, `${dirname}` and `*`.
+    /// A layer that writes this table replaces it whole.
+    pub patterns: BTreeMap<String, String>,
+}
+
+impl Default for FileNesting {
+    fn default() -> Self {
+        let patterns = [
+            (
+                "*.ts",
+                "${capture}.js, ${capture}.d.ts, ${capture}.js.map, ${capture}.test.ts, ${capture}.spec.ts",
+            ),
+            (
+                "*.tsx",
+                "${capture}.js, ${capture}.test.tsx, ${capture}.spec.tsx, ${capture}.module.css",
+            ),
+            (
+                "*.js",
+                "${capture}.js.map, ${capture}.min.js, ${capture}.d.ts, ${capture}.test.js",
+            ),
+            ("*.jsx", "${capture}.js, ${capture}.test.jsx"),
+            ("*.css", "${capture}.css.map, ${capture}.min.css"),
+            ("*.scss", "${capture}.css, ${capture}.css.map"),
+            (
+                "package.json",
+                "package-lock.json, yarn.lock, pnpm-lock.yaml, pnpm-workspace.yaml, bun.lock, bun.lockb, .npmrc, .nvmrc",
+            ),
+            (
+                "Cargo.toml",
+                "Cargo.lock, rust-toolchain.toml, rust-toolchain, rustfmt.toml, .rustfmt.toml, clippy.toml, deny.toml",
+            ),
+            (
+                "pyproject.toml",
+                "poetry.lock, uv.lock, Pipfile.lock, requirements*.txt, setup.cfg, setup.py, .python-version",
+            ),
+            ("go.mod", "go.sum, go.work, go.work.sum"),
+            ("Gemfile", "Gemfile.lock"),
+            ("composer.json", "composer.lock"),
+            (
+                "Dockerfile",
+                "*.dockerfile, .dockerignore, docker-compose.*, compose.*",
+            ),
+            (".gitignore", ".gitattributes, .gitmodules, .mailmap"),
+            (
+                "README*",
+                "README*, CHANGELOG*, LICENSE*, CONTRIBUTING*, CODE_OF_CONDUCT*, SECURITY*, AUTHORS*",
+            ),
+            (".env", ".env.*, *.env"),
+            ("*.c", "${capture}.h"),
+            ("*.cpp", "${capture}.hpp, ${capture}.h, ${capture}.hxx"),
+            ("*.go", "${capture}_test.go"),
+            ("*.rs", "${capture}.snap, ${capture}.pending-snap"),
+        ];
+        FileNesting {
+            enabled: true,
+            expand: false,
+            patterns: patterns
+                .into_iter()
+                .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                .collect(),
+        }
+    }
+}
+
+/// The explorer.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExplorerSettings {
+    /// Files shown under others.
+    pub file_nesting: FileNesting,
+}
+
+/// Visual Studio Code.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VsCodeSettings {
+    /// Reads the `settings.json` of Visual Studio Code (the user's and the
+    /// project's `.vscode/settings.json`) under VYRON's own settings.
+    pub import: bool,
+}
+
+impl Default for VsCodeSettings {
+    fn default() -> Self {
+        VsCodeSettings { import: true }
+    }
+}
+
+/// Neovim: the editor of the windows can be a real Neovim, with the
+/// configuration and the plugins of the user, the same ones as Neovide's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NeovimSettings {
+    /// Edits with Neovim instead of the editor of VYRON.
+    pub enabled: bool,
+    /// The `nvim` program; empty: `$NEOVIM_BIN`, the `neovim-bin` of
+    /// Neovide's `config.toml`, then `nvim` from the `PATH`.
+    pub path: String,
+    /// Arguments added after `--embed`, such as `--clean`.
+    pub args: Vec<String>,
+    /// Also sets `g:neovide`, so that configurations written for Neovide
+    /// apply their Neovide settings (`guifont`, `neovide_scale_factor`…).
+    pub neovide_compatible: bool,
+}
+
+impl Default for NeovimSettings {
+    fn default() -> Self {
+        NeovimSettings {
+            enabled: false,
+            path: String::new(),
+            args: Vec::new(),
+            neovide_compatible: true,
+        }
+    }
+}
+
 /// Every setting of VYRON.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -165,6 +294,12 @@ pub struct Settings {
     pub files: FileSettings,
     /// Which parts of the window are shown.
     pub layout: LayoutSettings,
+    /// The explorer.
+    pub explorer: ExplorerSettings,
+    /// Neovim, and the plugins shared with Neovide.
+    pub neovim: NeovimSettings,
+    /// Visual Studio Code's settings, read too.
+    pub vscode: VsCodeSettings,
     /// Shortcuts that replace the default ones: `"file.save" = "Mod+S"`;
     /// an empty text removes the shortcut of the command.
     pub keybindings: BTreeMap<String, String>,
@@ -177,24 +312,73 @@ pub struct Loaded {
     pub settings: Settings,
     /// What went wrong, in words, for the user.
     pub problems: Vec<String>,
+    /// The files read, in order.
+    pub sources: Vec<PathBuf>,
 }
 
 const HEADER: &str = "\
 # The settings of VYRON.
 #
-# Every setting has a default: remove a line to get it back. A project can
-# change some of them in its own .vyron/settings.toml.
+# This file only holds what differs from the defaults: remove a line to get
+# the default back. The settings.json of Visual Studio Code is read first
+# (turn it off with [vscode] import = false); a project can change settings
+# in its own .vscode/settings.json and .vyron/settings.toml.
 # Shortcuts: `Mod` is Command on macOS, Control elsewhere. Example:
 #   [keybindings]
 #   \"file.save\" = \"Mod+S\"
 
 ";
 
+/// Tables a layer replaces whole instead of merging.
+const ATOMIC: [&str; 1] = ["patterns"];
+
+/// What `mine` changes from `base`.
+fn diff(mine: &toml::Table, base: &toml::Table) -> toml::Table {
+    let mut out = toml::Table::new();
+    for (key, value) in mine {
+        match (value, base.get(key)) {
+            (toml::Value::Table(m), Some(toml::Value::Table(b)))
+                if !ATOMIC.contains(&key.as_str()) =>
+            {
+                let d = diff(m, b);
+                if !d.is_empty() {
+                    out.insert(key.clone(), toml::Value::Table(d));
+                }
+            }
+            (value, Some(b)) if value == b => {}
+            (value, _) => {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    out
+}
+
+/// A layer of settings, in one of the two formats.
+enum Source {
+    Toml(PathBuf),
+    VsCode(PathBuf),
+}
+
+fn read_vscode(path: &Path, current: &toml::Table) -> Result<Option<toml::Table>, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => crate::vscode::to_layer(&text, current)
+            .map(|(layer, _)| Some(layer))
+            .map_err(|e| format!("{}: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("{}: {e}", path.display())),
+    }
+}
+
 /// Writes the values of `layer` over those of `base`, table by table.
 fn merge(base: &mut toml::Table, layer: toml::Table) {
     for (key, value) in layer {
         match (base.get_mut(&key), value) {
-            (Some(toml::Value::Table(b)), toml::Value::Table(l)) => merge(b, l),
+            (Some(toml::Value::Table(b)), toml::Value::Table(l))
+                if !ATOMIC.contains(&key.as_str()) =>
+            {
+                merge(b, l)
+            }
             (_, value) => {
                 base.insert(key, value);
             }
@@ -214,19 +398,58 @@ fn read_table(path: &Path) -> Result<Option<toml::Table>, String> {
 }
 
 impl Settings {
-    /// Reads the settings: the defaults, then the file of the user, then
-    /// the `.vyron/settings.toml` of the project, if there is one.
+    /// Reads the settings, layer after layer: the defaults, Visual Studio
+    /// Code's `settings.json`, the file of the user, then the project's
+    /// `.vscode/settings.json` and `.vyron/settings.toml`.
     pub fn load(paths: &Paths, project: Option<&Path>) -> Loaded {
+        let import = Settings::imports_vscode(paths);
+        let mut order = Vec::new();
+        if import && let Some(file) = &paths.vscode {
+            order.push(Source::VsCode(file.clone()));
+        }
+        order.push(Source::Toml(paths.settings.clone()));
+        if let Some(project) = project {
+            if import {
+                order.push(Source::VsCode(crate::vscode::project_file(project)));
+            }
+            order.push(Source::Toml(project.join(".vyron").join("settings.toml")));
+        }
+        Settings::apply(order)
+    }
+
+    /// Whether the file of the user lets VYRON read Visual Studio Code's settings.
+    fn imports_vscode(paths: &Paths) -> bool {
+        read_table(&paths.settings)
+            .ok()
+            .flatten()
+            .and_then(|t| t.get("vscode")?.get("import")?.as_bool())
+            .unwrap_or(true)
+    }
+
+    fn apply(order: Vec<Source>) -> Loaded {
         let mut problems = Vec::new();
+        let mut sources = Vec::new();
         let mut table = toml::Table::try_from(Settings::default()).unwrap_or_default();
-        let project_file = project.map(|p| p.join(".vyron").join("settings.toml"));
-        for path in std::iter::once(&paths.settings).chain(project_file.as_ref()) {
-            match read_table(path) {
+        for source in order {
+            let (path, layer) = match source {
+                Source::Toml(path) => {
+                    let layer = read_table(&path);
+                    (path, layer)
+                }
+                Source::VsCode(path) => {
+                    let layer = read_vscode(&path, &table);
+                    (path, layer)
+                }
+            };
+            match layer {
                 Ok(Some(layer)) => {
                     let mut candidate = table.clone();
                     merge(&mut candidate, layer);
                     match candidate.clone().try_into::<Settings>() {
-                        Ok(_) => table = candidate,
+                        Ok(_) => {
+                            table = candidate;
+                            sources.push(path);
+                        }
                         Err(e) => problems.push(format!("{}: {}", path.display(), e.message())),
                     }
                 }
@@ -237,24 +460,59 @@ impl Settings {
         let settings: Settings = table.try_into().unwrap_or_default();
         let (settings, more) = settings.validated();
         problems.extend(more);
-        Loaded { settings, problems }
+        Loaded {
+            settings,
+            problems,
+            sources,
+        }
     }
 
-    /// Writes the settings into the file of the user.
+    /// What the file of the user is written over: the defaults, and Visual
+    /// Studio Code's settings when they are read.
+    pub fn base(paths: &Paths, import: bool) -> Settings {
+        let order = match (&paths.vscode, import) {
+            (Some(file), true) => vec![Source::VsCode(file.clone())],
+            _ => Vec::new(),
+        };
+        Settings::apply(order).settings
+    }
+
+    /// Writes into the file of the user what differs from [`Settings::base`].
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
-        let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
+        let base = Settings::base(paths, self.vscode.import);
+        let mine = toml::Table::try_from(self).map_err(std::io::Error::other)?;
+        let base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
+        let text = toml::to_string_pretty(&diff(&mine, &base)).map_err(std::io::Error::other)?;
         if let Some(dir) = paths.settings.parent() {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(&paths.settings, format!("{HEADER}{text}"))
     }
 
-    /// Writes the file of the user with the defaults, if it does not exist yet.
+    /// Writes the file of the user, if it does not exist yet: every setting,
+    /// with its default, in comments, to uncomment and change.
     pub fn create_if_missing(paths: &Paths) -> std::io::Result<bool> {
         if paths.settings.exists() {
             return Ok(false);
         }
-        Settings::default().save(paths)?;
+        let text = toml::to_string_pretty(&Settings::default()).map_err(std::io::Error::other)?;
+        let commented: Vec<String> = text
+            .lines()
+            .map(|l| {
+                if l.is_empty() {
+                    String::new()
+                } else {
+                    format!("# {l}")
+                }
+            })
+            .collect();
+        if let Some(dir) = paths.settings.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(
+            &paths.settings,
+            format!("{HEADER}{}\n", commented.join("\n")),
+        )?;
         Ok(true)
     }
 
@@ -409,6 +667,78 @@ mod tests {
         let back = Settings::load(&paths, None);
         assert_eq!(back.settings, s);
         assert!(back.problems.is_empty());
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(
+            !text.contains("line_numbers"),
+            "only what differs from the defaults is written:\n{text}"
+        );
+    }
+
+    #[test]
+    fn visual_studio_code_is_read_under_vyron() {
+        let dir = temp("vscode");
+        let mut paths = Paths::under(&dir, &dir);
+        let code = dir.join("Code/User/settings.json");
+        std::fs::create_dir_all(code.parent().unwrap()).unwrap();
+        std::fs::write(
+            &code,
+            r#"{ // VS Code allows comments
+                "editor.tabSize": 2, "editor.fontSize": 16,
+                "explorer.fileNesting.patterns": { "*.ry": "${capture}_test.ry" },
+            }"#,
+        )
+        .unwrap();
+        paths.vscode = Some(code.clone());
+        std::fs::write(&paths.settings, "[appearance]\neditor_font_size = 13.0\n").unwrap();
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join(".vscode")).unwrap();
+        std::fs::write(
+            project.join(".vscode/settings.json"),
+            r#"{ "editor.insertSpaces": false }"#,
+        )
+        .unwrap();
+        let loaded = Settings::load(&paths, Some(&project));
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        assert_eq!(loaded.sources.len(), 3);
+        let s = loaded.settings;
+        assert_eq!(s.editor.tab_size, 2, "from VS Code");
+        assert_eq!(s.appearance.editor_font_size, 13.0, "VYRON's file wins");
+        assert!(!s.editor.insert_spaces, "the project's .vscode");
+        assert_eq!(
+            s.explorer.file_nesting.patterns.len(),
+            1,
+            "the patterns are replaced, not merged"
+        );
+        // Saving writes only what differs from VS Code + defaults.
+        let mut mine = Settings::load(&paths, None).settings;
+        mine.editor.line_numbers = false;
+        mine.save(&paths).unwrap();
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(
+            text.contains("line_numbers = false") && !text.contains("tab_size"),
+            "{text}"
+        );
+        // And it can be turned off.
+        std::fs::write(&paths.settings, "[vscode]\nimport = false\n").unwrap();
+        assert_eq!(
+            Settings::load(&paths, Some(&project))
+                .settings
+                .editor
+                .tab_size,
+            4
+        );
+    }
+
+    #[test]
+    fn the_new_file_lists_every_setting_in_comments() {
+        let dir = temp("template");
+        let paths = Paths::under(&dir, &dir);
+        Settings::create_if_missing(&paths).unwrap();
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(text.contains("# tab_size = 4") && text.contains("# [explorer.file_nesting]"));
+        let loaded = Settings::load(&paths, None);
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(loaded.problems.is_empty());
     }
 
     #[test]

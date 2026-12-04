@@ -1,7 +1,7 @@
 //! The names hidden from the explorer: `target`, `.git`, `*.log`…
 
 /// Names to hide. `*` stands for any text, `?` for one character.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Exclude {
     patterns: Vec<Vec<char>>,
 }

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{CommandId, Language, Locale, Strings};
-use vyron_filesystem::{FileTree, Folder};
+use vyron_filesystem::{Entry, FileTree, Folder};
 use vyron_settings::Settings;
 
 /// The state of the preferences window while it is open.
@@ -220,6 +220,17 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if let Some(view) = &wb.nvim {
+                        let screen = view.nvim.screen();
+                        let mode = screen.current_mode().name;
+                        let mode = mode.split('_').next().unwrap_or_default().to_uppercase();
+                        if !mode.is_empty() {
+                            ui.label(RichText::new(mode).small().strong().color(colors.accent));
+                        }
+                        let version = view.nvim.version().unwrap_or("…");
+                        ui.label(RichText::new(format!("Neovim {version}")).small());
+                        return;
+                    }
                     let Some(doc) = wb.active_document() else {
                         return;
                     };
@@ -375,6 +386,7 @@ fn recent_list(wb: &mut Workbench, ui: &mut Ui, t: &Strings) {
 
 enum TreeAction {
     Toggle(PathBuf),
+    ToggleNest(PathBuf),
     Open(PathBuf),
 }
 
@@ -412,98 +424,333 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         return;
     };
     ui.label(RichText::new(tree.name()).strong());
-    let active = wb.active_document().and_then(|d| d.path.clone());
+    let active = match wb.nvim_file() {
+        Some(file) => Some(file.to_path_buf()),
+        None if wb.neovim_running() => None,
+        None => wb.active_document().and_then(|d| d.path.clone()),
+    };
     let mut actions = Vec::new();
     ScrollArea::vertical()
         .id_salt("vyron-explorer")
         .auto_shrink(false)
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
+            ui.spacing_mut().item_spacing.y = 0.0;
             let root = tree.root().to_path_buf();
-            folder_rows(
-                ui,
+            let cx = TreeCtx {
                 tree,
-                &root,
-                0,
-                active.as_deref(),
+                active: active.as_deref(),
+                expand: wb.settings.explorer.file_nesting.expand,
                 t,
                 colors,
-                &mut actions,
-            );
+            };
+            folder_rows(ui, &cx, &root, 0, &mut actions);
         });
     for action in actions {
         match action {
             TreeAction::Toggle(dir) => wb.toggle_folder(&dir),
+            TreeAction::ToggleNest(file) => {
+                if let Some(tree) = &mut wb.tree {
+                    tree.toggle_nest(&file);
+                }
+            }
             TreeAction::Open(path) => wb.open_path(path),
         }
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn folder_rows(
-    ui: &mut Ui,
-    tree: &FileTree,
-    dir: &Path,
-    depth: usize,
-    active: Option<&Path>,
-    t: &Strings,
-    colors: &Palette,
-    actions: &mut Vec<TreeAction>,
-) {
-    let indent = 6.0 + depth as f32 * 14.0;
-    match tree.folder(dir) {
+/// What the explorer needs to draw its rows.
+struct TreeCtx<'a> {
+    tree: &'a FileTree,
+    active: Option<&'a Path>,
+    expand: bool,
+    t: &'a Strings,
+    colors: &'a Palette,
+}
+
+fn folder_rows(ui: &mut Ui, cx: &TreeCtx, dir: &Path, depth: usize, actions: &mut Vec<TreeAction>) {
+    let indent = 12.0 + depth as f32 * 14.0;
+    match cx.tree.folder(dir) {
         None | Some(Folder::Loading) => {
             ui.horizontal(|ui| {
-                ui.add_space(indent);
-                ui.weak(t.loading);
+                ui.add_space(indent + 16.0);
+                ui.weak(cx.t.loading);
             });
         }
         Some(Folder::Failed(e)) => {
             ui.horizontal(|ui| {
-                ui.add_space(indent);
-                ui.colored_label(colors.error, e);
+                ui.add_space(indent + 16.0);
+                ui.colored_label(cx.colors.error, e);
             });
         }
         Some(Folder::Loaded(entries)) if entries.is_empty() && depth == 0 => {
-            ui.weak(t.empty_folder);
+            ui.weak(cx.t.empty_folder);
         }
         Some(Folder::Loaded(entries)) => {
             for entry in entries {
-                let open = entry.is_dir && tree.is_open(&entry.path);
-                let selected = active == Some(entry.path.as_path());
-                let r = ui
-                    .horizontal(|ui| {
-                        ui.add_space(indent);
-                        let text = if entry.is_dir {
-                            RichText::new(format!(
-                                "{} {}",
-                                if open { "▾" } else { "▸" },
-                                entry.name
-                            ))
-                        } else {
-                            let language = Language::from_path(&entry.path);
-                            let hue = language.hue() / 360.0;
-                            let badge: Color32 =
-                                egui::ecolor::Hsva::new(hue, 0.6, 0.85, 1.0).into();
-                            ui.label(RichText::new("●").small().color(badge));
-                            RichText::new(&entry.name)
-                        };
-                        ui.add(Button::selectable(selected, text))
-                    })
-                    .inner;
-                if r.clicked() {
-                    actions.push(if entry.is_dir {
-                        TreeAction::Toggle(entry.path.clone())
-                    } else {
-                        TreeAction::Open(entry.path.clone())
-                    });
-                }
-                if open {
-                    folder_rows(ui, tree, &entry.path, depth + 1, active, t, colors, actions);
-                }
+                entry_rows(ui, cx, entry, depth, actions);
             }
         }
     }
+}
+
+fn entry_rows(
+    ui: &mut Ui,
+    cx: &TreeCtx,
+    entry: &Entry,
+    depth: usize,
+    actions: &mut Vec<TreeAction>,
+) {
+    let open_dir = entry.is_dir && cx.tree.is_open(&entry.path);
+    let nested = !entry.children.is_empty();
+    let open_nest = nested && cx.tree.nest_is_open(&entry.path, cx.expand);
+    let selected = cx.active == Some(entry.path.as_path());
+    let row = Row {
+        depth,
+        name: &entry.name,
+        kind: if entry.is_dir {
+            RowKind::Folder { open: open_dir }
+        } else {
+            RowKind::File {
+                language: Language::from_path(&entry.path),
+                nested: nested.then_some((open_nest, entry.children.len())),
+            }
+        },
+        selected,
+    };
+    let (r, on_chevron) = tree_row(ui, &row, cx.colors);
+    if r.clicked() {
+        actions.push(if entry.is_dir {
+            TreeAction::Toggle(entry.path.clone())
+        } else if nested && on_chevron {
+            TreeAction::ToggleNest(entry.path.clone())
+        } else {
+            TreeAction::Open(entry.path.clone())
+        });
+    }
+    if open_dir {
+        folder_rows(ui, cx, &entry.path, depth + 1, actions);
+    }
+    if open_nest {
+        for child in &entry.children {
+            entry_rows(ui, cx, child, depth + 1, actions);
+        }
+    }
+}
+
+/// One row of the explorer.
+struct Row<'a> {
+    depth: usize,
+    name: &'a str,
+    kind: RowKind,
+    selected: bool,
+}
+
+enum RowKind {
+    Folder {
+        open: bool,
+    },
+    File {
+        language: Language,
+        nested: Option<(bool, usize)>,
+    },
+}
+
+/// The short mark of a language, on the badge of its files.
+fn badge(language: Language) -> &'static str {
+    match language {
+        Language::Rust => "RS",
+        Language::Python => "PY",
+        Language::JavaScript => "JS",
+        Language::TypeScript => "TS",
+        Language::C => "C",
+        Language::Cpp => "C+",
+        Language::CSharp => "C#",
+        Language::Java => "JV",
+        Language::Go => "GO",
+        Language::Swift => "SW",
+        Language::Kotlin => "KT",
+        Language::Dart => "DT",
+        Language::Php => "PH",
+        Language::Ruby => "RB",
+        Language::Html => "<>",
+        Language::Css => "#",
+        Language::Sql => "SQ",
+        Language::Rythme => "RY",
+        Language::Toml => "TM",
+        Language::Json => "{}",
+        Language::Yaml => "YM",
+        Language::Markdown => "MD",
+        Language::Shell => ">_",
+        Language::PlainText => "··",
+    }
+}
+
+/// The color of a language.
+pub(crate) fn language_color(language: Language, colors: &Palette) -> Color32 {
+    if language == Language::PlainText {
+        return colors.text_muted;
+    }
+    let hsva = egui::ecolor::Hsva::new(language.hue() / 360.0, 0.55, 0.92, 1.0);
+    mix(hsva.into(), colors.text, 0.12)
+}
+
+/// A chevron: pointing right when closed, down when open.
+fn chevron(painter: &egui::Painter, center: egui::Pos2, open: bool, color: Color32) {
+    let s = 3.2;
+    let points = if open {
+        vec![
+            center + vec2(-s, -s * 0.5),
+            center + vec2(0.0, s * 0.6),
+            center + vec2(s, -s * 0.5),
+        ]
+    } else {
+        vec![
+            center + vec2(-s * 0.5, -s),
+            center + vec2(s * 0.6, 0.0),
+            center + vec2(-s * 0.5, s),
+        ]
+    };
+    painter.add(egui::Shape::line(points, Stroke::new(1.4, color)));
+}
+
+/// Draws a row; returns its response, and whether the click was on its chevron.
+fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) {
+    let height = 24.0;
+    let (rect, r) =
+        ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::click());
+    let label = match row.kind {
+        RowKind::Folder { open } => format!("{} {}", if open { "▾" } else { "▸" }, row.name),
+        _ => row.name.to_owned(),
+    };
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+    let x0 = rect.left() + 12.0 + row.depth as f32 * 14.0;
+    let chevron_rect =
+        egui::Rect::from_min_size(egui::pos2(x0 - 2.0, rect.top()), vec2(18.0, height));
+    let on_chevron = r
+        .interact_pointer_pos()
+        .is_some_and(|p| chevron_rect.contains(p));
+    if !ui.is_rect_visible(rect) {
+        return (r, on_chevron);
+    }
+    let painter = ui.painter();
+    let hovered = r.hovered();
+    if row.selected {
+        painter.rect_filled(
+            rect.shrink2(vec2(4.0, 1.0)),
+            6.0,
+            mix(colors.surface, colors.accent, 0.16),
+        );
+        painter.rect_filled(
+            egui::Rect::from_min_size(rect.left_top() + vec2(4.0, 5.0), vec2(2.5, height - 10.0)),
+            2.0,
+            colors.accent,
+        );
+    } else if hovered {
+        painter.rect_filled(
+            rect.shrink2(vec2(4.0, 1.0)),
+            6.0,
+            mix(colors.surface, colors.text, 0.06),
+        );
+    }
+    // Indent guides.
+    let guide = mix(colors.surface, colors.text_muted, 0.22);
+    for d in 0..row.depth {
+        let x = rect.left() + 12.0 + d as f32 * 14.0 + 6.5;
+        painter.line_segment(
+            [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+            Stroke::new(1.0, guide),
+        );
+    }
+    let mid = rect.center().y;
+    let muted = if hovered {
+        colors.text
+    } else {
+        colors.text_muted
+    };
+    let icon_x = x0 + 16.0;
+    let name_color = if row.selected {
+        colors.text
+    } else {
+        mix(colors.text, colors.text_muted, 0.25)
+    };
+    let font = egui::FontId::proportional(13.0);
+    let mut name_x = icon_x + 22.0;
+    match &row.kind {
+        RowKind::Folder { open } => {
+            chevron(painter, egui::pos2(x0 + 6.5, mid), *open, muted);
+            // A folder: a tab and a body.
+            let body =
+                egui::Rect::from_center_size(egui::pos2(icon_x + 8.0, mid + 1.0), vec2(15.0, 10.5));
+            let tint = if *open {
+                colors.accent
+            } else {
+                mix(colors.accent, colors.text_muted, 0.45)
+            };
+            painter.rect_filled(
+                egui::Rect::from_min_size(body.left_top() + vec2(0.0, -2.5), vec2(6.5, 4.0)),
+                1.5,
+                tint,
+            );
+            painter.rect_filled(
+                body,
+                2.5,
+                if *open {
+                    mix(tint, colors.surface, 0.25)
+                } else {
+                    tint
+                },
+            );
+        }
+        RowKind::File { language, nested } => {
+            if let Some((open, _)) = nested {
+                chevron(painter, egui::pos2(x0 + 6.5, mid), *open, muted);
+            }
+            let tint = language_color(*language, colors);
+            let chip =
+                egui::Rect::from_center_size(egui::pos2(icon_x + 8.0, mid), vec2(17.0, 13.0));
+            painter.rect_filled(chip, 3.5, tint.gamma_multiply(0.16));
+            painter.text(
+                chip.center() + vec2(0.0, 0.5),
+                Align2::CENTER_CENTER,
+                badge(*language),
+                egui::FontId::monospace(8.0),
+                tint,
+            );
+        }
+    }
+    let galley = painter.layout_no_wrap(row.name.to_owned(), font, name_color);
+    let max = rect.right() - 8.0 - name_x;
+    painter
+        .with_clip_rect(rect.intersect(egui::Rect::from_min_max(
+            egui::pos2(name_x, rect.top()),
+            egui::pos2(rect.right() - 6.0, rect.bottom()),
+        )))
+        .galley(
+            egui::pos2(name_x, mid - galley.size().y / 2.0),
+            galley.clone(),
+            name_color,
+        );
+    name_x += galley.size().x.min(max);
+    if let RowKind::File {
+        nested: Some((false, count)),
+        ..
+    } = row.kind
+    {
+        let text = format!("+{count}");
+        let g = painter.layout_no_wrap(text, egui::FontId::proportional(10.5), colors.text_muted);
+        let pill = egui::Rect::from_min_size(
+            egui::pos2(name_x + 6.0, mid - 7.5),
+            vec2(g.size().x + 10.0, 15.0),
+        );
+        if pill.right() < rect.right() - 4.0 {
+            painter.rect_filled(pill, 7.5, mix(colors.surface, colors.text_muted, 0.14));
+            painter.galley(pill.center() - g.size() / 2.0, g, colors.text_muted);
+        }
+    }
+    (
+        r.on_hover_cursor(egui::CursorIcon::PointingHand),
+        on_chevron,
+    )
 }
 
 // ── Right sidebar ──────────────────────────────────────────────────────
@@ -684,6 +931,11 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
     egui::CentralPanel::default()
         .frame(Frame::new().fill(colors.background))
         .show(ui, |ui| {
+            if let Some(view) = &mut wb.nvim {
+                let size = wb.nvim_font_size;
+                crate::nvim_view::show(ui, view, size);
+                return;
+            }
             if wb.docs.is_empty() {
                 welcome(wb, ui, t, colors);
                 return;

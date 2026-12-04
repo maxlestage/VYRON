@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 28],
+    pub commands: [&'static str; 29],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -208,6 +208,12 @@ pub struct Strings {
     /// The interface language follows the system.
     pub system_language: &'static str,
     pub open_settings_file: &'static str,
+
+    // Neovim.
+    pub nvim_not_found: &'static str,
+    pub nvim_started: &'static str,
+    pub nvim_exited: &'static str,
+    pub nvim_error: &'static str,
 }
 
 impl Strings {
@@ -262,6 +268,7 @@ pub static FR: Strings = Strings {
         "Recharger la configuration",
         "Explorateur",
         "Actualiser l'explorateur",
+        "Mode Neovim",
         "À propos de VYRON",
     ],
     explorer: "Explorateur",
@@ -355,6 +362,10 @@ pub static FR: Strings = Strings {
     no_problems: "Aucun problème.",
     system_language: "Langue du système",
     open_settings_file: "Ouvrir le fichier",
+    nvim_not_found: "Neovim est introuvable : installez-le, ou donnez son chemin dans [neovim] path.",
+    nvim_started: "Neovim {} : votre configuration et vos plugins, les mêmes que dans Neovide.",
+    nvim_exited: "Neovim s'est arrêté ; retour à l'éditeur de VYRON.",
+    nvim_error: "Neovim : {}",
 };
 
 /// The texts in English.
@@ -392,6 +403,7 @@ pub static EN: Strings = Strings {
         "Reload Settings",
         "Explorer",
         "Refresh Explorer",
+        "Neovim Mode",
         "About VYRON",
     ],
     explorer: "Explorer",
@@ -485,6 +497,10 @@ pub static EN: Strings = Strings {
     no_problems: "No problems.",
     system_language: "System language",
     open_settings_file: "Open the file",
+    nvim_not_found: "Neovim was not found: install it, or give its path in [neovim] path.",
+    nvim_started: "Neovim {}: your configuration and your plugins, the same as in Neovide.",
+    nvim_exited: "Neovim has exited; back to the VYRON editor.",
+    nvim_error: "Neovim: {}",
 };
 
 /// Los textos en español.
@@ -522,6 +538,7 @@ pub static ES: Strings = Strings {
         "Recargar la configuración",
         "Explorador",
         "Actualizar el explorador",
+        "Modo Neovim",
         "Acerca de VYRON",
     ],
     explorer: "Explorador",
@@ -615,6 +632,10 @@ pub static ES: Strings = Strings {
     no_problems: "Ningún problema.",
     system_language: "Idioma del sistema",
     open_settings_file: "Abrir el archivo",
+    nvim_not_found: "No se encuentra Neovim: instálalo o indica su ruta en [neovim] path.",
+    nvim_started: "Neovim {}: tu configuración y tus plugins, los mismos que en Neovide.",
+    nvim_exited: "Neovim se ha cerrado; vuelta al editor de VYRON.",
+    nvim_error: "Neovim: {}",
 };
 
 #[cfg(test)]
