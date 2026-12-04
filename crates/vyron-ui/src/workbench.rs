@@ -12,7 +12,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::{Level, LogBuffer};
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
-use vyron_filesystem::{Exclude, FileTree, ReadError, Request, Response, Worker};
+use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, Worker};
 use vyron_settings::{Paths, Settings, State, Theme, ThemeKind, ThemeSet};
 
 /// The windows the system shows: open a file, open a folder, save as.
@@ -150,6 +150,7 @@ pub struct Workbench {
     repaint: Arc<OnceLock<egui::Context>>,
     pub(crate) tree: Option<FileTree>,
     pub(crate) exclude: Arc<Exclude>,
+    pub(crate) nesting: Arc<Nesting>,
     pub(crate) docs: Vec<Document>,
     pub(crate) active: Option<usize>,
     next_id: u64,
@@ -170,6 +171,15 @@ pub struct Workbench {
     pub(crate) queue: Vec<CommandId>,
     applied: Option<(String, f32)>,
     fonts_set: bool,
+    /// The fonts asked for Neovim's screen, as they were last applied.
+    nvim_fonts: Option<Vec<String>>,
+    pub(crate) nvim_font_size: f32,
+    pub(crate) nvim: Option<crate::nvim_view::NvimView>,
+    nvim_pending: bool,
+    nvim_announced: bool,
+    nvim_followed: Option<PathBuf>,
+    quit_after_nvim: bool,
+    pub(crate) neovide: vyron_nvim::NeovideConfig,
     title: String,
     pub(crate) focus_editor: bool,
 }
@@ -214,6 +224,7 @@ impl Workbench {
             repaint,
             tree: None,
             exclude: Arc::new(Exclude::default()),
+            nesting: Arc::new(Nesting::default()),
             docs: Vec::new(),
             active: None,
             next_id: 1,
@@ -234,10 +245,24 @@ impl Workbench {
             queue: Vec::new(),
             applied: None,
             fonts_set: false,
+            nvim_fonts: None,
+            nvim_font_size: 14.0,
+            nvim: None,
+            nvim_pending: false,
+            nvim_announced: false,
+            nvim_followed: None,
+            quit_after_nvim: false,
+            neovide: vyron_nvim::NeovideConfig::default(),
             title: String::new(),
             focus_editor: false,
         };
         wb.load_settings(theme_problems);
+        if wb.paths.is_some() {
+            wb.neovide = vyron_nvim::neovide_config_file()
+                .map(|p| vyron_nvim::NeovideConfig::read(&p))
+                .unwrap_or_default();
+        }
+        wb.nvim_pending = wb.settings.neovim.enabled;
         if let Some(folder) = options.folder {
             wb.open_folder(folder);
         }
@@ -352,7 +377,19 @@ impl Workbench {
     }
 
     fn after_settings_change(&mut self) {
-        self.exclude = Arc::new(Exclude::new(&self.settings.files.exclude));
+        let exclude = Exclude::new(&self.settings.files.exclude);
+        let nest = &self.settings.explorer.file_nesting;
+        let nesting = if nest.enabled {
+            Nesting::new(&nest.patterns)
+        } else {
+            Nesting::default()
+        };
+        let explorer_changed = exclude != *self.exclude || nesting != *self.nesting;
+        self.exclude = Arc::new(exclude);
+        self.nesting = Arc::new(nesting);
+        if explorer_changed && self.tree.is_some() {
+            self.refresh_explorer();
+        }
         let indent = Indent {
             tab_size: self.settings.editor.tab_size,
             insert_spaces: self.settings.editor.insert_spaces,
@@ -443,6 +480,9 @@ impl Workbench {
             return;
         }
         tracing::info!("opening the folder {}", folder.display());
+        if let Some(view) = &self.nvim {
+            view.nvim.cd(&folder);
+        }
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.tree = Some(tree);
@@ -472,6 +512,7 @@ impl Workbench {
             self.worker.send(Request::ReadDir {
                 dir,
                 exclude: self.exclude.clone(),
+                nesting: self.nesting.clone(),
             });
         }
     }
@@ -523,6 +564,11 @@ impl Workbench {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         if path.is_dir() {
             self.open_folder(path);
+            return;
+        }
+        if let Some(view) = &mut self.nvim {
+            view.nvim.open(&path);
+            view.focused_once = false;
             return;
         }
         if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
@@ -637,7 +683,10 @@ impl Workbench {
 
     /// Asks to quit; asks first if documents have changes.
     pub fn quit(&mut self) {
-        if self.dirty_count() > 0 {
+        if let Some(view) = &self.nvim {
+            view.nvim.quit();
+            self.quit_after_nvim = true;
+        } else if self.dirty_count() > 0 {
             self.confirm = Some(Confirm::Quit);
         } else {
             self.closing = true;
@@ -909,8 +958,115 @@ impl Workbench {
                 }
             }
             CommandId::RefreshExplorer => self.refresh_explorer(),
+            CommandId::ToggleNeovim => {
+                if let Some(view) = &self.nvim {
+                    // Neovim asks about its unsaved buffers, then exits.
+                    view.nvim.quit();
+                    self.change_settings(|s| s.neovim.enabled = false);
+                } else {
+                    self.change_settings(|s| s.neovim.enabled = true);
+                    self.nvim_pending = true;
+                }
+            }
             CommandId::About => self.about = true,
         }
+    }
+
+    // ── Neovim ──────────────────────────────────────────────────────────
+
+    /// Whether the editor is a real Neovim.
+    pub fn neovim_running(&self) -> bool {
+        self.nvim.is_some()
+    }
+
+    /// Starts Neovim with the configuration of the user.
+    fn start_nvim(&mut self) {
+        self.nvim_pending = false;
+        let t = self.strings();
+        let Some(program) = vyron_nvim::find_program(&self.settings.neovim.path, &self.neovide)
+        else {
+            self.say(Level::Error, t.nvim_not_found.to_owned());
+            return;
+        };
+        let files = self
+            .active_document()
+            .and_then(|d| d.path.clone())
+            .into_iter()
+            .collect();
+        let repaint = self.repaint.clone();
+        let config = vyron_nvim::Config {
+            program,
+            args: self.settings.neovim.args.clone(),
+            cwd: self.tree.as_ref().map(|t| t.root().to_path_buf()),
+            files,
+            neovide: self.settings.neovim.neovide_compatible,
+            size: (120, 40),
+        };
+        match vyron_nvim::Neovim::start(config, move || {
+            if let Some(ctx) = repaint.get() {
+                ctx.request_repaint();
+            }
+        }) {
+            Ok(nvim) => {
+                tracing::info!("neovim: {}", nvim.program().display());
+                self.nvim = Some(crate::nvim_view::NvimView::new(nvim));
+                self.nvim_announced = false;
+            }
+            Err(e) => self.say(Level::Error, fill(t.nvim_error, &[&e])),
+        }
+    }
+
+    /// Takes what Neovim sent; notices when it exits.
+    fn poll_nvim(&mut self) {
+        if self.nvim_pending && self.repaint.get().is_some() {
+            self.start_nvim();
+        }
+        let Some(view) = &mut self.nvim else {
+            return;
+        };
+        view.nvim.poll();
+        let version = view.nvim.version().map(String::from);
+        let error = view.nvim.error().map(String::from);
+        let current = view.nvim.current_file().map(Path::to_path_buf);
+        if view.nvim.exited() {
+            self.nvim = None;
+            self.nvim_fonts = None;
+            self.say(Level::Info, self.strings().nvim_exited.to_owned());
+            if self.quit_after_nvim {
+                self.quit_after_nvim = false;
+                self.quit();
+            }
+            return;
+        }
+        if !self.nvim_announced
+            && let Some(version) = version
+        {
+            self.nvim_announced = true;
+            let t = self.strings();
+            match error {
+                Some(e) => self.say(Level::Error, fill(t.nvim_error, &[&e])),
+                None => self.say(Level::Info, fill(t.nvim_started, &[&version])),
+            }
+        }
+        if current != self.nvim_followed {
+            if let (Some(tree), Some(file)) = (&mut self.tree, &current)
+                && file.starts_with(tree.root())
+            {
+                let read = tree.reveal(file);
+                self.read_dirs(read);
+            }
+            self.nvim_followed = current;
+        }
+    }
+
+    /// The screen of Neovim, as text (for tests and scripts).
+    pub fn neovim_screen(&self) -> Option<String> {
+        Some(self.nvim.as_ref()?.nvim.screen().text())
+    }
+
+    /// The file of the current buffer of Neovim.
+    pub(crate) fn nvim_file(&self) -> Option<&Path> {
+        self.nvim.as_ref()?.nvim.current_file()
     }
 
     // ── The frame ───────────────────────────────────────────────────────
@@ -920,6 +1076,7 @@ impl Workbench {
         let ctx = ui.ctx().clone();
         let _ = self.repaint.set(ctx.clone());
         self.poll();
+        self.poll_nvim();
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.handle_shortcuts(&ctx);
@@ -944,9 +1101,17 @@ impl Workbench {
     }
 
     fn apply_look(&mut self, ctx: &egui::Context) {
-        if !self.fonts_set {
-            ctx.set_fonts(look::fonts());
+        let wanted = self.nvim.as_ref().map(|view| {
+            let (families, size) =
+                view.font(&self.neovide, self.settings.appearance.editor_font_size);
+            self.nvim_font_size = size.clamp(4.0, 96.0);
+            families
+        });
+        if !self.fonts_set || (wanted.is_some() && wanted != self.nvim_fonts) {
+            let loaded = wanted.as_deref().and_then(crate::nvim_view::load_font);
+            ctx.set_fonts(look::fonts_with(loaded));
             self.fonts_set = true;
+            self.nvim_fonts = wanted;
         }
         let theme = self.theme().clone();
         let scale = self.settings.appearance.ui_scale;
@@ -974,7 +1139,12 @@ impl Workbench {
 
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
-            if self.dirty_count() > 0 {
+            if let Some(view) = &self.nvim {
+                // As in Neovide: Neovim asks about its unsaved buffers first.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                view.nvim.quit();
+                self.quit_after_nvim = true;
+            } else if self.dirty_count() > 0 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.confirm = Some(Confirm::Quit);
             } else {
@@ -1002,8 +1172,15 @@ impl Workbench {
             .map(|d| egui::Id::unique(("vyron-editor", d.id)));
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
+        let nvim_focused = self.nvim.is_some() && focused == Some(crate::nvim_view::screen_id());
         let bindings = self.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
+            // Neovim gets every key, as in Neovide, but these.
+            if nvim_focused
+                && !matches!(command, CommandId::CommandPalette | CommandId::ToggleNeovim)
+            {
+                continue;
+            }
             let local = matches!(
                 command,
                 CommandId::Undo | CommandId::Redo | CommandId::SelectAll
@@ -1024,7 +1201,14 @@ impl Workbench {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
-        if let Some(doc) = self.active_document() {
+        if let Some(view) = &self.nvim {
+            let title = &view.nvim.screen().title;
+            if !title.is_empty() {
+                parts.push(title.clone());
+            } else if let Some(file) = view.nvim.current_file().and_then(|f| f.file_name()) {
+                parts.push(file.to_string_lossy().into_owned());
+            }
+        } else if let Some(doc) = self.active_document() {
             let dirty = if doc.is_dirty() { "● " } else { "" };
             parts.push(format!("{dirty}{}", doc.title()));
         }

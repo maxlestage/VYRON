@@ -5,17 +5,20 @@
 //! - [`io`]: reading a text file within a size limit, saving atomically.
 //! - [`tree`]: the folders of a project, as the explorer shows them.
 //! - [`exclude`]: the names hidden from the explorer.
+//! - [`nesting`]: files shown under others (`Cargo.lock` under `Cargo.toml`).
 //! - [`worker`]: a thread that does all of this away from the interface,
 //!   which never waits for the disk.
 
 pub mod exclude;
 pub mod io;
+pub mod nesting;
 pub mod text;
 pub mod tree;
 pub mod worker;
 
 pub use exclude::Exclude;
 pub use io::{ReadError, read_text, write_atomic};
+pub use nesting::Nesting;
 pub use text::{Decoded, Encoding, LineEnding};
 pub use tree::{Entry, FileTree, Folder};
 pub use worker::{Request, Response, Worker};

@@ -5,6 +5,7 @@
 
 use crate::exclude::Exclude;
 use crate::io::{ReadError, read_text, write_atomic};
+use crate::nesting::Nesting;
 use crate::text::{self, Decoded, Encoding, LineEnding};
 use crate::tree::{Entry, read_dir_sorted};
 use std::path::PathBuf;
@@ -20,6 +21,8 @@ pub enum Request {
         dir: PathBuf,
         /// The names to hide.
         exclude: Arc<Exclude>,
+        /// The files to show under others.
+        nesting: Arc<Nesting>,
     },
     /// The text of a file.
     Open {
@@ -125,8 +128,18 @@ impl Worker {
 
 fn handle(request: Request) -> Response {
     match request {
-        Request::ReadDir { dir, exclude } => {
-            let result = read_dir_sorted(&dir, &exclude).map_err(|e| e.to_string());
+        Request::ReadDir {
+            dir,
+            exclude,
+            nesting,
+        } => {
+            let dirname = dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let result = read_dir_sorted(&dir, &exclude)
+                .map(|entries| nesting.group(entries, &dirname))
+                .map_err(|e| e.to_string());
             Response::Dir { dir, result }
         }
         Request::Open { path, limit } => {
@@ -205,6 +218,7 @@ mod tests {
         worker.send(Request::ReadDir {
             dir: dir.clone(),
             exclude: Arc::new(Exclude::default()),
+            nesting: Arc::new(Nesting::new([("*.rs", "${capture}.txt")])),
         });
         let Some(Response::Dir {
             result: Ok(entries),

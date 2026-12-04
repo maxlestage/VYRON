@@ -85,15 +85,58 @@ impl Palette {
     }
 }
 
+/// The icons of Nerd Fonts (MIT license): the symbols that Neovim plugins
+/// draw (file types, Git, diagnostics) when the font of the user has none.
+const NERD_SYMBOLS: &[u8] = include_bytes!("../fonts/SymbolsNerdFontMono-Regular.ttf");
+
 /// The fonts of VYRON: egui's, with Hack as a last resort for the
 /// interface, so that every symbol of the interface has a glyph.
 pub fn fonts() -> egui::FontDefinitions {
+    fonts_with(None)
+}
+
+/// The fonts of VYRON, and those of Neovim's screen: `nvim` (a font of the
+/// user, as `guifont` asks), then Hack, the Nerd Font symbols and emoji.
+pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
+    use egui::{FontData, FontFamily};
+    use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
-    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Proportional)
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional)
         && !family.iter().any(|f| f == "Hack")
     {
         family.push("Hack".to_owned());
     }
+    fonts.font_data.insert(
+        "nerd-symbols".to_owned(),
+        Arc::new(FontData::from_static(NERD_SYMBOLS)),
+    );
+    let monospace = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    let mut screen = Vec::new();
+    if let Some((name, bytes)) = nvim {
+        let key = format!("user:{name}");
+        fonts
+            .font_data
+            .insert(key.clone(), Arc::new(FontData::from_owned(bytes)));
+        screen.push(key);
+    }
+    for f in monospace
+        .iter()
+        .chain(std::iter::once(&"nerd-symbols".to_owned()))
+    {
+        if !screen.contains(f) {
+            screen.push(f.clone());
+        }
+    }
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+        family.push("nerd-symbols".to_owned());
+    }
+    fonts
+        .families
+        .insert(FontFamily::Name(crate::nvim_view::FAMILY.into()), screen);
     fonts
 }
 

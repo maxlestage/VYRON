@@ -8,6 +8,7 @@ pub mod document;
 pub mod editor;
 pub mod keys;
 pub mod look;
+pub(crate) mod nvim_view;
 pub mod palette;
 pub mod view;
 pub mod workbench;

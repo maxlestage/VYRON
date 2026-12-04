@@ -16,6 +16,8 @@ pub struct Entry {
     pub path: PathBuf,
     /// Whether it is a folder.
     pub is_dir: bool,
+    /// The files nested under this one (see [`crate::nesting`]).
+    pub children: Vec<Entry>,
 }
 
 /// The content of a folder: folders first, then files, by name.
@@ -32,7 +34,12 @@ pub fn read_dir_sorted(dir: &Path, exclude: &Exclude) -> std::io::Result<Vec<Ent
             let is_dir = std::fs::metadata(&path)
                 .map(|m| m.is_dir())
                 .unwrap_or(false);
-            Some(Entry { name, path, is_dir })
+            Some(Entry {
+                name,
+                path,
+                is_dir,
+                children: Vec::new(),
+            })
         })
         .collect();
     entries.sort_by(|a, b| {
@@ -79,6 +86,8 @@ pub struct FileTree {
     root: PathBuf,
     folders: HashMap<PathBuf, Folder>,
     open: HashSet<PathBuf>,
+    /// Files whose nested children are shown the other way round from the default.
+    flipped: HashSet<PathBuf>,
 }
 
 impl FileTree {
@@ -90,6 +99,7 @@ impl FileTree {
             root,
             folders: HashMap::new(),
             open,
+            flipped: HashSet::new(),
         }
     }
 
@@ -125,9 +135,22 @@ impl FileTree {
         None
     }
 
+    /// Whether the files nested under a file are shown; `expand` is the default.
+    pub fn nest_is_open(&self, file: &Path, expand: bool) -> bool {
+        expand != self.flipped.contains(file)
+    }
+
+    /// Shows or hides the files nested under a file.
+    pub fn toggle_nest(&mut self, file: &Path) {
+        if !self.flipped.remove(file) {
+            self.flipped.insert(file.to_path_buf());
+        }
+    }
+
     /// Closes every folder but the root.
     pub fn collapse_all(&mut self) {
         self.open.retain(|d| *d == self.root);
+        self.flipped.clear();
     }
 
     /// The folder to read, if it is open and was never read; marks it as being read.

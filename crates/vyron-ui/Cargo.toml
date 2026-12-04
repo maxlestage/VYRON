@@ -14,6 +14,8 @@ vyron-core.workspace = true
 vyron-editor.workspace = true
 vyron-settings.workspace = true
 vyron-filesystem.workspace = true
+vyron-nvim.workspace = true
+directories.workspace = true
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 tracing.workspace = true
 
