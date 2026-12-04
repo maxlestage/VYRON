@@ -72,7 +72,7 @@ Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++
 
 Every theme can change each of these colors in its `[syntax]` table (`keyword`, `function_definition`, `parameter`, `interpolation`, `bracket1`…).
 
-On the right, a **minimap** shows the whole file with the names of its sections (`// #region`, `// MARK:`, `#pragma mark`): a click or a drag goes there. The bracket at the caret is framed with the one that matches it, and the other places of the word under the caret are lit. Indentation guides, a caret that glides, panels that slide. Each of these can be turned off in the preferences (*Commonly Used* gathers the settings changed the most).
+On the right, a **minimap** shows the whole file with the names of its sections (`// #region`, `// MARK:`, `#pragma mark`): a click or a drag goes there. Brackets, braces and quotes close by themselves (a selection is wrapped, Enter between two braces opens an indented block). The bracket at the caret is framed with the one that matches it, and the other places of the word under the caret are lit. Indentation guides, a caret that glides, panels that slide. Each of these can be turned off in the preferences (*Commonly Used* gathers the settings changed the most).
 
 ### Settings
 

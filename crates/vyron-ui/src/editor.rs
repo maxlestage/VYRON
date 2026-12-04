@@ -36,6 +36,8 @@ pub struct Options {
     pub match_brackets: bool,
     /// The other places of the word under the caret are lit.
     pub highlight_occurrences: bool,
+    /// Brackets and quotes close by themselves.
+    pub auto_close: bool,
 }
 
 /// What happened in the editor during a frame.
@@ -271,7 +273,7 @@ pub fn show(
             let caret_before = doc.buffer.selection();
             let first_line = doc.buffer.rope().char_to_line(caret_before.range().start);
             for event in events {
-                handle(ui, doc, &event, page);
+                handle(ui, doc, &event, page, options.auto_close);
             }
             output.changed = doc.buffer.version() != before;
             if output.changed {
@@ -728,13 +730,16 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll, colors: &
 }
 
 /// One input event, while the editor has the keyboard.
-fn handle(ui: &Ui, doc: &mut Document, event: &Event, page: usize) {
+fn handle(ui: &Ui, doc: &mut Document, event: &Event, page: usize, auto_close: bool) {
     let b = &mut doc.buffer;
     match event {
         Event::Text(text) => {
             let text: String = text.chars().filter(|c| !c.is_control()).collect();
-            if !text.is_empty() {
-                b.insert(&text);
+            let mut chars = text.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if auto_close => b.type_char(c),
+                _ if !text.is_empty() => b.insert(&text),
+                _ => {}
             }
         }
         Event::Ime(egui::ImeEvent::Commit(text)) if !text.is_empty() => b.insert(text),
