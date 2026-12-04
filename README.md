@@ -53,7 +53,7 @@ crates/
 themes/             35 themes: 31 of VYRON, Ayu (Dark, Mirage, Light) and Dracula
 ```
 
-What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, 35 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
+What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), Go to File, find and replace, find in the whole project, the preferences, 35 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
 
 ### An interface made for long days
 
@@ -68,6 +68,14 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Breaks**: VYRON counts the time spent working and proposes a break (every 50 minutes by default, for 5 minutes, both in *Preferences → Comfort*); during the break, a breathing circle and a countdown. Every 20 minutes, a reminder to look 20 seconds into the distance to rest the eyes. A moment without touching anything counts as a break.
 - **A welcome screen** with large tiles (new file, open a folder, open a file, commands), the recent folders, the themes and a few tips.
 - **The logo**: a V in a hexagon, from cyan to pink, on a night tile lit in violet and teal; it is also the icon of the window.
+
+### Find your way
+
+- **Go to File** (`Ctrl+P`): a few letters of the name are enough, and the name of the file counts more than its folder. The list of the project is read on a thread of its own, never blocking the window.
+- **Go to Line** (`Ctrl+G`): `120`, or `120:8` for the column.
+- **Find and replace** (`Ctrl+F`, `Ctrl+Alt+F`): a bar over the code, every match lit, a counter ("3 of 17"), match case and whole words as options, `Enter` and `Shift+Enter` to go from one to the next, `F3` and `Shift+F3` from the code. *Replace all* is undone in one step.
+- **Find in Project** (`Ctrl+Shift+F`): every file is read on a thread of its own (up to 5,000 matching lines, without binary files, files over 4 MB or excluded folders). The results are grouped by file, and a click opens the file at the right line.
+- **Lines**: comment or uncomment (`Ctrl+/`, in the language of the file), duplicate (`Ctrl+Shift+D`), move up or down (`Alt+↑`, `Alt+↓`), delete (`Ctrl+Shift+K`). `Ctrl+D` selects the word, then its next occurrence.
 
 ### The colors of the code
 

@@ -12,6 +12,7 @@
 pub mod exclude;
 pub mod io;
 pub mod nesting;
+pub mod project;
 pub mod text;
 pub mod tree;
 pub mod worker;

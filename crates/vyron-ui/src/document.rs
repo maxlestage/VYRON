@@ -22,6 +22,10 @@ pub struct View {
     pub scroll_to: Option<f32>,
     /// The minimap as last drawn.
     pub minimap: Option<crate::editor::Minimap>,
+    /// The matches of the search, to light.
+    pub found: std::sync::Arc<Vec<std::ops::Range<usize>>>,
+    /// The match the selection is on.
+    pub found_current: Option<usize>,
 }
 
 /// An open document.

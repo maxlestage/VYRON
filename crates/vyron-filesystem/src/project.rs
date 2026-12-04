@@ -1,0 +1,284 @@
+//! The whole project at once: the list of its files, for Go to File, and
+//! the search in all of them. Both run on a thread of their own, so that a
+//! big project never makes the interface wait, and a newer search stops an
+//! older one.
+
+use crate::exclude::Exclude;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use vyron_core::search::Query;
+
+/// The most files listed.
+pub const MAX_FILES: usize = 200_000;
+/// The largest file searched, in bytes.
+pub const MAX_FILE_SIZE: u64 = 4 * 1024 * 1024;
+/// The most matching lines a search gives.
+pub const MAX_RESULTS: usize = 5_000;
+/// The longest piece of a line shown in the results, in characters.
+const MAX_LINE: usize = 220;
+/// How much of a line is shown before a match far in it, in characters.
+const SHOWN_BEFORE: usize = 16;
+
+/// The files under `root`, as paths relative to it, without the excluded
+/// names, nor what links point to. The bool says whether the list was cut.
+pub fn list_files(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> (Vec<PathBuf>, bool) {
+    let mut files = Vec::new();
+    let mut dirs = vec![root.to_path_buf()];
+    while let Some(dir) = dirs.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut here: Vec<_> = entries.filter_map(Result::ok).collect();
+        here.sort_by_key(|e| e.file_name());
+        for e in here.into_iter().rev() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if exclude.matches(&name) {
+                continue;
+            }
+            let Ok(kind) = e.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                dirs.push(e.path());
+            } else if kind.is_file() {
+                if let Ok(rel) = e.path().strip_prefix(root) {
+                    files.push(rel.to_path_buf());
+                }
+                if files.len() >= MAX_FILES {
+                    return (files, true);
+                }
+            }
+        }
+    }
+    files.sort();
+    (files, false)
+}
+
+/// A line where the query was found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineMatch {
+    /// The line, from 0.
+    pub line: usize,
+    /// The column of the first match, in characters, from 0.
+    pub column: usize,
+    /// The line, or the piece of it around the matches.
+    pub text: String,
+    /// Where the query is in `text`, in characters.
+    pub ranges: Vec<Range<usize>>,
+}
+
+/// The matches in one file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMatches {
+    /// The file, relative to the root.
+    pub path: PathBuf,
+    /// Its lines that match.
+    pub lines: Vec<LineMatch>,
+}
+
+/// What a search found.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Found {
+    /// The files with a match, in the order of their paths.
+    pub files: Vec<FileMatches>,
+    /// How many matching lines.
+    pub lines: usize,
+    /// Whether the search stopped at its limit.
+    pub truncated: bool,
+}
+
+/// The matching lines of a text.
+pub fn search_text(text: &str, query: &Query, budget: usize) -> Vec<LineMatch> {
+    let mut out = Vec::new();
+    for (line, content) in text.lines().enumerate() {
+        if out.len() >= budget {
+            break;
+        }
+        let chars: Vec<char> = content.chars().collect();
+        let ranges = query.find_in(&chars);
+        let Some(first) = ranges.first().cloned() else {
+            continue;
+        };
+        // Leading spaces are left out; a match far in the line is shown
+        // from a little before it, after an ellipsis.
+        let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
+        let start = if first.start > lead + SHOWN_BEFORE + 8 {
+            first.start - SHOWN_BEFORE
+        } else {
+            lead.min(first.start)
+        };
+        let to = (start + MAX_LINE).min(chars.len());
+        let cut = start > lead;
+        let mut shown: String = if cut { "…".into() } else { String::new() };
+        shown.extend(&chars[start..to]);
+        let offset = usize::from(cut);
+        let ranges = ranges
+            .into_iter()
+            .filter(|r| r.start >= start && r.end <= to)
+            .map(|r| r.start - start + offset..r.end - start + offset)
+            .collect();
+        out.push(LineMatch {
+            line,
+            column: first.start,
+            text: shown,
+            ranges,
+        });
+    }
+    out
+}
+
+/// Searches every file of `files` (relative to `root`).
+pub fn search(root: &Path, files: &[PathBuf], query: &Query, cancel: &AtomicBool) -> Found {
+    let mut found = Found::default();
+    if query.is_empty() {
+        return found;
+    }
+    for rel in files {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let path = root.join(rel);
+        let Ok(meta) = std::fs::metadata(&path) else {
+            continue;
+        };
+        if meta.len() > MAX_FILE_SIZE {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        // A file with a zero byte near its start is not text.
+        if bytes.iter().take(8192).any(|b| *b == 0) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        let lines = search_text(&text, query, MAX_RESULTS - found.lines);
+        if !lines.is_empty() {
+            found.lines += lines.len();
+            found.files.push(FileMatches {
+                path: rel.clone(),
+                lines,
+            });
+        }
+        if found.lines >= MAX_RESULTS {
+            found.truncated = true;
+            break;
+        }
+    }
+    found
+}
+
+/// A job on its own thread: its answer comes once, unless it is stopped.
+pub struct Job<T> {
+    cancel: Arc<AtomicBool>,
+    answer: Receiver<T>,
+}
+
+impl<T: Send + 'static> Job<T> {
+    /// Starts `work`; `wake` is called when it is done.
+    pub fn start(
+        work: impl FnOnce(&AtomicBool) -> T + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+    ) -> Job<T> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, answer) = channel();
+        let flag = cancel.clone();
+        let spawned = std::thread::Builder::new()
+            .name("vyron-project".into())
+            .spawn(move || {
+                let result = work(&flag);
+                if !flag.load(Ordering::Relaxed) && tx.send(result).is_ok() {
+                    wake();
+                }
+            });
+        if let Err(e) = spawned {
+            tracing::error!("could not start a thread: {e}");
+        }
+        Job { cancel, answer }
+    }
+
+    /// The answer, if it is there.
+    pub fn answer(&self) -> Option<T> {
+        self.answer.try_recv().ok()
+    }
+
+    /// Waits for the answer (for tests).
+    pub fn wait(&self) -> Option<T> {
+        self.answer.recv().ok()
+    }
+}
+
+impl<T> Drop for Job<T> {
+    fn drop(&mut self) {
+        // A job nobody waits for any more stops.
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn project() -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vyron-project-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/deep")).unwrap();
+        std::fs::create_dir_all(dir.join("target")).unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() {\n    hello();\n}\n").unwrap();
+        std::fs::write(dir.join("src/deep/lib.rs"), "pub fn hello() {}\n// Hello\n").unwrap();
+        std::fs::write(dir.join("target/out.rs"), "hello").unwrap();
+        std::fs::write(dir.join("logo.png"), b"\x89PNG\0\0hello").unwrap();
+        dir
+    }
+
+    #[test]
+    fn lists_and_searches_the_project() {
+        let dir = project();
+        let exclude = Exclude::new(&["target"]);
+        let stop = AtomicBool::new(false);
+        let (files, cut) = list_files(&dir, &exclude, &stop);
+        assert!(!cut);
+        assert_eq!(
+            files,
+            [
+                PathBuf::from("logo.png"),
+                PathBuf::from("src/deep/lib.rs"),
+                PathBuf::from("src/main.rs")
+            ]
+        );
+        let found = search(&dir, &files, &Query::new("hello"), &stop);
+        assert_eq!(found.lines, 3, "{found:?}");
+        assert_eq!(found.files[0].path, PathBuf::from("src/deep/lib.rs"));
+        assert_eq!(found.files[0].lines[1].text, "// Hello");
+        assert_eq!(found.files[1].lines[0].line, 1);
+        assert_eq!(
+            found.files[1].lines[0].text, "hello();",
+            "without its indentation"
+        );
+        assert_eq!(found.files[1].lines[0].ranges, vec![0..5]);
+        assert_eq!(found.files[1].lines[0].column, 4);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_line_is_shown_around_its_match() {
+        let line = format!("{}needle{}", "a".repeat(500), "b".repeat(500));
+        let found = search_text(&line, &Query::new("needle"), 10);
+        assert_eq!(found[0].column, 500);
+        assert_eq!(found[0].ranges, vec![17..23]);
+        assert!(found[0].text.starts_with("…aaa"));
+        assert!(found[0].text.chars().count() <= MAX_LINE + 1);
+    }
+
+    #[test]
+    fn a_job_answers_once() {
+        let job = Job::start(|_| 6 * 7, || {});
+        assert_eq!(job.wait(), Some(42));
+    }
+}

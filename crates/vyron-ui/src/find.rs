@@ -1,0 +1,443 @@
+//! Find and replace in the active document: a bar over the editor, every
+//! match lit in the text, and the commands that go from one to the next.
+
+use crate::chrome::icon_button;
+use crate::document::Document;
+use crate::look::{Palette, mix};
+use crate::workbench::Workbench;
+use egui::{
+    Align, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Rect, RichText, Stroke, TextEdit, Ui,
+    vec2,
+};
+use std::ops::Range;
+use std::sync::Arc;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_core::search::{Query, next_match};
+
+const ARROW_UP: &str = "\u{EAA1}";
+const ARROW_DOWN: &str = "\u{EA9A}";
+const CASE: &str = "\u{EAB1}";
+const WORD: &str = "\u{EB7E}";
+const REPLACE: &str = "\u{EB3D}";
+const REPLACE_ALL: &str = "\u{EB3C}";
+
+/// The matches of a query in one version of one document.
+#[derive(Debug, Clone, Default)]
+struct Found {
+    doc: u64,
+    version: u64,
+    query: Query,
+    matches: Arc<Vec<Range<usize>>>,
+}
+
+/// The search bar, while it is open.
+#[derive(Debug, Clone, Default)]
+pub struct FindState {
+    /// What is looked for.
+    pub query: String,
+    /// What replaces it.
+    pub replace: String,
+    /// Whether `a` and `A` differ.
+    pub case_sensitive: bool,
+    /// Whole words only.
+    pub whole_word: bool,
+    /// The field of the replacement is shown.
+    pub show_replace: bool,
+    /// The query field takes the keyboard at the next frame.
+    pub focus: bool,
+    found: Option<Found>,
+}
+
+impl FindState {
+    /// The query, with its options.
+    pub fn query(&self) -> Query {
+        Query {
+            text: self.query.clone(),
+            case_sensitive: self.case_sensitive,
+            whole_word: self.whole_word,
+        }
+    }
+
+    /// The matches in a document, found again only when it or the query changed.
+    pub fn matches(&mut self, doc: &Document) -> Arc<Vec<Range<usize>>> {
+        let query = self.query();
+        let fresh = self.found.as_ref().is_some_and(|f| {
+            f.doc == doc.id && f.version == doc.buffer.version() && f.query == query
+        });
+        if !fresh {
+            let matches = if query.is_empty() {
+                Vec::new()
+            } else {
+                let chars: Vec<char> = doc.buffer.rope().chunks().flat_map(str::chars).collect();
+                query.find_in(&chars)
+            };
+            self.found = Some(Found {
+                doc: doc.id,
+                version: doc.buffer.version(),
+                query,
+                matches: Arc::new(matches),
+            });
+        }
+        self.found
+            .as_ref()
+            .map(|f| f.matches.clone())
+            .unwrap_or_default()
+    }
+}
+
+/// The match the selection is on, if it is on one.
+fn current(matches: &[Range<usize>], doc: &Document) -> Option<usize> {
+    let r = doc.buffer.selection().range();
+    matches
+        .binary_search_by_key(&r.start, |m| m.start)
+        .ok()
+        .filter(|i| matches[*i] == r)
+}
+
+impl Workbench {
+    /// Opens the search bar, with the selected text if it fits on one line.
+    pub(crate) fn open_find(&mut self, replace: bool) {
+        let selected = self
+            .active_document()
+            .map(|d| d.buffer.selected_text())
+            .filter(|s| !s.is_empty() && !s.contains('\n'));
+        let last = self.find_last.take();
+        let find = self.find.get_or_insert_with(|| last.unwrap_or_default());
+        if let Some(s) = selected {
+            find.query = s;
+        }
+        if replace {
+            find.show_replace = true;
+        }
+        find.focus = true;
+    }
+
+    /// Closes the search bar; the editor takes the keyboard back.
+    pub(crate) fn close_find(&mut self) {
+        self.find_last = self.find.take();
+        self.focus_editor = true;
+    }
+
+    /// Selects the next match (or the previous one) from the selection.
+    pub(crate) fn find_step(&mut self, forward: bool) {
+        if self.find.as_ref().is_none_or(|f| f.query.is_empty()) {
+            // Nothing looked for yet: the selection, or the word at the caret.
+            let Some(d) = self.active_document_mut() else {
+                return;
+            };
+            if d.buffer.selection().is_empty() {
+                d.buffer.select_word_at(d.buffer.selection().head);
+            }
+            let word = d.buffer.selected_text();
+            if word.trim().is_empty() || word.contains('\n') {
+                return;
+            }
+            let find = self.find.get_or_insert_with(FindState::default);
+            find.query = word;
+        }
+        let Some(index) = self.active else {
+            return;
+        };
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        let doc = &mut self.docs[index];
+        let matches = find.matches(doc);
+        let r = doc.buffer.selection().range();
+        // From the end of the match the selection is on, else from its start.
+        let from = if forward && current(&matches, doc).is_some() {
+            r.end
+        } else {
+            r.start
+        };
+        if let Some(i) = next_match(&matches, from, forward) {
+            let m = &matches[i];
+            doc.buffer.select(m.start, m.end);
+            doc.view.scroll_to_caret = true;
+        }
+    }
+
+    /// Selects the word at the caret; once something is selected, moves the
+    /// selection to its next occurrence.
+    pub(crate) fn select_next_occurrence(&mut self) {
+        let Some(d) = self.active_document_mut() else {
+            return;
+        };
+        if d.buffer.selection().is_empty() {
+            d.buffer.select_word_at(d.buffer.selection().head);
+            return;
+        }
+        let text = d.buffer.selected_text();
+        let query = Query {
+            text,
+            case_sensitive: true,
+            whole_word: false,
+        };
+        let chars: Vec<char> = d.buffer.rope().chunks().flat_map(str::chars).collect();
+        let matches = query.find_in(&chars);
+        let r = d.buffer.selection().range();
+        if let Some(i) = next_match(&matches, r.end, true) {
+            let m = &matches[i];
+            d.buffer.select(m.start, m.end);
+            d.view.scroll_to_caret = true;
+        }
+    }
+
+    /// Replaces the match that is selected, then selects the next one.
+    pub(crate) fn replace_one(&mut self) {
+        let Some(index) = self.active else {
+            return;
+        };
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        let doc = &mut self.docs[index];
+        let matches = find.matches(doc);
+        if let Some(i) = current(&matches, doc) {
+            doc.buffer
+                .replace_ranges(std::slice::from_ref(&matches[i]), &find.replace);
+        }
+        self.find_step(true);
+    }
+
+    /// Replaces every match, as one step of the history.
+    pub(crate) fn replace_all(&mut self) {
+        let Some(index) = self.active else {
+            return;
+        };
+        let Some(find) = self.find.as_mut() else {
+            return;
+        };
+        let doc = &mut self.docs[index];
+        let matches = find.matches(doc);
+        if matches.is_empty() {
+            return;
+        }
+        doc.buffer.replace_ranges(&matches, &find.replace);
+        doc.view.scroll_to_caret = true;
+        let text = fill(self.strings().replaced, &[&matches.len()]);
+        self.say(Level::Info, text);
+    }
+
+    /// Gives the editor the matches to light, before it is drawn.
+    pub(crate) fn light_matches(&mut self) {
+        let Some(index) = self.active else {
+            return;
+        };
+        let doc = &mut self.docs[index];
+        match self.find.as_mut() {
+            Some(find) => {
+                let matches = find.matches(doc);
+                doc.view.found_current = current(&matches, doc);
+                doc.view.found = matches;
+            }
+            None => {
+                doc.view.found = Arc::default();
+                doc.view.found_current = None;
+            }
+        }
+    }
+}
+
+/// What the bar asks for.
+#[derive(Default)]
+struct Asked {
+    step: Option<bool>,
+    replace_one: bool,
+    replace_all: bool,
+    close: bool,
+}
+
+/// The search bar, at the top right of the editor.
+pub fn bar(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    editor: Rect,
+    minimap: bool,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let Some(index) = wb.active else {
+        return;
+    };
+    let Some(mut find) = wb.find.take() else {
+        return;
+    };
+    let matches = find.matches(&wb.docs[index]);
+    let now = current(&matches, &wb.docs[index]);
+    let mut asked = Asked::default();
+    let width = 430.0_f32.min(editor.width() - 24.0);
+    if width < 200.0 {
+        wb.find = Some(find);
+        return;
+    }
+    // Left of the minimap, when there is one.
+    let right = if minimap && editor.width() > 420.0 {
+        crate::editor::MINIMAP + 12.0
+    } else {
+        16.0
+    };
+    let top_right = editor.right_top() + vec2(-right, 8.0);
+    let area = Rect::from_min_size(top_right - vec2(width, 0.0), vec2(width, 80.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    Frame::new()
+        .fill(colors.surface)
+        .stroke(Stroke::new(
+            1.0,
+            mix(colors.border, colors.text_muted, 0.25),
+        ))
+        .corner_radius(10)
+        .shadow(child.visuals().popup_shadow)
+        .inner_margin(Margin::same(6))
+        .show(&mut child, |ui| {
+            ui.set_width(width - 14.0);
+            ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+            ui.horizontal(|ui| {
+                let chevron = if find.show_replace {
+                    crate::icons::CHEVRON_DOWN
+                } else {
+                    crate::icons::CHEVRON_RIGHT
+                };
+                if icon_button(ui, chevron, t.show_replace, 24.0, false, colors)
+                    .on_hover_text(t.show_replace)
+                    .clicked()
+                {
+                    find.show_replace ^= true;
+                }
+                let field = ui.available_width() - 4.0 * 28.0 - 70.0;
+                let id = Id::unique("vyron-find-query");
+                let r = ui.add(
+                    TextEdit::singleline(&mut find.query)
+                        .hint_text(t.find_hint)
+                        .font(FontId::proportional(13.5))
+                        .desired_width(field)
+                        .margin(Margin::symmetric(6, 4))
+                        .id(id),
+                );
+                if std::mem::take(&mut find.focus) {
+                    r.request_focus();
+                    let mut state =
+                        egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+                    let len = find.query.chars().count();
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(len),
+                        )));
+                    state.store(ui.ctx(), id);
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    let back = ui.input(|i| i.modifiers.shift);
+                    asked.step = Some(!back);
+                    r.request_focus();
+                }
+                if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                    asked.close = true;
+                }
+                if icon_button(ui, CASE, t.match_case, 24.0, find.case_sensitive, colors)
+                    .on_hover_text(t.match_case)
+                    .clicked()
+                {
+                    find.case_sensitive ^= true;
+                }
+                if icon_button(ui, WORD, t.whole_word, 24.0, find.whole_word, colors)
+                    .on_hover_text(t.whole_word)
+                    .clicked()
+                {
+                    find.whole_word ^= true;
+                }
+                let count = if find.query.is_empty() {
+                    String::new()
+                } else if matches.is_empty() {
+                    t.no_matches.to_owned()
+                } else {
+                    let at = now.map_or("?".to_owned(), |i| (i + 1).to_string());
+                    fill(t.match_count, &[&at, &matches.len()])
+                };
+                let color = if !find.query.is_empty() && matches.is_empty() {
+                    colors.error
+                } else {
+                    colors.text_muted
+                };
+                ui.allocate_ui_with_layout(
+                    vec2(66.0, 24.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        ui.label(RichText::new(count).size(11.5).color(color));
+                    },
+                );
+                if icon_button(ui, ARROW_UP, t.previous_match, 24.0, false, colors)
+                    .on_hover_text(t.previous_match)
+                    .clicked()
+                {
+                    asked.step = Some(false);
+                }
+                if icon_button(ui, ARROW_DOWN, t.next_match, 24.0, false, colors)
+                    .on_hover_text(t.next_match)
+                    .clicked()
+                {
+                    asked.step = Some(true);
+                }
+                if icon_button(ui, crate::icons::CLOSE, t.close, 24.0, false, colors)
+                    .on_hover_text(t.close)
+                    .clicked()
+                {
+                    asked.close = true;
+                }
+            });
+            if find.show_replace {
+                ui.horizontal(|ui| {
+                    ui.add_space(28.0);
+                    let field = ui.available_width() - 2.0 * 28.0;
+                    let r = ui.add(
+                        TextEdit::singleline(&mut find.replace)
+                            .hint_text(t.replace_hint)
+                            .font(FontId::proportional(13.5))
+                            .desired_width(field)
+                            .margin(Margin::symmetric(6, 4))
+                            .id(Id::unique("vyron-find-replace")),
+                    );
+                    if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                        asked.replace_one = true;
+                        r.request_focus();
+                    }
+                    if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
+                        asked.close = true;
+                    }
+                    if icon_button(ui, REPLACE, t.replace_one, 24.0, false, colors)
+                        .on_hover_text(t.replace_one)
+                        .clicked()
+                    {
+                        asked.replace_one = true;
+                    }
+                    if icon_button(ui, REPLACE_ALL, t.replace_all, 24.0, false, colors)
+                        .on_hover_text(t.replace_all)
+                        .clicked()
+                    {
+                        asked.replace_all = true;
+                    }
+                });
+            }
+        });
+    // Escape anywhere closes the bar, when the editor has the keyboard.
+    if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        asked.close = true;
+    }
+    wb.find = Some(find);
+    if asked.close {
+        wb.close_find();
+        return;
+    }
+    if let Some(forward) = asked.step {
+        wb.find_step(forward);
+    }
+    if asked.replace_one {
+        wb.replace_one();
+    }
+    if asked.replace_all {
+        wb.replace_all();
+    }
+}

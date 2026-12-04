@@ -12,6 +12,7 @@ pub mod command;
 pub mod i18n;
 pub mod language;
 pub mod log;
+pub mod search;
 pub mod shortcut;
 
 pub use command::CommandId;

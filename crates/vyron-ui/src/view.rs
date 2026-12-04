@@ -5,7 +5,7 @@ use crate::chrome::{self, card, icon_button, section_title};
 use crate::editor;
 use crate::icons;
 use crate::look::{Palette, mix, strong};
-use crate::palette::filter;
+use crate::palette::{Mode, PaletteState, filter};
 use crate::workbench::{Answer, BottomView, Confirm, LeftView, RightView, Workbench};
 use egui::{
     Align, Align2, Button, Color32, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Order, Rect,
@@ -273,6 +273,27 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
         ui.separator();
         item(ui, wb, t, CommandId::SelectAll);
+        ui.separator();
+        for c in [
+            CommandId::Find,
+            CommandId::Replace,
+            CommandId::FindInProject,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [
+            CommandId::ToggleComment,
+            CommandId::DuplicateLine,
+            CommandId::MoveLineUp,
+            CommandId::MoveLineDown,
+            CommandId::DeleteLine,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        item(ui, wb, t, CommandId::GoToFile);
+        item(ui, wb, t, CommandId::GoToLine);
     });
     ui.menu_button(t.menu_view, |ui| {
         item(ui, wb, t, CommandId::CommandPalette);
@@ -730,7 +751,7 @@ fn left_sidebar(
             LeftView::Explorer => explorer(wb, ui, t, colors),
             LeftView::Search => {
                 sidebar_header(ui, t.search, colors, |_| {});
-                coming(ui, t, 2, colors);
+                crate::project::search_view(wb, ui, t, colors);
             }
             LeftView::Git => {
                 sidebar_header(ui, t.git, colors, |_| {});
@@ -1626,7 +1647,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
 }
 
 /// The editor of the active document, in the space left.
-fn active_editor(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
+fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let Some(index) = wb.active else {
         return;
     };
@@ -1635,9 +1656,12 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         let id = Id::unique(("vyron-editor", wb.docs[index].id));
         ui.memory_mut(|m| m.request_focus(id));
     }
+    wb.light_matches();
+    let rect = ui.available_rect_before_wrap();
     let doc = &mut wb.docs[index];
     let label = doc.title();
     editor::show(ui, doc, options, colors, &label);
+    crate::find::bar(wb, ui, rect, options.minimap, t, colors);
 }
 
 fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
@@ -1663,7 +1687,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 }
                 tabs(wb, ui, colors);
                 breadcrumbs(wb, ui, colors);
-                active_editor(wb, ui, colors);
+                active_editor(wb, ui, t, colors);
             });
         });
 }
@@ -2221,7 +2245,7 @@ fn focus_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
             }
             let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(column));
             if wb.active.is_some() {
-                active_editor(wb, &mut inner, colors);
+                active_editor(wb, &mut inner, t, colors);
             } else {
                 inner.vertical_centered(|ui| {
                     ui.add_space(column.height() * 0.3);
@@ -2379,7 +2403,111 @@ fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
         "edit" => t.menu_edit,
         "view" => t.menu_view,
         "explorer" => t.explorer,
+        "go" => t.menu_go,
+        "search" => t.search,
         _ => vyron_core::NAME,
+    }
+}
+
+/// What a line of the palette leads to.
+#[derive(Debug, Clone, PartialEq)]
+enum Choice {
+    Command(CommandId),
+    File(PathBuf),
+    Line(usize, usize),
+}
+
+/// A line of the palette.
+struct Item {
+    /// Before the name, in a quieter color: "File:".
+    category: String,
+    name: String,
+    /// After the name, quieter: the folder of a file.
+    detail: String,
+    keys: Option<String>,
+    choice: Choice,
+}
+
+/// The lines of the palette, for its mode and its query.
+fn palette_items(
+    wb: &mut Workbench,
+    state: &mut PaletteState,
+    t: &'static Strings,
+) -> (Vec<Item>, Option<String>) {
+    match state.mode {
+        Mode::Commands => {
+            let items = filter(&state.query, &CommandId::ALL, |c| t.command(*c))
+                .into_iter()
+                .map(|c| Item {
+                    category: format!("{}:", category_of(*c, t)),
+                    name: t.command(*c).to_owned(),
+                    detail: String::new(),
+                    keys: wb.keymap.label(*c).map(str::to_owned),
+                    choice: Choice::Command(*c),
+                })
+                .collect();
+            (items, None)
+        }
+        Mode::Line => {
+            let lines = wb
+                .active_document()
+                .map_or(1, |d| d.buffer.rope().len_lines());
+            let Some((line, column)) = crate::palette::parse_line(&state.query) else {
+                return (Vec::new(), Some(fill(t.line_hint, &[&lines])));
+            };
+            let line = line.min(lines);
+            let item = Item {
+                category: String::new(),
+                name: fill(t.go_to_line, &[&line]),
+                detail: column.map(|c| format!(":{c}")).unwrap_or_default(),
+                keys: None,
+                choice: Choice::Line(line - 1, column.map_or(0, |c| c - 1)),
+            };
+            (vec![item], None)
+        }
+        Mode::Files => {
+            let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+                return (Vec::new(), Some(t.files_no_folder.to_owned()));
+            };
+            let Some(files) = wb.project_file_names() else {
+                return (Vec::new(), Some(t.files_loading.to_owned()));
+            };
+            let fresh = state
+                .found_files
+                .as_ref()
+                .is_some_and(|(q, n, _)| *q == state.query && *n == files.len());
+            if !fresh {
+                let best = if state.query.trim().is_empty() {
+                    (0..files.len().min(crate::palette::MAX_SHOWN_FILES)).collect()
+                } else {
+                    crate::palette::best_files(&state.query, &files)
+                };
+                state.found_files = Some((state.query.clone(), files.len(), best));
+            }
+            let best = state
+                .found_files
+                .as_ref()
+                .map(|f| f.2.clone())
+                .unwrap_or_default();
+            let items = best
+                .into_iter()
+                .filter_map(|i| files.get(i))
+                .map(|rel| {
+                    let (dir, name) = match rel.rfind('/') {
+                        Some(k) => (rel[..k].to_owned(), rel[k + 1..].to_owned()),
+                        None => (String::new(), rel.clone()),
+                    };
+                    Item {
+                        category: String::new(),
+                        name,
+                        detail: dir,
+                        keys: None,
+                        choice: Choice::File(root.join(rel)),
+                    }
+                })
+                .collect();
+            (items, None)
+        }
     }
 }
 
@@ -2387,10 +2515,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
     let Some(mut state) = wb.palette.take() else {
         return;
     };
-    let found: Vec<CommandId> = filter(&state.query, &CommandId::ALL, |c| t.command(*c))
-        .into_iter()
-        .copied()
-        .collect();
+    let (found, note) = palette_items(wb, &mut state, t);
     let (down, up, enter) = ctx.input_mut(|i| {
         (
             i.consume_key(Modifiers::NONE, Key::ArrowDown),
@@ -2404,6 +2529,11 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
     if up {
         state.selected = state.selected.saturating_sub(1);
     }
+    let hint = match state.mode {
+        Mode::Commands => t.palette_hint,
+        Mode::Files => t.files_hint,
+        Mode::Line => t.command(CommandId::GoToLine),
+    };
     let mut chosen = None;
     let mut keep = true;
     // The rest of the window steps back.
@@ -2437,7 +2567,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                         let before = state.query.clone();
                         let r = ui.add(
                             TextEdit::singleline(&mut state.query)
-                                .hint_text(t.palette_hint)
+                                .hint_text(hint)
                                 .font(FontId::proportional(15.5))
                                 .frame(egui::Frame::NONE)
                                 .desired_width(f32::INFINITY)
@@ -2457,22 +2587,31 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                         colors,
                     );
                     ui.add_space(6.0);
-                    if found.is_empty() {
+                    if let Some(note) = &note {
                         ui.add_space(6.0);
-                        ui.label(RichText::new(t.no_results).color(colors.text_muted));
+                        ui.horizontal(|ui| {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new(note).color(colors.text_muted));
+                        });
+                        ui.add_space(6.0);
+                    } else if found.is_empty() {
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.add_space(14.0);
+                            ui.label(RichText::new(t.no_results).color(colors.text_muted));
+                        });
                         ui.add_space(6.0);
                     }
                     ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
-                        for (i, command) in found.iter().enumerate() {
+                        for (i, item) in found.iter().enumerate() {
                             let selected = i == state.selected;
-                            let name = t.command(*command);
                             let (rect, r) = ui.allocate_exact_size(
                                 vec2(ui.available_width(), 32.0),
                                 Sense::click(),
                             );
                             r.widget_info(|| {
-                                WidgetInfo::selected(Role::Button, true, selected, name)
+                                WidgetInfo::selected(Role::Button, true, selected, &item.name)
                             });
                             let painter = ui.painter();
                             if selected {
@@ -2496,26 +2635,67 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                                     mix(colors.surface, colors.text, 0.05),
                                 );
                             }
-                            let category = category_of(*command, t);
-                            let cat = painter.layout_no_wrap(
-                                format!("{category}:"),
-                                FontId::proportional(13.0),
-                                colors.text_muted,
-                            );
-                            let x = rect.left() + 14.0;
-                            painter.galley(
-                                pos2(x, rect.center().y - cat.size().y / 2.0),
-                                cat.clone(),
-                                colors.text_muted,
-                            );
-                            painter.text(
-                                pos2(x + cat.size().x + 6.0, rect.center().y),
-                                Align2::LEFT_CENTER,
-                                name,
+                            let mut x = rect.left() + 14.0;
+                            if let Choice::File(path) = &item.choice {
+                                let lang = vyron_core::Language::from_path(path);
+                                let badge = painter.layout_no_wrap(
+                                    lang.badge().to_owned(),
+                                    FontId::monospace(10.0),
+                                    language_color(lang, colors),
+                                );
+                                painter.galley(
+                                    pos2(x, rect.center().y - badge.size().y / 2.0),
+                                    badge,
+                                    colors.text_muted,
+                                );
+                                x += 30.0;
+                            }
+                            if !item.category.is_empty() {
+                                let cat = painter.layout_no_wrap(
+                                    item.category.clone(),
+                                    FontId::proportional(13.0),
+                                    colors.text_muted,
+                                );
+                                let w = cat.size().x;
+                                painter.galley(
+                                    pos2(x, rect.center().y - cat.size().y / 2.0),
+                                    cat,
+                                    colors.text_muted,
+                                );
+                                x += w + 6.0;
+                            }
+                            let name = painter.layout_no_wrap(
+                                item.name.clone(),
                                 FontId::proportional(13.5),
                                 colors.text,
                             );
-                            if let Some(label) = wb.keymap.label(*command) {
+                            let w = name.size().x;
+                            painter.galley(
+                                pos2(x, rect.center().y - name.size().y / 2.0),
+                                name,
+                                colors.text,
+                            );
+                            x += w + 8.0;
+                            if !item.detail.is_empty() {
+                                let room = rect.right() - x - 12.0;
+                                let detail = painter.layout(
+                                    item.detail.clone(),
+                                    FontId::proportional(12.0),
+                                    colors.text_muted,
+                                    room.max(10.0),
+                                );
+                                let row = detail.rows.first().map_or(0.0, |r| r.height());
+                                let clip = Rect::from_min_max(
+                                    pos2(x, rect.top()),
+                                    pos2(rect.right() - 8.0, rect.bottom()),
+                                );
+                                painter.with_clip_rect(clip).galley(
+                                    pos2(x, rect.center().y - row / 2.0),
+                                    detail,
+                                    colors.text_muted,
+                                );
+                            }
+                            if let Some(label) = &item.keys {
                                 let mut child = ui.new_child(
                                     egui::UiBuilder::new()
                                         .max_rect(rect.shrink2(vec2(10.0, 7.0)))
@@ -2530,19 +2710,29 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                                 r.scroll_to_me(None);
                             }
                             if r.clicked() {
-                                chosen = Some(*command);
+                                chosen = Some(item.choice.clone());
                             }
                         }
                     });
                 });
         });
     if enter {
-        chosen = chosen.or_else(|| found.get(state.selected).copied());
+        chosen = chosen.or_else(|| found.get(state.selected).map(|i| i.choice.clone()));
         keep = false;
     }
-    if let Some(command) = chosen {
-        wb.queue.push(command);
+    if let Some(choice) = chosen {
         keep = false;
+        match choice {
+            Choice::Command(command) => wb.queue.push(command),
+            Choice::File(path) => wb.open_path(path),
+            Choice::Line(line, column) => {
+                if let Some(d) = wb.active_document_mut() {
+                    let at = d.buffer.position_at(line, column);
+                    d.buffer.set_caret(at, false);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+        }
     }
     if keep && wb.palette.is_none() {
         wb.palette = Some(state);

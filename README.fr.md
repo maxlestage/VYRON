@@ -36,7 +36,7 @@ crates/
 themes/             35 thèmes : 31 de VYRON, Ayu (Dark, Mirage, Light) et Dracula
 ```
 
-Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, 35 thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
+Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), aller au fichier, rechercher et remplacer, rechercher dans tout le projet, les préférences, 35 thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
 
 ### Une interface faite pour les longues journées
 
@@ -51,6 +51,14 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Des pauses** : VYRON compte le temps de travail et propose une pause (toutes les 50 minutes par défaut, pendant 5 minutes, réglables dans *Préférences → Confort*) ; pendant la pause, un cercle de respiration et un compte à rebours. Toutes les 20 minutes, un rappel de regarder au loin 20 secondes pour reposer les yeux. Un moment sans rien toucher compte comme une pause.
 - **Un écran d'accueil** avec de grandes tuiles (nouveau fichier, ouvrir un dossier, ouvrir un fichier, commandes), les dossiers récents, les thèmes et quelques astuces.
 - **Le logo** : un V dans un hexagone, du cyan au rose, sur une tuile de nuit éclairée de violet et de turquoise ; c'est aussi l'icône de la fenêtre.
+
+### Naviguer et chercher
+
+- **Aller au fichier** (`Ctrl+P`) : quelques lettres du nom suffisent, et le nom du fichier compte plus que son dossier. La liste du projet est lue sur un fil à part, sans jamais bloquer la fenêtre.
+- **Aller à la ligne** (`Ctrl+G`) : `120`, ou `120:8` pour la colonne.
+- **Rechercher et remplacer** (`Ctrl+F`, `Ctrl+Alt+F`) : une barre au-dessus du code, chaque occurrence éclairée, un compteur (« 3 sur 17 »), la casse et les mots entiers en option, `Entrée` et `Maj+Entrée` pour passer de l'une à l'autre, `F3` et `Maj+F3` depuis le code. *Tout remplacer* s'annule en une fois.
+- **Rechercher dans le projet** (`Ctrl+Maj+F`) : chaque fichier est lu sur un fil à part (jusqu'à 5 000 lignes trouvées, sans les fichiers binaires, ceux de plus de 4 Mo ni les dossiers exclus). Les résultats sont groupés par fichier, et un clic ouvre le fichier à la bonne ligne.
+- **Les lignes** : commenter ou décommenter (`Ctrl+/`, dans le langage du fichier), dupliquer (`Ctrl+Maj+D`), monter ou descendre (`Alt+↑`, `Alt+↓`), supprimer (`Ctrl+Maj+K`). `Ctrl+D` sélectionne le mot, puis son occurrence suivante.
 
 ### Les couleurs du code
 

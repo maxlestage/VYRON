@@ -34,6 +34,32 @@ pub enum CommandId {
     Redo,
     /// Select the whole document.
     SelectAll,
+    /// Find a file of the project by typing a few letters of its name.
+    GoToFile,
+    /// Go to a line of the document.
+    GoToLine,
+    /// Find in the document.
+    Find,
+    /// Find and replace in the document.
+    Replace,
+    /// Go to the next match.
+    FindNext,
+    /// Go to the previous match.
+    FindPrevious,
+    /// Select the word, then its next occurrence.
+    SelectNextOccurrence,
+    /// Find in every file of the project.
+    FindInProject,
+    /// Comment or uncomment the selected lines.
+    ToggleComment,
+    /// Copy the selected lines below them.
+    DuplicateLine,
+    /// Move the selected lines up.
+    MoveLineUp,
+    /// Move the selected lines down.
+    MoveLineDown,
+    /// Delete the selected lines.
+    DeleteLine,
     /// Show the commands, to search and run one.
     CommandPalette,
     /// Show or hide the left sidebar.
@@ -74,7 +100,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 30] = [
+    pub const ALL: [CommandId; 43] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -87,6 +113,19 @@ impl CommandId {
         CommandId::Undo,
         CommandId::Redo,
         CommandId::SelectAll,
+        CommandId::GoToFile,
+        CommandId::GoToLine,
+        CommandId::Find,
+        CommandId::Replace,
+        CommandId::FindNext,
+        CommandId::FindPrevious,
+        CommandId::SelectNextOccurrence,
+        CommandId::FindInProject,
+        CommandId::ToggleComment,
+        CommandId::DuplicateLine,
+        CommandId::MoveLineUp,
+        CommandId::MoveLineDown,
+        CommandId::DeleteLine,
         CommandId::CommandPalette,
         CommandId::ToggleLeftSidebar,
         CommandId::ToggleRightSidebar,
@@ -122,6 +161,19 @@ impl CommandId {
             CommandId::Undo => "edit.undo",
             CommandId::Redo => "edit.redo",
             CommandId::SelectAll => "edit.select_all",
+            CommandId::GoToFile => "go.file",
+            CommandId::GoToLine => "go.line",
+            CommandId::Find => "edit.find",
+            CommandId::Replace => "edit.replace",
+            CommandId::FindNext => "edit.find_next",
+            CommandId::FindPrevious => "edit.find_previous",
+            CommandId::SelectNextOccurrence => "edit.select_next",
+            CommandId::FindInProject => "search.project",
+            CommandId::ToggleComment => "edit.comment",
+            CommandId::DuplicateLine => "edit.duplicate_line",
+            CommandId::MoveLineUp => "edit.move_line_up",
+            CommandId::MoveLineDown => "edit.move_line_down",
+            CommandId::DeleteLine => "edit.delete_line",
             CommandId::CommandPalette => "view.command_palette",
             CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
             CommandId::ToggleRightSidebar => "view.toggle_right_sidebar",
@@ -159,6 +211,19 @@ impl CommandId {
             CommandId::Undo => "Mod+Z",
             CommandId::Redo => "Mod+Shift+Z",
             CommandId::SelectAll => "Mod+A",
+            CommandId::GoToFile => "Mod+P",
+            CommandId::GoToLine => "Ctrl+G",
+            CommandId::Find => "Mod+F",
+            CommandId::Replace => "Mod+Alt+F",
+            CommandId::FindNext => "F3",
+            CommandId::FindPrevious => "Shift+F3",
+            CommandId::SelectNextOccurrence => "Mod+D",
+            CommandId::FindInProject => "Mod+Shift+F",
+            CommandId::ToggleComment => "Mod+Slash",
+            CommandId::DuplicateLine => "Mod+Shift+D",
+            CommandId::MoveLineUp => "Alt+Up",
+            CommandId::MoveLineDown => "Alt+Down",
+            CommandId::DeleteLine => "Mod+Shift+K",
             CommandId::CommandPalette => "Mod+Shift+P",
             CommandId::ToggleLeftSidebar => "Mod+B",
             CommandId::ToggleRightSidebar => "Mod+Alt+B",
