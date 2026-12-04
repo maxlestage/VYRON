@@ -153,6 +153,8 @@ impl Preferences {
 pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     let t = wb.strings();
     let colors = wb.colors();
+    // The base of the window, under the gaps between the islands.
+    ui.painter().rect_filled(ui.max_rect(), 0.0, colors.base);
     if wb.focus {
         focus_view(wb, ui, t, &colors);
     } else {
@@ -1178,7 +1180,11 @@ pub(crate) fn language_color(language: Language, colors: &Palette) -> Color32 {
     if language == Language::PlainText {
         return colors.text_muted;
     }
-    let hsva = egui::ecolor::Hsva::new(language.hue() / 360.0, 0.55, 0.92, 1.0);
+    // On a light background, deeper and darker, so that it can be read.
+    let b = colors.background;
+    let light = b.r() as u32 + b.g() as u32 + b.b() as u32 > 384;
+    let (saturation, value) = if light { (0.8, 0.62) } else { (0.55, 0.92) };
+    let hsva = egui::ecolor::Hsva::new(language.hue() / 360.0, saturation, value, 1.0);
     mix(hsva.into(), colors.text, 0.12)
 }
 
@@ -1612,6 +1618,8 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         cursor_blink: settings.editor.cursor_blink,
         minimap: settings.editor.minimap,
         indent_guides: settings.editor.indent_guides,
+        match_brackets: settings.editor.match_brackets,
+        highlight_occurrences: settings.editor.highlight_occurrences,
         smooth_caret: settings.editor.smooth_caret,
     }
 }
@@ -2272,10 +2280,11 @@ fn pause_screen(
                 colors.text_muted,
             );
             let button = Rect::from_center_size(center + vec2(0.0, 200.0), vec2(150.0, 34.0));
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
-            let resume = Button::new(RichText::new(t.break_resume).color(colors.text))
-                .corner_radius(10.0)
-                .min_size(button.size());
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button).layout(
+                egui::Layout::centered_and_justified(egui::Direction::TopDown),
+            ));
+            let resume =
+                Button::new(RichText::new(t.break_resume).color(colors.text)).corner_radius(10.0);
             if child.add(resume).clicked() {
                 wb.end_break();
             }
@@ -2868,6 +2877,22 @@ fn settings_rows(
         t.d_smooth_caret,
         "editor.smooth_caret",
         |ui| toggle(ui, &mut d.editor.smooth_caret, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_match_brackets,
+        t.d_match_brackets,
+        "editor.match_brackets",
+        |ui| toggle(ui, &mut d.editor.match_brackets, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_occurrences,
+        t.d_occurrences,
+        "editor.highlight_occurrences",
+        |ui| toggle(ui, &mut d.editor.highlight_occurrences, colors),
     );
     // Files.
     rows.row(
