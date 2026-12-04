@@ -73,7 +73,7 @@ fr = {
     ["Quels langages seront pris en charge ?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS et SQL, avec un support avancé, plus RYTHME, intégré nativement. Les serveurs de langage (LSP) sont pilotés par un moteur Rust."]
     ["Comment fonctionnent les extensions ?" "Elles sont compilées en WebAssembly et isolées par Wasmtime. Chacune déclare ses permissions, elles sont signées et vérifiées, et un SDK Rust officiel permet d'en créer."]
     ["Quand sortira-t-il ?" "VYRON est en phase 1 sur 10 : les fondations. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
-    ["Quelle sera sa licence ?" "La décision reste ouverte : open source, propriétaire et commerciale, ou double licence, communautaire et professionnelle."]
+    ["Quelle est sa licence ?" "Propriétaire : tous droits réservés. Le code source est public pour être lu, mais aucune licence d'utilisation, de copie ou de redistribution n'est accordée sans autorisation écrite."]
     ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
   faq_recherche: {placeholder: "Rechercher une question…" aucune: "Aucune question ne correspond." label: "Rechercher dans la FAQ" sur: "questions"}
@@ -155,6 +155,12 @@ fr = {
     lecture: "▶ Parcourir"
     pause: "❚❚ Pause"
   }
+  apercu_eyebrow: "Phase 1 en cours"
+  apercu_titre: "Les fondations tournent déjà."
+  apercu_lead: "Une vraie capture de VYRON aujourd'hui, pas une maquette : six crates Rust, une fenêtre egui et le moteur d'édition propre à VYRON."
+  apercu_alt: "Capture d'écran de VYRON : l'explorateur du projet à gauche, le fichier rope.rs ouvert dans l'éditeur avec quatre lignes sélectionnées, l'inspecteur du fichier à droite et la barre d'état en bas."
+  apercu_legende: "VYRON 0.1 sous Linux, thème VYRON Dark."
+  apercu_points: ["Ouvrir un dossier ou des fichiers, aussi par glisser-déposer" "Éditer, annuler, rétablir, sélectionner à la souris et au clavier" "Enregistrer sans jamais laisser un fichier à moitié écrit" "UTF-8 ou UTF-16, LF ou CRLF : chaque fichier garde les siens" "Palette de commandes, préférences, trois thèmes, trois langues" "Testé à chaque envoi, compilé pour Linux, Windows et macOS"]
   budget_eyebrow: "Une image, une frappe"
   budget_titre: "Chaque frappe tient dans une image."
   budget_lead: "Choisissez la fréquence de l'écran et la taille du fichier : le budget d'une image est fixe, et la coloration incrémentale garde la frappe dedans, même sur un million de lignes."
@@ -240,7 +246,7 @@ en = {
     ["Which languages will be supported?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS and SQL, with advanced support, plus RYTHME, built in natively. Language servers (LSP) are driven by a Rust engine."]
     ["How do extensions work?" "They are compiled to WebAssembly and isolated by Wasmtime. Each one declares its permissions, they are signed and verified, and an official Rust SDK lets you build them."]
     ["When will it be released?" "VYRON is in phase 1 of 10: the foundations. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
-    ["What will its license be?" "The decision is still open: open source, proprietary and commercial, or a dual license, community and professional."]
+    ["What is its license?" "Proprietary: all rights reserved. The source code is public to be read, but no license to use, copy or redistribute it is granted without written permission."]
     ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
   ]
   faq_recherche: {placeholder: "Search a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
@@ -322,6 +328,12 @@ en = {
     lecture: "▶ Play"
     pause: "❚❚ Pause"
   }
+  apercu_eyebrow: "Phase 1 in progress"
+  apercu_titre: "The foundations already run."
+  apercu_lead: "A real screenshot of VYRON today, not a mock-up: six Rust crates, an egui window and VYRON's own editing engine."
+  apercu_alt: "Screenshot of VYRON: the project explorer on the left, the file rope.rs open in the editor with four lines selected, the file inspector on the right and the status bar at the bottom."
+  apercu_legende: "VYRON 0.1 on Linux, VYRON Dark theme."
+  apercu_points: ["Open a folder or files, also by drag and drop" "Edit, undo, redo, select with the mouse and the keyboard" "Save without ever leaving a half-written file" "UTF-8 or UTF-16, LF or CRLF: each file keeps its own" "Command palette, preferences, three themes, three languages" "Tested on every push, built for Linux, Windows and macOS"]
   budget_eyebrow: "One frame, one keystroke"
   budget_titre: "Every keystroke fits in a frame."
   budget_lead: "Choose the refresh rate of the screen and the size of the file: the budget of a frame is fixed, and incremental highlighting keeps the keystroke inside it, even on a million lines."
@@ -407,7 +419,7 @@ es = {
     ["¿Qué lenguajes se admitirán?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS y SQL, con soporte avanzado, además de RYTHME, integrado de forma nativa. Los servidores de lenguaje (LSP) los dirige un motor en Rust."]
     ["¿Cómo funcionan las extensiones?" "Se compilan a WebAssembly y las aísla Wasmtime. Cada una declara sus permisos, están firmadas y verificadas, y un SDK oficial en Rust permite crearlas."]
     ["¿Cuándo saldrá?" "VYRON está en la fase 1 de 10: los cimientos. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
-    ["¿Cuál será su licencia?" "La decisión sigue abierta: código abierto, propietaria y comercial, o doble licencia, comunitaria y profesional."]
+    ["¿Cuál es su licencia?" "Propietaria: todos los derechos reservados. El código fuente es público para leerlo, pero no se concede ninguna licencia de uso, copia o redistribución sin permiso por escrito."]
     ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
   faq_recherche: {placeholder: "Buscar una pregunta…" aucune: "Ninguna pregunta coincide." label: "Buscar en la FAQ" sur: "preguntas"}
@@ -489,6 +501,12 @@ es = {
     lecture: "▶ Recorrer"
     pause: "❚❚ Pausa"
   }
+  apercu_eyebrow: "Fase 1 en curso"
+  apercu_titre: "Los cimientos ya funcionan."
+  apercu_lead: "Una captura real de VYRON hoy, no una maqueta: seis crates de Rust, una ventana egui y el motor de edición propio de VYRON."
+  apercu_alt: "Captura de pantalla de VYRON: el explorador del proyecto a la izquierda, el archivo rope.rs abierto en el editor con cuatro líneas seleccionadas, el inspector del archivo a la derecha y la barra de estado abajo."
+  apercu_legende: "VYRON 0.1 en Linux, tema VYRON Dark."
+  apercu_points: ["Abrir una carpeta o archivos, también arrastrando" "Editar, deshacer, rehacer, seleccionar con el ratón y el teclado" "Guardar sin dejar nunca un archivo a medio escribir" "UTF-8 o UTF-16, LF o CRLF: cada archivo conserva los suyos" "Paleta de comandos, preferencias, tres temas, tres idiomas" "Probado en cada envío, compilado para Linux, Windows y macOS"]
   budget_eyebrow: "Un fotograma, una pulsación"
   budget_titre: "Cada pulsación cabe en un fotograma."
   budget_lead: "Elige la frecuencia de la pantalla y el tamaño del archivo: el presupuesto de un fotograma es fijo, y el resaltado incremental mantiene la pulsación dentro, incluso con un millón de líneas."

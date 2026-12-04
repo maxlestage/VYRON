@@ -54,6 +54,7 @@ find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.we
     s{(["'\''`])/(["'\''`])}{$1'"$BASE"'/$2}g;
     s{&quot;/(_facile|static|en|es|legal|privacy|offline|features|languages|tools|ai|extensions|exclusives|architecture|performance|security|download|roadmap|faq|about)(?=[/&?#.])}{&quot;'"$BASE"'/$1}g;
     s{&quot;/&quot;}{&quot;'"$BASE"'/&quot;}g;
+    s{(, )/static/}{$1'"$BASE"'/static/}g;
     s{url\((["'\'']?)/(?!/)}{url($1'"$BASE"'/}g;
   '
 touch .nojekyll

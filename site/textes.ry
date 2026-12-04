@@ -188,16 +188,17 @@ fr = {
   criteres_titre: "Prêt pour une première version professionnelle quand :"
   criteres: ["L'éditeur est pleinement fonctionnel" "Les projets s'ouvrent et se modifient" "Plusieurs langages sont utilisables" "L'autocomplétion et les diagnostics fonctionnent" "Le terminal est opérationnel" "Git est intégré" "La compilation et l'exécution sont possibles" "Le débogueur est utilisable" "Les extensions s'installent" "macOS, Windows et Linux sont pris en charge" "La stabilité et les performances sont validées" "L'audit Rust confirme l'architecture"]
   dec_eyebrow: "Décisions techniques"
-  dec_titre: "Les choix à verrouiller."
-  dec_lead: "Avant d'écrire la première ligne de l'éditeur, cinq décisions restent ouvertes. Le cap est clair : un moteur indépendant, une architecture modulaire, le local d'abord."
+  dec_titre: "Les choix sont verrouillés."
+  dec_lead: "Cinq décisions, prises avant la première ligne de l'éditeur et tenues depuis : un moteur indépendant, une architecture modulaire, le local d'abord."
+  retenu: "Retenu"
   decisions: [
-    ["Framework d'interface" [["egui" "rapide, Rust natif, multiplateforme"] ["Iced" "moderne et déclaratif"]]]
-    ["Moteur d'édition" [["Entièrement développé pour VYRON" "l'identité technique"] ["Moteur Rust existant" "adapté et étendu"]]]
-    ["Intelligence artificielle" [["Hybride" "local et API externes"] ["100 % locale" ""] ["Optionnelle" "désactivée par défaut"]]]
-    ["Hors ligne" [["Complet" "aucune limite locale"] ["Partiel" "certaines fonctions en ligne"]]]
-    ["Distribution" [["Open source" ""] ["Propriétaire" "commerciale"] ["Double licence" "communautaire et pro"]]]
+    ["Framework d'interface" [["egui" "rapide, Rust natif, multiplateforme"] ["Iced" "moderne et déclaratif"]] 0]
+    ["Moteur d'édition" [["Entièrement développé pour VYRON" "l'identité technique"] ["Moteur Rust existant" "adapté et étendu"]] 0]
+    ["Intelligence artificielle" [["Hybride" "local et API externes"] ["100 % locale" ""] ["Optionnelle" "désactivée par défaut"]] 0]
+    ["Hors ligne" [["Complet" "aucune limite locale"] ["Partiel" "certaines fonctions en ligne"]] 0]
+    ["Distribution" [["Open source" ""] ["Propriétaire" "tous droits réservés"] ["Double licence" "communautaire et pro"]] 1]
   ]
-  conseil: "Le conseil : investir dans un véritable moteur d'édition indépendant, une architecture modulaire et un fonctionnement local prioritaire."
+  conseil: "Le cap : un véritable moteur d'édition indépendant, une architecture modulaire et un fonctionnement local prioritaire. Le code de la phase 1 le suit déjà."
   final_titre: "Code without limits."
   final_texte: "Un environnement de développement. Un moteur indépendant. Un écosystème complet. Suivez la construction de VYRON, phase après phase."
   ambitions: ["La puissance d'un IDE professionnel" "La flexibilité d'un éditeur extensible" "La rapidité de Rust" "L'IA intégrée" "Un écosystème indépendant" "Une expérience desktop cohérente"]
@@ -418,16 +419,17 @@ en = {
   criteres_titre: "Ready for a first professional release when:"
   criteres: ["The editor is fully functional" "Projects can be opened and edited" "Several languages are usable" "Autocompletion and diagnostics work" "The terminal is operational" "Git is built in" "Building and running are possible" "The debugger is usable" "Extensions can be installed" "macOS, Windows and Linux are supported" "Stability and performance are validated" "The Rust audit confirms the architecture"]
   dec_eyebrow: "Technical decisions"
-  dec_titre: "The choices to lock in."
-  dec_lead: "Before the first line of the editor is written, five decisions remain open. The direction is clear: an independent engine, a modular architecture, local first."
+  dec_titre: "The choices are locked in."
+  dec_lead: "Five decisions, made before the first line of the editor and kept since: an independent engine, a modular architecture, local first."
+  retenu: "Chosen"
   decisions: [
-    ["Interface framework" [["egui" "fast, native Rust, cross-platform"] ["Iced" "modern and declarative"]]]
-    ["Editing engine" [["Built entirely for VYRON" "its technical identity"] ["Existing Rust engine" "adapted and extended"]]]
-    ["Artificial intelligence" [["Hybrid" "local and external APIs"] ["100% local" ""] ["Optional" "off by default"]]]
-    ["Offline" [["Complete" "no local limits"] ["Partial" "some features online"]]]
-    ["Distribution" [["Open source" ""] ["Proprietary" "commercial"] ["Dual license" "community and pro"]]]
+    ["Interface framework" [["egui" "fast, native Rust, cross-platform"] ["Iced" "modern and declarative"]] 0]
+    ["Editing engine" [["Built entirely for VYRON" "its technical identity"] ["Existing Rust engine" "adapted and extended"]] 0]
+    ["Artificial intelligence" [["Hybrid" "local and external APIs"] ["100% local" ""] ["Optional" "off by default"]] 0]
+    ["Offline" [["Complete" "no local limits"] ["Partial" "some features online"]] 0]
+    ["Distribution" [["Open source" ""] ["Proprietary" "all rights reserved"] ["Dual license" "community and pro"]] 1]
   ]
-  conseil: "The advice: invest in a truly independent editing engine, a modular architecture and local-first operation."
+  conseil: "The course: a truly independent editing engine, a modular architecture and local-first operation. The code of phase 1 already follows it."
   final_titre: "Code without limits."
   final_texte: "One development environment. One independent engine. One complete ecosystem. Follow VYRON being built, phase after phase."
   ambitions: ["The power of a professional IDE" "The flexibility of an extensible editor" "The speed of Rust" "Built-in AI" "An independent ecosystem" "A consistent desktop experience"]
@@ -648,16 +650,17 @@ es = {
   criteres_titre: "Listo para una primera versión profesional cuando:"
   criteres: ["El editor es plenamente funcional" "Los proyectos se abren y se modifican" "Varios lenguajes son utilizables" "El autocompletado y los diagnósticos funcionan" "El terminal está operativo" "Git está integrado" "La compilación y la ejecución son posibles" "El depurador es utilizable" "Las extensiones se instalan" "macOS, Windows y Linux son compatibles" "La estabilidad y el rendimiento están validados" "La auditoría Rust confirma la arquitectura"]
   dec_eyebrow: "Decisiones técnicas"
-  dec_titre: "Las elecciones por fijar."
-  dec_lead: "Antes de escribir la primera línea del editor, quedan cinco decisiones abiertas. El rumbo es claro: un motor independiente, una arquitectura modular, lo local primero."
+  dec_titre: "Las elecciones están fijadas."
+  dec_lead: "Cinco decisiones, tomadas antes de la primera línea del editor y mantenidas desde entonces: un motor independiente, una arquitectura modular, lo local primero."
+  retenu: "Elegida"
   decisions: [
-    ["Framework de interfaz" [["egui" "rápido, Rust nativo, multiplataforma"] ["Iced" "moderno y declarativo"]]]
-    ["Motor de edición" [["Desarrollado por completo para VYRON" "su identidad técnica"] ["Motor Rust existente" "adaptado y ampliado"]]]
-    ["Inteligencia artificial" [["Híbrida" "local y API externas"] ["100 % local" ""] ["Opcional" "desactivada por defecto"]]]
-    ["Sin conexión" [["Completo" "sin límites locales"] ["Parcial" "algunas funciones en línea"]]]
-    ["Distribución" [["Código abierto" ""] ["Propietaria" "comercial"] ["Doble licencia" "comunitaria y profesional"]]]
+    ["Framework de interfaz" [["egui" "rápido, Rust nativo, multiplataforma"] ["Iced" "moderno y declarativo"]] 0]
+    ["Motor de edición" [["Desarrollado por completo para VYRON" "su identidad técnica"] ["Motor Rust existente" "adaptado y ampliado"]] 0]
+    ["Inteligencia artificial" [["Híbrida" "local y API externas"] ["100 % local" ""] ["Opcional" "desactivada por defecto"]] 0]
+    ["Sin conexión" [["Completo" "sin límites locales"] ["Parcial" "algunas funciones en línea"]] 0]
+    ["Distribución" [["Código abierto" ""] ["Propietaria" "todos los derechos reservados"] ["Doble licencia" "comunitaria y profesional"]] 1]
   ]
-  conseil: "El consejo: invertir en un verdadero motor de edición independiente, una arquitectura modular y un funcionamiento local prioritario."
+  conseil: "El rumbo: un verdadero motor de edición independiente, una arquitectura modular y un funcionamiento local prioritario. El código de la fase 1 ya lo sigue."
   final_titre: "Code without limits."
   final_texte: "Un entorno de desarrollo. Un motor independiente. Un ecosistema completo. Sigue la construcción de VYRON, fase tras fase."
   ambitions: ["La potencia de un IDE profesional" "La flexibilidad de un editor extensible" "La rapidez de Rust" "La IA integrada" "Un ecosistema independiente" "Una experiencia de escritorio coherente"]
