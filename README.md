@@ -64,7 +64,7 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Focus Mode** (`Ctrl+Alt+Z`): only the code is left, in a centered column.
 - **Breaks**: VYRON counts the time spent working and proposes a break (every 50 minutes by default, for 5 minutes, both in *Preferences → Comfort*); during the break, a breathing circle and a countdown. Every 20 minutes, a reminder to look 20 seconds into the distance to rest the eyes. A moment without touching anything counts as a break.
 - **A welcome screen** with large tiles (new file, open a folder, open a file, commands), the recent folders, the themes and a few tips.
-- **A real logo**: a faceted V, from cyan to pink, followed by a caret, on a night tile; it is also the icon of the window.
+- **The logo**: a V in a hexagon, from cyan to pink, on a night tile lit in violet and teal; it is also the icon of the window.
 
 ### The colors of the code
 

@@ -47,7 +47,7 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Mode concentration** (`Ctrl+Alt+Z`) : il ne reste que le code, dans une colonne centrée.
 - **Des pauses** : VYRON compte le temps de travail et propose une pause (toutes les 50 minutes par défaut, pendant 5 minutes, réglables dans *Préférences → Confort*) ; pendant la pause, un cercle de respiration et un compte à rebours. Toutes les 20 minutes, un rappel de regarder au loin 20 secondes pour reposer les yeux. Un moment sans rien toucher compte comme une pause.
 - **Un écran d'accueil** avec de grandes tuiles (nouveau fichier, ouvrir un dossier, ouvrir un fichier, commandes), les dossiers récents, les thèmes et quelques astuces.
-- **Un vrai logo** : un V à facettes, du cyan au rose, suivi d'un curseur, sur une tuile de nuit ; c'est aussi l'icône de la fenêtre.
+- **Le logo** : un V dans un hexagone, du cyan au rose, sur une tuile de nuit éclairée de violet et de turquoise ; c'est aussi l'icône de la fenêtre.
 
 ### Les couleurs du code
 
