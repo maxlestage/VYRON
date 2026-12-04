@@ -84,6 +84,12 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 - **Ir a la definición**: `F12` o `Ctrl+clic`. **Todos los usos**: `Mayús+F12`. **Renombrar en todas partes**: `F2`. **Formatear**: `Mayús+Alt+F`. **Ayuda de un símbolo**: deje el ratón sobre un nombre, o `Ctrl+I`.
 - Si el servidor de un lenguaje no está instalado, la barra de estado lo dice; un clic muestra qué instalar, con el comando para copiar o ejecutar directamente en el terminal.
 
+### Ayuda por todas partes
+
+- **`F1` abre la guía**: cada función explicada con sencillez, tema por tema (primeros pasos, escribir, varios cursores, buscar, entender el código, Git, terminal, comodidad), con los atajos tal como están configurados en su ordenador y un botón «Probar» en cada línea.
+- **Todos los atajos**, con búsqueda por nombre o por tecla («F2», «renombrar»).
+- Burbujas de ayuda en los botones, explicaciones en los paneles vacíos, consejos en la pantalla de inicio y un recordatorio «F1: ayuda» en la barra de estado.
+
 ### Los colores del código
 
 El código se colorea para 23 lenguajes (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, con **36 tipos de colores**: palabras clave que declaran y que dirigen, funciones donde se definen y donde se llaman, métodos, campos, parámetros, variables nuevas, espacios de nombres, constantes, números, escapes e interpolaciones dentro de las cadenas (`{nombre}`, `${a}`, `$x`, `#{a}`, `%d`), documentación, `TODO` y enlaces en los comentarios, macros, atributos, tiempos de vida, etiquetas, y paréntesis coloreados según su profundidad. Los comentarios, la documentación y los parámetros van en cursiva. En Markdown, los bloques de código toman los colores de su lenguaje.

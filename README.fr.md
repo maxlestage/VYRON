@@ -84,6 +84,12 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 - **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`. **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
 - Si le serveur d'un langage n'est pas installé, la barre d'état le dit ; un clic montre quoi installer, avec la commande à copier ou à lancer directement dans le terminal.
 
+### De l'aide partout
+
+- **`F1` ouvre le guide** : chaque fonction expliquée simplement, rubrique par rubrique (premiers pas, écrire, plusieurs curseurs, chercher, comprendre le code, Git, terminal, confort), avec les raccourcis tels qu'ils sont réglés sur votre ordinateur et un bouton « Essayer » sur chaque ligne.
+- **Tous les raccourcis**, avec une recherche par nom ou par touche (« F2 », « renommer »).
+- Des bulles d'aide sur les boutons, des explications dans les panneaux vides, des astuces sur l'écran d'accueil, et un rappel « F1 : aide » dans la barre d'état.
+
 ### Les couleurs du code
 
 Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, avec **36 sortes de couleurs** : mots-clés qui déclarent et mots-clés qui dirigent, fonctions là où elles sont définies et là où elles sont appelées, méthodes, champs, paramètres, nouvelles variables, espaces de noms, constantes, nombres, échappements et interpolations dans les chaînes (`{nom}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO` et liens dans les commentaires, macros, attributs, durées de vie, balises, et parenthèses colorées selon leur profondeur. Les commentaires, la documentation et les paramètres sont en italique. En Markdown, les blocs de code prennent les couleurs de leur langage.

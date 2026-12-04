@@ -1,0 +1,458 @@
+//! The guide (F1): what VYRON does, topic by topic, with the shortcuts as
+//! they are set on this computer and a button to try each command; and the
+//! list of every shortcut, to search.
+
+use crate::icons;
+use crate::look::{Palette, mix, strong};
+use crate::workbench::Workbench;
+use egui::{Align, Frame, Id, Key, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
+use vyron_core::{CommandId, Strings};
+
+/// The guide, while it is open.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GuideState {
+    /// The topic shown.
+    pub topic: usize,
+    /// What is looked for, in the list of every shortcut.
+    pub query: String,
+    /// Give the keyboard to the search field at the next frame.
+    pub focus: bool,
+}
+
+/// A topic of the guide.
+struct Topic {
+    icon: &'static str,
+    title: fn(&Strings) -> &'static str,
+    intro: fn(&Strings) -> &'static str,
+    commands: &'static [CommandId],
+}
+
+use CommandId as C;
+
+const TOPICS: &[Topic] = &[
+    Topic {
+        icon: icons::ROCKET,
+        title: |t| t.gt_start,
+        intro: |t| t.gi_start,
+        commands: &[
+            C::OpenFolder,
+            C::CommandPalette,
+            C::GoToFile,
+            C::ShowExplorer,
+            C::OpenSettings,
+            C::ToggleTheme,
+        ],
+    },
+    Topic {
+        icon: icons::EDIT,
+        title: |t| t.gt_write,
+        intro: |t| t.gi_write,
+        commands: &[
+            C::Save,
+            C::SaveAll,
+            C::Undo,
+            C::Redo,
+            C::ToggleComment,
+            C::DuplicateLine,
+            C::MoveLineUp,
+            C::MoveLineDown,
+            C::DeleteLine,
+            C::FormatDocument,
+        ],
+    },
+    Topic {
+        icon: icons::CODE,
+        title: |t| t.gt_carets,
+        intro: |t| t.gi_carets,
+        commands: &[
+            C::SelectNextOccurrence,
+            C::SelectAllOccurrences,
+            C::AddCaretAbove,
+            C::AddCaretBelow,
+            C::SingleCaret,
+        ],
+    },
+    Topic {
+        icon: icons::SEARCH,
+        title: |t| t.gt_search,
+        intro: |t| t.gi_search,
+        commands: &[
+            C::Find,
+            C::Replace,
+            C::FindNext,
+            C::FindPrevious,
+            C::FindInProject,
+            C::GoToFile,
+            C::GoToLine,
+            C::NextTab,
+            C::PreviousTab,
+        ],
+    },
+    Topic {
+        icon: icons::SPARKLE,
+        title: |t| t.gt_lsp,
+        intro: |t| t.gi_lsp,
+        commands: &[
+            C::TriggerSuggest,
+            C::ShowHover,
+            C::GoToDefinition,
+            C::FindReferences,
+            C::RenameSymbol,
+            C::NextProblem,
+            C::PreviousProblem,
+            C::ShowProblems,
+            C::LanguageServerInfo,
+        ],
+    },
+    Topic {
+        icon: icons::BRANCH,
+        title: |t| t.gt_git,
+        intro: |t| t.gi_git,
+        commands: &[
+            C::ShowGit,
+            C::GitDiff,
+            C::NextChange,
+            C::PreviousChange,
+            C::RevertChange,
+            C::GitStageAll,
+            C::GitCommit,
+        ],
+    },
+    Topic {
+        icon: icons::TERMINAL,
+        title: |t| t.gt_terminal,
+        intro: |t| t.gi_terminal,
+        commands: &[
+            C::ToggleTerminal,
+            C::NewTerminal,
+            C::RunSelectionInTerminal,
+            C::ClearTerminal,
+            C::KillTerminal,
+        ],
+    },
+    Topic {
+        icon: icons::COFFEE,
+        title: |t| t.gt_comfort,
+        intro: |t| t.gi_comfort,
+        commands: &[
+            C::ToggleFocus,
+            C::TakeBreak,
+            C::ToggleTheme,
+            C::ZoomIn,
+            C::ZoomOut,
+            C::ZoomReset,
+            C::ToggleLeftSidebar,
+            C::ToggleRightSidebar,
+            C::ToggleBottomPanel,
+        ],
+    },
+];
+
+/// The index of the list of every shortcut.
+pub(crate) const ALL: usize = TOPICS.len();
+
+/// Whether a command matches what is looked for: by its name, its
+/// identifier or its keys, every word somewhere.
+fn matches(query: &str, name: &str, id: &str, keys: Option<&str>) -> bool {
+    let hay = format!("{name} {id} {}", keys.unwrap_or_default()).to_lowercase();
+    query
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| hay.contains(word))
+}
+
+/// How well a command matches: lower comes first. A key typed exactly
+/// wins, then a name with a word that starts with what was typed.
+fn rank(query: &str, name: &str, keys: Option<&str>) -> u8 {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return 0;
+    }
+    if keys.is_some_and(|k| k.to_lowercase() == q) {
+        return 0;
+    }
+    let name = name.to_lowercase();
+    if name.starts_with(&q) {
+        1
+    } else if name.split_whitespace().any(|w| w.starts_with(&q)) {
+        2
+    } else {
+        3
+    }
+}
+
+/// A line: the command, its keys, and a button to try it.
+fn row(
+    ui: &mut Ui,
+    wb: &Workbench,
+    t: &Strings,
+    colors: &Palette,
+    command: CommandId,
+    run: &mut Option<CommandId>,
+) {
+    let height = 30.0;
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    if r.hovered() {
+        ui.painter()
+            .rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.04));
+    }
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(rect.shrink2(vec2(8.0, 0.0)))
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    child.label(RichText::new(t.command(command)).color(colors.text));
+    child.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let try_it = ui
+            .add(egui::Button::new(RichText::new(t.guide_try).size(11.5)).small())
+            .on_hover_text(command.id());
+        if try_it.clicked() {
+            *run = Some(command);
+        }
+        ui.add_space(6.0);
+        match wb.keymap.label(command) {
+            Some(keys) => {
+                Frame::new()
+                    .fill(mix(colors.surface_alt, colors.background, 0.4))
+                    .stroke(egui::Stroke::new(1.0, colors.border))
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(6, 2))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(keys)
+                                .font(egui::FontId::monospace(11.5))
+                                .color(colors.text),
+                        );
+                    });
+            }
+            None => {
+                ui.label(
+                    RichText::new(t.guide_no_key)
+                        .size(11.0)
+                        .italics()
+                        .color(colors.text_muted),
+                );
+            }
+        }
+    });
+}
+
+/// The guide, over the window.
+pub(crate) fn window(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let Some(mut state) = wb.guide.take() else {
+        return;
+    };
+    let screen = ctx.content_rect();
+    let size = vec2(
+        (screen.width() - 40.0).clamp(320.0, 860.0),
+        (screen.height() - 80.0).clamp(300.0, 600.0),
+    );
+    let mut open = true;
+    let mut run = None;
+    let narrow = size.x < 620.0;
+    egui::Window::new(RichText::new(t.guide_title).strong())
+        .id(Id::unique("vyron-guide"))
+        .open(&mut open)
+        .collapsible(false)
+        .resizable(false)
+        .fixed_size(size)
+        .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .show(ctx, |ui| {
+            let topics = |ui: &mut Ui, state: &mut GuideState| {
+                let mut pick = |ui: &mut Ui, i: usize, icon: &str, title: &str| {
+                    let selected = state.topic == i;
+                    let text = RichText::new(format!("{icon}  {title}")).color(if selected {
+                        colors.text
+                    } else {
+                        colors.text_muted
+                    });
+                    if ui.add(egui::Button::selectable(selected, text)).clicked() {
+                        state.topic = i;
+                        state.focus = i == ALL;
+                    }
+                };
+                for (i, topic) in TOPICS.iter().enumerate() {
+                    pick(ui, i, topic.icon, (topic.title)(t));
+                }
+                pick(ui, ALL, icons::KEYWORD, t.gt_all);
+            };
+            if narrow {
+                ui.horizontal_wrapped(|ui| topics(ui, &mut state));
+                ui.separator();
+                content(ui, wb, &mut state, t, colors, &mut run);
+            } else {
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(200.0);
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        topics(ui, &mut state);
+                    });
+                    ui.separator();
+                    ui.vertical(|ui| content(ui, wb, &mut state, t, colors, &mut run));
+                });
+            }
+        });
+    if ctx.input(|i| i.key_pressed(Key::Escape)) {
+        open = false;
+    }
+    if let Some(command) = run {
+        // The command shows itself: the guide makes room.
+        wb.queue.push(command);
+        open = false;
+    }
+    if open {
+        wb.guide = Some(state);
+    } else {
+        wb.focus_editor = true;
+    }
+}
+
+fn content(
+    ui: &mut Ui,
+    wb: &Workbench,
+    state: &mut GuideState,
+    t: &Strings,
+    colors: &Palette,
+    run: &mut Option<CommandId>,
+) {
+    if state.topic >= ALL {
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut state.query)
+                .hint_text(t.guide_search)
+                .desired_width(f32::INFINITY),
+        );
+        if std::mem::take(&mut state.focus) {
+            r.request_focus();
+        }
+        ui.add_space(4.0);
+        let mut found: Vec<CommandId> = CommandId::ALL
+            .iter()
+            .copied()
+            .filter(|&c| matches(&state.query, t.command(c), c.id(), wb.keymap.label(c)))
+            .collect();
+        // What starts with the words comes first.
+        found.sort_by_key(|&c| rank(&state.query, t.command(c), wb.keymap.label(c)));
+        ScrollArea::vertical()
+            .id_salt("vyron-guide-all")
+            .auto_shrink(false)
+            .max_height(ui.available_height() - 72.0)
+            .show(ui, |ui| {
+                if found.is_empty() {
+                    ui.label(RichText::new(t.guide_nothing).color(colors.text_muted));
+                }
+                for c in found {
+                    row(ui, wb, t, colors, c, run);
+                }
+            });
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(icons::INFO).color(colors.info));
+            ui.label(
+                RichText::new(t.guide_keys_note)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+        });
+        if ui.link(t.command(CommandId::OpenSettingsFile)).clicked() {
+            *run = Some(CommandId::OpenSettingsFile);
+        }
+        return;
+    }
+    let topic = &TOPICS[state.topic];
+    ScrollArea::vertical()
+        .id_salt(("vyron-guide-topic", state.topic))
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(topic.icon).size(22.0).color(colors.accent));
+                ui.label(
+                    RichText::new((topic.title)(t))
+                        .font(strong(19.0))
+                        .color(colors.text),
+                );
+            });
+            ui.add_space(6.0);
+            for paragraph in (topic.intro)(t).split("\n\n") {
+                ui.label(RichText::new(paragraph).size(13.5).color(mix(
+                    colors.text,
+                    colors.text_muted,
+                    0.35,
+                )));
+                ui.add_space(4.0);
+            }
+            ui.add_space(8.0);
+            for &c in topic.commands {
+                row(ui, wb, t, colors, c, run);
+            }
+        });
+}
+
+/// The tips of the welcome screen, a few at a time.
+pub(crate) fn tips(t: &Strings) -> [&'static str; 12] {
+    [
+        t.tip_guide,
+        t.tip_palette,
+        t.tip_goto,
+        t.tip_lsp,
+        t.tip_carets,
+        t.tip_rename,
+        t.tip_problems,
+        t.tip_lines,
+        t.tip_git,
+        t.tip_terminal,
+        t.tip_settings,
+        t.tip_focus,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_by_name_id_or_keys() {
+        assert!(matches(
+            "ren",
+            "Rename the Symbol",
+            "editor.rename",
+            Some("F2")
+        ));
+        assert!(matches(
+            "f2",
+            "Rename the Symbol",
+            "editor.rename",
+            Some("F2")
+        ));
+        assert!(matches(
+            "symbol rename",
+            "Rename the Symbol",
+            "editor.rename",
+            None
+        ));
+        assert!(!matches(
+            "git",
+            "Rename the Symbol",
+            "editor.rename",
+            Some("F2")
+        ));
+        assert!(matches("", "x", "y", None));
+    }
+
+    #[test]
+    fn best_first() {
+        assert!(rank("ren", "Rename the Symbol", Some("F2")) < rank("ren", "Preferences", None));
+        assert_eq!(rank("f2", "Rename the Symbol", Some("F2")), 0);
+    }
+
+    #[test]
+    fn every_topic_has_commands() {
+        for topic in TOPICS {
+            assert!(!topic.commands.is_empty());
+        }
+    }
+}

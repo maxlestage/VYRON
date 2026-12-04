@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 71],
+    pub commands: [&'static str; 73],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -171,6 +171,78 @@ pub struct Strings {
     pub themes_all: &'static str,
     pub themes_dark: &'static str,
     pub themes_light: &'static str,
+    /// Under the tagline: {} is the key of the guide.
+    pub welcome_guide: &'static str,
+    /// Title of the guide.
+    pub guide_title: &'static str,
+    /// Hint of the search field.
+    pub guide_search: &'static str,
+    /// Button: run the command.
+    pub guide_try: &'static str,
+    /// No shortcut.
+    pub guide_no_key: &'static str,
+    /// No command matches.
+    pub guide_nothing: &'static str,
+    /// How to change shortcuts.
+    pub guide_keys_note: &'static str,
+    /// Status bar: {} opens the help.
+    pub guide_help_hint: &'static str,
+    /// Button on the welcome screen.
+    pub guide_open: &'static str,
+    /// Button: other tips.
+    pub guide_more_tips: &'static str,
+    /// Topic.
+    pub gt_start: &'static str,
+    /// Topic.
+    pub gt_write: &'static str,
+    /// Topic.
+    pub gt_carets: &'static str,
+    /// Topic.
+    pub gt_search: &'static str,
+    /// Topic.
+    pub gt_lsp: &'static str,
+    /// Topic.
+    pub gt_git: &'static str,
+    /// Topic.
+    pub gt_terminal: &'static str,
+    /// Topic.
+    pub gt_comfort: &'static str,
+    /// Topic.
+    pub gt_all: &'static str,
+    /// Intro.
+    pub gi_start: &'static str,
+    /// Intro.
+    pub gi_write: &'static str,
+    /// Intro.
+    pub gi_carets: &'static str,
+    /// Intro.
+    pub gi_search: &'static str,
+    /// Intro.
+    pub gi_lsp: &'static str,
+    /// Intro.
+    pub gi_git: &'static str,
+    /// Intro.
+    pub gi_terminal: &'static str,
+    /// Intro.
+    pub gi_comfort: &'static str,
+    /// Tip.
+    pub tip_lsp: &'static str,
+    /// Tip.
+    pub tip_rename: &'static str,
+    /// Tip.
+    pub tip_carets: &'static str,
+    /// Tip.
+    pub tip_goto: &'static str,
+    /// Tip.
+    pub tip_terminal: &'static str,
+    /// Tip.
+    pub tip_git: &'static str,
+    /// Tip.
+    pub tip_problems: &'static str,
+    /// Tip.
+    pub tip_lines: &'static str,
+    /// Tip.
+    pub tip_guide: &'static str,
     /// Message: {} changes in this file.
     pub lsp_renamed_one: &'static str,
     /// Setting: problems at the end of the line.
@@ -682,6 +754,8 @@ pub static FR: Strings = Strings {
         "Redémarrer les serveurs de langage",
         "Mode concentration",
         "Faire une pause",
+        "Ouvrir le guide",
+        "Tous les raccourcis clavier",
         "À propos de VYRON",
     ],
     explorer: "Explorateur",
@@ -747,6 +821,44 @@ pub static FR: Strings = Strings {
     themes_all: "Tous",
     themes_dark: "Sombres",
     themes_light: "Clairs",
+    welcome_guide: "Nouveau ici ? {} ouvre le guide : chaque fonction expliquée.",
+    guide_title: "Guide de VYRON",
+    guide_search: "Chercher une commande ou une touche…",
+    guide_try: "Essayer",
+    guide_no_key: "sans raccourci",
+    guide_nothing: "Aucune commande ne correspond. Essayez un autre mot, ou une touche comme « F2 ».",
+    guide_keys_note: "Chaque raccourci peut être changé dans le fichier de réglages, section [keybindings] : par exemple \"editor.rename\" = \"Mod+R\". Mod veut dire Ctrl, ou Cmd sur Mac.",
+    guide_help_hint: "{} : aide",
+    guide_open: "Ouvrir le guide",
+    guide_more_tips: "Autres astuces",
+    gt_start: "Premiers pas",
+    gt_write: "Écrire du code",
+    gt_carets: "Plusieurs curseurs",
+    gt_search: "Chercher et naviguer",
+    gt_lsp: "Comprendre le code",
+    gt_git: "Git",
+    gt_terminal: "Terminal",
+    gt_comfort: "Confort",
+    gt_all: "Tous les raccourcis",
+    gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez.",
+    gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez.",
+    gi_carets: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur.
+
+À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne.",
+    gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi).",
+    gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
+    gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation.",
+    gi_terminal: "Le terminal ouvre le shell de votre ordinateur dans le dossier du projet, en bas de la fenêtre. Ctrl+clic sur fichier:ligne dans la sortie d'un compilateur ouvre l'endroit. Le bouton « ? » du terminal en dit plus.",
+    gi_comfort: "VYRON est fait pour de longues journées : le mode concentration ne garde que le code, des pauses sont proposées pour les yeux, les thèmes clairs et sombres se changent d'une touche. Tout se règle dans les préférences, chaque réglage avec son explication.",
+    tip_lsp: "Laissez la souris sur un nom : son aide s'affiche. Ctrl+clic mène à sa définition.",
+    tip_rename: "F2 renomme une variable ou une fonction partout où elle sert, sans toucher aux autres.",
+    tip_carets: "Ctrl+D sur un mot sélectionne le suivant identique : tapez, et tous changent ensemble.",
+    tip_goto: "Ctrl+P puis quelques lettres ouvre n'importe quel fichier du projet.",
+    tip_terminal: "Ctrl+` ouvre le terminal et y revient ; encore une fois, et vous êtes dans le code.",
+    tip_git: "Cliquez sur une barre de couleur dans la marge pour voir ce qui a changé depuis la dernière validation.",
+    tip_problems: "F8 va à l'erreur suivante du fichier, avec son explication.",
+    tip_lines: "Alt+↑ et Alt+↓ déplacent la ligne ; Ctrl+/ la met en commentaire.",
+    tip_guide: "F1 ouvre le guide : chaque fonction expliquée, et tous les raccourcis.",
     lsp_renamed_one: "Renommé : {} changements dans ce fichier. Ctrl+Z annule.",
     l_inline_problems: "Problèmes en fin de ligne",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
@@ -1089,6 +1201,8 @@ pub static EN: Strings = Strings {
         "Restart the Language Servers",
         "Focus Mode",
         "Take a Break",
+        "Open the Guide",
+        "Every Keyboard Shortcut",
         "About VYRON",
     ],
     explorer: "Explorer",
@@ -1154,6 +1268,44 @@ pub static EN: Strings = Strings {
     themes_all: "All",
     themes_dark: "Dark",
     themes_light: "Light",
+    welcome_guide: "New here? {} opens the guide: every feature explained.",
+    guide_title: "VYRON guide",
+    guide_search: "Look for a command or a key…",
+    guide_try: "Try it",
+    guide_no_key: "no shortcut",
+    guide_nothing: "No command matches. Try another word, or a key like “F2”.",
+    guide_keys_note: "Every shortcut can be changed in the settings file, section [keybindings]: for example \"editor.rename\" = \"Mod+R\". Mod means Ctrl, or Cmd on a Mac.",
+    guide_help_hint: "{}: help",
+    guide_open: "Open the guide",
+    guide_more_tips: "More tips",
+    gt_start: "First steps",
+    gt_write: "Writing code",
+    gt_carets: "Several carets",
+    gt_search: "Find your way",
+    gt_lsp: "Understanding the code",
+    gt_git: "Git",
+    gt_terminal: "Terminal",
+    gt_comfort: "Comfort",
+    gt_all: "Every shortcut",
+    gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for.",
+    gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want.",
+    gi_carets: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret.
+
+With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column.",
+    gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too).",
+    gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there. If nothing happens, the status bar says which server to install.",
+    gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit.",
+    gi_terminal: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more.",
+    gi_comfort: "VYRON is made for long days: focus mode keeps only the code, breaks are offered for the eyes, light and dark themes change with one key. Everything is set in the preferences, each setting with its explanation.",
+    tip_lsp: "Rest the mouse on a name: its help shows. Ctrl+click goes to its definition.",
+    tip_rename: "F2 renames a variable or a function everywhere it is used, without touching the others.",
+    tip_carets: "Ctrl+D on a word selects the next same one: type, and all change together.",
+    tip_goto: "Ctrl+P then a few letters opens any file of the project.",
+    tip_terminal: "Ctrl+` opens the terminal and goes back to it; once more, and you are in the code.",
+    tip_git: "Click a colored bar in the margin to see what changed since the last commit.",
+    tip_problems: "F8 goes to the next error of the file, with its explanation.",
+    tip_lines: "Alt+↑ and Alt+↓ move the line; Ctrl+/ comments it out.",
+    tip_guide: "F1 opens the guide: every feature explained, and every shortcut.",
     lsp_renamed_one: "Renamed: {} changes in this file. Ctrl+Z undoes.",
     l_inline_problems: "Problems at the end of the line",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
@@ -1496,6 +1648,8 @@ pub static ES: Strings = Strings {
         "Reiniciar los servidores de lenguaje",
         "Modo concentración",
         "Tomar una pausa",
+        "Abrir la guía",
+        "Todos los atajos de teclado",
         "Acerca de VYRON",
     ],
     explorer: "Explorador",
@@ -1561,6 +1715,44 @@ pub static ES: Strings = Strings {
     themes_all: "Todos",
     themes_dark: "Oscuros",
     themes_light: "Claros",
+    welcome_guide: "¿Nuevo aquí? {} abre la guía: cada función explicada.",
+    guide_title: "Guía de VYRON",
+    guide_search: "Buscar un comando o una tecla…",
+    guide_try: "Probar",
+    guide_no_key: "sin atajo",
+    guide_nothing: "Ningún comando coincide. Pruebe otra palabra, o una tecla como «F2».",
+    guide_keys_note: "Cada atajo puede cambiarse en el archivo de ajustes, sección [keybindings]: por ejemplo \"editor.rename\" = \"Mod+R\". Mod significa Ctrl, o Cmd en Mac.",
+    guide_help_hint: "{}: ayuda",
+    guide_open: "Abrir la guía",
+    guide_more_tips: "Más consejos",
+    gt_start: "Primeros pasos",
+    gt_write: "Escribir código",
+    gt_carets: "Varios cursores",
+    gt_search: "Buscar y navegar",
+    gt_lsp: "Entender el código",
+    gt_git: "Git",
+    gt_terminal: "Terminal",
+    gt_comfort: "Comodidad",
+    gt_all: "Todos los atajos",
+    gi_start: "Abra una carpeta: es su proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno. ¿No sabe dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escriba unas letras de lo que busca.",
+    gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierra por error, VYRON pregunta antes. Deshacer retrocede tanto como quiera.",
+    gi_carets: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Ponga el cursor en una palabra y añada la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor.
+
+Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna.",
+    gi_search: "Busque en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona).",
+    gi_lsp: "Un servidor de lenguaje lee su código como el compilador: subraya los errores mientras escribe, sugiere lo que sigue, conoce cada definición. Deje el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
+    gi_git: "Git guarda el historial de sus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haga clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación.",
+    gi_terminal: "El terminal abre el shell de su ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre el lugar. El botón «?» del terminal explica más.",
+    gi_comfort: "VYRON está hecho para jornadas largas: el modo concentración solo deja el código, se proponen pausas para los ojos, los temas claros y oscuros cambian con una tecla. Todo se ajusta en las preferencias, cada ajuste con su explicación.",
+    tip_lsp: "Deje el ratón sobre un nombre: aparece su ayuda. Ctrl+clic lleva a su definición.",
+    tip_rename: "F2 renombra una variable o una función en todas partes donde se usa, sin tocar las demás.",
+    tip_carets: "Ctrl+D sobre una palabra selecciona la siguiente igual: escriba y todas cambian a la vez.",
+    tip_goto: "Ctrl+P y unas letras abre cualquier archivo del proyecto.",
+    tip_terminal: "Ctrl+` abre el terminal y vuelve a él; otra vez, y está en el código.",
+    tip_git: "Haga clic en una barra de color del margen para ver qué cambió desde la última confirmación.",
+    tip_problems: "F8 va al siguiente error del archivo, con su explicación.",
+    tip_lines: "Alt+↑ y Alt+↓ mueven la línea; Ctrl+/ la comenta.",
+    tip_guide: "F1 abre la guía: cada función explicada, y todos los atajos.",
     lsp_renamed_one: "Renombrado: {} cambios en este archivo. Ctrl+Z deshace.",
     l_inline_problems: "Problemas al final de la línea",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",

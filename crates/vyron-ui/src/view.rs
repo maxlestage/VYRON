@@ -196,6 +196,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
         crate::git::hunk_card(wb, &ctx, t, &colors, at);
     }
     crate::lsp::draw(wb, &ctx, t, &colors);
+    crate::guide::window(wb, &ctx, t, &colors);
 }
 
 /// The space between two islands.
@@ -353,7 +354,12 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
     });
     ui.menu_button(t.menu_help, |ui| {
+        item(ui, wb, t, CommandId::ShowGuide);
+        item(ui, wb, t, CommandId::ShowShortcuts);
         item(ui, wb, t, CommandId::CommandPalette);
+        ui.separator();
+        item(ui, wb, t, CommandId::LanguageServerInfo);
+        ui.separator();
         item(ui, wb, t, CommandId::About);
     });
 }
@@ -605,6 +611,21 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     }
                     None => {
                         ui.label(small(t.ready.to_owned(), colors.text_muted));
+                        if let Some(keys) = wb.keymap.label(CommandId::ShowGuide) {
+                            let hint = fill(t.guide_help_hint, &[&keys]);
+                            let r = ui
+                                .add(
+                                    Button::new(small(
+                                        format!("{}  {hint}", icons::QUESTION),
+                                        mix(colors.text_muted, colors.base, 0.25),
+                                    ))
+                                    .frame(false),
+                                )
+                                .on_hover_text(t.command(CommandId::ShowGuide));
+                            if r.clicked() {
+                                wb.queue.push(CommandId::ShowGuide);
+                            }
+                        }
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -1997,8 +2018,28 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                         .size(17.0)
                         .color(colors.text_muted),
                 );
+                ui.add_space(6.0);
+                let keys = wb.keymap.label(CommandId::ShowGuide).unwrap_or("F1");
+                let guide = ui.add(
+                    Button::new(
+                        RichText::new(format!(
+                            "{}  {}",
+                            icons::BOOK,
+                            fill(t.welcome_guide, &[&keys])
+                        ))
+                        .size(13.0)
+                        .color(colors.accent),
+                    )
+                    .frame(false),
+                );
+                if guide
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()
+                {
+                    wb.queue.push(CommandId::ShowGuide);
+                }
             });
-            ui.add_space(28.0);
+            ui.add_space(22.0);
             ui.horizontal(|ui| {
                 ui.add_space(margin);
                 ui.vertical(|ui| {
@@ -2010,14 +2051,14 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                             recent_card(wb, &mut cols[0], t, colors);
                             themes_card(wb, &mut cols[1], t, colors);
                             cols[1].add_space(12.0);
-                            tips(&mut cols[1], t, colors);
+                            tips(wb, &mut cols[1], t, colors);
                         });
                     } else {
                         recent_card(wb, ui, t, colors);
                         ui.add_space(12.0);
                         themes_card(wb, ui, t, colors);
                         ui.add_space(12.0);
-                        tips(ui, t, colors);
+                        tips(wb, ui, t, colors);
                     }
                     ui.add_space(14.0);
                     ui.vertical_centered(|ui| {
@@ -2268,12 +2309,14 @@ fn filter_chip(ui: &mut Ui, label: &str, selected: bool, colors: &Palette) -> bo
 }
 
 /// Three tips for a first time.
-fn tips(ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+fn tips(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let all = crate::guide::tips(t);
     card(colors).show(ui, |ui| {
         ui.set_width(ui.available_width());
         section_title(ui, t.welcome_tips, colors);
         ui.add_space(6.0);
-        for tip in [t.tip_palette, t.tip_settings, t.tip_focus] {
+        for k in 0..3 {
+            let tip = all[(wb.tip + k) % all.len()];
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icons::LIGHTBULB).color(colors.warning));
                 ui.add(
@@ -2281,6 +2324,19 @@ fn tips(ui: &mut Ui, t: &'static Strings, colors: &Palette) {
                 );
             });
         }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            if ui
+                .button(format!("{}  {}", icons::BOOK, t.guide_open))
+                .on_hover_text(wb.keymap.label(CommandId::ShowGuide).unwrap_or_default())
+                .clicked()
+            {
+                wb.queue.push(CommandId::ShowGuide);
+            }
+            if ui.button(t.guide_more_tips).clicked() {
+                wb.tip = (wb.tip + 3) % all.len();
+            }
+        });
     });
 }
 
