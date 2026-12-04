@@ -12,6 +12,7 @@ pub mod icons;
 pub mod keys;
 pub mod logo;
 pub mod look;
+pub mod matching;
 pub mod palette;
 pub mod view;
 pub mod workbench;

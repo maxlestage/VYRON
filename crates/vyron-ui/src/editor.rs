@@ -7,6 +7,7 @@
 use crate::document::Document;
 use crate::highlight::{self, Kind, Span};
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
+use crate::matching;
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
     Align2, Color32, Event, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Pos2,
@@ -31,6 +32,10 @@ pub struct Options {
     pub indent_guides: bool,
     /// The caret glides.
     pub smooth_caret: bool,
+    /// A frame around the bracket at the caret and the one that matches it.
+    pub match_brackets: bool,
+    /// The other places of the word under the caret are lit.
+    pub highlight_occurrences: bool,
 }
 
 /// What happened in the editor during a frame.
@@ -310,6 +315,34 @@ pub fn show(
             .start_of(first.min(lines - 1), language, |i| rope.line(i));
         let guide = mix(colors.background, colors.text_muted, 0.2);
         let mut indent = 0;
+
+        // The word under the caret, when nothing is selected, and the
+        // brackets around it.
+        let caret_at = selection.head;
+        let word: Option<Vec<char>> = if options.highlight_occurrences && range.is_empty() {
+            let line: Vec<char> = rope.line(caret_line).chars().collect();
+            matching::word_at(&line, caret_col)
+                .filter(|(a, b)| b - a >= 2)
+                .map(|(a, b)| line[a..b].to_vec())
+        } else {
+            None
+        };
+        let brackets: Vec<(usize, usize)> = if options.match_brackets && range.is_empty() {
+            let from = caret_at.saturating_sub(matching::REACH);
+            let to = (caret_at + matching::REACH).min(rope.len_chars());
+            let window: Vec<char> = rope.slice(from, to).chars().collect();
+            matching::matching_bracket(&window, caret_at - from)
+                .map(|(a, b)| {
+                    [a + from, b + from]
+                        .map(|at| doc.buffer.position_of(at))
+                        .to_vec()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let lit = mix(colors.background, colors.accent, 0.16);
+        let frame = mix(colors.background, colors.accent, 0.7);
         let mut caret_rect = None;
         for line in first..last {
             let y = origin.y + line as f32 * row;
@@ -350,6 +383,35 @@ pub fn show(
                     3.0,
                     colors.selection,
                 );
+            }
+
+            // The other places of the word under the caret.
+            if let Some(word) = &word {
+                let chars: Vec<char> = text.chars().collect();
+                for at in matching::occurrences(&chars, word) {
+                    let a = origin.x + laid.x_of(at);
+                    let b = origin.x + laid.x_of(at + word.len());
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(a - 1.0, y + 1.0), pos2(b + 1.0, y + row - 1.0)),
+                        3.0,
+                        lit,
+                    );
+                }
+            }
+            // The brackets that match.
+            for &(l, c) in &brackets {
+                if l == line {
+                    let a = origin.x + laid.x_of(c);
+                    let b = origin.x + laid.x_of(c + 1);
+                    let cell = Rect::from_min_max(pos2(a, y + 1.0), pos2(b, y + row - 1.0));
+                    painter.rect_filled(cell, 3.0, lit);
+                    painter.rect_stroke(
+                        cell,
+                        3.0,
+                        Stroke::new(1.0, frame),
+                        egui::StrokeKind::Inside,
+                    );
+                }
             }
 
             painter.galley(

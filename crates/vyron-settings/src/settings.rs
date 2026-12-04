@@ -89,6 +89,10 @@ pub struct EditorSettings {
     pub indent_guides: bool,
     /// The caret glides to where it goes.
     pub smooth_caret: bool,
+    /// A frame around the bracket at the caret and the one that matches it.
+    pub match_brackets: bool,
+    /// The other places of the word under the caret are lit.
+    pub highlight_occurrences: bool,
 }
 
 impl Default for EditorSettings {
@@ -102,6 +106,8 @@ impl Default for EditorSettings {
             minimap: true,
             indent_guides: true,
             smooth_caret: true,
+            match_brackets: true,
+            highlight_occurrences: true,
         }
     }
 }
