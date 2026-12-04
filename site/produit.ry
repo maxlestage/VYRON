@@ -228,7 +228,7 @@ fn confort(lang) = do
     div({class: "ps-wrap reveal"}, [island(pause.component {textes: c.pause})])
     h3({class: "syn-title reveal"}, [c.couleurs_titre])
     p({class: "syn-lead reveal"}, [c.couleurs_lead])
-    ul({class: "syn-chips reveal"} couleurs_code.map { |[cle couleur italique]| li({class: (if italique then "it" else "") style: {"--c": couleur}}, [cle]) })
+    ul({class: "syn-chips reveal"} couleurs_code.map { |[cle couleur italique]| li({class: (if italique then "it" else "") + (if cle == "comment" then " lo" else "") style: {"--c": couleur}}, [cle]) })
   ])
 end
 

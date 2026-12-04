@@ -514,16 +514,18 @@ main, .site-footer { overflow-x: clip; }
 /* The theme island. */
 .themer { display: grid; gap: 16px; }
 .mini-ide {
-  --ib: #0b0d18; --ip: #11142a; --it: #d7dbf7; --ik: #c792ff; --if: #7cf8ff; --ity: #ffcb6b; --is: #a5f28c; --ic: #7b84b0; --ia: #8b5cff; --ist: #3d2bb8;
+  --ib: #14161f; --ip: #171925; --it: #d9dcec; --ik: #b69bff; --if: #7fb3ff; --ity: #5fe0c8; --is: #a6e07a; --ic: #7b84a6; --ia: #8b7cff; --ist: #0b0c12;
   border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2); background: var(--ib); color: var(--it);
   box-shadow: 0 30px 70px -30px var(--ia);
   transition: background .6s var(--ease), color .6s, box-shadow .6s;
 }
 .mini-ide * { transition: background .6s var(--ease), color .6s var(--ease), border-color .6s; }
-.th-aube { --ib: #fff7f0; --ip: #fde7d8; --it: #3a2a2a; --ik: #c2410c; --if: #0e7490; --ity: #a16207; --is: #15803d; --ic: #a8a29e; --ia: #fb923c; --ist: #ea580c; }
-.th-neon { --ib: #07010f; --ip: #14052a; --it: #f5e9ff; --ik: #ff2bd6; --if: #00fff0; --ity: #fff700; --is: #39ff14; --ic: #7a5a9a; --ia: #ff2bd6; --ist: #9d00ff; }
-.th-papier { --ib: #fbfbf8; --ip: #efefe9; --it: #23252b; --ik: #6d28d9; --if: #1d4ed8; --ity: #b45309; --is: #047857; --ic: #9ca3af; --ia: #94a3b8; --ist: #334155; }
-.th-foret { --ib: #08140f; --ip: #0e2219; --it: #d9f2e3; --ik: #7dd3a8; --if: #a7f3d0; --ity: #fde68a; --is: #bef264; --ic: #4d7c63; --ia: #22c55e; --ist: #166534; }
+/* The real themes of VYRON (themes/*.toml): background, panels, text,
+   keyword, function, type, string, comment, accent, and the base under the
+   islands for the status bar. */
+.th-light { --ib: #faf9f6; --ip: #f2f1ed; --it: #25262f; --ik: #7c3aed; --if: #1d4ed8; --ity: #0f766e; --is: #15803d; --ic: #8a8c99; --ia: #6a4cff; --ist: #e6e5e1; }
+.th-ember { --ib: #1b1715; --ip: #1f1a18; --it: #eadccd; --ik: #ea9a97; --if: #9ccfd8; --ity: #e9c46a; --is: #b5d98a; --ic: #7e6f64; --ia: #ff9e64; --ist: #100d0c; }
+.th-aurora { --ib: #10141c; --ip: #131822; --it: #d9dcec; --ik: #3ef0a0; --if: #7fb3ff; --ity: #a78bfa; --is: #a6e07a; --ic: #646b8a; --ia: #3ef0a0; --ist: #090c10; }
 .mi-top { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: var(--ip); }
 .mi-top i { width: 9px; height: 9px; border-radius: 50%; background: #ff5f57; }
 .mi-top i:nth-child(2) { background: #febc2e; } .mi-top i:nth-child(3) { background: #28c840; }
@@ -536,17 +538,16 @@ main, .site-footer { overflow-x: clip; }
 .mi-code b { font-weight: 500; }
 .mi-code .k { color: var(--ik); } .mi-code .f { color: var(--if); } .mi-code .t { color: var(--ity); } .mi-code .s { color: var(--is); } .mi-code .c { color: var(--ic); font-style: italic; }
 .mi-ai { display: none; }
-.mi-status { display: flex; justify-content: space-between; padding: 4px 10px; background: var(--ist); color: #fff; font: 600 .64rem var(--mono); }
+.mi-status { display: flex; justify-content: space-between; padding: 4px 10px; background: var(--ist); color: var(--it); font: 600 .64rem var(--mono); }
 .theme-picker { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); font-size: .85rem; transition: transform .3s var(--spring), border-color .3s, background .3s; }
 .swatch:hover { transform: translateY(-2px); }
 .swatch[aria-checked="true"] { border-color: var(--cyan); background: rgba(124,248,255,.1); box-shadow: 0 0 0 3px rgba(124,248,255,.12); }
 .sw-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); }
-.sw-nuit .sw-dot { background: linear-gradient(135deg, #0b0d18, #8b5cff); }
-.sw-aube .sw-dot { background: linear-gradient(135deg, #fff7f0, #fb923c); }
-.sw-neon .sw-dot { background: linear-gradient(135deg, #ff2bd6, #00fff0); }
-.sw-papier .sw-dot { background: linear-gradient(135deg, #fbfbf8, #94a3b8); }
-.sw-foret .sw-dot { background: linear-gradient(135deg, #08140f, #22c55e); }
+.sw-dark .sw-dot { background: linear-gradient(135deg, #14161f, #8b7cff); }
+.sw-light .sw-dot { background: linear-gradient(135deg, #faf9f6, #6a4cff); }
+.sw-ember .sw-dot { background: linear-gradient(135deg, #1b1715, #ff9e64); }
+.sw-aurora .sw-dot { background: linear-gradient(135deg, #10141c, #3ef0a0); }
 
 /* ── Editing engine ────────────────────────────────────────────────── */
 
@@ -1680,6 +1681,8 @@ body { font-size: 17px; }
 .syn-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 1040px; margin: 0 auto; padding: 0; list-style: none; }
 .syn-chips li { min-width: 0; padding: 5px 11px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--c) 30%, transparent); background: color-mix(in srgb, var(--c) 9%, rgba(12,13,26,.7)); color: var(--c); font: 500 .8rem var(--mono); overflow-wrap: anywhere; }
 .syn-chips li.it { font-style: italic; }
+/* Comments are meant to be quiet, but the label must stay readable. */
+.syn-chips li.lo { color: color-mix(in srgb, var(--c) 72%, #fff); }
 
 /* ── Comfort: the breaks, to try ─────────────────────────────────── */
 
