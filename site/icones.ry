@@ -43,8 +43,9 @@ eclair = _svg("<path d='M13 2 4 14h7l-1 8 9-12h-7z'/>")
 ## that takes no room): every logo of the page points to them.
 defs = raw("<svg class='svg-defs' width='0' height='0' aria-hidden='true' focusable='false'><defs><linearGradient id='lg-v' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#7cf8ff'/><stop offset='.5' stop-color='#8b5cff'/><stop offset='1' stop-color='#ff4fd8'/></linearGradient></defs></svg>")
 
-## The VYRON mark: a V cut like a blade, in a hexagon.
-logo = raw("<svg class='logo' viewBox='0 0 64 64' aria-hidden='true'><path class='logo-ring' d='M32 4 56 18v28L32 60 8 46V18z' fill='none' stroke='url(#lg-v)' stroke-width='2.5'/><path class='logo-v' d='M19 20h8l5 15 5-15h8L35 46h-6z' fill='url(#lg-v)'/></svg>")
+## The VYRON mark: a faceted V, from cyan to pink, followed by the caret of
+## an editor, in a rounded tile.
+logo = raw("<svg class='logo' viewBox='0 0 128 128' aria-hidden='true'><rect class='logo-tile' x='6' y='6' width='116' height='116' rx='28' fill='#0d0e1c' fill-opacity='.55'/><rect class='logo-ring' x='6' y='6' width='116' height='116' rx='28' fill='none' stroke='url(#lg-v)' stroke-width='4'/><g class='logo-v'><path d='M18 30H42L60 80 78 30H102L71 100H49Z' fill='url(#lg-v)'/><path d='M42 30 60 80V100H49L18 30Z' fill='#fff' opacity='.2'/><rect class='logo-caret' x='96' y='70' width='10' height='30' rx='2.5' fill='#7cf8ff'/></g></svg>")
 
 fn icone(nom) = match nom
   "curseur" -> curseur

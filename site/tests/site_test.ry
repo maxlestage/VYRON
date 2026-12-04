@@ -148,16 +148,16 @@ test "the roadmap shows a real screenshot of phase 1, in three languages"
   assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
 end
 
-test "the features show Neovim mode and convert the settings of VS Code, in three languages"
+test "the features show the comfort of VYRON and its 36 colors, in three languages"
   fr = client.get("/features").body
-  assert(fr.contains("/static/img/vyron-nvim-1280.webp") "the screenshot of Neovim mode")
-  assert(fr.contains("Vos habitudes viennent avec vous.") "its title")
-  assert(fr.contains("editor.minimap.enabled") "the settings.json of the island")
-  assert(fr.contains("tab_size = 2") "the settings.toml it gives at first")
-  assert(fr.contains("Cargo.toml") "the explorer with its nested files")
-  assert(client.get("/en/features").body.contains("Your habits come with you.") "in English")
-  assert(client.get("/es/features").body.contains("Sus costumbres vienen con usted.") "in Spanish")
-  assert_eq(client.get("/static/img/vyron-nvim-720.webp").status 200)
+  assert(fr.contains("/static/img/vyron-confort-1280.webp") "the screenshot of focus mode")
+  assert(fr.contains("Une interface faite pour vos longues journées.") "its title")
+  assert(fr.contains("function_definition") "the kinds of colors")
+  assert(fr.contains("#7cf8ff") "with their colors")
+  assert(not fr.contains("Neovim") and not fr.contains("VS Code") "no other editor is proposed")
+  assert(client.get("/en/features").body.contains("An interface made for your long days.") "in English")
+  assert(client.get("/es/features").body.contains("Una interfaz hecha para sus jornadas largas.") "in Spanish")
+  assert_eq(client.get("/static/img/vyron-confort-720.webp").status 200)
 end
 
 test "the technical decisions are locked, and say which option won"
