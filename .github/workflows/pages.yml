@@ -35,7 +35,7 @@ jobs:
             echo "on=true" >> "$GITHUB_OUTPUT"
           else
             echo "on=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::GitHub Pages is not turned on: Settings → Pages → Source: GitHub Actions. The site is on Heroku meanwhile."
+            echo "::notice::GitHub Pages is not turned on: Settings → Pages → Source: GitHub Actions."
           fi
 
   build:

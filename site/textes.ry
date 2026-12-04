@@ -219,7 +219,7 @@ fr = {
   mentions_lead: "Qui publie ce site, et qui l'héberge."
   mentions_texte: [
     ["Éditeur" "Ce site présente VYRON, un projet de Maxime Nathan Lestage. Pour toute question : la page des problèmes du dépôt GitHub du projet."]
-    ["Hébergement" "Le site est servi par Facile, le framework web de Rythme, sur GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, États-Unis) ou sur Heroku (Salesforce, Inc.)."]
+    ["Hébergement" "Le site est construit avec Facile, le framework web de Rythme, et publié sur GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, États-Unis)."]
     ["Propriété intellectuelle" "Le nom VYRON, son logo et les textes de ce site appartiennent à leur auteur. Le code du site est publié dans le dépôt du projet."]
   ]
   vie_privee_lead: "Ce que ce site garde de vous : rien."
@@ -443,7 +443,7 @@ en = {
   mentions_lead: "Who publishes this site, and who hosts it."
   mentions_texte: [
     ["Publisher" "This site presents VYRON, a project by Maxime Nathan Lestage. For any question: the issues page of the project's GitHub repository."]
-    ["Hosting" "The site is served by Facile, the web framework of Rythme, on GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, USA) or on Heroku (Salesforce, Inc.)."]
+    ["Hosting" "The site is built with Facile, the web framework of Rythme, and published on GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, USA)."]
     ["Intellectual property" "The VYRON name, its logo and the texts of this site belong to their author. The code of the site is published in the project's repository."]
   ]
   vie_privee_lead: "What this site keeps about you: nothing."
@@ -667,7 +667,7 @@ es = {
   mentions_lead: "Quién publica este sitio y quién lo aloja."
   mentions_texte: [
     ["Editor" "Este sitio presenta VYRON, un proyecto de Maxime Nathan Lestage. Para cualquier pregunta: la página de incidencias del repositorio GitHub del proyecto."]
-    ["Alojamiento" "El sitio lo sirve Facile, el framework web de Rythme, en GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, EE. UU.) o en Heroku (Salesforce, Inc.)."]
+    ["Alojamiento" "El sitio está construido con Facile, el framework web de Rythme, y publicado en GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, EE. UU.)."]
     ["Propiedad intelectual" "El nombre VYRON, su logotipo y los textos de este sitio pertenecen a su autor. El código del sitio se publica en el repositorio del proyecto."]
   ]
   vie_privee_lead: "Lo que este sitio guarda de ti: nada."

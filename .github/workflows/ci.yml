@@ -3,7 +3,7 @@ name: CI
 # Checks and tests the site (written in Rythme with Facile), tries its static
 # export, then merges the branch into master by itself: nothing to do from a
 # phone but push. A branch whose name starts with wip/ is tested and never
-# merged. After the merge, the site is published (pages.yml, heroku.yml).
+# merged. After the merge, the site is published on GitHub Pages (pages.yml).
 
 on:
   push:
@@ -65,7 +65,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         # A workflow that has just reached master can take a few seconds to be known.
         run: |
-          for wf in pages.yml heroku.yml; do
+          for wf in pages.yml; do
             for i in 1 2 3 4 5 6; do
               gh workflow run "$wf" --ref master && break
               [ "$i" = 6 ] && { echo "::error::$wf could not be started"; exit 1; }
