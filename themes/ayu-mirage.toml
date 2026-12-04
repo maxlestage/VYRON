@@ -1,0 +1,68 @@
+# Ayu Mirage: Ayu between night and day, in blue and gold.#
+# The colors of Ayu, by Ike Ku and its contributors (github.com/ayu-theme),
+# under the MIT license: Copyright (c) 2016 Ike Ku. Permission is hereby
+# granted, free of charge, to any person obtaining a copy of this software and
+# associated documentation files, to deal in the Software without
+# restriction; the above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software. THE SOFTWARE
+# IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+name = "Ayu Mirage"
+kind = "dark"
+
+[colors]
+background = "#1f2430"
+surface = "#1c212b"
+surface_alt = "#242936"
+border = "#2b3140"
+text = "#cccac2"
+text_muted = "#8a919e"
+accent = "#ffcc66"
+accent_text = "#1f2430"
+selection = "#409fff40"
+caret = "#ffcc66"
+line_highlight = "#ffffff08"
+gutter = "#59606e"
+gutter_active = "#b8cfe6"
+error = "#ff6666"
+warning = "#ffd173"
+success = "#87d96c"
+info = "#73d0ff"
+
+# The colors of the code, by kind.
+[syntax]
+text = "#cccac2"
+keyword = "#ffad66"
+control = "#ffad66"
+operator = "#f29e74"
+punctuation = "#8a919e"
+bracket1 = "#ffd173"
+bracket2 = "#dfbfff"
+bracket3 = "#5ccfe6"
+type = "#73d0ff"
+builtin = "#5ccfe6"
+function = "#ffd173"
+function_definition = "#ffd173"
+method = "#ffd173"
+property = "#5ccfe6"
+parameter = "#ffdfb3"
+variable = "#cccac2"
+namespace = "#73d0ff"
+constant = "#dfbfff"
+number = "#dfbfff"
+string = "#d5ff80"
+escape = "#95e6cb"
+interpolation = "#95e6cb"
+comment = "#6e7c8f"
+doc_comment = "#6e7c8f"
+todo = "#ffcc66"
+macro = "#ffd173"
+attribute = "#ffdfb3"
+lifetime = "#ffad66"
+tag = "#5ccfe6"
+heading = "#f28779"
+emphasis = "#ffdfb3"
+strong = "#ffad66"
+link = "#73d0ff"
+url = "#5ccfe6"
+code = "#d5ff80"
+quote = "#6e7c8f"

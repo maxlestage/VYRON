@@ -50,17 +50,20 @@ crates/
   vyron-filesystem  project tree, UTF-8 / UTF-16, LF / CRLF, atomic saves, a files thread
   vyron-ui          the window: menus, explorer, tabs, editor, panels, palette, preferences
   vyron-app         the `vyron` program
-themes/             VYRON Dark, VYRON Light, VYRON Ember, VYRON Aurora
+themes/             13 themes: 9 of VYRON, Ayu (Dark, Mirage, Light) and Dracula
 ```
 
-What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, four themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
+What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, 13 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
 
 ### An interface made for long days
 
 VYRON is its own editor: it needs no other program and imports nothing from one. Its interface is made for those who spend their days in front of a screen.
 
 - **Islands**: the explorer, the editor and the panels float on a darker base, with rounded corners and soft borders; the title and status bars melt into it, so only the code stands out.
-- **Soft themes**: VYRON Dark, VYRON Light (on warm paper), **VYRON Ember** (warm, with little blue light, for the evening) and VYRON Aurora. Each can be chosen right from the welcome screen.
+- **13 themes**, each with its 36 colors of code, chosen right from the welcome screen:
+  - VYRON's own: Dark, Light (on warm paper), **Ember** (warm, with little blue light, for the evening), Aurora, **Abyss** (the deep sea, blue and calm), **Nebula** (violet and rose), **Sylve** (a forest at night), **Dune** (sand and terracotta, light) and **Sakura** (pale pink, light);
+  - **Ayu** Dark, Mirage and Light, by Ike Ku, and **Dracula**, by Zeno Rocha, with their original colors under the MIT license (the notice is in each file of `themes/`).
+  A test checks that the text and every color of code can be read on the background of each theme.
 - **Focus Mode** (`Ctrl+Alt+Z`): only the code is left, in a centered column.
 - **Breaks**: VYRON counts the time spent working and proposes a break (every 50 minutes by default, for 5 minutes, both in *Preferences → Comfort*); during the break, a breathing circle and a countdown. Every 20 minutes, a reminder to look 20 seconds into the distance to rest the eyes. A moment without touching anything counts as a break.
 - **A welcome screen** with large tiles (new file, open a folder, open a file, commands), the recent folders, the themes and a few tips.

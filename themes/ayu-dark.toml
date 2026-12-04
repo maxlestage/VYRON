@@ -1,0 +1,68 @@
+# Ayu Dark: a simple theme with bright colors, on a night of ink.#
+# The colors of Ayu, by Ike Ku and its contributors (github.com/ayu-theme),
+# under the MIT license: Copyright (c) 2016 Ike Ku. Permission is hereby
+# granted, free of charge, to any person obtaining a copy of this software and
+# associated documentation files, to deal in the Software without
+# restriction; the above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software. THE SOFTWARE
+# IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+name = "Ayu Dark"
+kind = "dark"
+
+[colors]
+background = "#0d1017"
+surface = "#0f131a"
+surface_alt = "#131721"
+border = "#1b1f29"
+text = "#bfbdb6"
+text_muted = "#7a7f88"
+accent = "#e6b450"
+accent_text = "#0d1017"
+selection = "#409fff40"
+caret = "#e6b450"
+line_highlight = "#ffffff08"
+gutter = "#4a505a"
+gutter_active = "#acb6bf"
+error = "#d95757"
+warning = "#ffb454"
+success = "#7fd962"
+info = "#59c2ff"
+
+# The colors of the code, by kind.
+[syntax]
+text = "#bfbdb6"
+keyword = "#ff8f40"
+control = "#ff8f40"
+operator = "#f29668"
+punctuation = "#8a8f98"
+bracket1 = "#ffb454"
+bracket2 = "#d2a6ff"
+bracket3 = "#39bae6"
+type = "#59c2ff"
+builtin = "#39bae6"
+function = "#ffb454"
+function_definition = "#ffb454"
+method = "#ffb454"
+property = "#39bae6"
+parameter = "#e6b673"
+variable = "#bfbdb6"
+namespace = "#59c2ff"
+constant = "#d2a6ff"
+number = "#d2a6ff"
+string = "#aad94c"
+escape = "#95e6cb"
+interpolation = "#95e6cb"
+comment = "#5c6773"
+doc_comment = "#5c6773"
+todo = "#e6b450"
+macro = "#ffb454"
+attribute = "#e6b673"
+lifetime = "#ff8f40"
+tag = "#39bae6"
+heading = "#f07178"
+emphasis = "#e6b673"
+strong = "#ff8f40"
+link = "#59c2ff"
+url = "#39bae6"
+code = "#aad94c"
+quote = "#5c6773"

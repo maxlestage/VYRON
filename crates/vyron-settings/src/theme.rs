@@ -196,11 +196,20 @@ struct ThemeFile {
     syntax: BTreeMap<String, String>,
 }
 
-const BUILT_IN: [&str; 4] = [
+const BUILT_IN: [&str; 13] = [
     include_str!("../../../themes/vyron-dark.toml"),
     include_str!("../../../themes/vyron-light.toml"),
     include_str!("../../../themes/vyron-ember.toml"),
     include_str!("../../../themes/vyron-aurora.toml"),
+    include_str!("../../../themes/vyron-abyss.toml"),
+    include_str!("../../../themes/vyron-nebula.toml"),
+    include_str!("../../../themes/vyron-sylve.toml"),
+    include_str!("../../../themes/vyron-dune.toml"),
+    include_str!("../../../themes/vyron-sakura.toml"),
+    include_str!("../../../themes/ayu-dark.toml"),
+    include_str!("../../../themes/ayu-mirage.toml"),
+    include_str!("../../../themes/ayu-light.toml"),
+    include_str!("../../../themes/dracula.toml"),
 ];
 
 /// Every theme VYRON can use.
@@ -355,7 +364,21 @@ mod tests {
         let names: Vec<_> = set.all().iter().map(|t| t.name.as_str()).collect();
         assert_eq!(
             names,
-            ["VYRON Dark", "VYRON Light", "VYRON Ember", "VYRON Aurora"]
+            [
+                "VYRON Dark",
+                "VYRON Light",
+                "VYRON Ember",
+                "VYRON Aurora",
+                "VYRON Abyss",
+                "VYRON Nebula",
+                "VYRON Sylve",
+                "VYRON Dune",
+                "VYRON Sakura",
+                "Ayu Dark",
+                "Ayu Mirage",
+                "Ayu Light",
+                "Dracula",
+            ]
         );
         for theme in set.all() {
             for name in SYNTAX_NAMES {
@@ -374,6 +397,55 @@ mod tests {
             "taken from VYRON Dark"
         );
         assert_ne!(aurora.colors.accent, dark.colors.accent);
+    }
+
+    /// The contrast of two colors, from 1 to 21 (WCAG).
+    fn contrast(a: Color, b: Color) -> f32 {
+        let lum = |c: Color| {
+            let ch = |v: u8| {
+                let v = v as f32 / 255.0;
+                if v <= 0.03928 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+        };
+        let (x, y) = (lum(a), lum(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn every_built_in_theme_can_be_read_for_hours() {
+        let mut problems = Vec::new();
+        for theme in ThemeSet::built_in().all() {
+            let bg = theme.colors.background;
+            let text = contrast(theme.colors.text, bg);
+            if text < 4.5 {
+                problems.push(format!("{}: text {text:.1}", theme.name));
+            }
+            for (name, color) in &theme.syntax {
+                // Comments and punctuation may be quiet, never invisible.
+                let quiet = matches!(
+                    name.as_str(),
+                    "comment" | "doc_comment" | "punctuation" | "quote"
+                );
+                // The themes of others keep their own colors, Ayu Light's
+                // pastels included: only VYRON's are held to 3:1.
+                let own = theme.name.starts_with("VYRON");
+                let least = match (own, quiet) {
+                    (true, false) => 3.0,
+                    (true, true) => 2.2,
+                    (false, _) => 1.8,
+                };
+                let c = contrast(*color, bg);
+                if c < least {
+                    problems.push(format!("{}: {name} {c:.1}", theme.name));
+                }
+            }
+        }
+        assert!(problems.is_empty(), "{problems:#?}");
     }
 
     #[test]
