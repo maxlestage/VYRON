@@ -36,12 +36,18 @@ fn _puces(lang) = ul({class: "nf-chips"} contenu.ordre.enumerate.map { |[i o]|
   li({style: {"--i": i}}, [a({class: "nf-chip" href: textes.lien(lang o) style: {"--h": pg.teinte}}, [icones.icone(pg.icone) pg.nom])])
 })
 
+## What the 404 island needs in a language: its texts and the pages to suggest.
+fn _perdu(l) = {
+  textes: textes.textes(l).perdu
+  pages: contenu.ordre.map { |o|
+    pg = contenu.page_info(l o)
+    {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
+  }
+}
+
 fn introuvable(lang) = do
   t = textes.textes(lang)
-  pages = contenu.ordre.map { |o|
-    pg = contenu.page_info(lang o)
-    {slug: slice(o 1) href: textes.lien(lang o) nom: pg.nom teinte: pg.teinte}
-  }
+  langues = {fr: _perdu("fr") en: _perdu("en") es: _perdu("es")}
   mise_en_page.document(lang "/" mise_en_page.reglages({title: Some("404 · VYRON") status: 404}) [
     section({class: "section not-found"}, [
       div({class: "nf-stars" "aria-hidden": "true"}, (0..18).map { |i| span({style: {"--i": i "--x": "{i * 47 % 100}%" "--y": "{i * 29 % 100}%"}}, []) })
@@ -49,7 +55,7 @@ fn introuvable(lang) = do
         p({class: "big-404" "aria-hidden": "true"}, [span({class: "d4"}, ["4"]) span({class: "zero"}, [span({class: "zero-orbit"}, []) icones.logo]) span({class: "d4 r"}, ["4"])])
         h1({class: "section-title"}, [t.introuvable_titre])
         p({class: "section-lead"}, [t.introuvable_texte])
-        island(perdu.component {textes: t.perdu pages})
+        island(perdu.component {langues lang})
         p([a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " t.accueil])])
         h2({class: "nf-title"}, [t.introuvable_toutes])
         _puces(lang)

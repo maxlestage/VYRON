@@ -3,7 +3,9 @@
 
 type Message = Lieu(loc)
 
-fn init(props) = with_effects({t: props.textes pages: props.pages chemin: "" proche: None}, [location(Lieu)])
+## The texts and the pages of every language: on GitHub Pages there is only one
+## 404 page, so the language comes from the address.
+fn init(props) = with_effects({langues: props.langues t: props.langues[props.lang].textes pages: props.langues[props.lang].pages chemin: "" proche: None}, [location(Lieu)])
 
 ## The pairs of letters of a word: "faq" → ["fa" "aq"].
 fn _paires(texte) = do
@@ -24,7 +26,10 @@ end
 fn update(etat message) = match message
   Lieu(loc) -> do
     mots = split(loc.path "/").filter { |m| m != "" }
-    {..etat chemin: loc.path proche: _proche(etat.pages unwrap_or(mots.last ""))}
+    avant = mots.take(max(0 len(mots) - 1))
+    lang = if avant.contains("en") then "en" else if avant.contains("es") then "es" else "fr"
+    l = etat.langues[lang]
+    {..etat t: l.textes pages: l.pages chemin: loc.path proche: _proche(l.pages unwrap_or(mots.last ""))}
   end
 end
 
