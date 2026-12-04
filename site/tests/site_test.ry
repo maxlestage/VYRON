@@ -2,6 +2,7 @@
 # in memory, without opening a port.
 
 use ../client/chercher
+use ../client/comprendre
 
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
@@ -149,6 +150,9 @@ test "the roadmap shows a real screenshot of phase 1, in three languages"
   assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
   assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
   assert(client.get("/roadmap").body.contains("rechercher dans tout le projet") "the search of the project")
+  assert(client.get("/roadmap").body.contains("Serveurs de langage : erreurs en direct") "the language servers in French")
+  assert(client.get("/en/roadmap").body.contains("Help everywhere: F1 guide") "the help in English")
+  assert(client.get("/es/roadmap").body.contains("Varios cursores") "the multiple cursors in Spanish")
 end
 
 test "the features show the comfort of VYRON and its 36 colors, in three languages"
@@ -221,4 +225,49 @@ test "the palette knows the commands to go to a file and to a line"
   assert(client.get("/features").body.contains("21 / 21") "every command is counted")
   assert(client.get("/en/features").body.contains("Go to File") "in English")
   assert(client.get("/es/features").body.contains("Ir al archivo") "in Spanish")
+end
+
+test "the language servers can be tried on the features, in three languages"
+  page = client.get("/features").body
+  assert(page.contains("data-component=\"comprendre\"") "the island of the language servers")
+  assert(page.contains("Le code expliqué pendant que vous tapez.") "its title in French")
+  assert(page.contains("types incompatibles") "the error at the end of its line")
+  assert(client.get("/en/features").body.contains("Your code explained as you type.") "in English")
+  assert(client.get("/es/features").body.contains("El código explicado mientras escribe.") "in Spanish")
+end
+
+test "the code of the language servers is cut into colored pieces"
+  assert_eq(comprendre.jetons("    let n: u32 = 12;") [["e" "    "] ["k" "let"] ["e" " "] ["w" "n"] ["p" ":"] ["e" " "] ["t" "u32"] ["e" " "] ["p" "="] ["e" " "] ["n" "12"] ["p" ";"]])
+  assert_eq(comprendre.jetons("x = \"a b\";") [["w" "x"] ["e" " "] ["p" "="] ["e" " "] ["s" "\"a b\""] ["p" ";"]])
+  assert_eq(comprendre.jetons("  // un mot") [["c" "  // un mot"]])
+end
+
+test "the language server island explains, renames and fixes"
+  t = {
+    code: ["fn total(prix: u32) -> u32 \{ prix \}" "let somme = total(1);" "let x: u32 = \"a\";"]
+    symboles: [["total" "fn total(prix: u32) -> u32" "Le total." 0] ["prix" "prix: u32" "Le prix." 0] ["somme" "let somme: u32" "La somme." 1]]
+    erreur: {ligne: 2 valeur: "\"a\"" remplacement: "0" court: "types" message: "Types incompatibles." correction: "Écrire 0"}
+    renomme: "\{n} changements" invalide: "invalide" existe: "pris" corrige_note: "corrigé"
+  }
+  e = comprendre.init({textes: t})
+  assert_eq(comprendre.usages(e "total") 2)
+  assert_eq(comprendre.usages(e "prix") 2)
+  aide = comprendre.update(e comprendre.Choisir("total"))
+  assert_eq(aide.vue "aide")
+  assert_eq(comprendre.update(aide comprendre.Definition).def Some("total"))
+  r = comprendre.update(aide comprendre.Renommer)
+  assert_eq(r.vue "renommer")
+  assert_eq(r.saisie "total")
+  pris = comprendre.update(comprendre.update(r comprendre.Saisie("somme")) comprendre.Valider)
+  assert_eq(pris.note Some("pris"))
+  faux = comprendre.update(comprendre.update(r comprendre.Saisie("2x")) comprendre.Valider)
+  assert_eq(faux.note Some("invalide"))
+  fait = comprendre.update(comprendre.update(r comprendre.Saisie("montant")) comprendre.Touche("Enter"))
+  assert_eq(comprendre.nom(fait "total") "montant")
+  assert_eq(fait.note Some("2 changements"))
+  assert_eq(fait.vue "aide")
+  corrige = comprendre.update(e comprendre.Corriger)
+  assert(corrige.corrige "the error is fixed")
+  assert_eq(corrige.note Some("corrigé"))
+  assert_eq(comprendre.update(fait comprendre.Rendre).noms e.noms)
 end

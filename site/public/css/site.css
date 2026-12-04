@@ -822,6 +822,34 @@ kbd { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line-2); bor
 .ch-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: .76rem; color: var(--muted); }
 .ch-reset { min-height: 30px; font-family: var(--sans); }
 
+/* Understanding the code: the language server of VYRON, over a few lines of Rust. */
+.lsp-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); font: .76rem var(--mono); color: var(--muted); }
+.lsp-file { color: var(--text); font-weight: 600; }
+.lsp-count { color: var(--muted); }
+.lsp-count.bad { color: #ff6b81; }
+.lsp-server { margin-left: auto; color: #8be9a8; }
+.lsp-sym { display: inline; min-height: 0; padding: 0 1px; margin: 0; border: 0; border-radius: 4px; background: none; color: #7cf8ff; font: inherit; cursor: pointer; text-decoration: underline dotted rgba(124,248,255,.45); text-underline-offset: 3px; transition: background .2s; }
+.lsp-sym:hover { background: rgba(124,248,255,.12); }
+.lsp-sym.on { background: rgba(124,248,255,.22); box-shadow: 0 0 0 1px rgba(124,248,255,.5); text-decoration: none; }
+.lsp-sym:focus-visible, .lsp-err:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.lsp-err { display: inline; min-height: 0; padding: 0; margin: 0; border: 0; background: none; font: inherit; cursor: pointer; text-decoration: underline wavy #ff6b81; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.lsp-inline { margin-left: 2.2em; color: rgba(255,107,129,.8); font-family: var(--sans); font-size: .92em; }
+.lsp-fixed { border-radius: 3px; animation: lsp-fix .9s ease-out; }
+@keyframes lsp-fix { from { background: rgba(139,233,168,.45); } to { background: transparent; } }
+.ch-line.lsp-def { background: linear-gradient(90deg, rgba(139,92,255,.28), rgba(139,92,255,.06)); box-shadow: inset 3px 0 0 var(--violet); }
+.lsp-card { margin: 0 12px 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(22,25,44,.96); font-size: .85rem; color: var(--muted); animation: lsp-in .25s var(--spring); }
+@keyframes lsp-in { from { opacity: 0; transform: translateY(-4px); } }
+.lsp-card p { margin: 6px 0 0; }
+.lsp-card-err { border-color: rgba(255,107,129,.45); }
+.lsp-hint { border-style: dashed; }
+.lsp-sig { display: block; padding: 6px 9px; border-radius: 7px; background: rgba(0,0,0,.25); font: .8rem/1.5 var(--mono); color: #d7dbf7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lsp-uses { font-size: .76rem; color: var(--dim); }
+.lsp-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.lsp-actions kbd { margin-right: 2px; }
+.lsp-msg { margin: 0 0 10px; color: var(--text); }
+.lsp-ico { color: #ff6b81; }
+.lsp-label { display: block; margin-bottom: 6px; font-size: .78rem; color: var(--muted); }
+
 /* ── Projects, builds, tests ───────────────────────────────────────── */
 
 .col-viz { display: flex; gap: 6px; height: 44px; margin: 16px 0 6px; align-items: flex-end; }

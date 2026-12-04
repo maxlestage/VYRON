@@ -116,6 +116,46 @@ fr = {
   rech_titre: "Tout retrouver, en un geste."
   rech_lead: "Fichiers, symboles, fonctions, classes, dépendances, historique Git, commandes et documentation. L'index Rust est incrémental : un fichier inchangé n'est jamais réanalysé."
   rech_points: ["Tous les fichiers" "Symboles" "Fonctions et classes" "Dépendances" "Historique Git" "Commandes" "Documentation" "Expressions régulières" "Exclusions" "Indexation incrémentale"]
+  lsp_eyebrow: "Serveurs de langage"
+  lsp_titre: "Le code expliqué pendant que vous tapez."
+  lsp_lead: "VYRON lance le serveur de langage de chaque projet : rust-analyzer, Pyright, clangd, gopls, TypeScript et une vingtaine d'autres. Les erreurs sont soulignées avant même la compilation, chaque nom a son aide, et un renommage change tout le projet sans rien casser. S'il manque un serveur, VYRON dit lequel installer, et comment."
+  lsp_points: ["Erreurs en direct, message en fin de ligne" "Suggestions avec leur documentation" "Signature de l'appel en cours" "Aide au survol d'un nom" "Aller à la définition (F12, Ctrl+clic)" "Toutes les utilisations (Maj+F12)" "Renommer partout (F2)" "Mise en forme du document" "Panneau Problèmes, F8 pour le suivant" "Guide complet sous F1"]
+  comprendre: {
+    label: "Comprendre le code, comme dans VYRON"
+    fichier: "src/main.rs"
+    code_label: "Le code analysé par le serveur de langage"
+    code: [
+      "/// Le prix total, remise comprise."
+      "fn total(prix: u32, remise: u32) -> u32 \{"
+      "    prix - remise"
+      "\}"
+      ""
+      "fn main() \{"
+      "    let somme = total(100, 20);"
+      "    let reste: u32 = \"texte\";"
+      "\}"
+    ]
+    symboles: [
+      ["total" "fn total(prix: u32, remise: u32) -> u32" "Le prix total, remise comprise." 1]
+      ["prix" "prix: u32" "Paramètre de total : le prix avant remise." 1]
+      ["remise" "remise: u32" "Paramètre de total : ce qui est retiré du prix." 1]
+      ["somme" "let somme: u32" "Une variable locale de main, de type u32 (déduit par le serveur)." 6]
+    ]
+    erreur: {ligne: 7 valeur: "\"texte\"" remplacement: "0" court: "types incompatibles" message: "Types incompatibles : u32 attendu, &str trouvé (E0308)." correction: "Correction rapide : écrire 0"}
+    usages: "Utilisé \{n} fois dans ce fichier"
+    definition: "Définition"
+    renommer: "Renommer"
+    nouveau_nom: "Nouveau nom"
+    partout: "Renommer partout"
+    annuler: "Annuler"
+    renomme: "Renommé partout (changements : \{n}), en une seule annulation"
+    invalide: "Ce nom n'est pas valide : des lettres, des chiffres et _."
+    existe: "Ce nom est déjà pris dans ce fichier."
+    corrige_note: "Erreur corrigée : plus aucun problème."
+    astuce: "Touchez un nom (total, prix, somme…) pour lire son aide, ou le texte souligné en rouge pour comprendre l'erreur."
+    aide: "Comme dans VYRON : survol, F12, F2"
+    rendre: "Remettre le code"
+  }
   chercher: {
     label: "Rechercher et remplacer, comme dans VYRON"
     placeholder: "Rechercher"
@@ -378,6 +418,46 @@ en = {
   rech_titre: "Find anything, in one move."
   rech_lead: "Files, symbols, functions, classes, dependencies, Git history, commands and documentation. The Rust index is incremental: an unchanged file is never analyzed again."
   rech_points: ["All files" "Symbols" "Functions and classes" "Dependencies" "Git history" "Commands" "Documentation" "Regular expressions" "Exclusions" "Incremental indexing"]
+  lsp_eyebrow: "Language servers"
+  lsp_titre: "Your code explained as you type."
+  lsp_lead: "VYRON starts the language server of each project: rust-analyzer, Pyright, clangd, gopls, TypeScript and about twenty more. Errors are underlined before you even compile, every name has its help, and a rename changes the whole project without breaking anything. If a server is missing, VYRON says which one to install, and how."
+  lsp_points: ["Live errors, message at the end of the line" "Suggestions with their documentation" "Signature of the call being typed" "Help when hovering a name" "Go to the definition (F12, Ctrl+click)" "Every use (Shift+F12)" "Rename everywhere (F2)" "Document formatting" "Problems panel, F8 for the next one" "A complete guide under F1"]
+  comprendre: {
+    label: "Understanding the code, as in VYRON"
+    fichier: "src/main.rs"
+    code_label: "The code read by the language server"
+    code: [
+      "/// The total price, discount included."
+      "fn total(price: u32, discount: u32) -> u32 \{"
+      "    price - discount"
+      "\}"
+      ""
+      "fn main() \{"
+      "    let sum = total(100, 20);"
+      "    let rest: u32 = \"text\";"
+      "\}"
+    ]
+    symboles: [
+      ["total" "fn total(price: u32, discount: u32) -> u32" "The total price, discount included." 1]
+      ["price" "price: u32" "Parameter of total: the price before the discount." 1]
+      ["discount" "discount: u32" "Parameter of total: what is taken off the price." 1]
+      ["sum" "let sum: u32" "A local variable of main, of type u32 (inferred by the server)." 6]
+    ]
+    erreur: {ligne: 7 valeur: "\"text\"" remplacement: "0" court: "mismatched types" message: "Mismatched types: expected u32, found &str (E0308)." correction: "Quick fix: write 0"}
+    usages: "Uses in this file: \{n}"
+    definition: "Definition"
+    renommer: "Rename"
+    nouveau_nom: "New name"
+    partout: "Rename everywhere"
+    annuler: "Cancel"
+    renomme: "Renamed everywhere (changes: \{n}), undone in one step"
+    invalide: "This name is not valid: letters, digits and _."
+    existe: "This name is already taken in this file."
+    corrige_note: "Error fixed: no problem left."
+    astuce: "Touch a name (total, price, sum…) to read its help, or the text underlined in red to understand the error."
+    aide: "As in VYRON: hover, F12, F2"
+    rendre: "Reset the code"
+  }
   chercher: {
     label: "Find and replace, as in VYRON"
     placeholder: "Find"
@@ -640,6 +720,46 @@ es = {
   rech_titre: "Encontrarlo todo, en un gesto."
   rech_lead: "Archivos, símbolos, funciones, clases, dependencias, historial de Git, comandos y documentación. El índice Rust es incremental: un archivo sin cambios nunca se vuelve a analizar."
   rech_points: ["Todos los archivos" "Símbolos" "Funciones y clases" "Dependencias" "Historial de Git" "Comandos" "Documentación" "Expresiones regulares" "Exclusiones" "Indexación incremental"]
+  lsp_eyebrow: "Servidores de lenguaje"
+  lsp_titre: "El código explicado mientras escribe."
+  lsp_lead: "VYRON arranca el servidor de lenguaje de cada proyecto: rust-analyzer, Pyright, clangd, gopls, TypeScript y una veintena más. Los errores se subrayan antes incluso de compilar, cada nombre tiene su ayuda y un renombrado cambia todo el proyecto sin romper nada. Si falta un servidor, VYRON dice cuál instalar, y cómo."
+  lsp_points: ["Errores en directo, mensaje al final de la línea" "Sugerencias con su documentación" "Firma de la llamada en curso" "Ayuda al pasar sobre un nombre" "Ir a la definición (F12, Ctrl+clic)" "Todos los usos (Mayús+F12)" "Renombrar en todas partes (F2)" "Formato del documento" "Panel de problemas, F8 para el siguiente" "Una guía completa con F1"]
+  comprendre: {
+    label: "Entender el código, como en VYRON"
+    fichier: "src/main.rs"
+    code_label: "El código analizado por el servidor de lenguaje"
+    code: [
+      "/// El precio total, descuento incluido."
+      "fn total(precio: u32, descuento: u32) -> u32 \{"
+      "    precio - descuento"
+      "\}"
+      ""
+      "fn main() \{"
+      "    let suma = total(100, 20);"
+      "    let resto: u32 = \"texto\";"
+      "\}"
+    ]
+    symboles: [
+      ["total" "fn total(precio: u32, descuento: u32) -> u32" "El precio total, descuento incluido." 1]
+      ["precio" "precio: u32" "Parámetro de total: el precio antes del descuento." 1]
+      ["descuento" "descuento: u32" "Parámetro de total: lo que se quita del precio." 1]
+      ["suma" "let suma: u32" "Una variable local de main, de tipo u32 (deducido por el servidor)." 6]
+    ]
+    erreur: {ligne: 7 valeur: "\"texto\"" remplacement: "0" court: "tipos incompatibles" message: "Tipos incompatibles: se esperaba u32, se encontró &str (E0308)." correction: "Corrección rápida: escribir 0"}
+    usages: "Usos en este archivo: \{n}"
+    definition: "Definición"
+    renommer: "Renombrar"
+    nouveau_nom: "Nuevo nombre"
+    partout: "Renombrar en todas partes"
+    annuler: "Cancelar"
+    renomme: "Renombrado en todas partes (cambios: \{n}), se deshace en un solo paso"
+    invalide: "Este nombre no es válido: letras, cifras y _."
+    existe: "Este nombre ya existe en este archivo."
+    corrige_note: "Error corregido: ningún problema."
+    astuce: "Toque un nombre (total, precio, suma…) para leer su ayuda, o el texto subrayado en rojo para entender el error."
+    aide: "Como en VYRON: pasar el ratón, F12, F2"
+    rendre: "Restaurar el código"
+  }
   chercher: {
     label: "Buscar y reemplazar, como en VYRON"
     placeholder: "Buscar"
