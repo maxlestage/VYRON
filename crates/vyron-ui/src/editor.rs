@@ -385,7 +385,7 @@ pub fn show(
         let visible_right = rect.min.x + viewport.max.x;
 
         if options.highlight_current_line {
-            for &l in caret_lines.iter().filter(|l| (first..last).contains(l)) {
+            for &l in caret_lines.iter().filter(|l| (first..last).contains(*l)) {
                 let y = origin.y + l as f32 * row;
                 painter.rect_filled(
                     Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),

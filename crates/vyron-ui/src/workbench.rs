@@ -228,6 +228,8 @@ pub struct Workbench {
     pub(crate) now: f64,
     /// Git: the state of the repository.
     pub(crate) git: crate::git::GitState,
+    /// The terminals of the bottom panel.
+    pub(crate) terminal: crate::terminal::TerminalState,
 }
 
 impl Workbench {
@@ -303,6 +305,7 @@ impl Workbench {
             comfort: Comfort::default(),
             now: 0.0,
             git: Default::default(),
+            terminal: Default::default(),
         };
         wb.load_settings(theme_problems);
         if let Some(folder) = options.folder {
@@ -973,6 +976,14 @@ impl Workbench {
             CommandId::GitCommit => self.git_commit(),
             CommandId::GitStageAll => self.git_stage_all(),
             CommandId::GitRefresh => self.git_refresh(),
+            CommandId::ToggleTerminal => self.terminal_toggle(),
+            CommandId::NewTerminal => self.terminal_new(),
+            CommandId::KillTerminal => {
+                let i = self.terminal.active;
+                self.terminal_close(i);
+            }
+            CommandId::ClearTerminal => self.terminal_clear(),
+            CommandId::RunSelectionInTerminal => self.terminal_run_selection(),
             CommandId::GitDiff => {
                 if let Some(path) = self.active_document().and_then(|d| d.path.clone()) {
                     self.show_diff(path);
@@ -1206,6 +1217,7 @@ impl Workbench {
         let ctx = ui.ctx().clone();
         let _ = self.repaint.set(ctx.clone());
         self.poll();
+        self.terminal_poll(&ctx);
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.handle_shortcuts(&ctx);
@@ -1292,8 +1304,15 @@ impl Workbench {
             .map(|d| egui::Id::unique(("vyron-editor", d.id)));
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
+        let in_terminal = focused == Some(crate::terminal::focus_id());
+        let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let bindings = self.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
+            // In the terminal, the keys go to the shell, except those of
+            // the window (and, on a Mac, every Command shortcut).
+            if in_terminal && !(mac && shortcut.modifiers.mac_cmd) && !window_command(command) {
+                continue;
+            }
             // Commands of the text: a field that has the keyboard keeps them.
             let local = matches!(
                 command,
@@ -1314,6 +1333,12 @@ impl Workbench {
                 continue;
             }
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+                self.queue.push(command);
+            } else if shortcut.logical_key == egui::Key::Backtick
+                && ctx.input_mut(|i| consume_physical(i, &shortcut))
+            {
+                // The key under Escape has no backtick on every keyboard
+                // (AZERTY): its place is enough.
                 self.queue.push(command);
             }
         }
@@ -1345,6 +1370,51 @@ impl Workbench {
     pub fn title(&self) -> &str {
         &self.title
     }
+}
+
+/// The commands that still work while the terminal has the keyboard.
+fn window_command(command: CommandId) -> bool {
+    matches!(
+        command,
+        CommandId::CommandPalette
+            | CommandId::GoToFile
+            | CommandId::FindInProject
+            | CommandId::ToggleBottomPanel
+            | CommandId::ToggleTerminal
+            | CommandId::NewTerminal
+            | CommandId::ToggleLeftSidebar
+            | CommandId::ToggleRightSidebar
+            | CommandId::ShowExplorer
+            | CommandId::ShowGit
+            | CommandId::ZoomIn
+            | CommandId::ZoomOut
+            | CommandId::ZoomReset
+            | CommandId::OpenSettings
+            | CommandId::NextTab
+            | CommandId::PreviousTab
+            | CommandId::ToggleFocus
+            | CommandId::SaveAll
+            | CommandId::Quit
+    )
+}
+
+/// A shortcut matched by the place of its key rather than by its letter.
+fn consume_physical(i: &mut egui::InputState, shortcut: &egui::KeyboardShortcut) -> bool {
+    let mut found = false;
+    i.events.retain(|e| {
+        let hit = matches!(
+            e,
+            egui::Event::Key {
+                physical_key: Some(k),
+                pressed: true,
+                modifiers,
+                ..
+            } if *k == shortcut.logical_key && modifiers.matches_exact(shortcut.modifiers)
+        );
+        found |= hit;
+        !hit
+    });
+    found
 }
 
 /// An answer to a question.

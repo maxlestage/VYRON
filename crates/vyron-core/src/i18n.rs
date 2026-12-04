@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 55],
+    pub commands: [&'static str; 60],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -171,6 +171,52 @@ pub struct Strings {
     pub themes_all: &'static str,
     pub themes_dark: &'static str,
     pub themes_light: &'static str,
+    /// Button: another terminal.
+    pub term_new: &'static str,
+    /// Button: closes the terminal shown.
+    pub term_kill: &'static str,
+    /// Button: empties the screen.
+    pub term_clear: &'static str,
+    /// Button: shows the help of the terminal.
+    pub term_help_button: &'static str,
+    /// Title of the help of the terminal.
+    pub term_help_title: &'static str,
+    /// The help of the terminal, one line per point.
+    pub term_help: &'static str,
+    /// While the shell starts.
+    pub term_starting: &'static str,
+    /// The shell could not start; {} is the reason.
+    pub term_failed: &'static str,
+    /// What to check when the shell does not start.
+    pub term_failed_help: &'static str,
+    /// Button: start the shell again.
+    pub term_retry: &'static str,
+    /// The shell ended; {} is its code.
+    pub term_exited: &'static str,
+    /// The shell ended, without a code.
+    pub term_exited_plain: &'static str,
+    /// What to do after the shell ended.
+    pub term_restart_hint: &'static str,
+    /// Button: start a new shell in the same tab.
+    pub term_restart: &'static str,
+    /// Menu: copy the selection of the terminal.
+    pub term_copy: &'static str,
+    /// Menu: how to paste in the terminal.
+    pub term_paste_hint: &'static str,
+    /// Tooltip on a link of the terminal.
+    pub term_open_hint: &'static str,
+    /// A path of the terminal that is not a file; {} is the path.
+    pub term_not_found: &'static str,
+    /// Button: back to the last lines; {} is how many lines up.
+    pub term_bottom: &'static str,
+    /// No terminal is open.
+    pub term_none: &'static str,
+    /// How to open one.
+    pub term_none_help: &'static str,
+    /// Button: open a terminal.
+    pub term_open: &'static str,
+    /// Run selection without a document.
+    pub term_nothing_to_run: &'static str,
     /// The tip of the branch in the status bar.
     pub git_status_help: &'static str,
     /// Git view without a folder.
@@ -534,6 +580,11 @@ pub static FR: Strings = Strings {
         "Git : voir les différences du fichier",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
+        "Afficher ou masquer le terminal",
+        "Nouveau terminal",
+        "Fermer le terminal",
+        "Effacer le terminal",
+        "Lancer la sélection dans le terminal",
         "Mode concentration",
         "Faire une pause",
         "À propos de VYRON",
@@ -601,6 +652,36 @@ pub static FR: Strings = Strings {
     themes_all: "Tous",
     themes_dark: "Sombres",
     themes_light: "Clairs",
+    term_new: "Nouveau terminal (Ctrl+Maj+`)",
+    term_kill: "Fermer ce terminal (arrête son shell)",
+    term_clear: "Effacer l'écran et l'historique",
+    term_help_button: "Comment utiliser le terminal",
+    term_help_title: "Le terminal en bref",
+    term_help: "C'est le shell de votre ordinateur, ouvert dans le dossier du projet.
+Ctrl+` le montre ou le cache ; Ctrl+Maj+` en ouvre un autre, en onglet.
+Ctrl+C copie le texte sélectionné ; sans sélection, il arrête le programme en cours. Ctrl+V colle.
+Glisser sélectionne ; double clic : un mot ; triple clic : la ligne.
+La molette, ou Maj+Page haut et Maj+Page bas, remontent l'historique ; taper revient en bas.
+Ctrl+clic sur un chemin comme src/main.rs:12:5 l'ouvre dans l'éditeur, à la bonne ligne ; sur une adresse web, dans le navigateur.
+Dans l'éditeur, « Lancer la sélection dans le terminal » envoie les lignes choisies.
+Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les autres touches vont au shell.",
+    term_starting: "Démarrage du shell…",
+    term_failed: "Le shell n'a pas pu démarrer : {}",
+    term_failed_help: "Vérifiez que le shell existe (la variable SHELL sous Linux et macOS), puis réessayez.",
+    term_retry: "Réessayer",
+    term_exited: "Le shell s'est terminé (code {}).",
+    term_exited_plain: "Le shell s'est terminé.",
+    term_restart_hint: "Entrée pour en relancer un, ou fermez l'onglet.",
+    term_restart: "Relancer",
+    term_copy: "Copier",
+    term_paste_hint: "Coller : Ctrl+V",
+    term_open_hint: "Ctrl+clic pour ouvrir",
+    term_not_found: "Fichier introuvable : {}",
+    term_bottom: "Revenir en bas ({} lignes plus haut)",
+    term_none: "Aucun terminal ouvert.",
+    term_none_help: "Un terminal lance le shell de votre ordinateur dans le dossier du projet : pour compiler, lancer les tests, utiliser Git…",
+    term_open: "Ouvrir un terminal",
+    term_nothing_to_run: "Ouvrez un fichier et sélectionnez des lignes à lancer.",
     git_status_help: "La branche Git, et le nombre de fichiers changés : cliquez pour ouvrir la vue Git (Ctrl+Maj+G).",
     git_no_folder: "Ouvrez un dossier pour voir son historique Git ici.",
     git_missing: "Git n'est pas installé sur cet ordinateur.",
@@ -853,6 +934,11 @@ pub static EN: Strings = Strings {
         "Git: Show File Changes",
         "Git: Revert Change at Caret",
         "Git: Refresh",
+        "Show or Hide the Terminal",
+        "New Terminal",
+        "Close the Terminal",
+        "Clear the Terminal",
+        "Run the Selection in the Terminal",
         "Focus Mode",
         "Take a Break",
         "About VYRON",
@@ -920,6 +1006,36 @@ pub static EN: Strings = Strings {
     themes_all: "All",
     themes_dark: "Dark",
     themes_light: "Light",
+    term_new: "New terminal (Ctrl+Shift+`)",
+    term_kill: "Close this terminal (stops its shell)",
+    term_clear: "Clear the screen and the history",
+    term_help_button: "How to use the terminal",
+    term_help_title: "The terminal in short",
+    term_help: "It is the shell of your computer, opened in the folder of the project.
+Ctrl+` shows or hides it; Ctrl+Shift+` opens another one, in a tab.
+Ctrl+C copies the selected text; with nothing selected, it stops the running program. Ctrl+V pastes.
+Drag to select; double click: a word; triple click: the line.
+The wheel, or Shift+Page Up and Shift+Page Down, go back in the history; typing comes back down.
+Ctrl+click on a path such as src/main.rs:12:5 opens it in the editor, at the right line; on a web address, in the browser.
+In the editor, “Run the Selection in the Terminal” sends the chosen lines.
+The shortcuts of VYRON (palette, files, panels) still work; the other keys go to the shell.",
+    term_starting: "Starting the shell…",
+    term_failed: "The shell could not start: {}",
+    term_failed_help: "Check that the shell exists (the SHELL variable on Linux and macOS), then try again.",
+    term_retry: "Try again",
+    term_exited: "The shell ended (code {}).",
+    term_exited_plain: "The shell ended.",
+    term_restart_hint: "Enter starts a new one, or close the tab.",
+    term_restart: "Restart",
+    term_copy: "Copy",
+    term_paste_hint: "Paste: Ctrl+V",
+    term_open_hint: "Ctrl+click to open",
+    term_not_found: "File not found: {}",
+    term_bottom: "Back to the bottom ({} lines up)",
+    term_none: "No terminal is open.",
+    term_none_help: "A terminal runs the shell of your computer in the folder of the project: to build, run the tests, use Git…",
+    term_open: "Open a terminal",
+    term_nothing_to_run: "Open a file and select lines to run.",
     git_status_help: "The Git branch, and how many files changed: click to open the Git view (Ctrl+Shift+G).",
     git_no_folder: "Open a folder to see its Git history here.",
     git_missing: "Git is not installed on this computer.",
@@ -1172,6 +1288,11 @@ pub static ES: Strings = Strings {
         "Git: ver las diferencias del archivo",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
+        "Mostrar u ocultar el terminal",
+        "Nuevo terminal",
+        "Cerrar el terminal",
+        "Borrar el terminal",
+        "Ejecutar la selección en el terminal",
         "Modo concentración",
         "Tomar una pausa",
         "Acerca de VYRON",
@@ -1239,6 +1360,36 @@ pub static ES: Strings = Strings {
     themes_all: "Todos",
     themes_dark: "Oscuros",
     themes_light: "Claros",
+    term_new: "Nuevo terminal (Ctrl+Mayús+`)",
+    term_kill: "Cerrar este terminal (detiene su shell)",
+    term_clear: "Borrar la pantalla y el historial",
+    term_help_button: "Cómo usar el terminal",
+    term_help_title: "El terminal en breve",
+    term_help: "Es el shell de tu ordenador, abierto en la carpeta del proyecto.
+Ctrl+` lo muestra u oculta; Ctrl+Mayús+` abre otro, en una pestaña.
+Ctrl+C copia el texto seleccionado; sin selección, detiene el programa en curso. Ctrl+V pega.
+Arrastrar selecciona; doble clic: una palabra; triple clic: la línea.
+La rueda, o Mayús+Re Pág y Mayús+Av Pág, suben por el historial; escribir vuelve abajo.
+Ctrl+clic en una ruta como src/main.rs:12:5 la abre en el editor, en la línea correcta; en una dirección web, en el navegador.
+En el editor, «Ejecutar la selección en el terminal» envía las líneas elegidas.
+Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás teclas van al shell.",
+    term_starting: "Iniciando el shell…",
+    term_failed: "El shell no pudo iniciarse: {}",
+    term_failed_help: "Comprueba que el shell existe (la variable SHELL en Linux y macOS) y vuelve a intentarlo.",
+    term_retry: "Reintentar",
+    term_exited: "El shell terminó (código {}).",
+    term_exited_plain: "El shell terminó.",
+    term_restart_hint: "Intro inicia otro, o cierra la pestaña.",
+    term_restart: "Reiniciar",
+    term_copy: "Copiar",
+    term_paste_hint: "Pegar: Ctrl+V",
+    term_open_hint: "Ctrl+clic para abrir",
+    term_not_found: "Archivo no encontrado: {}",
+    term_bottom: "Volver abajo ({} líneas más arriba)",
+    term_none: "No hay ningún terminal abierto.",
+    term_none_help: "Un terminal ejecuta el shell de tu ordenador en la carpeta del proyecto: para compilar, lanzar las pruebas, usar Git…",
+    term_open: "Abrir un terminal",
+    term_nothing_to_run: "Abre un archivo y selecciona líneas para ejecutar.",
     git_status_help: "La rama Git y cuántos archivos cambiaron: haga clic para abrir la vista Git (Ctrl+Mayús+G).",
     git_no_folder: "Abra una carpeta para ver aquí su historial Git.",
     git_missing: "Git no está instalado en este ordenador.",

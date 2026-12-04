@@ -1650,11 +1650,14 @@ fn bottom_panel(
                     {
                         wb.log.clear();
                     }
+                    if wb.bottom == BottomView::Terminal {
+                        crate::terminal::header(wb, ui, t, colors);
+                    }
                 });
             });
             ui.add_space(4.0);
             match wb.bottom {
-                BottomView::Terminal => coming(ui, t, 4, colors),
+                BottomView::Terminal => crate::terminal::show(wb, ui, t, colors),
                 BottomView::Debug => coming(ui, t, 6, colors),
                 BottomView::Problems => {
                     if wb.problems.is_empty() {

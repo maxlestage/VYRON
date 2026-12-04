@@ -68,6 +68,13 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **En el explorador**: cada archivo lleva su letra (M modificado, A añadido, U nuevo, D borrado) y su color; una carpeta muestra un punto cuando algo cambió dentro.
 - Nada que instalar: VYRON usa el `git` que ya está en el ordenador y propone crear un repositorio cuando la carpeta no tiene.
 
+### El terminal
+
+- **Tu propio shell** (bash, zsh, fish, PowerShell…), abierto en la carpeta del proyecto, en el panel inferior: `` Ctrl+` `` lo muestra o vuelve al código, `` Ctrl+Mayús+` `` abre otro en una pestaña (en los teclados sin acento grave, basta la tecla bajo Esc). Colores, negrita, cursiva, programas a pantalla completa (vim, htop, less), ratón para los programas que lo piden: un terminal completo, con el motor de Alacritty.
+- `Ctrl+C` copia la selección, o detiene el programa cuando no hay nada seleccionado; `Ctrl+V` pega. Doble clic: una palabra; triple clic: la línea. La rueda o `Mayús+Re Pág` suben por el historial (10 000 líneas); un botón vuelve abajo.
+- **`Ctrl+clic`** en `src/main.rs:12:5` en la salida de un compilador abre el archivo en esa línea; en una dirección, el navegador.
+- *Ejecutar la selección en el terminal* envía las líneas elegidas en el editor. Cuando el shell termina, `Intro` inicia otro. El botón `?` lo resume todo.
+
 ### Los colores del código
 
 El código se colorea para 23 lenguajes (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, con **36 tipos de colores**: palabras clave que declaran y que dirigen, funciones donde se definen y donde se llaman, métodos, campos, parámetros, variables nuevas, espacios de nombres, constantes, números, escapes e interpolaciones dentro de las cadenas (`{nombre}`, `${a}`, `$x`, `#{a}`, `%d`), documentación, `TODO` y enlaces en los comentarios, macros, atributos, tiempos de vida, etiquetas, y paréntesis coloreados según su profundidad. Los comentarios, la documentación y los parámetros van en cursiva. En Markdown, los bloques de código toman los colores de su lenguaje.

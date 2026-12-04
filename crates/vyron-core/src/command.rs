@@ -114,6 +114,16 @@ pub enum CommandId {
     RevertChange,
     /// Read the state of the repository again.
     GitRefresh,
+    /// Shows the terminal and gives it the keyboard, or hides it.
+    ToggleTerminal,
+    /// Opens another terminal.
+    NewTerminal,
+    /// Closes the terminal shown, and stops its shell.
+    KillTerminal,
+    /// Empties the screen and the history of the terminal shown.
+    ClearTerminal,
+    /// Sends the selected text, or the line of the caret, to the terminal and runs it.
+    RunSelectionInTerminal,
     /// Show only the code: no panels, no bars.
     ToggleFocus,
     /// Take a break now.
@@ -124,7 +134,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 55] = [
+    pub const ALL: [CommandId; 60] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -177,6 +187,11 @@ impl CommandId {
         CommandId::GitDiff,
         CommandId::RevertChange,
         CommandId::GitRefresh,
+        CommandId::ToggleTerminal,
+        CommandId::NewTerminal,
+        CommandId::KillTerminal,
+        CommandId::ClearTerminal,
+        CommandId::RunSelectionInTerminal,
         CommandId::ToggleFocus,
         CommandId::TakeBreak,
         CommandId::About,
@@ -237,6 +252,11 @@ impl CommandId {
             CommandId::GitDiff => "git.diff",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
+            CommandId::ToggleTerminal => "terminal.toggle",
+            CommandId::NewTerminal => "terminal.new",
+            CommandId::KillTerminal => "terminal.kill",
+            CommandId::ClearTerminal => "terminal.clear",
+            CommandId::RunSelectionInTerminal => "terminal.run_selection",
             CommandId::ToggleFocus => "view.focus",
             CommandId::TakeBreak => "comfort.break",
             CommandId::About => "app.about",
@@ -291,6 +311,8 @@ impl CommandId {
             CommandId::NextChange => "Alt+F5",
             CommandId::PreviousChange => "Alt+Shift+F5",
             CommandId::ShowGit => "Mod+Shift+G",
+            CommandId::ToggleTerminal => "Ctrl+Backtick",
+            CommandId::NewTerminal => "Ctrl+Shift+Backtick",
             _ => return None,
         })
     }
