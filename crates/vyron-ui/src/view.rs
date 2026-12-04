@@ -272,8 +272,6 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         ui.separator();
-        item(ui, wb, t, CommandId::SelectAll);
-        ui.separator();
         for c in [
             CommandId::Find,
             CommandId::Replace,
@@ -294,6 +292,26 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::GoToFile);
         item(ui, wb, t, CommandId::GoToLine);
+    });
+    ui.menu_button(t.menu_selection, |ui| {
+        item(ui, wb, t, CommandId::SelectAll);
+        ui.separator();
+        for c in [
+            CommandId::SelectNextOccurrence,
+            CommandId::SelectAllOccurrences,
+            CommandId::AddCaretAbove,
+            CommandId::AddCaretBelow,
+            CommandId::SingleCaret,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        // How to add carets with the mouse.
+        ui.label(
+            RichText::new(t.carets_mouse_help)
+                .small()
+                .color(ui.visuals().weak_text_color()),
+        );
     });
     ui.menu_button(t.menu_view, |ui| {
         item(ui, wb, t, CommandId::CommandPalette);
@@ -623,6 +641,11 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     let selected = doc.buffer.selection().range().len();
                     if selected > 0 {
                         ui.label(small(fill(t.selected, &[&selected])));
+                    }
+                    let carets = doc.buffer.caret_count();
+                    if carets > 1 {
+                        ui.label(small(fill(t.carets, &[&carets])))
+                            .on_hover_text(t.carets_mouse_help);
                     }
                     let (line, col) = doc.buffer.caret_position();
                     ui.label(small(fill(t.line_col, &[&(line + 1), &(col + 1)])));

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 43],
+    pub commands: [&'static str; 47],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -171,6 +171,12 @@ pub struct Strings {
     pub themes_all: &'static str,
     pub themes_dark: &'static str,
     pub themes_light: &'static str,
+    /// The Selection menu.
+    pub menu_selection: &'static str,
+    /// How to add carets with the mouse.
+    pub carets_mouse_help: &'static str,
+    /// "{} carets", in the status bar.
+    pub carets: &'static str,
     /// The category of the commands that go somewhere.
     pub menu_go: &'static str,
     /// The field of the search bar.
@@ -369,6 +375,10 @@ pub static FR: Strings = Strings {
         "Occurrence suivante",
         "Occurrence précédente",
         "Sélectionner l'occurrence suivante",
+        "Sélectionner toutes les occurrences",
+        "Ajouter un curseur au-dessus",
+        "Ajouter un curseur en dessous",
+        "Garder un seul curseur",
         "Rechercher dans le projet",
         "Commenter / décommenter",
         "Dupliquer la ligne",
@@ -457,6 +467,11 @@ pub static FR: Strings = Strings {
     themes_all: "Tous",
     themes_dark: "Sombres",
     themes_light: "Clairs",
+    menu_selection: "Sélection",
+    carets_mouse_help: "Alt+clic : ajouter ou retirer un curseur
+Alt+Maj+glisser : sélection en colonne
+Échap : revenir à un seul curseur",
+    carets: "{} curseurs",
     menu_go: "Aller",
     find_hint: "Rechercher",
     replace_hint: "Remplacer par",
@@ -604,6 +619,10 @@ pub static EN: Strings = Strings {
         "Find Next",
         "Find Previous",
         "Select Next Occurrence",
+        "Select All Occurrences",
+        "Add Caret Above",
+        "Add Caret Below",
+        "Keep One Caret",
         "Find in Project",
         "Toggle Comment",
         "Duplicate Line",
@@ -692,6 +711,11 @@ pub static EN: Strings = Strings {
     themes_all: "All",
     themes_dark: "Dark",
     themes_light: "Light",
+    menu_selection: "Selection",
+    carets_mouse_help: "Alt+click: add or remove a caret
+Alt+Shift+drag: column selection
+Escape: back to one caret",
+    carets: "{} carets",
     menu_go: "Go",
     find_hint: "Find",
     replace_hint: "Replace with",
@@ -839,6 +863,10 @@ pub static ES: Strings = Strings {
         "Buscar siguiente",
         "Buscar anterior",
         "Seleccionar la siguiente coincidencia",
+        "Seleccionar todas las apariciones",
+        "Añadir un cursor arriba",
+        "Añadir un cursor abajo",
+        "Dejar un solo cursor",
         "Buscar en el proyecto",
         "Comentar / descomentar",
         "Duplicar la línea",
@@ -927,6 +955,11 @@ pub static ES: Strings = Strings {
     themes_all: "Todos",
     themes_dark: "Oscuros",
     themes_light: "Claros",
+    menu_selection: "Selección",
+    carets_mouse_help: "Alt+clic: añadir o quitar un cursor
+Alt+Mayús+arrastrar: selección en columna
+Esc: volver a un solo cursor",
+    carets: "{} cursores",
     menu_go: "Ir",
     find_hint: "Buscar",
     replace_hint: "Reemplazar por",

@@ -58,7 +58,8 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Aller à la ligne** (`Ctrl+G`) : `120`, ou `120:8` pour la colonne.
 - **Rechercher et remplacer** (`Ctrl+F`, `Ctrl+Alt+F`) : une barre au-dessus du code, chaque occurrence éclairée, un compteur (« 3 sur 17 »), la casse et les mots entiers en option, `Entrée` et `Maj+Entrée` pour passer de l'une à l'autre, `F3` et `Maj+F3` depuis le code. *Tout remplacer* s'annule en une fois.
 - **Rechercher dans le projet** (`Ctrl+Maj+F`) : chaque fichier est lu sur un fil à part (jusqu'à 5 000 lignes trouvées, sans les fichiers binaires, ceux de plus de 4 Mo ni les dossiers exclus). Les résultats sont groupés par fichier, et un clic ouvre le fichier à la bonne ligne.
-- **Les lignes** : commenter ou décommenter (`Ctrl+/`, dans le langage du fichier), dupliquer (`Ctrl+Maj+D`), monter ou descendre (`Alt+↑`, `Alt+↓`), supprimer (`Ctrl+Maj+K`). `Ctrl+D` sélectionne le mot, puis son occurrence suivante.
+- **Les lignes** : commenter ou décommenter (`Ctrl+/`, dans le langage du fichier), dupliquer (`Ctrl+Maj+D`), monter ou descendre (`Alt+↑`, `Alt+↓`), supprimer (`Ctrl+Maj+K`).
+- **Plusieurs curseurs** : `Ctrl+D` sélectionne le mot, puis ajoute un curseur à chacune de ses occurrences suivantes ; `Ctrl+Maj+L` les prend toutes. `Alt+clic` ajoute ou retire un curseur, `Ctrl+Alt+↑` et `Ctrl+Alt+↓` en ajoutent au-dessus ou en dessous, `Alt+Maj+glisser` sélectionne une colonne, `Échap` revient à un seul. Tout ce qu'on tape, efface, colle (une ligne par curseur quand le nombre correspond), commente ou indente se fait à chaque curseur, et s'annule en une fois. Le menu *Sélection* rassemble tout cela.
 
 ### Les couleurs du code
 
