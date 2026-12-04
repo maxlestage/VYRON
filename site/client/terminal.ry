@@ -1,0 +1,103 @@
+# The terminal of VYRON, to try: type a command (or touch one), Enter runs it,
+# its output appears line after line. The arrows go back in the history.
+
+type Message = Tape(texte) | Touche(nom) | Lancer(commande) | Ligne
+
+fn init(props) = {t: props.textes saisie: "" lignes: [["info" props.textes.bienvenue]] attente: [] historique: [] pos: 0}
+
+## What a command prints, line by line: [kind text].
+fn _sortie(t commande) = do
+  mots = split(trim(commande))
+  match mots
+    [] -> []
+    ["help"] -> [["info" t.aide_titre] ..t.aide.map { |[c d]| ["aide" "  {c} — {d}"] }]
+    ["clear"] -> []
+    ["ls"] -> [["dir" "crates/  extensions/  themes/  assets/  tests/  benchmarks/"] ["out" "Cargo.toml  Cargo.lock  rust-toolchain.toml  README.md  LICENSE"]]
+    ["pwd"] -> [["out" "/home/dev/vyron"]]
+    ["whoami"] -> [["out" "dev"]]
+    ["date"] -> [["out" "2026-12-04"]]
+    ["vyron" "--version"] -> [["out" "vyron 0.1.0-dev (phase 1/10 · fondations)"] ["dim" "rustc 1.91 · egui · tokio · wasmtime"]]
+    ["cargo" "build"] -> [
+      ["out" "   Compiling vyron-core v0.1.0"]
+      ["out" "   Compiling vyron-editor v0.1.0"]
+      ["out" "   Compiling vyron-ui v0.1.0"]
+      ["out" "   Compiling vyron-app v0.1.0"]
+      ["ok" "    Finished `dev` profile [unoptimized + debuginfo] in 3.42s"]
+    ]
+    ["cargo" "test"] -> [
+      ["out" "   Compiling vyron-core v0.1.0"]
+      ["out" "running 42 tests"]
+      ["out" "test buffer::insert ... ok"]
+      ["out" "test buffer::undo_redo ... ok"]
+      ["out" "test search::regex ... ok"]
+      ["ok" "test result: ok. 42 passed; 0 failed; finished in 0.31s"]
+    ]
+    ["git" "status"] -> [["out" "On branch main"] ["out" "Your branch is up to date with 'origin/main'."] ["ok" "nothing to commit, working tree clean"]]
+    ["git" "log"] -> [["dir" "a3f9c21 (HEAD -> main) editor: rope buffer"] ["out" "7be1d04 ui: panels and themes"] ["out" "19c4e8a core: workspace layout"]]
+    ["echo" ..reste] -> [["out" reste.join(" ")]]
+    [nom .._] -> [["err" "{nom}: {t.inconnue}"]]
+  end
+end
+
+fn _executer(etat commande) = do
+  c = trim(commande)
+  if c == "" then
+    etat
+  else if c == "clear" then
+    {..etat saisie: "" lignes: [] attente: [] historique: [..etat.historique c] pos: len(etat.historique) + 1}
+  else
+    with_effects({..etat saisie: "" lignes: [..etat.lignes ["cmd" c]] attente: _sortie(etat.t c) historique: [..etat.historique c] pos: len(etat.historique) + 1}, [after(140 Ligne)])
+end
+
+fn _dernieres(l) = l.drop(max(0 len(l) - 12))
+
+fn _rappel(etat pos) = do
+  n = len(etat.historique)
+  p = max(0 min(pos n))
+  {..etat pos: p saisie: (if p < n then etat.historique[p] else "")}
+end
+
+fn update(etat message) = match message
+  Tape(texte) -> {..etat saisie: texte}
+  Touche("Enter") -> _executer(etat etat.saisie)
+  Touche("ArrowUp") -> _rappel(etat etat.pos - 1)
+  Touche("ArrowDown") -> _rappel(etat etat.pos + 1)
+  Touche(_) -> etat
+  Lancer(commande) -> _executer(etat commande)
+  Ligne -> match etat.attente
+    [] -> etat
+    [premiere ..reste] -> do
+      suite = {..etat lignes: _dernieres([..etat.lignes premiere]) attente: reste}
+      if reste == [] then suite else with_effects(suite, [after(110 Ligne)])
+    end
+  end
+end
+
+fn _ligne(l) = do
+  [genre texte] = l
+  if genre == "cmd" then div({class: "tm-line cmd"}, [span({class: "tm-prompt"}, ["~/vyron ❯ "]) texte]) else div({class: "tm-line " + genre}, [texte])
+end
+
+fn view(etat) = do
+  t = etat.t
+  div({class: "term" role: "region" "aria-label": t.label}, [
+    div({class: "term-head"}, [
+      span({class: "ed-lights" "aria-hidden": "true"}, [h("i") h("i") h("i")])
+      span({class: "term-tabs"}, [span({class: "on"}, ["zsh"]) span(["bash"]) span(["pwsh"])])
+      span({class: "term-path"}, ["~/vyron"])
+    ])
+    div({class: "term-body" "aria-live": "polite"}, [
+      ..etat.lignes.map { |l| _ligne(l) }
+      div({class: "tm-line tm-input"}, [
+        span({class: "tm-prompt" "aria-hidden": "true"}, ["~/vyron ❯ "])
+        h("input" {type: "text" value: etat.saisie placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" autocapitalize: "off" spellcheck: "false" enterkeyhint: "send" on_input: Tape on_keydown: Touche})
+      ])
+    ])
+    div({class: "term-chips"}, [
+      span({class: "term-try"}, [t.essayez])
+      ..["help" "cargo build" "cargo test" "git status" "git log" "vyron --version" "ls" "clear"].map { |c| button({type: "button" class: "chip" on_click: Lancer(c)}, [c]) }
+    ])
+  ])
+end
+
+component = {name: "terminal" init update view}

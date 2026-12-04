@@ -1,0 +1,119 @@
+# The debugger of VYRON, to try: a small Rust program, two breakpoints (one
+# with a condition), and the buttons of a real debugger: continue, step over,
+# step into, step out, restart. The variables and the call stack follow.
+
+type Message = Continuer | PasDessus | Entrer | Sortir | Redemarrer
+
+code = [
+  "fn total(prices: &[f64]) -> f64 \{"
+  "    let mut sum = 0.0;"
+  "    for price in prices \{"
+  "        sum += price;"
+  "    \}"
+  "    sum"
+  "\}"
+  ""
+  "fn main() \{"
+  "    let prices = vec![4.5, 12.0, 26.0];"
+  "    let t = total(&prices);"
+  "    println!(\"total = \{t\}\");"
+  "\}"
+]
+
+## The breakpoints: [line condition] ("" when there is none).
+points = [[11 ""] [4 "price > 10.0"]]
+
+## The run of the program, step after step: the line, the depth of the call,
+## whether a breakpoint stops there, the variables.
+etapes = [
+  {ligne: 10 prof: 0 arret: false vars: []}
+  {ligne: 11 prof: 0 arret: true vars: [["prices" "[4.5, 12.0, 26.0]"]]}
+  {ligne: 2 prof: 1 arret: false vars: [["prices" "&[f64; 3]"]]}
+  {ligne: 3 prof: 1 arret: false vars: [["sum" "0.0"]]}
+  {ligne: 4 prof: 1 arret: false vars: [["sum" "0.0"] ["price" "4.5"]]}
+  {ligne: 3 prof: 1 arret: false vars: [["sum" "4.5"]]}
+  {ligne: 4 prof: 1 arret: true vars: [["sum" "4.5"] ["price" "12.0"]]}
+  {ligne: 3 prof: 1 arret: false vars: [["sum" "16.5"]]}
+  {ligne: 4 prof: 1 arret: true vars: [["sum" "16.5"] ["price" "26.0"]]}
+  {ligne: 6 prof: 1 arret: false vars: [["sum" "42.5"]]}
+  {ligne: 12 prof: 0 arret: false vars: [["prices" "[4.5, 12.0, 26.0]"] ["t" "42.5"]]}
+  {ligne: 0 prof: 0 arret: false vars: []}
+]
+
+fin = len(etapes) - 1
+
+fn init(props) = {t: props.textes i: 0}
+
+## The first step after `i` that `garde` accepts, or the end.
+fn _jusqu_a(i garde) = if i >= fin then fin else unwrap_or((i + 1..fin).find { |k| garde(etapes[k]) } fin)
+
+fn update(etat message) = do
+  i = etat.i
+  ici = etapes[i]
+  suivante = match message
+    Redemarrer -> 0
+    Continuer -> _jusqu_a(i fn(e) = e.arret)
+    Entrer -> min(i + 1 fin)
+    PasDessus -> _jusqu_a(i fn(e) = e.prof <= ici.prof)
+    Sortir -> _jusqu_a(i fn(e) = e.prof < ici.prof)
+  end
+  {..etat i: suivante}
+end
+
+fn _etat(t i) = do
+  e = etapes[i]
+  if i == fin then t.termine else if i == 0 then t.entree else if e.arret then "{t.arret} {e.ligne}" else "{t.pas} {e.ligne}"
+end
+
+fn _bouton(message texte touche classe) = button({type: "button" class: "dbg-btn " + classe on_click: message title: "{texte} ({touche})"}, [span({class: "dbg-ico" "aria-hidden": "true"}, []) span({class: "dbg-txt"}, [texte])])
+
+fn view(etat) = do
+  t = etat.t
+  i = etat.i
+  e = etapes[i]
+  pile = if i == fin then [] else if e.prof == 1 then ["total (main.rs:{e.ligne})" "main (main.rs:11)"] else ["main (main.rs:{e.ligne})"]
+  div({class: (if i == fin then "dbg done" else "dbg") role: "region" "aria-label": t.label}, [
+    div({class: "dbg-bar"}, [
+      _bouton(Continuer t.continuer "F5" "go")
+      _bouton(PasDessus t.par_dessus "F10" "over")
+      _bouton(Entrer t.entrer "F11" "into")
+      _bouton(Sortir t.sortir "⇧F11" "out")
+      _bouton(Redemarrer t.redemarrer "⇧⌘F5" "restart")
+    ])
+    p({class: "dbg-status" role: "status"}, [span({class: "dbg-dot"}, []) _etat(t i)])
+    div({class: "dbg-src"} code.enumerate.map { |[k texte]|
+      n = k + 1
+      point = points.find { |[l _]| l == n }
+      maintenant = if n == e.ligne then " dbg-now" else ""
+      arret = if point != None then " dbg-has-bp" else ""
+      classes = "dbg-l" + maintenant + arret
+      div({class: classes}, [
+        span({class: "dbg-n"}, [text(n)])
+        match point
+          Some([_ ""]) -> span({class: "dbg-bp" title: t.point}, [])
+          Some([_ condition]) -> span({class: "dbg-bp cond" title: "{t.condition} {condition}"}, [])
+          None -> span({class: "dbg-bp none"}, [])
+        end
+        code_el(texte)
+      ])
+    })
+    div({class: "dbg-panels"}, [
+      div({class: "dbg-panel"}, [
+        h("h4", [t.variables])
+        if e.vars == [] then p({class: "dbg-empty"}, ["—"]) else ul(e.vars.map { |[nom valeur]| li({key: nom}, [span({class: "v-name"}, [nom]) " = " strong({class: "v-val"}, [valeur])]) })
+      ])
+      div({class: "dbg-panel"}, [
+        h("h4", [t.pile])
+        if pile == [] then p({class: "dbg-empty"}, ["—"]) else ol(pile.enumerate.map { |[k f]| li({class: (if k == 0 then "top" else "")}, [f]) })
+      ])
+      div({class: "dbg-panel console"}, [
+        h("h4", [t.console])
+        p([if i == fin then "total = 42.5" else if i >= 1 then "› {t.condition} price > 10.0" else "› cargo run"])
+      ])
+    ])
+  ])
+end
+
+fn code_el(texte) = h("code", [texte])
+
+component = {name: "debogueur" init update view}

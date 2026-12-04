@@ -79,6 +79,35 @@ fr = {
   ambitions_titre: "Les ambitions de VYRON"
   ecosysteme_titre: "Le même écosystème"
   ecosysteme: [["Rythme" "Le langage de programmation, que VYRON prendra en charge nativement."] ["Facile" "Le framework web de Rythme, qui sert ce site."] ["RYFORGE" "Le buildpack qui met les applications Rythme en ligne."]]
+  essai_eyebrow: "À vous"
+  essai_titre: "Essayez le terminal et le débogueur."
+  essai_lead: "Deux îlots écrits en Rythme et compilés en WebAssembly : tapez une commande, ou avancez pas à pas dans un programme Rust."
+  terminal: {
+    label: "Terminal de démonstration"
+    bienvenue: "VYRON terminal · tapez help, ou touchez une commande"
+    placeholder: "Tapez une commande…"
+    essayez: "Essayez :"
+    inconnue: "commande inconnue dans cette démo (tapez help)"
+    aide_titre: "Commandes de la démo :"
+    aide: [["cargo build" "compiler le projet"] ["cargo test" "lancer les tests"] ["git status" "l'état du dépôt"] ["git log" "les derniers commits"] ["vyron --version" "la version de VYRON"] ["ls, pwd, echo" "les classiques"] ["clear" "effacer"] ["↑ ↓" "l'historique"]]
+  }
+  debogueur: {
+    label: "Débogueur de démonstration"
+    continuer: "Continuer"
+    par_dessus: "Pas à pas"
+    entrer: "Entrer"
+    sortir: "Sortir"
+    redemarrer: "Redémarrer"
+    variables: "Variables"
+    pile: "Pile d'appels"
+    console: "Console"
+    entree: "En pause à l'entrée du programme"
+    arret: "Arrêt sur un point d'arrêt, ligne"
+    pas: "En pause, ligne"
+    termine: "Programme terminé"
+    point: "Point d'arrêt"
+    condition: "Point d'arrêt conditionnel :"
+  }
   footer_cols: {produit: "Produit" technologie: "Technologie" ressources: "Ressources" developpeurs: "Développeurs" ecosysteme: "Écosystème"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
@@ -142,6 +171,35 @@ en = {
   ambitions_titre: "The ambitions of VYRON"
   ecosysteme_titre: "The same ecosystem"
   ecosysteme: [["Rythme" "The programming language, which VYRON will support natively."] ["Facile" "The web framework of Rythme, which serves this site."] ["RYFORGE" "The buildpack that puts Rythme applications online."]]
+  essai_eyebrow: "Your turn"
+  essai_titre: "Try the terminal and the debugger."
+  essai_lead: "Two islands written in Rythme and compiled to WebAssembly: type a command, or step through a Rust program."
+  terminal: {
+    label: "Demo terminal"
+    bienvenue: "VYRON terminal · type help, or touch a command"
+    placeholder: "Type a command…"
+    essayez: "Try:"
+    inconnue: "command not found in this demo (type help)"
+    aide_titre: "Commands of the demo:"
+    aide: [["cargo build" "build the project"] ["cargo test" "run the tests"] ["git status" "the state of the repository"] ["git log" "the latest commits"] ["vyron --version" "the version of VYRON"] ["ls, pwd, echo" "the classics"] ["clear" "clear the screen"] ["↑ ↓" "the history"]]
+  }
+  debogueur: {
+    label: "Demo debugger"
+    continuer: "Continue"
+    par_dessus: "Step over"
+    entrer: "Step into"
+    sortir: "Step out"
+    redemarrer: "Restart"
+    variables: "Variables"
+    pile: "Call stack"
+    console: "Console"
+    entree: "Paused at the entry of the program"
+    arret: "Stopped at a breakpoint, line"
+    pas: "Paused, line"
+    termine: "Program finished"
+    point: "Breakpoint"
+    condition: "Conditional breakpoint:"
+  }
   footer_cols: {produit: "Product" technologie: "Technology" ressources: "Resources" developpeurs: "Developers" ecosysteme: "Ecosystem"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
@@ -205,6 +263,35 @@ es = {
   ambitions_titre: "Las ambiciones de VYRON"
   ecosysteme_titre: "El mismo ecosistema"
   ecosysteme: [["Rythme" "El lenguaje de programación, que VYRON admitirá de forma nativa."] ["Facile" "El framework web de Rythme, que sirve este sitio."] ["RYFORGE" "El buildpack que pone en línea las aplicaciones Rythme."]]
+  essai_eyebrow: "Tu turno"
+  essai_titre: "Prueba el terminal y el depurador."
+  essai_lead: "Dos islas escritas en Rythme y compiladas a WebAssembly: escribe un comando o avanza paso a paso por un programa en Rust."
+  terminal: {
+    label: "Terminal de demostración"
+    bienvenue: "Terminal de VYRON · escribe help o toca un comando"
+    placeholder: "Escribe un comando…"
+    essayez: "Prueba:"
+    inconnue: "comando desconocido en esta demo (escribe help)"
+    aide_titre: "Comandos de la demo:"
+    aide: [["cargo build" "compilar el proyecto"] ["cargo test" "ejecutar las pruebas"] ["git status" "el estado del repositorio"] ["git log" "los últimos commits"] ["vyron --version" "la versión de VYRON"] ["ls, pwd, echo" "los clásicos"] ["clear" "borrar la pantalla"] ["↑ ↓" "el historial"]]
+  }
+  debogueur: {
+    label: "Depurador de demostración"
+    continuer: "Continuar"
+    par_dessus: "Paso a paso"
+    entrer: "Entrar"
+    sortir: "Salir"
+    redemarrer: "Reiniciar"
+    variables: "Variables"
+    pile: "Pila de llamadas"
+    console: "Consola"
+    entree: "En pausa al inicio del programa"
+    arret: "Detenido en un punto de interrupción, línea"
+    pas: "En pausa, línea"
+    termine: "Programa terminado"
+    point: "Punto de interrupción"
+    condition: "Punto de interrupción condicional:"
+  }
   footer_cols: {produit: "Producto" technologie: "Tecnología" ressources: "Recursos" developpeurs: "Desarrolladores" ecosysteme: "Ecosistema"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]

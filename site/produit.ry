@@ -9,6 +9,8 @@ use coloration
 use sections
 use mise_en_page
 use client/editeur
+use client/terminal
+use client/debogueur
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -137,6 +139,22 @@ fn a_propos(lang) = do
   ])
 end
 
+## The terminal and the debugger, to try.
+fn essai(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("essai" "section-try" [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.essai_eyebrow])
+      h2({class: "section-title reveal" id: "titre-essai" style: {"--i": 1}}, [c.essai_titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [c.essai_lead])
+    ])
+    div({class: "try-grid"}, [
+      div({class: "reveal"}, [island(terminal.component {textes: c.terminal})])
+      div({class: "reveal" style: {"--i": 1}}, [island(debogueur.component {textes: c.debogueur})])
+    ])
+  ])
+end
+
 # ── The pages ───────────────────────────────────────────────────────────
 
 fn _sujet(lang chemin) = do
@@ -151,7 +169,7 @@ fn _sujet(lang chemin) = do
         div({class: "hero-editor reveal"}, [div({class: "editor-glow" "aria-hidden": "true"}, []) island(editeur.component {fichiers: coloration.fichiers textes: t.editeur})])
       ])
     ]
-    "/tools" -> [sections.outils(seul)]
+    "/tools" -> [sections.outils(seul) essai(lang)]
     "/ai" -> [sections.ia(seul)]
     "/extensions" -> [sections.extensions(seul)]
     "/exclusives" -> [sections.exclusives(seul)]
@@ -165,11 +183,31 @@ fn _sujet(lang chemin) = do
   end
 end
 
+## What search engines read of a page: where it is in the site, and for the
+## questions, each question with its answer.
+fn _donnees(lang chemin pg) = do
+  c = contenu.contenu(lang)
+  base = mise_en_page.site
+  fil = {
+    "@type": "BreadcrumbList"
+    itemListElement: [
+      {"@type": "ListItem" position: 1 name: c.accueil item: base + textes.lien(lang "/")}
+      {"@type": "ListItem" position: 2 name: pg.nom item: base + textes.lien(lang chemin)}
+    ]
+  }
+  questions = {
+    "@type": "FAQPage"
+    inLanguage: lang
+    mainEntity: c.faq.map { |[q r]| {"@type": "Question" name: q acceptedAnswer: {"@type": "Answer" text: r}} }
+  }
+  {"@context": "https://schema.org" "@graph": (if chemin == "/faq" then [fil questions] else [fil])}
+end
+
 ## A page of VYRON, in a language.
 fn page_produit(lang chemin) = do
   pg = contenu.page_info(lang chemin)
   titre = "{pg.nom} · VYRON — Code without limits."
-  mise_en_page.document(lang chemin mise_en_page.reglages({title: Some(titre) description: Some(pg.lead) teinte: pg.teinte}) [
+  mise_en_page.document(lang chemin mise_en_page.reglages({title: Some(titre) description: Some(pg.lead) teinte: pg.teinte json_ld: _donnees(lang chemin pg)}) [
     heros_page(lang pg)
     div({id: "suite"} _sujet(lang chemin))
     pager(lang chemin)

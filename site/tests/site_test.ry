@@ -49,6 +49,8 @@ end
 
 test "the questions are answered"
   page = client.get("/es/faq").body
+  assert(page.contains("\"FAQPage\"") "the questions, for search engines")
+  assert(client.get("/en/tools").body.contains("\"BreadcrumbList\"") "where a page is")
   assert(page.contains("¿Qué es VYRON?") "Spanish questions")
   assert_eq(len(page.split("<details")) - 1 11)
 end
@@ -60,6 +62,9 @@ test "the islands are on their pages"
   assert(features.contains("data-component=\"themes\"") "the themes")
   assert(client.get("/ai").body.contains("data-component=\"assistant\"") "the assistant")
   assert(client.get("/languages").body.contains("data-component=\"editeur\"") "the editor among the languages")
+  tools = client.get("/tools").body
+  assert(tools.contains("data-component=\"terminal\"") "the terminal")
+  assert(tools.contains("data-component=\"debogueur\"") "the debugger")
 end
 
 test "the editor shows the code of VYRON, colored"
