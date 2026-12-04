@@ -126,6 +126,28 @@ fr = {
     point: "Point d'arrêt"
     condition: "Point d'arrêt conditionnel :"
   }
+  gestionnaire_eyebrow: "À vous"
+  gestionnaire_titre: "Installez, autorisez, refusez."
+  gestionnaire_lead: "Un gestionnaire d'extensions à essayer, écrit en Rythme : la signature est vérifiée à l'installation, et le bac à sable bloque tout ce que vous n'avez pas accordé."
+  gestionnaire: {
+    label: "Gestionnaire d'extensions de démonstration"
+    catalogue: "Extensions"
+    installer: "Installer"
+    desinstaller: "Désinstaller"
+    essayer: "Lancer"
+    verification: "Vérification de la signature…"
+    signee: "signature vérifiée, installée"
+    retiree: "désinstallée"
+    permissions: "Permissions"
+    aucune_permission: "Aucune permission demandée : un thème ne touche à rien."
+    accorde: "accordée"
+    refuse: "refusée"
+    execution_ok: "lancée dans le bac à sable"
+    bloque: "bloquée par le bac à sable :"
+    journal: "Journal du bac à sable"
+    descriptions: ["Le serveur de langage de RYTHME : diagnostics, complétion, navigation." "Un thème sombre aux reflets d'aurore boréale." "Synchronise vos réglages avec un service en ligne." "Repère les TODO et FIXME de tout le projet."]
+    perm_textes: {"fs.read": "lire les fichiers du projet" "fs.write": "modifier les fichiers du projet" "net.fetch": "accéder à Internet" "process.spawn": "lancer un programme"}
+  }
   footer_cols: {produit: "Produit" technologie: "Technologie" ressources: "Ressources" developpeurs: "Développeurs" ecosysteme: "Écosystème"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
@@ -219,6 +241,28 @@ en = {
     point: "Breakpoint"
     condition: "Conditional breakpoint:"
   }
+  gestionnaire_eyebrow: "Your turn"
+  gestionnaire_titre: "Install, grant, refuse."
+  gestionnaire_lead: "An extension manager to try, written in Rythme: the signature is checked at installation, and the sandbox blocks everything you did not grant."
+  gestionnaire: {
+    label: "Demo extension manager"
+    catalogue: "Extensions"
+    installer: "Install"
+    desinstaller: "Uninstall"
+    essayer: "Run"
+    verification: "Checking the signature…"
+    signee: "signature verified, installed"
+    retiree: "uninstalled"
+    permissions: "Permissions"
+    aucune_permission: "No permission asked: a theme touches nothing."
+    accorde: "granted"
+    refuse: "refused"
+    execution_ok: "running in the sandbox"
+    bloque: "blocked by the sandbox:"
+    journal: "Sandbox journal"
+    descriptions: ["The language server of RYTHME: diagnostics, completion, navigation." "A dark theme with northern lights." "Syncs your settings with an online service." "Finds the TODO and FIXME of the whole project."]
+    perm_textes: {"fs.read": "read the files of the project" "fs.write": "change the files of the project" "net.fetch": "reach the Internet" "process.spawn": "start a program"}
+  }
   footer_cols: {produit: "Product" technologie: "Technology" ressources: "Resources" developpeurs: "Developers" ecosysteme: "Ecosystem"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
@@ -311,6 +355,28 @@ es = {
     termine: "Programa terminado"
     point: "Punto de interrupción"
     condition: "Punto de interrupción condicional:"
+  }
+  gestionnaire_eyebrow: "Tu turno"
+  gestionnaire_titre: "Instala, permite, rechaza."
+  gestionnaire_lead: "Un gestor de extensiones para probar, escrito en Rythme: la firma se verifica al instalar, y el sandbox bloquea todo lo que no hayas permitido."
+  gestionnaire: {
+    label: "Gestor de extensiones de demostración"
+    catalogue: "Extensiones"
+    installer: "Instalar"
+    desinstaller: "Desinstalar"
+    essayer: "Ejecutar"
+    verification: "Verificando la firma…"
+    signee: "firma verificada, instalada"
+    retiree: "desinstalada"
+    permissions: "Permisos"
+    aucune_permission: "No pide ningún permiso: un tema no toca nada."
+    accorde: "permitido"
+    refuse: "rechazado"
+    execution_ok: "ejecutándose en el sandbox"
+    bloque: "bloqueada por el sandbox:"
+    journal: "Registro del sandbox"
+    descriptions: ["El servidor de lenguaje de RYTHME: diagnósticos, autocompletado, navegación." "Un tema oscuro con reflejos de aurora boreal." "Sincroniza tus ajustes con un servicio en línea." "Encuentra los TODO y FIXME de todo el proyecto."]
+    perm_textes: {"fs.read": "leer los archivos del proyecto" "fs.write": "modificar los archivos del proyecto" "net.fetch": "acceder a Internet" "process.spawn": "lanzar un programa"}
   }
   footer_cols: {produit: "Producto" technologie: "Tecnología" ressources: "Recursos" developpeurs: "Desarrolladores" ecosysteme: "Ecosistema"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]

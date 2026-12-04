@@ -140,7 +140,7 @@ fn document(lang actuel reglages corps) = do
     title: unwrap_or(reglages.title t.titre)
     description: unwrap_or(reglages.description t.description)
     url: _absolue(textes.lien(lang actuel))
-    image: _absolue("/static/img/og.png")
+    image: _absolue(reglages.image)
     site_name: "VYRON"
     locale: t.locale
     theme_color: "#05060b"
@@ -168,4 +168,4 @@ fn document(lang actuel reglages corps) = do
 end
 
 ## The settings of a page, all optional: `reglages({title: Some("...")})`.
-fn reglages(r) = {title: None description: None json_ld: () status: 200 intro: false teinte: 262 ..r}
+fn reglages(r) = {title: None description: None json_ld: () status: 200 intro: false teinte: 262 image: "/static/img/og.png" ..r}

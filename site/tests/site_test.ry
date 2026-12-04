@@ -41,6 +41,7 @@ end
 test "a page has its hero, its title and the pages around it"
   page = client.get("/en/ai").body
   assert(page.contains("ph-scene scene-ai") "what floats behind the title")
+  assert_eq(client.get("/static/og/ai-en.jpg").status 200)
   assert(page.contains("<h1 class=\"ph-title\"") "the title of the page")
   assert(page.contains("An assistant that understands the whole repository") "English texts")
   assert(page.contains("rel=\"prev\"") "the previous page")
@@ -67,6 +68,7 @@ test "the islands are on their pages"
   tools = client.get("/tools").body
   assert(tools.contains("data-component=\"terminal\"") "the terminal")
   assert(tools.contains("data-component=\"debogueur\"") "the debugger")
+  assert(client.get("/es/extensions").body.contains("data-component=\"extensions\"") "the extension manager")
 end
 
 test "the editor shows the code of VYRON, colored"

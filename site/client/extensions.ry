@@ -1,0 +1,102 @@
+# The extension manager of VYRON, to try: a small catalog, an installation
+# that checks the signature, permissions to grant or refuse, and the journal of
+# the sandbox, which blocks what was not granted.
+
+type Message = Choisir(i) | Installer(i) | Verifiee(i) | Desinstaller(i) | Permission(i k) | Essayer(i)
+
+## The catalog: name, version, author, the permissions each one asks.
+catalogue = [
+  {nom: "rythme-lsp" version: "1.4.2" auteur: "vyron" icone: "R" perms: ["fs.read" "process.spawn"]}
+  {nom: "aurora-theme" version: "2.0.1" auteur: "studio-nord" icone: "A" perms: []}
+  {nom: "cloud-sync" version: "0.9.0" auteur: "acme-dev" icone: "C" perms: ["fs.read" "net.fetch"]}
+  {nom: "todo-lens" version: "1.1.0" auteur: "kit" icone: "T" perms: ["fs.read" "fs.write"]}
+]
+
+fn init(props) = {
+  t: props.textes
+  sel: 0
+  installees: [0]
+  verif: None
+  ## For each extension, the permissions granted (true) or refused.
+  accordees: catalogue.map { |e| e.perms.map { |_| true } }
+  journal: [["ok" "rythme-lsp 1.4.2 · " + props.textes.signee]]
+}
+
+fn _noter(etat ligne) = {..etat journal: [ligne, ..etat.journal].take(6)}
+
+fn update(etat message) = match message
+  Choisir(i) -> {..etat sel: i}
+  Installer(i) -> with_effects({..etat sel: i verif: Some(i)}, [after(1100 Verifiee(i))])
+  Verifiee(i) -> do
+    e = catalogue[i]
+    _noter({..etat verif: None installees: [..etat.installees i]} ["ok" "{e.nom} {e.version} · {etat.t.signee}"])
+  end
+  Desinstaller(i) -> _noter({..etat installees: etat.installees.filter { |k| k != i }} ["info" "{catalogue[i].nom} · {etat.t.retiree}"])
+  Permission(i k) -> do
+    liste = etat.accordees[i].enumerate.map { |[j v]| if j == k then not v else v }
+    accordees = etat.accordees.enumerate.map { |[j l]| if j == i then liste else l }
+    p = catalogue[i].perms[k]
+    etat2 = {..etat accordees}
+    if liste[k] then _noter(etat2 ["ok" "{p} · {etat.t.accorde}"]) else _noter(etat2 ["err" "{p} · {etat.t.refuse}"])
+  end
+  Essayer(i) -> do
+    e = catalogue[i]
+    refusees = e.perms.enumerate.filter { |[k _]| not etat.accordees[i][k] }.map { |[_ p]| p }
+    match refusees
+      [] -> _noter(etat ["ok" "{e.nom} · {etat.t.execution_ok}"])
+      [p .._] -> _noter(etat ["err" "{e.nom} · {etat.t.bloque} {p}"])
+    end
+  end
+end
+
+fn _carte(etat [i e]) = do
+  installee = etat.installees.contains(i)
+  classe = "xm-card" + (if i == etat.sel then " sel" else "") + (if installee then " on" else "")
+  button({type: "button" class: classe on_click: Choisir(i) "aria-pressed": (if i == etat.sel then "true" else "false")}, [
+    span({class: "xm-icon xm-i{i}" "aria-hidden": "true"}, [e.icone])
+    span({class: "xm-meta"}, [strong([e.nom]) span(["v{e.version} · {e.auteur}"])])
+    span({class: "xm-state"}, [if installee then "●" else "○"])
+  ])
+end
+
+fn _detail(etat) = do
+  t = etat.t
+  i = etat.sel
+  e = catalogue[i]
+  installee = etat.installees.contains(i)
+  div({class: "xm-detail" key: text(i)}, [
+    div({class: "xm-head"}, [
+      span({class: "xm-icon big xm-i{i}" "aria-hidden": "true"}, [e.icone])
+      div([strong([e.nom]) p([t.descriptions[i]])])
+    ])
+    div({class: "xm-actions"}, [
+      if etat.verif == Some(i) then span({class: "xm-verif" role: "status"}, [span({class: "xm-spin"}, []) t.verification]) else if installee then button({type: "button" class: "btn btn-ghost btn-sm" on_click: Desinstaller(i)}, [t.desinstaller]) else button({type: "button" class: "btn btn-primary btn-sm" on_click: Installer(i)}, [t.installer])
+      if installee then button({type: "button" class: "btn btn-ghost btn-sm" on_click: Essayer(i)}, [t.essayer]) else span([])
+    ])
+    h("h4", [t.permissions])
+    if e.perms == [] then p({class: "xm-none"}, [t.aucune_permission]) else ul({class: "xm-perms"} e.perms.enumerate.map { |[k p]|
+      on = etat.accordees[i][k]
+      li([
+        button({type: "button" class: (if on then "xm-switch on" else "xm-switch") role: "switch" "aria-checked": (if on then "true" else "false") on_click: Permission(i k)}, [
+          span({class: "xm-knob"}, [])
+          span({class: "xm-perm"}, [h("code", [p]) small([t.perm_textes[p]])])
+        ])
+      ])
+    })
+  ])
+end
+
+fn view(etat) = do
+  t = etat.t
+  div({class: "xm" role: "region" "aria-label": t.label}, [
+    div({class: "xm-top"}, [span({class: "ed-lights" "aria-hidden": "true"}, [h("i") h("i") h("i")]) span([t.catalogue]) span({class: "xm-sandbox"}, ["Wasmtime · sandbox"])])
+    div({class: "xm-list"} catalogue.enumerate.map { |x| _carte(etat x) })
+    _detail(etat)
+    div({class: "xm-log" "aria-live": "polite"}, [
+      h("h4", [t.journal]),
+      ..etat.journal.map { |[genre texte]| div({class: "xm-line " + genre}, [texte]) }
+    ])
+  ])
+end
+
+component = {name: "extensions" init update view}

@@ -12,6 +12,7 @@ use client/editeur
 use client/terminal
 use client/debogueur
 use client/faq
+use client/extensions as gestion
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -154,6 +155,19 @@ fn essai(lang) = do
   ])
 end
 
+## The extension manager, to try.
+fn gestionnaire(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("gestionnaire" "section-try" [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.gestionnaire_eyebrow])
+      h2({class: "section-title reveal" id: "titre-gestionnaire" style: {"--i": 1}}, [c.gestionnaire_titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [c.gestionnaire_lead])
+    ])
+    div({class: "xm-wrap reveal"}, [island(gestion.component {textes: c.gestionnaire})])
+  ])
+end
+
 # ── The pages ───────────────────────────────────────────────────────────
 
 fn _sujet(lang chemin) = do
@@ -170,7 +184,7 @@ fn _sujet(lang chemin) = do
     ]
     "/tools" -> [sections.outils(seul) essai(lang)]
     "/ai" -> [sections.ia(seul)]
-    "/extensions" -> [sections.extensions(seul)]
+    "/extensions" -> [sections.extensions(seul) gestionnaire(lang)]
     "/exclusives" -> [sections.exclusives(seul)]
     "/architecture" -> [sections.architecture(seul) sections.decisions(t)]
     "/performance" -> [sections.performances(seul)]
@@ -206,7 +220,7 @@ end
 fn page_produit(lang chemin) = do
   pg = contenu.page_info(lang chemin)
   titre = "{pg.nom} · VYRON — Code without limits."
-  mise_en_page.document(lang chemin mise_en_page.reglages({title: Some(titre) description: Some(pg.lead) teinte: pg.teinte json_ld: _donnees(lang chemin pg)}) [
+  mise_en_page.document(lang chemin mise_en_page.reglages({title: Some(titre) description: Some(pg.lead) teinte: pg.teinte json_ld: _donnees(lang chemin pg) image: "/static/og/{slice(chemin 1)}-{lang}.jpg"}) [
     heros_page(lang pg)
     div({id: "suite"} _sujet(lang chemin))
     pager(lang chemin)
