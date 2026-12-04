@@ -93,6 +93,8 @@ pub struct EditorSettings {
     pub match_brackets: bool,
     /// The other places of the word under the caret are lit.
     pub highlight_occurrences: bool,
+    /// Brackets and quotes close by themselves.
+    pub auto_close: bool,
 }
 
 impl Default for EditorSettings {
@@ -108,6 +110,7 @@ impl Default for EditorSettings {
             smooth_caret: true,
             match_brackets: true,
             highlight_occurrences: true,
+            auto_close: true,
         }
     }
 }

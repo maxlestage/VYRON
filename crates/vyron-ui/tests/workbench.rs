@@ -95,20 +95,21 @@ fn types_in_a_new_document_and_undoes() {
     h.event(Event::Text("x".into()));
     h.run();
     let text = h.state().active_document().unwrap().buffer.text();
-    assert_eq!(text, "fn main() {\nx");
+    // After an opening brace, the new line is one level deeper.
+    assert_eq!(text, "fn main() {\n    x");
     assert!(h.state().title().starts_with("● Untitled-1"));
     // Undo with the keyboard: the last word typed goes away.
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
     h.run();
     assert_eq!(
         h.state().active_document().unwrap().buffer.text(),
-        "fn main() {\n"
+        "fn main() {\n    "
     );
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z);
     h.run();
     assert_eq!(
         h.state().active_document().unwrap().buffer.text(),
-        "fn main() {\nx"
+        "fn main() {\n    x"
     );
     // Arrows, Home, selection.
     h.key_press(Key::Home);
@@ -118,7 +119,7 @@ fn types_in_a_new_document_and_undoes() {
         h.state().active_document().unwrap().buffer.selected_text(),
         "x"
     );
-    h.get_by_label("Ln 2, Col 2");
+    h.get_by_label("Ln 2, Col 6");
     h.get_by_label("1 selected");
 }
 

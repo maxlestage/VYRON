@@ -1620,6 +1620,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         indent_guides: settings.editor.indent_guides,
         match_brackets: settings.editor.match_brackets,
         highlight_occurrences: settings.editor.highlight_occurrences,
+        auto_close: settings.editor.auto_close,
         smooth_caret: settings.editor.smooth_caret,
     }
 }
@@ -2893,6 +2894,14 @@ fn settings_rows(
         t.d_occurrences,
         "editor.highlight_occurrences",
         |ui| toggle(ui, &mut d.editor.highlight_occurrences, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_auto_close,
+        t.d_auto_close,
+        "editor.auto_close",
+        |ui| toggle(ui, &mut d.editor.auto_close, colors),
     );
     // Files.
     rows.row(

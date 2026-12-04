@@ -85,6 +85,24 @@ fn class(c: char) -> Class {
     }
 }
 
+/// The pairs that close by themselves: what opens, and what closes.
+/// The single quote is left out: it is also an apostrophe and a lifetime.
+const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')];
+
+/// What closes `open`, if it opens a pair.
+fn closer(open: char) -> Option<char> {
+    PAIRS.iter().find(|(o, _)| *o == open).map(|(_, c)| *c)
+}
+
+/// Whether a pair may be closed before this character: at the end of a
+/// line, before a space, or before what ends an expression.
+fn closes_before(next: Option<char>) -> bool {
+    match next {
+        None => true,
+        Some(c) => c.is_whitespace() || matches!(c, ')' | ']' | '}' | ',' | ';' | ':' | '.'),
+    }
+}
+
 /// The most steps the history keeps.
 const HISTORY: usize = 1000;
 
@@ -276,9 +294,64 @@ impl Buffer {
         self.replace_selection(text);
     }
 
-    /// Starts a new line, indented like the current one.
+    /// Types one character, closing the pairs: `(` gives `()` with the
+    /// caret inside, a selection is wrapped in the pair, and typing what
+    /// closes just before the same character steps over it.
+    pub fn type_char(&mut self, c: char) {
+        let at = self.selection.head;
+        let next = self.rope.char_at(at);
+        let prev = at.checked_sub(1).and_then(|p| self.rope.char_at(p));
+        let quote = matches!(c, '"' | '`');
+        let closes = PAIRS.iter().any(|(_, close)| *close == c);
+        if self.selection.is_empty() && closes && next == Some(c) {
+            // Step over it, as if it had been typed.
+            self.selection = Selection::caret(at + 1);
+            self.preferred_column = None;
+            self.last = Kind::Typing;
+            return;
+        }
+        if let Some(close) = closer(c) {
+            if !self.selection.is_empty() {
+                let r = self.selection.range();
+                let inner = self.rope.slice(r.start, r.end);
+                self.remember(Kind::Other);
+                self.rope.remove(r.start, r.end);
+                self.rope.insert(r.start, &format!("{c}{inner}{close}"));
+                let len = inner.chars().count();
+                self.selection = Selection {
+                    anchor: r.start + 1,
+                    head: r.start + 1 + len,
+                };
+                self.preferred_column = None;
+                return;
+            }
+            let after_word = prev.is_some_and(|p| p.is_alphanumeric() || p == '_' || p == c);
+            if closes_before(next) && !(quote && after_word) {
+                self.remember(Kind::Typing);
+                self.rope.insert(at, &format!("{c}{close}"));
+                self.selection = Selection::caret(at + 1);
+                self.preferred_column = None;
+                return;
+            }
+        }
+        self.insert(&c.to_string());
+    }
+
+    /// One level of indentation.
+    fn indent_unit(&self) -> String {
+        if self.indent.insert_spaces {
+            " ".repeat(self.indent.tab_size.max(1))
+        } else {
+            "\t".to_owned()
+        }
+    }
+
+    /// Starts a new line, indented like the current one; one level deeper
+    /// after an opening bracket, and between two brackets of a pair the
+    /// closing one goes to a line of its own.
     pub fn newline(&mut self) {
-        let (line, column) = self.position_of(self.selection.range().start);
+        let r = self.selection.range();
+        let (line, column) = self.position_of(r.start);
         let indentation: String = self
             .rope
             .line(line)
@@ -286,8 +359,23 @@ impl Buffer {
             .take(column)
             .take_while(|c| *c == ' ' || *c == '\t')
             .collect();
+        let prev = r.start.checked_sub(1).and_then(|p| self.rope.char_at(p));
+        let next = self.rope.char_at(r.end);
+        let opens = prev.filter(|p| matches!(p, '(' | '[' | '{'));
         self.remember(Kind::Other);
-        self.replace_selection(&format!("\n{indentation}"));
+        match opens {
+            Some(open) => {
+                let deeper = format!("{indentation}{}", self.indent_unit());
+                if next.is_some() && next == closer(open) {
+                    self.replace_selection(&format!("\n{deeper}\n{indentation}"));
+                    let back = indentation.chars().count() + 1;
+                    self.selection = Selection::caret(self.selection.head - back);
+                } else {
+                    self.replace_selection(&format!("\n{deeper}"));
+                }
+            }
+            None => self.replace_selection(&format!("\n{indentation}")),
+        }
     }
 
     /// Removes the selection, or the character before the caret. In the
@@ -300,6 +388,15 @@ impl Buffer {
         }
         let at = self.selection.head;
         if at == 0 {
+            return;
+        }
+        // Between the two characters of an empty pair: both go.
+        let prev = self.rope.char_at(at - 1);
+        if prev.and_then(closer).is_some() && self.rope.char_at(at) == prev.and_then(closer) {
+            self.remember(Kind::Deleting);
+            self.rope.remove(at - 1, at + 1);
+            self.selection = Selection::caret(at - 1);
+            self.preferred_column = None;
             return;
         }
         let (line, column) = self.position_of(at);
@@ -776,6 +873,75 @@ mod tests {
         assert_eq!(b.selected_text(), "some_value");
         b.select_line(0);
         assert_eq!(b.selected_text(), "call(some_value, 2)");
+    }
+
+    fn type_all(b: &mut Buffer, text: &str) {
+        for c in text.chars() {
+            b.type_char(c);
+        }
+    }
+
+    #[test]
+    fn pairs_close_by_themselves() {
+        let mut b = with_caret("|");
+        type_all(&mut b, "f(");
+        assert_eq!(show(&b), "f(|)");
+        type_all(&mut b, "a[0");
+        assert_eq!(show(&b), "f(a[0|])");
+        type_all(&mut b, "])");
+        assert_eq!(show(&b), "f(a[0])|", "what closes steps over");
+        type_all(&mut b, " \"hi");
+        assert_eq!(show(&b), "f(a[0]) \"hi|\"");
+        type_all(&mut b, "\"");
+        assert_eq!(show(&b), "f(a[0]) \"hi\"|");
+        b.undo();
+        assert_eq!(b.text(), "f(a[0]) ", "each word is one step");
+        b.undo();
+        b.undo();
+        assert_eq!(b.text(), "", "pairs included");
+    }
+
+    #[test]
+    fn pairs_wait_where_they_would_be_in_the_way() {
+        let mut b = with_caret("|word");
+        b.type_char('(');
+        assert_eq!(show(&b), "(|word", "not before a word");
+        let mut b = with_caret("don|");
+        type_all(&mut b, "'t say \"");
+        assert_eq!(show(&b), "don't say \"|\"", "no pair for an apostrophe");
+        let mut b = with_caret("say|");
+        b.type_char('"');
+        assert_eq!(show(&b), "say\"|", "no pair for a quote after a word");
+    }
+
+    #[test]
+    fn a_selection_is_wrapped() {
+        let mut b = Buffer::new("x + y");
+        b.select(0, 5);
+        b.type_char('(');
+        assert_eq!(show(&b), "([x + y])");
+        b.type_char('"');
+        assert_eq!(show(&b), "(\"[x + y]\")");
+    }
+
+    #[test]
+    fn backspace_takes_an_empty_pair() {
+        let mut b = with_caret("call(|)");
+        b.backspace();
+        assert_eq!(show(&b), "call|");
+        let mut b = with_caret("call(|x)");
+        b.backspace();
+        assert_eq!(show(&b), "call|x)");
+    }
+
+    #[test]
+    fn enter_between_braces_opens_a_block() {
+        let mut b = with_caret("    fn main() {|}");
+        b.newline();
+        assert_eq!(show(&b), "    fn main() {\n        |\n    }");
+        let mut b = with_caret("if x {|");
+        b.newline();
+        assert_eq!(show(&b), "if x {\n    |");
     }
 
     #[test]
