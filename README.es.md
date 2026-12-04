@@ -33,18 +33,18 @@ crates/
   vyron-filesystem  árbol del proyecto, UTF-8 / UTF-16, LF / CRLF, guardado atómico, hilo de archivos
   vyron-ui          la ventana: menús, explorador, pestañas, editor, paneles, paleta, preferencias
   vyron-app         el programa `vyron`
-themes/             13 temas: 9 de VYRON, Ayu (Dark, Mirage, Light) y Dracula
+themes/             25 temas: 21 de VYRON, Ayu (Dark, Mirage, Light) y Dracula
 ```
 
-Lo que ya funciona: abrir una carpeta o archivos (también arrastrando), recorrer el proyecto, editar con deshacer y rehacer, guardar sin dejar nunca un archivo a medias, conservar la codificación y los finales de línea de cada archivo, la paleta de comandos (`Ctrl+Mayús+P`), las preferencias, 13 temas, tres idiomas, paneles que se redimensionan y se ocultan, una confirmación antes de perder cambios. Los lugares de las fases siguientes (terminal, Git, depurador, IA…) ya están en la ventana, cada uno indicando la fase que lo trae.
+Lo que ya funciona: abrir una carpeta o archivos (también arrastrando), recorrer el proyecto, editar con deshacer y rehacer, guardar sin dejar nunca un archivo a medias, conservar la codificación y los finales de línea de cada archivo, la paleta de comandos (`Ctrl+Mayús+P`), las preferencias, 25 temas, tres idiomas, paneles que se redimensionan y se ocultan, una confirmación antes de perder cambios. Los lugares de las fases siguientes (terminal, Git, depurador, IA…) ya están en la ventana, cada uno indicando la fase que lo trae.
 
 ### Una interfaz hecha para las jornadas largas
 
 VYRON es su propio editor: no necesita ningún otro programa ni importa nada de otro. Su interfaz está pensada para quienes pasan el día frente a una pantalla.
 
 - **Islas**: el explorador, el editor y los paneles flotan sobre un fondo más oscuro, con esquinas redondeadas y bordes suaves; las barras de título y de estado se funden en él, para que solo destaque el código.
-- **13 temas**, cada uno con sus 36 colores de código, para elegir desde la pantalla de bienvenida:
-  - los de VYRON: Dark, Light (sobre papel cálido), **Ember** (cálido, con poca luz azul, para la noche), Aurora, **Abyss** (las profundidades, azul y en calma), **Nebula** (violeta y rosa), **Sylve** (un bosque de noche), **Dune** (arena y terracota, claro) y **Sakura** (rosa pálido, claro);
+- **25 temas**, cada uno con sus 36 colores de código, para elegir desde la pantalla de bienvenida (filtro Todos, Oscuros, Claros):
+  - los de VYRON: Dark, Light (sobre papel cálido), **Ember** (cálido, con poca luz azul, para la noche), Aurora, **Abyss** (las profundidades, azul y en calma), **Nebula** (violeta y rosa), **Sylve** (un bosque de noche), **Dune** (arena y terracota, claro), **Sakura** (rosa pálido, claro), **Nuit** (azul tinta y luna de plata), **Aube** (un cielo melocotón, claro), **Néon** (letreros rosa, cian y lima sobre negro), **Papier** (tinta negra sobre papel, muy pocos colores, claro), **Forêt** (pinos y hojas de otoño), **Océan** (verde azulado y coral), **Carbone** y **Graphite** (grises neutros, con acento verde azulado o ámbar), **Ardoise** (pizarra azul y lavanda), **Crépuscule** (ciruela y sol poniente), **Givre** (azul pálido, claro) y **Contraste** (el contraste más fuerte, para los ojos que lo necesitan);
   - **Ayu** Dark, Mirage y Light, de Ike Ku, y **Dracula**, de Zeno Rocha, con sus colores originales bajo licencia MIT (el aviso está en cada archivo de `themes/`).
   Una prueba comprueba que el texto y cada color de código se leen sobre el fondo de cada tema.
 - **Modo concentración** (`Ctrl+Alt+Z`): solo queda el código, en una columna centrada.
