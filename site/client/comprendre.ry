@@ -1,0 +1,191 @@
+# Understanding the code, as the language servers of VYRON do it: a few
+# lines of Rust where an error is underlined with its message at the end of
+# the line, a name touched shows its help (signature and documentation),
+# F12 shows where it is defined, F2 renames it everywhere, and the quick
+# fix corrects the error.
+
+type Message = Choisir(nom) | VoirErreur | Definition | Renommer | Saisie(texte) | Touche(nom) | Valider | Annuler | Corriger | Rendre
+
+fn init(props) = {
+  t: props.textes
+  noms: props.textes.symboles.map { |s| [s[0] s[0]] }
+  choisi: None
+  vue: "rien"
+  saisie: ""
+  def: None
+  corrige: false
+  note: None
+}
+
+fn _classe(c) = if is_letter(c) or is_digit(c) or c == "_" then "w" else if c == " " then "e" else "p"
+
+# A line of Rust in pieces: [kind text], kind among k (keyword), t (type),
+# n (number), s (string), c (comment), w (a name), e (spaces), p (the rest).
+fn jetons(ligne) =
+  if starts_with(trim(ligne) "//") then [["c" ligne]]
+  else do
+    brut = ligne.chars.fold({toks: [] chaine: false}) { |e c|
+      if e.chaine then do
+        dernier = e.toks[len(e.toks) - 1]
+        {toks: e.toks.take(len(e.toks) - 1) + [["s" dernier[1] + c]] chaine: c != "\""}
+      end
+      else if c == "\"" then {toks: e.toks + [["s" c]] chaine: true}
+      else do
+        cl = _classe(c)
+        n = len(e.toks)
+        if n > 0 and e.toks[n - 1][0] == cl and cl != "p" then {toks: e.toks.take(n - 1) + [[cl e.toks[n - 1][1] + c]] chaine: false}
+        else {toks: e.toks + [[cl c]] chaine: false}
+      end
+    }
+    brut.toks.map { |[k t]|
+      if k != "w" then [k t]
+      else if ["fn" "let" "mut" "pub" "return" "if" "else"].contains(t) then ["k" t]
+      else if ["u32" "i32" "f64" "String" "bool"].contains(t) then ["t" t]
+      else if is_digit(slice(t 0 1)) then ["n" t]
+      else ["w" t]
+    }
+  end
+
+# The name a symbol has now (after renames).
+fn nom(etat orig) = match etat.noms.find { |[o _]| o == orig }
+  Some(paire) -> paire[1]
+  None -> orig
+end
+
+fn _connu(etat mot) = etat.noms.any { |[o _]| o == mot }
+
+fn _symbole(etat orig) = etat.t.symboles.find { |s| s[0] == orig }
+
+# How many times a symbol appears in the code.
+fn usages(etat orig) = etat.t.code.fold(0) { |a l| a + len(jetons(l).filter { |[k x]| k == "w" and x == orig }) }
+
+fn _valide(mot) = len(mot) > 0 and not is_digit(slice(mot 0 1)) and mot.chars.all { |c| _classe(c) == "w" }
+
+fn _erreurs(etat) = if etat.corrige then 0 else 1
+
+fn update(etat message) = match message
+  Choisir(orig) -> {..etat choisi: Some(orig) vue: "aide" def: None note: None}
+  VoirErreur -> {..etat vue: "erreur" choisi: None def: None note: None}
+  Definition -> {..etat def: etat.choisi}
+  Renommer -> match etat.choisi
+    Some(orig) -> {..etat vue: "renommer" saisie: nom(etat orig) note: None}
+    None -> etat
+  end
+  Saisie(texte) -> {..etat saisie: texte}
+  Touche("Enter") -> update(etat Valider)
+  Touche("Escape") -> update(etat Annuler)
+  Touche(_) -> etat
+  Annuler -> {..etat vue: (if etat.choisi == None then "rien" else "aide")}
+  Valider -> match etat.choisi
+    Some(orig) -> do
+      neuf = trim(etat.saisie)
+      ailleurs = etat.noms.any { |[o c]| o != orig and c == neuf }
+      if not _valide(neuf) then {..etat note: Some(etat.t.invalide)}
+      else if ailleurs then {..etat note: Some(etat.t.existe)}
+      else do
+        n = usages(etat orig)
+        noms = etat.noms.map { |[o c]| if o == orig then [o neuf] else [o c] }
+        {..etat noms: noms vue: "aide" note: Some(etat.t.renomme |> replace("\{n}" text(n)))}
+      end
+    end
+    None -> etat
+  end
+  Corriger -> {..etat corrige: true vue: "rien" note: Some(etat.t.corrige_note)}
+  Rendre -> init({textes: etat.t})
+end
+
+# ── Drawing ─────────────────────────────────────────────────────────────
+
+fn _jeton(etat k [sorte texte]) = do
+  e = etat.t.erreur
+  if sorte == "w" and _connu(etat texte) then do
+    choisi = etat.choisi == Some(texte)
+    button({type: "button" class: (if choisi then "lsp-sym on" else "lsp-sym") "aria-pressed": (if choisi then "true" else "false") on_click: Choisir(texte)}, [nom(etat texte)])
+  end
+  else if sorte == "s" and k == e.ligne and texte == e.valeur then
+    if etat.corrige then span({class: "tk-n lsp-fixed"}, [e.remplacement])
+    else button({type: "button" class: "tk-s lsp-err" "aria-label": "{texte} — {e.message}" on_click: VoirErreur}, [texte])
+  else if sorte == "w" or sorte == "e" or sorte == "p" then texte
+  else span({class: "tk-" + sorte}, [texte])
+end
+
+fn _definie(etat k) = match etat.def
+  Some(orig) -> match _symbole(etat orig)
+    Some(s) -> s[3] == k
+    None -> false
+  end
+  None -> false
+end
+
+fn _ligne(etat k ligne) = do
+  e = etat.t.erreur
+  fautive = k == e.ligne and not etat.corrige
+  classe = if _definie(etat k) then "ch-line lsp-def" else "ch-line"
+  div({class: classe}, [
+    span({class: "ch-num" "aria-hidden": "true"}, ["{k + 1}"])
+    h("code", jetons(ligne).map { |j| _jeton(etat k j) } + (if fautive then [span({class: "lsp-inline" "aria-hidden": "true"}, [e.court])] else []))
+  ])
+end
+
+fn _signature(etat texte) = h("code" {class: "lsp-sig"}, jetons(texte).map { |[k x]|
+  if k == "w" and _connu(etat x) then span({class: "tk-f"}, [nom(etat x)])
+  else if k == "w" or k == "e" or k == "p" then x
+  else span({class: "tk-" + k}, [x])
+})
+
+fn _carte(etat) = do
+  t = etat.t
+  match etat.vue
+    "aide" -> match etat.choisi
+      Some(orig) -> match _symbole(etat orig)
+        Some(s) -> div({class: "lsp-card"}, [
+          _signature(etat s[1])
+          p([s[2]])
+          p({class: "lsp-uses"}, [t.usages |> replace("\{n}" text(usages(etat orig)))])
+          div({class: "lsp-actions"}, [
+            button({type: "button" class: "ch-act" on_click: Definition}, [h("kbd", ["F12"]) " " t.definition])
+            button({type: "button" class: "ch-act" on_click: Renommer}, [h("kbd", ["F2"]) " " t.renommer])
+          ])
+        ])
+        None -> div([])
+      end
+      None -> div([])
+    end
+    "erreur" -> div({class: "lsp-card lsp-card-err"}, [
+      p({class: "lsp-msg"}, [span({class: "lsp-ico" "aria-hidden": "true"}, ["⊗"]) " " t.erreur.message])
+      button({type: "button" class: "ch-act" on_click: Corriger}, ["✦ " t.erreur.correction])
+    ])
+    "renommer" -> div({class: "lsp-card"}, [
+      h("label" {class: "lsp-label" for: "lsp-nom"}, [t.nouveau_nom])
+      div({class: "ch-row"}, [
+        h("input" {id: "lsp-nom" type: "text" class: "ch-field" value: etat.saisie autocomplete: "off" spellcheck: "false" on_input: Saisie on_keydown: Touche})
+        button({type: "button" class: "ch-act" on_click: Valider}, [t.partout])
+        button({type: "button" class: "ch-reset" on_click: Annuler}, [t.annuler])
+      ])
+    ])
+    _ -> div({class: "lsp-card lsp-hint"}, [p([t.astuce])])
+  end
+end
+
+fn view(etat) = do
+  t = etat.t
+  n = _erreurs(etat)
+  div({class: "chercher comprendre" role: "group" "aria-label": t.label}, [
+    div({class: "lsp-head"}, [
+      span({class: "lsp-file"}, [t.fichier])
+      span({class: (if n > 0 then "lsp-count bad" else "lsp-count")}, ["⊗ {n}"])
+      span({class: "lsp-server"}, ["✓ rust-analyzer"])
+    ])
+    div({class: "ch-code" "aria-label": t.code_label}, etat.t.code.enumerate.map { |[k l]| _ligne(etat k l) })
+    div({role: "status" "aria-live": "polite"}, [_carte(etat)])
+    div({class: "ch-foot"}, [
+      match etat.note
+        Some(texte) -> span(["✓ " texte])
+        None -> span([t.aide])
+      end
+      button({type: "button" class: "ch-reset" on_click: Rendre}, [t.rendre])
+    ])
+  ])
+end
+
+component = {name: "comprendre" init update view}

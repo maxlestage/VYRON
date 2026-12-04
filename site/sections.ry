@@ -8,6 +8,7 @@ use coloration
 use mise_en_page
 use client/palette
 use client/chercher
+use client/comprendre
 use client/assistant
 use client/themes
 
@@ -133,6 +134,20 @@ fn moteur(t) = bloc("editeur" "section-engine" [
         div({class: "mc-line search"}, [span({class: "ln"}, ["16"]) span(["/"]) span({class: "match"}, ["\\bwidth\\b"]) span({class: "dim"}, ["  3 / 3"])])
       ])
       div({class: "mc-minimap"}, (0..14).map { |i| span({style: {"--w": "{20 + i * 47 % 70}%"}}, []) })
+    ])
+  ])
+])
+
+# ── Language servers ────────────────────────────────────────────────────
+
+fn comprendre_code(t) = bloc("comprendre" "section-lsp" [
+  div({class: "split"}, [
+    div([
+      intro(t "comprendre" t.lsp_eyebrow t.lsp_titre t.lsp_lead false)
+      ul({class: "check-list cols-2"} t.lsp_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.coche p]) })
+    ])
+    div({class: "rech-demos"}, [
+      div({class: "reveal" style: {"--i": 2}}, [island(comprendre.component {textes: t.comprendre})])
     ])
   ])
 ])

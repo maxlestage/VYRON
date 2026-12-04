@@ -277,7 +277,7 @@ fn _sujet(lang chemin) = do
   t = textes.textes(lang)
   seul = {..t sans_intro: true}
   match chemin
-    "/features" -> [sections.interface(t) confort(lang) sections.moteur(t) sections.recherche(t) sections.projets(t)]
+    "/features" -> [sections.interface(t) confort(lang) sections.moteur(t) sections.comprendre_code(t) sections.recherche(t) sections.projets(t)]
     "/languages" -> [
       sections.langues(seul)
       sections.bloc("demo" "section-demo" [
