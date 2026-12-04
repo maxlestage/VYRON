@@ -101,6 +101,12 @@ A language server reads your code like the compiler does. VYRON starts one for e
 - **Go to the definition**: `F12` or `Ctrl+click`. **Every use**: `Shift+F12`. **Rename everywhere**: `F2`. **Format**: `Shift+Alt+F`. **Help on a symbol**: rest the mouse on a name, or `Ctrl+I`.
 - When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
 
+### Help everywhere
+
+- **`F1` opens the guide**: every feature explained simply, topic by topic (first steps, writing, several carets, finding, understanding the code, Git, terminal, comfort), with the shortcuts as they are set on your computer and a “Try it” button on each line.
+- **Every shortcut**, searchable by name or by key (“F2”, “rename”).
+- Tooltips on the buttons, explanations in the empty panels, tips on the welcome screen, and an “F1: help” reminder in the status bar.
+
 ### The colors of the code
 
 Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), in JetBrains Mono, with **36 kinds of colors**: keywords that declare and keywords that steer, functions where they are defined and where they are called, methods, fields, parameters, new variables, namespaces, constants, numbers, escapes and interpolations inside strings (`{name}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO`s and links in comments, macros, attributes, lifetimes, tags, and brackets colored by how deep they are. Comments, documentation and parameters are in italics. In Markdown, code blocks take the colors of their language.

@@ -388,3 +388,22 @@ fn the_welcome_screen_chooses_a_theme() {
     h.run();
     assert_eq!(h.state().theme().name, "VYRON Ember");
 }
+
+#[test]
+fn the_guide_explains_each_topic_and_every_shortcut() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ShowGuide);
+    h.run();
+    h.get_by_label("VYRON guide");
+    h.get_by_label_contains("Understanding the code").click();
+    h.run();
+    h.get_by_label("Rename the Symbol");
+    h.get_by_label("F2");
+    h.get_by_label_contains("Every shortcut").click();
+    h.run();
+    h.get_by_label("Open the Guide");
+    // F1 again closes it.
+    h.state_mut().run(CommandId::ShowGuide);
+    h.run();
+    assert!(h.query_by_label("VYRON guide").is_none());
+}

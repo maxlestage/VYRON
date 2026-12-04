@@ -9,6 +9,7 @@ pub mod document;
 pub mod editor;
 pub mod find;
 pub mod git;
+pub mod guide;
 pub mod highlight;
 pub mod icons;
 pub mod keys;

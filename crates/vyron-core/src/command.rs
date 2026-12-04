@@ -150,13 +150,17 @@ pub enum CommandId {
     ToggleFocus,
     /// Take a break now.
     TakeBreak,
+    /// Opens the guide: every feature explained, and every shortcut.
+    ShowGuide,
+    /// Lists every command with its shortcut.
+    ShowShortcuts,
     /// Show what VYRON is.
     About,
 }
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 71] = [
+    pub const ALL: [CommandId; 73] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -227,6 +231,8 @@ impl CommandId {
         CommandId::RestartLanguageServer,
         CommandId::ToggleFocus,
         CommandId::TakeBreak,
+        CommandId::ShowGuide,
+        CommandId::ShowShortcuts,
         CommandId::About,
     ];
 
@@ -303,6 +309,8 @@ impl CommandId {
             CommandId::RestartLanguageServer => "lsp.restart",
             CommandId::ToggleFocus => "view.focus",
             CommandId::TakeBreak => "comfort.break",
+            CommandId::ShowGuide => "help.guide",
+            CommandId::ShowShortcuts => "help.shortcuts",
             CommandId::About => "app.about",
         }
     }
@@ -366,6 +374,7 @@ impl CommandId {
             CommandId::NextProblem => "F8",
             CommandId::PreviousProblem => "Shift+F8",
             CommandId::ShowProblems => "Mod+Shift+M",
+            CommandId::ShowGuide => "F1",
             _ => return None,
         })
     }

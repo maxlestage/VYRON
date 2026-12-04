@@ -232,6 +232,10 @@ pub struct Workbench {
     pub(crate) terminal: crate::terminal::TerminalState,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
+    /// The guide (F1), while it is open.
+    pub(crate) guide: Option<crate::guide::GuideState>,
+    /// The first tip shown on the welcome screen.
+    pub(crate) tip: usize,
     /// Below the caret, on the screen, at the last frame.
     pub(crate) lsp_caret_anchor: egui::Pos2,
     /// The top of the caret, on the screen, at the last frame.
@@ -313,6 +317,8 @@ impl Workbench {
             git: Default::default(),
             terminal: Default::default(),
             lsp: Default::default(),
+            guide: None,
+            tip: 0,
             lsp_caret_anchor: egui::Pos2::ZERO,
             lsp_caret_top: egui::Pos2::ZERO,
         };
@@ -1130,6 +1136,20 @@ impl Workbench {
             CommandId::ToggleFocus => self.focus = !self.focus,
             CommandId::TakeBreak => self.start_break(),
             CommandId::About => self.about = true,
+            CommandId::ShowGuide => {
+                self.guide = match self.guide.take() {
+                    // F1 again closes it.
+                    Some(_) => None,
+                    None => Some(Default::default()),
+                }
+            }
+            CommandId::ShowShortcuts => {
+                self.guide = Some(crate::guide::GuideState {
+                    topic: crate::guide::ALL,
+                    focus: true,
+                    ..Default::default()
+                })
+            }
         }
     }
 
