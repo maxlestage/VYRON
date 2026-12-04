@@ -180,6 +180,10 @@ pub struct Workbench {
     nvim_followed: Option<PathBuf>,
     quit_after_nvim: bool,
     pub(crate) neovide: vyron_nvim::NeovideConfig,
+    /// Where Neovim was found, with the settings in effect.
+    nvim_found: Option<PathBuf>,
+    /// The settings files that were read, in order.
+    sources: Vec<PathBuf>,
     title: String,
     pub(crate) focus_editor: bool,
 }
@@ -253,6 +257,8 @@ impl Workbench {
             nvim_followed: None,
             quit_after_nvim: false,
             neovide: vyron_nvim::NeovideConfig::default(),
+            nvim_found: None,
+            sources: Vec::new(),
             title: String::new(),
             focus_editor: false,
         };
@@ -261,6 +267,7 @@ impl Workbench {
             wb.neovide = vyron_nvim::neovide_config_file()
                 .map(|p| vyron_nvim::NeovideConfig::read(&p))
                 .unwrap_or_default();
+            wb.nvim_found = vyron_nvim::find_program(&wb.settings.neovim.path, &wb.neovide);
         }
         wb.nvim_pending = wb.settings.neovim.enabled;
         if let Some(folder) = options.folder {
@@ -363,6 +370,7 @@ impl Workbench {
                 let loaded = Settings::load(paths, project.as_deref());
                 problems.extend(loaded.problems);
                 self.settings = loaded.settings;
+                self.sources = loaded.sources;
             }
             None => self.settings = self.user.clone(),
         }
@@ -398,6 +406,24 @@ impl Workbench {
             doc.buffer.indent = indent;
         }
         self.keymap_mac = None;
+        if self.paths.is_some() {
+            self.nvim_found = vyron_nvim::find_program(&self.settings.neovim.path, &self.neovide);
+        }
+    }
+
+    /// Where Neovim is, if it was found.
+    pub(crate) fn nvim_program(&self) -> Option<&Path> {
+        self.nvim_found.as_deref()
+    }
+
+    /// The settings of Visual Studio Code, if there are some.
+    pub(crate) fn vscode_file(&self) -> Option<&Path> {
+        self.paths.as_ref().and_then(|p| p.vscode.as_deref())
+    }
+
+    /// The settings files that were read, in order.
+    pub(crate) fn sources(&self) -> &[PathBuf] {
+        &self.sources
     }
 
     /// Changes the user's settings, saves them, and applies them.
@@ -1124,6 +1150,7 @@ impl Workbench {
             };
             ctx.set_theme(which);
             ctx.set_visuals_of(which, look::visuals(&theme));
+            ctx.all_styles_mut(look::style);
             ctx.options_mut(|o| o.zoom_with_keyboard = false);
             if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
                 ctx.set_zoom_factor(scale);

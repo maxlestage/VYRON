@@ -48,12 +48,29 @@ crates/
   vyron-editor      VYRON's own text engine: a balanced rope, selections, history
   vyron-settings    settings in TOML (user, then project), themes, recent folders
   vyron-filesystem  project tree, UTF-8 / UTF-16, LF / CRLF, atomic saves, a files thread
+  vyron-nvim        a real Neovim inside VYRON (msgpack-RPC, ext_linegrid), Neovide-compatible
   vyron-ui          the window: menus, explorer, tabs, editor, panels, palette, preferences
   vyron-app         the `vyron` program
 themes/             VYRON Dark, VYRON Light, VYRON Aurora
 ```
 
 What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, three themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
+
+### Neovim and Neovide: the same plugins
+
+Turn on *Neovim Mode* (`Ctrl+Alt+N`, or the Neovim button of the activity bar) and the editor becomes a real **Neovim** (`nvim --embed`), drawn by VYRON. Since it is Neovim itself, everything works as in Neovide: your `init.lua` or `init.vim`, lazy.nvim, Treesitter, LSP, Telescope, your color scheme, `NVIM_APPNAME`.
+
+- VYRON finds Neovim like Neovide does: `[neovim] path`, then `$NEOVIM_BIN`, then `neovim-bin` in Neovide's `config.toml`, then the `PATH`.
+- `g:neovide` is set before your configuration is read (turn it off with `neovide_compatible = false`), so the `if vim.g.neovide then … end` blocks apply. `g:vyron` is set too.
+- `guifont` (families and `:h` size), `linespace`, `neovide_scale_factor`, `neovide_padding_*`, `neovide_cursor_animation_length` and `neovide_hide_mouse_when_typing` are followed; the font of Neovide's `config.toml` is used when `guifont` is empty.
+- The explorer follows the file of Neovim; opening a file in VYRON opens it in Neovim; closing VYRON lets Neovim ask what to do with unsaved buffers (`:confirm qa`).
+
+### Settings like Visual Studio Code
+
+*Preferences* (`Ctrl+,`) has parts (appearance, editor, files, explorer, Neovim, Visual Studio Code, layout, shortcuts) and a search, and every setting shows its key. Everything is also in `settings.toml`, which only keeps what differs from the defaults.
+
+- Your VS Code `settings.json` (Code, Code - OSS, VSCodium) is read under VYRON's own settings, and so is a project's `.vscode/settings.json`: `editor.tabSize`, `editor.insertSpaces`, `editor.fontSize`, `editor.lineNumbers`, `files.exclude`, `files.insertFinalNewline`, `files.trimTrailingWhitespace`, `window.zoomLevel`, `workbench.colorTheme` and `explorer.fileNesting.*`.
+- **File nesting**, with the rules of VS Code (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` under `Cargo.toml`, `main.js` under `main.ts`, the READMEs and licences under `README.md`. The rules can be edited in the preferences (`explorer.file_nesting.patterns`).
 
 Every push checks the formatting, runs Clippy and the tests (including tests that drive the window: clicks, keys, typing), then builds VYRON for **Linux, Windows and macOS (Apple silicon and Intel)**. The programs are attached to the run, in *Actions → CI → Artifacts*.
 

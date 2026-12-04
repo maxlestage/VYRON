@@ -1,12 +1,15 @@
-//! Drawing the workbench: menus, sidebars, tabs, editor, panels, dialogs.
+//! Drawing the workbench: title bar, activity bar, sidebars, tabs, editor,
+//! panels, the command palette, the settings, dialogs.
 
+use crate::chrome::{self, action_row, card, icon_button, logo, pill, section_title};
 use crate::editor;
-use crate::look::{Palette, mix};
+use crate::icons;
+use crate::look::{Palette, mix, strong};
 use crate::palette::filter;
 use crate::workbench::{Answer, BottomView, Confirm, LeftView, RightView, Workbench};
 use egui::{
-    Align, Align2, Button, Color32, Frame, Id, Key, Layout, Margin, Modifiers, Order, RichText,
-    Role, ScrollArea, Stroke, TextEdit, Ui, WidgetInfo, vec2,
+    Align, Align2, Button, Color32, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Order, Rect,
+    RichText, Role, ScrollArea, Sense, Stroke, TextEdit, Ui, WidgetInfo, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
@@ -15,7 +18,67 @@ use vyron_core::{CommandId, Language, Locale, Strings};
 use vyron_filesystem::{Entry, FileTree, Folder};
 use vyron_settings::Settings;
 
-/// The state of the preferences window while it is open.
+/// The parts of the settings window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    /// Theme, language, sizes.
+    Appearance,
+    /// The editor.
+    Editor,
+    /// Files.
+    Files,
+    /// The explorer and its file nesting.
+    Explorer,
+    /// Neovim and Neovide.
+    Neovim,
+    /// Visual Studio Code.
+    VsCode,
+    /// Which panels are shown.
+    Layout,
+    /// Shortcuts.
+    Shortcuts,
+}
+
+impl Category {
+    const ALL: [Category; 8] = [
+        Category::Appearance,
+        Category::Editor,
+        Category::Files,
+        Category::Explorer,
+        Category::Neovim,
+        Category::VsCode,
+        Category::Layout,
+        Category::Shortcuts,
+    ];
+
+    fn icon(self) -> &'static str {
+        match self {
+            Category::Appearance => icons::COLOR_MODE,
+            Category::Editor => icons::EDIT,
+            Category::Files => icons::FILES,
+            Category::Explorer => icons::LIST_TREE,
+            Category::Neovim => icons::NEOVIM,
+            Category::VsCode => icons::CODE,
+            Category::Layout => icons::SIDEBAR_LEFT,
+            Category::Shortcuts => icons::KEYWORD,
+        }
+    }
+
+    fn name(self, t: &Strings) -> &'static str {
+        match self {
+            Category::Appearance => t.appearance,
+            Category::Editor => t.editor_section,
+            Category::Files => t.files_section,
+            Category::Explorer => t.explorer,
+            Category::Neovim => "Neovim",
+            Category::VsCode => "Visual Studio Code",
+            Category::Layout => t.layout_section,
+            Category::Shortcuts => t.welcome_shortcuts,
+        }
+    }
+}
+
+/// The state of the settings window while it is open.
 #[derive(Debug, Clone)]
 pub struct Preferences {
     /// The settings as they were when last applied.
@@ -24,16 +87,50 @@ pub struct Preferences {
     draft: Settings,
     /// The excluded names, one per line.
     exclude: String,
+    /// The arguments of Neovim, separated by spaces.
+    args: String,
+    /// The nesting rules, as rows.
+    patterns: Vec<(String, String)>,
+    /// The shortcut of each command, as typed.
+    shortcuts: Vec<String>,
+    /// What is searched.
+    search: String,
+    /// The part shown when nothing is searched.
+    category: Category,
 }
 
 impl Preferences {
-    /// The preferences of the user's settings.
+    /// The settings window, for the user's settings.
     pub fn new(user: &Settings) -> Preferences {
+        let shortcuts = CommandId::ALL
+            .iter()
+            .map(|c| match user.keybindings.get(c.id()) {
+                Some(s) => s.clone(),
+                None => c.default_shortcut().unwrap_or_default().to_owned(),
+            })
+            .collect();
         Preferences {
             base: user.clone(),
             draft: user.clone(),
             exclude: user.files.exclude.join("\n"),
+            args: user.neovim.args.join(" "),
+            patterns: user
+                .explorer
+                .file_nesting
+                .patterns
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+            shortcuts,
+            search: String::new(),
+            category: Category::Appearance,
         }
+    }
+
+    /// Opens the window on a part.
+    pub fn on(mut self, category: Category) -> Preferences {
+        self.category = category;
+        self
     }
 }
 
@@ -41,7 +138,7 @@ impl Preferences {
 pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     let t = wb.strings();
     let colors = wb.colors();
-    menu_bar(wb, ui, t, &colors);
+    title_bar(wb, ui, t, &colors);
     status_bar(wb, ui, t, &colors);
     activity_bar(wb, ui, t, &colors);
     if wb.settings.layout.left_sidebar {
@@ -55,8 +152,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     }
     central(wb, ui, t, &colors);
     let ctx = ui.ctx().clone();
-    palette(wb, &ctx, t);
-    preferences(wb, &ctx, t);
+    palette(wb, &ctx, t, &colors);
+    preferences(wb, &ctx, t, &colors);
     about(wb, &ctx, t, &colors);
     confirm(wb, &ctx, t);
 }
@@ -64,7 +161,13 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
 fn panel_frame(colors: &Palette) -> Frame {
     Frame::new()
         .fill(colors.surface)
-        .inner_margin(Margin::symmetric(8, 6))
+        .inner_margin(Margin::symmetric(10, 8))
+}
+
+/// A line between two areas.
+fn border_line(ui: &Ui, from: egui::Pos2, to: egui::Pos2, colors: &Palette) {
+    ui.painter()
+        .line_segment([from, to], Stroke::new(1.0, colors.border));
 }
 
 /// A menu item for a command.
@@ -79,88 +182,225 @@ fn item(ui: &mut Ui, wb: &mut Workbench, t: &Strings, command: CommandId) {
     }
 }
 
-// ── Menus ──────────────────────────────────────────────────────────────
+// ── Title bar ──────────────────────────────────────────────────────────
 
-fn menu_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    egui::Panel::top("vyron-menu")
-        .frame(panel_frame(colors).inner_margin(Margin::symmetric(8, 3)))
+fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
+    ui.menu_button(t.menu_file, |ui| {
+        for c in [
+            CommandId::NewFile,
+            CommandId::OpenFile,
+            CommandId::OpenFolder,
+        ] {
+            item(ui, wb, t, c);
+        }
+        let recent = wb.recent_folders().to_vec();
+        ui.menu_button(t.recent_menu, |ui| {
+            if recent.is_empty() {
+                ui.weak(t.welcome_no_recent);
+            }
+            for folder in recent {
+                if ui.button(folder.display().to_string()).clicked() {
+                    wb.open_folder(folder);
+                    ui.close();
+                }
+            }
+        });
+        ui.separator();
+        for c in [CommandId::Save, CommandId::SaveAs, CommandId::SaveAll] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [CommandId::CloseTab, CommandId::CloseFolder] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [
+            CommandId::OpenSettings,
+            CommandId::OpenSettingsFile,
+            CommandId::ReloadSettings,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        item(ui, wb, t, CommandId::Quit);
+    });
+    ui.menu_button(t.menu_edit, |ui| {
+        for c in [CommandId::Undo, CommandId::Redo] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        item(ui, wb, t, CommandId::SelectAll);
+    });
+    ui.menu_button(t.menu_view, |ui| {
+        item(ui, wb, t, CommandId::CommandPalette);
+        ui.separator();
+        for c in [
+            CommandId::ShowExplorer,
+            CommandId::ToggleLeftSidebar,
+            CommandId::ToggleRightSidebar,
+            CommandId::ToggleBottomPanel,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        item(ui, wb, t, CommandId::ToggleNeovim);
+        ui.separator();
+        for c in [
+            CommandId::ToggleTheme,
+            CommandId::ZoomIn,
+            CommandId::ZoomOut,
+            CommandId::ZoomReset,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [CommandId::NextTab, CommandId::PreviousTab] {
+            item(ui, wb, t, c);
+        }
+    });
+    ui.menu_button(t.menu_help, |ui| {
+        item(ui, wb, t, CommandId::CommandPalette);
+        item(ui, wb, t, CommandId::About);
+    });
+}
+
+fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    egui::Panel::top("vyron-title")
+        .exact_size(40.0)
+        .resizable(false)
+        .frame(
+            Frame::new()
+                .fill(colors.surface)
+                .inner_margin(Margin::symmetric(10, 0)),
+        )
         .show(ui, |ui| {
-            egui::MenuBar::new().ui(ui, |ui| {
-                ui.label(RichText::new("◆").color(colors.accent).strong());
-                ui.menu_button(t.menu_file, |ui| {
-                    for c in [
-                        CommandId::NewFile,
-                        CommandId::OpenFile,
-                        CommandId::OpenFolder,
-                    ] {
-                        item(ui, wb, t, c);
-                    }
-                    let recent = wb.recent_folders().to_vec();
-                    ui.menu_button(t.recent_menu, |ui| {
-                        if recent.is_empty() {
-                            ui.weak(t.welcome_no_recent);
-                        }
-                        for folder in recent {
-                            if ui.button(folder.display().to_string()).clicked() {
-                                wb.open_folder(folder);
-                                ui.close();
-                            }
-                        }
+            let full = ui.max_rect();
+            border_line(ui, full.left_bottom(), full.right_bottom(), colors);
+            ui.horizontal_centered(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
+                logo(ui.painter(), r.center(), 18.0, colors);
+                ui.add_space(2.0);
+                egui::MenuBar::new().ui(ui, |ui| menus(wb, ui, t));
+
+                // The command center: what is open, and the palette.
+                let width = (full.width() * 0.34).clamp(180.0, 460.0);
+                let center = Rect::from_center_size(full.center(), vec2(width, 26.0));
+                if center.left() > ui.cursor().left() + 12.0 {
+                    let r = ui.interact(center, Id::unique("vyron-command-center"), Sense::click());
+                    let what = wb
+                        .tree
+                        .as_ref()
+                        .map(FileTree::name)
+                        .unwrap_or_else(|| vyron_core::NAME.to_owned());
+                    r.widget_info(|| {
+                        WidgetInfo::labeled(
+                            Role::Button,
+                            true,
+                            t.command(CommandId::CommandPalette),
+                        )
                     });
-                    ui.separator();
-                    for c in [CommandId::Save, CommandId::SaveAs, CommandId::SaveAll] {
-                        item(ui, wb, t, c);
+                    let painter = ui.painter();
+                    let fill = if r.hovered() {
+                        mix(colors.surface_alt, colors.text, 0.06)
+                    } else {
+                        colors.surface_alt
+                    };
+                    painter.rect(
+                        center,
+                        7.0,
+                        fill,
+                        Stroke::new(1.0, mix(colors.border, colors.surface_alt, 0.3)),
+                        egui::StrokeKind::Inside,
+                    );
+                    painter.text(
+                        center.left_center() + vec2(12.0, 0.0),
+                        Align2::LEFT_CENTER,
+                        icons::SEARCH,
+                        FontId::proportional(13.0),
+                        colors.text_muted,
+                    );
+                    painter.text(
+                        center.left_center() + vec2(32.0, 0.0),
+                        Align2::LEFT_CENTER,
+                        &what,
+                        FontId::proportional(12.5),
+                        colors.text_muted,
+                    );
+                    if let Some(label) = wb.keymap.label(CommandId::CommandPalette) {
+                        let mut child = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(center.shrink2(vec2(5.0, 4.0)))
+                                .layout(Layout::right_to_left(Align::Center)),
+                        );
+                        child.spacing_mut().item_spacing.x = 3.0;
+                        for cap in chrome::split_caps(label).into_iter().rev() {
+                            chrome::keycap(&mut child, &cap, colors);
+                        }
                     }
-                    ui.separator();
-                    for c in [CommandId::CloseTab, CommandId::CloseFolder] {
-                        item(ui, wb, t, c);
+                    if r.clicked() {
+                        wb.queue.push(CommandId::CommandPalette);
                     }
-                    ui.separator();
-                    for c in [
-                        CommandId::OpenSettings,
-                        CommandId::OpenSettingsFile,
-                        CommandId::ReloadSettings,
+                }
+
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    let layout = &wb.settings.layout;
+                    for (command, icon, on) in [
+                        (
+                            CommandId::ToggleRightSidebar,
+                            icons::SIDEBAR_RIGHT,
+                            layout.right_sidebar,
+                        ),
+                        (
+                            CommandId::ToggleBottomPanel,
+                            icons::PANEL,
+                            layout.bottom_panel,
+                        ),
+                        (
+                            CommandId::ToggleLeftSidebar,
+                            icons::SIDEBAR_LEFT,
+                            layout.left_sidebar,
+                        ),
                     ] {
-                        item(ui, wb, t, c);
+                        if icon_button(ui, icon, t.command(command), 28.0, on, colors).clicked() {
+                            wb.queue.push(command);
+                        }
                     }
-                    ui.separator();
-                    item(ui, wb, t, CommandId::Quit);
-                });
-                ui.menu_button(t.menu_edit, |ui| {
-                    for c in [CommandId::Undo, CommandId::Redo] {
-                        item(ui, wb, t, c);
+                    ui.add_space(8.0);
+                    // Neovim: on or off.
+                    let on = wb.neovim_running();
+                    let label = t.command(CommandId::ToggleNeovim);
+                    let text = RichText::new(format!("{}  NVIM", icons::NEOVIM))
+                        .font(strong(11.0))
+                        .color(if on {
+                            colors.success
+                        } else {
+                            colors.text_muted
+                        });
+                    let r = ui
+                        .add(
+                            Button::new(text)
+                                .fill(if on {
+                                    mix(colors.surface_alt, colors.success, 0.14)
+                                } else {
+                                    Color32::TRANSPARENT
+                                })
+                                .stroke(Stroke::new(
+                                    1.0,
+                                    if on {
+                                        mix(colors.border, colors.success, 0.5)
+                                    } else {
+                                        colors.border
+                                    },
+                                ))
+                                .corner_radius(12.0)
+                                .min_size(vec2(0.0, 24.0)),
+                        )
+                        .on_hover_text(label);
+                    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
+                    if r.clicked() {
+                        wb.queue.push(CommandId::ToggleNeovim);
                     }
-                    ui.separator();
-                    item(ui, wb, t, CommandId::SelectAll);
-                });
-                ui.menu_button(t.menu_view, |ui| {
-                    item(ui, wb, t, CommandId::CommandPalette);
-                    ui.separator();
-                    for c in [
-                        CommandId::ShowExplorer,
-                        CommandId::ToggleLeftSidebar,
-                        CommandId::ToggleRightSidebar,
-                        CommandId::ToggleBottomPanel,
-                    ] {
-                        item(ui, wb, t, c);
-                    }
-                    ui.separator();
-                    for c in [
-                        CommandId::ToggleTheme,
-                        CommandId::ZoomIn,
-                        CommandId::ZoomOut,
-                        CommandId::ZoomReset,
-                    ] {
-                        item(ui, wb, t, c);
-                    }
-                    ui.separator();
-                    for c in [CommandId::NextTab, CommandId::PreviousTab] {
-                        item(ui, wb, t, c);
-                    }
-                });
-                ui.menu_button(t.menu_help, |ui| {
-                    item(ui, wb, t, CommandId::CommandPalette);
-                    item(ui, wb, t, CommandId::About);
                 });
             });
         });
@@ -168,39 +408,84 @@ fn menu_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
 
 // ── Status bar ─────────────────────────────────────────────────────────
 
+/// The color of a Neovim mode: normal, insert, visual, replace, command line.
+fn mode_color(mode: &str, colors: &Palette) -> Color32 {
+    if mode.starts_with("insert") {
+        colors.success
+    } else if mode.starts_with("visual") || mode.starts_with("select") {
+        colors.warning
+    } else if mode.starts_with("replace") {
+        colors.error
+    } else if mode.starts_with("cmdline") {
+        colors.info
+    } else {
+        colors.accent
+    }
+}
+
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::bottom("vyron-status")
-        .exact_size(24.0)
+        .exact_size(26.0)
         .resizable(false)
-        .frame(
-            Frame::new()
-                .fill(mix(colors.surface, colors.accent, 0.12))
-                .inner_margin(Margin::symmetric(10, 2)),
-        )
+        .frame(Frame::new().fill(colors.surface).inner_margin(Margin {
+            left: 0,
+            right: 10,
+            top: 0,
+            bottom: 0,
+        }))
         .show(ui, |ui| {
+            let full = ui.max_rect();
+            border_line(ui, full.left_top(), full.right_top(), colors);
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 14.0;
-                let folder = wb.tree.as_ref().map(FileTree::name);
-                ui.label(
-                    RichText::new(format!(
-                        "◆ {}",
-                        folder.as_deref().unwrap_or(vyron_core::NAME)
-                    ))
-                    .small()
-                    .strong(),
+                // The left block: the project, or the mode of Neovim.
+                let (text, tint) = match &wb.nvim {
+                    Some(view) => {
+                        let mode = view.nvim.screen().current_mode().name;
+                        let shown = mode.split('_').next().unwrap_or_default().to_uppercase();
+                        (
+                            format!("{}  {shown}", icons::NEOVIM),
+                            mode_color(&mode, colors),
+                        )
+                    }
+                    None => {
+                        let folder = wb.tree.as_ref().map(FileTree::name);
+                        (
+                            format!("◆  {}", folder.as_deref().unwrap_or(vyron_core::NAME)),
+                            colors.accent,
+                        )
+                    }
+                };
+                let galley = ui
+                    .painter()
+                    .layout_no_wrap(text, strong(11.5), colors.accent_text);
+                let (block, _) = ui.allocate_exact_size(
+                    vec2(galley.size().x + 22.0, full.height()),
+                    Sense::hover(),
                 );
-                ui.label(RichText::new(t.no_branch).small().color(colors.text_muted));
+                ui.painter().rect_filled(block, 0.0, tint);
+                ui.painter().galley(
+                    block.center() - galley.size() / 2.0,
+                    galley,
+                    colors.accent_text,
+                );
+                let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
+                ui.label(small(
+                    format!("{}  {}", icons::BRANCH, t.no_branch),
+                    colors.text_muted,
+                ));
                 let n = wb.problems.len();
-                let problems = RichText::new(format!("⚠ {n}")).small().color(if n > 0 {
+                let color = if n > 0 {
                     colors.warning
                 } else {
                     colors.text_muted
-                });
-                if ui
-                    .add(Button::new(problems).frame(false))
-                    .on_hover_text(t.problems)
-                    .clicked()
-                {
+                };
+                let r = ui
+                    .add(Button::new(small(format!("{}  {n}", icons::WARNING), color)).frame(false))
+                    .on_hover_text(t.problems);
+                let label = format!("⚠ {n}");
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+                if r.clicked() {
                     wb.bottom = BottomView::Problems;
                     if !wb.settings.layout.bottom_panel {
                         wb.queue.push(CommandId::ToggleBottomPanel);
@@ -208,35 +493,47 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 }
                 match &wb.message {
                     Some(m) => {
-                        let color = match m.level {
-                            Level::Error => colors.error,
-                            Level::Warn => colors.warning,
-                            _ => colors.text,
+                        let (icon, color) = match m.level {
+                            Level::Error => (icons::ERROR, colors.error),
+                            Level::Warn => (icons::WARNING, colors.warning),
+                            _ => (icons::INFO, colors.text),
                         };
-                        ui.label(RichText::new(&m.text).small().color(color));
+                        ui.label(small(icon.to_owned(), color));
+                        ui.add_space(-10.0);
+                        ui.label(small(m.text.clone(), color));
                     }
                     None => {
-                        ui.label(RichText::new(t.ready).small().color(colors.text_muted));
+                        ui.label(small(t.ready.to_owned(), colors.text_muted));
                     }
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 16.0;
+                    let small = |s: String| RichText::new(s).size(11.5).color(colors.text_muted);
                     if let Some(view) = &wb.nvim {
-                        let screen = view.nvim.screen();
-                        let mode = screen.current_mode().name;
-                        let mode = mode.split('_').next().unwrap_or_default().to_uppercase();
-                        if !mode.is_empty() {
-                            ui.label(RichText::new(mode).small().strong().color(colors.accent));
-                        }
                         let version = view.nvim.version().unwrap_or("…");
-                        ui.label(RichText::new(format!("Neovim {version}")).small());
+                        ui.label(small(format!("Neovim {version}")));
+                        if let Some(file) = view.nvim.current_file() {
+                            let language = Language::from_path(file);
+                            ui.label(
+                                RichText::new(format!("● {}", language.name()))
+                                    .size(11.5)
+                                    .color(language_color(language, colors)),
+                            );
+                        }
                         return;
                     }
                     let Some(doc) = wb.active_document() else {
                         return;
                     };
-                    let small = |s: String| RichText::new(s).small();
-                    ui.label(small(doc.language.name().to_owned()));
-                    ui.label(small(doc.line_ending.to_string()));
+                    let language = RichText::new(format!("● {}", doc.language.name()))
+                        .size(11.5)
+                        .color(language_color(doc.language, colors));
+                    let r = ui.label(language);
+                    let name = doc.language.name();
+                    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+                    let r = ui.label(small(doc.line_ending.to_string()));
+                    let eol = doc.line_ending.to_string();
+                    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &eol));
                     ui.label(small(doc.encoding.to_string()));
                     let indent = doc.buffer.indent;
                     let indent = if indent.insert_spaces {
@@ -260,38 +557,66 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
 
 fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::left("vyron-activity")
-        .exact_size(46.0)
+        .exact_size(50.0)
         .resizable(false)
         .frame(
             Frame::new()
-                .fill(colors.background)
-                .inner_margin(Margin::symmetric(5, 8)),
+                .fill(mix(colors.background, colors.surface, 0.45))
+                .inner_margin(Margin::symmetric(0, 8)),
         )
         .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            let full = ui.max_rect();
+            border_line(ui, full.right_top(), full.right_bottom(), colors);
+            ui.spacing_mut().item_spacing.y = 4.0;
             let views = [
-                (LeftView::Explorer, "🗀", t.explorer),
-                (LeftView::Search, "🔍", t.search),
-                (LeftView::Git, "\u{E625}", t.git),
-                (LeftView::Extensions, "⊞", t.extensions),
-                (LeftView::Projects, "☰", t.projects),
+                (LeftView::Explorer, icons::FILES, t.explorer),
+                (LeftView::Search, icons::SEARCH, t.search),
+                (LeftView::Git, icons::SOURCE_CONTROL, t.git),
+                (LeftView::Extensions, icons::EXTENSIONS, t.extensions),
+                (LeftView::Projects, icons::PROJECTS, t.projects),
             ];
-            for (view, icon, name) in views {
-                let selected = wb.left == view && wb.settings.layout.left_sidebar;
+            let activity = |ui: &mut Ui, icon: &str, name: &str, selected: bool| {
+                let (rect, r) = ui.allocate_exact_size(vec2(50.0, 44.0), Sense::click());
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name));
+                let painter = ui.painter();
+                let hovered = r.hovered();
+                if selected {
+                    painter.rect_filled(
+                        Rect::from_min_size(rect.left_top() + vec2(0.0, 8.0), vec2(2.5, 28.0)),
+                        1.5,
+                        colors.accent,
+                    );
+                }
+                if selected || hovered {
+                    painter.rect_filled(
+                        Rect::from_center_size(rect.center(), vec2(38.0, 38.0)),
+                        9.0,
+                        if selected {
+                            mix(colors.surface_alt, colors.accent, 0.14)
+                        } else {
+                            mix(colors.surface_alt, colors.text, 0.04)
+                        },
+                    );
+                }
                 let color = if selected {
-                    colors.accent
+                    colors.text
+                } else if hovered {
+                    mix(colors.text_muted, colors.text, 0.5)
                 } else {
                     colors.text_muted
                 };
-                let r = ui
-                    .add(
-                        Button::new(RichText::new(icon).size(19.0).color(color))
-                            .selected(selected)
-                            .min_size(vec2(36.0, 36.0)),
-                    )
-                    .on_hover_text(name);
-                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name));
-                if r.clicked() {
+                painter.text(
+                    rect.center(),
+                    Align2::CENTER_CENTER,
+                    icon,
+                    FontId::proportional(21.0),
+                    color,
+                );
+                r.on_hover_text(name)
+            };
+            for (view, icon, name) in views {
+                let selected = wb.left == view && wb.settings.layout.left_sidebar;
+                if activity(ui, icon, name, selected).clicked() {
                     if selected {
                         wb.queue.push(CommandId::ToggleLeftSidebar);
                     } else {
@@ -303,81 +628,130 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
-                let r = ui
-                    .add(
-                        Button::new(RichText::new("⚙").size(19.0).color(colors.text_muted))
-                            .min_size(vec2(36.0, 36.0)),
-                    )
-                    .on_hover_text(t.settings_title);
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.settings_title));
-                if r.clicked() {
+                let open = wb.preferences.is_some();
+                if activity(ui, icons::SETTINGS, t.settings_title, open).clicked() {
                     wb.queue.push(CommandId::OpenSettings);
+                }
+                let nvim = wb.neovim_running();
+                let label = t.command(CommandId::ToggleNeovim);
+                if activity(ui, icons::NEOVIM, label, nvim).clicked() {
+                    wb.queue.push(CommandId::ToggleNeovim);
                 }
             });
         });
 }
 
-fn heading(ui: &mut Ui, text: &str, colors: &Palette) {
-    ui.label(
-        RichText::new(text.to_uppercase())
-            .small()
-            .strong()
-            .color(colors.text_muted),
-    );
+fn sidebar_header(ui: &mut Ui, title: &str, colors: &Palette, actions: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.set_min_height(28.0);
+        section_title(ui, title, colors);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            actions(ui);
+        });
+    });
 }
 
 fn coming(ui: &mut Ui, t: &Strings, phase: usize, colors: &Palette) {
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     Frame::new()
-        .fill(colors.surface_alt)
-        .corner_radius(8)
-        .inner_margin(Margin::same(10))
+        .fill(mix(colors.surface_alt, colors.accent, 0.06))
+        .stroke(Stroke::new(1.0, mix(colors.border, colors.accent, 0.2)))
+        .corner_radius(10)
+        .inner_margin(Margin::same(12))
         .show(ui, |ui| {
-            ui.label(RichText::new(t.coming(phase)).color(colors.text_muted));
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(icons::ROCKET).color(colors.accent));
+                ui.label(RichText::new(t.coming(phase)).color(colors.text_muted));
+            });
         });
 }
 
 fn left_sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::left("vyron-sidebar")
         .resizable(true)
-        .default_size(250.0)
-        .min_size(170.0)
-        .frame(panel_frame(colors))
-        .show(ui, |ui| match wb.left {
-            LeftView::Explorer => explorer(wb, ui, t, colors),
-            LeftView::Search => {
-                heading(ui, t.search, colors);
-                coming(ui, t, 2, colors);
-            }
-            LeftView::Git => {
-                heading(ui, t.git, colors);
-                coming(ui, t, 5, colors);
-            }
-            LeftView::Extensions => {
-                heading(ui, t.extensions, colors);
-                coming(ui, t, 7, colors);
-            }
-            LeftView::Projects => {
-                heading(ui, t.projects, colors);
-                recent_list(wb, ui, t);
-                coming(ui, t, 4, colors);
+        .default_size(270.0)
+        .min_size(180.0)
+        .frame(Frame::new().fill(colors.surface).inner_margin(Margin {
+            left: 6,
+            right: 6,
+            top: 6,
+            bottom: 6,
+        }))
+        .show(ui, |ui| {
+            let full = ui.max_rect().expand(6.0);
+            border_line(ui, full.right_top(), full.right_bottom(), colors);
+            match wb.left {
+                LeftView::Explorer => explorer(wb, ui, t, colors),
+                LeftView::Search => {
+                    sidebar_header(ui, t.search, colors, |_| {});
+                    coming(ui, t, 2, colors);
+                }
+                LeftView::Git => {
+                    sidebar_header(ui, t.git, colors, |_| {});
+                    coming(ui, t, 5, colors);
+                }
+                LeftView::Extensions => {
+                    sidebar_header(ui, t.extensions, colors, |_| {});
+                    coming(ui, t, 7, colors);
+                }
+                LeftView::Projects => {
+                    sidebar_header(ui, t.projects, colors, |_| {});
+                    recent_list(wb, ui, t, colors);
+                    coming(ui, t, 4, colors);
+                }
             }
         });
 }
 
-fn recent_list(wb: &mut Workbench, ui: &mut Ui, t: &Strings) {
+fn recent_list(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let recent = wb.recent_folders().to_vec();
     if recent.is_empty() {
-        ui.weak(t.welcome_no_recent);
+        ui.label(RichText::new(t.welcome_no_recent).color(colors.text_muted));
     }
-    for folder in recent {
+    for folder in recent.into_iter().take(8) {
         let name = folder
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let r = ui
-            .add(Button::new(name).frame(false))
-            .on_hover_text(folder.display().to_string());
+        let parent = folder
+            .parent()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default();
+        let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+        let painter = ui.painter();
+        if r.hovered() {
+            painter.rect_filled(rect, 8.0, mix(colors.surface, colors.text, 0.05));
+        }
+        painter.text(
+            rect.left_center() + vec2(12.0, 0.0),
+            Align2::LEFT_CENTER,
+            icons::FOLDER,
+            FontId::proportional(16.0),
+            colors.accent,
+        );
+        painter.text(
+            rect.left_top() + vec2(36.0, 4.0),
+            Align2::LEFT_TOP,
+            &name,
+            FontId::proportional(13.0),
+            colors.text,
+        );
+        let clip = Rect::from_min_max(
+            rect.left_top() + vec2(36.0, 0.0),
+            rect.right_bottom() - vec2(6.0, 0.0),
+        );
+        painter.with_clip_rect(clip).text(
+            rect.left_top() + vec2(36.0, 21.0),
+            Align2::LEFT_TOP,
+            &parent,
+            FontId::proportional(11.0),
+            colors.text_muted,
+        );
+        let r = r
+            .on_hover_text(folder.display().to_string())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
         if r.clicked() {
             wb.open_folder(folder);
         }
@@ -391,39 +765,60 @@ enum TreeAction {
 }
 
 fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    ui.horizontal(|ui| {
-        heading(ui, t.explorer, colors);
-        if wb.tree.is_some() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let r = ui.small_button("⊟").on_hover_text(t.collapse_all);
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.collapse_all));
-                if r.clicked()
-                    && let Some(tree) = &mut wb.tree
-                {
-                    tree.collapse_all();
-                }
-                let refresh = t.command(CommandId::RefreshExplorer);
-                let r = ui.small_button("⟳").on_hover_text(refresh);
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, refresh));
-                if r.clicked() {
-                    wb.queue.push(CommandId::RefreshExplorer);
-                }
-            });
+    let has_tree = wb.tree.is_some();
+    let mut collapse = false;
+    sidebar_header(ui, t.explorer, colors, |ui| {
+        if has_tree {
+            if icon_button(ui, icons::COLLAPSE_ALL, t.collapse_all, 24.0, false, colors).clicked() {
+                collapse = true;
+            }
+            let refresh = t.command(CommandId::RefreshExplorer);
+            if icon_button(ui, icons::REFRESH, refresh, 24.0, false, colors).clicked() {
+                wb.queue.push(CommandId::RefreshExplorer);
+            }
+            let new_file = t.command(CommandId::NewFile);
+            if icon_button(ui, icons::NEW_FILE, new_file, 24.0, false, colors).clicked() {
+                wb.queue.push(CommandId::NewFile);
+            }
         }
     });
-    ui.add_space(4.0);
+    if collapse && let Some(tree) = &mut wb.tree {
+        tree.collapse_all();
+    }
     let Some(tree) = &wb.tree else {
-        ui.label(RichText::new(t.no_folder).color(colors.text_muted));
         ui.add_space(6.0);
-        if ui.button(t.command(CommandId::OpenFolder)).clicked() {
+        ui.label(RichText::new(t.no_folder).color(colors.text_muted));
+        ui.add_space(8.0);
+        let open = t.command(CommandId::OpenFolder);
+        if ui
+            .add(
+                Button::new(
+                    RichText::new(format!("{}  {open}", icons::FOLDER_OPENED))
+                        .color(colors.accent_text),
+                )
+                .fill(colors.accent)
+                .corner_radius(8.0)
+                .min_size(vec2(ui.available_width(), 30.0)),
+            )
+            .clicked()
+        {
             wb.queue.push(CommandId::OpenFolder);
         }
-        ui.add_space(10.0);
-        heading(ui, t.welcome_recent, colors);
-        recent_list(wb, ui, t);
+        ui.add_space(16.0);
+        section_title(ui, t.welcome_recent, colors);
+        ui.add_space(4.0);
+        recent_list(wb, ui, t, colors);
         return;
     };
-    ui.label(RichText::new(tree.name()).strong());
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!("{}  {}", icons::FOLDER_OPENED, tree.name()))
+                .font(strong(12.5))
+                .color(colors.text),
+        );
+    });
+    ui.add_space(2.0);
     let active = match wb.nvim_file() {
         Some(file) => Some(file.to_path_buf()),
         None if wb.neovim_running() => None,
@@ -755,35 +1150,88 @@ fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) 
 
 // ── Right sidebar ──────────────────────────────────────────────────────
 
+/// A strip of tabs: icon and name, the selected one underlined.
+fn tab_strip<T: Copy + PartialEq>(
+    ui: &mut Ui,
+    current: &mut T,
+    tabs: &[(T, &str, String)],
+    colors: &Palette,
+) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        for (value, icon, name) in tabs {
+            let selected = *current == *value;
+            let text = format!("{icon}  {name}");
+            let galley = ui.painter().layout_no_wrap(
+                text,
+                FontId::proportional(12.5),
+                if selected {
+                    colors.text
+                } else {
+                    colors.text_muted
+                },
+            );
+            let (rect, r) =
+                ui.allocate_exact_size(vec2(galley.size().x + 18.0, 30.0), Sense::click());
+            r.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, name));
+            let painter = ui.painter();
+            if r.hovered() && !selected {
+                painter.rect_filled(
+                    rect.shrink2(vec2(0.0, 3.0)),
+                    6.0,
+                    mix(colors.surface, colors.text, 0.05),
+                );
+            }
+            painter.galley(rect.center() - galley.size() / 2.0, galley, colors.text);
+            if selected {
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(rect.left() + 6.0, rect.bottom() - 2.0),
+                        pos2(rect.right() - 6.0, rect.bottom()),
+                    ),
+                    1.0,
+                    colors.accent,
+                );
+            }
+            if r.clicked() {
+                *current = *value;
+            }
+        }
+    });
+}
+
 fn right_sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::right("vyron-right")
         .resizable(true)
-        .default_size(280.0)
-        .min_size(200.0)
+        .default_size(300.0)
+        .min_size(220.0)
         .frame(panel_frame(colors))
         .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (view, name) in [
-                    (RightView::Ai, t.ai),
-                    (RightView::Docs, t.docs),
-                    (RightView::Inspector, t.inspector),
-                    (RightView::Tools, t.tools),
-                ] {
-                    ui.selectable_value(&mut wb.right, view, name);
-                }
-            });
-            ui.separator();
+            let full = ui.max_rect().expand2(vec2(10.0, 8.0));
+            border_line(ui, full.left_top(), full.left_bottom(), colors);
+            tab_strip(
+                ui,
+                &mut wb.right,
+                &[
+                    (RightView::Ai, icons::SPARKLE, t.ai.to_owned()),
+                    (RightView::Docs, icons::BOOK, t.docs.to_owned()),
+                    (RightView::Inspector, icons::INSPECT, t.inspector.to_owned()),
+                    (RightView::Tools, icons::TOOLS, t.tools.to_owned()),
+                ],
+                colors,
+            );
+            ui.add_space(8.0);
             match wb.right {
                 RightView::Ai => {
-                    ui.label(t.ai_privacy);
+                    ui.label(RichText::new(t.ai_privacy).color(colors.text_muted));
                     coming(ui, t, 8, colors);
                 }
                 RightView::Docs => {
-                    ui.label(t.docs_text);
+                    ui.label(RichText::new(t.docs_text).color(colors.text_muted));
                     coming(ui, t, 3, colors);
                 }
                 RightView::Tools => {
-                    ui.label(t.tools_text);
+                    ui.label(RichText::new(t.tools_text).color(colors.text_muted));
                     coming(ui, t, 4, colors);
                 }
                 RightView::Inspector => inspector(wb, ui, t, colors),
@@ -852,45 +1300,62 @@ pub fn human_size(bytes: u64) -> String {
 fn bottom_panel(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::bottom("vyron-bottom")
         .resizable(true)
-        .default_size(170.0)
+        .default_size(190.0)
         .min_size(90.0)
-        .frame(panel_frame(colors))
+        .frame(Frame::new().fill(colors.surface).inner_margin(Margin {
+            left: 10,
+            right: 8,
+            top: 2,
+            bottom: 6,
+        }))
         .show(ui, |ui| {
+            let full = ui.max_rect().expand2(vec2(10.0, 2.0));
+            border_line(ui, full.left_top(), full.right_top(), colors);
             ui.horizontal(|ui| {
                 let problems = format!("{} ({})", t.problems, wb.problems.len());
-                for (view, name) in [
-                    (BottomView::Terminal, t.terminal.to_owned()),
-                    (BottomView::Problems, problems),
-                    (BottomView::Debug, t.debug.to_owned()),
-                    (BottomView::Output, t.output.to_owned()),
-                ] {
-                    ui.selectable_value(&mut wb.bottom, view, name);
-                }
+                tab_strip(
+                    ui,
+                    &mut wb.bottom,
+                    &[
+                        (BottomView::Terminal, icons::TERMINAL, t.terminal.to_owned()),
+                        (BottomView::Problems, icons::WARNING, problems),
+                        (BottomView::Debug, icons::DEBUG, t.debug.to_owned()),
+                        (BottomView::Output, icons::OUTPUT, t.output.to_owned()),
+                    ],
+                    colors,
+                );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
                     let hide = t.command(CommandId::ToggleBottomPanel);
-                    let r = ui.small_button("×").on_hover_text(hide);
-                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, hide));
-                    if r.clicked() {
+                    if icon_button(ui, icons::CLOSE, hide, 24.0, false, colors).clicked() {
                         wb.queue.push(CommandId::ToggleBottomPanel);
                     }
-                    if wb.bottom == BottomView::Output && ui.small_button(t.clear).clicked() {
+                    if wb.bottom == BottomView::Output
+                        && icon_button(ui, icons::CLEAR, t.clear, 24.0, false, colors).clicked()
+                    {
                         wb.log.clear();
                     }
                 });
             });
-            ui.separator();
+            ui.add_space(4.0);
             match wb.bottom {
                 BottomView::Terminal => coming(ui, t, 4, colors),
                 BottomView::Debug => coming(ui, t, 6, colors),
                 BottomView::Problems => {
                     if wb.problems.is_empty() {
-                        ui.label(RichText::new(t.no_problems).color(colors.text_muted));
+                        ui.label(
+                            RichText::new(format!("{}  {}", icons::PASS, t.no_problems))
+                                .color(colors.success),
+                        );
                     }
                     ScrollArea::vertical()
                         .id_salt("vyron-problems")
                         .show(ui, |ui| {
                             for p in &wb.problems {
-                                ui.label(RichText::new(format!("⚠ {p}")).color(colors.warning));
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(RichText::new(icons::WARNING).color(colors.warning));
+                                    ui.label(RichText::new(p).color(colors.text));
+                                });
                             }
                         });
                 }
@@ -901,23 +1366,28 @@ fn bottom_panel(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                         .id_salt("vyron-output")
                         .auto_shrink(false)
                         .stick_to_bottom(true)
-                        .show_rows(ui, 16.0, lines.len(), |ui, range| {
+                        .show_rows(ui, 18.0, lines.len(), |ui, range| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
                             for line in &lines[range] {
-                                let color = match line.level {
-                                    Level::Error => colors.error,
-                                    Level::Warn => colors.warning,
-                                    Level::Info => colors.text,
-                                    _ => colors.text_muted,
+                                let (tag, color) = match line.level {
+                                    Level::Error => ("ERROR", colors.error),
+                                    Level::Warn => ("WARN ", colors.warning),
+                                    Level::Info => ("INFO ", colors.info),
+                                    _ => ("DEBUG", colors.text_muted),
                                 };
-                                ui.label(
-                                    RichText::new(format!(
-                                        "{:<5} {}",
-                                        format!("{:?}", line.level).to_uppercase(),
-                                        line.message
-                                    ))
-                                    .font(font.clone())
-                                    .color(color),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 8.0;
+                                    ui.label(RichText::new(tag).font(font.clone()).color(color));
+                                    ui.label(
+                                        RichText::new(&line.message).font(font.clone()).color(
+                                            if line.level == Level::Info {
+                                                colors.text
+                                            } else {
+                                                mix(colors.text, color, 0.5)
+                                            },
+                                        ),
+                                    );
+                                });
                             }
                         });
                 }
@@ -941,6 +1411,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 return;
             }
             tabs(wb, ui, colors);
+            breadcrumbs(wb, ui, colors);
             let Some(index) = wb.active else {
                 return;
             };
@@ -964,58 +1435,109 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
 fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut activate = None;
     let mut close = None;
-    Frame::new()
-        .fill(colors.surface)
-        .inner_margin(Margin::symmetric(4, 3))
-        .show(ui, |ui| {
-            ScrollArea::horizontal()
-                .id_salt("vyron-tabs")
-                .auto_shrink([false, true])
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 2.0;
-                        for (i, doc) in wb.docs.iter().enumerate() {
-                            let selected = wb.active == Some(i);
-                            let title = doc.title();
-                            let text = if doc.is_dirty() {
-                                format!("● {title}")
-                            } else {
-                                title.clone()
-                            };
-                            let text = RichText::new(text).color(if selected {
-                                colors.text
-                            } else {
-                                colors.text_muted
-                            });
-                            let r = ui.add(Button::selectable(selected, text));
-                            if r.clicked() {
-                                activate = Some(i);
-                            }
-                            if r.middle_clicked() {
-                                close = Some(i);
-                            }
-                            if selected {
-                                let rect = r.rect;
-                                ui.painter().hline(
-                                    rect.x_range(),
-                                    rect.bottom(),
-                                    Stroke::new(2.0, colors.accent),
-                                );
-                            }
-                            let x = ui.add(
-                                Button::new(RichText::new("×").small().color(colors.text_muted))
-                                    .frame(false),
-                            );
-                            x.widget_info(|| {
-                                WidgetInfo::labeled(Role::Button, true, format!("× {title}"))
-                            });
-                            if x.clicked() {
-                                close = Some(i);
-                            }
-                            ui.add_space(6.0);
-                        }
-                    });
-                });
+    let height = 38.0;
+    let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    ui.painter().rect_filled(strip, 0.0, colors.surface);
+    border_line(ui, strip.left_bottom(), strip.right_bottom(), colors);
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(strip)
+            .layout(Layout::left_to_right(Align::Center)),
+    );
+    ScrollArea::horizontal()
+        .id_salt("vyron-tabs")
+        .auto_shrink([false, true])
+        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+        .show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.horizontal(|ui| {
+                for (i, doc) in wb.docs.iter().enumerate() {
+                    let selected = wb.active == Some(i);
+                    let title = doc.title();
+                    let dirty = doc.is_dirty();
+                    let font = FontId::proportional(13.0);
+                    let galley = ui.painter().layout_no_wrap(
+                        title.clone(),
+                        font,
+                        if selected {
+                            colors.text
+                        } else {
+                            colors.text_muted
+                        },
+                    );
+                    let width = galley.size().x + 70.0;
+                    let (rect, r) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+                    r.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, &title));
+                    let painter = ui.painter();
+                    if selected {
+                        painter.rect_filled(rect, 0.0, colors.background);
+                        painter.rect_filled(
+                            Rect::from_min_size(rect.left_top(), vec2(rect.width(), 2.0)),
+                            0.0,
+                            colors.accent,
+                        );
+                    } else if r.hovered() {
+                        painter.rect_filled(rect, 0.0, mix(colors.surface, colors.text, 0.04));
+                    }
+                    painter.line_segment(
+                        [rect.right_top() + vec2(0.0, 0.0), rect.right_bottom()],
+                        Stroke::new(1.0, colors.border),
+                    );
+                    let tint = language_color(doc.language, colors);
+                    let chip = Rect::from_center_size(
+                        pos2(rect.left() + 20.0, rect.center().y),
+                        vec2(17.0, 13.0),
+                    );
+                    painter.rect_filled(chip, 3.5, tint.gamma_multiply(0.16));
+                    painter.text(
+                        chip.center() + vec2(0.0, 0.5),
+                        Align2::CENTER_CENTER,
+                        badge(doc.language),
+                        FontId::monospace(8.0),
+                        tint,
+                    );
+                    painter.galley(
+                        pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
+                        galley,
+                        colors.text,
+                    );
+                    // Close: a dot when there are changes, a cross on hover.
+                    let x_rect = Rect::from_center_size(
+                        pos2(rect.right() - 18.0, rect.center().y),
+                        vec2(20.0, 20.0),
+                    );
+                    let x = ui.interact(
+                        x_rect,
+                        Id::unique(("vyron-tab-close", doc.id)),
+                        Sense::click(),
+                    );
+                    let x_label = format!("× {title}");
+                    x.widget_info(|| WidgetInfo::labeled(Role::Button, true, &x_label));
+                    let painter = ui.painter();
+                    if x.hovered() {
+                        painter.rect_filled(x_rect, 5.0, mix(colors.surface_alt, colors.text, 0.1));
+                    }
+                    if dirty && !x.hovered() {
+                        painter.circle_filled(x_rect.center(), 4.0, colors.text_muted);
+                    } else if selected || r.hovered() || x.hovered() {
+                        painter.text(
+                            x_rect.center(),
+                            Align2::CENTER_CENTER,
+                            icons::CLOSE,
+                            FontId::proportional(13.0),
+                            colors.text_muted,
+                        );
+                    }
+                    if x.clicked() {
+                        close = Some(i);
+                    } else if r.clicked() {
+                        activate = Some(i);
+                    }
+                    if r.middle_clicked() {
+                        close = Some(i);
+                    }
+                }
+            });
         });
     if let Some(i) = activate {
         wb.activate(i);
@@ -1025,75 +1547,290 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     }
 }
 
+/// Where the active document is: project › folders › file.
+fn breadcrumbs(wb: &Workbench, ui: &mut Ui, colors: &Palette) {
+    let Some(doc) = wb.active_document() else {
+        return;
+    };
+    let mut parts: Vec<String> = Vec::new();
+    match (&doc.path, &wb.tree) {
+        (Some(path), Some(tree)) if path.starts_with(tree.root()) => {
+            parts.push(tree.name());
+            if let Ok(rel) = path.strip_prefix(tree.root()) {
+                parts.extend(rel.iter().map(|p| p.to_string_lossy().into_owned()));
+            }
+        }
+        (Some(path), _) => {
+            parts.extend(
+                path.iter()
+                    .rev()
+                    .take(3)
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .collect::<Vec<_>>()
+                    .into_iter()
+                    .rev(),
+            );
+        }
+        (None, _) => parts.push(doc.title()),
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    let mut x = rect.left() + 14.0;
+    let y = rect.center().y;
+    let last = parts.len().saturating_sub(1);
+    for (i, part) in parts.iter().enumerate() {
+        let color = if i == last {
+            colors.text
+        } else {
+            colors.text_muted
+        };
+        if i == last {
+            let tint = language_color(doc.language, colors);
+            painter.text(
+                pos2(x, y),
+                Align2::LEFT_CENTER,
+                "●",
+                FontId::proportional(9.0),
+                tint,
+            );
+            x += 12.0;
+        }
+        let g = painter.layout_no_wrap(part.clone(), FontId::proportional(12.0), color);
+        painter.galley(pos2(x, y - g.size().y / 2.0), g.clone(), color);
+        x += g.size().x;
+        if i != last {
+            painter.text(
+                pos2(x + 8.0, y),
+                Align2::CENTER_CENTER,
+                icons::CHEVRON_RIGHT,
+                FontId::proportional(11.0),
+                mix(colors.text_muted, colors.background, 0.3),
+            );
+            x += 16.0;
+        }
+    }
+}
+
 fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    // A glow behind the logo.
+    let rect = ui.max_rect();
+    let glow_center = pos2(
+        rect.center().x,
+        rect.top() + (rect.height() * 0.2).clamp(90.0, 170.0),
+    );
+    for (r, a) in [(280.0, 5u8), (200.0, 7), (130.0, 9), (80.0, 11)] {
+        ui.painter().circle_filled(
+            glow_center,
+            r,
+            Color32::from_rgba_unmultiplied(
+                colors.accent.r(),
+                colors.accent.g(),
+                colors.accent.b(),
+                a,
+            ),
+        );
+    }
     ScrollArea::vertical()
         .id_salt("vyron-welcome")
         .show(ui, |ui| {
+            let width = ui.available_width().min(900.0);
+            let margin = ((ui.available_width() - width) / 2.0).max(16.0);
+            ui.add_space((ui.available_height() * 0.08).clamp(20.0, 70.0));
             ui.vertical_centered(|ui| {
-                ui.add_space((ui.available_height() * 0.12).clamp(24.0, 120.0));
+                let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
+                logo(ui.painter(), r.center(), 76.0, colors);
+                ui.add_space(10.0);
                 ui.label(
                     RichText::new(vyron_core::NAME)
-                        .size(54.0)
-                        .strong()
-                        .color(colors.accent),
+                        .font(strong(46.0))
+                        .color(colors.text)
+                        .extra_letter_spacing(6.0),
                 );
                 ui.label(
                     RichText::new(vyron_core::TAGLINE)
-                        .size(20.0)
-                        .color(colors.text),
+                        .size(19.0)
+                        .color(colors.text_muted),
                 );
-                ui.add_space(4.0);
-                ui.label(RichText::new(t.welcome_phase).color(colors.text_muted));
-                ui.add_space(28.0);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let text = format!("v{}  ·  {}", vyron_core::VERSION, t.welcome_phase);
+                    let galley = ui.painter().layout_no_wrap(
+                        text.clone(),
+                        FontId::proportional(11.5),
+                        colors.text_muted,
+                    );
+                    let w = galley.size().x + 24.0;
+                    ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
+                    pill(
+                        ui,
+                        &text,
+                        mix(colors.surface_alt, colors.accent, 0.12),
+                        mix(colors.text_muted, colors.text, 0.3),
+                    );
+                });
             });
-            let width = ui.available_width().min(760.0);
-            let margin = ((ui.available_width() - width) / 2.0).max(12.0);
+            ui.add_space(30.0);
             ui.horizontal(|ui| {
                 ui.add_space(margin);
                 ui.vertical(|ui| {
                     ui.set_max_width(width);
-                    ui.columns(3, |cols| {
-                        heading(&mut cols[0], t.welcome_start, colors);
-                        for c in [
-                            CommandId::NewFile,
-                            CommandId::OpenFile,
-                            CommandId::OpenFolder,
-                        ] {
-                            let r = cols[0].add(
-                                Button::new(RichText::new(t.command(c)).color(colors.accent))
-                                    .frame(false),
-                            );
-                            if r.clicked() {
-                                wb.queue.push(c);
-                            }
-                        }
-                        heading(&mut cols[1], t.welcome_recent, colors);
-                        recent_list(wb, &mut cols[1], t);
-                        heading(&mut cols[2], t.welcome_shortcuts, colors);
-                        for c in [
-                            CommandId::CommandPalette,
-                            CommandId::OpenFolder,
-                            CommandId::Save,
-                            CommandId::ToggleLeftSidebar,
-                            CommandId::ToggleTheme,
-                            CommandId::OpenSettings,
-                        ] {
-                            if let Some(label) = wb.keymap.label(c) {
-                                cols[2].horizontal_wrapped(|ui| {
-                                    ui.label(RichText::new(label).monospace().color(colors.accent));
-                                    ui.label(RichText::new(t.command(c)).color(colors.text_muted));
-                                });
-                            }
-                        }
-                    });
+                    let wide = width > 640.0;
+                    if wide {
+                        ui.columns(2, |cols| {
+                            start_card(wb, &mut cols[0], t, colors);
+                            side_cards(wb, &mut cols[1], t, colors);
+                        });
+                    } else {
+                        start_card(wb, ui, t, colors);
+                        ui.add_space(12.0);
+                        side_cards(wb, ui, t, colors);
+                    }
                 });
             });
+            ui.add_space(24.0);
         });
+}
+
+/// The first steps: new file, open, palette, settings.
+fn start_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        section_title(ui, t.welcome_start, colors);
+        ui.add_space(6.0);
+        for (c, icon, tint) in [
+            (CommandId::NewFile, icons::NEW_FILE, colors.accent),
+            (CommandId::OpenFile, icons::FILES, colors.info),
+            (CommandId::OpenFolder, icons::FOLDER_OPENED, colors.success),
+            (CommandId::CommandPalette, icons::SEARCH, colors.warning),
+            (
+                CommandId::OpenSettings,
+                icons::SETTINGS,
+                mix(colors.accent, colors.info, 0.5),
+            ),
+        ] {
+            let shortcut = wb.keymap.label(c).map(str::to_owned);
+            if action_row(ui, icon, tint, t.command(c), shortcut.as_deref(), colors).clicked() {
+                wb.queue.push(c);
+            }
+        }
+    });
+}
+
+/// The recent folders and the tools found.
+fn side_cards(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        section_title(ui, t.welcome_recent, colors);
+        ui.add_space(6.0);
+        recent_list(wb, ui, t, colors);
+    });
+    ui.add_space(12.0);
+    environment_card(wb, ui, t, colors);
+}
+
+/// Neovim and VS Code, as VYRON found them.
+fn environment_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        section_title(ui, t.welcome_tools, colors);
+        ui.add_space(8.0);
+        let found = wb.nvim_program().map(Path::to_path_buf);
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(icons::NEOVIM)
+                    .size(22.0)
+                    .color(if found.is_some() {
+                        colors.success
+                    } else {
+                        colors.text_muted
+                    }),
+            );
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("Neovim")
+                        .font(strong(13.5))
+                        .color(colors.text),
+                );
+                let text = if found.is_some() {
+                    t.welcome_neovim_found
+                } else {
+                    t.welcome_neovim_missing
+                };
+                ui.add(
+                    egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted))
+                        .wrap(),
+                );
+            });
+        });
+        if found.is_some() {
+            ui.add_space(6.0);
+            let on = wb.neovim_running();
+            let text = if on { t.disable } else { t.enable };
+            let label = format!("{}  {text}", icons::NEOVIM);
+            if ui
+                .add(
+                    Button::new(RichText::new(label).color(colors.accent_text))
+                        .fill(if on {
+                            colors.surface_alt
+                        } else {
+                            colors.success.gamma_multiply(0.8)
+                        })
+                        .corner_radius(8.0),
+                )
+                .on_hover_text(t.command(CommandId::ToggleNeovim))
+                .clicked()
+            {
+                wb.queue.push(CommandId::ToggleNeovim);
+            }
+        }
+        ui.add_space(10.0);
+        ui.separator();
+        ui.add_space(6.0);
+        let vscode = wb.vscode_file();
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(icons::CODE)
+                    .size(20.0)
+                    .color(if vscode.is_some() {
+                        colors.info
+                    } else {
+                        colors.text_muted
+                    }),
+            );
+            ui.vertical(|ui| {
+                ui.label(
+                    RichText::new("Visual Studio Code")
+                        .font(strong(13.5))
+                        .color(colors.text),
+                );
+                let text = if vscode.is_some() {
+                    t.welcome_vscode_found
+                } else {
+                    t.welcome_vscode_none
+                };
+                ui.add(
+                    egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted))
+                        .wrap(),
+                );
+            });
+        });
+    });
 }
 
 // ── Command palette ────────────────────────────────────────────────────
 
-fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+/// The menu a command belongs to, shown before its name.
+fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
+    match command.id().split('.').next().unwrap_or_default() {
+        "file" => t.menu_file,
+        "edit" => t.menu_edit,
+        "view" => t.menu_view,
+        "explorer" => t.explorer,
+        _ => vyron_core::NAME,
+    }
+}
+
+fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
     let Some(mut state) = wb.palette.take() else {
         return;
     };
@@ -1116,37 +1853,126 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     }
     let mut chosen = None;
     let mut keep = true;
+    // The rest of the window steps back.
+    egui::Area::new(Id::unique("vyron-palette-veil"))
+        .order(Order::Middle)
+        .fixed_pos(pos2(0.0, 0.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            ui.painter()
+                .rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(70));
+        });
     egui::Area::new(Id::unique("vyron-palette"))
         .order(Order::Foreground)
-        .anchor(Align2::CENTER_TOP, vec2(0.0, 56.0))
+        .anchor(Align2::CENTER_TOP, vec2(0.0, 64.0))
         .show(ctx, |ui| {
-            Frame::popup(ui.style())
+            Frame::new()
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0, mix(colors.border, colors.text_muted, 0.2)))
+                .corner_radius(14)
+                .shadow(ui.visuals().popup_shadow)
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
-                    ui.set_width(520.0_f32.min(ctx.content_rect().width() - 40.0));
-                    let before = state.query.clone();
-                    let r = ui.add(
-                        TextEdit::singleline(&mut state.query)
-                            .hint_text(t.palette_hint)
-                            .desired_width(f32::INFINITY)
-                            .id(Id::unique("vyron-palette-query")),
+                    ui.set_width(620.0_f32.min(ctx.content_rect().width() - 40.0));
+                    ui.horizontal(|ui| {
+                        ui.add_space(8.0);
+                        ui.label(
+                            RichText::new(icons::SEARCH)
+                                .size(16.0)
+                                .color(colors.text_muted),
+                        );
+                        let before = state.query.clone();
+                        let r = ui.add(
+                            TextEdit::singleline(&mut state.query)
+                                .hint_text(t.palette_hint)
+                                .font(FontId::proportional(15.5))
+                                .frame(egui::Frame::NONE)
+                                .desired_width(f32::INFINITY)
+                                .margin(Margin::symmetric(4, 8))
+                                .id(Id::unique("vyron-palette-query")),
+                        );
+                        r.request_focus();
+                        if state.query != before {
+                            state.selected = 0;
+                        }
+                    });
+                    let sep = ui.available_rect_before_wrap();
+                    border_line(
+                        ui,
+                        pos2(sep.left() - 8.0, sep.top()),
+                        pos2(sep.right() + 8.0, sep.top()),
+                        colors,
                     );
-                    r.request_focus();
-                    if state.query != before {
-                        state.selected = 0;
-                    }
-                    ui.add_space(4.0);
+                    ui.add_space(6.0);
                     if found.is_empty() {
-                        ui.weak(t.no_results);
+                        ui.add_space(6.0);
+                        ui.label(RichText::new(t.no_results).color(colors.text_muted));
+                        ui.add_space(6.0);
                     }
-                    ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
+                    ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
                         for (i, command) in found.iter().enumerate() {
                             let selected = i == state.selected;
-                            let mut button = Button::selectable(selected, t.command(*command));
-                            if let Some(label) = wb.keymap.label(*command) {
-                                button = button.right_text(RichText::new(label).weak());
+                            let name = t.command(*command);
+                            let (rect, r) = ui.allocate_exact_size(
+                                vec2(ui.available_width(), 32.0),
+                                Sense::click(),
+                            );
+                            r.widget_info(|| {
+                                WidgetInfo::selected(Role::Button, true, selected, name)
+                            });
+                            let painter = ui.painter();
+                            if selected {
+                                painter.rect_filled(
+                                    rect,
+                                    8.0,
+                                    mix(colors.surface, colors.accent, 0.2),
+                                );
+                                painter.rect_filled(
+                                    Rect::from_min_size(
+                                        rect.left_top() + vec2(0.0, 8.0),
+                                        vec2(2.5, 16.0),
+                                    ),
+                                    1.5,
+                                    colors.accent,
+                                );
+                            } else if r.hovered() {
+                                painter.rect_filled(
+                                    rect,
+                                    8.0,
+                                    mix(colors.surface, colors.text, 0.05),
+                                );
                             }
-                            let r = ui.add_sized(vec2(ui.available_width(), 24.0), button);
+                            let category = category_of(*command, t);
+                            let cat = painter.layout_no_wrap(
+                                format!("{category}:"),
+                                FontId::proportional(13.0),
+                                colors.text_muted,
+                            );
+                            let x = rect.left() + 14.0;
+                            painter.galley(
+                                pos2(x, rect.center().y - cat.size().y / 2.0),
+                                cat.clone(),
+                                colors.text_muted,
+                            );
+                            painter.text(
+                                pos2(x + cat.size().x + 6.0, rect.center().y),
+                                Align2::LEFT_CENTER,
+                                name,
+                                FontId::proportional(13.5),
+                                colors.text,
+                            );
+                            if let Some(label) = wb.keymap.label(*command) {
+                                let mut child = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(rect.shrink2(vec2(10.0, 7.0)))
+                                        .layout(Layout::right_to_left(Align::Center)),
+                                );
+                                child.spacing_mut().item_spacing.x = 3.0;
+                                for cap in chrome::split_caps(label).into_iter().rev() {
+                                    chrome::keycap(&mut child, &cap, colors);
+                                }
+                            }
                             if selected && (up || down) {
                                 r.scroll_to_me(None);
                             }
@@ -1172,134 +1998,282 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     }
 }
 
-// ── Preferences ────────────────────────────────────────────────────────
+// ── Settings ───────────────────────────────────────────────────────────
 
-fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+/// Lays out the rows of the settings, and filters them by the search.
+struct Rows<'a> {
+    search: String,
+    category: Category,
+    colors: &'a Palette,
+    shown: usize,
+}
+
+impl Rows<'_> {
+    fn visible(&self, category: Category, words: &[&str]) -> bool {
+        if self.search.is_empty() {
+            return category == self.category;
+        }
+        words
+            .iter()
+            .any(|w| w.to_lowercase().contains(&self.search))
+    }
+
+    /// One setting: its title, what it does, its key, and its control on the right.
+    fn row(
+        &mut self,
+        ui: &mut Ui,
+        category: Category,
+        title: &str,
+        description: &str,
+        key: &str,
+        control: impl FnOnce(&mut Ui),
+    ) {
+        if !self.visible(category, &[title, description, key]) {
+            return;
+        }
+        self.shown += 1;
+        let colors = self.colors;
+        Frame::new()
+            .fill(mix(colors.surface, colors.surface_alt, 0.5))
+            .stroke(Stroke::new(1.0, mix(colors.border, colors.surface, 0.4)))
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let control_width = (ui.available_width() * 0.42).clamp(150.0, 300.0);
+                ui.horizontal_top(|ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width((ui.available_width() - control_width - 12.0).max(120.0));
+                        ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(description)
+                                    .size(12.0)
+                                    .color(colors.text_muted),
+                            )
+                            .wrap(),
+                        );
+                        ui.label(RichText::new(key).monospace().size(11.0).color(mix(
+                            colors.text_muted,
+                            colors.accent,
+                            0.35,
+                        )));
+                    });
+                    ui.with_layout(Layout::top_down(Align::Max), |ui| {
+                        ui.set_width(control_width);
+                        control(ui);
+                    });
+                });
+            });
+        ui.add_space(6.0);
+    }
+}
+
+fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
     let Some(mut prefs) = wb.preferences.take() else {
         return;
     };
     if prefs.base != wb.user {
+        let (category, search) = (prefs.category, prefs.search.clone());
         prefs = Preferences::new(&wb.user);
+        prefs.category = category;
+        prefs.search = search;
     }
     let mut open = true;
     let mut open_file = false;
+    let mut open_vscode = false;
     let themes: Vec<String> = wb.themes.all().iter().map(|t| t.name.clone()).collect();
+    let nvim_program = wb.nvim_program().map(Path::to_path_buf);
+    let vscode = wb.vscode_file().map(Path::to_path_buf);
+    let sources = wb.sources().to_vec();
+    let has_paths = wb.paths.is_some();
+    let screen = ctx.content_rect();
+    let size = vec2(
+        (screen.width() - 80.0).clamp(360.0, 960.0),
+        (screen.height() - 150.0).clamp(260.0, 640.0),
+    );
     egui::Window::new(t.settings_title)
         .id(Id::unique("vyron-preferences"))
         .open(&mut open)
         .collapsible(false)
-        .resizable(true)
-        .default_width(460.0)
+        .resizable(false)
+        .fixed_size(size)
+        .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
+        .frame(
+            Frame::window(&ctx.global_style())
+                .fill(colors.surface)
+                .inner_margin(Margin::same(10)),
+        )
         .show(ctx, |ui| {
-            ScrollArea::vertical().show(ui, |ui| {
-                let d = &mut prefs.draft;
-                ui.heading(t.appearance);
-                egui::Grid::new("vyron-prefs-appearance")
-                    .num_columns(2)
-                    .spacing(vec2(16.0, 8.0))
+            let height = size.y;
+            ui.horizontal_top(|ui| {
+                // Left: search and the parts.
+                Frame::new()
+                    .fill(mix(colors.surface, colors.background, 0.5))
+                    .corner_radius(10)
+                    .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
-                        ui.label(t.theme);
-                        egui::ComboBox::from_id_salt("vyron-theme")
-                            .selected_text(d.appearance.theme.clone())
-                            .show_ui(ui, |ui| {
-                                for name in &themes {
-                                    ui.selectable_value(
-                                        &mut d.appearance.theme,
-                                        name.clone(),
-                                        name,
-                                    );
-                                }
-                            });
-                        ui.end_row();
-                        ui.label(t.interface_language);
-                        let current = d
-                            .appearance
-                            .locale
-                            .map(Locale::native_name)
-                            .unwrap_or(t.system_language);
-                        egui::ComboBox::from_id_salt("vyron-locale")
-                            .selected_text(current)
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(
-                                    &mut d.appearance.locale,
-                                    None,
-                                    t.system_language,
+                        ui.set_width(196.0);
+                        ui.set_min_height(height);
+                        ui.vertical(|ui| {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(icons::SEARCH).color(colors.text_muted));
+                                ui.add(
+                                    TextEdit::singleline(&mut prefs.search)
+                                        .hint_text(t.settings_search)
+                                        .desired_width(f32::INFINITY),
                                 );
-                                for l in Locale::ALL {
-                                    ui.selectable_value(
-                                        &mut d.appearance.locale,
-                                        Some(l),
-                                        l.native_name(),
+                            });
+                            ui.add_space(10.0);
+                            for category in Category::ALL {
+                                let selected =
+                                    prefs.search.is_empty() && prefs.category == category;
+                                let (rect, r) = ui.allocate_exact_size(
+                                    vec2(ui.available_width(), 32.0),
+                                    Sense::click(),
+                                );
+                                let name = category.name(t);
+                                r.widget_info(|| {
+                                    WidgetInfo::selected(Role::Tab, true, selected, name)
+                                });
+                                let painter = ui.painter();
+                                if selected {
+                                    painter.rect_filled(
+                                        rect,
+                                        8.0,
+                                        mix(colors.surface, colors.accent, 0.18),
+                                    );
+                                    painter.rect_filled(
+                                        Rect::from_min_size(
+                                            rect.left_top() + vec2(0.0, 8.0),
+                                            vec2(2.5, 16.0),
+                                        ),
+                                        1.5,
+                                        colors.accent,
+                                    );
+                                } else if r.hovered() {
+                                    painter.rect_filled(
+                                        rect,
+                                        8.0,
+                                        mix(colors.surface, colors.text, 0.05),
                                     );
                                 }
-                            });
-                        ui.end_row();
-                        ui.label(t.ui_scale);
-                        ui.add(
-                            egui::Slider::new(&mut d.appearance.ui_scale, 0.5..=3.0).step_by(0.05),
-                        );
-                        ui.end_row();
-                        ui.label(t.font_size);
-                        ui.add(
-                            egui::Slider::new(&mut d.appearance.editor_font_size, 8.0..=48.0)
-                                .step_by(1.0),
-                        );
-                        ui.end_row();
+                                painter.text(
+                                    rect.left_center() + vec2(14.0, 0.0),
+                                    Align2::LEFT_CENTER,
+                                    category.icon(),
+                                    FontId::proportional(15.0),
+                                    if selected {
+                                        colors.accent
+                                    } else {
+                                        colors.text_muted
+                                    },
+                                );
+                                painter.text(
+                                    rect.left_center() + vec2(38.0, 0.0),
+                                    Align2::LEFT_CENTER,
+                                    name,
+                                    FontId::proportional(13.0),
+                                    if selected {
+                                        colors.text
+                                    } else {
+                                        mix(colors.text, colors.text_muted, 0.4)
+                                    },
+                                );
+                                if r.clicked() {
+                                    prefs.category = category;
+                                    prefs.search.clear();
+                                }
+                            }
+                            ui.add_space(14.0);
+                            if has_paths && !sources.is_empty() {
+                                section_title(ui, t.sources, colors);
+                                ui.add_space(2.0);
+                                for source in &sources {
+                                    let name = source
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_default();
+                                    ui.label(
+                                        RichText::new(format!("{}  {name}", icons::CHECK))
+                                            .size(11.5)
+                                            .color(colors.success),
+                                    )
+                                    .on_hover_text(source.display().to_string());
+                                }
+                            }
+                        });
                     });
-                ui.add_space(10.0);
-                ui.heading(t.editor_section);
-                egui::Grid::new("vyron-prefs-editor")
-                    .num_columns(2)
-                    .spacing(vec2(16.0, 8.0))
-                    .show(ui, |ui| {
-                        ui.label(t.tab_size);
-                        ui.add(egui::DragValue::new(&mut d.editor.tab_size).range(1..=16));
-                        ui.end_row();
-                    });
-                ui.checkbox(&mut d.editor.insert_spaces, t.insert_spaces);
-                ui.checkbox(&mut d.editor.line_numbers, t.line_numbers);
-                ui.checkbox(&mut d.editor.highlight_current_line, t.highlight_line);
-                ui.add_space(10.0);
-                ui.heading(t.files_section);
-                egui::Grid::new("vyron-prefs-files")
-                    .num_columns(2)
-                    .spacing(vec2(16.0, 8.0))
-                    .show(ui, |ui| {
-                        ui.label(t.large_file_limit);
-                        ui.add(
-                            egui::DragValue::new(&mut d.files.large_file_mb)
-                                .range(1..=4096)
-                                .suffix(" MB"),
-                        );
-                        ui.end_row();
-                    });
-                ui.checkbox(&mut d.files.insert_final_newline, t.final_newline);
-                ui.checkbox(&mut d.files.trim_trailing_whitespace, t.trim_whitespace);
-                ui.label(t.excluded);
-                if ui
-                    .add(
-                        TextEdit::multiline(&mut prefs.exclude)
-                            .desired_rows(4)
-                            .desired_width(f32::INFINITY)
-                            .code_editor(),
-                    )
-                    .changed()
-                {
-                    d.files.exclude = prefs
-                        .exclude
-                        .lines()
-                        .map(str::trim)
-                        .filter(|l| !l.is_empty())
-                        .map(str::to_owned)
-                        .collect();
-                }
-                ui.add_space(10.0);
-                ui.separator();
-                ui.horizontal_wrapped(|ui| {
-                    ui.weak(t.settings_file_hint);
-                    if wb.paths.is_some() && ui.button(t.open_settings_file).clicked() {
-                        open_file = true;
-                    }
+                // Right: the settings.
+                ui.vertical(|ui| {
+                    ui.set_min_height(height);
+                    ui.set_max_height(height);
+                    ScrollArea::vertical()
+                        .id_salt("vyron-settings-rows")
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            Frame::new()
+                                .inner_margin(Margin::symmetric(18, 14))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    let search = prefs.search.trim().to_lowercase();
+                                    if search.is_empty() {
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(prefs.category.icon())
+                                                    .size(20.0)
+                                                    .color(colors.accent),
+                                            );
+                                            ui.label(
+                                                RichText::new(prefs.category.name(t))
+                                                    .font(strong(20.0))
+                                                    .color(colors.text),
+                                            );
+                                        });
+                                        ui.add_space(10.0);
+                                    }
+                                    let mut rows = Rows {
+                                        search,
+                                        category: prefs.category,
+                                        colors,
+                                        shown: 0,
+                                    };
+                                    settings_rows(
+                                        ui,
+                                        &mut rows,
+                                        &mut prefs,
+                                        t,
+                                        &themes,
+                                        nvim_program.as_deref(),
+                                        vscode.as_deref(),
+                                        &mut open_vscode,
+                                    );
+                                    if rows.shown == 0 {
+                                        ui.label(
+                                            RichText::new(t.no_results).color(colors.text_muted),
+                                        );
+                                    }
+                                    ui.add_space(12.0);
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(
+                                            RichText::new(t.settings_file_hint)
+                                                .size(12.0)
+                                                .color(colors.text_muted),
+                                        );
+                                        if has_paths
+                                            && ui
+                                                .button(format!(
+                                                    "{}  {}",
+                                                    icons::LINK,
+                                                    t.open_settings_file
+                                                ))
+                                                .clicked()
+                                        {
+                                            open_file = true;
+                                        }
+                                    });
+                                });
+                        });
                 });
             });
         });
@@ -1312,8 +2286,426 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     if open_file {
         wb.queue.push(CommandId::OpenSettingsFile);
     }
+    if open_vscode && let Some(path) = vscode {
+        wb.open_path(path);
+    }
     if open {
         wb.preferences = Some(prefs);
+    }
+}
+
+fn toggle(ui: &mut Ui, on: &mut bool, colors: &Palette) {
+    chrome::switch(ui, on, colors);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn settings_rows(
+    ui: &mut Ui,
+    rows: &mut Rows,
+    prefs: &mut Preferences,
+    t: &'static Strings,
+    themes: &[String],
+    nvim_program: Option<&Path>,
+    vscode: Option<&Path>,
+    open_vscode: &mut bool,
+) {
+    use Category as C;
+    let colors = rows.colors;
+    let d = &mut prefs.draft;
+    // Appearance.
+    rows.row(
+        ui,
+        C::Appearance,
+        t.theme,
+        t.d_theme,
+        "appearance.theme",
+        |ui| {
+            egui::ComboBox::from_id_salt("vyron-theme")
+                .selected_text(d.appearance.theme.clone())
+                .show_ui(ui, |ui| {
+                    for name in themes {
+                        ui.selectable_value(&mut d.appearance.theme, name.clone(), name);
+                    }
+                });
+        },
+    );
+    rows.row(
+        ui,
+        C::Appearance,
+        t.interface_language,
+        t.d_locale,
+        "appearance.locale",
+        |ui| {
+            let current = d
+                .appearance
+                .locale
+                .map(Locale::native_name)
+                .unwrap_or(t.system_language);
+            egui::ComboBox::from_id_salt("vyron-locale")
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut d.appearance.locale, None, t.system_language);
+                    for l in Locale::ALL {
+                        ui.selectable_value(&mut d.appearance.locale, Some(l), l.native_name());
+                    }
+                });
+        },
+    );
+    rows.row(
+        ui,
+        C::Appearance,
+        t.ui_scale,
+        t.d_ui_scale,
+        "appearance.ui_scale",
+        |ui| {
+            ui.add(egui::Slider::new(&mut d.appearance.ui_scale, 0.5..=3.0).step_by(0.05));
+        },
+    );
+    rows.row(
+        ui,
+        C::Appearance,
+        t.font_size,
+        t.d_font_size,
+        "appearance.editor_font_size",
+        |ui| {
+            ui.add(egui::Slider::new(&mut d.appearance.editor_font_size, 8.0..=48.0).step_by(1.0));
+        },
+    );
+    // Editor.
+    rows.row(
+        ui,
+        C::Editor,
+        t.tab_size,
+        t.d_tab_size,
+        "editor.tab_size",
+        |ui| {
+            ui.add(egui::DragValue::new(&mut d.editor.tab_size).range(1..=16));
+        },
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.insert_spaces,
+        t.d_insert_spaces,
+        "editor.insert_spaces",
+        |ui| toggle(ui, &mut d.editor.insert_spaces, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.line_numbers,
+        t.d_line_numbers,
+        "editor.line_numbers",
+        |ui| toggle(ui, &mut d.editor.line_numbers, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.highlight_line,
+        t.d_highlight,
+        "editor.highlight_current_line",
+        |ui| toggle(ui, &mut d.editor.highlight_current_line, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.cursor_blink,
+        t.d_cursor_blink,
+        "editor.cursor_blink",
+        |ui| toggle(ui, &mut d.editor.cursor_blink, colors),
+    );
+    // Files.
+    rows.row(
+        ui,
+        C::Files,
+        t.large_file_limit,
+        t.d_large_file,
+        "files.large_file_mb",
+        |ui| {
+            ui.add(
+                egui::DragValue::new(&mut d.files.large_file_mb)
+                    .range(1..=4096)
+                    .suffix(" MB"),
+            );
+        },
+    );
+    rows.row(
+        ui,
+        C::Files,
+        t.final_newline,
+        t.d_final_newline,
+        "files.insert_final_newline",
+        |ui| toggle(ui, &mut d.files.insert_final_newline, colors),
+    );
+    rows.row(
+        ui,
+        C::Files,
+        t.trim_whitespace,
+        t.d_trim,
+        "files.trim_trailing_whitespace",
+        |ui| toggle(ui, &mut d.files.trim_trailing_whitespace, colors),
+    );
+    let exclude = &mut prefs.exclude;
+    rows.row(
+        ui,
+        C::Files,
+        t.excluded,
+        t.d_exclude,
+        "files.exclude",
+        |ui| {
+            if ui
+                .add(
+                    TextEdit::multiline(exclude)
+                        .desired_rows(4)
+                        .desired_width(f32::INFINITY)
+                        .code_editor(),
+                )
+                .changed()
+            {
+                d.files.exclude = exclude
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+            }
+        },
+    );
+    // Explorer.
+    let nest = &mut d.explorer.file_nesting;
+    rows.row(
+        ui,
+        C::Explorer,
+        t.l_nesting,
+        t.d_nesting,
+        "explorer.file_nesting.enabled",
+        |ui| toggle(ui, &mut nest.enabled, colors),
+    );
+    rows.row(
+        ui,
+        C::Explorer,
+        t.l_nesting_expand,
+        t.d_nesting_expand,
+        "explorer.file_nesting.expand",
+        |ui| toggle(ui, &mut nest.expand, colors),
+    );
+    if rows.visible(
+        C::Explorer,
+        &[t.l_patterns, t.d_patterns, "explorer.file_nesting.patterns"],
+    ) {
+        rows.shown += 1;
+        let colors = rows.colors;
+        Frame::new()
+            .fill(mix(colors.surface, colors.surface_alt, 0.5))
+            .stroke(Stroke::new(1.0, mix(colors.border, colors.surface, 0.4)))
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(
+                    RichText::new(t.l_patterns)
+                        .font(strong(13.5))
+                        .color(colors.text),
+                );
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(t.d_patterns)
+                            .size(12.0)
+                            .color(colors.text_muted),
+                    )
+                    .wrap(),
+                );
+                ui.label(
+                    RichText::new("explorer.file_nesting.patterns")
+                        .monospace()
+                        .size(11.0)
+                        .color(mix(colors.text_muted, colors.accent, 0.35)),
+                );
+                ui.add_space(6.0);
+                let mut remove = None;
+                let mut changed = false;
+                let width = ui.available_width();
+                for (i, (key, value)) in prefs.patterns.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        changed |= ui
+                            .add(
+                                TextEdit::singleline(key)
+                                    .desired_width((width * 0.28).clamp(90.0, 200.0))
+                                    .font(egui::TextStyle::Monospace),
+                            )
+                            .changed();
+                        ui.label(RichText::new(icons::ARROW_RIGHT).color(colors.text_muted));
+                        changed |= ui
+                            .add(
+                                TextEdit::singleline(value)
+                                    .desired_width((ui.available_width() - 34.0).max(120.0))
+                                    .font(egui::TextStyle::Monospace),
+                            )
+                            .changed();
+                        if icon_button(ui, icons::CLOSE, t.clear, 22.0, false, colors).clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = remove {
+                    prefs.patterns.remove(i);
+                    changed = true;
+                }
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(format!("{}  {}", icons::ADD, t.add_rule))
+                        .clicked()
+                    {
+                        prefs
+                            .patterns
+                            .push(("*.ext".into(), "${capture}.other".into()));
+                        changed = true;
+                    }
+                    if ui.button(format!("{}  {}", icons::SYNC, t.reset)).clicked() {
+                        let defaults = vyron_settings::FileNesting::default().patterns;
+                        prefs.patterns = defaults.into_iter().collect();
+                        changed = true;
+                    }
+                });
+                if changed {
+                    prefs.draft.explorer.file_nesting.patterns = prefs
+                        .patterns
+                        .iter()
+                        .filter(|(k, v)| !k.trim().is_empty() && !v.trim().is_empty())
+                        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+                        .collect();
+                }
+            });
+        ui.add_space(6.0);
+    }
+    let d = &mut prefs.draft;
+    // Neovim.
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_nvim_enabled,
+        t.d_nvim_enabled,
+        "neovim.enabled",
+        |ui| toggle(ui, &mut d.neovim.enabled, colors),
+    );
+    let colors = rows.colors;
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_nvim_path,
+        t.d_nvim_path,
+        "neovim.path",
+        |ui| {
+            ui.add(
+                TextEdit::singleline(&mut d.neovim.path)
+                    .hint_text("nvim")
+                    .desired_width(f32::INFINITY),
+            );
+            let (text, color) = match nvim_program {
+                Some(p) => (fill(t.found, &[&p.display()]), colors.success),
+                None => (t.not_found.to_owned(), colors.warning),
+            };
+            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(color)).wrap());
+        },
+    );
+    let args = &mut prefs.args;
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_nvim_args,
+        t.d_nvim_args,
+        "neovim.args",
+        |ui| {
+            if ui
+                .add(
+                    TextEdit::singleline(args)
+                        .hint_text("--clean")
+                        .desired_width(f32::INFINITY)
+                        .font(egui::TextStyle::Monospace),
+                )
+                .changed()
+            {
+                d.neovim.args = args.split_whitespace().map(str::to_owned).collect();
+            }
+        },
+    );
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_neovide,
+        t.d_neovide,
+        "neovim.neovide_compatible",
+        |ui| toggle(ui, &mut d.neovim.neovide_compatible, colors),
+    );
+    // VS Code.
+    rows.row(
+        ui,
+        C::VsCode,
+        t.l_vscode,
+        t.d_vscode,
+        "vscode.import",
+        |ui| {
+            toggle(ui, &mut d.vscode.import, colors);
+            let (text, color) = match vscode {
+                Some(p) => (fill(t.found, &[&p.display()]), colors.success),
+                None => (t.welcome_vscode_none.to_owned(), colors.text_muted),
+            };
+            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(color)).wrap());
+            if vscode.is_some() && ui.button(t.open_vscode_settings).clicked() {
+                *open_vscode = true;
+            }
+        },
+    );
+    // Layout.
+    for (command, key, value) in [
+        (
+            CommandId::ToggleLeftSidebar,
+            "layout.left_sidebar",
+            &mut d.layout.left_sidebar,
+        ),
+        (
+            CommandId::ToggleRightSidebar,
+            "layout.right_sidebar",
+            &mut d.layout.right_sidebar,
+        ),
+        (
+            CommandId::ToggleBottomPanel,
+            "layout.bottom_panel",
+            &mut d.layout.bottom_panel,
+        ),
+    ] {
+        rows.row(ui, C::Layout, t.command(command), "", key, |ui| {
+            toggle(ui, value, colors)
+        });
+    }
+    // Shortcuts.
+    for (i, command) in CommandId::ALL.into_iter().enumerate() {
+        let key = format!("keybindings.\"{}\"", command.id());
+        let text = &mut prefs.shortcuts[i];
+        rows.row(
+            ui,
+            C::Shortcuts,
+            t.command(command),
+            t.d_shortcuts,
+            &key,
+            |ui| {
+                let valid = text.is_empty() || text.parse::<vyron_core::Shortcut>().is_ok();
+                let r = ui.add(
+                    TextEdit::singleline(text)
+                        .desired_width(160.0)
+                        .font(egui::TextStyle::Monospace)
+                        .text_color(if valid { colors.text } else { colors.error }),
+                );
+                if r.changed() && valid {
+                    let default = command.default_shortcut().unwrap_or_default();
+                    if text.as_str() == default {
+                        d.keybindings.remove(command.id());
+                    } else {
+                        d.keybindings.insert(command.id().to_owned(), text.clone());
+                    }
+                }
+            },
+        );
     }
 }
 
@@ -1331,15 +2723,25 @@ fn about(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &
         .resizable(false)
         .anchor(Align2::CENTER_CENTER, vec2(0.0, 0.0))
         .show(ctx, |ui| {
+            ui.set_width(340.0);
             ui.vertical_centered(|ui| {
+                let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+                logo(ui.painter(), r.center(), 56.0, colors);
                 ui.label(
                     RichText::new(vyron_core::NAME)
-                        .size(36.0)
-                        .strong()
-                        .color(colors.accent),
+                        .font(strong(30.0))
+                        .color(colors.text)
+                        .extra_letter_spacing(4.0),
                 );
-                ui.label(format!("{} {}", vyron_core::TAGLINE, vyron_core::VERSION));
-                ui.add_space(6.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{} · v{}",
+                        vyron_core::TAGLINE,
+                        vyron_core::VERSION
+                    ))
+                    .color(colors.text_muted),
+                );
+                ui.add_space(8.0);
                 ui.label(t.about_text);
             });
         });

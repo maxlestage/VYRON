@@ -211,8 +211,8 @@ impl Default for FileNesting {
             ),
             (".gitignore", ".gitattributes, .gitmodules, .mailmap"),
             (
-                "README*",
-                "README*, CHANGELOG*, LICENSE*, CONTRIBUTING*, CODE_OF_CONDUCT*, SECURITY*, AUTHORS*",
+                "README.md",
+                "README.*, README-*, CHANGELOG*, LICENSE*, CONTRIBUTING*, CODE_OF_CONDUCT*, SECURITY*, AUTHORS*",
             ),
             (".env", ".env.*, *.env"),
             ("*.c", "${capture}.h"),

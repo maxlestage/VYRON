@@ -4,8 +4,10 @@
 //! documents, the panels, the settings. [`Workbench::ui`] draws it with egui
 //! and handles what happened; the application only gives it a window.
 
+pub(crate) mod chrome;
 pub mod document;
 pub mod editor;
+pub mod icons;
 pub mod keys;
 pub mod look;
 pub(crate) mod nvim_view;
