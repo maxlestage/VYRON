@@ -146,6 +146,7 @@ test "the roadmap shows a real screenshot of phase 1, in three languages"
   assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
   assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
   assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
+  assert(client.get("/roadmap").body.contains("rechercher dans tout le projet") "the search of the project")
 end
 
 test "the features show the comfort of VYRON and its 36 colors, in three languages"
