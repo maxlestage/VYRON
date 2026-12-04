@@ -20,7 +20,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Pages has to be turned on once, by hand: until then, nothing is published
+  # and the run says so, instead of failing.
+  enabled:
+    runs-on: ubuntu-latest
+    outputs:
+      on: ${{ steps.check.outputs.on }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/pages" > /dev/null 2>&1; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::GitHub Pages is not turned on: Settings → Pages → Source: GitHub Actions. The site is on Heroku meanwhile."
+          fi
+
   build:
+    needs: enabled
+    if: needs.enabled.outputs.on == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
