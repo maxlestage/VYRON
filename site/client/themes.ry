@@ -1,9 +1,9 @@
-# A miniature VYRON whose theme changes: by itself every few seconds, until
-# you pick one, which is kept in the browser.
+# A miniature VYRON in its four real themes, which change by themselves every
+# few seconds, until you pick one, which is kept in the browser.
 
 type Message = Choisir(nom) | Tourne | Charge(valeur)
 
-fn init(props) = with_effects({t: props.textes theme: "nuit" auto: true}, [load("vyron-theme" Charge) after(3000 Tourne)])
+fn init(props) = with_effects({t: props.textes theme: "dark" auto: true}, [load("vyron-theme" Charge) after(3000 Tourne)])
 
 fn _suivant(etat) = do
   noms = etat.t.noms.map { |[n _]| n }
@@ -14,10 +14,16 @@ fn _suivant(etat) = do
   noms[(i + 1) % len(noms)]
 end
 
+fn _connu(etat nom) = match etat.t.noms.find { |[n _]| n == nom }
+  Some(_) -> true
+  _ -> false
+end
+
 fn update(etat message) = match message
   Choisir(nom) -> with_effects({..etat theme: nom auto: false}, [save("vyron-theme" nom)])
   Tourne -> if etat.auto then with_effects({..etat theme: _suivant(etat)}, [after(3000 Tourne)]) else etat
-  Charge(Some(nom)) -> {..etat theme: nom auto: false}
+  # A theme kept by an older version of the site may no longer exist.
+  Charge(Some(nom)) -> if _connu(etat nom) then {..etat theme: nom auto: false} else etat
   Charge(None) -> etat
 end
 
