@@ -549,6 +549,24 @@ fn inspector(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
         ui.label(RichText::new(t.no_document).color(colors.text_muted));
         return;
     };
+    // The path: relative to the project, wrapped, so a long path never
+    // widens the panel; the whole path on hover.
+    let (shown, full) = match &doc.path {
+        Some(p) => {
+            let full = p.display().to_string();
+            let relative = wb
+                .tree
+                .as_ref()
+                .and_then(|t| p.strip_prefix(t.root()).ok())
+                .map(|r| r.display().to_string());
+            (relative.unwrap_or_else(|| full.clone()), full)
+        }
+        None => (doc.title(), doc.title()),
+    };
+    ui.label(RichText::new(t.path).color(colors.text_muted));
+    ui.add(egui::Label::new(RichText::new(shown).monospace()).wrap())
+        .on_hover_text(full);
+    ui.add_space(8.0);
     egui::Grid::new("vyron-inspector")
         .num_columns(2)
         .spacing(vec2(12.0, 6.0))
@@ -558,12 +576,6 @@ fn inspector(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
                 ui.label(value);
                 ui.end_row();
             };
-            let path = doc
-                .path
-                .as_ref()
-                .map(|p| p.display().to_string())
-                .unwrap_or_else(|| doc.title());
-            row(ui, t.path, path);
             row(ui, t.size, human_size(doc.buffer.rope().len_bytes() as u64));
             row(ui, t.lines, doc.buffer.rope().len_lines().to_string());
             row(ui, t.encoding, doc.encoding.to_string());

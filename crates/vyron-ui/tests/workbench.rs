@@ -140,6 +140,10 @@ fn opens_a_project_and_saves_a_file_with_its_line_endings() {
     assert_eq!(doc.buffer.text(), "fn main() {\n    println!(\"hi\");\n}\n");
     h.get_by_label("CRLF");
     h.get_by_label("Rust");
+    // The inspector gives the path within the project.
+    h.state_mut().run(CommandId::ToggleRightSidebar);
+    h.run();
+    h.get_by_label(&format!("src{}main.rs", std::path::MAIN_SEPARATOR));
 
     h.key_press_modifiers(Modifiers::COMMAND, Key::End);
     h.event(Event::Text("// end".into()));
