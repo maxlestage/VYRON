@@ -14,6 +14,7 @@ pub mod icons;
 pub mod keys;
 pub mod logo;
 pub mod look;
+pub mod lsp;
 pub mod matching;
 pub mod palette;
 pub mod project;

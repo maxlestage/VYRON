@@ -230,6 +230,12 @@ pub struct Workbench {
     pub(crate) git: crate::git::GitState,
     /// The terminals of the bottom panel.
     pub(crate) terminal: crate::terminal::TerminalState,
+    /// The language servers.
+    pub(crate) lsp: crate::lsp::LspState,
+    /// Below the caret, on the screen, at the last frame.
+    pub(crate) lsp_caret_anchor: egui::Pos2,
+    /// The top of the caret, on the screen, at the last frame.
+    pub(crate) lsp_caret_top: egui::Pos2,
 }
 
 impl Workbench {
@@ -306,6 +312,9 @@ impl Workbench {
             now: 0.0,
             git: Default::default(),
             terminal: Default::default(),
+            lsp: Default::default(),
+            lsp_caret_anchor: egui::Pos2::ZERO,
+            lsp_caret_top: egui::Pos2::ZERO,
         };
         wb.load_settings(theme_problems);
         if let Some(folder) = options.folder {
@@ -984,6 +993,24 @@ impl Workbench {
             }
             CommandId::ClearTerminal => self.terminal_clear(),
             CommandId::RunSelectionInTerminal => self.terminal_run_selection(),
+            CommandId::TriggerSuggest => {
+                self.lsp.menu = None;
+                self.lsp_complete(None, true);
+            }
+            CommandId::GoToDefinition => self.lsp_definition(None),
+            CommandId::FindReferences => self.lsp_references(),
+            CommandId::RenameSymbol => self.lsp_start_rename(),
+            CommandId::FormatDocument => self.lsp_format(),
+            CommandId::ShowHover => self.lsp_hover_at_caret(),
+            CommandId::NextProblem => self.lsp_next_problem(true),
+            CommandId::PreviousProblem => self.lsp_next_problem(false),
+            CommandId::ShowProblems => crate::lsp::show_problems(self),
+            CommandId::LanguageServerInfo => {
+                if let Some(d) = self.active_document() {
+                    self.lsp.help = Some(d.language);
+                }
+            }
+            CommandId::RestartLanguageServer => self.lsp_restart(),
             CommandId::GitDiff => {
                 if let Some(path) = self.active_document().and_then(|d| d.path.clone()) {
                     self.show_diff(path);
@@ -1218,6 +1245,7 @@ impl Workbench {
         let _ = self.repaint.set(ctx.clone());
         self.poll();
         self.terminal_poll(&ctx);
+        self.lsp_tick(&ctx);
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.handle_shortcuts(&ctx);

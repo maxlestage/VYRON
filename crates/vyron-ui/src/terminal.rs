@@ -240,6 +240,11 @@ impl Workbench {
         if text.trim().is_empty() {
             return;
         }
+        self.terminal_run(text);
+    }
+
+    /// Shows the terminal and runs a command in it.
+    pub(crate) fn terminal_run(&mut self, text: String) {
         self.show_terminal();
         let t = &mut self.terminal;
         if let Some(tab) = t.tabs.get_mut(t.active) {

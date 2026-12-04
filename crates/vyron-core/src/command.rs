@@ -124,6 +124,28 @@ pub enum CommandId {
     ClearTerminal,
     /// Sends the selected text, or the line of the caret, to the terminal and runs it.
     RunSelectionInTerminal,
+    /// Shows the suggestions of the language server at the caret.
+    TriggerSuggest,
+    /// Goes to where the name at the caret is defined.
+    GoToDefinition,
+    /// Lists every use of the name at the caret.
+    FindReferences,
+    /// Renames the name at the caret everywhere it is used.
+    RenameSymbol,
+    /// Formats the document with its language server.
+    FormatDocument,
+    /// Shows the help of the name at the caret.
+    ShowHover,
+    /// Goes to the next error or warning of the document.
+    NextProblem,
+    /// Goes to the previous error or warning of the document.
+    PreviousProblem,
+    /// Shows the list of errors and warnings.
+    ShowProblems,
+    /// Shows the language server of the document: its state, how to install it.
+    LanguageServerInfo,
+    /// Stops the language servers; they start again as files need them.
+    RestartLanguageServer,
     /// Show only the code: no panels, no bars.
     ToggleFocus,
     /// Take a break now.
@@ -134,7 +156,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 60] = [
+    pub const ALL: [CommandId; 71] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -192,6 +214,17 @@ impl CommandId {
         CommandId::KillTerminal,
         CommandId::ClearTerminal,
         CommandId::RunSelectionInTerminal,
+        CommandId::TriggerSuggest,
+        CommandId::GoToDefinition,
+        CommandId::FindReferences,
+        CommandId::RenameSymbol,
+        CommandId::FormatDocument,
+        CommandId::ShowHover,
+        CommandId::NextProblem,
+        CommandId::PreviousProblem,
+        CommandId::ShowProblems,
+        CommandId::LanguageServerInfo,
+        CommandId::RestartLanguageServer,
         CommandId::ToggleFocus,
         CommandId::TakeBreak,
         CommandId::About,
@@ -257,6 +290,17 @@ impl CommandId {
             CommandId::KillTerminal => "terminal.kill",
             CommandId::ClearTerminal => "terminal.clear",
             CommandId::RunSelectionInTerminal => "terminal.run_selection",
+            CommandId::TriggerSuggest => "editor.suggest",
+            CommandId::GoToDefinition => "editor.definition",
+            CommandId::FindReferences => "editor.references",
+            CommandId::RenameSymbol => "editor.rename",
+            CommandId::FormatDocument => "editor.format",
+            CommandId::ShowHover => "editor.hover",
+            CommandId::NextProblem => "editor.next_problem",
+            CommandId::PreviousProblem => "editor.previous_problem",
+            CommandId::ShowProblems => "view.problems",
+            CommandId::LanguageServerInfo => "lsp.info",
+            CommandId::RestartLanguageServer => "lsp.restart",
             CommandId::ToggleFocus => "view.focus",
             CommandId::TakeBreak => "comfort.break",
             CommandId::About => "app.about",
@@ -313,6 +357,15 @@ impl CommandId {
             CommandId::ShowGit => "Mod+Shift+G",
             CommandId::ToggleTerminal => "Ctrl+Backtick",
             CommandId::NewTerminal => "Ctrl+Shift+Backtick",
+            CommandId::TriggerSuggest => "Ctrl+Space",
+            CommandId::GoToDefinition => "F12",
+            CommandId::FindReferences => "Shift+F12",
+            CommandId::RenameSymbol => "F2",
+            CommandId::FormatDocument => "Shift+Alt+F",
+            CommandId::ShowHover => "Mod+I",
+            CommandId::NextProblem => "F8",
+            CommandId::PreviousProblem => "Shift+F8",
+            CommandId::ShowProblems => "Mod+Shift+M",
             _ => return None,
         })
     }
