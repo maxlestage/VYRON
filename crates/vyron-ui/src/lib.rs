@@ -7,6 +7,7 @@
 pub(crate) mod chrome;
 pub mod document;
 pub mod editor;
+pub mod highlight;
 pub mod icons;
 pub mod keys;
 pub mod look;

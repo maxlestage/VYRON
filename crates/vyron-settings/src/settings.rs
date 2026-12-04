@@ -88,6 +88,12 @@ pub struct EditorSettings {
     pub highlight_current_line: bool,
     /// Whether the caret blinks.
     pub cursor_blink: bool,
+    /// The whole file in small, on the right, with its sections.
+    pub minimap: bool,
+    /// Vertical lines at each level of indentation.
+    pub indent_guides: bool,
+    /// The caret glides to where it goes.
+    pub smooth_caret: bool,
 }
 
 impl Default for EditorSettings {
@@ -98,6 +104,9 @@ impl Default for EditorSettings {
             line_numbers: true,
             highlight_current_line: true,
             cursor_blink: true,
+            minimap: true,
+            indent_guides: true,
+            smooth_caret: true,
         }
     }
 }
@@ -153,7 +162,7 @@ impl Default for LayoutSettings {
         LayoutSettings {
             left_sidebar: true,
             right_sidebar: false,
-            bottom_panel: true,
+            bottom_panel: false,
         }
     }
 }

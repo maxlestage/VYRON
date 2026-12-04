@@ -57,15 +57,17 @@ impl<S: Subscriber> Layer<S> for OutputLayer {
 
 /// Starts the log. `VYRON_LOG` chooses what reaches the terminal and the
 /// file (`info` by default); the Output panel shows VYRON's own lines, and
-/// the warnings of everything else.
+/// the errors of everything else.
 pub fn init(buffer: &LogBuffer, paths: Option<&Paths>) {
     let terminal_filter =
         EnvFilter::try_from_env("VYRON_LOG").unwrap_or_else(|_| EnvFilter::new("warn,vyron=info"));
     let output = OutputLayer(buffer.clone()).with_filter(filter::filter_fn(|m| {
+        // The panel speaks to people: VYRON's messages, and only the errors
+        // of the libraries (their warnings go to the file).
         if m.target().starts_with("vyron") {
-            *m.level() <= tracing::Level::DEBUG
+            *m.level() <= tracing::Level::INFO
         } else {
-            *m.level() <= tracing::Level::WARN
+            *m.level() <= tracing::Level::ERROR
         }
     }));
     let file = paths.and_then(|p| {

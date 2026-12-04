@@ -12,6 +12,9 @@
 //! | `editor.lineNumbers` | `editor.line_numbers` (`"off"` hides them) |
 //! | `editor.renderLineHighlight` | `editor.highlight_current_line` (`"none"`) |
 //! | `editor.cursorBlinking` | `editor.cursor_blink` (`"solid"` stops it) |
+//! | `editor.minimap.enabled` | `editor.minimap` |
+//! | `editor.guides.indentation` | `editor.indent_guides` |
+//! | `editor.cursorSmoothCaretAnimation` | `editor.smooth_caret` (`"off"` stops it) |
 //! | `files.exclude` | `files.exclude` (`**/` is dropped) |
 //! | `files.insertFinalNewline` | `files.insert_final_newline` |
 //! | `files.trimTrailingWhitespace` | `files.trim_trailing_whitespace` |
@@ -183,6 +186,18 @@ pub fn to_layer(text: &str, current: &toml::Table) -> Result<(toml::Table, usize
                 );
                 true
             }
+            ("editor.minimap.enabled", Value::Bool(b)) => {
+                set(&mut layer, &["editor", "minimap"], (*b).into());
+                true
+            }
+            ("editor.guides.indentation", Value::Bool(b)) => {
+                set(&mut layer, &["editor", "indent_guides"], (*b).into());
+                true
+            }
+            ("editor.cursorSmoothCaretAnimation", Value::String(s)) => {
+                set(&mut layer, &["editor", "smooth_caret"], (s != "off").into());
+                true
+            }
             ("files.insertFinalNewline", Value::Bool(b)) => {
                 set(&mut layer, &["files", "insert_final_newline"], (*b).into());
                 true
@@ -305,6 +320,7 @@ mod tests {
           "editor.fontSize": 15.5,
           "editor.lineNumbers": "off",
           "editor.cursorBlinking": "solid",
+          "editor.minimap.enabled": false,
           "files.exclude": { "**/.git": false, "**/dist": true, "a/b": true },
           "explorer.fileNesting.enabled": true,
           "explorer.fileNesting.expand": false,
@@ -318,8 +334,9 @@ mod tests {
           "[rust]": { "editor.tabSize": 4 }
         }"#;
         let (layer, taken) = to_layer(text, &current).unwrap();
-        assert_eq!(taken, 10);
+        assert_eq!(taken, 11);
         let t = |p: &[&str]| get(&layer, p).cloned().unwrap();
+        assert_eq!(t(&["editor", "minimap"]).as_bool(), Some(false));
         assert_eq!(t(&["editor", "tab_size"]).as_integer(), Some(2));
         assert_eq!(
             t(&["appearance", "editor_font_size"]).as_float(),

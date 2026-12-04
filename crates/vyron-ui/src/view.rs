@@ -21,6 +21,8 @@ use vyron_settings::Settings;
 /// The parts of the settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
+    /// The settings changed the most.
+    Common,
     /// Theme, language, sizes.
     Appearance,
     /// The editor.
@@ -40,7 +42,8 @@ pub enum Category {
 }
 
 impl Category {
-    const ALL: [Category; 8] = [
+    const ALL: [Category; 9] = [
+        Category::Common,
         Category::Appearance,
         Category::Editor,
         Category::Files,
@@ -53,6 +56,7 @@ impl Category {
 
     fn icon(self) -> &'static str {
         match self {
+            Category::Common => icons::STAR,
             Category::Appearance => icons::COLOR_MODE,
             Category::Editor => icons::EDIT,
             Category::Files => icons::FILES,
@@ -66,6 +70,7 @@ impl Category {
 
     fn name(self, t: &Strings) -> &'static str {
         match self {
+            Category::Common => t.common_section,
             Category::Appearance => t.appearance,
             Category::Editor => t.editor_section,
             Category::Files => t.files_section,
@@ -77,6 +82,20 @@ impl Category {
         }
     }
 }
+
+/// The keys of the settings shown in "Commonly Used".
+const COMMON: [&str; 10] = [
+    "appearance.theme",
+    "appearance.locale",
+    "appearance.editor_font_size",
+    "appearance.ui_scale",
+    "editor.tab_size",
+    "editor.minimap",
+    "editor.smooth_caret",
+    "files.exclude",
+    "explorer.file_nesting.enabled",
+    "neovim.enabled",
+];
 
 /// The state of the settings window while it is open.
 #[derive(Debug, Clone)]
@@ -123,7 +142,7 @@ impl Preferences {
                 .collect(),
             shortcuts,
             search: String::new(),
-            category: Category::Appearance,
+            category: Category::Common,
         }
     }
 
@@ -141,14 +160,22 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     title_bar(wb, ui, t, &colors);
     status_bar(wb, ui, t, &colors);
     activity_bar(wb, ui, t, &colors);
-    if wb.settings.layout.left_sidebar {
-        left_sidebar(wb, ui, t, &colors);
+    // The panels slide in and out; dragging one closed hides it.
+    let layout = wb.settings.layout.clone();
+    let mut open = layout.left_sidebar;
+    left_sidebar(wb, ui, t, &colors, &mut open);
+    if open != layout.left_sidebar {
+        wb.queue.push(CommandId::ToggleLeftSidebar);
     }
-    if wb.settings.layout.right_sidebar {
-        right_sidebar(wb, ui, t, &colors);
+    let mut open = layout.right_sidebar;
+    right_sidebar(wb, ui, t, &colors, &mut open);
+    if open != layout.right_sidebar {
+        wb.queue.push(CommandId::ToggleRightSidebar);
     }
-    if wb.settings.layout.bottom_panel {
-        bottom_panel(wb, ui, t, &colors);
+    let mut open = layout.bottom_panel;
+    bottom_panel(wb, ui, t, &colors, &mut open);
+    if open != layout.bottom_panel {
+        wb.queue.push(CommandId::ToggleBottomPanel);
     }
     central(wb, ui, t, &colors);
     let ctx = ui.ctx().clone();
@@ -285,7 +312,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                 // The command center: what is open, and the palette.
                 let width = (full.width() * 0.34).clamp(180.0, 460.0);
                 let center = Rect::from_center_size(full.center(), vec2(width, 26.0));
-                if center.left() > ui.cursor().left() + 12.0 {
+                if center.left() > full.left() + 236.0 {
                     let r = ui.interact(center, Id::unique("vyron-command-center"), Sense::click());
                     let what = wb
                         .tree
@@ -424,6 +451,7 @@ fn mode_color(mode: &str, colors: &Palette) -> Color32 {
 }
 
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let mut open_editor_settings = false;
     egui::Panel::bottom("vyron-status")
         .exact_size(26.0)
         .resizable(false)
@@ -541,7 +569,13 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     } else {
                         fill(t.tab_size_status, &[&indent.tab_size])
                     };
-                    ui.label(small(indent));
+                    let r = ui
+                        .add(egui::Label::new(small(indent)).sense(Sense::click()))
+                        .on_hover_text(t.tab_size)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.clicked() {
+                        open_editor_settings = true;
+                    }
                     let selected = doc.buffer.selection().range().len();
                     if selected > 0 {
                         ui.label(small(fill(t.selected, &[&selected])));
@@ -551,6 +585,9 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 });
             });
         });
+    if open_editor_settings {
+        wb.preferences = Some(Preferences::new(&wb.user).on(Category::Editor));
+    }
 }
 
 // ── Activity bar and left sidebar ──────────────────────────────────────
@@ -667,7 +704,13 @@ fn coming(ui: &mut Ui, t: &Strings, phase: usize, colors: &Palette) {
         });
 }
 
-fn left_sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+fn left_sidebar(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+    open: &mut bool,
+) {
     egui::Panel::left("vyron-sidebar")
         .resizable(true)
         .default_size(270.0)
@@ -678,7 +721,7 @@ fn left_sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
             top: 6,
             bottom: 6,
         }))
-        .show(ui, |ui| {
+        .show_collapsible(ui, open, |ui| {
             let full = ui.max_rect().expand(6.0);
             border_line(ui, full.right_top(), full.right_bottom(), colors);
             match wb.left {
@@ -785,6 +828,9 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if collapse && let Some(tree) = &mut wb.tree {
         tree.collapse_all();
     }
+    if !wb.docs.is_empty() && wb.nvim.is_none() {
+        open_editors(wb, ui, t, colors);
+    }
     let Some(tree) = &wb.tree else {
         ui.add_space(6.0);
         ui.label(RichText::new(t.no_folder).color(colors.text_muted));
@@ -850,6 +896,158 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             }
             TreeAction::Open(path) => wb.open_path(path),
         }
+    }
+}
+
+/// The open documents, above the tree: a click shows one, the cross closes it.
+fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+    let painter = ui.painter();
+    if r.hovered() {
+        painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.04));
+    }
+    let shown = wb.open_editors;
+    painter.text(
+        rect.left_center() + vec2(10.0, 0.0),
+        Align2::CENTER_CENTER,
+        if shown {
+            icons::CHEVRON_DOWN
+        } else {
+            icons::CHEVRON_RIGHT
+        },
+        FontId::proportional(12.0),
+        colors.text_muted,
+    );
+    let title = format!("{}  {}", t.open_editors.to_uppercase(), wb.docs.len());
+    painter.text(
+        rect.left_center() + vec2(22.0, 0.0),
+        Align2::LEFT_CENTER,
+        &title,
+        strong(10.5),
+        colors.text_muted,
+    );
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, t.open_editors));
+    if r.clicked() {
+        wb.open_editors = !shown;
+    }
+    if !shown {
+        ui.add_space(4.0);
+        return;
+    }
+    let root = wb.tree.as_ref().map(|tree| tree.root().to_path_buf());
+    let mut activate = None;
+    let mut close = None;
+    ScrollArea::vertical()
+        .id_salt("vyron-open-editors")
+        .max_height(26.0 * 7.0)
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (i, doc) in wb.docs.iter().enumerate() {
+                let selected = wb.active == Some(i);
+                let title = doc.title();
+                let dir = doc
+                    .path
+                    .as_ref()
+                    .and_then(|p| p.parent())
+                    .map(|p| match &root {
+                        Some(root) => p
+                            .strip_prefix(root)
+                            .map(|r| r.display().to_string())
+                            .unwrap_or_else(|_| p.display().to_string()),
+                        None => p.display().to_string(),
+                    })
+                    .unwrap_or_default();
+                let (rect, r) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+                let label = format!("{title}, {}", t.open_editors);
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &label));
+                let x_rect = Rect::from_center_size(
+                    pos2(rect.left() + 18.0, rect.center().y),
+                    vec2(18.0, 18.0),
+                );
+                let x = ui.interact(
+                    x_rect,
+                    Id::unique(("vyron-open-editor-close", doc.id)),
+                    Sense::click(),
+                );
+                let x_label = format!("× {title}, {}", t.open_editors);
+                x.widget_info(|| WidgetInfo::labeled(Role::Button, true, &x_label));
+                let painter = ui.painter();
+                if selected {
+                    painter.rect_filled(rect, 6.0, mix(colors.surface, colors.accent, 0.16));
+                } else if r.hovered() || x.hovered() {
+                    painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.05));
+                }
+                if x.hovered() {
+                    painter.rect_filled(x_rect, 4.0, mix(colors.surface_alt, colors.text, 0.1));
+                }
+                if r.hovered() || x.hovered() || selected {
+                    painter.text(
+                        x_rect.center(),
+                        Align2::CENTER_CENTER,
+                        icons::CLOSE,
+                        FontId::proportional(12.0),
+                        colors.text_muted,
+                    );
+                } else if doc.is_dirty() {
+                    painter.circle_filled(x_rect.center(), 3.5, colors.text_muted);
+                }
+                let tint = language_color(doc.language, colors);
+                let chip = Rect::from_center_size(
+                    pos2(rect.left() + 40.0, rect.center().y),
+                    vec2(17.0, 13.0),
+                );
+                painter.rect_filled(chip, 3.5, tint.gamma_multiply(0.16));
+                painter.text(
+                    chip.center() + vec2(0.0, 0.5),
+                    Align2::CENTER_CENTER,
+                    badge(doc.language),
+                    FontId::monospace(8.0),
+                    tint,
+                );
+                let name = painter.layout_no_wrap(
+                    title.clone(),
+                    FontId::proportional(13.0),
+                    if selected {
+                        colors.text
+                    } else {
+                        mix(colors.text, colors.text_muted, 0.25)
+                    },
+                );
+                let name_w = name.size().x;
+                painter.galley(
+                    pos2(rect.left() + 56.0, rect.center().y - name.size().y / 2.0),
+                    name,
+                    colors.text,
+                );
+                if !dir.is_empty() {
+                    let clip =
+                        Rect::from_min_max(rect.left_top(), rect.right_bottom() - vec2(6.0, 0.0));
+                    painter.with_clip_rect(clip).text(
+                        pos2(rect.left() + 64.0 + name_w, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        &dir,
+                        FontId::proportional(11.0),
+                        colors.text_muted,
+                    );
+                }
+                if x.clicked() {
+                    close = Some(i);
+                } else if r.clicked() {
+                    activate = Some(i);
+                }
+            }
+        });
+    ui.add_space(6.0);
+    let line = ui.available_rect_before_wrap();
+    border_line(ui, line.left_top(), line.right_top(), colors);
+    ui.add_space(6.0);
+    if let Some(i) = activate {
+        wb.activate(i);
+    }
+    if let Some(i) = close {
+        wb.close(i);
     }
 }
 
@@ -1200,13 +1398,19 @@ fn tab_strip<T: Copy + PartialEq>(
     });
 }
 
-fn right_sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+fn right_sidebar(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+    open: &mut bool,
+) {
     egui::Panel::right("vyron-right")
         .resizable(true)
         .default_size(300.0)
         .min_size(220.0)
         .frame(panel_frame(colors))
-        .show(ui, |ui| {
+        .show_collapsible(ui, open, |ui| {
             let full = ui.max_rect().expand2(vec2(10.0, 8.0));
             border_line(ui, full.left_top(), full.left_bottom(), colors);
             tab_strip(
@@ -1297,7 +1501,13 @@ pub fn human_size(bytes: u64) -> String {
 
 // ── Bottom panel ───────────────────────────────────────────────────────
 
-fn bottom_panel(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+fn bottom_panel(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+    open: &mut bool,
+) {
     egui::Panel::bottom("vyron-bottom")
         .resizable(true)
         .default_size(190.0)
@@ -1308,7 +1518,7 @@ fn bottom_panel(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
             top: 2,
             bottom: 6,
         }))
-        .show(ui, |ui| {
+        .show_collapsible(ui, open, |ui| {
             let full = ui.max_rect().expand2(vec2(10.0, 2.0));
             border_line(ui, full.left_top(), full.right_top(), colors);
             ui.horizontal(|ui| {
@@ -1421,6 +1631,9 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 line_numbers: settings.editor.line_numbers,
                 highlight_current_line: settings.editor.highlight_current_line,
                 cursor_blink: settings.editor.cursor_blink,
+                minimap: settings.editor.minimap,
+                indent_guides: settings.editor.indent_guides,
+                smooth_caret: settings.editor.smooth_caret,
             };
             if std::mem::take(&mut wb.focus_editor) {
                 let id = Id::unique(("vyron-editor", wb.docs[index].id));
@@ -1678,12 +1891,16 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     if wide {
                         ui.columns(2, |cols| {
                             start_card(wb, &mut cols[0], t, colors);
+                            cols[0].add_space(12.0);
+                            tips(&mut cols[0], t, colors);
                             side_cards(wb, &mut cols[1], t, colors);
                         });
                     } else {
                         start_card(wb, ui, t, colors);
                         ui.add_space(12.0);
                         side_cards(wb, ui, t, colors);
+                        ui.add_space(12.0);
+                        tips(ui, t, colors);
                     }
                 });
             });
@@ -1726,6 +1943,23 @@ fn side_cards(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
     });
     ui.add_space(12.0);
     environment_card(wb, ui, t, colors);
+}
+
+/// Three tips for a first time.
+fn tips(ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        section_title(ui, t.welcome_tips, colors);
+        ui.add_space(6.0);
+        for tip in [t.tip_palette, t.tip_settings, t.tip_neovim] {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icons::LIGHTBULB).color(colors.warning));
+                ui.add(
+                    egui::Label::new(RichText::new(tip).size(12.5).color(colors.text_muted)).wrap(),
+                );
+            });
+        }
+    });
 }
 
 /// Neovim and VS Code, as VYRON found them.
@@ -2011,7 +2245,9 @@ struct Rows<'a> {
 impl Rows<'_> {
     fn visible(&self, category: Category, words: &[&str]) -> bool {
         if self.search.is_empty() {
-            return category == self.category;
+            let key = words.last().copied().unwrap_or_default();
+            return category == self.category
+                || (self.category == Category::Common && COMMON.contains(&key));
         }
         words
             .iter()
@@ -2413,6 +2649,30 @@ fn settings_rows(
         t.d_cursor_blink,
         "editor.cursor_blink",
         |ui| toggle(ui, &mut d.editor.cursor_blink, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_minimap,
+        t.d_minimap,
+        "editor.minimap",
+        |ui| toggle(ui, &mut d.editor.minimap, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_guides,
+        t.d_guides,
+        "editor.indent_guides",
+        |ui| toggle(ui, &mut d.editor.indent_guides, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_smooth_caret,
+        t.d_smooth_caret,
+        "editor.smooth_caret",
+        |ui| toggle(ui, &mut d.editor.smooth_caret, colors),
     );
     // Files.
     rows.row(

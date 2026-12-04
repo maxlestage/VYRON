@@ -50,3 +50,9 @@ pub const VIM: &str = "\u{E62B}";
 pub const ADD: &str = "\u{EA60}";
 pub const SYNC: &str = "\u{EA77}";
 pub const KEYWORD: &str = "\u{EB62}";
+/// A star: what is used the most.
+pub const STAR: &str = "\u{EB59}";
+/// A light bulb: a tip.
+pub const LIGHTBULB: &str = "\u{EA61}";
+/// A chevron pointing down.
+pub const CHEVRON_DOWN: &str = "\u{EAB4}";

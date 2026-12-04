@@ -83,6 +83,27 @@ impl Palette {
             info: color(c.info),
         }
     }
+
+    /// The color of a piece of code.
+    pub fn syntax(&self, kind: crate::highlight::Kind) -> Color32 {
+        use crate::highlight::Kind as K;
+        match kind {
+            K::Text => self.text,
+            K::Keyword => mix(self.accent, self.text, 0.12),
+            K::Type => mix(self.info, self.text, 0.22),
+            K::Function => mix(self.info, self.accent, 0.42),
+            K::String => mix(self.success, self.text, 0.3),
+            K::Number => mix(self.warning, self.error, 0.3),
+            K::Comment => mix(self.text_muted, self.background, 0.12),
+            K::Constant => mix(self.error, self.warning, 0.4),
+            K::Macro => mix(self.accent, self.error, 0.5),
+            K::Punct => mix(self.text, self.text_muted, 0.5),
+            K::Property => mix(self.info, self.success, 0.35),
+            K::Tag => mix(self.error, self.accent, 0.3),
+            K::Heading => self.accent,
+            K::Emphasis => self.warning,
+        }
+    }
 }
 
 /// The icons of Nerd Fonts (MIT license): the symbols that Neovim plugins
@@ -92,6 +113,13 @@ const NERD_SYMBOLS: &[u8] = include_bytes!("../fonts/SymbolsNerdFontMono-Regular
 /// Inter (SIL Open Font License), the font of the interface: its Latin letters.
 const INTER: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
 const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
+
+/// JetBrains Mono (SIL Open Font License), the font of the code, and its italics.
+const MONO: &[u8] = include_bytes!("../fonts/JetBrainsMono-Regular.ttf");
+const MONO_ITALIC: &[u8] = include_bytes!("../fonts/JetBrainsMono-Italic.ttf");
+
+/// The family of the code in italics: the comments.
+pub const MONO_ITALIC_FAMILY: &str = "vyron-mono-italic";
 
 /// The family of titles and labels that stand out: Inter SemiBold.
 pub const STRONG: &str = "vyron-strong";
@@ -129,6 +157,16 @@ pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
         "inter-semibold".to_owned(),
         Arc::new(FontData::from_static(INTER_SEMIBOLD)),
     );
+    fonts
+        .font_data
+        .insert("mono".to_owned(), Arc::new(FontData::from_static(MONO)));
+    fonts.font_data.insert(
+        "mono-italic".to_owned(),
+        Arc::new(FontData::from_static(MONO_ITALIC)),
+    );
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+        family.insert(0, "mono".to_owned());
+    }
     let fallbacks = fonts
         .families
         .get(&FontFamily::Proportional)
@@ -174,6 +212,17 @@ pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
     if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
         family.push("nerd-symbols".to_owned());
     }
+    let mut italic = vec!["mono-italic".to_owned()];
+    italic.extend(
+        fonts
+            .families
+            .get(&FontFamily::Monospace)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(MONO_ITALIC_FAMILY.into()), italic);
     fonts
         .families
         .insert(FontFamily::Name(crate::nvim_view::FAMILY.into()), screen);
@@ -213,6 +262,8 @@ pub fn style(style: &mut egui::Style) {
     s.icon_width = 16.0;
     s.icon_spacing = 6.0;
     style.interaction.selectable_labels = false;
+    // Movements a little slower than egui's: smooth, never sluggish.
+    style.animation_time = 0.14;
 }
 
 /// The look of egui for a theme.

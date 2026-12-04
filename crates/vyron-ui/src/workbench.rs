@@ -186,6 +186,8 @@ pub struct Workbench {
     sources: Vec<PathBuf>,
     title: String,
     pub(crate) focus_editor: bool,
+    /// Whether the "Open Editors" part of the explorer is unfolded.
+    pub(crate) open_editors: bool,
 }
 
 impl Workbench {
@@ -261,6 +263,7 @@ impl Workbench {
             sources: Vec::new(),
             title: String::new(),
             focus_editor: false,
+            open_editors: true,
         };
         wb.load_settings(theme_problems);
         if wb.paths.is_some() {

@@ -56,6 +56,10 @@ themes/             VYRON Dark, VYRON Light, VYRON Aurora
 
 What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, three themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
 
+### The editor
+
+Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell…), in JetBrains Mono with comments in italics. On the right, a **minimap** shows the whole file with the names of its sections (`// #region`, `// MARK:`, `#pragma mark`): a click or a drag goes there. Indentation guides, a caret that glides, panels that slide, and *Open Editors* above the project, as in VS Code. Each of these can be turned off in the preferences (*Commonly Used* gathers the settings changed the most).
+
 ### Neovim and Neovide: the same plugins
 
 Turn on *Neovim Mode* (`Ctrl+Alt+N`, or the Neovim button of the activity bar) and the editor becomes a real **Neovim** (`nvim --embed`), drawn by VYRON. Since it is Neovim itself, everything works as in Neovide: your `init.lua` or `init.vim`, lazy.nvim, Treesitter, LSP, Telescope, your color scheme, `NVIM_APPNAME`.

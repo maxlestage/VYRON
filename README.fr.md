@@ -39,6 +39,10 @@ themes/             VYRON Dark, VYRON Light, VYRON Aurora
 
 Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, trois thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
 
+### L'éditeur
+
+Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell…), en JetBrains Mono avec les commentaires en italique. À droite, une **minimap** montre tout le fichier avec le nom de ses sections (`// #region`, `// MARK:`, `#pragma mark`) : un clic ou un glissement y mène. Guides d'indentation, curseur qui glisse, panneaux qui coulissent, et les *Éditeurs ouverts* au-dessus du projet, comme dans VS Code. Chacun se désactive dans les préférences (*Les plus utilisés* rassemble les réglages qu'on change le plus).
+
 ### Neovim et Neovide : les mêmes plugins
 
 Activez le *Mode Neovim* (`Ctrl+Alt+N`, ou le bouton Neovim de la barre d'activité) et l'éditeur devient un vrai **Neovim** (`nvim --embed`), dessiné par VYRON. Comme c'est Neovim lui-même, tout fonctionne comme dans Neovide : votre `init.lua` ou `init.vim`, lazy.nvim, Treesitter, LSP, Telescope, votre thème, `NVIM_APPNAME`.

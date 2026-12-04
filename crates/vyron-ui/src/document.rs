@@ -16,6 +16,12 @@ pub struct View {
     pub scroll_to_caret: bool,
     /// When the caret last moved, for its blinking.
     pub last_activity: f64,
+    /// The colors of the code, as far as they were read.
+    pub highlight: crate::highlight::Cache,
+    /// Scroll to this height at the next frame (the minimap asked).
+    pub scroll_to: Option<f32>,
+    /// The minimap as last drawn.
+    pub minimap: Option<crate::editor::Minimap>,
 }
 
 /// An open document.
