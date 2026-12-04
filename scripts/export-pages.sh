@@ -32,7 +32,7 @@ cd "$OUT"
 host="http://localhost:$PORT"
 # The pages, by following their links, with what they need.
 wget -q --mirror --adjust-extension --page-requisites --no-host-directories -e robots=off \
-  "$host/" "$host/en/" "$host/es/" || true
+  "$host/" "$host/en/" "$host/es/" "$host/offline" "$host/en/offline" "$host/es/offline" || true
 # What the pages and the service worker ask for from their scripts.
 extra="/sw.js /manifest.webmanifest /robots.txt /sitemap.xml /_facile/facile.css /_facile/facile.js /_facile/facile.wasm"
 extra="$extra $(curl -fs "$host/sw.js" | sed -n 's/^const PRECACHE = \[\(.*\)\];$/\1/p' | tr ',' '\n' | tr -d '"' | grep '^/[^ ]' | grep -v '/$' | grep '[.]' || true)"
@@ -50,8 +50,10 @@ curl -s -o 404.html "$host/404" || true
 find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.webmanifest' \) -print0 |
   xargs -0 perl -pi -e '
     s{\b(href|src|data-src|action|poster)="/(?!/)}{$1="'"$BASE"'/}g;
-    s{(["'\''`])/(_facile|static|en|es|legal|privacy|features|languages|tools|ai|extensions|exclusives|architecture|performance|security|download|roadmap|faq|about|manifest\.webmanifest|sw\.js|sitemap\.xml|robots\.txt)(?=[/"'\''`?#.])}{$1'"$BASE"'/$2}g;
+    s{(["'\''`])/(_facile|static|en|es|legal|privacy|offline|features|languages|tools|ai|extensions|exclusives|architecture|performance|security|download|roadmap|faq|about|manifest\.webmanifest|sw\.js|sitemap\.xml|robots\.txt)(?=[/"'\''`?#.])}{$1'"$BASE"'/$2}g;
     s{(["'\''`])/(["'\''`])}{$1'"$BASE"'/$2}g;
+    s{&quot;/(_facile|static|en|es|legal|privacy|offline|features|languages|tools|ai|extensions|exclusives|architecture|performance|security|download|roadmap|faq|about)(?=[/&?#.])}{&quot;'"$BASE"'/$1}g;
+    s{&quot;/&quot;}{&quot;'"$BASE"'/&quot;}g;
     s{url\((["'\'']?)/(?!/)}{url($1'"$BASE"'/}g;
   '
 touch .nojekyll

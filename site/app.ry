@@ -45,6 +45,7 @@ fn _routes(a) = textes.langues.fold(a) { |acc lang|
     |> on_get(textes.lien(lang "/") _accueil(lang))
     |> on_get(textes.lien(lang "/legal") _page(pages.mentions lang))
     |> on_get(textes.lien(lang "/privacy") _page(pages.vie_privee lang))
+    |> on_get(textes.lien(lang "/offline") _page(pages.hors_ligne lang))
 }
 
 app("VYRON")
@@ -63,9 +64,10 @@ app("VYRON")
     start_url: "/"
     display: "standalone"
     lang: "fr"
+    offline: "/offline"
     categories: ["developer" "productivity"]
     icons: icones_pwa
-    precache: ["/en/" "/es/" "/static/css/site.css" "/static/img/favicon.svg" ..contenu.ordre]
+    precache: ["/en/" "/es/" "/offline" "/static/css/site.css" "/static/img/favicon.svg" ..contenu.ordre]
   })
   |> assets("/static" "public")
   |> middleware(mw.shield())

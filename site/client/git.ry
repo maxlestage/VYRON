@@ -1,0 +1,141 @@
+# The Git graph of VYRON, to try: commit, open a branch, switch from one branch
+# to another, merge it back into main. The graph draws itself, lane by lane.
+
+type Message = Valider | Brancher | Basculer(nom) | Fusionner | Recommencer
+
+chiffres = "0123456789abcdef"
+noms = ["feature/terminal" "fix/scroll" "feature/ai" "perf/cache" "feature/themes"]
+limite = 14
+
+## A short hash for the commit number `n`.
+fn _hash(n) = do
+  [h _] = (1..7).fold(["" n * 2654435761 % 268435456]) { |[s m] _| [s + slice(chiffres m % 16 m % 16 + 1) m // 16] }
+  h
+end
+
+fn _commit(n lane msg) = {h: _hash(n + 3) lane msg fusion: false}
+
+## Where it starts: main with two commits, a branch beside it with two more.
+fn _depart(t) = {
+  t
+  commits: [_commit(0 0 t.messages[0]) _commit(1 0 t.messages[1]) _commit(2 1 t.messages[2]) _commit(3 0 t.messages[3]) _commit(4 1 t.messages[4])]
+  ## Each branch: its name, its lane, the commit it starts from, its last commit, where it was merged.
+  branches: [{nom: "main" lane: 0 debut: -1 dernier: 3 fusion: None} {nom: noms[0] lane: 1 debut: 1 dernier: 4 fusion: None}]
+  courante: noms[0]
+  suivant: 1
+  msg: 5
+  dernier_evt: t.depart
+}
+
+fn init(props) = _depart(props.textes)
+
+fn _ouvertes(etat) = etat.branches.filter { |b| b.fusion == None }
+
+fn _branche(etat nom) = unwrap_or(etat.branches.find { |b| b.nom == nom and b.fusion == None } etat.branches[0])
+
+## The branch named `nom`, changed by `f`.
+fn _changer(etat nom f) = {..etat branches: etat.branches.map { |b| if b.nom == nom and b.fusion == None then f(b) else b }}
+
+fn _plein(etat) = len(etat.commits) >= limite
+
+fn update(etat message) = do
+  t = etat.t
+  n = len(etat.commits)
+  b = _branche(etat etat.courante)
+  match message
+    Recommencer -> _depart(t)
+    Basculer(nom) -> {..etat courante: nom dernier_evt: "git switch {nom}"}
+    Valider -> if _plein(etat) then etat else do
+      msg = t.messages[etat.msg % len(t.messages)]
+      etat2 = _changer(etat b.nom fn(x) = {..x dernier: n})
+      {..etat2 commits: [..etat.commits _commit(n b.lane msg)] msg: etat.msg + 1 dernier_evt: "git commit -m \"{msg}\""}
+    end
+    Brancher -> do
+      libres = [1 2].filter { |l| not _ouvertes(etat).any { |x| x.lane == l } }
+      match libres
+        [] -> etat
+        [lane .._] -> do
+          nom = noms[etat.suivant % len(noms)]
+          main = _branche(etat "main")
+          nouvelle = {nom lane debut: main.dernier dernier: main.dernier fusion: None}
+          {..etat branches: [..etat.branches nouvelle] courante: nom suivant: etat.suivant + 1 dernier_evt: "git switch -c {nom}"}
+        end
+      end
+    end
+    Fusionner -> if b.nom == "main" or b.dernier == b.debut or _plein(etat) then etat else do
+      fusionnee = _changer(etat b.nom fn(x) = {..x fusion: Some(n)})
+      etat2 = _changer(fusionnee "main" fn(x) = {..x dernier: n})
+      merge = {..(_commit(n 0 "{t.fusion} '{b.nom}'")) fusion: true}
+      {..etat2 commits: [..etat.commits merge] courante: "main" dernier_evt: "git merge {b.nom}"}
+    end
+  end
+end
+
+# ── Drawing ─────────────────────────────────────────────────────────────
+
+## What a lane holds on the row `c`: vertical lines and the curves to main.
+fn _trait(l haut bas) = div({class: "gg-v" + (if haut then " up" else "") + (if bas then " down" else "") style: {"--l": l}}, [])
+
+fn _traits(etat c) = etat.branches.flat_map { |b|
+  l = b.lane
+  fin = unwrap_or(b.fusion b.dernier)
+  if l == 0 then (if c <= fin then [_trait(0 c < fin c > 0)] else [])
+  else if b.dernier == b.debut then []
+  else if c == b.debut then [div({class: "gg-c up" style: {"--b": l}}, [])]
+  else if b.fusion == Some(c) then [div({class: "gg-c down" style: {"--b": l}}, [])]
+  else if c > b.debut and c < fin then [_trait(l true true)]
+  else if c == fin then [_trait(l false true)]
+  else []
+}
+
+fn _etiquettes(etat c) = _ouvertes(etat).filter { |b| b.dernier == c }.map { |b|
+  ici = b.nom == etat.courante
+  span({class: "gg-tag l{b.lane}" + (if ici then " head" else "")}, [if ici then "HEAD → " + b.nom else b.nom])
+}
+
+fn _ligne(etat [c commit]) = do
+  courante = _branche(etat etat.courante)
+  tete = courante.dernier == c
+  li({class: "gg-row" + (if c == len(etat.commits) - 1 then " new" else "") key: commit.h}, [
+    div({class: "gg-graph" "aria-hidden": "true"}, [
+      .._traits(etat c),
+      span({class: "gg-dot" + (if commit.fusion then " merge" else "") + (if tete then " head" else "") style: {"--l": commit.lane}}, [])
+    ])
+    div({class: "gg-info"}, [
+      h("code", [commit.h])
+      span({class: "gg-msg"}, [commit.msg])
+      .._etiquettes(etat c)
+    ])
+  ])
+end
+
+fn _bouton(message texte actif classe) = button({type: "button" class: "btn btn-sm " + classe on_click: message disabled: not actif}, [texte])
+
+fn view(etat) = do
+  t = etat.t
+  b = _branche(etat etat.courante)
+  ouvertes = _ouvertes(etat)
+  plein = _plein(etat)
+  sur_main = b.nom == "main"
+  div({class: "gg" role: "region" "aria-label": t.label}, [
+    div({class: "gg-top"}, [
+      span({class: "ed-lights" "aria-hidden": "true"}, [h("i") h("i") h("i")])
+      span([t.titre])
+      span({class: "gg-count"}, ["{len(etat.commits)} commits · {len(ouvertes)} {t.branches}"])
+    ])
+    div({class: "gg-branches" role: "group" "aria-label": t.branches}, ouvertes.map { |x|
+      button({type: "button" class: "gg-branch l{x.lane}" + (if x.nom == etat.courante then " on" else "") "aria-pressed": (if x.nom == etat.courante then "true" else "false") on_click: Basculer(x.nom)}, [span({class: "gg-swatch"}, []) x.nom])
+    })
+    div({class: "gg-actions"}, [
+      _bouton(Valider t.valider not plein "btn-primary")
+      _bouton(Brancher t.brancher sur_main and len(ouvertes) < 3 "btn-ghost")
+      _bouton(Fusionner "{t.fusionner} → main" not sur_main and b.dernier > b.debut and not plein "btn-ghost")
+      _bouton(Recommencer t.recommencer true "btn-ghost gg-reset")
+    ])
+    p({class: "gg-cmd" role: "status"}, [span({class: "tm-prompt"}, ["$ "]) etat.dernier_evt])
+    if plein then p({class: "gg-full"}, [t.plein]) else span([])
+    ol({class: "gg-log"} etat.commits.enumerate.reverse.map { |x| _ligne(etat x) })
+  ])
+end
+
+component = {name: "git" init update view}

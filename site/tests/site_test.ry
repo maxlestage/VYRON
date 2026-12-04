@@ -68,6 +68,8 @@ test "the islands are on their pages"
   tools = client.get("/tools").body
   assert(tools.contains("data-component=\"terminal\"") "the terminal")
   assert(tools.contains("data-component=\"debogueur\"") "the debugger")
+  assert(tools.contains("data-component=\"git\"") "the Git graph")
+  assert(client.get("/en/tools").body.contains("Branch, commit, merge.") "the Git graph in English")
   assert(client.get("/es/extensions").body.contains("data-component=\"extensions\"") "the extension manager")
 end
 
@@ -88,6 +90,16 @@ test "an unknown page is a 404 in the language of its path"
   assert_eq(fr.status 404)
   assert_eq(es.status 404)
   assert(es.body.contains("Esta página no existe") "Spanish 404")
+  assert(fr.body.contains("data-component=\"perdu\"") "the 404 suggests a page")
+  assert(es.body.contains("Todas las páginas") "the 404 lists every page")
+  assert(es.body.contains("href=\"/es/roadmap\"") "in the language of its path")
+end
+
+test "a page is there when the network is not"
+  ["/offline" "/en/offline" "/es/offline"].each { |c| assert_eq(client.get(c).status 200) }
+  assert(client.get("/en/offline").body.contains("You are offline.") "English offline page")
+  sw = client.get("/sw.js").body
+  assert(sw.contains("const OFFLINE = \"/offline\"") "the service worker falls back on it")
 end
 
 test "the site is an installable application"

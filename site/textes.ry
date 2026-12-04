@@ -215,6 +215,12 @@ fr = {
   confidentialite: "Confidentialité"
   introuvable_titre: "Cette page n'existe pas."
   introuvable_texte: "Elle a peut-être été déplacée, ou l'adresse contient une faute de frappe."
+  perdu: {erreur: "page introuvable :" aide: "vouliez-vous dire" rien: "essayez l'une des pages ci-dessous." aller: "Aller à" fin: " ?"}
+  introuvable_toutes: "Toutes les pages"
+  hors_ligne_titre: "Vous êtes hors ligne."
+  hors_ligne_texte: "Pas de connexion pour l'instant. Les pages déjà visitées restent disponibles : VYRON fonctionne aussi sans réseau."
+  hors_ligne_bouton: "Réessayer"
+  hors_ligne_dispo: "Disponibles sans connexion"
   accueil: "Retour à l'accueil"
   mentions_lead: "Qui publie ce site, et qui l'héberge."
   mentions_texte: [
@@ -439,6 +445,12 @@ en = {
   confidentialite: "Privacy"
   introuvable_titre: "This page does not exist."
   introuvable_texte: "It may have moved, or the address has a typo."
+  perdu: {erreur: "page not found:" aide: "did you mean" rien: "try one of the pages below." aller: "Go to" fin: "?"}
+  introuvable_toutes: "All the pages"
+  hors_ligne_titre: "You are offline."
+  hors_ligne_texte: "No connection for now. The pages you have already visited are still here: VYRON works without a network too."
+  hors_ligne_bouton: "Try again"
+  hors_ligne_dispo: "Available offline"
   accueil: "Back to the home page"
   mentions_lead: "Who publishes this site, and who hosts it."
   mentions_texte: [
@@ -663,6 +675,12 @@ es = {
   confidentialite: "Privacidad"
   introuvable_titre: "Esta página no existe."
   introuvable_texte: "Puede que se haya movido, o que la dirección tenga una errata."
+  perdu: {erreur: "página no encontrada:" aide: "¿quisiste decir" rien: "prueba una de las páginas de abajo." aller: "Ir a" fin: "?"}
+  introuvable_toutes: "Todas las páginas"
+  hors_ligne_titre: "Estás sin conexión."
+  hors_ligne_texte: "No hay conexión por ahora. Las páginas que ya visitaste siguen disponibles: VYRON también funciona sin red."
+  hors_ligne_bouton: "Reintentar"
+  hors_ligne_dispo: "Disponibles sin conexión"
   accueil: "Volver al inicio"
   mentions_lead: "Quién publica este sitio y quién lo aloja."
   mentions_texte: [

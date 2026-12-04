@@ -3,6 +3,8 @@
 use textes
 use icones
 use mise_en_page
+use contenu
+use client/perdu
 
 fn _simple(lang chemin titre lead sections) = mise_en_page.document(lang chemin mise_en_page.reglages({title: Some("{titre} · VYRON")}) [
   section({class: "section page-simple"}, [
@@ -28,16 +30,48 @@ fn vie_privee(lang) = do
   _simple(lang "/privacy" t.confidentialite t.vie_privee_lead t.vie_privee_texte)
 end
 
+## The pages of VYRON as small links, each in its color.
+fn _puces(lang) = ul({class: "nf-chips"} contenu.ordre.enumerate.map { |[i o]|
+  pg = contenu.page_info(lang o)
+  li({style: {"--i": i}}, [a({class: "nf-chip" href: textes.lien(lang o) style: {"--h": pg.teinte}}, [icones.icone(pg.icone) pg.nom])])
+})
+
 fn introuvable(lang) = do
   t = textes.textes(lang)
+  pages = contenu.ordre.map { |o|
+    pg = contenu.page_info(lang o)
+    {slug: slice(o 1) href: textes.lien(lang o) nom: pg.nom teinte: pg.teinte}
+  }
   mise_en_page.document(lang "/" mise_en_page.reglages({title: Some("404 · VYRON") status: 404}) [
     section({class: "section not-found"}, [
+      div({class: "nf-stars" "aria-hidden": "true"}, (0..18).map { |i| span({style: {"--i": i "--x": "{i * 47 % 100}%" "--y": "{i * 29 % 100}%"}}, []) })
       div({class: "wrap narrow center"}, [
-        p({class: "big-404" "aria-hidden": "true"}, [span(["4"]) span({class: "zero"}, [icones.logo]) span(["4"])])
+        p({class: "big-404" "aria-hidden": "true"}, [span({class: "d4"}, ["4"]) span({class: "zero"}, [span({class: "zero-orbit"}, []) icones.logo]) span({class: "d4 r"}, ["4"])])
         h1({class: "section-title"}, [t.introuvable_titre])
         p({class: "section-lead"}, [t.introuvable_texte])
-        div({class: "glitch-code" "aria-hidden": "true"}, ["error[E0404]: page not found → vyron::router"])
-        p([a({class: "btn btn-primary" href: textes.lien(lang "/")}, ["← " t.accueil])])
+        island(perdu.component {textes: t.perdu pages})
+        p([a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " t.accueil])])
+        h2({class: "nf-title"}, [t.introuvable_toutes])
+        _puces(lang)
+      ])
+    ])
+  ])
+end
+
+## What the service worker shows when there is no network and the page was never visited.
+fn hors_ligne(lang) = do
+  t = textes.textes(lang)
+  autres = textes.langues.filter { |l| l != lang }.map { |l| textes.textes(l) }
+  mise_en_page.document(lang "/offline" mise_en_page.reglages({title: Some("{t.hors_ligne_titre} · VYRON")}) [
+    section({class: "section not-found offline"}, [
+      div({class: "wrap narrow center"}, [
+        div({class: "off-orb" "aria-hidden": "true"}, [span({class: "off-wave w1"}, []) span({class: "off-wave w2"}, []) span({class: "off-wave w3"}, []) span({class: "off-core"}, [icones.logo])])
+        h1({class: "section-title"}, [t.hors_ligne_titre])
+        p({class: "section-lead"}, [t.hors_ligne_texte])
+        p([a({class: "btn btn-primary btn-shine" href: textes.lien(lang "/")}, [t.hors_ligne_bouton])])
+        div({class: "off-autres"} autres.map { |x| p([strong([x.hors_ligne_titre]) " " x.hors_ligne_texte]) })
+        h2({class: "nf-title"}, [t.hors_ligne_dispo])
+        _puces(lang)
       ])
     ])
   ])

@@ -1,0 +1,51 @@
+# The 404 page of VYRON, like a compiler error: it reads the address that was
+# typed and suggests the page that looks most like it.
+
+type Message = Lieu(loc)
+
+fn init(props) = with_effects({t: props.textes pages: props.pages chemin: "" proche: None}, [location(Lieu)])
+
+## The pairs of letters of a word: "faq" → ["fa" "aq"].
+fn _paires(texte) = do
+  l = lower(texte).chars
+  if len(l) < 2 then [] else (0..len(l) - 2).map { |i| l[i] + l[i + 1] }
+end
+
+## The page that shares the most pairs of letters with the word, if it shares enough.
+fn _proche(pages mot) = do
+  tape = _paires(mot)
+  [meilleure score] = pages.fold([None 0]) { |[m s] page|
+    n = len(_paires(page.slug).filter { |x| tape.contains(x) })
+    if n > s then [Some(page) n] else [m s]
+  }
+  if score >= 2 then meilleure else None
+end
+
+fn update(etat message) = match message
+  Lieu(loc) -> do
+    mots = split(loc.path "/").filter { |m| m != "" }
+    {..etat chemin: loc.path proche: _proche(etat.pages unwrap_or(mots.last ""))}
+  end
+end
+
+fn view(etat) = do
+  t = etat.t
+  chemin = if etat.chemin == "" then "…" else etat.chemin
+  div({class: "nf-wrap"}, [
+    div({class: "nf-term" role: "status"}, [
+      p({class: "nf-err"}, [strong(["error[E0404]"]) ": {t.erreur} " h("code", [chemin])])
+      p({class: "nf-at"}, ["  --> vyron::router"])
+      p({class: "nf-bar"}, ["   |"])
+      match etat.proche
+        Some(pg) -> p({class: "nf-help"}, [strong(["help"]) ": {t.aide} " a({href: pg.href}, [h("code", ["/" + pg.slug])]) t.fin])
+        None -> p({class: "nf-help"}, [strong(["help"]) ": " t.rien])
+      end
+    ])
+    match etat.proche
+      Some(pg) -> a({class: "btn btn-primary btn-shine nf-go" href: pg.href style: {"--h": pg.teinte}}, ["{t.aller} {pg.nom} →"])
+      None -> span([])
+    end
+  ])
+end
+
+component = {name: "perdu" init update view}

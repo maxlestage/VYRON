@@ -13,6 +13,7 @@ use client/terminal
 use client/debogueur
 use client/faq
 use client/extensions as gestion
+use client/git as graphe
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -155,6 +156,19 @@ fn essai(lang) = do
   ])
 end
 
+## The Git graph, to try.
+fn git_graphe(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("graphe-git" "section-try" [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.git_eyebrow])
+      h2({class: "section-title reveal" id: "titre-graphe-git" style: {"--i": 1}}, [c.git_titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [c.git_lead])
+    ])
+    div({class: "gg-wrap reveal"}, [island(graphe.component {textes: c.git})])
+  ])
+end
+
 ## The extension manager, to try.
 fn gestionnaire(lang) = do
   c = contenu.contenu(lang)
@@ -182,7 +196,7 @@ fn _sujet(lang chemin) = do
         div({class: "hero-editor reveal"}, [div({class: "editor-glow" "aria-hidden": "true"}, []) island(editeur.component {fichiers: coloration.fichiers textes: t.editeur})])
       ])
     ]
-    "/tools" -> [sections.outils(seul) essai(lang)]
+    "/tools" -> [sections.outils(seul) essai(lang) git_graphe(lang)]
     "/ai" -> [sections.ia(seul)]
     "/extensions" -> [sections.extensions(seul) gestionnaire(lang)]
     "/exclusives" -> [sections.exclusives(seul)]
