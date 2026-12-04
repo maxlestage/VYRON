@@ -4,7 +4,9 @@
 # Every page exists in French (/), English (/en/) and Spanish (/es/).
 
 use textes
+use contenu
 use accueil
+use produit
 use pages
 use mise_en_page
 
@@ -12,12 +14,14 @@ fn _accueil(lang) = fn(req) = accueil.page_accueil(lang)
 
 fn _page(f lang) = fn(req) = f(lang)
 
+fn _produit(lang chemin) = fn(req) = produit.page_produit(lang chemin)
+
 ## The 404 page, in the language of the path.
 fn introuvable(req) = pages.introuvable(if starts_with(req.path "/en/") then "en" else if starts_with(req.path "/es/") then "es" else "fr")
 
 fn robots(req) = "User-agent: *\nAllow: /\nSitemap: {mise_en_page.site}/sitemap.xml\n"
 
-chemins = ["/" "/legal" "/privacy"]
+chemins = ["/" ..contenu.ordre "/legal" "/privacy"]
 
 fn sitemap(req) = do
   urls = chemins.flat_map { |c| textes.langues.map { |l| textes.lien(l c) } }
@@ -34,17 +38,18 @@ icones_pwa = [
   {src: "/static/img/icon-maskable-512.png" sizes: "512x512" purpose: :maskable}
 ]
 
+## Every page in every language: the home page, the pages of VYRON, the legal pages.
+fn _routes(a) = textes.langues.fold(a) { |acc lang|
+  avec_produit = contenu.ordre.fold(acc) { |b chemin| b |> on_get(textes.lien(lang chemin) _produit(lang chemin)) }
+  avec_produit
+    |> on_get(textes.lien(lang "/") _accueil(lang))
+    |> on_get(textes.lien(lang "/legal") _page(pages.mentions lang))
+    |> on_get(textes.lien(lang "/privacy") _page(pages.vie_privee lang))
+}
+
 app("VYRON")
   |> settings({lang: "fr"})
-  |> on_get("/" _accueil("fr"))
-  |> on_get("/en/" _accueil("en"))
-  |> on_get("/es/" _accueil("es"))
-  |> on_get("/legal" _page(pages.mentions "fr"))
-  |> on_get("/en/legal" _page(pages.mentions "en"))
-  |> on_get("/es/legal" _page(pages.mentions "es"))
-  |> on_get("/privacy" _page(pages.vie_privee "fr"))
-  |> on_get("/en/privacy" _page(pages.vie_privee "en"))
-  |> on_get("/es/privacy" _page(pages.vie_privee "es"))
+  |> _routes
   |> on_get("/robots.txt" robots)
   |> on_get("/sitemap.xml" sitemap)
   |> on_get("/health" sante)
@@ -60,7 +65,7 @@ app("VYRON")
     lang: "fr"
     categories: ["developer" "productivity"]
     icons: icones_pwa
-    precache: ["/en/" "/es/" "/static/css/site.css" "/static/img/favicon.svg" "/legal" "/privacy"]
+    precache: ["/en/" "/es/" "/static/css/site.css" "/static/img/favicon.svg" ..contenu.ordre]
   })
   |> assets("/static" "public")
   |> middleware(mw.shield())

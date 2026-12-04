@@ -23,15 +23,43 @@ test "each page names its translations"
   assert(page.contains("hreflang=\"x-default\"") "default version")
 end
 
-test "the home page shows every section"
-  page = client.get("/").body
-  ids = ["vision" "architecture" "interface" "editeur" "langages" "outils" "ia" "extensions" "recherche" "projets" "exclusives" "performances" "securite" "plateformes" "feuille-de-route" "decisions"]
-  ids.each { |id| assert(page.contains("id=\"{id}\"") "section {id}") }
+test "every page of VYRON exists in every language"
+  pages = ["/features" "/languages" "/tools" "/ai" "/extensions" "/exclusives" "/architecture" "/performance" "/security" "/download" "/roadmap" "/faq" "/about"]
+  pages.each { |c|
+    assert_eq(client.get(c).status 200)
+    assert_eq(client.get("/en" + c).status 200)
+    assert_eq(client.get("/es" + c).status 200)
+  }
 end
 
-test "the four islands are on the home page"
+test "the home page leads to every page"
   page = client.get("/").body
-  ["editeur" "palette" "assistant" "themes"].each { |c| assert(page.contains("data-component=\"{c}\"") "island {c}") }
+  ["/features" "/ai" "/roadmap" "/faq" "/about"].each { |c| assert(page.contains("class=\"page-card reveal\" href=\"{c}\"") "card {c}") }
+  assert(page.contains("id=\"vision\"") "the vision")
+end
+
+test "a page has its hero, its title and the pages around it"
+  page = client.get("/en/ai").body
+  assert(page.contains("<h1 class=\"ph-title\"") "the title of the page")
+  assert(page.contains("An assistant that understands the whole repository") "English texts")
+  assert(page.contains("rel=\"prev\"") "the previous page")
+  assert(page.contains("rel=\"next\"") "the next page")
+  assert(page.contains("href=\"/en/tools\"") "the page before")
+end
+
+test "the questions are answered"
+  page = client.get("/es/faq").body
+  assert(page.contains("¿Qué es VYRON?") "Spanish questions")
+  assert_eq(len(page.split("<details")) - 1 11)
+end
+
+test "the islands are on their pages"
+  assert(client.get("/").body.contains("data-component=\"editeur\"") "the editor")
+  features = client.get("/features").body
+  assert(features.contains("data-component=\"palette\"") "the palette")
+  assert(features.contains("data-component=\"themes\"") "the themes")
+  assert(client.get("/ai").body.contains("data-component=\"assistant\"") "the assistant")
+  assert(client.get("/languages").body.contains("data-component=\"editeur\"") "the editor among the languages")
 end
 
 test "the editor shows the code of VYRON, colored"
@@ -66,6 +94,7 @@ end
 test "search engines find every page"
   sitemap = client.get("/sitemap.xml").body
   assert(sitemap.contains("/es/privacy") "the sitemap lists every page")
+  assert(sitemap.contains("/en/roadmap") "the pages of VYRON too")
   assert(client.get("/robots.txt").body.contains("Sitemap:") "robots.txt names the sitemap")
 end
 

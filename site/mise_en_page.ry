@@ -2,6 +2,7 @@
 # No hand-written JavaScript: the menu is a popover, the motion is CSS.
 
 use textes
+use contenu
 use icones
 
 ## The address of the site, for canonical URLs and social cards (SITE_URL).
@@ -12,9 +13,6 @@ depot = "https://github.com/maxlestage/VYRON"
 version = "0.1.0-dev"
 
 fn _absolue(chemin) = if site == "" then None else Some(site + chemin)
-
-## A link of the home page: an anchor of the home page in the language.
-fn ancre(lang cible) = if starts_with(cible "#") then textes.lien(lang "/") + cible else textes.lien(lang cible)
 
 fn _langues(lang actuel classe) = div({class: classe role: "group" "aria-label": textes.textes(lang).langue} textes.langues.map { |l|
   a({href: textes.lien(l actuel) hreflang: l lang: l "aria-current": (if l == lang then "true" else ())}, [upper(l)])
@@ -27,7 +25,10 @@ fn entete(lang actuel) = do
   header({class: "site-header"}, [
     div({class: "wrap header-row"}, [
       marque(lang)
-      nav({class: "nav-desktop" "aria-label": "Navigation"} t.nav.map { |[cible texte]| a({href: ancre(lang cible)}, [texte]) })
+      nav({class: "nav-desktop" "aria-label": "Navigation"} contenu.contenu(lang).pages_nav.map { |c|
+        pg = contenu.page_info(lang c)
+        a({href: textes.lien(lang c) "aria-current": (if c == actuel then "page" else ()) style: {"--h": pg.teinte}}, [pg.nom])
+      })
       div({class: "header-actions"}, [
         _langues(lang actuel "lang-switch")
         a({class: "btn btn-ghost btn-sm gh" href: depot rel: "noopener" "aria-label": t.github}, [icones.github span({class: "gh-label"}, ["GitHub"])])
@@ -45,9 +46,13 @@ fn menu_mobile(lang actuel) = do
       marque(lang)
       a({class: "menu-close" href: "#menu-ferme" "aria-label": t.fermer}, [icones.croix])
     ])
-    nav({class: "menu-links" "aria-label": t.menu} t.nav.enumerate.map { |[i [cible texte]]|
-      a({href: ancre(lang cible) style: {"--i": i}}, [span({class: "menu-n"}, ["0{i + 1}"]) texte])
-    })
+    nav({class: "menu-links" "aria-label": t.menu}, [
+      a({href: textes.lien(lang "/") "aria-current": (if actuel == "/" then "page" else ()) style: {"--i": 0 "--h": 262}}, [span({class: "menu-ico"}, [icones.logo]) contenu.contenu(lang).accueil])
+      ..contenu.ordre.enumerate.map { |[i c]|
+        pg = contenu.page_info(lang c)
+        a({href: textes.lien(lang c) "aria-current": (if c == actuel then "page" else ()) style: {"--i": i + 1 "--h": pg.teinte}}, [span({class: "menu-ico"}, [icones.icone(pg.icone)]) pg.nom])
+      }
+    ])
     _langues(lang actuel "lang-switch big")
     a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.github])
   ])
@@ -60,7 +65,8 @@ fn _colonne(titre liens) = div({class: "footer-col"}, [
 
 fn pied(lang actuel) = do
   t = textes.textes(lang)
-  l = fn(c) = textes.lien(lang c)
+  c = contenu.contenu(lang)
+  l = fn(x) = textes.lien(lang x)
   annee = "2026"
   footer({class: "site-footer"}, [
     div({class: "footer-aurora" "aria-hidden": "true"}, [span([]) span([]) span([])])
@@ -85,17 +91,22 @@ fn pied(lang actuel) = do
             a({href: depot "aria-label": "GitHub" rel: "noopener"}, [icones.github])
             a({href: depot + "/issues" "aria-label": t.liens_dev[1][1] rel: "noopener"}, [icones.bulle])
             a({href: depot + "/commits/master.atom" "aria-label": "RSS" rel: "noopener"}, [icones.flux])
-            a({href: l("/") + "#feuille-de-route" "aria-label": t.road_eyebrow}, [icones.horloge])
+            a({href: l("/roadmap") "aria-label": t.road_eyebrow}, [icones.horloge])
           ])
         ])
-        _colonne(t.footer_cols.produit t.liens_produit.map { |[c x]| [ancre(lang c) x] })
-        _colonne(t.footer_cols.fonctions t.liens_fonctions.map { |[c x]| [ancre(lang c) x] })
-        _colonne(t.footer_cols.developpeurs t.liens_dev.map { |[c x]| [depot + c x] })
+        _colonne(c.footer_cols.produit c.footer_produit.map { |x| [l(x) contenu.page_info(lang x).nom] })
+        _colonne(c.footer_cols.technologie c.footer_technologie.map { |x| [l(x) contenu.page_info(lang x).nom] })
         div({class: "footer-col"}, [
-          h3([t.footer_cols.ecosysteme])
+          h3([c.footer_cols.ressources])
+          ul([
+            ..c.footer_ressources.map { |x| li([a({href: l(x)}, [contenu.page_info(lang x).nom])]) }
+            ..t.liens_site.map { |[x y]| li([a({href: (if x == "/sitemap.xml" or x == "/manifest.webmanifest" then x else l(x))}, [y])]) }
+          ])
+        ])
+        _colonne(c.footer_cols.developpeurs t.liens_dev.map { |[x y]| [depot + x y] })
+        div({class: "footer-col"}, [
+          h3([c.footer_cols.ecosysteme])
           ul(t.liens_eco.map { |[nom role]| li([a({href: "https://github.com/maxlestage/" + nom rel: "noopener"}, [nom " " small([role])])]) })
-          h3({class: "footer-sub"}, [t.footer_cols.site])
-          ul(t.liens_site.map { |[c x]| li([a({href: (if c == "/sitemap.xml" or c == "/manifest.webmanifest" then c else l(c))}, [x])]) })
         ])
       ])
       div({class: "footer-platforms"}, [
@@ -122,7 +133,7 @@ end
 ## `:target`): a link of the menu changes the address, which closes it.
 
 ## A whole page of the site.
-fn document(lang actuel reglages contenu) = do
+fn document(lang actuel reglages corps) = do
   t = textes.textes(lang)
   page({
     lang: lang
@@ -143,16 +154,18 @@ fn document(lang actuel reglages contenu) = do
   }, [
     icones.defs
     a({class: "skip" href: "#contenu"}, [t.aller_au_contenu])
-    div({class: "intro" "aria-hidden": "true"}, [icones.logo])
-    div({class: "bg-grid" "aria-hidden": "true"}, [])
-    div({class: "bg-noise" "aria-hidden": "true"}, [])
-    span({id: "haut"}, [])
-    entete(lang actuel)
-    menu_mobile(lang actuel)
-    main({id: "contenu"} contenu)
-    pied(lang actuel)
+    if reglages.intro then div({class: "intro" "aria-hidden": "true"}, [icones.logo]) else span([])
+    div({class: "shell" style: {"--h": reglages.teinte}}, [
+      div({class: "bg-grid" "aria-hidden": "true"}, [])
+      div({class: "bg-noise" "aria-hidden": "true"}, [])
+      span({id: "haut"}, [])
+      entete(lang actuel)
+      menu_mobile(lang actuel)
+      main({id: "contenu"} corps)
+      pied(lang actuel)
+    ])
   ])
 end
 
 ## The settings of a page, all optional: `reglages({title: Some("...")})`.
-fn reglages(r) = {title: None description: None json_ld: () status: 200 ..r}
+fn reglages(r) = {title: None description: None json_ld: () status: 200 intro: false teinte: 262 ..r}

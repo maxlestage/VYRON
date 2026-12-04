@@ -72,5 +72,10 @@ fn icone(nom) = match nom
   "mobile" -> mobile
   "cadenas" -> cadenas
   "loupe" -> loupe
+  "globe" -> globe
+  "telecharger" -> telecharger
+  "livre" -> livre
+  "bulle" -> bulle
+  "eclair" -> eclair
   _ -> etincelle
 end

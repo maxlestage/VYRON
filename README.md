@@ -9,9 +9,10 @@ The site itself is written **only in [Rythme](https://github.com/maxlestage/Ryth
 
 ## What is inside
 
+- **16 pages per language**: the home page, 13 pages (features, languages, tools, AI, extensions, exclusives, architecture, performance, security, download, roadmap, FAQ, about), the legal notice and privacy. Each page has its own color, an animated hero, and links to the previous and next pages.
 - **3 languages**: French (`/`), English (`/en/`), Spanish (`/es/`), with `hreflang`, a sitemap and a localized 404 page.
 - **Mobile first**, with no horizontal scrolling at any width (checked from 320 px to desktop).
-- **Lots of animations**, in CSS only: aurora, starfield, 3D letters, typing, counters, scroll-driven reveals, gauges, orbits, marquee. They all stop under `prefers-reduced-motion`.
+- **Lots of animations**, in CSS only: page-to-page transitions (View Transitions), where the icon of a card flies into the hero of its page; aurora, starfield, 3D letters, typing, counters, scroll-driven reveals, gauges, orbits, marquee. They all stop under `prefers-reduced-motion`.
 - **4 live islands written in Rythme**, compiled to WebAssembly by Facile:
   - an editor that types Rust, RYTHME and Python code, with AI suggestions and a build;
   - a command palette;
@@ -24,7 +25,10 @@ The site itself is written **only in [Rythme](https://github.com/maxlestage/Ryth
 site/
   app.ry            routes, PWA, robots.txt, sitemap.xml, /health
   textes.ry         every text, in fr / en / es
-  accueil.ry        the home page (18 sections)
+  accueil.ry        the home page
+  produit.ry        the 13 pages of VYRON
+  contenu.ry        their names, colors, titles, FAQ, download, about
+  sections.ry       the sections the pages are made of
   mise_en_page.ry   header, mobile menu, footer, <head>
   pages.ry          legal notice, privacy, 404
   coloration.ry     code highlighting, on the server

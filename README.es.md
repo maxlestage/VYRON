@@ -9,9 +9,10 @@ El sitio está escrito **únicamente en [Rythme](https://github.com/maxlestage/R
 
 ## Qué contiene
 
+- **16 páginas por idioma**: el inicio, 13 páginas (funciones, lenguajes, herramientas, IA, extensiones, exclusivas, arquitectura, rendimiento, seguridad, descarga, hoja de ruta, FAQ, acerca de), el aviso legal y la privacidad. Cada página tiene su color, una cabecera animada y enlaces a las páginas anterior y siguiente.
 - **3 idiomas**: francés (`/`), inglés (`/en/`) y español (`/es/`), con `hreflang`, un sitemap y una página 404 traducida.
 - **Mobile first**, sin desplazamiento horizontal en ningún ancho (comprobado de 320 px a escritorio).
-- **Muchas animaciones**, solo en CSS: aurora, estrellas, letras en 3D, escritura, contadores, apariciones al desplazarse, indicadores, órbitas y cinta animada. Todas se detienen con `prefers-reduced-motion`.
+- **Muchas animaciones**, solo en CSS: transiciones entre páginas (View Transitions), donde el icono de una tarjeta vuela hacia la cabecera de su página; aurora, estrellas, letras en 3D, escritura, contadores, apariciones al desplazarse, indicadores, órbitas y cinta animada. Todas se detienen con `prefers-reduced-motion`.
 - **4 islas vivas escritas en Rythme**, compiladas a WebAssembly por Facile:
   - un editor que escribe Rust, RYTHME y Python, con sugerencias de IA y compilación;
   - una paleta de comandos;

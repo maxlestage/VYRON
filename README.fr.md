@@ -9,9 +9,10 @@ Le site lui-même est écrit **uniquement en [Rythme](https://github.com/maxlest
 
 ## Ce qu'il contient
 
+- **16 pages par langue** : l'accueil, 13 pages (fonctionnalités, langages, outils, IA, extensions, exclusivités, architecture, performances, sécurité, téléchargement, feuille de route, FAQ, à propos), les mentions légales et la confidentialité. Chaque page a sa couleur, un en-tête animé, et des liens vers les pages précédente et suivante.
 - **3 langues** : français (`/`), anglais (`/en/`) et espagnol (`/es/`), avec `hreflang`, un sitemap et une page 404 traduite.
 - **Mobile first**, sans aucun défilement horizontal, quelle que soit la largeur (vérifié de 320 px au bureau).
-- **Beaucoup d'animations**, en CSS seul : aurore, étoiles, lettres en 3D, frappe, compteurs, apparitions au défilement, jauges, orbites et bandeau défilant. Toutes s'arrêtent avec `prefers-reduced-motion`.
+- **Beaucoup d'animations**, en CSS seul : transitions entre les pages (View Transitions), où l'icône d'une carte s'envole vers l'en-tête de sa page ; aurore, étoiles, lettres en 3D, frappe, compteurs, apparitions au défilement, jauges, orbites et bandeau défilant. Toutes s'arrêtent avec `prefers-reduced-motion`.
 - **4 îlots vivants écrits en Rythme**, compilés en WebAssembly par Facile :
   - un éditeur qui tape du Rust, du RYTHME et du Python, avec suggestions IA et compilation ;
   - une palette de commandes ;

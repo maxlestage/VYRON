@@ -16,7 +16,6 @@ fr = {
   menu: "Menu"
   fermer: "Fermer le menu"
   langue: "Langue"
-  nav: [["#vision" "Vision"] ["#architecture" "Architecture"] ["#editeur" "Éditeur"] ["#ia" "IA"] ["#exclusives" "Exclusivités"] ["#feuille-de-route" "Feuille de route"]]
   github: "Voir sur GitHub"
   badge: "Phase 1"
   badge_texte: "Fondations en cours de construction"
@@ -204,9 +203,6 @@ fr = {
   ambitions: ["La puissance d'un IDE professionnel" "La flexibilité d'un éditeur extensible" "La rapidité de Rust" "L'IA intégrée" "Un écosystème indépendant" "Une expérience desktop cohérente"]
   suivre: "Suivre le projet"
   footer_texte: "L'environnement de développement de nouvelle génération, écrit exclusivement en Rust. Rapide, stable, extensible, hors ligne."
-  footer_cols: {produit: "Produit" fonctions: "Fonctionnalités" developpeurs: "Développeurs" ecosysteme: "Écosystème" site: "Ce site"}
-  liens_produit: [["#vision" "Vision"] ["#architecture" "Architecture Rust"] ["#interface" "Interface"] ["#plateformes" "Plateformes"] ["#feuille-de-route" "Feuille de route"] ["#decisions" "Décisions techniques"]]
-  liens_fonctions: [["#editeur" "Moteur d'édition"] ["#langages" "Langages"] ["#outils" "Terminal, Git, débogueur"] ["#ia" "Intelligence artificielle"] ["#extensions" "Extensions"] ["#recherche" "Recherche globale"] ["#exclusives" "Exclusivités"] ["#securite" "Sécurité"]]
   liens_dev: [["" "Dépôt GitHub"] ["/issues" "Signaler un problème"] ["/discussions" "Discussions"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "Licence"] ["/commits/master" "Historique"]]
   liens_eco: [["Rythme" "le langage"] ["Facile" "le framework web"] ["RYFORGE" "le buildpack"]]
   liens_site: [["/legal" "Mentions légales"] ["/privacy" "Confidentialité"] ["/sitemap.xml" "Plan du site"] ["/manifest.webmanifest" "Application (PWA)"]]
@@ -244,7 +240,6 @@ en = {
   menu: "Menu"
   fermer: "Close the menu"
   langue: "Language"
-  nav: [["#vision" "Vision"] ["#architecture" "Architecture"] ["#editeur" "Editor"] ["#ia" "AI"] ["#exclusives" "Exclusives"] ["#feuille-de-route" "Roadmap"]]
   github: "View on GitHub"
   badge: "Phase 1"
   badge_texte: "Foundations under construction"
@@ -432,9 +427,6 @@ en = {
   ambitions: ["The power of a professional IDE" "The flexibility of an extensible editor" "The speed of Rust" "Built-in AI" "An independent ecosystem" "A consistent desktop experience"]
   suivre: "Follow the project"
   footer_texte: "The next-generation development environment, written exclusively in Rust. Fast, stable, extensible, offline."
-  footer_cols: {produit: "Product" fonctions: "Features" developpeurs: "Developers" ecosysteme: "Ecosystem" site: "This site"}
-  liens_produit: [["#vision" "Vision"] ["#architecture" "Rust architecture"] ["#interface" "Interface"] ["#plateformes" "Platforms"] ["#feuille-de-route" "Roadmap"] ["#decisions" "Technical decisions"]]
-  liens_fonctions: [["#editeur" "Editing engine"] ["#langages" "Languages"] ["#outils" "Terminal, Git, debugger"] ["#ia" "Artificial intelligence"] ["#extensions" "Extensions"] ["#recherche" "Global search"] ["#exclusives" "Exclusives"] ["#securite" "Security"]]
   liens_dev: [["" "GitHub repository"] ["/issues" "Report an issue"] ["/discussions" "Discussions"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "License"] ["/commits/master" "History"]]
   liens_eco: [["Rythme" "the language"] ["Facile" "the web framework"] ["RYFORGE" "the buildpack"]]
   liens_site: [["/legal" "Legal notice"] ["/privacy" "Privacy"] ["/sitemap.xml" "Sitemap"] ["/manifest.webmanifest" "App (PWA)"]]
@@ -472,7 +464,6 @@ es = {
   menu: "Menú"
   fermer: "Cerrar el menú"
   langue: "Idioma"
-  nav: [["#vision" "Visión"] ["#architecture" "Arquitectura"] ["#editeur" "Editor"] ["#ia" "IA"] ["#exclusives" "Exclusivas"] ["#feuille-de-route" "Hoja de ruta"]]
   github: "Ver en GitHub"
   badge: "Fase 1"
   badge_texte: "Cimientos en construcción"
@@ -660,9 +651,6 @@ es = {
   ambitions: ["La potencia de un IDE profesional" "La flexibilidad de un editor extensible" "La rapidez de Rust" "La IA integrada" "Un ecosistema independiente" "Una experiencia de escritorio coherente"]
   suivre: "Seguir el proyecto"
   footer_texte: "El entorno de desarrollo de nueva generación, escrito exclusivamente en Rust. Rápido, estable, extensible, sin conexión."
-  footer_cols: {produit: "Producto" fonctions: "Funciones" developpeurs: "Desarrolladores" ecosysteme: "Ecosistema" site: "Este sitio"}
-  liens_produit: [["#vision" "Visión"] ["#architecture" "Arquitectura Rust"] ["#interface" "Interfaz"] ["#plateformes" "Plataformas"] ["#feuille-de-route" "Hoja de ruta"] ["#decisions" "Decisiones técnicas"]]
-  liens_fonctions: [["#editeur" "Motor de edición"] ["#langages" "Lenguajes"] ["#outils" "Terminal, Git, depurador"] ["#ia" "Inteligencia artificial"] ["#extensions" "Extensiones"] ["#recherche" "Búsqueda global"] ["#exclusives" "Exclusivas"] ["#securite" "Seguridad"]]
   liens_dev: [["" "Repositorio GitHub"] ["/issues" "Informar de un problema"] ["/discussions" "Discusiones"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "Licencia"] ["/commits/master" "Historial"]]
   liens_eco: [["Rythme" "el lenguaje"] ["Facile" "el framework web"] ["RYFORGE" "el buildpack"]]
   liens_site: [["/legal" "Aviso legal"] ["/privacy" "Privacidad"] ["/sitemap.xml" "Mapa del sitio"] ["/manifest.webmanifest" "Aplicación (PWA)"]]

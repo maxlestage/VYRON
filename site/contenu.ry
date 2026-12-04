@@ -1,0 +1,234 @@
+# The pages of the site and their texts, in French, English and Spanish:
+# their address, icon, color (a hue), name, title and introduction, then the
+# texts that only some pages have (questions, download, about).
+
+## The pages, in the order of the "previous" and "next" links.
+ordre = ["/features" "/languages" "/tools" "/ai" "/extensions" "/exclusives" "/architecture" "/performance" "/security" "/download" "/roadmap" "/faq" "/about"]
+
+## Icon and hue of each page, the same in every language.
+apparence = {
+  "/features": ["curseur" 262]
+  "/languages": ["globe" 24]
+  "/tools": ["terminal" 152]
+  "/ai": ["etincelle" 316]
+  "/extensions": ["puzzle" 188]
+  "/exclusives": ["graphe" 284]
+  "/architecture": ["engrenage" 14]
+  "/performance": ["eclair" 44]
+  "/security": ["bouclier" 160]
+  "/download": ["telecharger" 214]
+  "/roadmap": ["horloge" 250]
+  "/faq": ["bulle" 196]
+  "/about": ["livre" 330]
+}
+
+fr = {
+  accueil: "Accueil"
+  precedent: "Précédent"
+  suivant: "Suivant"
+  explorer_eyebrow: "Explorer"
+  explorer_titre: "Treize pages pour tout savoir."
+  explorer_lead: "Chaque partie de VYRON a sa page : son moteur, ses langages, ses outils, son IA, son architecture et sa feuille de route."
+  ouvrir: "Ouvrir"
+  pages_nav: ["/features" "/ai" "/languages" "/tools" "/architecture" "/roadmap" "/download"]
+  pages: {
+    "/features": ["Fonctionnalités" "Fonctionnalités" "Tout ce qu'un IDE professionnel doit faire. Et plus." "Une interface entièrement personnalisable, un moteur d'édition indépendant, une recherche instantanée et des projets qui se configurent tout seuls."]
+    "/languages": ["Langages" "Langages" "Dix-huit langages, un natif." "Rust, Python, TypeScript, C++, Go, Swift… et RYTHME, intégré nativement. Le moteur qui pilote les serveurs de langage est écrit en Rust."]
+    "/tools": ["Outils" "Terminal · Git · Débogueur" "Les outils du quotidien, intégrés pour de vrai." "Un terminal qui orchestre vos shells, un Git complet écrit en Rust et un débogueur professionnel par le Debug Adapter Protocol."]
+    "/ai": ["IA" "Intelligence artificielle" "Une IA puissante. Jamais obligatoire." "Un assistant qui comprend tout le dépôt et des agents qui proposent des modifications. Locale ou distante, elle reste sous votre contrôle."]
+    "/extensions": ["Extensions" "Extensions" "Un écosystème à lui, isolé par WebAssembly." "Chaque extension tourne dans un bac à sable Wasmtime, avec les seules permissions que vous accordez, et un SDK Rust officiel pour les créer."]
+    "/exclusives": ["Exclusivités" "Exclusivités" "Huit fonctionnalités que personne d'autre n'a." "Project Graph, Code Timeline, Performance Observatory, Project Memory… ce qui fait de VYRON bien plus qu'un éditeur."]
+    "/architecture": ["Architecture" "100 % Rust" "Une seule langue, de l'interface au débogueur." "Un monorepo de vingt crates aux responsabilités claires, des dépendances auditées et des choix techniques assumés."]
+    "/performance": ["Performances" "Performances" "Rapide, même sur des millions de lignes." "Des objectifs mesurés sur des machines de référence : une interface en moins de deux secondes et une saisie sans latence."]
+    "/security": ["Sécurité" "Sécurité et confidentialité" "Vos données restent chez vous." "Sans compte, sans connexion permanente, des extensions isolées et aucun code envoyé sans votre accord."]
+    "/download": ["Télécharger" "Plateformes" "Pensé pour l'ordinateur." "macOS Apple Silicon et Intel, Windows 10 et 11, Linux : une expérience native sur chaque système de bureau."]
+    "/roadmap": ["Feuille de route" "Feuille de route" "Dix phases, validées une à une." "VYRON se construit progressivement. Voici où il en est, et ce qui le rendra prêt pour une première version professionnelle."]
+    "/faq": ["FAQ" "Questions fréquentes" "Vos questions, nos réponses." "Ce qu'est VYRON, ce qu'il n'est pas, et comment il va se construire."]
+    "/about": ["À propos" "À propos" "Un environnement. Un moteur. Un écosystème." "Pourquoi VYRON existe, ce qu'il veut devenir et qui le construit."]
+  }
+  faq: [
+    ["Qu'est-ce que VYRON ?" "Un environnement de développement intégré professionnel, écrit exclusivement en Rust, pour macOS, Windows et Linux. Il a son propre moteur d'édition, ses extensions, son terminal, Git, un débogueur et une intelligence artificielle intégrée."]
+    ["Est-ce une copie de VS Code ?" "Non. VS Code est la référence, pas le modèle : VYRON ne reproduit pas son interface. Il développe son propre moteur d'édition, son propre système d'extensions, sa propre analyse de code et son propre écosystème."]
+    ["Pourquoi tout écrire en Rust ?" "Pour la vitesse, la stabilité et la maîtrise de la mémoire, sans ramasse-miettes. Tout le code applicatif est en Rust, et les dépendances transitives sont auditées. Les compilateurs, débogueurs et outils de vos langages restent utilisables."]
+    ["Sur quels systèmes fonctionnera-t-il ?" "macOS sur Apple Silicon et sur Intel, Windows 10 et 11, et Linux. VYRON est fait pour l'ordinateur : iOS et Android ne sont pas prévus."]
+    ["L'intelligence artificielle est-elle obligatoire ?" "Jamais. Elle est optionnelle, vous choisissez votre fournisseur et votre modèle (Ollama, API compatibles OpenAI, Anthropic, modèles locaux…), et aucun code n'est envoyé à un service externe sans votre autorisation explicite."]
+    ["Faut-il un compte ou une connexion ?" "Non. VYRON s'utilise sans compte obligatoire et sans connexion permanente. Les fonctions locales marchent hors ligne."]
+    ["Quels langages seront pris en charge ?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS et SQL, avec un support avancé, plus RYTHME, intégré nativement. Les serveurs de langage (LSP) sont pilotés par un moteur Rust."]
+    ["Comment fonctionnent les extensions ?" "Elles sont compilées en WebAssembly et isolées par Wasmtime. Chacune déclare ses permissions, elles sont signées et vérifiées, et un SDK Rust officiel permet d'en créer."]
+    ["Quand sortira-t-il ?" "VYRON est en phase 1 sur 10 : les fondations. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
+    ["Quelle sera sa licence ?" "La décision reste ouverte : open source, propriétaire et commerciale, ou double licence, communautaire et professionnelle."]
+    ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
+  ]
+  faq_plus: "Une autre question ? Posez-la sur GitHub."
+  dl_etat_titre: "Pas encore de version à télécharger."
+  dl_etat_texte: "VYRON est en phase 1 sur 10 : les fondations. Les installateurs natifs et les mises à jour arriveront en phase 10, la mise en production."
+  dl_etapes_titre: "En attendant"
+  dl_etapes: [
+    ["Suivez le dépôt" "Mettez une étoile et activez les notifications sur GitHub pour voir chaque phase avancer."]
+    ["Installez ce site" "Il est aussi une application (PWA) : ajoutez-le à votre écran d'accueil, il marche hors ligne."]
+    ["Lisez la feuille de route" "Les dix phases et les critères de la première version professionnelle."]
+  ]
+  dl_prevu_titre: "Ce qui est prévu"
+  dl_prevu: ["Installateurs natifs pour chaque système" "Mises à jour intégrées (vyron-update)" "Tests sur les trois familles de systèmes" "Aucun compte, fonctionnement hors ligne"]
+  projet_titre: "Le projet"
+  projet_texte: [
+    "VYRON est né d'une idée simple : un IDE professionnel ne devrait pas être un habillage. Il devrait avoir son propre moteur, sa propre architecture et sa propre identité technique."
+    "L'objectif n'est pas de refaire Visual Studio Code, mais d'en devenir une vraie alternative : rapide, stable, personnalisable, extensible, et capable d'ouvrir aussi bien un petit projet qu'un dépôt de plusieurs millions de lignes."
+    "Le projet est mené par Maxime Nathan Lestage, qui crée aussi Rythme, le langage, et Facile, le framework web avec lequel ce site est écrit."
+  ]
+  ambitions_titre: "Les ambitions de VYRON"
+  ecosysteme_titre: "Le même écosystème"
+  ecosysteme: [["Rythme" "Le langage de programmation, que VYRON prendra en charge nativement."] ["Facile" "Le framework web de Rythme, qui sert ce site."] ["RYFORGE" "Le buildpack qui met les applications Rythme en ligne."]]
+  footer_cols: {produit: "Produit" technologie: "Technologie" ressources: "Ressources" developpeurs: "Développeurs" ecosysteme: "Écosystème"}
+  footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
+  footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
+  footer_ressources: ["/faq" "/about"]
+}
+
+en = {
+  accueil: "Home"
+  precedent: "Previous"
+  suivant: "Next"
+  explorer_eyebrow: "Explore"
+  explorer_titre: "Thirteen pages to know it all."
+  explorer_lead: "Every part of VYRON has its own page: its engine, its languages, its tools, its AI, its architecture and its roadmap."
+  ouvrir: "Open"
+  pages_nav: ["/features" "/ai" "/languages" "/tools" "/architecture" "/roadmap" "/download"]
+  pages: {
+    "/features": ["Features" "Features" "Everything a professional IDE must do. And more." "A fully customizable interface, an independent editing engine, instant search and projects that set themselves up."]
+    "/languages": ["Languages" "Languages" "Eighteen languages, one native." "Rust, Python, TypeScript, C++, Go, Swift… and RYTHME, built in natively. The engine that drives the language servers is written in Rust."]
+    "/tools": ["Tools" "Terminal · Git · Debugger" "Everyday tools, truly built in." "A terminal that orchestrates your shells, a complete Git written in Rust and a professional debugger through the Debug Adapter Protocol."]
+    "/ai": ["AI" "Artificial intelligence" "Powerful AI. Never required." "An assistant that understands the whole repository and agents that propose changes. Local or remote, it stays under your control."]
+    "/extensions": ["Extensions" "Extensions" "An ecosystem of its own, isolated by WebAssembly." "Every extension runs in a Wasmtime sandbox, with only the permissions you grant, and an official Rust SDK to build them."]
+    "/exclusives": ["Exclusives" "Exclusives" "Eight features no one else has." "Project Graph, Code Timeline, Performance Observatory, Project Memory… what makes VYRON far more than an editor."]
+    "/architecture": ["Architecture" "100% Rust" "One language, from the interface to the debugger." "A monorepo of twenty crates with clear responsibilities, audited dependencies and deliberate technical choices."]
+    "/performance": ["Performance" "Performance" "Fast, even on millions of lines." "Goals measured on reference machines: an interface in under two seconds and typing with no lag."]
+    "/security": ["Security" "Security and privacy" "Your data stays with you." "No account, no permanent connection, isolated extensions and no code sent without your consent."]
+    "/download": ["Download" "Platforms" "Built for the computer." "macOS Apple Silicon and Intel, Windows 10 and 11, Linux: a native experience on every desktop system."]
+    "/roadmap": ["Roadmap" "Roadmap" "Ten phases, validated one by one." "VYRON is built step by step. Here is where it stands, and what will make it ready for a first professional release."]
+    "/faq": ["FAQ" "Frequently asked questions" "Your questions, our answers." "What VYRON is, what it is not, and how it will be built."]
+    "/about": ["About" "About" "One environment. One engine. One ecosystem." "Why VYRON exists, what it wants to become and who builds it."]
+  }
+  faq: [
+    ["What is VYRON?" "A professional integrated development environment, written exclusively in Rust, for macOS, Windows and Linux. It has its own editing engine, its extensions, its terminal, Git, a debugger and a built-in artificial intelligence."]
+    ["Is it a copy of VS Code?" "No. VS Code is the reference, not the model: VYRON does not reproduce its interface. It develops its own editing engine, its own extension system, its own code analysis and its own ecosystem."]
+    ["Why write everything in Rust?" "For speed, stability and control of memory, with no garbage collector. All the application code is Rust, and transitive dependencies are audited. The compilers, debuggers and tools of your languages remain usable."]
+    ["Which systems will it run on?" "macOS on Apple Silicon and Intel, Windows 10 and 11, and Linux. VYRON is made for the computer: iOS and Android are not planned."]
+    ["Is the artificial intelligence required?" "Never. It is optional, you choose your provider and your model (Ollama, OpenAI-compatible APIs, Anthropic, local models…), and no code is sent to an external service without your explicit permission."]
+    ["Do I need an account or a connection?" "No. VYRON works with no mandatory account and no permanent connection. Local features work offline."]
+    ["Which languages will be supported?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS and SQL, with advanced support, plus RYTHME, built in natively. Language servers (LSP) are driven by a Rust engine."]
+    ["How do extensions work?" "They are compiled to WebAssembly and isolated by Wasmtime. Each one declares its permissions, they are signed and verified, and an official Rust SDK lets you build them."]
+    ["When will it be released?" "VYRON is in phase 1 of 10: the foundations. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
+    ["What will its license be?" "The decision is still open: open source, proprietary and commercial, or a dual license, community and professional."]
+    ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
+  ]
+  faq_plus: "Another question? Ask it on GitHub."
+  dl_etat_titre: "No release to download yet."
+  dl_etat_texte: "VYRON is in phase 1 of 10: the foundations. Native installers and updates will come in phase 10, production."
+  dl_etapes_titre: "Meanwhile"
+  dl_etapes: [
+    ["Follow the repository" "Star it and turn on notifications on GitHub to see every phase move forward."]
+    ["Install this site" "It is also an app (PWA): add it to your home screen, it works offline."]
+    ["Read the roadmap" "The ten phases and the criteria of the first professional release."]
+  ]
+  dl_prevu_titre: "What is planned"
+  dl_prevu: ["Native installers for every system" "Built-in updates (vyron-update)" "Tests on the three families of systems" "No account, offline use"]
+  projet_titre: "The project"
+  projet_texte: [
+    "VYRON was born from a simple idea: a professional IDE should not be a skin. It should have its own engine, its own architecture and its own technical identity."
+    "The goal is not to remake Visual Studio Code, but to become a real alternative to it: fast, stable, customizable, extensible, and able to open a small project as well as a repository of several million lines."
+    "The project is led by Maxime Nathan Lestage, who also creates Rythme, the language, and Facile, the web framework this site is written with."
+  ]
+  ambitions_titre: "The ambitions of VYRON"
+  ecosysteme_titre: "The same ecosystem"
+  ecosysteme: [["Rythme" "The programming language, which VYRON will support natively."] ["Facile" "The web framework of Rythme, which serves this site."] ["RYFORGE" "The buildpack that puts Rythme applications online."]]
+  footer_cols: {produit: "Product" technologie: "Technology" ressources: "Resources" developpeurs: "Developers" ecosysteme: "Ecosystem"}
+  footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
+  footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
+  footer_ressources: ["/faq" "/about"]
+}
+
+es = {
+  accueil: "Inicio"
+  precedent: "Anterior"
+  suivant: "Siguiente"
+  explorer_eyebrow: "Explorar"
+  explorer_titre: "Trece páginas para saberlo todo."
+  explorer_lead: "Cada parte de VYRON tiene su página: su motor, sus lenguajes, sus herramientas, su IA, su arquitectura y su hoja de ruta."
+  ouvrir: "Abrir"
+  pages_nav: ["/features" "/ai" "/languages" "/tools" "/architecture" "/roadmap" "/download"]
+  pages: {
+    "/features": ["Funciones" "Funciones" "Todo lo que un IDE profesional debe hacer. Y más." "Una interfaz totalmente personalizable, un motor de edición independiente, búsqueda instantánea y proyectos que se configuran solos."]
+    "/languages": ["Lenguajes" "Lenguajes" "Dieciocho lenguajes, uno nativo." "Rust, Python, TypeScript, C++, Go, Swift… y RYTHME, integrado de forma nativa. El motor que dirige los servidores de lenguaje está escrito en Rust."]
+    "/tools": ["Herramientas" "Terminal · Git · Depurador" "Las herramientas de cada día, integradas de verdad." "Un terminal que orquesta tus shells, un Git completo escrito en Rust y un depurador profesional mediante el Debug Adapter Protocol."]
+    "/ai": ["IA" "Inteligencia artificial" "Una IA potente. Nunca obligatoria." "Un asistente que entiende todo el repositorio y agentes que proponen cambios. Local o remota, sigue bajo tu control."]
+    "/extensions": ["Extensiones" "Extensiones" "Un ecosistema propio, aislado por WebAssembly." "Cada extensión se ejecuta en un sandbox Wasmtime, con solo los permisos que concedes, y un SDK oficial en Rust para crearlas."]
+    "/exclusives": ["Exclusivas" "Exclusivas" "Ocho funciones que nadie más tiene." "Project Graph, Code Timeline, Performance Observatory, Project Memory… lo que hace de VYRON mucho más que un editor."]
+    "/architecture": ["Arquitectura" "100 % Rust" "Un solo lenguaje, de la interfaz al depurador." "Un monorepo de veinte crates con responsabilidades claras, dependencias auditadas y decisiones técnicas asumidas."]
+    "/performance": ["Rendimiento" "Rendimiento" "Rápido, incluso con millones de líneas." "Objetivos medidos en máquinas de referencia: una interfaz en menos de dos segundos y una escritura sin latencia."]
+    "/security": ["Seguridad" "Seguridad y privacidad" "Tus datos se quedan contigo." "Sin cuenta, sin conexión permanente, extensiones aisladas y ningún código enviado sin tu permiso."]
+    "/download": ["Descargar" "Plataformas" "Pensado para el ordenador." "macOS Apple Silicon e Intel, Windows 10 y 11, Linux: una experiencia nativa en cada sistema de escritorio."]
+    "/roadmap": ["Hoja de ruta" "Hoja de ruta" "Diez fases, validadas una a una." "VYRON se construye paso a paso. Aquí está dónde se encuentra y lo que lo hará listo para una primera versión profesional."]
+    "/faq": ["FAQ" "Preguntas frecuentes" "Tus preguntas, nuestras respuestas." "Qué es VYRON, qué no es y cómo se va a construir."]
+    "/about": ["Acerca de" "Acerca de" "Un entorno. Un motor. Un ecosistema." "Por qué existe VYRON, en qué quiere convertirse y quién lo construye."]
+  }
+  faq: [
+    ["¿Qué es VYRON?" "Un entorno de desarrollo integrado profesional, escrito exclusivamente en Rust, para macOS, Windows y Linux. Tiene su propio motor de edición, sus extensiones, su terminal, Git, un depurador y una inteligencia artificial integrada."]
+    ["¿Es una copia de VS Code?" "No. VS Code es la referencia, no el modelo: VYRON no reproduce su interfaz. Desarrolla su propio motor de edición, su propio sistema de extensiones, su propio análisis de código y su propio ecosistema."]
+    ["¿Por qué escribirlo todo en Rust?" "Por la velocidad, la estabilidad y el control de la memoria, sin recolector de basura. Todo el código de la aplicación es Rust, y las dependencias transitivas se auditan. Los compiladores, depuradores y herramientas de tus lenguajes siguen siendo utilizables."]
+    ["¿En qué sistemas funcionará?" "macOS en Apple Silicon e Intel, Windows 10 y 11, y Linux. VYRON está hecho para el ordenador: iOS y Android no están previstos."]
+    ["¿La inteligencia artificial es obligatoria?" "Nunca. Es opcional, eliges tu proveedor y tu modelo (Ollama, API compatibles con OpenAI, Anthropic, modelos locales…), y ningún código se envía a un servicio externo sin tu permiso explícito."]
+    ["¿Hace falta una cuenta o una conexión?" "No. VYRON se usa sin cuenta obligatoria y sin conexión permanente. Las funciones locales funcionan sin conexión."]
+    ["¿Qué lenguajes se admitirán?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS y SQL, con soporte avanzado, además de RYTHME, integrado de forma nativa. Los servidores de lenguaje (LSP) los dirige un motor en Rust."]
+    ["¿Cómo funcionan las extensiones?" "Se compilan a WebAssembly y las aísla Wasmtime. Cada una declara sus permisos, están firmadas y verificadas, y un SDK oficial en Rust permite crearlas."]
+    ["¿Cuándo saldrá?" "VYRON está en la fase 1 de 10: los cimientos. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
+    ["¿Cuál será su licencia?" "La decisión sigue abierta: código abierto, propietaria y comercial, o doble licencia, comunitaria y profesional."]
+    ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
+  ]
+  faq_plus: "¿Otra pregunta? Hazla en GitHub."
+  dl_etat_titre: "Todavía no hay versión para descargar."
+  dl_etat_texte: "VYRON está en la fase 1 de 10: los cimientos. Los instaladores nativos y las actualizaciones llegarán en la fase 10, la puesta en producción."
+  dl_etapes_titre: "Mientras tanto"
+  dl_etapes: [
+    ["Sigue el repositorio" "Dale una estrella y activa las notificaciones en GitHub para ver avanzar cada fase."]
+    ["Instala este sitio" "También es una aplicación (PWA): añádelo a tu pantalla de inicio, funciona sin conexión."]
+    ["Lee la hoja de ruta" "Las diez fases y los criterios de la primera versión profesional."]
+  ]
+  dl_prevu_titre: "Lo previsto"
+  dl_prevu: ["Instaladores nativos para cada sistema" "Actualizaciones integradas (vyron-update)" "Pruebas en las tres familias de sistemas" "Sin cuenta, uso sin conexión"]
+  projet_titre: "El proyecto"
+  projet_texte: [
+    "VYRON nació de una idea sencilla: un IDE profesional no debería ser un disfraz. Debería tener su propio motor, su propia arquitectura y su propia identidad técnica."
+    "El objetivo no es rehacer Visual Studio Code, sino convertirse en una verdadera alternativa: rápido, estable, personalizable, extensible y capaz de abrir tanto un proyecto pequeño como un repositorio de varios millones de líneas."
+    "El proyecto lo dirige Maxime Nathan Lestage, que también crea Rythme, el lenguaje, y Facile, el framework web con el que está escrito este sitio."
+  ]
+  ambitions_titre: "Las ambiciones de VYRON"
+  ecosysteme_titre: "El mismo ecosistema"
+  ecosysteme: [["Rythme" "El lenguaje de programación, que VYRON admitirá de forma nativa."] ["Facile" "El framework web de Rythme, que sirve este sitio."] ["RYFORGE" "El buildpack que pone en línea las aplicaciones Rythme."]]
+  footer_cols: {produit: "Producto" technologie: "Tecnología" ressources: "Recursos" developpeurs: "Desarrolladores" ecosysteme: "Ecosistema"}
+  footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
+  footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
+  footer_ressources: ["/faq" "/about"]
+}
+
+fn contenu(lang) = match lang
+  "en" -> en
+  "es" -> es
+  _ -> fr
+end
+
+## A page of the site: its address, icon, hue, name, eyebrow, title, lead.
+fn page_info(lang chemin) = do
+  [icone teinte] = apparence[chemin]
+  [nom eyebrow titre lead] = contenu(lang).pages[chemin]
+  {chemin icone teinte nom eyebrow titre lead}
+end
+
+## The pages before and after a page, in `ordre` (the last leads to the first).
+fn voisins(chemin) = do
+  i = unwrap_or(ordre.index_of(chemin) 0)
+  n = len(ordre)
+  avant = ordre[(i + n - 1) % n]
+  apres = ordre[(i + 1) % n]
+  [avant apres]
+end

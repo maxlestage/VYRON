@@ -50,7 +50,7 @@ curl -s -o 404.html "$host/404" || true
 find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.webmanifest' \) -print0 |
   xargs -0 perl -pi -e '
     s{\b(href|src|data-src|action|poster)="/(?!/)}{$1="'"$BASE"'/}g;
-    s{(["'\''`])/(_facile|static|en|es|legal|privacy|manifest\.webmanifest|sw\.js|sitemap\.xml|robots\.txt)(?=[/"'\''`?#.])}{$1'"$BASE"'/$2}g;
+    s{(["'\''`])/(_facile|static|en|es|legal|privacy|features|languages|tools|ai|extensions|exclusives|architecture|performance|security|download|roadmap|faq|about|manifest\.webmanifest|sw\.js|sitemap\.xml|robots\.txt)(?=[/"'\''`?#.])}{$1'"$BASE"'/$2}g;
     s{(["'\''`])/(["'\''`])}{$1'"$BASE"'/$2}g;
     s{url\((["'\'']?)/(?!/)}{url($1'"$BASE"'/}g;
   '

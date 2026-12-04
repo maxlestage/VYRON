@@ -1,0 +1,177 @@
+# The thirteen pages of VYRON: each opens with its own hero, in its own color,
+# puts together the sections about its subject, then leads to the pages before
+# and after it.
+
+use textes
+use contenu
+use icones
+use coloration
+use sections
+use mise_en_page
+use client/editeur
+
+# ── The hero of a page ──────────────────────────────────────────────────
+
+fn _mots(titre) = titre.split(" ").enumerate.flat_map { |[i m]| [span({class: "ph-word" style: {"--i": i}}, [m]) " "] }
+
+fn heros_page(lang pg) = do
+  c = contenu.contenu(lang)
+  section({class: "page-hero" "aria-labelledby": "titre-page"}, [
+    div({class: "ph-bg" "aria-hidden": "true"}, [
+      div({class: "ph-mesh"}, [span([]) span([]) span([])])
+      div({class: "stars"}, (0..24).map { |i| span({style: {"--i": i "--x": "{i * 41 % 100}%" "--y": "{i * 67 % 100}%" "--d": "{2 + i % 4}s"}}, []) })
+      div({class: "ph-rings"}, [span([]) span([]) span([])])
+    ])
+    div({class: "wrap ph-inner"}, [
+      nav({class: "crumbs" "aria-label": c.accueil}, [
+        a({href: textes.lien(lang "/")}, [c.accueil])
+        span({class: "crumb-sep" "aria-hidden": "true"}, ["/"])
+        span({"aria-current": "page"}, [pg.nom])
+      ])
+      div({class: "ph-orb" style: {"view-transition-name": "orb-" + slice(pg.chemin 1)} "aria-hidden": "true"}, [span({class: "ph-orb-ring"}, []) icones.icone(pg.icone)])
+      span({class: "eyebrow ph-eyebrow"}, [span({class: "eyebrow-line"}, []) pg.eyebrow])
+      h1({class: "ph-title" id: "titre-page"}, _mots(pg.titre))
+      p({class: "ph-lead"}, [pg.lead])
+    ])
+    a({class: "scroll-hint" href: "#suite" "aria-label": textes.textes(lang).defiler}, [span({class: "mouse"}, [h("i")])])
+  ])
+end
+
+# ── Previous, next ──────────────────────────────────────────────────────
+
+fn _voisin(lang chemin etiquette sens) = do
+  v = contenu.page_info(lang chemin)
+  a({class: "pager-card {sens}" href: textes.lien(lang chemin) rel: sens style: {"--h": v.teinte}}, [
+    span({class: "pager-dir"}, [if sens == "prev" then icones.fleche else span([]) etiquette if sens == "next" then icones.fleche else span([])])
+    span({class: "pager-body"}, [
+      span({class: "pager-ico"}, [icones.icone(v.icone)])
+      span([strong([v.nom]) span({class: "pager-title"}, [v.titre])])
+    ])
+  ])
+end
+
+fn pager(lang chemin) = do
+  c = contenu.contenu(lang)
+  [avant apres] = contenu.voisins(chemin)
+  section({class: "section pager-section" "aria-label": c.suivant}, [
+    div({class: "wrap"}, [
+      nav({class: "pager"}, [_voisin(lang avant c.precedent "prev") _voisin(lang apres c.suivant "next")])
+      ul({class: "pager-dots"} contenu.ordre.map { |o|
+        q = contenu.page_info(lang o)
+        li([a({href: textes.lien(lang o) "aria-label": q.nom "aria-current": (if o == chemin then "page" else ()) style: {"--h": q.teinte}}, [])])
+      })
+    ])
+  ])
+end
+
+# ── Sections that only one page has ─────────────────────────────────────
+
+fn faq(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("questions" "section-faq" [
+    div({class: "sr-only"}, [h2({id: "titre-questions"}, [contenu.page_info(lang "/faq").titre])])
+    div({class: "faq"} c.faq.enumerate.map { |[i [q r]]|
+      h("details" {class: "faq-item reveal" style: {"--i": i % 4} name: "faq"}, [
+        h("summary", [span({class: "faq-n"}, [if i < 9 then "0{i + 1}" else text(i + 1)]) span({class: "faq-q"}, [q]) span({class: "faq-plus" "aria-hidden": "true"}, [])])
+        div({class: "faq-a"}, [p([r])])
+      ])
+    })
+    a({class: "btn btn-ghost faq-more reveal" href: mise_en_page.depot + "/issues" rel: "noopener"}, [icones.bulle c.faq_plus icones.fleche])
+  ])
+end
+
+fn telechargement(lang) = do
+  t = textes.textes(lang)
+  c = contenu.contenu(lang)
+  sections.bloc("installer" "section-download" [
+    div({class: "dl-state reveal"}, [
+      div({class: "dl-ring" "aria-hidden": "true"}, [span({class: "dl-arc"}, []) strong(["1/10"])])
+      div([
+        h2({id: "titre-installer"}, [c.dl_etat_titre])
+        p([c.dl_etat_texte])
+        span({class: "pill live"}, [span({class: "pulse-dot"}, []) t.statut])
+      ])
+    ])
+    div({class: "split dl-split"}, [
+      div([
+        h3({class: "sub-title reveal"}, [c.dl_etapes_titre])
+        ol({class: "steps"} c.dl_etapes.enumerate.map { |[i [titre texte]]|
+          li({class: "step reveal" style: {"--i": i}}, [span({class: "step-n"}, [text(i + 1)]) div([strong([titre]) p([texte])])])
+        })
+        div({class: "cta reveal"}, [
+          a({class: "btn btn-primary btn-shine" href: mise_en_page.depot rel: "noopener"}, [icones.github t.suivre])
+          a({class: "btn btn-ghost" href: textes.lien(lang "/roadmap")}, [t.road_eyebrow icones.fleche])
+        ])
+      ])
+      div({class: "card planned reveal" style: {"--i": 2}}, [
+        div({class: "card-icon"}, [icones.telecharger])
+        h3([c.dl_prevu_titre])
+        ul({class: "check-list"} c.dl_prevu.map { |x| li([icones.coche x]) })
+      ])
+    ])
+  ])
+end
+
+fn a_propos(lang) = do
+  t = textes.textes(lang)
+  c = contenu.contenu(lang)
+  fragment([
+    sections.bloc("projet" "section-about" [
+      div({class: "about"}, [
+        h2({class: "section-title reveal" id: "titre-projet"}, [c.projet_titre])
+        div({class: "about-text"} c.projet_texte.enumerate.map { |[i x]| p({class: "reveal" style: {"--i": i}}, [x]) })
+      ])
+      blockquote({class: "advice reveal"}, [icones.etincelle p([t.conseil])])
+    ])
+    sections.vision(t)
+    sections.bloc("ecosysteme" "" [
+      div({class: "section-intro center"}, [h2({class: "section-title reveal" id: "titre-ecosysteme"}, [c.ecosysteme_titre])])
+      div({class: "grid grid-3"} c.ecosysteme.enumerate.map { |[i [nom texte]]|
+        a({class: "card eco-card reveal" href: "https://github.com/maxlestage/" + nom rel: "noopener" style: {"--i": i}}, [
+          span({class: "eco-name"}, [nom])
+          p([texte])
+          span({class: "pc-go"}, ["GitHub" icones.fleche])
+        ])
+      })
+    ])
+  ])
+end
+
+# ── The pages ───────────────────────────────────────────────────────────
+
+fn _sujet(lang chemin) = do
+  t = textes.textes(lang)
+  seul = {..t sans_intro: true}
+  match chemin
+    "/features" -> [sections.interface(t) sections.moteur(t) sections.recherche(t) sections.projets(t)]
+    "/languages" -> [
+      sections.langues(seul)
+      sections.bloc("demo" "section-demo" [
+        div({class: "sr-only"}, [h2({id: "titre-demo"}, [t.editeur.label])])
+        div({class: "hero-editor reveal"}, [div({class: "editor-glow" "aria-hidden": "true"}, []) island(editeur.component {fichiers: coloration.fichiers textes: t.editeur})])
+      ])
+    ]
+    "/tools" -> [sections.outils(seul)]
+    "/ai" -> [sections.ia(seul)]
+    "/extensions" -> [sections.extensions(seul)]
+    "/exclusives" -> [sections.exclusives(seul)]
+    "/architecture" -> [sections.architecture(seul) sections.decisions(t)]
+    "/performance" -> [sections.performances(seul)]
+    "/security" -> [sections.securite(seul)]
+    "/download" -> [telechargement(lang) sections.plateformes(t)]
+    "/roadmap" -> [sections.feuille(seul)]
+    "/faq" -> [faq(lang)]
+    _ -> [a_propos(lang)]
+  end
+end
+
+## A page of VYRON, in a language.
+fn page_produit(lang chemin) = do
+  pg = contenu.page_info(lang chemin)
+  titre = "{pg.nom} · VYRON — Code without limits."
+  mise_en_page.document(lang chemin mise_en_page.reglages({title: Some(titre) description: Some(pg.lead) teinte: pg.teinte}) [
+    heros_page(lang pg)
+    div({id: "suite"} _sujet(lang chemin))
+    pager(lang chemin)
+  ])
+end
