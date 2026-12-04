@@ -18,6 +18,7 @@ use client/feuille as parcours
 use client/budget as image
 use client/pause as pause
 use client/timeline as histoire
+use client/guide as guide
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -84,6 +85,20 @@ fn questions(lang) = do
     div({class: "sr-only"}, [h2({id: "titre-questions"}, [contenu.page_info(lang "/faq").titre])])
     div({class: "reveal"}, [island(faq.component {textes: c.faq_recherche faq: c.faq})])
     a({class: "btn btn-ghost faq-more reveal" href: mise_en_page.depot + "/issues" rel: "noopener"}, [icones.bulle c.faq_plus icones.fleche])
+  ])
+end
+
+## The guide of VYRON under F1, with its real shortcuts.
+fn guide_f1(lang) = do
+  t = textes.textes(lang)
+  sections.bloc("guide" "section-guide" [
+    div({class: "split"}, [
+      div([
+        sections.intro(t "guide" t.guide_eyebrow t.guide_titre t.guide_lead false)
+        ul({class: "check-list"} t.guide_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i}}, [icones.coche p]) })
+      ])
+      div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(guide.component {textes: t.guide})])])
+    ])
   ])
 end
 
@@ -294,7 +309,7 @@ fn _sujet(lang chemin) = do
     "/security" -> [sections.securite(seul)]
     "/download" -> [telechargement(lang) sections.plateformes(t)]
     "/roadmap" -> [parcours_route(lang) apercu_phase1(lang) sections.feuille_criteres(t)]
-    "/faq" -> [questions(lang)]
+    "/faq" -> [questions(lang) guide_f1(lang)]
     _ -> [a_propos(lang)]
   end
 end

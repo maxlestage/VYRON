@@ -3,6 +3,8 @@
 
 use ../client/chercher
 use ../client/comprendre
+use ../client/curseurs
+use ../client/guide
 
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
@@ -270,4 +272,60 @@ test "the language server island explains, renames and fixes"
   assert(corrige.corrige "the error is fixed")
   assert_eq(corrige.note Some("corrigé"))
   assert_eq(comprendre.update(fait comprendre.Rendre).noms e.noms)
+end
+
+test "several carets can be tried on the features, in three languages"
+  page = client.get("/features").body
+  assert(page.contains("data-component=\"curseurs\"") "the island of the carets")
+  assert(page.contains("Occurrence suivante") "its buttons in French")
+  assert(page.contains("Curseurs : 1") "one caret at first")
+  assert(client.get("/en/features").body.contains("Next occurrence") "in English")
+  assert(client.get("/es/features").body.contains("Siguiente aparición") "in Spanish")
+end
+
+test "the carets island adds carets and writes at each of them"
+  t = {code: ["let qte = 2;" "f(qte, qte_max) // qte" "qte + 1"] mot: "qte" fait: "\{n}" deja: "deja" invalide: "invalide"}
+  e = curseurs.init({textes: t})
+  assert_eq(curseurs.endroits(t.code "qte") [[0 4] [1 2] [2 0]])
+  assert_eq(e.sel [[0 4]])
+  deux = curseurs.update(e curseurs.Suivante)
+  assert_eq(deux.sel [[0 4] [1 2]])
+  tous = curseurs.update(curseurs.update(deux curseurs.Suivante) curseurs.Suivante)
+  assert_eq(tous.note Some("deja"))
+  assert_eq(curseurs.update(e curseurs.Toutes).sel [[0 4] [1 2] [2 0]])
+  moins = curseurs.update(deux curseurs.Clic([0 4 "qte"]))
+  assert_eq(moins.sel [[1 2]])
+  autre = curseurs.update(deux curseurs.Clic([1 7 "qte_max"]))
+  assert_eq(autre.mot "qte_max")
+  assert_eq(autre.sel [[1 7]])
+  ecrit = curseurs.update(curseurs.update(curseurs.update(e curseurs.Toutes) curseurs.Saisie("n")) curseurs.Touche("Enter"))
+  assert_eq(ecrit.lignes ["let n = 2;" "f(n, qte_max) // qte" "n + 1"])
+  assert_eq(ecrit.sel [[0 4] [1 2] [2 0]])
+  assert_eq(ecrit.note Some("✓ 3"))
+  assert_eq(curseurs.update(curseurs.update(e curseurs.Saisie("2a")) curseurs.Valider).note Some("invalide"))
+  assert_eq(curseurs.update(deux curseurs.Touche("Escape")).sel [[0 4]])
+  assert_eq(curseurs.update(ecrit curseurs.Rendre).lignes t.code)
+end
+
+test "the F1 guide is on the questions page, with the real shortcuts, in three languages"
+  page = client.get("/faq").body
+  assert(page.contains("data-component=\"guide\"") "the island of the guide")
+  assert(page.contains("Perdu ? Appuyez sur F1.") "its title in French")
+  assert(page.contains("Ouvrir un dossier…") "the first topic open")
+  assert(client.get("/en/faq").body.contains("Lost? Press F1.") "in English")
+  assert(client.get("/es/faq").body.contains("¿Perdido? Pulse F1.") "in Spanish")
+end
+
+test "the guide finds an action by its name or by its keys"
+  t = {rubriques: [
+    {nom: "Un" intro: "" actions: [{nom: "Enregistrer" touches: ["Ctrl" "S"]} {nom: "Aller au fichier" touches: ["Ctrl" "P"]}]}
+    {nom: "Deux" intro: "" actions: [{nom: "Aller à la définition" touches: ["F12"]} {nom: "Aller au fichier" touches: ["Ctrl" "P"]}]}
+  ]}
+  e = guide.init({textes: t})
+  assert_eq(len(guide.cherche(guide.update(e guide.Cherche("aller")))) 2)
+  assert_eq(guide.cherche(guide.update(e guide.Cherche("f12")))[0].nom "Aller à la définition")
+  assert_eq(guide.cherche(guide.update(e guide.Cherche("ctrl+s")))[0].rubrique 0)
+  assert_eq(len(guide.cherche(guide.update(e guide.Cherche("aller définition")))) 1)
+  assert_eq(guide.update(guide.update(e guide.Cherche("x")) guide.Rubrique(1)).q "")
+  assert_eq(guide.update(e guide.Rubrique(1)).rubrique 1)
 end
