@@ -139,7 +139,50 @@ pub struct Theme {
     pub kind: ThemeKind,
     /// The colors.
     pub colors: ThemeColors,
+    /// The colors of the code, by kind (`keyword`, `string`, `bracket1`…);
+    /// a kind without a color takes one made from the colors of the theme.
+    pub syntax: BTreeMap<String, Color>,
 }
+
+/// The kinds of code a theme can color, in its `[syntax]` table.
+pub const SYNTAX_NAMES: &[&str] = &[
+    "text",
+    "keyword",
+    "control",
+    "operator",
+    "punctuation",
+    "bracket1",
+    "bracket2",
+    "bracket3",
+    "type",
+    "builtin",
+    "function",
+    "function_definition",
+    "method",
+    "property",
+    "parameter",
+    "variable",
+    "namespace",
+    "constant",
+    "number",
+    "string",
+    "escape",
+    "interpolation",
+    "comment",
+    "doc_comment",
+    "todo",
+    "macro",
+    "attribute",
+    "lifetime",
+    "tag",
+    "heading",
+    "emphasis",
+    "strong",
+    "link",
+    "url",
+    "code",
+    "quote",
+];
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -149,11 +192,14 @@ struct ThemeFile {
     extends: Option<String>,
     #[serde(default)]
     colors: BTreeMap<String, String>,
+    #[serde(default)]
+    syntax: BTreeMap<String, String>,
 }
 
-const BUILT_IN: [&str; 3] = [
+const BUILT_IN: [&str; 4] = [
     include_str!("../../../themes/vyron-dark.toml"),
     include_str!("../../../themes/vyron-light.toml"),
+    include_str!("../../../themes/vyron-ember.toml"),
     include_str!("../../../themes/vyron-aurora.toml"),
 ];
 
@@ -235,6 +281,16 @@ impl ThemeSet {
                 format!("missing colors: {} (or use `extends`)", missing.join(", "))
             })?,
         };
+        let mut syntax = base.as_ref().map(|b| b.syntax.clone()).unwrap_or_default();
+        for (name, value) in &file.syntax {
+            if !SYNTAX_NAMES.contains(&name.as_str()) {
+                return Err(format!(
+                    "unknown kind of code `{name}` (the kinds are: {})",
+                    SYNTAX_NAMES.join(", ")
+                ));
+            }
+            syntax.insert(name.clone(), value.parse::<Color>()?);
+        }
         let kind = file
             .kind
             .or(base.as_ref().map(|b| b.kind))
@@ -243,6 +299,7 @@ impl ThemeSet {
             name: file.name,
             kind,
             colors,
+            syntax,
         };
         match self.themes.iter_mut().find(|t| t.name == theme.name) {
             Some(existing) => *existing = theme,
@@ -296,7 +353,19 @@ mod tests {
     fn the_built_in_themes_are_complete() {
         let set = ThemeSet::built_in();
         let names: Vec<_> = set.all().iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["VYRON Dark", "VYRON Light", "VYRON Aurora"]);
+        assert_eq!(
+            names,
+            ["VYRON Dark", "VYRON Light", "VYRON Ember", "VYRON Aurora"]
+        );
+        for theme in set.all() {
+            for name in SYNTAX_NAMES {
+                assert!(
+                    theme.syntax.contains_key(*name),
+                    "{} has no color for {name}",
+                    theme.name
+                );
+            }
+        }
         let aurora = set.get("VYRON Aurora").unwrap();
         let dark = set.get("VYRON Dark").unwrap();
         assert_eq!(aurora.kind, ThemeKind::Dark);

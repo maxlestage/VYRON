@@ -1,7 +1,7 @@
 //! Drawing the workbench: title bar, activity bar, sidebars, tabs, editor,
 //! panels, the command palette, the settings, dialogs.
 
-use crate::chrome::{self, action_row, card, icon_button, logo, pill, section_title};
+use crate::chrome::{self, card, icon_button, section_title};
 use crate::editor;
 use crate::icons;
 use crate::look::{Palette, mix, strong};
@@ -31,10 +31,8 @@ pub enum Category {
     Files,
     /// The explorer and its file nesting.
     Explorer,
-    /// Neovim and Neovide.
-    Neovim,
-    /// Visual Studio Code.
-    VsCode,
+    /// Breaks and rest for the eyes.
+    Comfort,
     /// Which panels are shown.
     Layout,
     /// Shortcuts.
@@ -42,14 +40,13 @@ pub enum Category {
 }
 
 impl Category {
-    const ALL: [Category; 9] = [
+    const ALL: [Category; 8] = [
         Category::Common,
         Category::Appearance,
         Category::Editor,
         Category::Files,
         Category::Explorer,
-        Category::Neovim,
-        Category::VsCode,
+        Category::Comfort,
         Category::Layout,
         Category::Shortcuts,
     ];
@@ -61,8 +58,7 @@ impl Category {
             Category::Editor => icons::EDIT,
             Category::Files => icons::FILES,
             Category::Explorer => icons::LIST_TREE,
-            Category::Neovim => icons::NEOVIM,
-            Category::VsCode => icons::CODE,
+            Category::Comfort => icons::COFFEE,
             Category::Layout => icons::SIDEBAR_LEFT,
             Category::Shortcuts => icons::KEYWORD,
         }
@@ -75,8 +71,7 @@ impl Category {
             Category::Editor => t.editor_section,
             Category::Files => t.files_section,
             Category::Explorer => t.explorer,
-            Category::Neovim => "Neovim",
-            Category::VsCode => "Visual Studio Code",
+            Category::Comfort => t.comfort_section,
             Category::Layout => t.layout_section,
             Category::Shortcuts => t.welcome_shortcuts,
         }
@@ -94,7 +89,7 @@ const COMMON: [&str; 10] = [
     "editor.smooth_caret",
     "files.exclude",
     "explorer.file_nesting.enabled",
-    "neovim.enabled",
+    "comfort.break_every",
 ];
 
 /// The state of the settings window while it is open.
@@ -106,8 +101,6 @@ pub struct Preferences {
     draft: Settings,
     /// The excluded names, one per line.
     exclude: String,
-    /// The arguments of Neovim, separated by spaces.
-    args: String,
     /// The nesting rules, as rows.
     patterns: Vec<(String, String)>,
     /// The shortcut of each command, as typed.
@@ -132,7 +125,6 @@ impl Preferences {
             base: user.clone(),
             draft: user.clone(),
             exclude: user.files.exclude.join("\n"),
-            args: user.neovim.args.join(" "),
             patterns: user
                 .explorer
                 .file_nesting
@@ -154,41 +146,63 @@ impl Preferences {
 }
 
 /// Draws the whole window.
+///
+/// The window is a base, darker than all, with islands on it: the side
+/// panels and the editor, rounded, apart from each other. The eyes rest on
+/// the code; the rest stays quiet around it.
 pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     let t = wb.strings();
     let colors = wb.colors();
-    title_bar(wb, ui, t, &colors);
-    status_bar(wb, ui, t, &colors);
-    activity_bar(wb, ui, t, &colors);
-    // The panels slide in and out; dragging one closed hides it.
-    let layout = wb.settings.layout.clone();
-    let mut open = layout.left_sidebar;
-    left_sidebar(wb, ui, t, &colors, &mut open);
-    if open != layout.left_sidebar {
-        wb.queue.push(CommandId::ToggleLeftSidebar);
+    if wb.focus {
+        focus_view(wb, ui, t, &colors);
+    } else {
+        title_bar(wb, ui, t, &colors);
+        status_bar(wb, ui, t, &colors);
+        activity_bar(wb, ui, t, &colors);
+        // The panels slide in and out; dragging one closed hides it.
+        let layout = wb.settings.layout.clone();
+        let mut open = layout.left_sidebar;
+        left_sidebar(wb, ui, t, &colors, &mut open);
+        if open != layout.left_sidebar {
+            wb.queue.push(CommandId::ToggleLeftSidebar);
+        }
+        let mut open = layout.right_sidebar;
+        right_sidebar(wb, ui, t, &colors, &mut open);
+        if open != layout.right_sidebar {
+            wb.queue.push(CommandId::ToggleRightSidebar);
+        }
+        let mut open = layout.bottom_panel;
+        bottom_panel(wb, ui, t, &colors, &mut open);
+        if open != layout.bottom_panel {
+            wb.queue.push(CommandId::ToggleBottomPanel);
+        }
+        central(wb, ui, t, &colors);
     }
-    let mut open = layout.right_sidebar;
-    right_sidebar(wb, ui, t, &colors, &mut open);
-    if open != layout.right_sidebar {
-        wb.queue.push(CommandId::ToggleRightSidebar);
-    }
-    let mut open = layout.bottom_panel;
-    bottom_panel(wb, ui, t, &colors, &mut open);
-    if open != layout.bottom_panel {
-        wb.queue.push(CommandId::ToggleBottomPanel);
-    }
-    central(wb, ui, t, &colors);
     let ctx = ui.ctx().clone();
+    comfort(wb, &ctx, t, &colors);
     palette(wb, &ctx, t, &colors);
     preferences(wb, &ctx, t, &colors);
     about(wb, &ctx, t, &colors);
     confirm(wb, &ctx, t);
 }
 
-fn panel_frame(colors: &Palette) -> Frame {
+/// The space between two islands.
+const GAP: i8 = 6;
+
+/// An island: a rounded panel on the base of the window, `GAP` away from
+/// what is on its right and below it.
+fn island(fill: Color32, colors: &Palette, inner: Margin) -> Frame {
     Frame::new()
-        .fill(colors.surface)
-        .inner_margin(Margin::symmetric(10, 8))
+        .fill(fill)
+        .corner_radius(12)
+        .stroke(Stroke::new(1.0, mix(colors.border, fill, 0.45)))
+        .outer_margin(Margin {
+            left: 0,
+            right: GAP,
+            top: 0,
+            bottom: GAP,
+        })
+        .inner_margin(inner)
 }
 
 /// A line between two areas.
@@ -270,7 +284,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         ui.separator();
-        item(ui, wb, t, CommandId::ToggleNeovim);
+        for c in [CommandId::ToggleFocus, CommandId::TakeBreak] {
+            item(ui, wb, t, c);
+        }
         ui.separator();
         for c in [
             CommandId::ToggleTheme,
@@ -293,26 +309,34 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
 
 fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::top("vyron-title")
-        .exact_size(40.0)
+        .exact_size(44.0)
         .resizable(false)
         .frame(
             Frame::new()
-                .fill(colors.surface)
+                .fill(colors.base)
                 .inner_margin(Margin::symmetric(10, 0)),
         )
         .show(ui, |ui| {
             let full = ui.max_rect();
-            border_line(ui, full.left_bottom(), full.right_bottom(), colors);
             ui.horizontal_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
-                logo(ui.painter(), r.center(), 18.0, colors);
-                ui.add_space(2.0);
-                egui::MenuBar::new().ui(ui, |ui| menus(wb, ui, t));
+                let (r, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+                crate::logo::paint(ui.painter(), r, true);
+                resp.widget_info(|| {
+                    WidgetInfo::labeled(Role::Button, true, t.command(CommandId::About))
+                });
+                if resp.on_hover_text(t.command(CommandId::About)).clicked() {
+                    wb.queue.push(CommandId::About);
+                }
+                ui.add_space(4.0);
+                ui.scope(|ui| {
+                    ui.visuals_mut().override_text_color = Some(colors.text_muted);
+                    egui::MenuBar::new().ui(ui, |ui| menus(wb, ui, t));
+                });
 
-                // The command center: what is open, and the palette.
-                let width = (full.width() * 0.34).clamp(180.0, 460.0);
-                let center = Rect::from_center_size(full.center(), vec2(width, 26.0));
-                if center.left() > full.left() + 236.0 {
+                // The command center: the project, and everything else by typing.
+                let width = (full.width() * 0.36).clamp(200.0, 520.0);
+                let center = Rect::from_center_size(full.center(), vec2(width, 30.0));
+                if center.left() > full.left() + 250.0 {
                     let r = ui.interact(center, Id::unique("vyron-command-center"), Sense::click());
                     let what = wb
                         .tree
@@ -328,35 +352,42 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                     });
                     let painter = ui.painter();
                     let fill = if r.hovered() {
-                        mix(colors.surface_alt, colors.text, 0.06)
+                        mix(colors.surface_alt, colors.text, 0.05)
                     } else {
-                        colors.surface_alt
+                        mix(colors.base, colors.surface_alt, 0.7)
                     };
                     painter.rect(
                         center,
-                        7.0,
+                        10.0,
                         fill,
-                        Stroke::new(1.0, mix(colors.border, colors.surface_alt, 0.3)),
+                        Stroke::new(
+                            1.0,
+                            if r.hovered() {
+                                mix(colors.border, colors.accent, 0.4)
+                            } else {
+                                mix(colors.border, colors.base, 0.3)
+                            },
+                        ),
                         egui::StrokeKind::Inside,
                     );
                     painter.text(
-                        center.left_center() + vec2(12.0, 0.0),
+                        center.left_center() + vec2(14.0, 0.0),
                         Align2::LEFT_CENTER,
                         icons::SEARCH,
                         FontId::proportional(13.0),
                         colors.text_muted,
                     );
                     painter.text(
-                        center.left_center() + vec2(32.0, 0.0),
+                        center.left_center() + vec2(34.0, 0.0),
                         Align2::LEFT_CENTER,
                         &what,
-                        FontId::proportional(12.5),
-                        colors.text_muted,
+                        strong(12.5),
+                        mix(colors.text_muted, colors.text, 0.45),
                     );
                     if let Some(label) = wb.keymap.label(CommandId::CommandPalette) {
                         let mut child = ui.new_child(
                             egui::UiBuilder::new()
-                                .max_rect(center.shrink2(vec2(5.0, 4.0)))
+                                .max_rect(center.shrink2(vec2(7.0, 5.0)))
                                 .layout(Layout::right_to_left(Align::Center)),
                         );
                         child.spacing_mut().item_spacing.x = 3.0;
@@ -364,7 +395,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                             chrome::keycap(&mut child, &cap, colors);
                         }
                     }
-                    if r.clicked() {
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         wb.queue.push(CommandId::CommandPalette);
                     }
                 }
@@ -373,6 +404,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                     ui.spacing_mut().item_spacing.x = 2.0;
                     let layout = &wb.settings.layout;
                     for (command, icon, on) in [
+                        (CommandId::ToggleFocus, icons::SCREEN_FULL, false),
                         (
                             CommandId::ToggleRightSidebar,
                             icons::SIDEBAR_RIGHT,
@@ -389,44 +421,16 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                             layout.left_sidebar,
                         ),
                     ] {
-                        if icon_button(ui, icon, t.command(command), 28.0, on, colors).clicked() {
+                        let label = match wb.keymap.label(command) {
+                            Some(keys) => format!("{}  ({keys})", t.command(command)),
+                            None => t.command(command).to_owned(),
+                        };
+                        if icon_button(ui, icon, &label, 30.0, on, colors).clicked() {
                             wb.queue.push(command);
                         }
-                    }
-                    ui.add_space(8.0);
-                    // Neovim: on or off.
-                    let on = wb.neovim_running();
-                    let label = t.command(CommandId::ToggleNeovim);
-                    let text = RichText::new(format!("{}  NVIM", icons::NEOVIM))
-                        .font(strong(11.0))
-                        .color(if on {
-                            colors.success
-                        } else {
-                            colors.text_muted
-                        });
-                    let r = ui
-                        .add(
-                            Button::new(text)
-                                .fill(if on {
-                                    mix(colors.surface_alt, colors.success, 0.14)
-                                } else {
-                                    Color32::TRANSPARENT
-                                })
-                                .stroke(Stroke::new(
-                                    1.0,
-                                    if on {
-                                        mix(colors.border, colors.success, 0.5)
-                                    } else {
-                                        colors.border
-                                    },
-                                ))
-                                .corner_radius(12.0)
-                                .min_size(vec2(0.0, 24.0)),
-                        )
-                        .on_hover_text(label);
-                    r.widget_info(|| WidgetInfo::selected(Role::Button, true, on, label));
-                    if r.clicked() {
-                        wb.queue.push(CommandId::ToggleNeovim);
+                        if command == CommandId::ToggleFocus {
+                            ui.add_space(6.0);
+                        }
                     }
                 });
             });
@@ -435,69 +439,61 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
 
 // ── Status bar ─────────────────────────────────────────────────────────
 
-/// The color of a Neovim mode: normal, insert, visual, replace, command line.
-fn mode_color(mode: &str, colors: &Palette) -> Color32 {
-    if mode.starts_with("insert") {
-        colors.success
-    } else if mode.starts_with("visual") || mode.starts_with("select") {
-        colors.warning
-    } else if mode.starts_with("replace") {
-        colors.error
-    } else if mode.starts_with("cmdline") {
-        colors.info
-    } else {
-        colors.accent
+/// A ring that fills as the time of work goes toward the next break.
+fn work_ring(ui: &mut Ui, done: f32, colors: &Palette) -> egui::Response {
+    let (rect, r) = ui.allocate_exact_size(vec2(14.0, 14.0), Sense::click());
+    let painter = ui.painter();
+    let center = rect.center();
+    let radius = 5.5;
+    painter.circle_stroke(
+        center,
+        radius,
+        Stroke::new(2.0, mix(colors.base, colors.text_muted, 0.35)),
+    );
+    let done = done.clamp(0.0, 1.0);
+    if done > 0.0 {
+        let tint = if done >= 1.0 {
+            colors.warning
+        } else {
+            mix(colors.success, colors.warning, (done - 0.6).max(0.0) / 0.4)
+        };
+        let steps = (48.0 * done).ceil().max(2.0) as usize;
+        let points: Vec<egui::Pos2> = (0..=steps)
+            .map(|i| {
+                let a = -std::f32::consts::FRAC_PI_2
+                    + std::f32::consts::TAU * done * i as f32 / steps as f32;
+                center + vec2(a.cos(), a.sin()) * radius
+            })
+            .collect();
+        painter.add(egui::Shape::line(points, Stroke::new(2.0, tint)));
     }
+    r
 }
 
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let mut open_editor_settings = false;
     egui::Panel::bottom("vyron-status")
-        .exact_size(26.0)
+        .exact_size(28.0)
         .resizable(false)
-        .frame(Frame::new().fill(colors.surface).inner_margin(Margin {
-            left: 0,
-            right: 10,
+        .frame(Frame::new().fill(colors.base).inner_margin(Margin {
+            left: 14,
+            right: 14,
             top: 0,
-            bottom: 0,
+            bottom: 2,
         }))
         .show(ui, |ui| {
-            let full = ui.max_rect();
-            border_line(ui, full.left_top(), full.right_top(), colors);
             ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 14.0;
-                // The left block: the project, or the mode of Neovim.
-                let (text, tint) = match &wb.nvim {
-                    Some(view) => {
-                        let mode = view.nvim.screen().current_mode().name;
-                        let shown = mode.split('_').next().unwrap_or_default().to_uppercase();
-                        (
-                            format!("{}  {shown}", icons::NEOVIM),
-                            mode_color(&mode, colors),
-                        )
-                    }
-                    None => {
-                        let folder = wb.tree.as_ref().map(FileTree::name);
-                        (
-                            format!("◆  {}", folder.as_deref().unwrap_or(vyron_core::NAME)),
-                            colors.accent,
-                        )
-                    }
-                };
-                let galley = ui
-                    .painter()
-                    .layout_no_wrap(text, strong(11.5), colors.accent_text);
-                let (block, _) = ui.allocate_exact_size(
-                    vec2(galley.size().x + 22.0, full.height()),
-                    Sense::hover(),
-                );
-                ui.painter().rect_filled(block, 0.0, tint);
-                ui.painter().galley(
-                    block.center() - galley.size() / 2.0,
-                    galley,
-                    colors.accent_text,
-                );
+                ui.spacing_mut().item_spacing.x = 16.0;
                 let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
+                let folder = wb.tree.as_ref().map(FileTree::name);
+                ui.label(small(
+                    format!(
+                        "{}  {}",
+                        icons::FOLDER,
+                        folder.as_deref().unwrap_or(vyron_core::NAME)
+                    ),
+                    mix(colors.text_muted, colors.text, 0.35),
+                ));
                 ui.label(small(
                     format!("{}  {}", icons::BRANCH, t.no_branch),
                     colors.text_muted,
@@ -527,7 +523,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                             _ => (icons::INFO, colors.text),
                         };
                         ui.label(small(icon.to_owned(), color));
-                        ui.add_space(-10.0);
+                        ui.add_space(-12.0);
                         ui.label(small(m.text.clone(), color));
                     }
                     None => {
@@ -537,18 +533,43 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     let small = |s: String| RichText::new(s).size(11.5).color(colors.text_muted);
-                    if let Some(view) = &wb.nvim {
-                        let version = view.nvim.version().unwrap_or("…");
-                        ui.label(small(format!("Neovim {version}")));
-                        if let Some(file) = view.nvim.current_file() {
-                            let language = Language::from_path(file);
-                            ui.label(
-                                RichText::new(format!("● {}", language.name()))
-                                    .size(11.5)
-                                    .color(language_color(language, colors)),
-                            );
+                    // The time of work, and the rest for the eyes.
+                    let comfort = &wb.settings.comfort;
+                    let minutes = wb.comfort.minutes(wb.now);
+                    let every = comfort.break_every;
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 6.0;
+                        let hint = format!(
+                            "{}\n{}",
+                            fill(t.session_time, &[&minutes]),
+                            t.command(CommandId::TakeBreak)
+                        );
+                        let text = ui
+                            .add(
+                                egui::Label::new(small(format!("{minutes} {}", t.minutes)))
+                                    .sense(Sense::click()),
+                            )
+                            .on_hover_text(&hint);
+                        let done = if every > 0 {
+                            minutes as f32 / every as f32
+                        } else {
+                            0.0
+                        };
+                        let ring = work_ring(ui, done, colors).on_hover_text(&hint);
+                        ring.widget_info(|| {
+                            WidgetInfo::labeled(Role::Button, true, t.command(CommandId::TakeBreak))
+                        });
+                        if text.clicked() || ring.clicked() {
+                            wb.queue.push(CommandId::TakeBreak);
                         }
-                        return;
+                    });
+                    if let Some(until) = wb.comfort.eye_until {
+                        let left = (until - wb.now).max(0.0).ceil() as u32;
+                        ui.label(
+                            RichText::new(format!("{}  {} · {left}", icons::EYE, t.eye_rest))
+                                .size(11.5)
+                                .color(colors.accent),
+                        );
                     }
                     let Some(doc) = wb.active_document() else {
                         return;
@@ -594,16 +615,14 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
 
 fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::left("vyron-activity")
-        .exact_size(50.0)
+        .exact_size(52.0)
         .resizable(false)
         .frame(
             Frame::new()
-                .fill(mix(colors.background, colors.surface, 0.45))
-                .inner_margin(Margin::symmetric(0, 8)),
+                .fill(colors.base)
+                .inner_margin(Margin::symmetric(0, 2)),
         )
         .show(ui, |ui| {
-            let full = ui.max_rect();
-            border_line(ui, full.right_top(), full.right_bottom(), colors);
             ui.spacing_mut().item_spacing.y = 4.0;
             let views = [
                 (LeftView::Explorer, icons::FILES, t.explorer),
@@ -613,40 +632,28 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                 (LeftView::Projects, icons::PROJECTS, t.projects),
             ];
             let activity = |ui: &mut Ui, icon: &str, name: &str, selected: bool| {
-                let (rect, r) = ui.allocate_exact_size(vec2(50.0, 44.0), Sense::click());
+                let (rect, r) = ui.allocate_exact_size(vec2(52.0, 44.0), Sense::click());
                 r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, name));
                 let painter = ui.painter();
                 let hovered = r.hovered();
+                let pill = Rect::from_center_size(rect.center(), vec2(40.0, 38.0));
                 if selected {
-                    painter.rect_filled(
-                        Rect::from_min_size(rect.left_top() + vec2(0.0, 8.0), vec2(2.5, 28.0)),
-                        1.5,
-                        colors.accent,
-                    );
-                }
-                if selected || hovered {
-                    painter.rect_filled(
-                        Rect::from_center_size(rect.center(), vec2(38.0, 38.0)),
-                        9.0,
-                        if selected {
-                            mix(colors.surface_alt, colors.accent, 0.14)
-                        } else {
-                            mix(colors.surface_alt, colors.text, 0.04)
-                        },
-                    );
+                    painter.rect_filled(pill, 11.0, mix(colors.base, colors.accent, 0.2));
+                } else if hovered {
+                    painter.rect_filled(pill, 11.0, mix(colors.base, colors.text, 0.06));
                 }
                 let color = if selected {
-                    colors.text
+                    mix(colors.accent, colors.text, 0.35)
                 } else if hovered {
-                    mix(colors.text_muted, colors.text, 0.5)
+                    mix(colors.text_muted, colors.text, 0.6)
                 } else {
-                    colors.text_muted
+                    mix(colors.text_muted, colors.base, 0.15)
                 };
                 painter.text(
                     rect.center(),
                     Align2::CENTER_CENTER,
                     icon,
-                    FontId::proportional(21.0),
+                    FontId::proportional(20.0),
                     color,
                 );
                 r.on_hover_text(name)
@@ -665,14 +672,14 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                 }
             }
             ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+                ui.add_space(4.0);
                 let open = wb.preferences.is_some();
                 if activity(ui, icons::SETTINGS, t.settings_title, open).clicked() {
                     wb.queue.push(CommandId::OpenSettings);
                 }
-                let nvim = wb.neovim_running();
-                let label = t.command(CommandId::ToggleNeovim);
-                if activity(ui, icons::NEOVIM, label, nvim).clicked() {
-                    wb.queue.push(CommandId::ToggleNeovim);
+                let label = t.command(CommandId::TakeBreak);
+                if activity(ui, icons::COFFEE, label, false).clicked() {
+                    wb.queue.push(CommandId::TakeBreak);
                 }
             });
         });
@@ -680,7 +687,8 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
 
 fn sidebar_header(ui: &mut Ui, title: &str, colors: &Palette, actions: impl FnOnce(&mut Ui)) {
     ui.horizontal(|ui| {
-        ui.set_min_height(28.0);
+        ui.set_min_height(30.0);
+        ui.add_space(4.0);
         section_title(ui, title, colors);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
@@ -713,36 +721,27 @@ fn left_sidebar(
 ) {
     egui::Panel::left("vyron-sidebar")
         .resizable(true)
-        .default_size(270.0)
-        .min_size(180.0)
-        .frame(Frame::new().fill(colors.surface).inner_margin(Margin {
-            left: 6,
-            right: 6,
-            top: 6,
-            bottom: 6,
-        }))
-        .show_collapsible(ui, open, |ui| {
-            let full = ui.max_rect().expand(6.0);
-            border_line(ui, full.right_top(), full.right_bottom(), colors);
-            match wb.left {
-                LeftView::Explorer => explorer(wb, ui, t, colors),
-                LeftView::Search => {
-                    sidebar_header(ui, t.search, colors, |_| {});
-                    coming(ui, t, 2, colors);
-                }
-                LeftView::Git => {
-                    sidebar_header(ui, t.git, colors, |_| {});
-                    coming(ui, t, 5, colors);
-                }
-                LeftView::Extensions => {
-                    sidebar_header(ui, t.extensions, colors, |_| {});
-                    coming(ui, t, 7, colors);
-                }
-                LeftView::Projects => {
-                    sidebar_header(ui, t.projects, colors, |_| {});
-                    recent_list(wb, ui, t, colors);
-                    coming(ui, t, 4, colors);
-                }
+        .default_size(276.0)
+        .min_size(190.0)
+        .frame(island(colors.surface, colors, Margin::symmetric(8, 8)))
+        .show_collapsible(ui, open, |ui| match wb.left {
+            LeftView::Explorer => explorer(wb, ui, t, colors),
+            LeftView::Search => {
+                sidebar_header(ui, t.search, colors, |_| {});
+                coming(ui, t, 2, colors);
+            }
+            LeftView::Git => {
+                sidebar_header(ui, t.git, colors, |_| {});
+                coming(ui, t, 5, colors);
+            }
+            LeftView::Extensions => {
+                sidebar_header(ui, t.extensions, colors, |_| {});
+                coming(ui, t, 7, colors);
+            }
+            LeftView::Projects => {
+                sidebar_header(ui, t.projects, colors, |_| {});
+                recent_list(wb, ui, t, colors);
+                coming(ui, t, 4, colors);
             }
         });
 }
@@ -828,7 +827,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if collapse && let Some(tree) = &mut wb.tree {
         tree.collapse_all();
     }
-    if !wb.docs.is_empty() && wb.nvim.is_none() {
+    if !wb.docs.is_empty() {
         open_editors(wb, ui, t, colors);
     }
     let Some(tree) = &wb.tree else {
@@ -865,11 +864,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         );
     });
     ui.add_space(2.0);
-    let active = match wb.nvim_file() {
-        Some(file) => Some(file.to_path_buf()),
-        None if wb.neovim_running() => None,
-        None => wb.active_document().and_then(|d| d.path.clone()),
-    };
+    let active = wb.active_document().and_then(|d| d.path.clone());
     let mut actions = Vec::new();
     ScrollArea::vertical()
         .id_salt("vyron-explorer")
@@ -1409,10 +1404,8 @@ fn right_sidebar(
         .resizable(true)
         .default_size(300.0)
         .min_size(220.0)
-        .frame(panel_frame(colors))
+        .frame(island(colors.surface, colors, Margin::symmetric(10, 8)))
         .show_collapsible(ui, open, |ui| {
-            let full = ui.max_rect().expand2(vec2(10.0, 8.0));
-            border_line(ui, full.left_top(), full.left_bottom(), colors);
             tab_strip(
                 ui,
                 &mut wb.right,
@@ -1512,15 +1505,17 @@ fn bottom_panel(
         .resizable(true)
         .default_size(190.0)
         .min_size(90.0)
-        .frame(Frame::new().fill(colors.surface).inner_margin(Margin {
-            left: 10,
-            right: 8,
-            top: 2,
-            bottom: 6,
-        }))
+        .frame(island(
+            colors.surface,
+            colors,
+            Margin {
+                left: 10,
+                right: 8,
+                top: 4,
+                bottom: 6,
+            },
+        ))
         .show_collapsible(ui, open, |ui| {
-            let full = ui.max_rect().expand2(vec2(10.0, 2.0));
-            border_line(ui, full.left_top(), full.right_top(), colors);
             ui.horizontal(|ui| {
                 let problems = format!("{} ({})", t.problems, wb.problems.len());
                 tab_strip(
@@ -1607,54 +1602,71 @@ fn bottom_panel(
 
 // ── Center: tabs, editor, welcome ──────────────────────────────────────
 
+/// The options of the editor, from the settings.
+fn editor_options(wb: &Workbench) -> editor::Options {
+    let settings = &wb.settings;
+    editor::Options {
+        font_size: settings.appearance.editor_font_size,
+        line_numbers: settings.editor.line_numbers,
+        highlight_current_line: settings.editor.highlight_current_line,
+        cursor_blink: settings.editor.cursor_blink,
+        minimap: settings.editor.minimap,
+        indent_guides: settings.editor.indent_guides,
+        smooth_caret: settings.editor.smooth_caret,
+    }
+}
+
+/// The editor of the active document, in the space left.
+fn active_editor(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
+    let Some(index) = wb.active else {
+        return;
+    };
+    let options = editor_options(wb);
+    if std::mem::take(&mut wb.focus_editor) {
+        let id = Id::unique(("vyron-editor", wb.docs[index].id));
+        ui.memory_mut(|m| m.request_focus(id));
+    }
+    let doc = &mut wb.docs[index];
+    let label = doc.title();
+    editor::show(ui, doc, options, colors, &label);
+}
+
 fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::CentralPanel::default()
-        .frame(Frame::new().fill(colors.background))
+        .frame(Frame::new().fill(colors.base))
         .show(ui, |ui| {
-            if let Some(view) = &mut wb.nvim {
-                let size = wb.nvim_font_size;
-                crate::nvim_view::show(ui, view, size);
-                return;
-            }
-            if wb.docs.is_empty() {
-                welcome(wb, ui, t, colors);
-                return;
-            }
-            tabs(wb, ui, colors);
-            breadcrumbs(wb, ui, colors);
-            let Some(index) = wb.active else {
-                return;
-            };
-            let settings = &wb.settings;
-            let options = editor::Options {
-                font_size: settings.appearance.editor_font_size,
-                line_numbers: settings.editor.line_numbers,
-                highlight_current_line: settings.editor.highlight_current_line,
-                cursor_blink: settings.editor.cursor_blink,
-                minimap: settings.editor.minimap,
-                indent_guides: settings.editor.indent_guides,
-                smooth_caret: settings.editor.smooth_caret,
-            };
-            if std::mem::take(&mut wb.focus_editor) {
-                let id = Id::unique(("vyron-editor", wb.docs[index].id));
-                ui.memory_mut(|m| m.request_focus(id));
-            }
-            let doc = &mut wb.docs[index];
-            let label = doc.title();
-            editor::show(ui, doc, options, colors, &label);
+            let fill = colors.background;
+            island(
+                fill,
+                colors,
+                Margin {
+                    left: 4,
+                    right: 4,
+                    top: 0,
+                    bottom: 8,
+                },
+            )
+            .show(ui, |ui| {
+                ui.set_min_size(ui.available_size());
+                if wb.docs.is_empty() {
+                    welcome(wb, ui, t, colors);
+                    return;
+                }
+                tabs(wb, ui, colors);
+                breadcrumbs(wb, ui, colors);
+                active_editor(wb, ui, colors);
+            });
         });
 }
 
 fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut activate = None;
     let mut close = None;
-    let height = 38.0;
+    let height = 42.0;
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter().rect_filled(strip, 0.0, colors.surface);
-    border_line(ui, strip.left_bottom(), strip.right_bottom(), colors);
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(strip)
+            .max_rect(strip.shrink2(vec2(4.0, 0.0)))
             .layout(Layout::left_to_right(Align::Center)),
     );
     ScrollArea::horizontal()
@@ -1662,13 +1674,17 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         .auto_shrink([false, true])
         .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
         .show(&mut child, |ui| {
-            ui.spacing_mut().item_spacing.x = 0.0;
+            ui.spacing_mut().item_spacing.x = 4.0;
             ui.horizontal(|ui| {
                 for (i, doc) in wb.docs.iter().enumerate() {
                     let selected = wb.active == Some(i);
                     let title = doc.title();
                     let dirty = doc.is_dirty();
-                    let font = FontId::proportional(13.0);
+                    let font = if selected {
+                        strong(13.0)
+                    } else {
+                        FontId::proportional(13.0)
+                    };
                     let galley = ui.painter().layout_no_wrap(
                         title.clone(),
                         font,
@@ -1678,27 +1694,27 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                             colors.text_muted
                         },
                     );
-                    let width = galley.size().x + 70.0;
+                    let width = galley.size().x + 66.0;
                     let (rect, r) = ui.allocate_exact_size(vec2(width, height), Sense::click());
                     r.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, &title));
+                    let pill = rect.shrink2(vec2(0.0, 6.0));
                     let painter = ui.painter();
+                    let tint = language_color(doc.language, colors);
                     if selected {
-                        painter.rect_filled(rect, 0.0, colors.background);
+                        painter.rect_filled(pill, 9.0, mix(colors.background, colors.text, 0.06));
                         painter.rect_filled(
-                            Rect::from_min_size(rect.left_top(), vec2(rect.width(), 2.0)),
-                            0.0,
-                            colors.accent,
+                            Rect::from_center_size(
+                                pos2(pill.center().x, pill.bottom() - 1.0),
+                                vec2(pill.width() - 24.0, 2.0),
+                            ),
+                            1.0,
+                            mix(tint, colors.accent, 0.4),
                         );
                     } else if r.hovered() {
-                        painter.rect_filled(rect, 0.0, mix(colors.surface, colors.text, 0.04));
+                        painter.rect_filled(pill, 9.0, mix(colors.background, colors.text, 0.035));
                     }
-                    painter.line_segment(
-                        [rect.right_top() + vec2(0.0, 0.0), rect.right_bottom()],
-                        Stroke::new(1.0, colors.border),
-                    );
-                    let tint = language_color(doc.language, colors);
                     let chip = Rect::from_center_size(
-                        pos2(rect.left() + 20.0, rect.center().y),
+                        pos2(pill.left() + 18.0, pill.center().y),
                         vec2(17.0, 13.0),
                     );
                     painter.rect_filled(chip, 3.5, tint.gamma_multiply(0.16));
@@ -1710,13 +1726,13 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                         tint,
                     );
                     painter.galley(
-                        pos2(rect.left() + 36.0, rect.center().y - galley.size().y / 2.0),
+                        pos2(pill.left() + 34.0, pill.center().y - galley.size().y / 2.0),
                         galley,
                         colors.text,
                     );
                     // Close: a dot when there are changes, a cross on hover.
                     let x_rect = Rect::from_center_size(
-                        pos2(rect.right() - 18.0, rect.center().y),
+                        pos2(pill.right() - 15.0, pill.center().y),
                         vec2(20.0, 20.0),
                     );
                     let x = ui.interact(
@@ -1728,10 +1744,10 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                     x.widget_info(|| WidgetInfo::labeled(Role::Button, true, &x_label));
                     let painter = ui.painter();
                     if x.hovered() {
-                        painter.rect_filled(x_rect, 5.0, mix(colors.surface_alt, colors.text, 0.1));
+                        painter.rect_filled(x_rect, 6.0, mix(colors.surface_alt, colors.text, 0.1));
                     }
                     if dirty && !x.hovered() {
-                        painter.circle_filled(x_rect.center(), 4.0, colors.text_muted);
+                        painter.circle_filled(x_rect.center(), 4.0, colors.accent);
                     } else if selected || r.hovered() || x.hovered() {
                         painter.text(
                             x_rect.center(),
@@ -1786,14 +1802,14 @@ fn breadcrumbs(wb: &Workbench, ui: &mut Ui, colors: &Palette) {
         }
         (None, _) => parts.push(doc.title()),
     }
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
     let painter = ui.painter_at(rect);
-    let mut x = rect.left() + 14.0;
-    let y = rect.center().y;
+    let mut x = rect.left() + 16.0;
+    let y = rect.center().y - 2.0;
     let last = parts.len().saturating_sub(1);
     for (i, part) in parts.iter().enumerate() {
         let color = if i == last {
-            colors.text
+            mix(colors.text_muted, colors.text, 0.6)
         } else {
             colors.text_muted
         };
@@ -1825,13 +1841,13 @@ fn breadcrumbs(wb: &Workbench, ui: &mut Ui, colors: &Palette) {
 }
 
 fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    // A glow behind the logo.
+    // A soft light behind the logo.
     let rect = ui.max_rect();
     let glow_center = pos2(
         rect.center().x,
-        rect.top() + (rect.height() * 0.2).clamp(90.0, 170.0),
+        rect.top() + (rect.height() * 0.17).clamp(80.0, 150.0),
     );
-    for (r, a) in [(280.0, 5u8), (200.0, 7), (130.0, 9), (80.0, 11)] {
+    for (r, a) in [(300.0, 4u8), (210.0, 6), (140.0, 8), (90.0, 10)] {
         ui.painter().circle_filled(
             glow_center,
             r,
@@ -1846,103 +1862,215 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
     ScrollArea::vertical()
         .id_salt("vyron-welcome")
         .show(ui, |ui| {
-            let width = ui.available_width().min(900.0);
-            let margin = ((ui.available_width() - width) / 2.0).max(16.0);
-            ui.add_space((ui.available_height() * 0.08).clamp(20.0, 70.0));
+            let width = ui.available_width().min(880.0);
+            let margin = ((ui.available_width() - width) / 2.0).max(18.0);
+            ui.add_space((ui.available_height() * 0.07).clamp(18.0, 64.0));
             ui.vertical_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
-                logo(ui.painter(), r.center(), 76.0, colors);
-                ui.add_space(10.0);
+                let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
+                crate::logo::paint(ui.painter(), r, true);
+                ui.add_space(14.0);
                 ui.label(
                     RichText::new(vyron_core::NAME)
-                        .font(strong(46.0))
+                        .font(strong(40.0))
                         .color(colors.text)
-                        .extra_letter_spacing(6.0),
+                        .extra_letter_spacing(8.0),
                 );
                 ui.label(
                     RichText::new(vyron_core::TAGLINE)
-                        .size(19.0)
+                        .size(17.0)
                         .color(colors.text_muted),
                 );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let text = format!("v{}  ·  {}", vyron_core::VERSION, t.welcome_phase);
-                    let galley = ui.painter().layout_no_wrap(
-                        text.clone(),
-                        FontId::proportional(11.5),
-                        colors.text_muted,
-                    );
-                    let w = galley.size().x + 24.0;
-                    ui.add_space(((ui.available_width() - w) / 2.0).max(0.0));
-                    pill(
-                        ui,
-                        &text,
-                        mix(colors.surface_alt, colors.accent, 0.12),
-                        mix(colors.text_muted, colors.text, 0.3),
-                    );
-                });
             });
-            ui.add_space(30.0);
+            ui.add_space(28.0);
             ui.horizontal(|ui| {
                 ui.add_space(margin);
                 ui.vertical(|ui| {
                     ui.set_max_width(width);
-                    let wide = width > 640.0;
-                    if wide {
+                    start_tiles(wb, ui, t, colors, width);
+                    ui.add_space(14.0);
+                    if width > 620.0 {
                         ui.columns(2, |cols| {
-                            start_card(wb, &mut cols[0], t, colors);
-                            cols[0].add_space(12.0);
-                            tips(&mut cols[0], t, colors);
-                            side_cards(wb, &mut cols[1], t, colors);
+                            recent_card(wb, &mut cols[0], t, colors);
+                            themes_card(wb, &mut cols[1], t, colors);
+                            cols[1].add_space(12.0);
+                            tips(&mut cols[1], t, colors);
                         });
                     } else {
-                        start_card(wb, ui, t, colors);
+                        recent_card(wb, ui, t, colors);
                         ui.add_space(12.0);
-                        side_cards(wb, ui, t, colors);
+                        themes_card(wb, ui, t, colors);
                         ui.add_space(12.0);
                         tips(ui, t, colors);
                     }
+                    ui.add_space(14.0);
+                    ui.vertical_centered(|ui| {
+                        let text = format!("v{}  ·  {}", vyron_core::VERSION, t.welcome_phase);
+                        ui.label(RichText::new(text).size(11.0).color(colors.text_muted));
+                    });
                 });
             });
             ui.add_space(24.0);
         });
 }
 
-/// The first steps: new file, open, palette, settings.
-fn start_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    card(colors).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        section_title(ui, t.welcome_start, colors);
-        ui.add_space(6.0);
-        for (c, icon, tint) in [
-            (CommandId::NewFile, icons::NEW_FILE, colors.accent),
-            (CommandId::OpenFile, icons::FILES, colors.info),
-            (CommandId::OpenFolder, icons::FOLDER_OPENED, colors.success),
-            (CommandId::CommandPalette, icons::SEARCH, colors.warning),
-            (
-                CommandId::OpenSettings,
-                icons::SETTINGS,
-                mix(colors.accent, colors.info, 0.5),
-            ),
-        ] {
-            let shortcut = wb.keymap.label(c).map(str::to_owned);
-            if action_row(ui, icon, tint, t.command(c), shortcut.as_deref(), colors).clicked() {
-                wb.queue.push(c);
+/// The first steps, as large tiles: new file, open a folder, find anything.
+fn start_tiles(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette, width: f32) {
+    let tiles = [
+        (CommandId::NewFile, icons::NEW_FILE, colors.accent),
+        (CommandId::OpenFolder, icons::FOLDER_OPENED, colors.success),
+        (CommandId::OpenFile, icons::FILES, colors.info),
+        (CommandId::CommandPalette, icons::SEARCH, colors.warning),
+    ];
+    let columns = if width > 700.0 {
+        4
+    } else if width > 380.0 {
+        2
+    } else {
+        1
+    };
+    let gap = 10.0;
+    let tile_w = (width - gap * (columns as f32 - 1.0)) / columns as f32;
+    for row in tiles.chunks(columns) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for &(command, icon, tint) in row {
+                let (rect, r) = ui.allocate_exact_size(vec2(tile_w, 92.0), Sense::click());
+                let title = t.command(command);
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
+                let hovered = r.hovered();
+                let painter = ui.painter();
+                let fill = if hovered {
+                    mix(colors.surface, tint, 0.08)
+                } else {
+                    colors.surface
+                };
+                painter.rect(
+                    rect,
+                    14.0,
+                    fill,
+                    Stroke::new(
+                        1.0,
+                        if hovered {
+                            mix(colors.border, tint, 0.5)
+                        } else {
+                            mix(colors.border, colors.surface, 0.3)
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                let badge =
+                    Rect::from_min_size(rect.left_top() + vec2(14.0, 14.0), vec2(30.0, 30.0));
+                painter.rect_filled(badge, 9.0, tint.gamma_multiply(0.16));
+                painter.text(
+                    badge.center(),
+                    Align2::CENTER_CENTER,
+                    icon,
+                    FontId::proportional(16.0),
+                    tint,
+                );
+                painter.text(
+                    rect.left_top() + vec2(14.0, 54.0),
+                    Align2::LEFT_TOP,
+                    title,
+                    strong(13.5),
+                    colors.text,
+                );
+                if let Some(keys) = wb.keymap.label(command) {
+                    painter.text(
+                        rect.right_top() + vec2(-14.0, 22.0),
+                        Align2::RIGHT_CENTER,
+                        keys,
+                        FontId::proportional(11.0),
+                        colors.text_muted,
+                    );
+                }
+                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    wb.queue.push(command);
+                }
             }
-        }
-    });
+        });
+        ui.add_space(gap);
+    }
 }
 
-/// The recent folders and the tools found.
-fn side_cards(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+/// The recent folders.
+fn recent_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     card(colors).show(ui, |ui| {
         ui.set_width(ui.available_width());
         section_title(ui, t.welcome_recent, colors);
         ui.add_space(6.0);
         recent_list(wb, ui, t, colors);
     });
-    ui.add_space(12.0);
-    environment_card(wb, ui, t, colors);
+}
+
+/// The themes, to choose one at first sight.
+fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        section_title(ui, t.theme, colors);
+        ui.add_space(8.0);
+        let current = wb.settings.appearance.theme.clone();
+        let themes: Vec<_> = wb.themes.all().to_vec();
+        let mut chosen = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            for theme in &themes {
+                let p = Palette::of(theme);
+                let selected = theme.name == current;
+                let name = theme.name.trim_start_matches("VYRON ").to_owned();
+                let (rect, r) = ui.allocate_exact_size(vec2(88.0, 58.0), Sense::click());
+                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &theme.name));
+                let painter = ui.painter();
+                painter.rect(
+                    rect,
+                    10.0,
+                    p.background,
+                    Stroke::new(
+                        if selected { 2.0 } else { 1.0 },
+                        if selected {
+                            colors.accent
+                        } else if r.hovered() {
+                            mix(colors.border, colors.accent, 0.5)
+                        } else {
+                            colors.border
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                // Three strokes of code, in the colors of the theme.
+                let left = rect.left() + 10.0;
+                for (i, (kind, w)) in [
+                    (crate::highlight::Kind::Keyword, 18.0),
+                    (crate::highlight::Kind::Function, 30.0),
+                    (crate::highlight::Kind::String, 22.0),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let y = rect.top() + 11.0 + i as f32 * 7.0;
+                    let x = left + (i as f32) * 6.0;
+                    painter.rect_filled(
+                        Rect::from_min_size(pos2(x, y), vec2(w, 3.5)),
+                        2.0,
+                        p.syntax(kind),
+                    );
+                }
+                painter.text(
+                    pos2(left, rect.bottom() - 10.0),
+                    Align2::LEFT_BOTTOM,
+                    &name,
+                    strong(11.5),
+                    p.text,
+                );
+                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    chosen = Some(theme.name.clone());
+                }
+            }
+        });
+        if let Some(name) = chosen {
+            wb.change_settings(|s| s.appearance.theme = name);
+        }
+    });
 }
 
 /// Three tips for a first time.
@@ -1951,7 +2079,7 @@ fn tips(ui: &mut Ui, t: &'static Strings, colors: &Palette) {
         ui.set_width(ui.available_width());
         section_title(ui, t.welcome_tips, colors);
         ui.add_space(6.0);
-        for tip in [t.tip_palette, t.tip_settings, t.tip_neovim] {
+        for tip in [t.tip_palette, t.tip_settings, t.tip_focus] {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icons::LIGHTBULB).color(colors.warning));
                 ui.add(
@@ -1962,93 +2090,197 @@ fn tips(ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     });
 }
 
-/// Neovim and VS Code, as VYRON found them.
-fn environment_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    card(colors).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        section_title(ui, t.welcome_tools, colors);
-        ui.add_space(8.0);
-        let found = wb.nvim_program().map(Path::to_path_buf);
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(icons::NEOVIM)
-                    .size(22.0)
-                    .color(if found.is_some() {
-                        colors.success
-                    } else {
-                        colors.text_muted
-                    }),
+// ── Focus mode and comfort ─────────────────────────────────────────────
+
+/// Focus mode: the code alone, in a column at the middle of the screen.
+fn focus_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    egui::CentralPanel::default()
+        .frame(Frame::new().fill(colors.background))
+        .show(ui, |ui| {
+            let full = ui.max_rect();
+            let width = full.width().min(980.0);
+            let column = Rect::from_min_max(
+                pos2(full.center().x - width / 2.0, full.top() + 40.0),
+                pos2(full.center().x + width / 2.0, full.bottom() - 16.0),
             );
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("Neovim")
-                        .font(strong(13.5))
-                        .color(colors.text),
-                );
-                let text = if found.is_some() {
-                    t.welcome_neovim_found
-                } else {
-                    t.welcome_neovim_missing
-                };
-                ui.add(
-                    egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted))
-                        .wrap(),
-                );
-            });
-        });
-        if found.is_some() {
-            ui.add_space(6.0);
-            let on = wb.neovim_running();
-            let text = if on { t.disable } else { t.enable };
-            let label = format!("{}  {text}", icons::NEOVIM);
-            if ui
-                .add(
-                    Button::new(RichText::new(label).color(colors.accent_text))
-                        .fill(if on {
-                            colors.surface_alt
-                        } else {
-                            colors.success.gamma_multiply(0.8)
-                        })
-                        .corner_radius(8.0),
-                )
-                .on_hover_text(t.command(CommandId::ToggleNeovim))
-                .clicked()
+            // The name of the file, quietly, and the way out.
+            let title = wb
+                .active_document()
+                .map(|d| format!("{}{}", if d.is_dirty() { "● " } else { "" }, d.title()))
+                .unwrap_or_default();
+            ui.painter().text(
+                pos2(full.center().x, full.top() + 20.0),
+                Align2::CENTER_CENTER,
+                &title,
+                FontId::proportional(12.5),
+                colors.text_muted,
+            );
+            let exit = Rect::from_min_size(full.right_top() + vec2(-44.0, 6.0), vec2(30.0, 30.0));
+            let mut exit_ui = ui.new_child(egui::UiBuilder::new().max_rect(exit));
+            let label = match wb.keymap.label(CommandId::ToggleFocus) {
+                Some(keys) => format!("{}  ({keys})", t.focus_exit),
+                None => t.focus_exit.to_owned(),
+            };
+            if icon_button(
+                &mut exit_ui,
+                icons::SCREEN_NORMAL,
+                &label,
+                30.0,
+                false,
+                colors,
+            )
+            .clicked()
             {
-                wb.queue.push(CommandId::ToggleNeovim);
+                wb.queue.push(CommandId::ToggleFocus);
             }
-        }
-        ui.add_space(10.0);
-        ui.separator();
-        ui.add_space(6.0);
-        let vscode = wb.vscode_file();
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(icons::CODE)
-                    .size(20.0)
-                    .color(if vscode.is_some() {
-                        colors.info
-                    } else {
-                        colors.text_muted
-                    }),
-            );
-            ui.vertical(|ui| {
-                ui.label(
-                    RichText::new("Visual Studio Code")
-                        .font(strong(13.5))
-                        .color(colors.text),
-                );
-                let text = if vscode.is_some() {
-                    t.welcome_vscode_found
-                } else {
-                    t.welcome_vscode_none
-                };
-                ui.add(
-                    egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted))
-                        .wrap(),
-                );
-            });
+            let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(column));
+            if wb.active.is_some() {
+                active_editor(wb, &mut inner, colors);
+            } else {
+                inner.vertical_centered(|ui| {
+                    ui.add_space(column.height() * 0.3);
+                    let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+                    crate::logo::paint(ui.painter(), r, true);
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(t.tip_focus).color(colors.text_muted));
+                });
+            }
         });
-    });
+}
+
+/// The suggestion of a break, the break itself, and its end.
+fn comfort(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if let Some(until) = wb.comfort.pause_until {
+        pause_screen(wb, ctx, t, colors, until);
+        return;
+    }
+    if !wb.comfort.ask {
+        return;
+    }
+    let minutes = wb.comfort.minutes(wb.now);
+    egui::Area::new(Id::unique("vyron-break"))
+        .order(Order::Foreground)
+        .anchor(Align2::RIGHT_BOTTOM, vec2(-18.0, -40.0))
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(colors.surface)
+                .stroke(Stroke::new(1.0, mix(colors.border, colors.accent, 0.4)))
+                .corner_radius(14)
+                .inner_margin(Margin::same(16))
+                .shadow(egui::Shadow {
+                    offset: [0, 10],
+                    blur: 30,
+                    spread: 0,
+                    color: Color32::from_black_alpha(90),
+                })
+                .show(ui, |ui| {
+                    ui.set_width(320.0);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(icons::COFFEE).size(22.0).color(colors.accent));
+                        ui.label(
+                            RichText::new(t.break_title)
+                                .font(strong(15.0))
+                                .color(colors.text),
+                        );
+                    });
+                    ui.add_space(4.0);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(fill(t.break_text, &[&minutes]))
+                                .size(12.5)
+                                .color(colors.text_muted),
+                        )
+                        .wrap(),
+                    );
+                    ui.add_space(10.0);
+                    ui.horizontal(|ui| {
+                        let start =
+                            Button::new(RichText::new(t.break_start).color(colors.accent_text))
+                                .fill(colors.accent)
+                                .corner_radius(9.0)
+                                .min_size(vec2(0.0, 30.0));
+                        if ui.add(start).clicked() {
+                            wb.queue.push(CommandId::TakeBreak);
+                        }
+                        let later = Button::new(t.break_later)
+                            .corner_radius(9.0)
+                            .min_size(vec2(0.0, 30.0));
+                        if ui.add(later).clicked() {
+                            wb.snooze_break();
+                        }
+                    });
+                });
+        });
+}
+
+/// The break: the screen goes quiet, a light breathes slowly, the time left
+/// counts down.
+fn pause_screen(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+    until: f64,
+) {
+    let left = (until - wb.now).max(0.0);
+    let screen = ctx.content_rect();
+    egui::Area::new(Id::unique("vyron-pause"))
+        .order(Order::Foreground)
+        .fixed_pos(screen.min)
+        .show(ctx, |ui| {
+            let (rect, _) = ui.allocate_exact_size(screen.size(), Sense::click_and_drag());
+            let painter = ui.painter();
+            painter.rect_filled(rect, 0.0, colors.base.gamma_multiply(0.97));
+            let center = rect.center() - vec2(0.0, 60.0);
+            // Breathing: in for four seconds, out for four.
+            let phase = ((wb.now % 8.0) / 8.0) as f32;
+            let breath = 0.5 - 0.5 * (phase * std::f32::consts::TAU).cos();
+            let radius = 46.0 + 26.0 * breath;
+            for (k, a) in [(1.6, 10u8), (1.3, 18), (1.0, 40)] {
+                painter.circle_filled(
+                    center,
+                    radius * k,
+                    Color32::from_rgba_unmultiplied(
+                        colors.accent.r(),
+                        colors.accent.g(),
+                        colors.accent.b(),
+                        a,
+                    ),
+                );
+            }
+            painter.text(
+                center,
+                Align2::CENTER_CENTER,
+                icons::COFFEE,
+                FontId::proportional(30.0),
+                colors.text,
+            );
+            let secs = left.ceil() as u32;
+            let time = format!("{}:{:02}", secs / 60, secs % 60);
+            painter.text(
+                center + vec2(0.0, 118.0),
+                Align2::CENTER_CENTER,
+                fill(t.break_running, &[&time]),
+                strong(26.0),
+                colors.text,
+            );
+            painter.text(
+                center + vec2(0.0, 152.0),
+                Align2::CENTER_CENTER,
+                t.eye_rest,
+                FontId::proportional(14.0),
+                colors.text_muted,
+            );
+            let button = Rect::from_center_size(center + vec2(0.0, 200.0), vec2(150.0, 34.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(button));
+            let resume = Button::new(RichText::new(t.break_resume).color(colors.text))
+                .corner_radius(10.0)
+                .min_size(button.size());
+            if child.add(resume).clicked() {
+                wb.end_break();
+            }
+        });
+    ctx.request_repaint_after(std::time::Duration::from_millis(40));
 }
 
 // ── Command palette ────────────────────────────────────────────────────
@@ -2317,11 +2549,7 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     }
     let mut open = true;
     let mut open_file = false;
-    let mut open_vscode = false;
     let themes: Vec<String> = wb.themes.all().iter().map(|t| t.name.clone()).collect();
-    let nvim_program = wb.nvim_program().map(Path::to_path_buf);
-    let vscode = wb.vscode_file().map(Path::to_path_buf);
-    let sources = wb.sources().to_vec();
     let has_paths = wb.paths.is_some();
     let screen = ctx.content_rect();
     let size = vec2(
@@ -2421,23 +2649,6 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
                                     prefs.search.clear();
                                 }
                             }
-                            ui.add_space(14.0);
-                            if has_paths && !sources.is_empty() {
-                                section_title(ui, t.sources, colors);
-                                ui.add_space(2.0);
-                                for source in &sources {
-                                    let name = source
-                                        .file_name()
-                                        .map(|n| n.to_string_lossy().into_owned())
-                                        .unwrap_or_default();
-                                    ui.label(
-                                        RichText::new(format!("{}  {name}", icons::CHECK))
-                                            .size(11.5)
-                                            .color(colors.success),
-                                    )
-                                    .on_hover_text(source.display().to_string());
-                                }
-                            }
                         });
                     });
                 // Right: the settings.
@@ -2474,16 +2685,7 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
                                         colors,
                                         shown: 0,
                                     };
-                                    settings_rows(
-                                        ui,
-                                        &mut rows,
-                                        &mut prefs,
-                                        t,
-                                        &themes,
-                                        nvim_program.as_deref(),
-                                        vscode.as_deref(),
-                                        &mut open_vscode,
-                                    );
+                                    settings_rows(ui, &mut rows, &mut prefs, t, &themes);
                                     if rows.shown == 0 {
                                         ui.label(
                                             RichText::new(t.no_results).color(colors.text_muted),
@@ -2522,9 +2724,6 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     if open_file {
         wb.queue.push(CommandId::OpenSettingsFile);
     }
-    if open_vscode && let Some(path) = vscode {
-        wb.open_path(path);
-    }
     if open {
         wb.preferences = Some(prefs);
     }
@@ -2534,16 +2733,12 @@ fn toggle(ui: &mut Ui, on: &mut bool, colors: &Palette) {
     chrome::switch(ui, on, colors);
 }
 
-#[allow(clippy::too_many_arguments)]
 fn settings_rows(
     ui: &mut Ui,
     rows: &mut Rows,
     prefs: &mut Preferences,
     t: &'static Strings,
     themes: &[String],
-    nvim_program: Option<&Path>,
-    vscode: Option<&Path>,
-    open_vscode: &mut bool,
 ) {
     use Category as C;
     let colors = rows.colors;
@@ -2839,82 +3034,34 @@ fn settings_rows(
         ui.add_space(6.0);
     }
     let d = &mut prefs.draft;
-    // Neovim.
+    // Comfort.
     rows.row(
         ui,
-        C::Neovim,
-        t.l_nvim_enabled,
-        t.d_nvim_enabled,
-        "neovim.enabled",
-        |ui| toggle(ui, &mut d.neovim.enabled, colors),
-    );
-    let colors = rows.colors;
-    rows.row(
-        ui,
-        C::Neovim,
-        t.l_nvim_path,
-        t.d_nvim_path,
-        "neovim.path",
+        C::Comfort,
+        t.l_break_every,
+        t.d_break_every,
+        "comfort.break_every",
         |ui| {
-            ui.add(
-                TextEdit::singleline(&mut d.neovim.path)
-                    .hint_text("nvim")
-                    .desired_width(f32::INFINITY),
-            );
-            let (text, color) = match nvim_program {
-                Some(p) => (fill(t.found, &[&p.display()]), colors.success),
-                None => (t.not_found.to_owned(), colors.warning),
-            };
-            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(color)).wrap());
-        },
-    );
-    let args = &mut prefs.args;
-    rows.row(
-        ui,
-        C::Neovim,
-        t.l_nvim_args,
-        t.d_nvim_args,
-        "neovim.args",
-        |ui| {
-            if ui
-                .add(
-                    TextEdit::singleline(args)
-                        .hint_text("--clean")
-                        .desired_width(f32::INFINITY)
-                        .font(egui::TextStyle::Monospace),
-                )
-                .changed()
-            {
-                d.neovim.args = args.split_whitespace().map(str::to_owned).collect();
-            }
+            ui.add(egui::Slider::new(&mut d.comfort.break_every, 0..=180).suffix(" min"));
         },
     );
     rows.row(
         ui,
-        C::Neovim,
-        t.l_neovide,
-        t.d_neovide,
-        "neovim.neovide_compatible",
-        |ui| toggle(ui, &mut d.neovim.neovide_compatible, colors),
+        C::Comfort,
+        t.l_break_length,
+        t.d_break_length,
+        "comfort.break_length",
+        |ui| {
+            ui.add(egui::Slider::new(&mut d.comfort.break_length, 1..=30).suffix(" min"));
+        },
     );
-    // VS Code.
     rows.row(
         ui,
-        C::VsCode,
-        t.l_vscode,
-        t.d_vscode,
-        "vscode.import",
-        |ui| {
-            toggle(ui, &mut d.vscode.import, colors);
-            let (text, color) = match vscode {
-                Some(p) => (fill(t.found, &[&p.display()]), colors.success),
-                None => (t.welcome_vscode_none.to_owned(), colors.text_muted),
-            };
-            ui.add(egui::Label::new(RichText::new(text).size(11.5).color(color)).wrap());
-            if vscode.is_some() && ui.button(t.open_vscode_settings).clicked() {
-                *open_vscode = true;
-            }
-        },
+        C::Comfort,
+        t.l_eye_rest,
+        t.d_eye_rest,
+        "comfort.eye_rest",
+        |ui| toggle(ui, &mut d.comfort.eye_rest, colors),
     );
     // Layout.
     for (command, key, value) in [
@@ -2985,8 +3132,9 @@ fn about(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &
         .show(ctx, |ui| {
             ui.set_width(340.0);
             ui.vertical_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
-                logo(ui.painter(), r.center(), 56.0, colors);
+                let (r, _) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
+                crate::logo::paint(ui.painter(), r, true);
+                ui.add_space(6.0);
                 ui.label(
                     RichText::new(vyron_core::NAME)
                         .font(strong(30.0))

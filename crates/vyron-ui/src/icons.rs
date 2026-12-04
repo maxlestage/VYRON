@@ -45,8 +45,6 @@ pub const LIST_TREE: &str = "\u{EB86}";
 pub const LINK: &str = "\u{EB14}";
 pub const CLEAR: &str = "\u{EABF}";
 pub const PASS: &str = "\u{EBA4}";
-pub const NEOVIM: &str = "\u{E6AE}";
-pub const VIM: &str = "\u{E62B}";
 pub const ADD: &str = "\u{EA60}";
 pub const SYNC: &str = "\u{EA77}";
 pub const KEYWORD: &str = "\u{EB62}";
@@ -56,3 +54,15 @@ pub const STAR: &str = "\u{EB59}";
 pub const LIGHTBULB: &str = "\u{EA61}";
 /// A chevron pointing down.
 pub const CHEVRON_DOWN: &str = "\u{EAB4}";
+/// An eye: rest for the eyes.
+pub const EYE: &str = "\u{EA70}";
+/// A cup: a break.
+pub const COFFEE: &str = "\u{EC15}";
+/// A watch: the time of work.
+pub const WATCH: &str = "\u{EB7C}";
+/// Focus mode: the whole screen for the code.
+pub const SCREEN_FULL: &str = "\u{EB4C}";
+/// Leaving focus mode.
+pub const SCREEN_NORMAL: &str = "\u{EB4D}";
+/// A theme.
+pub const PAINTCAN: &str = "\u{EB2A}";

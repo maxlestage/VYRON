@@ -23,6 +23,8 @@ pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
 /// The colors of the editor, taken from the theme.
 #[derive(Debug, Clone, Copy)]
 pub struct Palette {
+    /// Around the islands: the frame of the window, darker than all.
+    pub base: Color32,
     /// Behind the text.
     pub background: Color32,
     /// Panels.
@@ -57,13 +59,22 @@ pub struct Palette {
     pub success: Color32,
     /// Information.
     pub info: Color32,
+    /// The colors of the code, in the order of [`Kind::ALL`](crate::highlight::Kind::ALL).
+    pub code: [Color32; 36],
 }
 
 impl Palette {
     /// The colors of a theme.
     pub fn of(theme: &Theme) -> Palette {
         let c = &theme.colors;
-        Palette {
+        let dark = theme.kind == ThemeKind::Dark;
+        let base = if dark {
+            mix(color(c.background), Color32::BLACK, 0.42)
+        } else {
+            mix(color(c.surface), color(c.text), 0.055)
+        };
+        let mut p = Palette {
+            base,
             background: color(c.background),
             surface: color(c.surface),
             surface_alt: color(c.surface_alt),
@@ -81,14 +92,52 @@ impl Palette {
             warning: color(c.warning),
             success: color(c.success),
             info: color(c.info),
+            code: [Color32::TRANSPARENT; 36],
+        };
+        for (i, kind) in crate::highlight::Kind::ALL.iter().enumerate() {
+            p.code[i] = theme
+                .syntax
+                .get(kind.key())
+                .map_or_else(|| p.derived(*kind), |c| color(*c));
         }
+        p
     }
 
     /// The color of a piece of code.
     pub fn syntax(&self, kind: crate::highlight::Kind) -> Color32 {
+        crate::highlight::Kind::ALL
+            .iter()
+            .position(|k| *k == kind)
+            .map_or(self.text, |i| self.code[i])
+    }
+
+    /// A color for a kind of code the theme does not color, made from its
+    /// other colors.
+    fn derived(&self, kind: crate::highlight::Kind) -> Color32 {
         use crate::highlight::Kind as K;
         match kind {
             K::Text => self.text,
+            K::Control => mix(self.accent, self.error, 0.55),
+            K::Operator => mix(self.info, self.text, 0.35),
+            K::Bracket(0) => self.warning,
+            K::Bracket(1) => mix(self.accent, self.text, 0.15),
+            K::Bracket(_) => self.info,
+            K::Builtin => mix(self.error, self.warning, 0.6),
+            K::FunctionDef => self.info,
+            K::Method => mix(self.info, self.accent, 0.3),
+            K::Parameter => mix(self.warning, self.error, 0.25),
+            K::Variable => mix(self.accent, self.text, 0.6),
+            K::Namespace => mix(self.text_muted, self.text, 0.35),
+            K::Escape => self.info,
+            K::Interpolation => self.warning,
+            K::DocComment => mix(self.text_muted, self.background, 0.02),
+            K::Todo => self.warning,
+            K::Attribute => mix(self.accent, self.text, 0.3),
+            K::Lifetime => mix(self.error, self.accent, 0.5),
+            K::Strong => mix(self.warning, self.error, 0.4),
+            K::Link | K::Url => self.info,
+            K::Code => self.success,
+            K::Quote => self.text_muted,
             K::Keyword => mix(self.accent, self.text, 0.12),
             K::Type => mix(self.info, self.text, 0.22),
             K::Function => mix(self.info, self.accent, 0.42),
@@ -106,8 +155,7 @@ impl Palette {
     }
 }
 
-/// The icons of Nerd Fonts (MIT license): the symbols that Neovim plugins
-/// draw (file types, Git, diagnostics) when the font of the user has none.
+/// The icons of Nerd Fonts (MIT license): file types, Git, diagnostics.
 const NERD_SYMBOLS: &[u8] = include_bytes!("../fonts/SymbolsNerdFontMono-Regular.ttf");
 
 /// Inter (SIL Open Font License), the font of the interface: its Latin letters.
@@ -137,12 +185,6 @@ pub fn icon(size: f32) -> egui::FontId {
 /// The fonts of VYRON: egui's, with Hack as a last resort for the
 /// interface, so that every symbol of the interface has a glyph.
 pub fn fonts() -> egui::FontDefinitions {
-    fonts_with(None)
-}
-
-/// The fonts of VYRON, and those of Neovim's screen: `nvim` (a font of the
-/// user, as `guifont` asks), then Hack, the Nerd Font symbols and emoji.
-pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
@@ -188,27 +230,6 @@ pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
     fonts
         .families
         .insert(FontFamily::Name(STRONG.into()), strong_family);
-    let monospace = fonts
-        .families
-        .get(&FontFamily::Monospace)
-        .cloned()
-        .unwrap_or_default();
-    let mut screen = Vec::new();
-    if let Some((name, bytes)) = nvim {
-        let key = format!("user:{name}");
-        fonts
-            .font_data
-            .insert(key.clone(), Arc::new(FontData::from_owned(bytes)));
-        screen.push(key);
-    }
-    for f in monospace
-        .iter()
-        .chain(std::iter::once(&"nerd-symbols".to_owned()))
-    {
-        if !screen.contains(f) {
-            screen.push(f.clone());
-        }
-    }
     if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
         family.push("nerd-symbols".to_owned());
     }
@@ -223,9 +244,6 @@ pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
     fonts
         .families
         .insert(FontFamily::Name(MONO_ITALIC_FAMILY.into()), italic);
-    fonts
-        .families
-        .insert(FontFamily::Name(crate::nvim_view::FAMILY.into()), screen);
     fonts
 }
 
@@ -276,7 +294,7 @@ pub fn visuals(theme: &Theme) -> Visuals {
         Visuals::light()
     };
     v.override_text_color = None;
-    v.panel_fill = p.surface;
+    v.panel_fill = p.base;
     v.window_fill = p.surface;
     v.window_stroke = Stroke::new(1.0, p.border);
     v.window_corner_radius = CornerRadius::same(12);
@@ -359,7 +377,7 @@ mod tests {
         for theme in ThemeSet::built_in().all() {
             let v = visuals(theme);
             assert_eq!(v.dark_mode, theme.kind == ThemeKind::Dark, "{}", theme.name);
-            assert_eq!(v.panel_fill, color(theme.colors.surface));
+            assert_eq!(v.panel_fill, Palette::of(theme).base);
         }
     }
 

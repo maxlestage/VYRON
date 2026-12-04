@@ -93,7 +93,7 @@ fn lay_out(
             return;
         }
         let format = TextFormat {
-            font_id: if kind == Kind::Comment {
+            font_id: if kind.italic() {
                 italic.clone()
             } else {
                 font.clone()
