@@ -157,10 +157,27 @@ fr = {
   }
   apercu_eyebrow: "Phase 1 en cours"
   apercu_titre: "Les fondations tournent déjà."
-  apercu_lead: "Une vraie capture de VYRON aujourd'hui, pas une maquette : six crates Rust, une fenêtre egui et le moteur d'édition propre à VYRON."
-  apercu_alt: "Capture d'écran de VYRON : l'explorateur du projet à gauche, le fichier rope.rs ouvert dans l'éditeur avec quatre lignes sélectionnées, l'inspecteur du fichier à droite et la barre d'état en bas."
-  apercu_legende: "VYRON 0.1 sous Linux, thème VYRON Dark."
-  apercu_points: ["Ouvrir un dossier ou des fichiers, aussi par glisser-déposer" "Éditer, annuler, rétablir, sélectionner à la souris et au clavier" "Enregistrer sans jamais laisser un fichier à moitié écrit" "UTF-8 ou UTF-16, LF ou CRLF : chaque fichier garde les siens" "Palette de commandes, préférences, trois thèmes, trois langues" "Testé à chaque envoi, compilé pour Linux, Windows et macOS"]
+  apercu_lead: "Une vraie capture de VYRON aujourd'hui, pas une maquette : sept crates Rust, une fenêtre egui, le moteur d'édition propre à VYRON et sa coloration."
+  apercu_alt: "Capture d'écran de VYRON : les éditeurs ouverts et l'explorateur du projet à gauche, avec Cargo.lock imbriqué sous Cargo.toml ; le fichier rope.rs coloré dans l'éditeur, trois lignes sélectionnées, et la minimap à droite ; la barre d'état en bas."
+  apercu_legende: "VYRON 0.1 sous Linux, thème VYRON Dark, police JetBrains Mono."
+  apercu_points: ["Ouvrir un dossier ou des fichiers, aussi par glisser-déposer" "Coloration de 23 langages, minimap avec le nom des sections, guides d'indentation" "Éditer, annuler, rétablir, avec un curseur qui glisse" "Enregistrer sans jamais laisser un fichier à moitié écrit, chaque fichier garde son encodage et ses fins de ligne" "Votre vrai Neovim dans la fenêtre, avec vos plugins, comme dans Neovide" "Vos réglages de VS Code repris, l'imbrication des fichiers comprise" "Palette de commandes, préférences avec recherche, trois thèmes, trois langues" "Testé à chaque envoi, compilé pour Linux, Windows et macOS"]
+  habitudes_eyebrow: "Neovim · Neovide · VS Code"
+  habitudes_titre: "Vos habitudes viennent avec vous."
+  habitudes_lead: "VYRON lance votre vrai Neovim dans sa fenêtre et lit les réglages de VS Code : vos plugins, votre thème et vos raccourcis sont là dès le premier jour."
+  habitudes_alt: "Capture d'écran de VYRON en mode Neovim : l'explorateur du projet à gauche ; à droite, Neovim avec la configuration de l'utilisateur, ses numéros de ligne relatifs, ses guides d'indentation et sa barre d'état lualine en mode V-LINE ; la barre d'état de VYRON affiche VISUAL."
+  habitudes_legende: "Le mode Neovim : la configuration et les plugins de l'utilisateur, sans rien changer."
+  habitudes_points: ["Le même init.lua et les mêmes plugins que dans Neovide ou le terminal : lazy.nvim, Treesitter, LSP, Telescope" "g:neovide est défini : les blocs « if vim.g.neovide » s'appliquent, guifont et neovide_scale_factor compris" "VYRON trouve Neovim comme Neovide : NEOVIM_BIN, le config.toml de Neovide, puis le PATH" "L'explorateur suit le fichier de Neovim, et un clic dans l'explorateur l'ouvre dans Neovim"]
+  reglages_titre: "Collez vos réglages VS Code, VYRON comprend."
+  reglages: {
+    label: "Conversion des réglages de VS Code"
+    astuce: "Touchez une valeur pour la changer."
+    json: "settings.json de VS Code"
+    toml: "settings.toml de VYRON"
+    arbre: "L'explorateur"
+    defaut: "# Rien à écrire : ce sont déjà les réglages de VYRON."
+    note: "VYRON lit votre settings.json au démarrage, puis le .vscode/settings.json du projet : ce fichier ne garde que ce qui diffère."
+    changer: "Changer"
+  }
   budget_eyebrow: "Une image, une frappe"
   budget_titre: "Chaque frappe tient dans une image."
   budget_lead: "Choisissez la fréquence de l'écran et la taille du fichier : le budget d'une image est fixe, et la coloration incrémentale garde la frappe dedans, même sur un million de lignes."
@@ -330,10 +347,27 @@ en = {
   }
   apercu_eyebrow: "Phase 1 in progress"
   apercu_titre: "The foundations already run."
-  apercu_lead: "A real screenshot of VYRON today, not a mock-up: six Rust crates, an egui window and VYRON's own editing engine."
-  apercu_alt: "Screenshot of VYRON: the project explorer on the left, the file rope.rs open in the editor with four lines selected, the file inspector on the right and the status bar at the bottom."
-  apercu_legende: "VYRON 0.1 on Linux, VYRON Dark theme."
-  apercu_points: ["Open a folder or files, also by drag and drop" "Edit, undo, redo, select with the mouse and the keyboard" "Save without ever leaving a half-written file" "UTF-8 or UTF-16, LF or CRLF: each file keeps its own" "Command palette, preferences, three themes, three languages" "Tested on every push, built for Linux, Windows and macOS"]
+  apercu_lead: "A real screenshot of VYRON today, not a mock-up: seven Rust crates, an egui window, VYRON's own editing engine and its highlighting."
+  apercu_alt: "Screenshot of VYRON: the open editors and the project explorer on the left, with Cargo.lock nested under Cargo.toml; the file rope.rs highlighted in the editor, three lines selected, and the minimap on the right; the status bar at the bottom."
+  apercu_legende: "VYRON 0.1 on Linux, VYRON Dark theme, JetBrains Mono font."
+  apercu_points: ["Open a folder or files, also by drag and drop" "Highlighting for 23 languages, a minimap with the names of sections, indentation guides" "Edit, undo, redo, with a caret that glides" "Save without ever leaving a half-written file; each file keeps its encoding and line endings" "Your real Neovim in the window, with your plugins, as in Neovide" "Your VS Code settings taken over, file nesting included" "Command palette, searchable preferences, three themes, three languages" "Tested on every push, built for Linux, Windows and macOS"]
+  habitudes_eyebrow: "Neovim · Neovide · VS Code"
+  habitudes_titre: "Your habits come with you."
+  habitudes_lead: "VYRON runs your real Neovim in its window and reads the settings of VS Code: your plugins, your theme and your shortcuts are there from day one."
+  habitudes_alt: "Screenshot of VYRON in Neovim mode: the project explorer on the left; on the right, Neovim with the user's configuration, relative line numbers, indentation guides and a lualine status line in V-LINE mode; VYRON's status bar shows VISUAL."
+  habitudes_legende: "Neovim mode: the user's configuration and plugins, unchanged."
+  habitudes_points: ["The same init.lua and plugins as in Neovide or the terminal: lazy.nvim, Treesitter, LSP, Telescope" "g:neovide is set: the “if vim.g.neovide” blocks apply, guifont and neovide_scale_factor included" "VYRON finds Neovim the way Neovide does: NEOVIM_BIN, Neovide's config.toml, then the PATH" "The explorer follows Neovim's file, and a click in the explorer opens it in Neovim"]
+  reglages_titre: "Bring your VS Code settings, VYRON understands."
+  reglages: {
+    label: "Converting VS Code settings"
+    astuce: "Tap a value to change it."
+    json: "VS Code settings.json"
+    toml: "VYRON settings.toml"
+    arbre: "The explorer"
+    defaut: "# Nothing to write: these are already VYRON's settings."
+    note: "VYRON reads your settings.json at startup, then the project's .vscode/settings.json: this file only keeps what differs."
+    changer: "Change"
+  }
   budget_eyebrow: "One frame, one keystroke"
   budget_titre: "Every keystroke fits in a frame."
   budget_lead: "Choose the refresh rate of the screen and the size of the file: the budget of a frame is fixed, and incremental highlighting keeps the keystroke inside it, even on a million lines."
@@ -503,10 +537,27 @@ es = {
   }
   apercu_eyebrow: "Fase 1 en curso"
   apercu_titre: "Los cimientos ya funcionan."
-  apercu_lead: "Una captura real de VYRON hoy, no una maqueta: seis crates de Rust, una ventana egui y el motor de edición propio de VYRON."
-  apercu_alt: "Captura de pantalla de VYRON: el explorador del proyecto a la izquierda, el archivo rope.rs abierto en el editor con cuatro líneas seleccionadas, el inspector del archivo a la derecha y la barra de estado abajo."
-  apercu_legende: "VYRON 0.1 en Linux, tema VYRON Dark."
-  apercu_points: ["Abrir una carpeta o archivos, también arrastrando" "Editar, deshacer, rehacer, seleccionar con el ratón y el teclado" "Guardar sin dejar nunca un archivo a medio escribir" "UTF-8 o UTF-16, LF o CRLF: cada archivo conserva los suyos" "Paleta de comandos, preferencias, tres temas, tres idiomas" "Probado en cada envío, compilado para Linux, Windows y macOS"]
+  apercu_lead: "Una captura real de VYRON hoy, no una maqueta: siete crates de Rust, una ventana egui, el motor de edición propio de VYRON y su coloreado."
+  apercu_alt: "Captura de pantalla de VYRON: los editores abiertos y el explorador del proyecto a la izquierda, con Cargo.lock anidado bajo Cargo.toml; el archivo rope.rs coloreado en el editor, tres líneas seleccionadas, y el minimapa a la derecha; la barra de estado abajo."
+  apercu_legende: "VYRON 0.1 en Linux, tema VYRON Dark, fuente JetBrains Mono."
+  apercu_points: ["Abrir una carpeta o archivos, también arrastrando" "Coloreado de 23 lenguajes, minimapa con el nombre de las secciones, guías de sangría" "Editar, deshacer, rehacer, con un cursor que se desliza" "Guardar sin dejar nunca un archivo a medio escribir; cada archivo conserva su codificación y sus finales de línea" "Su Neovim real en la ventana, con sus plugins, como en Neovide" "Sus ajustes de VS Code retomados, anidación de archivos incluida" "Paleta de comandos, preferencias con búsqueda, tres temas, tres idiomas" "Probado en cada envío, compilado para Linux, Windows y macOS"]
+  habitudes_eyebrow: "Neovim · Neovide · VS Code"
+  habitudes_titre: "Sus costumbres vienen con usted."
+  habitudes_lead: "VYRON lanza su Neovim real en su ventana y lee los ajustes de VS Code: sus plugins, su tema y sus atajos están ahí desde el primer día."
+  habitudes_alt: "Captura de pantalla de VYRON en modo Neovim: el explorador del proyecto a la izquierda; a la derecha, Neovim con la configuración del usuario, números de línea relativos, guías de sangría y una barra de estado lualine en modo V-LINE; la barra de estado de VYRON muestra VISUAL."
+  habitudes_legende: "El modo Neovim: la configuración y los plugins del usuario, sin cambiar nada."
+  habitudes_points: ["El mismo init.lua y los mismos plugins que en Neovide o el terminal: lazy.nvim, Treesitter, LSP, Telescope" "g:neovide está definido: los bloques «if vim.g.neovide» se aplican, guifont y neovide_scale_factor incluidos" "VYRON encuentra Neovim como Neovide: NEOVIM_BIN, el config.toml de Neovide y luego el PATH" "El explorador sigue el archivo de Neovim, y un clic en el explorador lo abre en Neovim"]
+  reglages_titre: "Traiga sus ajustes de VS Code, VYRON los entiende."
+  reglages: {
+    label: "Conversión de los ajustes de VS Code"
+    astuce: "Toque un valor para cambiarlo."
+    json: "settings.json de VS Code"
+    toml: "settings.toml de VYRON"
+    arbre: "El explorador"
+    defaut: "# Nada que escribir: ya son los ajustes de VYRON."
+    note: "VYRON lee su settings.json al arrancar, y luego el .vscode/settings.json del proyecto: este archivo solo guarda lo que difiere."
+    changer: "Cambiar"
+  }
   budget_eyebrow: "Un fotograma, una pulsación"
   budget_titre: "Cada pulsación cabe en un fotograma."
   budget_lead: "Elige la frecuencia de la pantalla y el tamaño del archivo: el presupuesto de un fotograma es fijo, y el resaltado incremental mantiene la pulsación dentro, incluso con un millón de líneas."
