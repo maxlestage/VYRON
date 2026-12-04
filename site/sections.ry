@@ -7,6 +7,7 @@ use icones
 use coloration
 use mise_en_page
 use client/palette
+use client/chercher
 use client/assistant
 use client/themes
 
@@ -228,7 +229,10 @@ fn recherche(t) = bloc("recherche" "section-search" [
       intro(t "recherche" t.rech_eyebrow t.rech_titre t.rech_lead false)
       ul({class: "check-list cols-2"} t.rech_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.loupe p]) })
     ])
-    div({class: "reveal" style: {"--i": 2}}, [island(palette.component {textes: t.palette})])
+    div({class: "rech-demos"}, [
+      div({class: "reveal" style: {"--i": 2}}, [island(palette.component {textes: t.palette})])
+      div({class: "reveal" style: {"--i": 3}}, [island(chercher.component {textes: t.chercher})])
+    ])
   ])
 ])
 
