@@ -119,6 +119,41 @@ pub enum Confirm {
     Quit,
 }
 
+/// Breaks and rest for the eyes: the clock of the work.
+///
+/// Times are seconds of egui's clock. A stretch of work starts when VYRON
+/// opens, after a break, or after five minutes without touching anything.
+#[derive(Debug, Clone, Default)]
+pub struct Comfort {
+    /// When the current stretch of work began.
+    pub since: Option<f64>,
+    /// The last time the user did something.
+    pub last_input: f64,
+    /// When the eyes last rested.
+    pub eyes: f64,
+    /// The card that suggests a break is shown.
+    pub ask: bool,
+    /// No suggestion before this time.
+    pub snooze: f64,
+    /// A break runs until this time.
+    pub pause_until: Option<f64>,
+    /// The reminder to look far away shows until this time.
+    pub eye_until: Option<f64>,
+}
+
+impl Comfort {
+    /// Minutes of work in the current stretch.
+    pub fn minutes(&self, now: f64) -> u32 {
+        self.since.map_or(0, |s| ((now - s) / 60.0).max(0.0) as u32)
+    }
+}
+
+/// Without input for this long, the user was taking a break.
+const IDLE_IS_A_BREAK: f64 = 300.0;
+/// The eyes rest every 20 minutes, for 20 seconds.
+const EYE_EVERY: f64 = 20.0 * 60.0;
+const EYE_FOR: f64 = 20.0;
+
 /// A message in the status bar.
 #[derive(Debug, Clone)]
 pub struct Message {
@@ -171,23 +206,16 @@ pub struct Workbench {
     pub(crate) queue: Vec<CommandId>,
     applied: Option<(String, f32)>,
     fonts_set: bool,
-    /// The fonts asked for Neovim's screen, as they were last applied.
-    nvim_fonts: Option<Vec<String>>,
-    pub(crate) nvim_font_size: f32,
-    pub(crate) nvim: Option<crate::nvim_view::NvimView>,
-    nvim_pending: bool,
-    nvim_announced: bool,
-    nvim_followed: Option<PathBuf>,
-    quit_after_nvim: bool,
-    pub(crate) neovide: vyron_nvim::NeovideConfig,
-    /// Where Neovim was found, with the settings in effect.
-    nvim_found: Option<PathBuf>,
-    /// The settings files that were read, in order.
-    sources: Vec<PathBuf>,
     title: String,
     pub(crate) focus_editor: bool,
     /// Whether the "Open Editors" part of the explorer is unfolded.
     pub(crate) open_editors: bool,
+    /// Only the code is shown.
+    pub focus: bool,
+    /// Breaks and rest for the eyes.
+    pub comfort: Comfort,
+    /// The time of the frame being drawn, on egui's clock.
+    pub(crate) now: f64,
 }
 
 impl Workbench {
@@ -251,28 +279,14 @@ impl Workbench {
             queue: Vec::new(),
             applied: None,
             fonts_set: false,
-            nvim_fonts: None,
-            nvim_font_size: 14.0,
-            nvim: None,
-            nvim_pending: false,
-            nvim_announced: false,
-            nvim_followed: None,
-            quit_after_nvim: false,
-            neovide: vyron_nvim::NeovideConfig::default(),
-            nvim_found: None,
-            sources: Vec::new(),
             title: String::new(),
             focus_editor: false,
             open_editors: true,
+            focus: false,
+            comfort: Comfort::default(),
+            now: 0.0,
         };
         wb.load_settings(theme_problems);
-        if wb.paths.is_some() {
-            wb.neovide = vyron_nvim::neovide_config_file()
-                .map(|p| vyron_nvim::NeovideConfig::read(&p))
-                .unwrap_or_default();
-            wb.nvim_found = vyron_nvim::find_program(&wb.settings.neovim.path, &wb.neovide);
-        }
-        wb.nvim_pending = wb.settings.neovim.enabled;
         if let Some(folder) = options.folder {
             wb.open_folder(folder);
         }
@@ -373,7 +387,6 @@ impl Workbench {
                 let loaded = Settings::load(paths, project.as_deref());
                 problems.extend(loaded.problems);
                 self.settings = loaded.settings;
-                self.sources = loaded.sources;
             }
             None => self.settings = self.user.clone(),
         }
@@ -409,24 +422,6 @@ impl Workbench {
             doc.buffer.indent = indent;
         }
         self.keymap_mac = None;
-        if self.paths.is_some() {
-            self.nvim_found = vyron_nvim::find_program(&self.settings.neovim.path, &self.neovide);
-        }
-    }
-
-    /// Where Neovim is, if it was found.
-    pub(crate) fn nvim_program(&self) -> Option<&Path> {
-        self.nvim_found.as_deref()
-    }
-
-    /// The settings of Visual Studio Code, if there are some.
-    pub(crate) fn vscode_file(&self) -> Option<&Path> {
-        self.paths.as_ref().and_then(|p| p.vscode.as_deref())
-    }
-
-    /// The settings files that were read, in order.
-    pub(crate) fn sources(&self) -> &[PathBuf] {
-        &self.sources
     }
 
     /// Changes the user's settings, saves them, and applies them.
@@ -509,9 +504,6 @@ impl Workbench {
             return;
         }
         tracing::info!("opening the folder {}", folder.display());
-        if let Some(view) = &self.nvim {
-            view.nvim.cd(&folder);
-        }
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.tree = Some(tree);
@@ -593,11 +585,6 @@ impl Workbench {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         if path.is_dir() {
             self.open_folder(path);
-            return;
-        }
-        if let Some(view) = &mut self.nvim {
-            view.nvim.open(&path);
-            view.focused_once = false;
             return;
         }
         if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
@@ -712,10 +699,7 @@ impl Workbench {
 
     /// Asks to quit; asks first if documents have changes.
     pub fn quit(&mut self) {
-        if let Some(view) = &self.nvim {
-            view.nvim.quit();
-            self.quit_after_nvim = true;
-        } else if self.dirty_count() > 0 {
+        if self.dirty_count() > 0 {
             self.confirm = Some(Confirm::Quit);
         } else {
             self.closing = true;
@@ -987,115 +971,114 @@ impl Workbench {
                 }
             }
             CommandId::RefreshExplorer => self.refresh_explorer(),
-            CommandId::ToggleNeovim => {
-                if let Some(view) = &self.nvim {
-                    // Neovim asks about its unsaved buffers, then exits.
-                    view.nvim.quit();
-                    self.change_settings(|s| s.neovim.enabled = false);
-                } else {
-                    self.change_settings(|s| s.neovim.enabled = true);
-                    self.nvim_pending = true;
-                }
-            }
+            CommandId::ToggleFocus => self.focus = !self.focus,
+            CommandId::TakeBreak => self.start_break(),
             CommandId::About => self.about = true,
         }
     }
 
-    // ── Neovim ──────────────────────────────────────────────────────────
+    // ── Comfort ─────────────────────────────────────────────────────────
 
-    /// Whether the editor is a real Neovim.
-    pub fn neovim_running(&self) -> bool {
-        self.nvim.is_some()
+    /// Starts a break now.
+    pub fn start_break(&mut self) {
+        let minutes = f64::from(self.settings.comfort.break_length.max(1));
+        self.comfort.pause_until = Some(self.now + minutes * 60.0);
+        self.comfort.ask = false;
+        self.comfort.eye_until = None;
     }
 
-    /// Starts Neovim with the configuration of the user.
-    fn start_nvim(&mut self) {
-        self.nvim_pending = false;
-        let t = self.strings();
-        let Some(program) = vyron_nvim::find_program(&self.settings.neovim.path, &self.neovide)
-        else {
-            self.say(Level::Error, t.nvim_not_found.to_owned());
-            return;
-        };
-        let files = self
-            .active_document()
-            .and_then(|d| d.path.clone())
-            .into_iter()
-            .collect();
-        let repaint = self.repaint.clone();
-        let config = vyron_nvim::Config {
-            program,
-            args: self.settings.neovim.args.clone(),
-            cwd: self.tree.as_ref().map(|t| t.root().to_path_buf()),
-            files,
-            neovide: self.settings.neovim.neovide_compatible,
-            size: (120, 40),
-        };
-        match vyron_nvim::Neovim::start(config, move || {
-            if let Some(ctx) = repaint.get() {
-                ctx.request_repaint();
-            }
-        }) {
-            Ok(nvim) => {
-                tracing::info!("neovim: {}", nvim.program().display());
-                self.nvim = Some(crate::nvim_view::NvimView::new(nvim));
-                self.nvim_announced = false;
-            }
-            Err(e) => self.say(Level::Error, fill(t.nvim_error, &[&e])),
-        }
+    /// Asks again for a break in 10 minutes.
+    pub fn snooze_break(&mut self) {
+        self.comfort.ask = false;
+        self.comfort.snooze = self.now + 600.0;
     }
 
-    /// Takes what Neovim sent; notices when it exits.
-    fn poll_nvim(&mut self) {
-        if self.nvim_pending && self.repaint.get().is_some() {
-            self.start_nvim();
+    /// Ends the break: a new stretch of work starts.
+    pub fn end_break(&mut self) {
+        self.comfort.pause_until = None;
+        self.comfort.since = Some(self.now);
+        self.comfort.eyes = self.now;
+        self.comfort.snooze = 0.0;
+        let text = self.strings().break_over.to_owned();
+        self.say(Level::Info, text);
+    }
+
+    /// Counts the time of work, and says when to rest.
+    fn comfort_tick(&mut self, ctx: &egui::Context) {
+        let (now, active) = ctx.input(|i| {
+            let active = i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    egui::Event::Key { .. }
+                        | egui::Event::Text(_)
+                        | egui::Event::PointerButton { .. }
+                        | egui::Event::MouseWheel { .. }
+                )
+            });
+            (i.time, active)
+        });
+        self.now = now;
+        let c = &mut self.comfort;
+        if c.since.is_none() {
+            c.since = Some(now);
+            c.eyes = now;
+            c.last_input = now;
         }
-        let Some(view) = &mut self.nvim else {
-            return;
-        };
-        view.nvim.poll();
-        let version = view.nvim.version().map(String::from);
-        let error = view.nvim.error().map(String::from);
-        let current = view.nvim.current_file().map(Path::to_path_buf);
-        if view.nvim.exited() {
-            self.nvim = None;
-            self.nvim_fonts = None;
-            self.say(Level::Info, self.strings().nvim_exited.to_owned());
-            if self.quit_after_nvim {
-                self.quit_after_nvim = false;
-                self.quit();
+        if let Some(until) = c.pause_until {
+            if now >= until {
+                self.end_break();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(250));
             }
             return;
         }
-        if !self.nvim_announced
-            && let Some(version) = version
-        {
-            self.nvim_announced = true;
-            let t = self.strings();
-            match error {
-                Some(e) => self.say(Level::Error, fill(t.nvim_error, &[&e])),
-                None => self.say(Level::Info, fill(t.nvim_started, &[&version])),
+        if active {
+            if now - c.last_input > IDLE_IS_A_BREAK {
+                c.since = Some(now);
+                c.eyes = now;
+                c.ask = false;
+            }
+            c.last_input = now;
+        }
+        let settings = self.settings.comfort.clone();
+        let mut next = f64::INFINITY;
+        if settings.break_every > 0 && !c.ask {
+            let due =
+                (c.since.unwrap_or(now) + f64::from(settings.break_every) * 60.0).max(c.snooze);
+            if now >= due {
+                c.ask = true;
+            } else {
+                next = next.min(due);
             }
         }
-        if current != self.nvim_followed {
-            if let (Some(tree), Some(file)) = (&mut self.tree, &current)
-                && file.starts_with(tree.root())
-            {
-                let read = tree.reveal(file);
-                self.read_dirs(read);
+        if settings.eye_rest {
+            match c.eye_until {
+                Some(until) if now >= until => c.eye_until = None,
+                Some(until) => next = next.min(until),
+                None => {
+                    let due = c.eyes + EYE_EVERY;
+                    if now >= due {
+                        c.eye_until = Some(now + EYE_FOR);
+                        c.eyes = now;
+                        next = next.min(now + 1.0);
+                    } else {
+                        next = next.min(due);
+                    }
+                }
             }
-            self.nvim_followed = current;
+        } else {
+            c.eye_until = None;
         }
-    }
-
-    /// The screen of Neovim, as text (for tests and scripts).
-    pub fn neovim_screen(&self) -> Option<String> {
-        Some(self.nvim.as_ref()?.nvim.screen().text())
-    }
-
-    /// The file of the current buffer of Neovim.
-    pub(crate) fn nvim_file(&self) -> Option<&Path> {
-        self.nvim.as_ref()?.nvim.current_file()
+        // The minutes shown in the status bar change once a minute.
+        let minute = c.since.unwrap_or(now) + f64::from(c.minutes(now) + 1) * 60.0;
+        next = next.min(minute);
+        if c.eye_until.is_some() {
+            next = next.min(now + 1.0);
+        }
+        if next.is_finite() {
+            let wait = (next - now).max(0.25);
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait));
+        }
     }
 
     // ── The frame ───────────────────────────────────────────────────────
@@ -1105,10 +1088,10 @@ impl Workbench {
         let ctx = ui.ctx().clone();
         let _ = self.repaint.set(ctx.clone());
         self.poll();
-        self.poll_nvim();
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.handle_shortcuts(&ctx);
+        self.comfort_tick(&ctx);
         crate::view::draw(self, ui);
         for command in std::mem::take(&mut self.queue) {
             self.run(command);
@@ -1130,17 +1113,9 @@ impl Workbench {
     }
 
     fn apply_look(&mut self, ctx: &egui::Context) {
-        let wanted = self.nvim.as_ref().map(|view| {
-            let (families, size) =
-                view.font(&self.neovide, self.settings.appearance.editor_font_size);
-            self.nvim_font_size = size.clamp(4.0, 96.0);
-            families
-        });
-        if !self.fonts_set || (wanted.is_some() && wanted != self.nvim_fonts) {
-            let loaded = wanted.as_deref().and_then(crate::nvim_view::load_font);
-            ctx.set_fonts(look::fonts_with(loaded));
+        if !self.fonts_set {
+            ctx.set_fonts(look::fonts());
             self.fonts_set = true;
-            self.nvim_fonts = wanted;
         }
         let theme = self.theme().clone();
         let scale = self.settings.appearance.ui_scale;
@@ -1169,12 +1144,7 @@ impl Workbench {
 
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
-            if let Some(view) = &self.nvim {
-                // As in Neovide: Neovim asks about its unsaved buffers first.
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                view.nvim.quit();
-                self.quit_after_nvim = true;
-            } else if self.dirty_count() > 0 {
+            if self.dirty_count() > 0 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.confirm = Some(Confirm::Quit);
             } else {
@@ -1202,15 +1172,8 @@ impl Workbench {
             .map(|d| egui::Id::unique(("vyron-editor", d.id)));
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
-        let nvim_focused = self.nvim.is_some() && focused == Some(crate::nvim_view::screen_id());
         let bindings = self.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
-            // Neovim gets every key, as in Neovide, but these.
-            if nvim_focused
-                && !matches!(command, CommandId::CommandPalette | CommandId::ToggleNeovim)
-            {
-                continue;
-            }
             let local = matches!(
                 command,
                 CommandId::Undo | CommandId::Redo | CommandId::SelectAll
@@ -1231,14 +1194,7 @@ impl Workbench {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
-        if let Some(view) = &self.nvim {
-            let title = &view.nvim.screen().title;
-            if !title.is_empty() {
-                parts.push(title.clone());
-            } else if let Some(file) = view.nvim.current_file().and_then(|f| f.file_name()) {
-                parts.push(file.to_string_lossy().into_owned());
-            }
-        } else if let Some(doc) = self.active_document() {
+        if let Some(doc) = self.active_document() {
             let dirty = if doc.is_dirty() { "● " } else { "" };
             parts.push(format!("{dirty}{}", doc.title()));
         }

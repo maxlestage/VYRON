@@ -3,40 +3,9 @@
 
 use crate::look::{Palette, mix, strong};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Pos2, Rect, Response, Role, Sense, Stroke, StrokeKind,
-    Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, CornerRadius, FontId, Response, Role, Sense, Stroke, StrokeKind, Ui,
+    WidgetInfo, pos2, vec2,
 };
-
-/// The diamond of VYRON, in the colors of the theme, from violet to cyan.
-pub fn logo(painter: &egui::Painter, center: Pos2, size: f32, colors: &Palette) {
-    let h = size / 2.0;
-    let top = center + vec2(0.0, -h);
-    let right = center + vec2(h * 0.82, 0.0);
-    let bottom = center + vec2(0.0, h);
-    let left = center + vec2(-h * 0.82, 0.0);
-    let a = colors.accent;
-    let b = colors.info;
-    let mut mesh = egui::Mesh::default();
-    mesh.colored_vertex(top, mix(a, b, 0.75));
-    mesh.colored_vertex(right, b);
-    mesh.colored_vertex(bottom, mix(a, b, 0.15));
-    mesh.colored_vertex(left, a);
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
-    // A facet of light.
-    let inner = 0.42;
-    painter.add(egui::Shape::convex_polygon(
-        vec![
-            center + (top - center) * inner,
-            center + (right - center) * inner,
-            center + (bottom - center) * inner,
-            center + (left - center) * inner,
-        ],
-        Color32::from_white_alpha(46),
-        Stroke::NONE,
-    ));
-}
 
 /// A square button with an icon, without a frame until it is hovered.
 pub fn icon_button(
@@ -116,56 +85,6 @@ pub fn card(colors: &Palette) -> egui::Frame {
         .inner_margin(egui::Margin::same(14))
 }
 
-/// A row that acts as a big button: icon in a tinted square, title, and
-/// what is on its right (a shortcut). Its label is its title.
-pub fn action_row(
-    ui: &mut Ui,
-    icon: &str,
-    tint: Color32,
-    title: &str,
-    shortcut: Option<&str>,
-    colors: &Palette,
-) -> Response {
-    let height = 40.0;
-    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::click());
-    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
-    if ui.is_rect_visible(rect) {
-        let painter = ui.painter();
-        if r.hovered() {
-            painter.rect_filled(rect, 9.0, mix(colors.surface, colors.text, 0.05));
-        }
-        let chip =
-            Rect::from_center_size(pos2(rect.left() + 22.0, rect.center().y), vec2(28.0, 28.0));
-        painter.rect_filled(chip, 7.0, tint.gamma_multiply(0.16));
-        painter.text(
-            chip.center(),
-            Align2::CENTER_CENTER,
-            icon,
-            FontId::proportional(15.0),
-            tint,
-        );
-        painter.text(
-            pos2(chip.right() + 12.0, rect.center().y),
-            Align2::LEFT_CENTER,
-            title,
-            FontId::proportional(13.5),
-            colors.text,
-        );
-        if let Some(shortcut) = shortcut {
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(rect.shrink2(vec2(10.0, 11.0)))
-                    .layout(egui::Layout::right_to_left(egui::Align::Center)),
-            );
-            child.spacing_mut().item_spacing.x = 3.0;
-            for cap in split_caps(shortcut).into_iter().rev() {
-                keycap(&mut child, &cap, colors);
-            }
-        }
-    }
-    r.on_hover_cursor(egui::CursorIcon::PointingHand)
-}
-
 /// The caps of a shortcut label, in order.
 pub fn split_caps(label: &str) -> Vec<String> {
     if !label.contains('+') && label.chars().count() <= 4 {
@@ -173,18 +92,6 @@ pub fn split_caps(label: &str) -> Vec<String> {
     } else {
         label.split('+').map(String::from).collect()
     }
-}
-
-/// A small rounded label: `Neovim 0.11`, `INSERT`.
-pub fn pill(ui: &mut Ui, text: &str, fill: Color32, color: Color32) -> Response {
-    let font = strong(10.5);
-    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, color);
-    let size = vec2(galley.size().x + 14.0, 17.0);
-    let (rect, r) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(rect, 8.5, fill);
-    ui.painter()
-        .galley(rect.center() - galley.size() / 2.0, galley, color);
-    r
 }
 
 /// An on/off switch.

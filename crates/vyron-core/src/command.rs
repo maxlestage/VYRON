@@ -64,16 +64,17 @@ pub enum CommandId {
     ShowExplorer,
     /// Refresh the tree of the project.
     RefreshExplorer,
-    /// Edit with a real Neovim (configuration and plugins shared with Neovide),
-    /// or come back to the editor of VYRON.
-    ToggleNeovim,
+    /// Show only the code: no panels, no bars.
+    ToggleFocus,
+    /// Take a break now.
+    TakeBreak,
     /// Show what VYRON is.
     About,
 }
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 29] = [
+    pub const ALL: [CommandId; 30] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -101,7 +102,8 @@ impl CommandId {
         CommandId::ReloadSettings,
         CommandId::ShowExplorer,
         CommandId::RefreshExplorer,
-        CommandId::ToggleNeovim,
+        CommandId::ToggleFocus,
+        CommandId::TakeBreak,
         CommandId::About,
     ];
 
@@ -135,7 +137,8 @@ impl CommandId {
             CommandId::ReloadSettings => "app.reload_settings",
             CommandId::ShowExplorer => "view.explorer",
             CommandId::RefreshExplorer => "explorer.refresh",
-            CommandId::ToggleNeovim => "view.neovim",
+            CommandId::ToggleFocus => "view.focus",
+            CommandId::TakeBreak => "comfort.break",
             CommandId::About => "app.about",
         }
     }
@@ -168,7 +171,7 @@ impl CommandId {
             CommandId::PreviousTab => "Ctrl+Shift+Tab",
             CommandId::OpenSettings => "Mod+Comma",
             CommandId::ShowExplorer => "Mod+Shift+E",
-            CommandId::ToggleNeovim => "Mod+Alt+N",
+            CommandId::ToggleFocus => "Mod+Alt+Z",
             _ => return None,
         })
     }

@@ -31,33 +31,37 @@ crates/
   vyron-editor      le moteur de texte de VYRON : une corde équilibrée, sélections, historique
   vyron-settings    réglages TOML (utilisateur, puis projet), thèmes, dossiers récents
   vyron-filesystem  arborescence, UTF-8 / UTF-16, LF / CRLF, enregistrements atomiques, fil des fichiers
-  vyron-nvim        un vrai Neovim dans VYRON (msgpack-RPC, ext_linegrid), compatible Neovide
   vyron-ui          la fenêtre : menus, explorateur, onglets, éditeur, panneaux, palette, préférences
   vyron-app         le programme `vyron`
-themes/             VYRON Dark, VYRON Light, VYRON Aurora
+themes/             VYRON Dark, VYRON Light, VYRON Ember, VYRON Aurora
 ```
 
-Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, trois thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
+Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, quatre thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
 
-### L'éditeur
+### Une interface faite pour les longues journées
 
-Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell…), en JetBrains Mono avec les commentaires en italique. À droite, une **minimap** montre tout le fichier avec le nom de ses sections (`// #region`, `// MARK:`, `#pragma mark`) : un clic ou un glissement y mène. Guides d'indentation, curseur qui glisse, panneaux qui coulissent, et les *Éditeurs ouverts* au-dessus du projet, comme dans VS Code. Chacun se désactive dans les préférences (*Les plus utilisés* rassemble les réglages qu'on change le plus).
+VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en importe rien. Son interface est pensée pour ceux qui passent leurs journées devant un écran.
 
-### Neovim et Neovide : les mêmes plugins
+- **Des îlots** : l'explorateur, l'éditeur et les panneaux flottent sur un fond plus sombre, aux coins arrondis et aux bordures douces ; les barres de titre et d'état s'y fondent, pour que seul le code ressorte.
+- **Des thèmes doux** : VYRON Dark, VYRON Light (sur un papier chaud), **VYRON Ember** (chaud, avec peu de lumière bleue, pour le soir) et VYRON Aurora. Chacun se choisit dès l'écran d'accueil.
+- **Mode concentration** (`Ctrl+Alt+Z`) : il ne reste que le code, dans une colonne centrée.
+- **Des pauses** : VYRON compte le temps de travail et propose une pause (toutes les 50 minutes par défaut, pendant 5 minutes, réglables dans *Préférences → Confort*) ; pendant la pause, un cercle de respiration et un compte à rebours. Toutes les 20 minutes, un rappel de regarder au loin 20 secondes pour reposer les yeux. Un moment sans rien toucher compte comme une pause.
+- **Un écran d'accueil** avec de grandes tuiles (nouveau fichier, ouvrir un dossier, ouvrir un fichier, commandes), les dossiers récents, les thèmes et quelques astuces.
+- **Un vrai logo** : un V à facettes, du cyan au rose, suivi d'un curseur, sur une tuile de nuit ; c'est aussi l'icône de la fenêtre.
 
-Activez le *Mode Neovim* (`Ctrl+Alt+N`, ou le bouton Neovim de la barre d'activité) et l'éditeur devient un vrai **Neovim** (`nvim --embed`), dessiné par VYRON. Comme c'est Neovim lui-même, tout fonctionne comme dans Neovide : votre `init.lua` ou `init.vim`, lazy.nvim, Treesitter, LSP, Telescope, votre thème, `NVIM_APPNAME`.
+### Les couleurs du code
 
-- VYRON trouve Neovim comme Neovide : `[neovim] path`, puis `$NEOVIM_BIN`, puis `neovim-bin` dans le `config.toml` de Neovide, puis le `PATH`.
-- `g:neovide` est défini avant la lecture de votre configuration (désactivable avec `neovide_compatible = false`) : les blocs `if vim.g.neovide then … end` s'appliquent. `g:vyron` est défini aussi.
-- `guifont` (polices et taille `:h`), `linespace`, `neovide_scale_factor`, `neovide_padding_*`, `neovide_cursor_animation_length` et `neovide_hide_mouse_when_typing` sont suivis ; la police du `config.toml` de Neovide sert quand `guifont` est vide.
-- L'explorateur suit le fichier de Neovim ; ouvrir un fichier dans VYRON l'ouvre dans Neovim ; fermer VYRON laisse Neovim demander quoi faire des tampons non enregistrés (`:confirm qa`).
+Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, avec **36 sortes de couleurs** : mots-clés qui déclarent et mots-clés qui dirigent, fonctions là où elles sont définies et là où elles sont appelées, méthodes, champs, paramètres, nouvelles variables, espaces de noms, constantes, nombres, échappements et interpolations dans les chaînes (`{nom}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO` et liens dans les commentaires, macros, attributs, durées de vie, balises, et parenthèses colorées selon leur profondeur. Les commentaires, la documentation et les paramètres sont en italique. En Markdown, les blocs de code prennent les couleurs de leur langage.
 
-### Des réglages comme Visual Studio Code
+Chaque thème peut changer chacune de ces couleurs dans sa table `[syntax]` (`keyword`, `function_definition`, `parameter`, `interpolation`, `bracket1`…).
 
-Les *Préférences* (`Ctrl+,`) ont des parties (apparence, éditeur, fichiers, explorateur, Neovim, Visual Studio Code, disposition, raccourcis) et une recherche, et chaque réglage montre sa clé. Tout est aussi dans `settings.toml`, qui ne garde que ce qui diffère des valeurs par défaut.
+À droite, une **minimap** montre tout le fichier avec le nom de ses sections (`// #region`, `// MARK:`, `#pragma mark`) : un clic ou un glissement y mène. Guides d'indentation, curseur qui glisse, panneaux qui coulissent. Chacun se désactive dans les préférences (*Les plus utilisés* rassemble les réglages qu'on change le plus).
 
-- Votre `settings.json` de VS Code (Code, Code - OSS, VSCodium) est lu sous les réglages de VYRON, ainsi que le `.vscode/settings.json` d'un projet : `editor.tabSize`, `editor.insertSpaces`, `editor.fontSize`, `editor.lineNumbers`, `files.exclude`, `files.insertFinalNewline`, `files.trimTrailingWhitespace`, `window.zoomLevel`, `workbench.colorTheme` et `explorer.fileNesting.*`.
-- **Imbrication des fichiers**, avec les règles de VS Code (`${capture}`, `${basename}`, `${extname}`, `${dirname}`) : `Cargo.lock` sous `Cargo.toml`, `main.js` sous `main.ts`, les README et licences sous `README.md`. Les règles se modifient dans les préférences (`explorer.file_nesting.patterns`).
+### Les réglages
+
+Les *Préférences* (`Ctrl+,`) ont des parties (apparence, éditeur, fichiers, explorateur, confort, disposition, raccourcis) et une recherche, et chaque réglage montre sa clé. Tout est aussi dans `settings.toml`, qui ne garde que ce qui diffère des valeurs par défaut ; un projet peut avoir les siens dans `.vyron/settings.toml`.
+
+- **Imbrication des fichiers** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`) : `Cargo.lock` sous `Cargo.toml`, `main.js` sous `main.ts`, les README et licences sous `README.md`. Les règles se modifient dans les préférences (`explorer.file_nesting.patterns`).
 
 À chaque envoi, la CI vérifie la mise en forme, lance Clippy et les tests (dont des tests qui pilotent la fenêtre : clics, touches, frappe), puis compile VYRON pour **Linux, Windows et macOS (Apple silicon et Intel)**. Les programmes sont joints à l'exécution, dans *Actions → CI → Artifacts*.
 

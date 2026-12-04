@@ -1,8 +1,7 @@
 //! File nesting: `main.ts` holds `main.js` and `main.js.map`, `Cargo.toml`
 //! holds `Cargo.lock`, in the explorer.
 //!
-//! The rules are those of Visual Studio Code's `explorer.fileNesting.patterns`,
-//! so the same settings work in both:
+//! The rules, in `explorer.file_nesting.patterns`:
 //!
 //! - a key names the parent; it may hold one `*`, whose text is `${capture}`;
 //! - its value lists the children, separated by commas; they may use

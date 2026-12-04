@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d2040"/><stop offset="1" stop-color="#090a13"/></linearGradient>
+<linearGradient id="g" x1="0.1" y1="0" x2="0.9" y2="1"><stop offset="0" stop-color="#7cf8ff"/><stop offset=".5" stop-color="#8b6cff"/><stop offset="1" stop-color="#ff4fd8"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".35" r=".6"><stop offset="0" stop-color="#8b6cff" stop-opacity=".35"/><stop offset="1" stop-color="#8b6cff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+<rect x="4" y="4" width="120" height="120" rx="28" fill="url(#glow)"/>
+<rect x="4.5" y="4.5" width="119" height="119" rx="27.5" fill="none" stroke="#fff" stroke-opacity=".10"/>
+<path d="M18 30 H42 L60 80 L78 30 H102 L71 100 H49 Z" fill="url(#g)"/>
+<path d="M42 30 L60 80 V100 H49 L18 30Z" fill="#fff" opacity=".2"/>
+<rect x="96" y="70" width="10" height="30" rx="2.5" fill="#7cf8ff"/>
+</svg>

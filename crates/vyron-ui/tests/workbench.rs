@@ -330,80 +330,60 @@ fn speaks_french_and_spanish() {
     h.get_by_label("Archivo");
 }
 
-/// Draws until `ok`, five seconds at most: Neovim answers from another process.
-fn until(h: &mut Harness<'static, Workbench>, what: &str, ok: impl Fn(&Workbench) -> bool) {
-    let start = std::time::Instant::now();
-    while !ok(h.state()) {
-        assert!(
-            start.elapsed() < std::time::Duration::from_secs(10),
-            "{what}: {:?}",
-            h.state().neovim_screen()
-        );
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-    }
+#[test]
+fn focus_mode_shows_only_the_code() {
+    let dir = project();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    settle(&mut h);
+    h.get_by_label("Cargo.toml");
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Z);
+    h.run();
+    assert!(h.state().focus);
+    assert!(
+        h.query_by_label("Cargo.toml").is_none(),
+        "no explorer in focus mode"
+    );
+    h.get_by_role_and_label(Role::MultilineTextInput, "main.rs");
+    h.get_by_label("Leave focus mode  (Ctrl+Alt+Z)").click();
+    h.run();
+    assert!(!h.state().focus);
+    h.get_by_label("Cargo.toml");
 }
 
 #[test]
-fn neovim_mode_edits_with_a_real_neovim() {
-    if vyron_nvim::find_program("", &vyron_nvim::NeovideConfig::default()).is_none() {
-        eprintln!("no nvim: skipped");
-        return;
-    }
-    let dir = project();
-    let mut h = harness(
-        Options {
-            folder: Some(dir.clone()),
-            ..Default::default()
-        },
-        vec![],
+fn breaks_are_suggested_then_taken() {
+    let mut h = harness(Options::default(), vec![]);
+    assert!(h.query_all_by_label("Take a Break").count() >= 2);
+    // Fifty minutes of work have gone by.
+    h.state_mut().comfort.since = Some(-50.0 * 60.0);
+    h.run();
+    assert!(h.state().comfort.ask);
+    h.get_by_label("Time for a break");
+    h.get_by_label("In 10 minutes").click();
+    h.run();
+    assert!(!h.state().comfort.ask, "asked again later");
+    h.state_mut().comfort.snooze = 0.0;
+    h.run();
+    h.get_by_label("Take a break").click();
+    h.run_steps(4);
+    assert!(h.state().comfort.pause_until.is_some());
+    h.get_by_label("Resume").click();
+    h.run_steps(2);
+    assert!(h.state().comfort.pause_until.is_none());
+    assert_eq!(
+        h.state().comfort.minutes(h.state().comfort.since.unwrap()),
+        0
     );
-    settle(&mut h);
-    h.state_mut()
-        .change_settings(|s| s.neovim.args = vec!["--clean".into(), "-n".into()]);
-    h.state_mut().run(CommandId::ToggleNeovim);
-    until(&mut h, "Neovim starts", |wb| {
-        wb.neovim_screen().is_some_and(|s| s.contains('~'))
-    });
-    assert!(h.state().settings().neovim.enabled, "the choice is kept");
-    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim");
-    // The explorer opens files in Neovim.
-    h.get_by_label("▸ src").click();
-    settle(&mut h);
-    h.get_by_label("main.rs").click();
-    until(&mut h, "the file in Neovim", |wb| {
-        wb.neovim_screen().is_some_and(|s| s.contains("println!"))
-    });
-    // Keys go to Neovim, even those that are shortcuts of VYRON.
-    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim")
-        .click();
-    h.step();
-    h.event(Event::Text("ggOhello <vyron>".into()));
-    h.key_press(Key::Escape);
-    until(&mut h, "the typed text", |wb| {
-        wb.neovim_screen()
-            .is_some_and(|s| s.starts_with("hello <vyron>"))
-    });
-    // Ctrl+A is "select all" in VYRON, "increment" in Neovim.
-    h.event(Event::Text("Otask 41".into()));
-    h.key_press(Key::Escape);
-    h.key_press_modifiers(Modifiers::CTRL, Key::A);
-    until(&mut h, "Ctrl+A goes to Neovim", |wb| {
-        wb.neovim_screen().is_some_and(|s| s.starts_with("task 42"))
-    });
-    // Back to VYRON: Neovim asks about the changed buffer.
-    h.state_mut().run(CommandId::ToggleNeovim);
-    until(&mut h, "the question", |wb| {
-        wb.neovim_screen()
-            .is_some_and(|s| s.contains("Save changes"))
-    });
-    h.event(Event::Text("N".into()));
-    until(&mut h, "Neovim exits", |wb| !wb.neovim_running());
-    assert!(!h.state().settings().neovim.enabled);
-    assert!(
-        std::fs::read_to_string(dir.join("src/main.rs"))
-            .unwrap()
-            .starts_with("fn main"),
-        "nothing saved"
-    );
+    h.get_by_label("The break is over. Welcome back!");
+}
+
+#[test]
+fn the_welcome_screen_chooses_a_theme() {
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("VYRON Ember").click();
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Ember");
 }
