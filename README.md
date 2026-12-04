@@ -50,18 +50,18 @@ crates/
   vyron-filesystem  project tree, UTF-8 / UTF-16, LF / CRLF, atomic saves, a files thread
   vyron-ui          the window: menus, explorer, tabs, editor, panels, palette, preferences
   vyron-app         the `vyron` program
-themes/             25 themes: 21 of VYRON, Ayu (Dark, Mirage, Light) and Dracula
+themes/             35 themes: 31 of VYRON, Ayu (Dark, Mirage, Light) and Dracula
 ```
 
-What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, 25 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
+What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, 35 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
 
 ### An interface made for long days
 
 VYRON is its own editor: it needs no other program and imports nothing from one. Its interface is made for those who spend their days in front of a screen.
 
 - **Islands**: the explorer, the editor and the panels float on a darker base, with rounded corners and soft borders; the title and status bars melt into it, so only the code stands out.
-- **25 themes**, each with its 36 colors of code, chosen right from the welcome screen (filter All, Dark, Light):
-  - VYRON's own: Dark, Light (on warm paper), **Ember** (warm, with little blue light, for the evening), Aurora, **Abyss** (the deep sea, blue and calm), **Nebula** (violet and rose), **Sylve** (a forest at night), **Dune** (sand and terracotta, light), **Sakura** (pale pink, light), **Nuit** (ink blue and a silver moon), **Aube** (a peach sky, light), **Néon** (signs in pink, cyan and lime on black), **Papier** (black ink on paper, very few colors, light), **Forêt** (pines and autumn leaves), **Océan** (teal and coral), **Carbone** and **Graphite** (neutral grays, with a teal or amber accent), **Ardoise** (blue slate and lavender), **Crépuscule** (plum and a setting sun), **Givre** (pale blue, light) and **Contraste** (the strongest contrast, for eyes that need it);
+- **35 themes**, each with its 36 colors of code, chosen right from the welcome screen (filter All, Dark, Light):
+  - VYRON's own: Dark, Light (on warm paper), **Ember** (warm, with little blue light, for the evening), Aurora, **Abyss** (the deep sea, blue and calm), **Nebula** (violet and rose), **Sylve** (a forest at night), **Dune** (sand and terracotta, light), **Sakura** (pale pink, light), **Nuit** (ink blue and a silver moon), **Aube** (a peach sky, light), **Néon** (signs in pink, cyan and lime on black), **Papier** (black ink on paper, very few colors, light), **Forêt** (pines and autumn leaves), **Océan** (teal and coral), **Carbone** and **Graphite** (neutral grays, with a teal or amber accent), **Ardoise** (blue slate and lavender), **Crépuscule** (plum and a setting sun), **Givre** (pale blue, light), **Contraste** (the strongest contrast, for eyes that need it), **Volcan** (basalt and lava), **Cacao** (chocolate and caramel), **Bordeaux** (wine and old gold), **Phosphore** (the green of an old terminal), **Encre** (almost no colors, for reading at night), **Prisme** (colors that color-blind eyes tell apart too, after the palette of Okabe and Ito), **Lavande**, **Menthe**, **Corail** and **Brume** (light);
   - **Ayu** Dark, Mirage and Light, by Ike Ku, and **Dracula**, by Zeno Rocha, with their original colors under the MIT license (the notice is in each file of `themes/`).
   A test checks that the text and every color of code can be read on the background of each theme.
 - **Focus Mode** (`Ctrl+Alt+Z`): only the code is left, in a centered column.
