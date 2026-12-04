@@ -228,6 +228,11 @@ mod tests {
             panic!("read");
         };
         assert_eq!(entries[0].name, "src");
+        // The wake-up comes just after the answer: give it a moment.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while woken.load(Ordering::SeqCst) < 3 && std::time::Instant::now() < deadline {
+            std::thread::yield_now();
+        }
         assert_eq!(woken.load(Ordering::SeqCst), 3);
         assert!(worker.answers().is_empty());
     }

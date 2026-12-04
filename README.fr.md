@@ -31,12 +31,33 @@ crates/
   vyron-editor      le moteur de texte de VYRON : une corde équilibrée, sélections, historique
   vyron-settings    réglages TOML (utilisateur, puis projet), thèmes, dossiers récents
   vyron-filesystem  arborescence, UTF-8 / UTF-16, LF / CRLF, enregistrements atomiques, fil des fichiers
+  vyron-nvim        un vrai Neovim dans VYRON (msgpack-RPC, ext_linegrid), compatible Neovide
   vyron-ui          la fenêtre : menus, explorateur, onglets, éditeur, panneaux, palette, préférences
   vyron-app         le programme `vyron`
 themes/             VYRON Dark, VYRON Light, VYRON Aurora
 ```
 
 Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, trois thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
+
+### L'éditeur
+
+Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell…), en JetBrains Mono avec les commentaires en italique. À droite, une **minimap** montre tout le fichier avec le nom de ses sections (`// #region`, `// MARK:`, `#pragma mark`) : un clic ou un glissement y mène. Guides d'indentation, curseur qui glisse, panneaux qui coulissent, et les *Éditeurs ouverts* au-dessus du projet, comme dans VS Code. Chacun se désactive dans les préférences (*Les plus utilisés* rassemble les réglages qu'on change le plus).
+
+### Neovim et Neovide : les mêmes plugins
+
+Activez le *Mode Neovim* (`Ctrl+Alt+N`, ou le bouton Neovim de la barre d'activité) et l'éditeur devient un vrai **Neovim** (`nvim --embed`), dessiné par VYRON. Comme c'est Neovim lui-même, tout fonctionne comme dans Neovide : votre `init.lua` ou `init.vim`, lazy.nvim, Treesitter, LSP, Telescope, votre thème, `NVIM_APPNAME`.
+
+- VYRON trouve Neovim comme Neovide : `[neovim] path`, puis `$NEOVIM_BIN`, puis `neovim-bin` dans le `config.toml` de Neovide, puis le `PATH`.
+- `g:neovide` est défini avant la lecture de votre configuration (désactivable avec `neovide_compatible = false`) : les blocs `if vim.g.neovide then … end` s'appliquent. `g:vyron` est défini aussi.
+- `guifont` (polices et taille `:h`), `linespace`, `neovide_scale_factor`, `neovide_padding_*`, `neovide_cursor_animation_length` et `neovide_hide_mouse_when_typing` sont suivis ; la police du `config.toml` de Neovide sert quand `guifont` est vide.
+- L'explorateur suit le fichier de Neovim ; ouvrir un fichier dans VYRON l'ouvre dans Neovim ; fermer VYRON laisse Neovim demander quoi faire des tampons non enregistrés (`:confirm qa`).
+
+### Des réglages comme Visual Studio Code
+
+Les *Préférences* (`Ctrl+,`) ont des parties (apparence, éditeur, fichiers, explorateur, Neovim, Visual Studio Code, disposition, raccourcis) et une recherche, et chaque réglage montre sa clé. Tout est aussi dans `settings.toml`, qui ne garde que ce qui diffère des valeurs par défaut.
+
+- Votre `settings.json` de VS Code (Code, Code - OSS, VSCodium) est lu sous les réglages de VYRON, ainsi que le `.vscode/settings.json` d'un projet : `editor.tabSize`, `editor.insertSpaces`, `editor.fontSize`, `editor.lineNumbers`, `files.exclude`, `files.insertFinalNewline`, `files.trimTrailingWhitespace`, `window.zoomLevel`, `workbench.colorTheme` et `explorer.fileNesting.*`.
+- **Imbrication des fichiers**, avec les règles de VS Code (`${capture}`, `${basename}`, `${extname}`, `${dirname}`) : `Cargo.lock` sous `Cargo.toml`, `main.js` sous `main.ts`, les README et licences sous `README.md`. Les règles se modifient dans les préférences (`explorer.file_nesting.patterns`).
 
 À chaque envoi, la CI vérifie la mise en forme, lance Clippy et les tests (dont des tests qui pilotent la fenêtre : clics, touches, frappe), puis compile VYRON pour **Linux, Windows et macOS (Apple silicon et Intel)**. Les programmes sont joints à l'exécution, dans *Actions → CI → Artifacts*.
 

@@ -83,11 +83,56 @@ impl Palette {
             info: color(c.info),
         }
     }
+
+    /// The color of a piece of code.
+    pub fn syntax(&self, kind: crate::highlight::Kind) -> Color32 {
+        use crate::highlight::Kind as K;
+        match kind {
+            K::Text => self.text,
+            K::Keyword => mix(self.accent, self.text, 0.12),
+            K::Type => mix(self.info, self.text, 0.22),
+            K::Function => mix(self.info, self.accent, 0.42),
+            K::String => mix(self.success, self.text, 0.3),
+            K::Number => mix(self.warning, self.error, 0.3),
+            K::Comment => mix(self.text_muted, self.background, 0.12),
+            K::Constant => mix(self.error, self.warning, 0.4),
+            K::Macro => mix(self.accent, self.error, 0.5),
+            K::Punct => mix(self.text, self.text_muted, 0.5),
+            K::Property => mix(self.info, self.success, 0.35),
+            K::Tag => mix(self.error, self.accent, 0.3),
+            K::Heading => self.accent,
+            K::Emphasis => self.warning,
+        }
+    }
 }
 
 /// The icons of Nerd Fonts (MIT license): the symbols that Neovim plugins
 /// draw (file types, Git, diagnostics) when the font of the user has none.
 const NERD_SYMBOLS: &[u8] = include_bytes!("../fonts/SymbolsNerdFontMono-Regular.ttf");
+
+/// Inter (SIL Open Font License), the font of the interface: its Latin letters.
+const INTER: &[u8] = include_bytes!("../fonts/Inter-Regular.ttf");
+const INTER_SEMIBOLD: &[u8] = include_bytes!("../fonts/Inter-SemiBold.ttf");
+
+/// JetBrains Mono (SIL Open Font License), the font of the code, and its italics.
+const MONO: &[u8] = include_bytes!("../fonts/JetBrainsMono-Regular.ttf");
+const MONO_ITALIC: &[u8] = include_bytes!("../fonts/JetBrainsMono-Italic.ttf");
+
+/// The family of the code in italics: the comments.
+pub const MONO_ITALIC_FAMILY: &str = "vyron-mono-italic";
+
+/// The family of titles and labels that stand out: Inter SemiBold.
+pub const STRONG: &str = "vyron-strong";
+
+/// A font of the interface, in its strong weight.
+pub fn strong(size: f32) -> egui::FontId {
+    egui::FontId::new(size, egui::FontFamily::Name(STRONG.into()))
+}
+
+/// A font of the interface, for icons (Codicons) and text alike.
+pub fn icon(size: f32) -> egui::FontId {
+    egui::FontId::proportional(size)
+}
 
 /// The fonts of VYRON: egui's, with Hack as a last resort for the
 /// interface, so that every symbol of the interface has a glyph.
@@ -101,15 +146,48 @@ pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Proportional)
-        && !family.iter().any(|f| f == "Hack")
-    {
-        family.push("Hack".to_owned());
-    }
     fonts.font_data.insert(
         "nerd-symbols".to_owned(),
         Arc::new(FontData::from_static(NERD_SYMBOLS)),
     );
+    fonts
+        .font_data
+        .insert("inter".to_owned(), Arc::new(FontData::from_static(INTER)));
+    fonts.font_data.insert(
+        "inter-semibold".to_owned(),
+        Arc::new(FontData::from_static(INTER_SEMIBOLD)),
+    );
+    fonts
+        .font_data
+        .insert("mono".to_owned(), Arc::new(FontData::from_static(MONO)));
+    fonts.font_data.insert(
+        "mono-italic".to_owned(),
+        Arc::new(FontData::from_static(MONO_ITALIC)),
+    );
+    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+        family.insert(0, "mono".to_owned());
+    }
+    let fallbacks = fonts
+        .families
+        .get(&FontFamily::Proportional)
+        .cloned()
+        .unwrap_or_default();
+    let mut ui_family = vec!["inter".to_owned()];
+    let mut strong_family = vec!["inter-semibold".to_owned()];
+    for f in fallbacks
+        .iter()
+        .cloned()
+        .chain(["nerd-symbols".to_owned(), "Hack".to_owned()])
+    {
+        if !ui_family.contains(&f) {
+            ui_family.push(f.clone());
+            strong_family.push(f);
+        }
+    }
+    fonts.families.insert(FontFamily::Proportional, ui_family);
+    fonts
+        .families
+        .insert(FontFamily::Name(STRONG.into()), strong_family);
     let monospace = fonts
         .families
         .get(&FontFamily::Monospace)
@@ -134,10 +212,58 @@ pub fn fonts_with(nvim: Option<(String, Vec<u8>)>) -> egui::FontDefinitions {
     if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
         family.push("nerd-symbols".to_owned());
     }
+    let mut italic = vec!["mono-italic".to_owned()];
+    italic.extend(
+        fonts
+            .families
+            .get(&FontFamily::Monospace)
+            .cloned()
+            .unwrap_or_default(),
+    );
+    fonts
+        .families
+        .insert(FontFamily::Name(MONO_ITALIC_FAMILY.into()), italic);
     fonts
         .families
         .insert(FontFamily::Name(crate::nvim_view::FAMILY.into()), screen);
     fonts
+}
+
+/// Sizes and spaces of the interface.
+pub fn style(style: &mut egui::Style) {
+    use egui::{FontFamily, FontId, TextStyle};
+    style.text_styles = [
+        (
+            TextStyle::Small,
+            FontId::new(11.5, FontFamily::Proportional),
+        ),
+        (TextStyle::Body, FontId::new(13.5, FontFamily::Proportional)),
+        (
+            TextStyle::Button,
+            FontId::new(13.5, FontFamily::Proportional),
+        ),
+        (TextStyle::Heading, strong(19.0)),
+        (
+            TextStyle::Monospace,
+            FontId::new(13.0, FontFamily::Monospace),
+        ),
+    ]
+    .into();
+    let s = &mut style.spacing;
+    s.item_spacing = egui::vec2(8.0, 6.0);
+    s.button_padding = egui::vec2(10.0, 4.0);
+    s.interact_size.y = 24.0;
+    s.menu_margin = egui::Margin::same(6);
+    s.window_margin = egui::Margin::same(16);
+    s.combo_width = 180.0;
+    s.slider_width = 180.0;
+    s.scroll.bar_width = 8.0;
+    s.scroll.floating = true;
+    s.icon_width = 16.0;
+    s.icon_spacing = 6.0;
+    style.interaction.selectable_labels = false;
+    // Movements a little slower than egui's: smooth, never sluggish.
+    style.animation_time = 0.14;
 }
 
 /// The look of egui for a theme.
@@ -153,8 +279,27 @@ pub fn visuals(theme: &Theme) -> Visuals {
     v.panel_fill = p.surface;
     v.window_fill = p.surface;
     v.window_stroke = Stroke::new(1.0, p.border);
-    v.window_corner_radius = CornerRadius::same(10);
-    v.menu_corner_radius = CornerRadius::same(8);
+    v.window_corner_radius = CornerRadius::same(12);
+    v.menu_corner_radius = CornerRadius::same(10);
+    let shade = if dark { 120 } else { 40 };
+    v.window_shadow = egui::Shadow {
+        offset: [0, 14],
+        blur: 40,
+        spread: 0,
+        color: Color32::from_black_alpha(shade),
+    };
+    v.popup_shadow = egui::Shadow {
+        offset: [0, 8],
+        blur: 24,
+        spread: 0,
+        color: Color32::from_black_alpha(shade - 20),
+    };
+    v.window_highlight_topmost = false;
+    v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
+    v.indent_has_left_vline = false;
+    v.slider_trailing_fill = true;
+    v.handle_shape = egui::style::HandleShape::Circle;
+    v.collapsing_header_frame = false;
     v.extreme_bg_color = p.background;
     v.text_edit_bg_color = Some(p.background);
     v.faint_bg_color = p.surface_alt;
@@ -162,11 +307,11 @@ pub fn visuals(theme: &Theme) -> Visuals {
     v.hyperlink_color = p.accent;
     v.warn_fg_color = p.warning;
     v.error_fg_color = p.error;
-    v.selection.bg_fill = p.selection;
-    v.selection.stroke = Stroke::new(1.0, p.text);
+    v.selection.bg_fill = mix(p.surface_alt, p.accent, 0.55);
+    v.selection.stroke = Stroke::new(1.0, p.accent_text);
     v.text_cursor.stroke = Stroke::new(2.0, p.caret);
 
-    let radius = CornerRadius::same(6);
+    let radius = CornerRadius::same(7);
     let w = &mut v.widgets;
     w.noninteractive.bg_fill = p.surface;
     w.noninteractive.weak_bg_fill = p.surface;
@@ -176,22 +321,24 @@ pub fn visuals(theme: &Theme) -> Visuals {
 
     w.inactive.bg_fill = p.surface_alt;
     w.inactive.weak_bg_fill = p.surface_alt;
-    w.inactive.bg_stroke = Stroke::NONE;
+    w.inactive.bg_stroke = Stroke::new(1.0, mix(p.surface_alt, p.border, 0.6));
     w.inactive.fg_stroke = Stroke::new(1.0, p.text);
     w.inactive.corner_radius = radius;
 
-    let hover = mix(p.surface_alt, p.accent, 0.18);
+    let hover = mix(p.surface_alt, p.text, 0.07);
     w.hovered.bg_fill = hover;
     w.hovered.weak_bg_fill = hover;
-    w.hovered.bg_stroke = Stroke::new(1.0, mix(p.border, p.accent, 0.5));
-    w.hovered.fg_stroke = Stroke::new(1.5, p.text);
+    w.hovered.bg_stroke = Stroke::new(1.0, mix(p.border, p.accent, 0.35));
+    w.hovered.fg_stroke = Stroke::new(1.0, p.text);
+    w.hovered.expansion = 0.0;
     w.hovered.corner_radius = radius;
 
-    let active = mix(p.surface_alt, p.accent, 0.32);
+    let active = mix(p.surface_alt, p.accent, 0.30);
     w.active.bg_fill = active;
     w.active.weak_bg_fill = active;
     w.active.bg_stroke = Stroke::new(1.0, p.accent);
-    w.active.fg_stroke = Stroke::new(2.0, p.text);
+    w.active.fg_stroke = Stroke::new(1.0, p.text);
+    w.active.expansion = 0.0;
     w.active.corner_radius = radius;
 
     w.open.bg_fill = p.surface_alt;

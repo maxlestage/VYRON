@@ -5,11 +5,12 @@
 //! buffer; this widget turns input into buffer operations, and paints.
 
 use crate::document::Document;
-use crate::look::Palette;
-use egui::text::CCursor;
+use crate::highlight::{self, Kind, Span};
+use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
+use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
-    Align2, Event, EventFilter, FontId, Galley, Id, Key, Modifiers, Pos2, Rect, Role, ScrollArea,
-    Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Align2, Color32, Event, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Pos2,
+    Rect, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use std::sync::Arc;
 
@@ -24,6 +25,12 @@ pub struct Options {
     pub highlight_current_line: bool,
     /// Make the caret blink.
     pub cursor_blink: bool,
+    /// The whole file in small, on the right.
+    pub minimap: bool,
+    /// Lines at each level of indentation.
+    pub indent_guides: bool,
+    /// The caret glides.
+    pub smooth_caret: bool,
 }
 
 /// What happened in the editor during a frame.
@@ -68,25 +75,85 @@ impl Line {
     }
 }
 
-fn lay_out(ui: &Ui, text: &str, tab_size: usize, font: &FontId, color: egui::Color32) -> Line {
-    let mut shown = String::with_capacity(text.len());
+/// Lays a line out, in the colors of its pieces.
+fn lay_out(
+    ui: &Ui,
+    text: &str,
+    tab_size: usize,
+    font: &FontId,
+    colors: &Palette,
+    spans: &[Span],
+) -> Line {
+    let italic = FontId::new(font.size, FontFamily::Name(MONO_ITALIC_FAMILY.into()));
+    let mut job = LayoutJob::default();
+    let mut piece = String::new();
+    let mut kind = Kind::Text;
+    let flush = |job: &mut LayoutJob, piece: &mut String, kind: Kind| {
+        if piece.is_empty() {
+            return;
+        }
+        let format = TextFormat {
+            font_id: if kind == Kind::Comment {
+                italic.clone()
+            } else {
+                font.clone()
+            },
+            color: colors.syntax(kind),
+            ..Default::default()
+        };
+        job.append(piece, 0.0, format);
+        piece.clear();
+    };
     let mut columns = Vec::with_capacity(text.len() + 1);
     let mut col = 0;
-    for c in text.chars() {
+    let mut s = 0;
+    for (i, c) in text.chars().enumerate() {
+        while s < spans.len() && spans[s].end <= i {
+            s += 1;
+        }
+        let k = match spans.get(s) {
+            Some(span) if span.start <= i => span.kind,
+            _ => Kind::Text,
+        };
+        if k != kind {
+            flush(&mut job, &mut piece, kind);
+            kind = k;
+        }
         columns.push(col);
         if c == '\t' {
             let width = tab_size - col % tab_size.max(1);
-            shown.extend(std::iter::repeat_n(' ', width));
+            piece.extend(std::iter::repeat_n(' ', width));
             col += width;
         } else {
-            shown.push(c);
+            piece.push(c);
             col += 1;
         }
     }
+    flush(&mut job, &mut piece, kind);
     columns.push(col);
-    let galley = ui.painter().layout_no_wrap(shown, font.clone(), color);
+    if job.sections.is_empty() {
+        job.append("", 0.0, TextFormat::simple(font.clone(), colors.text));
+    }
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
     Line { galley, columns }
 }
+
+/// The columns of indentation at the start of a line; `None` if it is blank.
+fn indentation(text: &str, tab_size: usize) -> Option<usize> {
+    let mut col = 0;
+    for c in text.chars() {
+        match c {
+            ' ' => col += 1,
+            '\t' => col += tab_size - col % tab_size.max(1),
+            '\n' | '\r' => return None,
+            _ => return Some(col),
+        }
+    }
+    None
+}
+
+/// The width of the minimap.
+const MINIMAP: f32 = 92.0;
 
 /// Shows a document in the editor.
 pub fn show(
@@ -98,7 +165,7 @@ pub fn show(
 ) -> Output {
     let font = FontId::monospace(options.font_size);
     let (row, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
-    let row = row.ceil();
+    let row = (row * 1.12).ceil();
     let lines = doc.buffer.rope().len_lines();
     let digits = lines.to_string().len().max(3);
     let gutter = if options.line_numbers {
@@ -108,217 +175,494 @@ pub fn show(
     };
     let tab = doc.buffer.indent.tab_size.max(1);
     let id = Id::unique(("vyron-editor", doc.id));
+    let language = doc.language;
     let mut output = Output::default();
 
-    ui.painter()
-        .rect_filled(ui.available_rect_before_wrap(), 0.0, colors.background);
+    let full = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(full, 0.0, colors.background);
+    let minimap_width = if options.minimap && full.width() > 420.0 {
+        MINIMAP
+    } else {
+        0.0
+    };
+    let editor_rect = Rect::from_min_max(full.min, pos2(full.max.x - minimap_width, full.max.y));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(editor_rect));
 
-    ScrollArea::both()
+    if doc.view.highlight.version != doc.buffer.version() {
+        doc.view.highlight.forget_from(0);
+        doc.view.highlight.version = doc.buffer.version();
+    }
+
+    let mut area = ScrollArea::both()
         .id_salt(("vyron-editor-scroll", doc.id))
-        .auto_shrink(false)
-        .show_viewport(ui, |ui, viewport| {
-            let size = vec2(
-                (gutter + doc.view.max_width + char_w * 8.0).max(viewport.width()),
-                lines as f32 * row + (viewport.height() - row * 2.0).max(0.0),
-            );
-            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-            let response = ui
-                .interact(rect, id, Sense::click_and_drag())
-                .on_hover_cursor(egui::CursorIcon::Text);
-            doc.view.page_height = viewport.height();
-            let origin = pos2(rect.min.x + gutter, rect.min.y);
+        .auto_shrink(false);
+    if let Some(y) = doc.view.scroll_to.take() {
+        area = area.vertical_scroll_offset(y);
+    }
+    let scrolled = area.show_viewport(&mut child, |ui, viewport| {
+        let size = vec2(
+            (gutter + doc.view.max_width + char_w * 8.0).max(viewport.width()),
+            lines as f32 * row + (viewport.height() - row * 2.0).max(0.0),
+        );
+        let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+        let response = ui
+            .interact(rect, id, Sense::click_and_drag())
+            .on_hover_cursor(egui::CursorIcon::Text);
+        doc.view.page_height = viewport.height();
+        let origin = pos2(rect.min.x + gutter, rect.min.y);
 
-            // ── Pointer ───────────────────────────────────────────────
-            let line_at =
-                |y: f32| (((y - origin.y) / row).floor().max(0.0) as usize).min(lines - 1);
-            let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
-                let line = line_at(pos.y);
-                let text = doc.buffer.rope().line(line);
-                let laid = lay_out(ui, &text, tab, &font, colors.text);
-                let column = laid.column_at(pos.x - origin.x);
-                doc.buffer.rope().line_to_char(line) + column
-            };
-            let pressed = ui.input(|i| i.pointer.primary_pressed());
-            let shift = ui.input(|i| i.modifiers.shift);
-            if let Some(pos) = response.interact_pointer_pos() {
-                if response.triple_clicked() {
-                    doc.buffer.select_line(line_at(pos.y));
-                } else if response.double_clicked() {
-                    let at = position_at(ui, doc, pos);
-                    doc.buffer.select_word_at(at);
-                } else if pressed && response.is_pointer_button_down_on() {
-                    let at = position_at(ui, doc, pos);
-                    doc.buffer.set_caret(at, shift);
-                    response.request_focus();
-                } else if response.dragged() {
-                    let at = position_at(ui, doc, pos);
-                    doc.buffer.set_caret(at, true);
-                    doc.view.scroll_to_caret = true;
-                }
+        // ── Pointer ───────────────────────────────────────────────
+        let line_at = |y: f32| (((y - origin.y) / row).floor().max(0.0) as usize).min(lines - 1);
+        let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
+            let line = line_at(pos.y);
+            let text = doc.buffer.rope().line(line);
+            let laid = lay_out(ui, &text, tab, &font, colors, &[]);
+            let column = laid.column_at(pos.x - origin.x);
+            doc.buffer.rope().line_to_char(line) + column
+        };
+        let pressed = ui.input(|i| i.pointer.primary_pressed());
+        let shift = ui.input(|i| i.modifiers.shift);
+        if let Some(pos) = response.interact_pointer_pos() {
+            if response.triple_clicked() {
+                doc.buffer.select_line(line_at(pos.y));
+            } else if response.double_clicked() {
+                let at = position_at(ui, doc, pos);
+                doc.buffer.select_word_at(at);
+            } else if pressed && response.is_pointer_button_down_on() {
+                let at = position_at(ui, doc, pos);
+                doc.buffer.set_caret(at, shift);
+                response.request_focus();
+            } else if response.dragged() {
+                let at = position_at(ui, doc, pos);
+                doc.buffer.set_caret(at, true);
+                doc.view.scroll_to_caret = true;
+            }
+            doc.view.last_activity = ui.input(|i| i.time);
+        }
+        if response.clicked() {
+            response.request_focus();
+        }
+
+        // ── Keyboard ──────────────────────────────────────────────
+        let focused = response.has_focus();
+        output.focused = focused;
+        if focused {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    id,
+                    EventFilter {
+                        tab: true,
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        escape: false,
+                    },
+                )
+            });
+            let page = ((viewport.height() / row).floor() as usize)
+                .saturating_sub(1)
+                .max(1);
+            let events = ui.input(|i| i.events.clone());
+            let before = doc.buffer.version();
+            let caret_before = doc.buffer.selection();
+            let first_line = doc.buffer.rope().char_to_line(caret_before.range().start);
+            for event in events {
+                handle(ui, doc, &event, page);
+            }
+            output.changed = doc.buffer.version() != before;
+            if output.changed {
+                // Only the lines from the change on are colored again.
+                let now = doc
+                    .buffer
+                    .rope()
+                    .char_to_line(doc.buffer.selection().range().start);
+                doc.view.highlight.forget_from(first_line.min(now));
+                doc.view.highlight.version = doc.buffer.version();
+            }
+            if output.changed || doc.buffer.selection() != caret_before {
+                doc.view.scroll_to_caret = true;
                 doc.view.last_activity = ui.input(|i| i.time);
             }
-            if response.clicked() {
-                response.request_focus();
-            }
+        }
 
-            // ── Keyboard ──────────────────────────────────────────────
-            let focused = response.has_focus();
-            output.focused = focused;
-            if focused {
-                ui.memory_mut(|m| {
-                    m.set_focus_lock_filter(
-                        id,
-                        EventFilter {
-                            tab: true,
-                            horizontal_arrows: true,
-                            vertical_arrows: true,
-                            escape: false,
-                        },
-                    )
-                });
-                let page = ((viewport.height() / row).floor() as usize)
-                    .saturating_sub(1)
-                    .max(1);
-                let events = ui.input(|i| i.events.clone());
-                let before = doc.buffer.version();
-                let caret_before = doc.buffer.selection();
-                for event in events {
-                    handle(ui, doc, &event, page);
-                }
-                output.changed = doc.buffer.version() != before;
-                if output.changed || doc.buffer.selection() != caret_before {
-                    doc.view.scroll_to_caret = true;
-                    doc.view.last_activity = ui.input(|i| i.time);
-                }
-            }
+        // ── Painting ──────────────────────────────────────────────
+        let painter = ui.painter_at(viewport.translate(rect.min.to_vec2()));
+        let first = (viewport.min.y / row).floor().max(0.0) as usize;
+        let last = ((viewport.max.y / row).ceil() as usize + 1).min(lines);
+        let selection = doc.buffer.selection();
+        let range = selection.range();
+        let (caret_line, caret_col) = doc.buffer.caret_position();
+        let visible_left = rect.min.x + viewport.min.x;
+        let visible_right = rect.min.x + viewport.max.x;
 
-            // ── Painting ──────────────────────────────────────────────
-            let painter = ui.painter_at(viewport.translate(rect.min.to_vec2()));
-            let first = (viewport.min.y / row).floor().max(0.0) as usize;
-            let last = ((viewport.max.y / row).ceil() as usize + 1).min(lines);
-            let selection = doc.buffer.selection();
-            let range = selection.range();
-            let (caret_line, caret_col) = doc.buffer.caret_position();
-            let visible_left = rect.min.x + viewport.min.x;
-            let visible_right = rect.min.x + viewport.max.x;
-
-            if options.highlight_current_line && (first..last).contains(&caret_line) {
-                let y = origin.y + caret_line as f32 * row;
-                painter.rect_filled(
-                    Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
-                    0.0,
-                    colors.line_highlight,
-                );
-            }
-
-            let rope = doc.buffer.rope();
-            let mut caret_rect = None;
-            for line in first..last {
-                let y = origin.y + line as f32 * row;
-                let text = rope.line(line);
-                let laid = lay_out(ui, &text, tab, &font, colors.text);
-                doc.view.max_width = doc.view.max_width.max(laid.galley.size().x);
-
-                // Selection.
-                let start = rope.line_to_char(line);
-                let len = laid.columns.len() - 1;
-                let end = start + len;
-                if !range.is_empty() && range.start <= end && range.end > start {
-                    let a = range.start.max(start) - start;
-                    let b = range.end.min(end) - start;
-                    let mut x1 = origin.x + laid.x_of(b);
-                    if range.end > end {
-                        x1 += char_w * 0.6; // The line break is selected too.
-                    }
-                    painter.rect_filled(
-                        Rect::from_min_max(pos2(origin.x + laid.x_of(a), y), pos2(x1, y + row)),
-                        2.0,
-                        colors.selection,
-                    );
-                }
-
-                painter.galley(
-                    pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),
-                    laid.galley.clone(),
-                    colors.text,
-                );
-
-                if line == caret_line {
-                    let x = origin.x + laid.x_of(caret_col);
-                    caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
-                }
-            }
-
-            // Gutter, over the text when it is scrolled to the side.
-            let gutter_rect = Rect::from_min_max(
-                pos2(visible_left, rect.min.y + viewport.min.y),
-                pos2(
-                    visible_left + gutter - char_w * 0.5,
-                    rect.min.y + viewport.max.y,
-                ),
+        if options.highlight_current_line && (first..last).contains(&caret_line) {
+            let y = origin.y + caret_line as f32 * row;
+            painter.rect_filled(
+                Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                0.0,
+                colors.line_highlight,
             );
-            painter.rect_filled(gutter_rect, 0.0, colors.background);
-            if options.line_numbers {
-                let gutter_font = FontId::monospace(options.font_size * 0.9);
-                for line in first..last {
-                    let y = origin.y + line as f32 * row + row / 2.0;
-                    let color = if line == caret_line {
-                        colors.gutter_active
-                    } else {
-                        colors.gutter
-                    };
-                    painter.text(
-                        pos2(visible_left + gutter - char_w * 1.6, y),
-                        Align2::RIGHT_CENTER,
-                        (line + 1).to_string(),
-                        gutter_font.clone(),
-                        color,
-                    );
+        }
+
+        let rope = doc.buffer.rope();
+        let mut state = doc
+            .view
+            .highlight
+            .start_of(first.min(lines - 1), language, |i| rope.line(i));
+        let guide = mix(colors.background, colors.text_muted, 0.2);
+        let mut indent = 0;
+        let mut caret_rect = None;
+        for line in first..last {
+            let y = origin.y + line as f32 * row;
+            let text = rope.line(line);
+            let (spans, next) = highlight::spans(&text, language, state);
+            doc.view.highlight.note(line + 1, next);
+            state = next;
+            let laid = lay_out(ui, &text, tab, &font, colors, &spans);
+            doc.view.max_width = doc.view.max_width.max(laid.galley.size().x);
+
+            // Indentation guides.
+            if options.indent_guides {
+                if let Some(cols) = indentation(&text, tab) {
+                    indent = cols;
+                }
+                for level in 0..indent.div_ceil(tab) {
+                    if level * tab >= indent {
+                        break;
+                    }
+                    let x = (origin.x + (level * tab) as f32 * char_w).round() + 0.5;
+                    painter.line_segment([pos2(x, y), pos2(x, y + row)], Stroke::new(1.0, guide));
                 }
             }
 
-            // Caret.
-            if let Some(caret) = caret_rect {
-                let now = ui.input(|i| i.time);
-                let since = now - doc.view.last_activity;
-                let on = !options.cursor_blink || since < 0.6 || (since * 1.6).fract() < 0.55;
-                if focused && on {
-                    painter.rect_filled(caret, 1.0, colors.caret);
-                } else if !focused {
-                    painter.rect_stroke(
-                        caret.shrink2(vec2(0.5, 0.0)),
-                        0.0,
-                        Stroke::new(1.0, colors.text_muted),
-                        egui::StrokeKind::Inside,
-                    );
+            // Selection.
+            let start = rope.line_to_char(line);
+            let len = laid.columns.len() - 1;
+            let end = start + len;
+            if !range.is_empty() && range.start <= end && range.end > start {
+                let a = range.start.max(start) - start;
+                let b = range.end.min(end) - start;
+                let mut x1 = origin.x + laid.x_of(b);
+                if range.end > end {
+                    x1 += char_w * 0.6; // The line break is selected too.
                 }
-                if focused && options.cursor_blink {
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(300));
-                }
-                if doc.view.scroll_to_caret {
-                    ui.scroll_to_rect(caret.expand2(vec2(char_w * 4.0 + gutter, row)), None);
-                    doc.view.scroll_to_caret = false;
-                }
-                if focused {
-                    ui.output_mut(|o| {
-                        o.ime = Some(egui::output::IMEOutput {
-                            purpose: Default::default(),
-                            rect,
-                            cursor_rect: caret,
-                            should_interrupt_composition: false,
-                        })
-                    });
-                }
-            } else if doc.view.scroll_to_caret {
-                let y = origin.y + caret_line as f32 * row;
-                ui.scroll_to_rect(Rect::from_min_size(pos2(origin.x, y), vec2(1.0, row)), None);
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(origin.x + laid.x_of(a), y), pos2(x1, y + row)),
+                    3.0,
+                    colors.selection,
+                );
+            }
+
+            painter.galley(
+                pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),
+                laid.galley.clone(),
+                colors.text,
+            );
+
+            if line == caret_line {
+                let x = origin.x + laid.x_of(caret_col);
+                caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
+            }
+        }
+
+        // Gutter, over the text when it is scrolled to the side.
+        let gutter_rect = Rect::from_min_max(
+            pos2(visible_left, rect.min.y + viewport.min.y),
+            pos2(
+                visible_left + gutter - char_w * 0.5,
+                rect.min.y + viewport.max.y,
+            ),
+        );
+        painter.rect_filled(gutter_rect, 0.0, colors.background);
+        if options.line_numbers {
+            let gutter_font = FontId::monospace(options.font_size * 0.86);
+            for line in first..last {
+                let y = origin.y + line as f32 * row + row / 2.0;
+                let color = if line == caret_line {
+                    colors.gutter_active
+                } else {
+                    colors.gutter
+                };
+                painter.text(
+                    pos2(visible_left + gutter - char_w * 1.6, y),
+                    Align2::RIGHT_CENTER,
+                    (line + 1).to_string(),
+                    gutter_font.clone(),
+                    color,
+                );
+            }
+        }
+
+        // Caret: it glides to where it goes.
+        if let Some(caret) = caret_rect {
+            let target = caret.min - origin;
+            let at = if options.smooth_caret {
+                let ctx = ui.ctx();
+                vec2(
+                    ctx.animate_value_with_time(id.with("caret-x"), target.x, 0.075),
+                    ctx.animate_value_with_time(id.with("caret-y"), target.y, 0.075),
+                )
+            } else {
+                target
+            };
+            let shown = Rect::from_min_size(origin + at, caret.size());
+            let now = ui.input(|i| i.time);
+            let since = now - doc.view.last_activity;
+            let on = !options.cursor_blink || since < 0.6 || (since * 1.6).fract() < 0.55;
+            if focused && on {
+                painter.rect_filled(shown, 1.0, colors.caret);
+            } else if !focused {
+                painter.rect_stroke(
+                    shown.shrink2(vec2(0.5, 0.0)),
+                    0.0,
+                    Stroke::new(1.0, colors.text_muted),
+                    egui::StrokeKind::Inside,
+                );
+            }
+            if focused && options.cursor_blink {
+                ui.ctx()
+                    .request_repaint_after(std::time::Duration::from_millis(300));
+            }
+            if doc.view.scroll_to_caret {
+                ui.scroll_to_rect(caret.expand2(vec2(char_w * 4.0 + gutter, row)), None);
                 doc.view.scroll_to_caret = false;
             }
+            if focused {
+                ui.output_mut(|o| {
+                    o.ime = Some(egui::output::IMEOutput {
+                        purpose: Default::default(),
+                        rect,
+                        cursor_rect: caret,
+                        should_interrupt_composition: false,
+                    })
+                });
+            }
+        } else if doc.view.scroll_to_caret {
+            let y = origin.y + caret_line as f32 * row;
+            ui.scroll_to_rect(Rect::from_min_size(pos2(origin.x, y), vec2(1.0, row)), None);
+            doc.view.scroll_to_caret = false;
+        }
 
-            response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
-        });
+        response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
+    });
+    ui.allocate_rect(full, Sense::hover());
+
+    // A shade under the top edge once the text is scrolled.
+    let offset = scrolled.state.clamped_offset();
+    if offset.y > 0.5 {
+        let painter = ui.painter_at(editor_rect);
+        let shade = (offset.y / 40.0).min(1.0);
+        for k in 0..6 {
+            let alpha = ((6 - k) as f32 * 9.0 * shade) as u8;
+            painter.rect_filled(
+                Rect::from_min_size(
+                    editor_rect.min + vec2(0.0, k as f32),
+                    vec2(editor_rect.width(), 1.0),
+                ),
+                0.0,
+                Color32::from_black_alpha(alpha),
+            );
+        }
+    }
+
+    if minimap_width > 0.0 {
+        let map = Rect::from_min_max(pos2(editor_rect.max.x, full.min.y), full.max);
+        minimap(
+            ui,
+            doc,
+            map,
+            Scroll {
+                offset: offset.y,
+                view: scrolled.inner_rect.height(),
+                content: scrolled.content_size.y,
+                row,
+            },
+            colors,
+        );
+    }
     output
+}
+
+/// What the minimap was drawn for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MinimapKey {
+    version: u64,
+    language: vyron_core::Language,
+    first: usize,
+    last: usize,
+    size: egui::Vec2,
+    colors: [Color32; 3],
+}
+
+/// The minimap as last drawn: it is drawn again only when something changed.
+#[derive(Debug, Clone)]
+pub struct Minimap {
+    key: MinimapKey,
+    mesh: egui::Mesh,
+    regions: Vec<(f32, String)>,
+}
+
+/// Where the editor is scrolled to.
+struct Scroll {
+    offset: f32,
+    view: f32,
+    content: f32,
+    row: f32,
+}
+
+/// The whole file in small: the code as strokes in its colors, the names
+/// of its sections, and the part on screen. A click or a drag scrolls there.
+fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll, colors: &Palette) {
+    const LINE: f32 = 2.0;
+    const CHAR: f32 = 1.1;
+    let lines = doc.buffer.rope().len_lines();
+    let painter = ui.painter_at(map);
+    painter.line_segment(
+        [map.left_top(), map.left_bottom()],
+        Stroke::new(1.0, mix(colors.background, colors.border, 0.6)),
+    );
+    let fits = (map.height() / LINE).floor() as usize;
+    let max_offset = (scroll.content - scroll.view).max(1.0);
+    let fraction = (scroll.offset / max_offset).clamp(0.0, 1.0);
+    let first = if lines > fits {
+        ((lines - fits) as f32 * fraction).round() as usize
+    } else {
+        0
+    };
+    let last = (first + fits).min(lines);
+    let key = MinimapKey {
+        version: doc.buffer.version(),
+        language: doc.language,
+        first,
+        last,
+        size: map.size(),
+        colors: [colors.text, colors.accent, colors.background],
+    };
+    if doc.view.minimap.as_ref().is_none_or(|m| m.key != key) {
+        let mut mesh = egui::Mesh::default();
+        let tab = doc.buffer.indent.tab_size.max(1);
+        let language = doc.language;
+        let rope = doc.buffer.rope();
+        let mut state = doc
+            .view
+            .highlight
+            .start_of(first.min(lines - 1), language, |i| rope.line(i));
+        let left = 8.0;
+        let right = map.width() - 4.0;
+        let mut regions = Vec::new();
+        for line in first..last {
+            let text = rope.line(line);
+            let y = (line - first) as f32 * LINE;
+            let (spans, next) = highlight::spans(&text, language, state);
+            doc.view.highlight.note(line + 1, next);
+            state = next;
+            if let Some(name) = highlight::region(&text) {
+                regions.push((y, name));
+            }
+            // Runs of characters that are not spaces, in the color of their piece.
+            let mut col = 0usize;
+            let mut run: Option<(usize, Kind)> = None;
+            let mut s = 0;
+            let chars: Vec<char> = text.chars().collect();
+            let mut draw = |from: usize, to: usize, kind: Kind| {
+                let x0 = left + from as f32 * CHAR;
+                if x0 >= right {
+                    return;
+                }
+                let x1 = (left + to as f32 * CHAR).min(right);
+                let color = colors.syntax(kind).gamma_multiply(0.62);
+                mesh.add_colored_rect(
+                    Rect::from_min_max(pos2(x0, y), pos2(x1, y + LINE - 0.6)),
+                    color,
+                );
+            };
+            for (i, &c) in chars.iter().enumerate() {
+                while s < spans.len() && spans[s].end <= i {
+                    s += 1;
+                }
+                let kind = match spans.get(s) {
+                    Some(span) if span.start <= i => span.kind,
+                    _ => Kind::Text,
+                };
+                let width = if c == '\t' { tab - col % tab } else { 1 };
+                if c.is_whitespace() {
+                    if let Some((from, k)) = run.take() {
+                        draw(from, col, k);
+                    }
+                } else {
+                    match run {
+                        Some((_, k)) if k == kind => {}
+                        Some((from, k)) => {
+                            draw(from, col, k);
+                            run = Some((col, kind));
+                        }
+                        None => run = Some((col, kind)),
+                    }
+                }
+                col += width;
+            }
+            if let Some((from, k)) = run {
+                draw(from, col, k);
+            }
+        }
+        doc.view.minimap = Some(Minimap { key, mesh, regions });
+    }
+    let cached = doc.view.minimap.as_ref().expect("just made");
+    let mut mesh = cached.mesh.clone();
+    mesh.translate(map.min.to_vec2());
+    painter.add(egui::Shape::mesh(mesh));
+    let regions: Vec<(f32, String)> = cached
+        .regions
+        .iter()
+        .map(|(y, name)| (map.top() + y, name.clone()))
+        .collect();
+
+    // The part on screen.
+    let top_line = scroll.offset / scroll.row;
+    let shown_lines = scroll.view / scroll.row;
+    let slider = Rect::from_min_size(
+        pos2(
+            map.left() + 1.0,
+            map.top() + (top_line - first as f32) * LINE,
+        ),
+        vec2(map.width() - 1.0, shown_lines * LINE),
+    );
+    let id = Id::unique(("vyron-minimap", doc.id));
+    let r = ui.interact(map, id, Sense::click_and_drag());
+    let hot = r.hovered() || r.dragged();
+    painter.rect_filled(
+        slider,
+        0.0,
+        if hot {
+            mix(colors.background, colors.text, 0.12).gamma_multiply(0.7)
+        } else {
+            mix(colors.background, colors.text, 0.07).gamma_multiply(0.6)
+        },
+    );
+
+    // The names of the sections.
+    let font = FontId::proportional(10.0);
+    let mut last_y = f32::NEG_INFINITY;
+    for (y, name) in regions {
+        if y < last_y + 14.0 {
+            continue;
+        }
+        last_y = y;
+        let galley = painter.layout_no_wrap(name, font.clone(), colors.text);
+        let at = pos2(map.left() + 6.0, (y - 1.0).min(map.bottom() - 14.0));
+        let back = Rect::from_min_size(at - vec2(2.0, 1.0), galley.size() + vec2(4.0, 2.0));
+        painter.rect_filled(back, 3.0, colors.background.gamma_multiply(0.85));
+        painter.galley(at, galley, colors.text);
+    }
+
+    if let Some(pos) = r.interact_pointer_pos()
+        && (r.clicked() || r.dragged())
+    {
+        let line = first as f32 + (pos.y - map.top()) / LINE;
+        let offset = ((line - shown_lines / 2.0) * scroll.row).clamp(0.0, max_offset);
+        doc.view.scroll_to = Some(offset);
+        ui.ctx().request_repaint();
+    }
+    r.on_hover_cursor(egui::CursorIcon::Default);
 }
 
 /// One input event, while the editor has the keyboard.

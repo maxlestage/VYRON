@@ -1,0 +1,58 @@
+//! The icons of the interface: Codicons, from the Nerd Font symbols that
+//! VYRON carries (MIT license).
+
+#![allow(missing_docs)]
+
+pub const FILES: &str = "\u{EAF0}";
+pub const SEARCH: &str = "\u{EA6D}";
+pub const SOURCE_CONTROL: &str = "\u{EA68}";
+pub const EXTENSIONS: &str = "\u{EAE6}";
+pub const PROJECTS: &str = "\u{EBDF}";
+pub const SETTINGS: &str = "\u{EB51}";
+pub const TERMINAL: &str = "\u{EA85}";
+pub const DEBUG: &str = "\u{EB91}";
+pub const OUTPUT: &str = "\u{EB9D}";
+pub const WARNING: &str = "\u{EA6C}";
+pub const ERROR: &str = "\u{EA87}";
+pub const INFO: &str = "\u{EA74}";
+pub const SPARKLE: &str = "\u{EC10}";
+pub const BOOK: &str = "\u{EAA4}";
+pub const TOOLS: &str = "\u{EB6D}";
+pub const INSPECT: &str = "\u{EBD1}";
+pub const CLOSE: &str = "\u{EA76}";
+pub const DOT: &str = "\u{EA71}";
+pub const CHEVRON_RIGHT: &str = "\u{EAB6}";
+/// An arrow to the right.
+pub const ARROW_RIGHT: &str = "\u{EA9C}";
+pub const REFRESH: &str = "\u{EB37}";
+pub const COLLAPSE_ALL: &str = "\u{EAC5}";
+pub const NEW_FILE: &str = "\u{EA7F}";
+pub const FOLDER: &str = "\u{EA83}";
+pub const FOLDER_OPENED: &str = "\u{EAF7}";
+pub const HISTORY: &str = "\u{EA82}";
+pub const BRANCH: &str = "\u{EC6F}";
+pub const SIDEBAR_LEFT: &str = "\u{EBF3}";
+pub const SIDEBAR_RIGHT: &str = "\u{EBF4}";
+pub const PANEL: &str = "\u{EBF2}";
+pub const CHECK: &str = "\u{EAB2}";
+pub const EDIT: &str = "\u{EA73}";
+pub const COLOR_MODE: &str = "\u{EAC6}";
+pub const GLOBE: &str = "\u{EB01}";
+pub const CODE: &str = "\u{EAC4}";
+pub const ROCKET: &str = "\u{EB44}";
+pub const LAYERS: &str = "\u{EBD2}";
+pub const LIST_TREE: &str = "\u{EB86}";
+pub const LINK: &str = "\u{EB14}";
+pub const CLEAR: &str = "\u{EABF}";
+pub const PASS: &str = "\u{EBA4}";
+pub const NEOVIM: &str = "\u{E6AE}";
+pub const VIM: &str = "\u{E62B}";
+pub const ADD: &str = "\u{EA60}";
+pub const SYNC: &str = "\u{EA77}";
+pub const KEYWORD: &str = "\u{EB62}";
+/// A star: what is used the most.
+pub const STAR: &str = "\u{EB59}";
+/// A light bulb: a tip.
+pub const LIGHTBULB: &str = "\u{EA61}";
+/// A chevron pointing down.
+pub const CHEVRON_DOWN: &str = "\u{EAB4}";
