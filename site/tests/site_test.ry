@@ -168,15 +168,15 @@ test "the breaks of VYRON can be tried, in three languages"
   assert(client.get("/es/features").body.contains("Probar una pausa") "in Spanish")
 end
 
-test "the theme island shows the 25 real themes of VYRON, on Rythme code"
+test "the theme island shows the 35 real themes of VYRON, on Rythme code"
   fr = client.get("/features").body
-  assert(fr.contains("Ember") and fr.contains("Aurora") and fr.contains("Forêt") and fr.contains("Dracula") "the real themes")
-  assert(fr.contains("Les 25 thèmes de VYRON") "in French")
+  assert(fr.contains("Ember") and fr.contains("Aurora") and fr.contains("Forêt") and fr.contains("Dracula") and fr.contains("Prisme") "the real themes")
+  assert(fr.contains("Les 35 thèmes de VYRON") "in French")
   assert(fr.contains("# Un îlot en Rythme") "Rythme code in the miniature")
   assert(fr.contains("Sombres") and fr.contains("Clairs") "the filter")
-  assert(client.get("/en/features").body.contains("The 25 themes of VYRON") "in English")
+  assert(client.get("/en/features").body.contains("The 35 themes of VYRON") "in English")
   assert(client.get("/en/features").body.contains("# An island in Rythme") "the code speaks English")
-  assert(client.get("/es/features").body.contains("Los 25 temas de VYRON") "in Spanish")
+  assert(client.get("/es/features").body.contains("Los 35 temas de VYRON") "in Spanish")
 end
 
 test "the technical decisions are locked, and say which option won"

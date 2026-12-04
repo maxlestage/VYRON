@@ -520,7 +520,7 @@ main, .site-footer { overflow-x: clip; }
   transition: background .6s var(--ease), color .6s, box-shadow .6s;
 }
 .mini-ide * { transition: background .6s var(--ease), color .6s var(--ease), border-color .6s; }
-/* The 25 real themes of VYRON (themes/*.toml): background, panels, text,
+/* The 35 real themes of VYRON (themes/*.toml): background, panels, text,
    keyword, function, type, string, comment, accent, status bar, number,
    property, parameter and operator. */
 .th-light { --ib: #faf9f6; --ip: #f2f1ed; --it: #25262f; --ik: #7c3aed; --if: #1d4ed8; --ity: #0f766e; --is: #15803d; --ic: #8a8c99; --ia: #6a4cff; --ist: #e8e6e1; --in: #d9480f; --ipr: #5b4fd6; --ipa: #b45309; --iop: #0e7490; }
@@ -543,6 +543,16 @@ main, .site-footer { overflow-x: clip; }
 .th-crepuscule { --ib: #1c1420; --ip: #211826; --it: #f0e2e4; --ik: #ff8fc4; --if: #ffd27a; --ity: #cfa2ff; --is: #c3e08a; --ic: #7a6475; --ia: #ff9a5a; --ist: #110c13; --in: #ff9a5a; --ipr: #ddcbd0; --ipa: #ffb38a; --iop: #8fd8e8; }
 .th-givre { --ib: #f2f6fa; --ip: #eaf0f6; --it: #22303c; --ik: #6a4cc2; --if: #2268b8; --ity: #16786f; --is: #2f7f4f; --ic: #8a9aa8; --ia: #2470c0; --ist: #e0e8f0; --in: #b55418; --ipr: #3e4f5e; --ipa: #b55418; --iop: #0f7c94; }
 .th-contraste { --ib: #000000; --ip: #0a0a0a; --it: #ffffff; --ik: #ffe500; --if: #7ab8ff; --ity: #ffe500; --is: #7dff8a; --ic: #b0b0b0; --ia: #ffe500; --ist: #000000; --in: #ffa64d; --ipr: #f0f0f0; --ipa: #ffa64d; --iop: #5ef0ff; }
+.th-volcan { --ib: #161211; --ip: #1b1615; --it: #ece0da; --ik: #ff6a2e; --if: #ffcc5c; --ity: #ff9f6b; --is: #b8d97a; --ic: #76645e; --ia: #ff6a2e; --ist: #0d0b0a; --in: #ff8a3d; --ipr: #d8c8c0; --ipa: #ff8a3d; --iop: #7fd4d4; }
+.th-cacao { --ib: #1c1512; --ip: #211915; --it: #eadfd2; --ik: #d9a066; --if: #9cb8d8; --ity: #e8c37a; --is: #b9cf8a; --ic: #7a6858; --ia: #d9a066; --ist: #110d0b; --in: #e09a6a; --ipr: #d6c7b6; --ipa: #e09a6a; --iop: #8fcfc4; }
+.th-bordeaux { --ib: #1d1115; --ip: #22141a; --it: #f0dfe2; --ik: #f28cb8; --if: #9db4f0; --ity: #e6c46e; --is: #bcd98f; --ic: #7e636a; --ia: #e6c46e; --ist: #110a0d; --in: #f0a07a; --ipr: #dcc6cb; --ipa: #f0a07a; --iop: #8fd6d6; }
+.th-phosphore { --ib: #071009; --ip: #0a160d; --it: #b8f5c4; --ik: #3dff7a; --if: #7ff0e0; --ity: #d6ff9e; --is: #f2f08a; --ic: #4f8a5c; --ia: #3dff7a; --ist: #040a05; --in: #ffd27a; --ipr: #9be6aa; --ipa: #ffd27a; --iop: #7fe0d0; }
+.th-encre { --ib: #141414; --ip: #181818; --it: #e4e2dc; --ik: #cfccc4; --if: #9fb6d9; --ity: #b3aad6; --is: #a9c79a; --ic: #76736c; --ia: #e4e2dc; --ist: #0c0c0c; --in: #d9a88a; --ipr: #cfccc4; --ipa: #d9a88a; --iop: #a3a098; }
+.th-prisme { --ib: #16181d; --ip: #1a1d23; --it: #e6e8ee; --ik: #e69f00; --if: #56b4e9; --ity: #f0e442; --is: #2fbf8f; --ic: #737885; --ia: #56b4e9; --ist: #0d0e11; --in: #e69f00; --ipr: #cdd1db; --ipa: #e69f00; --iop: #cdd1db; }
+.th-lavande { --ib: #f7f4fb; --ip: #f0ebf7; --it: #2f2a3d; --ik: #6a3fc4; --if: #3a5fc0; --ity: #946200; --is: #3b7d4a; --ic: #958ea8; --ia: #7048c8; --ist: #e7e0f1; --in: #b0501f; --ipr: #4a4260; --ipa: #b0501f; --iop: #1f7a94; }
+.th-menthe { --ib: #f3f8f5; --ip: #eaf3ee; --it: #22332c; --ik: #0f7a62; --if: #2a64b0; --ity: #6648b8; --is: #2b7a3e; --ic: #869a91; --ia: #12806a; --ist: #dfece5; --in: #b0501f; --ipr: #3d5249; --ipa: #b0501f; --iop: #127688; }
+.th-corail { --ib: #fbf7f5; --ip: #f5eeeb; --it: #33292a; --ik: #c43d33; --if: #0d6d8a; --ity: #0b7c72; --is: #2f7d45; --ic: #a08f90; --ia: #d2453a; --ist: #ede3df; --in: #b24a1c; --ipr: #4f4142; --ipa: #b24a1c; --iop: #0d7a8a; }
+.th-brume { --ib: #e9eaec; --ip: #e2e4e7; --it: #2c3036; --ik: #5f5299; --if: #365f9c; --ity: #3a6f66; --is: #46764a; --ic: #8c9198; --ia: #4f6f9c; --ist: #d9dbdf; --in: #9c5a2e; --ipr: #454a52; --ipa: #9c5a2e; --iop: #2a6f7c; }
 .th-ayu-dark { --ib: #0d1017; --ip: #0f131a; --it: #bfbdb6; --ik: #ff8f40; --if: #ffb454; --ity: #59c2ff; --is: #aad94c; --ic: #5c6773; --ia: #e6b450; --ist: #080a0e; --in: #d2a6ff; --ipr: #39bae6; --ipa: #e6b673; --iop: #f29668; }
 .th-ayu-mirage { --ib: #1f2430; --ip: #1c212b; --it: #cccac2; --ik: #ffad66; --if: #ffd173; --ity: #73d0ff; --is: #d5ff80; --ic: #6e7c8f; --ia: #ffcc66; --ist: #13161d; --in: #dfbfff; --ipr: #5ccfe6; --ipa: #ffdfb3; --iop: #f29e74; }
 .th-ayu-light { --ib: #fcfcfc; --ip: #f8f9fa; --it: #5c6166; --ik: #fa8d3e; --if: #eb9b2a; --ity: #399ee6; --is: #86b300; --ic: #9ca0a6; --ia: #f29718; --ist: #eef0f2; --in: #a37acc; --ipr: #55b4d4; --ipa: #c88a3c; --iop: #ed9366; }
@@ -587,6 +597,16 @@ main, .site-footer { overflow-x: clip; }
 .sw-crepuscule .sw-dot { background: linear-gradient(135deg, #1c1420 45%, #ff9a5a 55%); }
 .sw-givre .sw-dot { background: linear-gradient(135deg, #f2f6fa 45%, #2470c0 55%); }
 .sw-contraste .sw-dot { background: linear-gradient(135deg, #000000 45%, #ffe500 55%); }
+.sw-volcan .sw-dot { background: linear-gradient(135deg, #161211 45%, #ff6a2e 55%); }
+.sw-cacao .sw-dot { background: linear-gradient(135deg, #1c1512 45%, #d9a066 55%); }
+.sw-bordeaux .sw-dot { background: linear-gradient(135deg, #1d1115 45%, #e6c46e 55%); }
+.sw-phosphore .sw-dot { background: linear-gradient(135deg, #071009 45%, #3dff7a 55%); }
+.sw-encre .sw-dot { background: linear-gradient(135deg, #141414 45%, #e4e2dc 55%); }
+.sw-prisme .sw-dot { background: linear-gradient(135deg, #16181d 45%, #56b4e9 55%); }
+.sw-lavande .sw-dot { background: linear-gradient(135deg, #f7f4fb 45%, #7048c8 55%); }
+.sw-menthe .sw-dot { background: linear-gradient(135deg, #f3f8f5 45%, #12806a 55%); }
+.sw-corail .sw-dot { background: linear-gradient(135deg, #fbf7f5 45%, #d2453a 55%); }
+.sw-brume .sw-dot { background: linear-gradient(135deg, #e9eaec 45%, #4f6f9c 55%); }
 .sw-ayu-dark .sw-dot { background: linear-gradient(135deg, #0d1017 45%, #e6b450 55%); }
 .sw-ayu-mirage .sw-dot { background: linear-gradient(135deg, #1f2430 45%, #ffcc66 55%); }
 .sw-ayu-light .sw-dot { background: linear-gradient(135deg, #fcfcfc 45%, #f29718 55%); }
