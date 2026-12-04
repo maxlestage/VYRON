@@ -38,6 +38,8 @@ pub struct Options {
     pub highlight_occurrences: bool,
     /// Brackets and quotes close by themselves.
     pub auto_close: bool,
+    /// The tip of the marks of Git in the margin.
+    pub gutter_help: &'static str,
 }
 
 /// What happened in the editor during a frame.
@@ -227,11 +229,58 @@ pub fn show(
             let column = laid.column_at(pos.x - origin.x);
             doc.buffer.rope().line_to_char(line) + column
         };
+        // The marks of Git, at the left of the margin: a click opens the
+        // card of the block.
+        let marks_x = rect.min.x + viewport.min.x;
+        let hunks = doc.git.hunks.clone();
+        let hunk_at = |pos: Pos2| -> Option<usize> {
+            if pos.x > marks_x + 11.0 || hunks.is_empty() {
+                return None;
+            }
+            let line = line_at(pos.y);
+            let y_in = (pos.y - origin.y) / row - line as f32;
+            hunks.iter().position(|h| {
+                h.new.contains(&line)
+                    || h.new.is_empty()
+                        && (h.new.start == line && y_in < 0.35
+                            || h.new.start == line + 1 && y_in > 0.65)
+            })
+        };
+        if let Some(pos) = response.hover_pos()
+            && hunk_at(pos).is_some()
+        {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if !ui.input(|i| i.pointer.any_down()) && doc.git.open.is_none() {
+                egui::Tooltip::always_open(
+                    ui.ctx().clone(),
+                    ui.layer_id(),
+                    id.with("marks-tip"),
+                    egui::PopupAnchor::Pointer,
+                )
+                .show(|ui| ui.label(options.gutter_help));
+            }
+        }
+        let mut on_mark = false;
+        if let Some(pos) = response.interact_pointer_pos()
+            && ui.input(|i| i.pointer.primary_pressed())
+            && let Some(i) = hunk_at(pos)
+        {
+            on_mark = true;
+            doc.git.open = if doc.git.open == Some(i) {
+                None
+            } else {
+                Some(i)
+            };
+            let h = &hunks[i];
+            let bottom = origin.y + h.new.end.max(h.new.start + 1) as f32 * row;
+            let screen = ui.clip_rect();
+            doc.git.card_at = pos2(marks_x + 14.0, bottom.min(screen.max.y - 40.0) + 4.0);
+        }
         // The column under the pointer, even past the end of the line.
         let column_at = |pos: Pos2| ((pos.x - origin.x) / char_w).round().max(0.0) as usize;
         let pressed = ui.input(|i| i.pointer.primary_pressed());
         let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-        if let Some(pos) = response.interact_pointer_pos() {
+        if let Some(pos) = response.interact_pointer_pos().filter(|_| !on_mark) {
             if response.triple_clicked() && !alt {
                 doc.buffer.select_line(line_at(pos.y));
             } else if response.double_clicked() && !alt {
@@ -530,6 +579,42 @@ pub fn show(
                     gutter_font.clone(),
                     color,
                 );
+            }
+        }
+
+        // The lines changed since the last commit: a bar for added (green)
+        // and modified (blue) lines, a notch where lines were deleted.
+        for (i, h) in hunks.iter().enumerate() {
+            if h.new.end.max(h.new.start + 1) < first || h.new.start > last {
+                continue;
+            }
+            let open = doc.git.open == Some(i);
+            let x = marks_x + 3.0;
+            let width = if open { 4.0 } else { 3.0 };
+            match h.kind {
+                vyron_git::HunkKind::Added | vyron_git::HunkKind::Modified => {
+                    let color = if h.kind == vyron_git::HunkKind::Added {
+                        colors.success
+                    } else {
+                        colors.info
+                    };
+                    let y0 = origin.y + h.new.start as f32 * row + 1.0;
+                    let y1 = origin.y + h.new.end as f32 * row - 1.0;
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(x, y0), pos2(x + width, y1)),
+                        1.5,
+                        color,
+                    );
+                }
+                vyron_git::HunkKind::Deleted => {
+                    let y = origin.y + h.new.start as f32 * row;
+                    let s = if open { 5.0 } else { 4.0 };
+                    painter.add(egui::Shape::convex_polygon(
+                        vec![pos2(x, y - s), pos2(x + s + 1.0, y), pos2(x, y + s)],
+                        colors.error,
+                        Stroke::NONE,
+                    ));
+                }
             }
         }
 

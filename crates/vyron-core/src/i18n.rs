@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 47],
+    pub commands: [&'static str; 55],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -171,6 +171,132 @@ pub struct Strings {
     pub themes_all: &'static str,
     pub themes_dark: &'static str,
     pub themes_light: &'static str,
+    /// The tip of the branch in the status bar.
+    pub git_status_help: &'static str,
+    /// Git view without a folder.
+    pub git_no_folder: &'static str,
+    /// Git is not installed.
+    pub git_missing: &'static str,
+    /// How to get Git.
+    pub git_missing_help: &'static str,
+    /// Reading the repository.
+    pub git_reading: &'static str,
+    /// The folder is not a repository.
+    pub git_not_repo: &'static str,
+    /// What a repository is.
+    pub git_not_repo_help: &'static str,
+    /// Initialize a repository.
+    pub git_init: &'static str,
+    /// What git init does.
+    pub git_init_help: &'static str,
+    /// The repository was made.
+    pub git_initialized: &'static str,
+    /// "Follows {}: {} to send, {} to receive".
+    pub git_upstream: &'static str,
+    /// The branch follows no remote.
+    pub git_no_upstream: &'static str,
+    /// Refresh.
+    pub git_refresh: &'static str,
+    /// The title of the help.
+    pub git_help_title: &'static str,
+    /// The help of the Git view.
+    pub git_help: &'static str,
+    /// The hint of the commit message.
+    pub git_message_hint: &'static str,
+    /// Help on the commit message.
+    pub git_message_help: &'static str,
+    /// Commit.
+    pub git_commit: &'static str,
+    /// Commit every change.
+    pub git_commit_all: &'static str,
+    /// What Commit does.
+    pub git_commit_help: &'static str,
+    /// What Commit all does.
+    pub git_commit_all_help: &'static str,
+    /// Amend the last commit.
+    pub git_amend: &'static str,
+    /// What amending does.
+    pub git_amend_help: &'static str,
+    /// Amending without a message.
+    pub git_amend_keep: &'static str,
+    /// Nothing to commit.
+    pub git_clean: &'static str,
+    /// The commit needs a message.
+    pub git_message_empty: &'static str,
+    /// "Git: {}" after an action.
+    pub git_done: &'static str,
+    /// "Git failed: {}".
+    pub git_failed: &'static str,
+    /// Staged changes.
+    pub git_staged: &'static str,
+    /// What staged means.
+    pub git_staged_help: &'static str,
+    /// Changes.
+    pub git_changes: &'static str,
+    /// What the changes are.
+    pub git_changes_help: &'static str,
+    /// Stage a file.
+    pub git_stage: &'static str,
+    /// Stage every file.
+    pub git_stage_all: &'static str,
+    /// Unstage a file.
+    pub git_unstage: &'static str,
+    /// Unstage every file.
+    pub git_unstage_all: &'static str,
+    /// Discard the changes of a file.
+    pub git_discard: &'static str,
+    /// The tip of a file of the Git view.
+    pub git_file_help: &'static str,
+    /// "Discard the changes of {}?"
+    pub git_discard_question: &'static str,
+    /// What discarding loses.
+    pub git_discard_warning: &'static str,
+    /// The button that discards.
+    pub git_discard_yes: &'static str,
+    /// A modified file.
+    pub change_modified: &'static str,
+    /// An added file.
+    pub change_added: &'static str,
+    /// A deleted file.
+    pub change_deleted: &'static str,
+    /// A renamed file.
+    pub change_renamed: &'static str,
+    /// A copied file.
+    pub change_copied: &'static str,
+    /// A file whose kind changed.
+    pub change_type: &'static str,
+    /// A new file.
+    pub change_untracked: &'static str,
+    /// A file in conflict.
+    pub change_conflict: &'static str,
+    /// "Changes: {}".
+    pub diff_title: &'static str,
+    /// How to read a diff.
+    pub diff_help: &'static str,
+    /// No differences.
+    pub diff_none: &'static str,
+    /// Open the file.
+    pub diff_open_file: &'static str,
+    /// "{} lines alike".
+    pub diff_skipped: &'static str,
+    /// "{} added lines".
+    pub hunk_added: &'static str,
+    /// "{} modified lines".
+    pub hunk_modified: &'static str,
+    /// "{} deleted lines".
+    pub hunk_deleted: &'static str,
+    /// Before the old lines.
+    pub hunk_was: &'static str,
+    /// Revert a block.
+    pub hunk_revert: &'static str,
+    /// What reverting does.
+    pub hunk_revert_help: &'static str,
+    /// See the file's diff.
+    pub hunk_diff: &'static str,
+    /// Keys of the changes.
+    pub hunk_keys: &'static str,
+    /// The tip of the margin markers.
+    pub gutter_help: &'static str,
     /// The Selection menu.
     pub menu_selection: &'static str,
     /// How to add carets with the mouse.
@@ -370,6 +496,8 @@ pub static FR: Strings = Strings {
         "Tout sélectionner",
         "Aller au fichier…",
         "Aller à la ligne…",
+        "Aller au changement suivant",
+        "Aller au changement précédent",
         "Rechercher",
         "Remplacer",
         "Occurrence suivante",
@@ -400,6 +528,12 @@ pub static FR: Strings = Strings {
         "Recharger la configuration",
         "Explorateur",
         "Actualiser l'explorateur",
+        "Afficher Git",
+        "Git : valider",
+        "Git : tout indexer",
+        "Git : voir les différences du fichier",
+        "Git : annuler le changement sous le curseur",
+        "Git : actualiser",
         "Mode concentration",
         "Faire une pause",
         "À propos de VYRON",
@@ -467,6 +601,73 @@ pub static FR: Strings = Strings {
     themes_all: "Tous",
     themes_dark: "Sombres",
     themes_light: "Clairs",
+    git_status_help: "La branche Git, et le nombre de fichiers changés : cliquez pour ouvrir la vue Git (Ctrl+Maj+G).",
+    git_no_folder: "Ouvrez un dossier pour voir son historique Git ici.",
+    git_missing: "Git n'est pas installé sur cet ordinateur.",
+    git_missing_help: "Installez-le depuis git-scm.com (ou avec le gestionnaire de paquets du système), puis rouvrez le dossier : VYRON utilise le Git de l'ordinateur, avec votre configuration.",
+    git_reading: "Lecture du dépôt…",
+    git_not_repo: "Ce dossier n'est pas un dépôt Git.",
+    git_not_repo_help: "Un dépôt garde l'historique de vos fichiers : chaque version validée peut être retrouvée, comparée ou restaurée. Rien ne change dans vos fichiers en l'initialisant.",
+    git_init: "Initialiser un dépôt",
+    git_init_help: "Crée un dossier .git caché, où Git rangera l'historique.",
+    git_initialized: "Dépôt Git initialisé.",
+    git_upstream: "Suit {} : {} validation(s) à envoyer, {} à recevoir",
+    git_no_upstream: "Cette branche ne suit aucune branche distante.",
+    git_refresh: "Actualiser",
+    git_help_title: "Comment ça marche ?",
+    git_help: "1. Modifiez vos fichiers : ils apparaissent dans « Changements ».
+2. Choisissez ce qui part dans la prochaine validation avec « + » (indexer). Sans rien choisir, tout part.
+3. Écrivez en une phrase ce que vous avez changé, puis « Valider » (Ctrl+Entrée).
+
+Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'éditeur, la marge montre les lignes ajoutées (vert), modifiées (bleu) et supprimées (rouge) : un clic dessus permet de les annuler.",
+    git_message_hint: "Ce que vous avez changé (Ctrl+Entrée pour valider)",
+    git_message_help: "Une phrase courte, au présent : « Corrige le calcul de la remise ». Elle restera dans l'historique.",
+    git_commit: "Valider",
+    git_commit_all: "Tout valider",
+    git_commit_help: "Enregistre dans l'historique les changements indexés, avec votre message.",
+    git_commit_all_help: "Rien n'est indexé : tous les changements seront indexés puis validés.",
+    git_amend: "Modifier la dernière validation",
+    git_amend_help: "Remplace la dernière validation au lieu d'en ajouter une : pour un oubli. À éviter si elle a déjà été envoyée.",
+    git_amend_keep: "Sans message, celui de la dernière validation est gardé.",
+    git_clean: "Rien à valider : tout est comme à la dernière validation.",
+    git_message_empty: "Écrivez d'abord un message qui dit ce que vous avez changé.",
+    git_done: "Git : {}",
+    git_failed: "Git a refusé : {}",
+    git_staged: "Indexés",
+    git_staged_help: "Ce qui partira dans la prochaine validation.",
+    git_changes: "Changements",
+    git_changes_help: "Ce qui a changé depuis la dernière validation et n'est pas encore indexé.",
+    git_stage: "Indexer : ajouter à la prochaine validation",
+    git_stage_all: "Tout indexer",
+    git_unstage: "Retirer de la prochaine validation (le fichier ne change pas)",
+    git_unstage_all: "Tout retirer de la prochaine validation",
+    git_discard: "Annuler les changements de ce fichier…",
+    git_file_help: "Clic : voir les différences · Double clic : ouvrir",
+    git_discard_question: "Annuler les changements de {} ?",
+    git_discard_warning: "Le fichier reprendra son contenu de la dernière validation (un fichier nouveau sera supprimé). Les changements non indexés seront perdus pour de bon.",
+    git_discard_yes: "Annuler les changements",
+    change_modified: "Modifié",
+    change_added: "Ajouté",
+    change_deleted: "Supprimé",
+    change_renamed: "Renommé",
+    change_copied: "Copié",
+    change_type: "Type changé",
+    change_untracked: "Nouveau : pas encore suivi par Git",
+    change_conflict: "En conflit : à résoudre, puis indexer",
+    diff_title: "Différences : {}",
+    diff_help: "En rouge ce qui a été retiré, en vert ce qui a été ajouté, depuis la dernière validation.",
+    diff_none: "Aucune différence avec la dernière validation.",
+    diff_open_file: "Ouvrir le fichier",
+    diff_skipped: "··· {} ligne(s) identique(s)",
+    hunk_added: "{} ligne(s) ajoutée(s)",
+    hunk_modified: "{} ligne(s) modifiée(s)",
+    hunk_deleted: "{} ligne(s) supprimée(s)",
+    hunk_was: "Dans la dernière validation :",
+    hunk_revert: "Annuler ce changement",
+    hunk_revert_help: "Remet ces lignes comme à la dernière validation. Ctrl+Z le défait.",
+    hunk_diff: "Toutes les différences du fichier",
+    hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
+    gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
     menu_selection: "Sélection",
     carets_mouse_help: "Alt+clic : ajouter ou retirer un curseur
 Alt+Maj+glisser : sélection en colonne
@@ -614,6 +815,8 @@ pub static EN: Strings = Strings {
         "Select All",
         "Go to File…",
         "Go to Line…",
+        "Go to Next Change",
+        "Go to Previous Change",
         "Find",
         "Replace",
         "Find Next",
@@ -644,6 +847,12 @@ pub static EN: Strings = Strings {
         "Reload Settings",
         "Explorer",
         "Refresh Explorer",
+        "Show Git",
+        "Git: Commit",
+        "Git: Stage All Changes",
+        "Git: Show File Changes",
+        "Git: Revert Change at Caret",
+        "Git: Refresh",
         "Focus Mode",
         "Take a Break",
         "About VYRON",
@@ -711,6 +920,73 @@ pub static EN: Strings = Strings {
     themes_all: "All",
     themes_dark: "Dark",
     themes_light: "Light",
+    git_status_help: "The Git branch, and how many files changed: click to open the Git view (Ctrl+Shift+G).",
+    git_no_folder: "Open a folder to see its Git history here.",
+    git_missing: "Git is not installed on this computer.",
+    git_missing_help: "Install it from git-scm.com (or with the system's package manager), then open the folder again: VYRON uses the computer's Git, with your own configuration.",
+    git_reading: "Reading the repository…",
+    git_not_repo: "This folder is not a Git repository.",
+    git_not_repo_help: "A repository keeps the history of your files: each committed version can be found, compared or restored. Initializing one changes nothing in your files.",
+    git_init: "Initialize Repository",
+    git_init_help: "Creates a hidden .git folder, where Git will keep the history.",
+    git_initialized: "Git repository initialized.",
+    git_upstream: "Follows {}: {} commit(s) to push, {} to pull",
+    git_no_upstream: "This branch follows no remote branch.",
+    git_refresh: "Refresh",
+    git_help_title: "How does it work?",
+    git_help: "1. Change your files: they appear under \"Changes\".
+2. Choose what goes into the next commit with \"+\" (stage). If you choose nothing, everything goes.
+3. Write in one sentence what you changed, then \"Commit\" (Ctrl+Enter).
+
+A click on a file shows its differences; a double click opens it. In the editor, the margin shows added (green), modified (blue) and deleted (red) lines: click one to revert it.",
+    git_message_hint: "What you changed (Ctrl+Enter to commit)",
+    git_message_help: "A short sentence: \"Fix the discount computation\". It stays in the history.",
+    git_commit: "Commit",
+    git_commit_all: "Commit All",
+    git_commit_help: "Saves the staged changes in the history, with your message.",
+    git_commit_all_help: "Nothing is staged: every change will be staged, then committed.",
+    git_amend: "Amend the last commit",
+    git_amend_help: "Replaces the last commit instead of adding one: for something forgotten. Avoid it once it was pushed.",
+    git_amend_keep: "Without a message, the last commit's message is kept.",
+    git_clean: "Nothing to commit: everything is as in the last commit.",
+    git_message_empty: "Write a message first, saying what you changed.",
+    git_done: "Git: {}",
+    git_failed: "Git refused: {}",
+    git_staged: "Staged",
+    git_staged_help: "What goes into the next commit.",
+    git_changes: "Changes",
+    git_changes_help: "What changed since the last commit and is not staged yet.",
+    git_stage: "Stage: add to the next commit",
+    git_stage_all: "Stage all",
+    git_unstage: "Remove from the next commit (the file does not change)",
+    git_unstage_all: "Unstage all",
+    git_discard: "Discard the changes of this file…",
+    git_file_help: "Click: see the differences · Double click: open",
+    git_discard_question: "Discard the changes of {}?",
+    git_discard_warning: "The file goes back to its content of the last commit (a new file is deleted). The changes not staged are lost for good.",
+    git_discard_yes: "Discard Changes",
+    change_modified: "Modified",
+    change_added: "Added",
+    change_deleted: "Deleted",
+    change_renamed: "Renamed",
+    change_copied: "Copied",
+    change_type: "Type changed",
+    change_untracked: "New: not tracked by Git yet",
+    change_conflict: "In conflict: resolve it, then stage it",
+    diff_title: "Changes: {}",
+    diff_help: "In red what was removed, in green what was added, since the last commit.",
+    diff_none: "No differences with the last commit.",
+    diff_open_file: "Open File",
+    diff_skipped: "··· {} unchanged line(s)",
+    hunk_added: "{} line(s) added",
+    hunk_modified: "{} line(s) modified",
+    hunk_deleted: "{} line(s) deleted",
+    hunk_was: "In the last commit:",
+    hunk_revert: "Revert This Change",
+    hunk_revert_help: "Puts these lines back as in the last commit. Ctrl+Z undoes it.",
+    hunk_diff: "All Changes of the File",
+    hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
+    gutter_help: "Changed since the last commit: click to see and revert",
     menu_selection: "Selection",
     carets_mouse_help: "Alt+click: add or remove a caret
 Alt+Shift+drag: column selection
@@ -858,6 +1134,8 @@ pub static ES: Strings = Strings {
         "Seleccionar todo",
         "Ir al archivo…",
         "Ir a la línea…",
+        "Ir al cambio siguiente",
+        "Ir al cambio anterior",
         "Buscar",
         "Reemplazar",
         "Buscar siguiente",
@@ -888,6 +1166,12 @@ pub static ES: Strings = Strings {
         "Recargar la configuración",
         "Explorador",
         "Actualizar el explorador",
+        "Mostrar Git",
+        "Git: confirmar",
+        "Git: preparar todos los cambios",
+        "Git: ver las diferencias del archivo",
+        "Git: deshacer el cambio bajo el cursor",
+        "Git: actualizar",
         "Modo concentración",
         "Tomar una pausa",
         "Acerca de VYRON",
@@ -955,6 +1239,73 @@ pub static ES: Strings = Strings {
     themes_all: "Todos",
     themes_dark: "Oscuros",
     themes_light: "Claros",
+    git_status_help: "La rama Git y cuántos archivos cambiaron: haga clic para abrir la vista Git (Ctrl+Mayús+G).",
+    git_no_folder: "Abra una carpeta para ver aquí su historial Git.",
+    git_missing: "Git no está instalado en este ordenador.",
+    git_missing_help: "Instálelo desde git-scm.com (o con el gestor de paquetes del sistema) y vuelva a abrir la carpeta: VYRON usa el Git del ordenador, con su propia configuración.",
+    git_reading: "Leyendo el repositorio…",
+    git_not_repo: "Esta carpeta no es un repositorio Git.",
+    git_not_repo_help: "Un repositorio guarda el historial de sus archivos: cada versión confirmada se puede encontrar, comparar o restaurar. Inicializarlo no cambia nada en sus archivos.",
+    git_init: "Inicializar un repositorio",
+    git_init_help: "Crea una carpeta .git oculta, donde Git guardará el historial.",
+    git_initialized: "Repositorio Git inicializado.",
+    git_upstream: "Sigue a {}: {} confirmación(es) por enviar, {} por recibir",
+    git_no_upstream: "Esta rama no sigue ninguna rama remota.",
+    git_refresh: "Actualizar",
+    git_help_title: "¿Cómo funciona?",
+    git_help: "1. Modifique sus archivos: aparecen en «Cambios».
+2. Elija lo que va en la próxima confirmación con «+» (preparar). Si no elige nada, va todo.
+3. Escriba en una frase lo que cambió y luego «Confirmar» (Ctrl+Intro).
+
+Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el editor, el margen muestra las líneas añadidas (verde), modificadas (azul) y eliminadas (rojo): un clic permite deshacerlas.",
+    git_message_hint: "Lo que cambió (Ctrl+Intro para confirmar)",
+    git_message_help: "Una frase corta: «Corrige el cálculo del descuento». Quedará en el historial.",
+    git_commit: "Confirmar",
+    git_commit_all: "Confirmar todo",
+    git_commit_help: "Guarda en el historial los cambios preparados, con su mensaje.",
+    git_commit_all_help: "No hay nada preparado: todos los cambios se prepararán y se confirmarán.",
+    git_amend: "Modificar la última confirmación",
+    git_amend_help: "Reemplaza la última confirmación en lugar de añadir una: para un olvido. Evítelo si ya se envió.",
+    git_amend_keep: "Sin mensaje, se conserva el de la última confirmación.",
+    git_clean: "Nada que confirmar: todo está como en la última confirmación.",
+    git_message_empty: "Escriba primero un mensaje que diga lo que cambió.",
+    git_done: "Git: {}",
+    git_failed: "Git se negó: {}",
+    git_staged: "Preparados",
+    git_staged_help: "Lo que irá en la próxima confirmación.",
+    git_changes: "Cambios",
+    git_changes_help: "Lo que cambió desde la última confirmación y aún no está preparado.",
+    git_stage: "Preparar: añadir a la próxima confirmación",
+    git_stage_all: "Preparar todo",
+    git_unstage: "Quitar de la próxima confirmación (el archivo no cambia)",
+    git_unstage_all: "Quitar todo de la próxima confirmación",
+    git_discard: "Descartar los cambios de este archivo…",
+    git_file_help: "Clic: ver las diferencias · Doble clic: abrir",
+    git_discard_question: "¿Descartar los cambios de {}?",
+    git_discard_warning: "El archivo volverá a su contenido de la última confirmación (un archivo nuevo se eliminará). Los cambios no preparados se perderán para siempre.",
+    git_discard_yes: "Descartar los cambios",
+    change_modified: "Modificado",
+    change_added: "Añadido",
+    change_deleted: "Eliminado",
+    change_renamed: "Renombrado",
+    change_copied: "Copiado",
+    change_type: "Tipo cambiado",
+    change_untracked: "Nuevo: aún no seguido por Git",
+    change_conflict: "En conflicto: resuélvalo y luego prepárelo",
+    diff_title: "Diferencias: {}",
+    diff_help: "En rojo lo que se quitó, en verde lo que se añadió, desde la última confirmación.",
+    diff_none: "Ninguna diferencia con la última confirmación.",
+    diff_open_file: "Abrir el archivo",
+    diff_skipped: "··· {} línea(s) igual(es)",
+    hunk_added: "{} línea(s) añadida(s)",
+    hunk_modified: "{} línea(s) modificada(s)",
+    hunk_deleted: "{} línea(s) eliminada(s)",
+    hunk_was: "En la última confirmación:",
+    hunk_revert: "Deshacer este cambio",
+    hunk_revert_help: "Vuelve a poner estas líneas como en la última confirmación. Ctrl+Z lo deshace.",
+    hunk_diff: "Todas las diferencias del archivo",
+    hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
+    gutter_help: "Cambiado desde la última confirmación: haga clic para ver y deshacer",
     menu_selection: "Selección",
     carets_mouse_help: "Alt+clic: añadir o quitar un cursor
 Alt+Mayús+arrastrar: selección en columna

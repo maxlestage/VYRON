@@ -61,6 +61,13 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **Las líneas**: comentar o descomentar (`Ctrl+/`, en el lenguaje del archivo), duplicar (`Ctrl+Mayús+D`), subir o bajar (`Alt+↑`, `Alt+↓`), eliminar (`Ctrl+Mayús+K`).
 - **Varios cursores**: `Ctrl+D` selecciona la palabra y luego añade un cursor en cada una de sus siguientes apariciones; `Ctrl+Mayús+L` las toma todas. `Alt+clic` añade o quita un cursor, `Ctrl+Alt+↑` y `Ctrl+Alt+↓` añaden uno arriba o abajo, `Alt+Mayús+arrastrar` selecciona una columna, `Esc` vuelve a uno solo. Todo lo que se escribe, borra, pega (una línea por cursor cuando el número coincide), comenta o sangra se hace en cada cursor y se deshace de una vez. El menú *Selección* lo reúne todo.
 
+### Git en el editor
+
+- **En el margen**: una barra verde para las líneas añadidas, azul para las modificadas, un triángulo rojo donde se borraron líneas. Al pasar el ratón aparece una explicación; un clic abre una tarjeta con las líneas antiguas, un botón para devolverlas y todas las diferencias. `Alt+F5` y `Alt+Mayús+F5` saltan de un cambio a otro.
+- **La vista Git** (`Ctrl+Mayús+G`, o un clic en la rama en la barra de estado): la rama con lo que va por delante (↑) y por detrás (↓), los archivos preparados y los demás. `+` prepara, `−` quita del índice, la flecha descarta los cambios (tras una pregunta). Un clic muestra las diferencias, un doble clic abre el archivo. Se escribe el mensaje y `Ctrl+Intro` confirma (todo, cuando no hay nada preparado); *Modificar la última confirmación* está a una casilla. El botón `?` explica cada paso.
+- **En el explorador**: cada archivo lleva su letra (M modificado, A añadido, U nuevo, D borrado) y su color; una carpeta muestra un punto cuando algo cambió dentro.
+- Nada que instalar: VYRON usa el `git` que ya está en el ordenador y propone crear un repositorio cuando la carpeta no tiene.
+
 ### Los colores del código
 
 El código se colorea para 23 lenguajes (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, con **36 tipos de colores**: palabras clave que declaran y que dirigen, funciones donde se definen y donde se llaman, métodos, campos, parámetros, variables nuevas, espacios de nombres, constantes, números, escapes e interpolaciones dentro de las cadenas (`{nombre}`, `${a}`, `$x`, `#{a}`, `%d`), documentación, `TODO` y enlaces en los comentarios, macros, atributos, tiempos de vida, etiquetas, y paréntesis coloreados según su profundidad. Los comentarios, la documentación y los parámetros van en cursiva. En Markdown, los bloques de código toman los colores de su lenguaje.

@@ -63,6 +63,8 @@ pub struct Document {
     pub saving: Option<u64>,
     /// The editor's memory.
     pub view: View,
+    /// Its changes against the last commit.
+    pub git: crate::git::DocGit,
 }
 
 impl Document {
@@ -78,6 +80,7 @@ impl Document {
             language: Language::PlainText,
             saving: None,
             view: View::default(),
+            git: Default::default(),
         }
     }
 
@@ -96,6 +99,7 @@ impl Document {
                 scroll_to_caret: true,
                 ..View::default()
             },
+            git: Default::default(),
         }
     }
 
