@@ -182,7 +182,7 @@ pub struct Workbench {
     pub(crate) keymap: Keymap,
     keymap_mac: Option<bool>,
     worker: Worker,
-    repaint: Arc<OnceLock<egui::Context>>,
+    pub(crate) repaint: Arc<OnceLock<egui::Context>>,
     pub(crate) tree: Option<FileTree>,
     pub(crate) exclude: Arc<Exclude>,
     pub(crate) nesting: Arc<Nesting>,
@@ -195,6 +195,16 @@ pub struct Workbench {
     pub(crate) right: RightView,
     pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
+    /// The search bar, while it is open.
+    pub(crate) find: Option<crate::find::FindState>,
+    /// The search bar as it was closed, to open it again as it was.
+    pub(crate) find_last: Option<crate::find::FindState>,
+    /// The files of the project, for Go to File.
+    pub(crate) files: crate::project::ProjectFiles,
+    /// The search in the project.
+    pub(crate) search: crate::project::ProjectSearch,
+    /// A file to show at a line and a column, once it is open.
+    pub(crate) goto: Option<(PathBuf, usize, usize)>,
     pub(crate) preferences: Option<crate::view::Preferences>,
     pub(crate) about: bool,
     pub(crate) confirm: Option<Confirm>,
@@ -268,6 +278,11 @@ impl Workbench {
             right: RightView::Inspector,
             bottom: BottomView::Output,
             palette: None,
+            find: None,
+            find_last: None,
+            files: Default::default(),
+            search: Default::default(),
+            goto: None,
             preferences: None,
             about: false,
             confirm: None,
@@ -748,6 +763,7 @@ impl Workbench {
 
     /// Takes the answers of the files thread.
     pub fn poll(&mut self) {
+        self.poll_project();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -789,6 +805,7 @@ impl Workbench {
                         doc.buffer.indent = self.indent();
                         self.docs.push(doc);
                         self.activate(self.docs.len() - 1);
+                        self.apply_goto();
                     }
                     Err(ReadError::TooLarge { size }) => {
                         let mb = format!("{:.1}", size as f64 / 1_048_576.0);
@@ -907,12 +924,45 @@ impl Workbench {
                     d.buffer.select_all();
                 }
             }
-            CommandId::CommandPalette => {
-                self.palette = match self.palette {
-                    Some(_) => None,
-                    None => Some(PaletteState::default()),
-                };
+            CommandId::Find => self.open_find(false),
+            CommandId::Replace => self.open_find(true),
+            CommandId::FindNext => self.find_step(true),
+            CommandId::FindPrevious => self.find_step(false),
+            CommandId::SelectNextOccurrence => self.select_next_occurrence(),
+            CommandId::ToggleComment => {
+                if let Some(d) = self.active_document_mut()
+                    && let Some(prefix) = d.language.line_comment()
+                {
+                    d.buffer.toggle_comment(prefix);
+                    d.view.scroll_to_caret = true;
+                }
             }
+            CommandId::DuplicateLine => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.duplicate_lines();
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::MoveLineUp | CommandId::MoveLineDown => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.move_lines(command == CommandId::MoveLineUp);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::DeleteLine => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.delete_lines();
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
+            CommandId::GoToLine => {
+                if self.active.is_some() {
+                    self.open_palette(crate::palette::Mode::Line);
+                }
+            }
+            CommandId::FindInProject => self.open_project_search(),
+            CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::ToggleLeftSidebar => self.change_settings(|s| s.layout.left_sidebar ^= true),
             CommandId::ToggleRightSidebar => {
                 self.change_settings(|s| s.layout.right_sidebar ^= true)
@@ -1174,9 +1224,18 @@ impl Workbench {
         let text_field_focused = focused.is_some() && focused != editor;
         let bindings = self.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
+            // Commands of the text: a field that has the keyboard keeps them.
             let local = matches!(
                 command,
-                CommandId::Undo | CommandId::Redo | CommandId::SelectAll
+                CommandId::Undo
+                    | CommandId::Redo
+                    | CommandId::SelectAll
+                    | CommandId::SelectNextOccurrence
+                    | CommandId::ToggleComment
+                    | CommandId::DuplicateLine
+                    | CommandId::MoveLineUp
+                    | CommandId::MoveLineDown
+                    | CommandId::DeleteLine
             );
             if local && text_field_focused {
                 continue;

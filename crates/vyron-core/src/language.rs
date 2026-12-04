@@ -81,6 +81,33 @@ impl Language {
         }
     }
 
+    /// What starts a comment to the end of the line, if the language has it.
+    pub fn line_comment(self) -> Option<&'static str> {
+        Some(match self {
+            Language::Rust
+            | Language::JavaScript
+            | Language::TypeScript
+            | Language::C
+            | Language::Cpp
+            | Language::CSharp
+            | Language::Java
+            | Language::Go
+            | Language::Swift
+            | Language::Kotlin
+            | Language::Dart
+            | Language::Php => "//",
+            Language::Python
+            | Language::Ruby
+            | Language::Rythme
+            | Language::Toml
+            | Language::Yaml
+            | Language::Shell => "#",
+            Language::Sql => "--",
+            Language::Html | Language::Css | Language::Json | Language::Markdown => return None,
+            Language::PlainText => return None,
+        })
+    }
+
     /// The name of the language, as shown in the status bar.
     pub fn name(self) -> &'static str {
         match self {

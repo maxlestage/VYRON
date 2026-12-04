@@ -64,13 +64,71 @@ pub fn filter<'a, T>(query: &str, items: &'a [T], title: impl Fn(&T) -> &str) ->
     found.into_iter().map(|(_, _, item)| item).collect()
 }
 
+/// What the palette lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Mode {
+    /// The commands.
+    #[default]
+    Commands,
+    /// The files of the project (Go to File).
+    Files,
+    /// A line of the document (Go to Line).
+    Line,
+}
+
 /// The state of the palette while it is open.
 #[derive(Debug, Clone, Default)]
 pub struct PaletteState {
+    /// What it lists.
+    pub mode: Mode,
     /// What was typed.
     pub query: String,
     /// The highlighted line.
     pub selected: usize,
+    /// The files found for the query, best first, and what they were found
+    /// in: the query and the length of the list.
+    pub found_files: Option<(String, usize, Vec<usize>)>,
+}
+
+/// The most files the palette shows.
+pub const MAX_SHOWN_FILES: usize = 200;
+
+/// How well a query matches a path: its file name counts most.
+pub fn score_path(query: &str, path: &str) -> Option<i32> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    let whole = score(query, path)?;
+    Some(match score(query, name) {
+        Some(n) => whole.max(n * 2 + 40),
+        None => whole,
+    })
+}
+
+/// The best files for a query, as indexes into `paths`.
+pub fn best_files(query: &str, paths: &[String]) -> Vec<usize> {
+    let mut found: Vec<(i32, usize)> = paths
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| score_path(query, p).map(|s| (s, i)))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.truncate(MAX_SHOWN_FILES);
+    found.into_iter().map(|(_, i)| i).collect()
+}
+
+/// A line, and maybe a column, from what was typed: `12` or `12:5`, from 1.
+pub fn parse_line(query: &str) -> Option<(usize, Option<usize>)> {
+    let mut parts = query.trim().trim_start_matches(':').splitn(2, [':', ',']);
+    let line = parts
+        .next()?
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|l| *l > 0)?;
+    let column = parts
+        .next()
+        .and_then(|c| c.trim().parse::<usize>().ok())
+        .filter(|c| *c > 0);
+    Some((line, column))
 }
 
 #[cfg(test)]
@@ -102,5 +160,24 @@ mod tests {
         assert!(!found.contains(&&"Toggle bottom panel"));
         let found = filter("save all", &["Save", "Save as…", "Save all"], |s| s);
         assert_eq!(found[0], &"Save all");
+    }
+
+    #[test]
+    fn file_names_count_most() {
+        let paths: Vec<String> = ["src/main.rs", "crates/maintenance/lib.rs", "docs/domain.md"]
+            .map(String::from)
+            .to_vec();
+        let best = best_files("main", &paths);
+        assert_eq!(best[0], 0, "main.rs, its name, comes first");
+        assert!(best.contains(&1));
+        assert!(best_files("zz", &paths).is_empty());
+    }
+
+    #[test]
+    fn reads_a_line_and_a_column() {
+        assert_eq!(parse_line("12"), Some((12, None)));
+        assert_eq!(parse_line(":12:5"), Some((12, Some(5))));
+        assert_eq!(parse_line("0"), None);
+        assert_eq!(parse_line("abc"), None);
     }
 }

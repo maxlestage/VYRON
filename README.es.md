@@ -36,7 +36,7 @@ crates/
 themes/             35 temas: 31 de VYRON, Ayu (Dark, Mirage, Light) y Dracula
 ```
 
-Lo que ya funciona: abrir una carpeta o archivos (también arrastrando), recorrer el proyecto, editar con deshacer y rehacer, guardar sin dejar nunca un archivo a medias, conservar la codificación y los finales de línea de cada archivo, la paleta de comandos (`Ctrl+Mayús+P`), las preferencias, 35 temas, tres idiomas, paneles que se redimensionan y se ocultan, una confirmación antes de perder cambios. Los lugares de las fases siguientes (terminal, Git, depurador, IA…) ya están en la ventana, cada uno indicando la fase que lo trae.
+Lo que ya funciona: abrir una carpeta o archivos (también arrastrando), recorrer el proyecto, editar con deshacer y rehacer, guardar sin dejar nunca un archivo a medias, conservar la codificación y los finales de línea de cada archivo, la paleta de comandos (`Ctrl+Mayús+P`), ir al archivo, buscar y reemplazar, buscar en todo el proyecto, las preferencias, 35 temas, tres idiomas, paneles que se redimensionan y se ocultan, una confirmación antes de perder cambios. Los lugares de las fases siguientes (terminal, Git, depurador, IA…) ya están en la ventana, cada uno indicando la fase que lo trae.
 
 ### Una interfaz hecha para las jornadas largas
 
@@ -51,6 +51,14 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **Pausas**: VYRON cuenta el tiempo de trabajo y propone una pausa (cada 50 minutos por defecto, durante 5 minutos, ajustables en *Preferencias → Confort*); durante la pausa, un círculo de respiración y una cuenta atrás. Cada 20 minutos, un aviso para mirar a lo lejos 20 segundos y descansar la vista. Un rato sin tocar nada cuenta como pausa.
 - **Una pantalla de bienvenida** con grandes mosaicos (nuevo archivo, abrir una carpeta, abrir un archivo, comandos), las carpetas recientes, los temas y algunos consejos.
 - **El logo**: una V dentro de un hexágono, del cian al rosa, sobre una tesela de noche iluminada de violeta y turquesa; es también el icono de la ventana.
+
+### Navegar y buscar
+
+- **Ir al archivo** (`Ctrl+P`): bastan unas letras del nombre, y el nombre del archivo cuenta más que su carpeta. La lista del proyecto se lee en un hilo aparte, sin bloquear nunca la ventana.
+- **Ir a la línea** (`Ctrl+G`): `120`, o `120:8` para la columna.
+- **Buscar y reemplazar** (`Ctrl+F`, `Ctrl+Alt+F`): una barra sobre el código, cada coincidencia resaltada, un contador («3 de 17»), mayúsculas y palabras completas como opciones, `Intro` y `Mayús+Intro` para pasar de una a otra, `F3` y `Mayús+F3` desde el código. *Reemplazar todo* se deshace de una vez.
+- **Buscar en el proyecto** (`Ctrl+Mayús+F`): cada archivo se lee en un hilo aparte (hasta 5000 líneas encontradas, sin los archivos binarios, los de más de 4 MB ni las carpetas excluidas). Los resultados se agrupan por archivo, y un clic abre el archivo en la línea correcta.
+- **Las líneas**: comentar o descomentar (`Ctrl+/`, en el lenguaje del archivo), duplicar (`Ctrl+Mayús+D`), subir o bajar (`Alt+↑`, `Alt+↓`), eliminar (`Ctrl+Mayús+K`). `Ctrl+D` selecciona la palabra y luego su siguiente aparición.
 
 ### Los colores del código
 

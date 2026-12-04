@@ -160,7 +160,7 @@ fn indentation(text: &str, tab_size: usize) -> Option<usize> {
 }
 
 /// The width of the minimap.
-const MINIMAP: f32 = 92.0;
+pub const MINIMAP: f32 = 92.0;
 
 /// Shows a document in the editor.
 pub fn show(
@@ -344,6 +344,10 @@ pub fn show(
             Vec::new()
         };
         let lit = mix(colors.background, colors.accent, 0.16);
+        let found = doc.view.found.clone();
+        let found_current = doc.view.found_current;
+        let found_lit = mix(colors.background, colors.warning, 0.22);
+        let found_now = mix(colors.background, colors.warning, 0.42);
         let frame = mix(colors.background, colors.accent, 0.7);
         let mut caret_rect = None;
         for line in first..last {
@@ -385,6 +389,30 @@ pub fn show(
                     3.0,
                     colors.selection,
                 );
+            }
+
+            // The matches of the search.
+            if !found.is_empty() {
+                let first_match = found.partition_point(|m| m.end <= start);
+                for (k, m) in found[first_match..].iter().enumerate() {
+                    if m.start > end || m.start == end && m.end > end {
+                        break;
+                    }
+                    let a = origin.x + laid.x_of(m.start.max(start) - start);
+                    let b = origin.x + laid.x_of(m.end.min(end) - start);
+                    let cell =
+                        Rect::from_min_max(pos2(a - 1.0, y + 1.0), pos2(b + 1.0, y + row - 1.0));
+                    let now = found_current == Some(first_match + k);
+                    painter.rect_filled(cell, 3.0, if now { found_now } else { found_lit });
+                    if now {
+                        painter.rect_stroke(
+                            cell,
+                            3.0,
+                            Stroke::new(1.0, colors.warning),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
+                }
             }
 
             // The other places of the word under the caret.

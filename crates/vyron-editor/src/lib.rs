@@ -5,8 +5,8 @@
 //! - [`Buffer`]: a document being edited: its selection, the editing commands
 //!   (typing, smart indentation, words, lines…) and its history (undo, redo).
 //!
-//! Phase 1 lays these foundations; phase 2 brings syntax highlighting, several
-//! carets, search and replace, and folding.
+//! The buffer also edits whole lines (comment, duplicate, move, delete) and
+//! replaces many ranges in one step, for search and replace.
 
 pub mod buffer;
 pub mod rope;

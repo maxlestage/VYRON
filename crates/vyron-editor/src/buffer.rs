@@ -553,6 +553,172 @@ impl Buffer {
         }
     }
 
+    // ── Lines ───────────────────────────────────────────────────────────
+
+    /// Where the line after `line` starts, or the end of the text.
+    fn next_line_start(&self, line: usize) -> usize {
+        if line + 1 < self.rope.len_lines() {
+            self.rope.line_to_char(line + 1)
+        } else {
+            self.rope.len_chars()
+        }
+    }
+
+    /// Writes `lines` in place of the lines `first..=last`, as one step, and
+    /// puts the selection at the given lines and columns.
+    fn rewrite_lines(
+        &mut self,
+        first: usize,
+        last: usize,
+        lines: &[String],
+        anchor: (usize, usize),
+        head: (usize, usize),
+    ) {
+        self.remember(Kind::Other);
+        let start = self.rope.line_to_char(first);
+        let end = self.rope.line_to_char(last) + self.rope.line_len(last);
+        self.rope.remove(start, end);
+        self.rope.insert(start, &lines.join("\n"));
+        self.selection = Selection {
+            anchor: self.position_at(anchor.0, anchor.1),
+            head: self.position_at(head.0, head.1),
+        };
+        self.preferred_column = None;
+    }
+
+    /// Comments the selected lines with `prefix` (`//`, `#`…), or removes
+    /// the comment when every one of them has it. Blank lines are left alone.
+    pub fn toggle_comment(&mut self, prefix: &str) {
+        let (first, last) = self.selected_lines();
+        let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let blank = |l: &String| l.trim().is_empty();
+        let indent_of = |l: &String| l.chars().take_while(|c| *c == ' ' || *c == '\t').count();
+        let Some(column) = lines.iter().filter(|l| !blank(l)).map(indent_of).min() else {
+            return;
+        };
+        let uncomment = lines
+            .iter()
+            .filter(|l| !blank(l))
+            .all(|l| l.trim_start().starts_with(prefix));
+        let plen = prefix.chars().count();
+        // For each line: where its text moved, and by how much.
+        let mut shifts: Vec<Option<(usize, isize)>> = Vec::new();
+        let mut out = Vec::new();
+        for l in &lines {
+            if blank(l) {
+                out.push(l.clone());
+                shifts.push(None);
+                continue;
+            }
+            let chars: Vec<char> = l.chars().collect();
+            if uncomment {
+                let at = indent_of(l);
+                let space = chars.get(at + plen) == Some(&' ');
+                let removed = plen + usize::from(space);
+                let mut c = chars.clone();
+                c.drain(at..at + removed);
+                out.push(c.into_iter().collect());
+                shifts.push(Some((at, -(removed as isize))));
+            } else {
+                let mut c = chars.clone();
+                let insert: Vec<char> = format!("{prefix} ").chars().collect();
+                c.splice(column..column, insert);
+                out.push(c.into_iter().collect());
+                shifts.push(Some((column, plen as isize + 1)));
+            }
+        }
+        let place = |(line, col): (usize, usize)| {
+            let shifted = match shifts.get(line.wrapping_sub(first)).copied().flatten() {
+                Some((at, d)) if col >= at => {
+                    if d >= 0 {
+                        col + d as usize
+                    } else {
+                        at.max(col.saturating_sub(d.unsigned_abs()))
+                    }
+                }
+                _ => col,
+            };
+            (line, shifted)
+        };
+        let s = self.selection;
+        let (anchor, head) = (
+            place(self.position_of(s.anchor)),
+            place(self.position_of(s.head)),
+        );
+        self.rewrite_lines(first, last, &out, anchor, head);
+    }
+
+    /// Copies the selected lines below them; the selection follows the copy.
+    pub fn duplicate_lines(&mut self) {
+        let (first, last) = self.selected_lines();
+        let block: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let mut out = block.clone();
+        out.extend(block);
+        let n = last - first + 1;
+        let s = self.selection;
+        let (a, h) = (self.position_of(s.anchor), self.position_of(s.head));
+        self.rewrite_lines(first, last, &out, (a.0 + n, a.1), (h.0 + n, h.1));
+    }
+
+    /// Moves the selected lines one line up or down. Returns whether they moved.
+    pub fn move_lines(&mut self, up: bool) -> bool {
+        let (first, last) = self.selected_lines();
+        if up && first == 0 || !up && last + 1 >= self.rope.len_lines() {
+            return false;
+        }
+        let block: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let s = self.selection;
+        let (a, h) = (self.position_of(s.anchor), self.position_of(s.head));
+        if up {
+            let mut out = block;
+            out.push(self.rope.line(first - 1));
+            self.rewrite_lines(first - 1, last, &out, (a.0 - 1, a.1), (h.0 - 1, h.1));
+        } else {
+            let mut out = vec![self.rope.line(last + 1)];
+            out.extend(block);
+            self.rewrite_lines(first, last + 1, &out, (a.0 + 1, a.1), (h.0 + 1, h.1));
+        }
+        true
+    }
+
+    /// Removes the selected lines, line breaks included.
+    pub fn delete_lines(&mut self) {
+        let (first, last) = self.selected_lines();
+        let (_, column) = self.caret_position();
+        let mut start = self.rope.line_to_char(first);
+        let end = self.next_line_start(last);
+        if end == self.rope.len_chars() && first > 0 && last + 1 >= self.rope.len_lines() {
+            // The last line: take the line break before it instead.
+            start -= 1;
+        }
+        self.remember(Kind::Other);
+        self.rope.remove(start, end);
+        let line = first.min(self.rope.len_lines() - 1);
+        self.selection = Selection::caret(self.position_at(line, column));
+        self.preferred_column = None;
+    }
+
+    /// Puts `with` in place of each range (sorted, apart), as one step.
+    /// The caret ends after the last replacement.
+    pub fn replace_ranges(&mut self, ranges: &[Range<usize>], with: &str) {
+        if ranges.is_empty() {
+            return;
+        }
+        self.remember(Kind::Other);
+        let len = with.chars().count();
+        let mut shift: isize = 0;
+        for r in ranges {
+            let start = (r.start as isize + shift) as usize;
+            let end = (r.end as isize + shift) as usize;
+            self.rope.remove(start, end);
+            self.rope.insert(start, with);
+            shift += len as isize - (r.end - r.start) as isize;
+        }
+        let last = ranges.last().expect("not empty");
+        self.selection = Selection::caret((last.end as isize + shift) as usize);
+        self.preferred_column = None;
+    }
+
     // ── Moving ──────────────────────────────────────────────────────────
 
     fn move_to(&mut self, at: usize, extend: bool) {
@@ -952,5 +1118,54 @@ mod tests {
         assert_eq!(show(&b), "hello VYRON|");
         b.undo();
         assert_eq!(show(&b), "hello [world]");
+    }
+
+    #[test]
+    fn comments_and_uncomments_lines() {
+        let mut b = with_caret("fn a() {\n    let x = 1;|\n\n    y();\n}");
+        b.select(9, b.text().len() - 2);
+        b.toggle_comment("//");
+        assert_eq!(b.text(), "fn a() {\n    // let x = 1;\n\n    // y();\n}");
+        b.toggle_comment("//");
+        assert_eq!(b.text(), "fn a() {\n    let x = 1;\n\n    y();\n}");
+        let mut b = with_caret("x = |1");
+        b.toggle_comment("#");
+        assert_eq!(show(&b), "# x = |1");
+        b.toggle_comment("#");
+        assert_eq!(show(&b), "x = |1");
+        b.undo();
+        assert_eq!(b.text(), "# x = 1");
+    }
+
+    #[test]
+    fn duplicates_moves_and_deletes_lines() {
+        let mut b = with_caret("a\nb|\nc");
+        b.duplicate_lines();
+        assert_eq!(show(&b), "a\nb\nb|\nc");
+        let mut b = with_caret("a\nb|\nc");
+        assert!(b.move_lines(true));
+        assert_eq!(show(&b), "b|\na\nc");
+        assert!(!b.move_lines(true), "already at the top");
+        assert!(b.move_lines(false));
+        assert!(b.move_lines(false));
+        assert_eq!(show(&b), "a\nc\nb|");
+        assert!(!b.move_lines(false));
+        b.delete_lines();
+        assert_eq!(show(&b), "a\nc|");
+        // The caret keeps its column, as far as the line goes.
+        let mut b = with_caret("a|\nbc");
+        b.delete_lines();
+        assert_eq!(show(&b), "b|c");
+        b.undo();
+        assert_eq!(b.text(), "a\nbc");
+    }
+
+    #[test]
+    fn replaces_ranges_in_one_step() {
+        let mut b = Buffer::new("a.a.a");
+        b.replace_ranges(&[0..1, 2..3, 4..5], "xy");
+        assert_eq!(show(&b), "xy.xy.xy|");
+        b.undo();
+        assert_eq!(b.text(), "a.a.a");
     }
 }
