@@ -186,6 +186,15 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     preferences(wb, &ctx, t, &colors);
     about(wb, &ctx, t, &colors);
     confirm(wb, &ctx, t);
+    crate::git::diff_window(wb, &ctx, t, &colors);
+    crate::git::confirm_discard(wb, &ctx, t, &colors);
+    if let Some(at) = wb
+        .active_document()
+        .filter(|d| d.git.open.is_some())
+        .map(|d| d.git.card_at)
+    {
+        crate::git::hunk_card(wb, &ctx, t, &colors, at);
+    }
 }
 
 /// The space between two islands.
@@ -535,10 +544,29 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     ),
                     mix(colors.text_muted, colors.text, 0.35),
                 ));
-                ui.label(small(
-                    format!("{}  {}", icons::BRANCH, t.no_branch),
-                    colors.text_muted,
-                ));
+                match wb.git.branch_label() {
+                    Some(branch) => {
+                        let changes = wb.git.status.as_ref().map_or(0, |s| s.files.len());
+                        let text = if changes > 0 {
+                            format!("{}  {branch}  ●{changes}", icons::BRANCH)
+                        } else {
+                            format!("{}  {branch}", icons::BRANCH)
+                        };
+                        let r = ui
+                            .add(Button::new(small(text, colors.text_muted)).frame(false))
+                            .on_hover_text(t.git_status_help);
+                        if r.clicked() {
+                            wb.queue.push(CommandId::ShowGit);
+                        }
+                    }
+                    None => {
+                        ui.label(small(
+                            format!("{}  {}", icons::BRANCH, t.no_branch),
+                            colors.text_muted,
+                        ))
+                        .on_hover_text(t.git_not_repo_help);
+                    }
+                }
                 let n = wb.problems.len();
                 let color = if n > 0 {
                     colors.warning
@@ -778,7 +806,7 @@ fn left_sidebar(
             }
             LeftView::Git => {
                 sidebar_header(ui, t.git, colors, |_| {});
-                coming(ui, t, 5, colors);
+                crate::git::sidebar(wb, ui, t, colors);
             }
             LeftView::Extensions => {
                 sidebar_header(ui, t.extensions, colors, |_| {});
@@ -920,6 +948,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             let root = tree.root().to_path_buf();
             let cx = TreeCtx {
                 tree,
+                git: &wb.git,
                 active: active.as_deref(),
                 expand: wb.settings.explorer.file_nesting.expand,
                 t,
@@ -1095,6 +1124,7 @@ fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
 /// What the explorer needs to draw its rows.
 struct TreeCtx<'a> {
     tree: &'a FileTree,
+    git: &'a crate::git::GitState,
     active: Option<&'a Path>,
     expand: bool,
     t: &'a Strings,
@@ -1150,8 +1180,13 @@ fn entry_rows(
             }
         },
         selected,
+        git: cx.git.mark(&entry.path),
     };
     let (r, on_chevron) = tree_row(ui, &row, cx.colors);
+    let r = match row.git {
+        Some((change, false)) => r.on_hover_text(crate::git::change_name(change, cx.t)),
+        _ => r,
+    };
     if r.clicked() {
         actions.push(if entry.is_dir {
             TreeAction::Toggle(entry.path.clone())
@@ -1177,6 +1212,8 @@ struct Row<'a> {
     name: &'a str,
     kind: RowKind,
     selected: bool,
+    /// What Git says of it: its change, and whether it is a folder holding one.
+    git: Option<(vyron_git::Change, bool)>,
 }
 
 enum RowKind {
@@ -1306,10 +1343,33 @@ fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) 
         colors.text_muted
     };
     let icon_x = x0 + 16.0;
-    let name_color = if row.selected {
-        colors.text
-    } else {
-        mix(colors.text, colors.text_muted, 0.25)
+    let git_color = row.git.map(|(c, _)| crate::git::change_color(c, colors));
+    let name_color = match (git_color, row.git) {
+        (Some(c), Some((_, false))) => mix(c, colors.text, if row.selected { 0.25 } else { 0.1 }),
+        _ if row.selected => colors.text,
+        _ => mix(colors.text, colors.text_muted, 0.25),
+    };
+    // The mark of Git, on the right: a letter, or a dot for a folder.
+    let mark_width = match (row.git, git_color) {
+        (Some((change, false)), Some(c)) => {
+            painter.text(
+                egui::pos2(rect.right() - 14.0, mid),
+                Align2::CENTER_CENTER,
+                change.letter(),
+                egui::FontId::monospace(11.0),
+                c,
+            );
+            22.0
+        }
+        (Some((_, true)), Some(c)) => {
+            painter.circle_filled(
+                egui::pos2(rect.right() - 14.0, mid),
+                3.0,
+                c.gamma_multiply(0.8),
+            );
+            22.0
+        }
+        _ => 0.0,
     };
     let font = egui::FontId::proportional(13.0);
     let mut name_x = icon_x + 22.0;
@@ -1357,11 +1417,11 @@ fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) 
         }
     }
     let galley = painter.layout_no_wrap(row.name.to_owned(), font, name_color);
-    let max = rect.right() - 8.0 - name_x;
+    let max = rect.right() - 8.0 - mark_width - name_x;
     painter
         .with_clip_rect(rect.intersect(egui::Rect::from_min_max(
             egui::pos2(name_x, rect.top()),
-            egui::pos2(rect.right() - 6.0, rect.bottom()),
+            egui::pos2(rect.right() - 6.0 - mark_width, rect.bottom()),
         )))
         .galley(
             egui::pos2(name_x, mid - galley.size().y / 2.0),
@@ -1666,6 +1726,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         highlight_occurrences: settings.editor.highlight_occurrences,
         auto_close: settings.editor.auto_close,
         smooth_caret: settings.editor.smooth_caret,
+        gutter_help: wb.strings().gutter_help,
     }
 }
 
@@ -1682,6 +1743,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     wb.light_matches();
     let rect = ui.available_rect_before_wrap();
     let doc = &mut wb.docs[index];
+    crate::git::update_hunks(doc);
     let label = doc.title();
     editor::show(ui, doc, options, colors, &label);
     crate::find::bar(wb, ui, rect, options.minimap, t, colors);

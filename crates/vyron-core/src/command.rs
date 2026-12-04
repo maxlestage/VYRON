@@ -38,6 +38,10 @@ pub enum CommandId {
     GoToFile,
     /// Go to a line of the document.
     GoToLine,
+    /// Go to the next block of lines changed since the last commit.
+    NextChange,
+    /// Go to the previous block of lines changed since the last commit.
+    PreviousChange,
     /// Find in the document.
     Find,
     /// Find and replace in the document.
@@ -98,6 +102,18 @@ pub enum CommandId {
     ShowExplorer,
     /// Refresh the tree of the project.
     RefreshExplorer,
+    /// Show the Git view in the left sidebar.
+    ShowGit,
+    /// Commit what is staged (or every change).
+    GitCommit,
+    /// Stage every change.
+    GitStageAll,
+    /// Show the differences of the document with its last commit.
+    GitDiff,
+    /// Put back the lines of the last commit in place of the block at the caret.
+    RevertChange,
+    /// Read the state of the repository again.
+    GitRefresh,
     /// Show only the code: no panels, no bars.
     ToggleFocus,
     /// Take a break now.
@@ -108,7 +124,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 47] = [
+    pub const ALL: [CommandId; 55] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -123,6 +139,8 @@ impl CommandId {
         CommandId::SelectAll,
         CommandId::GoToFile,
         CommandId::GoToLine,
+        CommandId::NextChange,
+        CommandId::PreviousChange,
         CommandId::Find,
         CommandId::Replace,
         CommandId::FindNext,
@@ -153,6 +171,12 @@ impl CommandId {
         CommandId::ReloadSettings,
         CommandId::ShowExplorer,
         CommandId::RefreshExplorer,
+        CommandId::ShowGit,
+        CommandId::GitCommit,
+        CommandId::GitStageAll,
+        CommandId::GitDiff,
+        CommandId::RevertChange,
+        CommandId::GitRefresh,
         CommandId::ToggleFocus,
         CommandId::TakeBreak,
         CommandId::About,
@@ -175,6 +199,8 @@ impl CommandId {
             CommandId::SelectAll => "edit.select_all",
             CommandId::GoToFile => "go.file",
             CommandId::GoToLine => "go.line",
+            CommandId::NextChange => "go.next_change",
+            CommandId::PreviousChange => "go.previous_change",
             CommandId::Find => "edit.find",
             CommandId::Replace => "edit.replace",
             CommandId::FindNext => "edit.find_next",
@@ -205,6 +231,12 @@ impl CommandId {
             CommandId::ReloadSettings => "app.reload_settings",
             CommandId::ShowExplorer => "view.explorer",
             CommandId::RefreshExplorer => "explorer.refresh",
+            CommandId::ShowGit => "git.show",
+            CommandId::GitCommit => "git.commit",
+            CommandId::GitStageAll => "git.stage_all",
+            CommandId::GitDiff => "git.diff",
+            CommandId::RevertChange => "git.revert_change",
+            CommandId::GitRefresh => "git.refresh",
             CommandId::ToggleFocus => "view.focus",
             CommandId::TakeBreak => "comfort.break",
             CommandId::About => "app.about",
@@ -256,6 +288,9 @@ impl CommandId {
             CommandId::SelectAllOccurrences => "Mod+Shift+L",
             CommandId::AddCaretAbove => "Mod+Alt+Up",
             CommandId::AddCaretBelow => "Mod+Alt+Down",
+            CommandId::NextChange => "Alt+F5",
+            CommandId::PreviousChange => "Alt+Shift+F5",
+            CommandId::ShowGit => "Mod+Shift+G",
             _ => return None,
         })
     }

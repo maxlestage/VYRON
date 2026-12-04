@@ -17,6 +17,7 @@ vyron-settings = { path = "crates/vyron-settings" }
 vyron-filesystem = { path = "crates/vyron-filesystem" }
 vyron-editor = { path = "crates/vyron-editor" }
 vyron-ui = { path = "crates/vyron-ui" }
+vyron-git = { path = "crates/vyron-git" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"

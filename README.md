@@ -78,6 +78,13 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Lines**: comment or uncomment (`Ctrl+/`, in the language of the file), duplicate (`Ctrl+Shift+D`), move up or down (`Alt+↑`, `Alt+↓`), delete (`Ctrl+Shift+K`).
 - **Several carets**: `Ctrl+D` selects the word, then adds a caret at each of its next occurrences; `Ctrl+Shift+L` takes them all. `Alt+click` adds or removes a caret, `Ctrl+Alt+↑` and `Ctrl+Alt+↓` add one above or below, `Alt+Shift+drag` selects a column, `Escape` goes back to one. Whatever you type, delete, paste (one line per caret when the counts match), comment or indent happens at every caret, and is undone in one step. The *Selection* menu gathers all of it.
 
+### Git in the editor
+
+- **In the margin**: a green bar for added lines, a blue one for changed lines, a red triangle where lines were removed. Hover it for a hint; a click opens a card with the old lines, a button to put them back, and the full differences. `Alt+F5` and `Alt+Shift+F5` jump from one change to the next.
+- **The Git view** (`Ctrl+Shift+G`, or a click on the branch in the status bar): the branch with what is ahead (↑) and behind (↓), the staged files and the others. `+` stages, `−` unstages, the arrow discards (after a question). A click shows the differences, a double click opens the file. Write the message, `Ctrl+Enter` commits (everything, when nothing is staged); *Amend the last commit* is one tick away. The `?` button explains each step.
+- **In the explorer**: each file has its letter (M changed, A added, U new, D deleted) and its color; a folder shows a dot when something inside changed.
+- Nothing to install: VYRON uses the `git` already on the computer, and offers to create a repository when the folder has none.
+
 ### The colors of the code
 
 Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), in JetBrains Mono, with **36 kinds of colors**: keywords that declare and keywords that steer, functions where they are defined and where they are called, methods, fields, parameters, new variables, namespaces, constants, numbers, escapes and interpolations inside strings (`{name}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO`s and links in comments, macros, attributes, lifetimes, tags, and brackets colored by how deep they are. Comments, documentation and parameters are in italics. In Markdown, code blocks take the colors of their language.

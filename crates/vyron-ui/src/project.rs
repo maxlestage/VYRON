@@ -63,7 +63,7 @@ fn names_of(files: Vec<PathBuf>) -> Vec<String> {
 
 impl Workbench {
     /// A function that wakes the interface up, for the threads.
-    fn waker(&self) -> impl Fn() + Send + 'static {
+    pub(crate) fn waker(&self) -> impl Fn() + Send + 'static {
         let slot = self.repaint.clone();
         move || {
             if let Some(ctx) = slot.get() {

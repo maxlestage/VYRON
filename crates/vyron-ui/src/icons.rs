@@ -66,3 +66,9 @@ pub const SCREEN_FULL: &str = "\u{EB4C}";
 pub const SCREEN_NORMAL: &str = "\u{EB4D}";
 /// A theme.
 pub const PAINTCAN: &str = "\u{EB2A}";
+/// Minus: take out.
+pub const REMOVE: &str = "\u{EB3B}";
+/// Discard: put back as it was.
+pub const DISCARD: &str = "\u{EAE2}";
+/// A question mark, for help.
+pub const QUESTION: &str = "\u{EB32}";

@@ -226,6 +226,8 @@ pub struct Workbench {
     pub comfort: Comfort,
     /// The time of the frame being drawn, on egui's clock.
     pub(crate) now: f64,
+    /// Git: the state of the repository.
+    pub(crate) git: crate::git::GitState,
 }
 
 impl Workbench {
@@ -300,6 +302,7 @@ impl Workbench {
             focus: false,
             comfort: Comfort::default(),
             now: 0.0,
+            git: Default::default(),
         };
         wb.load_settings(theme_problems);
         if let Some(folder) = options.folder {
@@ -764,6 +767,7 @@ impl Workbench {
     /// Takes the answers of the files thread.
     pub fn poll(&mut self) {
         self.poll_project();
+        self.git_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -806,6 +810,7 @@ impl Workbench {
                         self.docs.push(doc);
                         self.activate(self.docs.len() - 1);
                         self.apply_goto();
+                        self.git_refresh();
                     }
                     Err(ReadError::TooLarge { size }) => {
                         let mb = format!("{:.1}", size as f64 / 1_048_576.0);
@@ -852,6 +857,7 @@ impl Workbench {
                             _ => None,
                         };
                         self.read_dirs(changed.into_iter().collect());
+                        self.git_refresh();
                         if self.closing_after_save.remove(&document) && !self.docs[i].is_dirty() {
                             self.remove(i);
                         }
@@ -864,6 +870,23 @@ impl Workbench {
                     }
                 }
             }
+        }
+    }
+
+    /// Reads a file again into its open document, if it has no unsaved
+    /// changes (after Git put back its content).
+    pub(crate) fn reload_from_disk(&mut self, path: &Path) {
+        let limit = self.settings.files.large_file_mb * 1024 * 1024;
+        let Some(d) = self
+            .docs
+            .iter_mut()
+            .find(|d| d.path.as_deref() == Some(path) && !d.buffer.is_dirty())
+        else {
+            return;
+        };
+        if let Ok(decoded) = vyron_filesystem::read_text(path, limit) {
+            d.buffer.set_text(&decoded.text);
+            d.buffer.mark_saved();
         }
     }
 
@@ -939,6 +962,34 @@ impl Workbench {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.add_caret_line(command == CommandId::AddCaretAbove);
                     d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::ShowGit => {
+                crate::git::show_view(self);
+                if !self.settings.layout.left_sidebar {
+                    self.change_settings(|s| s.layout.left_sidebar = true);
+                }
+            }
+            CommandId::GitCommit => self.git_commit(),
+            CommandId::GitStageAll => self.git_stage_all(),
+            CommandId::GitRefresh => self.git_refresh(),
+            CommandId::GitDiff => {
+                if let Some(path) = self.active_document().and_then(|d| d.path.clone()) {
+                    self.show_diff(path);
+                }
+            }
+            CommandId::NextChange => self.go_to_change(true),
+            CommandId::PreviousChange => self.go_to_change(false),
+            CommandId::RevertChange => {
+                if let Some(d) = self.active_document_mut() {
+                    crate::git::update_hunks(d);
+                    let (line, _) = d.buffer.caret_position();
+                    let hit = d.git.hunks.iter().position(|h| {
+                        h.new.contains(&line) || h.new.is_empty() && h.new.start == line
+                    });
+                    if let Some(i) = hit {
+                        crate::git::revert_hunk(d, i);
+                    }
                 }
             }
             CommandId::SingleCaret => {
@@ -1159,6 +1210,8 @@ impl Workbench {
         self.handle_window(&ctx);
         self.handle_shortcuts(&ctx);
         self.comfort_tick(&ctx);
+        let focused = ctx.input(|i| i.focused);
+        self.git_tick(focused);
         crate::view::draw(self, ui);
         for command in std::mem::take(&mut self.queue) {
             self.run(command);

@@ -3437,6 +3437,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-git"
+version = "0.1.0"
+
+[[package]]
 name = "vyron-settings"
 version = "0.1.0"
 dependencies = [
@@ -3457,6 +3461,7 @@ dependencies = [
  "vyron-core",
  "vyron-editor",
  "vyron-filesystem",
+ "vyron-git",
  "vyron-settings",
 ]
 
