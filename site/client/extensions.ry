@@ -73,7 +73,7 @@ fn _detail(etat) = do
       if etat.verif == Some(i) then span({class: "xm-verif" role: "status"}, [span({class: "xm-spin"}, []) t.verification]) else if installee then button({type: "button" class: "btn btn-ghost btn-sm" on_click: Desinstaller(i)}, [t.desinstaller]) else button({type: "button" class: "btn btn-primary btn-sm" on_click: Installer(i)}, [t.installer])
       if installee then button({type: "button" class: "btn btn-ghost btn-sm" on_click: Essayer(i)}, [t.essayer]) else span([])
     ])
-    h("h4", [t.permissions])
+    h("h3", [t.permissions])
     if e.perms == [] then p({class: "xm-none"}, [t.aucune_permission]) else ul({class: "xm-perms"} e.perms.enumerate.map { |[k p]|
       on = etat.accordees[i][k]
       li([
@@ -93,7 +93,7 @@ fn view(etat) = do
     div({class: "xm-list"} catalogue.enumerate.map { |x| _carte(etat x) })
     _detail(etat)
     div({class: "xm-log" "aria-live": "polite"}, [
-      h("h4", [t.journal]),
+      h("h3", [t.journal]),
       ..etat.journal.map { |[genre texte]| div({class: "xm-line " + genre}, [texte]) }
     ])
   ])

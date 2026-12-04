@@ -349,6 +349,14 @@ fn feuille(t) = bloc("feuille-de-route" "" [
   ])
 ])
 
+## The criteria of a first professional version, on their own.
+fn feuille_criteres(t) = bloc("criteres" "" [
+  div({class: "criteria reveal"}, [
+    h2({class: "sub-title" id: "titre-criteres"}, [t.criteres_titre])
+    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) })
+  ])
+])
+
 # ── Decisions ───────────────────────────────────────────────────────────
 
 fn decisions(t) = bloc("decisions" "" [

@@ -99,15 +99,15 @@ fn view(etat) = do
     })
     div({class: "dbg-panels"}, [
       div({class: "dbg-panel"}, [
-        h("h4", [t.variables])
+        h("h3", [t.variables])
         if e.vars == [] then p({class: "dbg-empty"}, ["—"]) else ul(e.vars.map { |[nom valeur]| li({key: nom}, [span({class: "v-name"}, [nom]) " = " strong({class: "v-val"}, [valeur])]) })
       ])
       div({class: "dbg-panel"}, [
-        h("h4", [t.pile])
+        h("h3", [t.pile])
         if pile == [] then p({class: "dbg-empty"}, ["—"]) else ol(pile.enumerate.map { |[k f]| li({class: (if k == 0 then "top" else "")}, [f]) })
       ])
       div({class: "dbg-panel console"}, [
-        h("h4", [t.console])
+        h("h3", [t.console])
         p([if i == fin then "total = 42.5" else if i >= 1 then "› {t.condition} price > 10.0" else "› cargo run"])
       ])
     ])

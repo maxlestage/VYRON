@@ -70,6 +70,11 @@ test "the islands are on their pages"
   assert(tools.contains("data-component=\"debogueur\"") "the debugger")
   assert(tools.contains("data-component=\"git\"") "the Git graph")
   assert(client.get("/en/tools").body.contains("Branch, commit, merge.") "the Git graph in English")
+  roadmap = client.get("/es/roadmap").body
+  assert(roadmap.contains("data-component=\"feuille\"") "the interactive roadmap")
+  assert(roadmap.contains("Fase") "the phases in Spanish")
+  assert(client.get("/performance").body.contains("data-component=\"budget\"") "the frame budget")
+  assert(client.get("/en/performance").body.contains("Every keystroke fits in a frame.") "the frame budget in English")
   assert(client.get("/es/extensions").body.contains("data-component=\"extensions\"") "the extension manager")
 end
 

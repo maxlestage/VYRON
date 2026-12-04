@@ -1,0 +1,71 @@
+# The frame budget of VYRON, to explore: choose a refresh rate and the size of
+# the file, then see whether a keystroke fits in one frame, with incremental
+# highlighting and without it. The figures are illustrative orders of magnitude.
+
+type Message = Frequence(hz) | Taille(lignes) | Incremental | Taper | Fin
+
+frequences = [60 120 240]
+tailles = [1000 100000 1000000]
+
+## The work of one keystroke, in milliseconds: [key cost].
+fn _etapes(etat) = do
+  coloration = if etat.incremental then 0.6 else etat.lignes * 0.0004
+  [["saisie" 0.2] ["tampon" 0.1] ["coloration" coloration] ["mise_en_page" 1.0] ["gpu" 1.4]]
+end
+
+fn init(props) = {t: props.textes hz: 120 lignes: 100000 incremental: true frappe: 0}
+
+fn update(etat message) = match message
+  Frequence(hz) -> {..etat hz}
+  Taille(lignes) -> {..etat lignes}
+  Incremental -> {..etat incremental: not etat.incremental}
+  Taper -> with_effects({..etat frappe: etat.frappe + 1}, [after(900 Fin)])
+  Fin -> etat
+end
+
+fn _ms(x) = do
+  r = round(x * 10) / 10
+  if r >= 100 then text(round(x)) else text(r)
+end
+
+fn _lignes(n) = if n >= 1000000 then "1 M" else if n >= 1000 then "{n // 1000} k" else text(n)
+
+fn _choix(liste actuel message libelle) = div({class: "fb-seg" role: "group"}, liste.map { |v|
+  button({type: "button" class: (if v == actuel then "on" else "") "aria-pressed": (if v == actuel then "true" else "false") on_click: message(v)}, [libelle(v)])
+})
+
+fn view(etat) = do
+  t = etat.t
+  etapes = _etapes(etat)
+  total = etapes.fold(0) { |s [_ c]| s + c }
+  budget = 1000 / etat.hz
+  echelle = max(total budget)
+  tient = total <= budget
+  perdues = if tient then 0 else floor(total / budget)
+  div({class: "fb" + (if tient then " ok" else " ko") role: "region" "aria-label": t.label}, [
+    div({class: "fb-controls"}, [
+      div([h("h3", [t.frequence]) _choix(frequences etat.hz Frequence fn(v) = "{v} Hz")])
+      div([h("h3", ["{t.fichier} · {t.lignes}"]) _choix(tailles etat.lignes Taille fn(v) = _lignes(v))])
+      button({type: "button" class: "xm-switch fb-switch" + (if etat.incremental then " on" else "") role: "switch" "aria-checked": (if etat.incremental then "true" else "false") on_click: Incremental}, [
+        span({class: "xm-knob"}, [])
+        span({class: "xm-perm"}, [strong([t.incremental]) small([if etat.incremental then t.incremental_oui else t.incremental_non])])
+      ])
+    ])
+    div({class: "fb-frame" style: {"--budget": "{budget / echelle * 100}%"}}, [
+      div({class: "fb-bar" key: "f{etat.frappe}"}, etapes.enumerate.map { |[k [cle cout]]|
+        span({class: "fb-part p{k}" style: {"--w": "{cout / echelle * 100}%" "--k": k} title: "{t.etapes[cle]} · {_ms(cout)} ms"}, [])
+      })
+      span({class: (if budget / echelle < 0.5 then "fb-limit droite" else "fb-limit") "aria-hidden": "true"}, [span(["{_ms(budget)} ms"])])
+      if etat.frappe > 0 then span({class: "fb-key" key: "k{etat.frappe}" "aria-hidden": "true"}, []) else span([])
+    ])
+    ul({class: "fb-legend"} etapes.enumerate.map { |[k [cle cout]]| li({class: "p{k}"}, [span({class: "fb-sw"}, []) t.etapes[cle] strong(["{_ms(cout)} ms"])]) })
+    div({class: "fb-verdict" role: "status"}, [
+      strong([if tient then t.tient else t.deborde])
+      span([if tient then "{_ms(total)} ms / {_ms(budget)} ms · {t.marge} {_ms(budget - total)} ms" else "{_ms(total)} ms / {_ms(budget)} ms · {perdues} {t.perdues}"])
+    ])
+    div({class: "fb-actions"}, [button({type: "button" class: "btn btn-primary btn-sm btn-shine" on_click: Taper}, [t.taper])])
+    p({class: "fb-note"}, [t.note])
+  ])
+end
+
+component = {name: "budget" init update view}

@@ -142,6 +142,38 @@ fr = {
     plein: "Le graphe est plein : recommencez pour continuer."
     messages: ["Premier commit" "Rendu GPU de l'éditeur" "Terminal : onglets" "Démarrage plus rapide" "Terminal : panneaux divisés" "Coloration incrémentale" "Corriger le défilement" "Tests du LSP" "Cache des index" "Palette de commandes" "Docs : raccourcis" "Thème Aurora"]
   }
+  feuille: {
+    label: "Feuille de route interactive"
+    phase: "Phase"
+    terminee: "Terminée"
+    en_cours: "En cours"
+    a_venir: "À venir"
+    rapproche: "Ce qu'elle rapproche de la première version"
+    prepare: "Cette phase prépare les suivantes : ses critères se valident plus loin."
+    precedente: "Précédente"
+    suivante: "Suivante"
+    lecture: "▶ Parcourir"
+    pause: "❚❚ Pause"
+  }
+  budget_eyebrow: "Une image, une frappe"
+  budget_titre: "Chaque frappe tient dans une image."
+  budget_lead: "Choisissez la fréquence de l'écran et la taille du fichier : le budget d'une image est fixe, et la coloration incrémentale garde la frappe dedans, même sur un million de lignes."
+  budget: {
+    label: "Budget d'une image"
+    frequence: "Écran"
+    fichier: "Fichier"
+    lignes: "lignes"
+    incremental: "Coloration incrémentale"
+    incremental_oui: "seules les lignes modifiées sont recolorées"
+    incremental_non: "tout le fichier est recoloré à chaque frappe"
+    etapes: {saisie: "Saisie" tampon: "Tampon" coloration: "Coloration" mise_en_page: "Mise en page" gpu: "Rendu GPU"}
+    tient: "La frappe tient dans l'image."
+    deborde: "La frappe déborde de l'image."
+    marge: "marge"
+    perdues: "image(s) perdue(s)"
+    taper: "Taper une touche"
+    note: "Ordres de grandeur illustratifs, pour montrer le principe : ce sont des objectifs, pas des mesures."
+  }
   gestionnaire_eyebrow: "À vous"
   gestionnaire_titre: "Installez, autorisez, refusez."
   gestionnaire_lead: "Un gestionnaire d'extensions à essayer, écrit en Rythme : la signature est vérifiée à l'installation, et le bac à sable bloque tout ce que vous n'avez pas accordé."
@@ -273,6 +305,38 @@ en = {
     plein: "The graph is full: start over to keep going."
     messages: ["Initial commit" "GPU rendering for the editor" "Terminal: tabs" "Faster startup" "Terminal: split panes" "Incremental highlighting" "Fix scrolling" "LSP tests" "Index cache" "Command palette" "Docs: shortcuts" "Aurora theme"]
   }
+  feuille: {
+    label: "Interactive roadmap"
+    phase: "Phase"
+    terminee: "Done"
+    en_cours: "In progress"
+    a_venir: "Upcoming"
+    rapproche: "What it brings closer to the first version"
+    prepare: "This phase prepares the next ones: its criteria are met further on."
+    precedente: "Previous"
+    suivante: "Next"
+    lecture: "▶ Play"
+    pause: "❚❚ Pause"
+  }
+  budget_eyebrow: "One frame, one keystroke"
+  budget_titre: "Every keystroke fits in a frame."
+  budget_lead: "Choose the refresh rate of the screen and the size of the file: the budget of a frame is fixed, and incremental highlighting keeps the keystroke inside it, even on a million lines."
+  budget: {
+    label: "Frame budget"
+    frequence: "Screen"
+    fichier: "File"
+    lignes: "lines"
+    incremental: "Incremental highlighting"
+    incremental_oui: "only the changed lines are highlighted again"
+    incremental_non: "the whole file is highlighted again on every keystroke"
+    etapes: {saisie: "Input" tampon: "Buffer" coloration: "Highlighting" mise_en_page: "Layout" gpu: "GPU rendering"}
+    tient: "The keystroke fits in the frame."
+    deborde: "The keystroke overflows the frame."
+    marge: "headroom"
+    perdues: "dropped frame(s)"
+    taper: "Press a key"
+    note: "Illustrative orders of magnitude, to show the principle: these are targets, not measurements."
+  }
   gestionnaire_eyebrow: "Your turn"
   gestionnaire_titre: "Install, grant, refuse."
   gestionnaire_lead: "An extension manager to try, written in Rythme: the signature is checked at installation, and the sandbox blocks everything you did not grant."
@@ -403,6 +467,38 @@ es = {
     fusion: "Fusión de la rama"
     plein: "El grafo está lleno: empieza de nuevo para seguir."
     messages: ["Primer commit" "Renderizado GPU del editor" "Terminal: pestañas" "Arranque más rápido" "Terminal: paneles divididos" "Resaltado incremental" "Corregir el desplazamiento" "Pruebas del LSP" "Caché de índices" "Paleta de comandos" "Docs: atajos" "Tema Aurora"]
+  }
+  feuille: {
+    label: "Hoja de ruta interactiva"
+    phase: "Fase"
+    terminee: "Terminada"
+    en_cours: "En curso"
+    a_venir: "Próximamente"
+    rapproche: "Lo que acerca a la primera versión"
+    prepare: "Esta fase prepara las siguientes: sus criterios se cumplen más adelante."
+    precedente: "Anterior"
+    suivante: "Siguiente"
+    lecture: "▶ Recorrer"
+    pause: "❚❚ Pausa"
+  }
+  budget_eyebrow: "Un fotograma, una pulsación"
+  budget_titre: "Cada pulsación cabe en un fotograma."
+  budget_lead: "Elige la frecuencia de la pantalla y el tamaño del archivo: el presupuesto de un fotograma es fijo, y el resaltado incremental mantiene la pulsación dentro, incluso con un millón de líneas."
+  budget: {
+    label: "Presupuesto de un fotograma"
+    frequence: "Pantalla"
+    fichier: "Archivo"
+    lignes: "líneas"
+    incremental: "Resaltado incremental"
+    incremental_oui: "solo se vuelven a resaltar las líneas modificadas"
+    incremental_non: "todo el archivo se vuelve a resaltar en cada pulsación"
+    etapes: {saisie: "Entrada" tampon: "Búfer" coloration: "Resaltado" mise_en_page: "Maquetación" gpu: "Renderizado GPU"}
+    tient: "La pulsación cabe en el fotograma."
+    deborde: "La pulsación se sale del fotograma."
+    marge: "margen"
+    perdues: "fotograma(s) perdido(s)"
+    taper: "Pulsar una tecla"
+    note: "Órdenes de magnitud ilustrativos, para mostrar el principio: son objetivos, no mediciones."
   }
   gestionnaire_eyebrow: "Tu turno"
   gestionnaire_titre: "Instala, permite, rechaza."

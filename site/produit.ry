@@ -14,6 +14,8 @@ use client/debogueur
 use client/faq
 use client/extensions as gestion
 use client/git as graphe
+use client/feuille as parcours
+use client/budget as image
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -21,13 +23,13 @@ fn _mots(titre) = titre.split(" ").enumerate.flat_map { |[i m]| [span({class: "p
 
 fn heros_page(lang pg) = do
   c = contenu.contenu(lang)
-  section({class: "page-hero" "aria-labelledby": "titre-page"}, [
+  h("header", {class: "page-hero"}, [
     div({class: "ph-bg" "aria-hidden": "true"}, [
       div({class: "ph-mesh"}, [span([]) span([]) span([])])
       div({class: "stars"}, (0..24).map { |i| span({style: {"--i": i "--x": "{i * 41 % 100}%" "--y": "{i * 67 % 100}%" "--d": "{2 + i % 4}s"}}, []) })
       div({class: "ph-rings"}, [span([]) span([]) span([])])
       div({class: "ph-scene scene-" + slice(pg.chemin 1)} contenu.scenes[pg.chemin].enumerate.map { |[i mot]|
-        span({style: {"--i": i "--x": "{(i * 37 + 7) % 92}%" "--y": "{(i * 53 + 11) % 88}%" "--d": "{9 + i % 5 * 2}s" "--z": i % 3}}, [mot])
+        span({"data-t": mot style: {"--i": i "--x": "{(i * 37 + 7) % 92}%" "--y": "{(i * 53 + 11) % 88}%" "--d": "{9 + i % 5 * 2}s" "--z": i % 3}}, [])
       })
     ])
     div({class: "wrap ph-inner"}, [
@@ -169,6 +171,29 @@ fn git_graphe(lang) = do
   ])
 end
 
+## The roadmap, to explore phase by phase.
+fn parcours_route(lang) = do
+  t = textes.textes(lang)
+  c = contenu.contenu(lang)
+  sections.bloc("parcours" "section-try" [
+    div({class: "sr-only"}, [h2({id: "titre-parcours"}, [c.feuille.label])])
+    div({class: "fr-wrap reveal"}, [island(parcours.component {textes: c.feuille phases: t.phases criteres: t.criteres})])
+  ])
+end
+
+## The budget of a frame, to try.
+fn budget_image(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("budget" "section-try" [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.budget_eyebrow])
+      h2({class: "section-title reveal" id: "titre-budget" style: {"--i": 1}}, [c.budget_titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [c.budget_lead])
+    ])
+    div({class: "fb-wrap reveal"}, [island(image.component {textes: c.budget})])
+  ])
+end
+
 ## The extension manager, to try.
 fn gestionnaire(lang) = do
   c = contenu.contenu(lang)
@@ -201,10 +226,10 @@ fn _sujet(lang chemin) = do
     "/extensions" -> [sections.extensions(seul) gestionnaire(lang)]
     "/exclusives" -> [sections.exclusives(seul)]
     "/architecture" -> [sections.architecture(seul) sections.decisions(t)]
-    "/performance" -> [sections.performances(seul)]
+    "/performance" -> [sections.performances(seul) budget_image(lang)]
     "/security" -> [sections.securite(seul)]
     "/download" -> [telechargement(lang) sections.plateformes(t)]
-    "/roadmap" -> [sections.feuille(seul)]
+    "/roadmap" -> [parcours_route(lang) sections.feuille_criteres(t)]
     "/faq" -> [questions(lang)]
     _ -> [a_propos(lang)]
   end

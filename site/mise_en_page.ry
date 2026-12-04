@@ -41,12 +41,12 @@ end
 
 fn menu_mobile(lang actuel) = do
   t = textes.textes(lang)
-  div({class: "menu-mobile" id: "menu-mobile" "aria-label": t.menu}, [
+  nav({class: "menu-mobile" id: "menu-mobile" "aria-label": t.menu}, [
     div({class: "menu-head"}, [
       marque(lang)
       a({class: "menu-close" href: "#menu-ferme" "aria-label": t.fermer}, [icones.croix])
     ])
-    nav({class: "menu-links" "aria-label": t.menu}, [
+    div({class: "menu-links"}, [
       a({href: textes.lien(lang "/") "aria-current": (if actuel == "/" then "page" else ()) style: {"--i": 0 "--h": 262}}, [span({class: "menu-ico"}, [icones.logo]) contenu.contenu(lang).accueil])
       ..contenu.ordre.enumerate.map { |[i c]|
         pg = contenu.page_info(lang c)

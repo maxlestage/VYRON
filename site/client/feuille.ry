@@ -1,0 +1,69 @@
+# The roadmap of VYRON, to explore: touch a phase (or let it play) to see what
+# it builds, the criteria it brings closer, and where the project stands.
+
+type Message = Choisir(i) | Suivante | Precedente | Lecture | Tic
+
+## Which criteria of a first professional version each phase brings closer.
+liens = [[11] [0] [2 3] [1 4 6] [5] [7] [8] [] [] [9 10]]
+
+## The phase being built now.
+actuelle = 0
+
+fn init(props) = {t: props.textes phases: props.phases criteres: props.criteres sel: actuelle lecture: false}
+
+fn _dernier(etat) = len(etat.phases) - 1
+
+fn update(etat message) = match message
+  Choisir(i) -> {..etat sel: i lecture: false}
+  Suivante -> {..etat sel: min(etat.sel + 1 _dernier(etat)) lecture: false}
+  Precedente -> {..etat sel: max(etat.sel - 1 0) lecture: false}
+  Lecture -> if etat.lecture then {..etat lecture: false} else with_effects({..etat lecture: true sel: (if etat.sel == _dernier(etat) then 0 else etat.sel)}, [after(1700 Tic)])
+  Tic -> if not etat.lecture then etat else if etat.sel >= _dernier(etat) then {..etat lecture: false} else with_effects({..etat sel: etat.sel + 1}, [after(1700 Tic)])
+end
+
+fn _statut(t i) = if i < actuelle then t.terminee else if i == actuelle then t.en_cours else t.a_venir
+
+fn _noeud(etat [i [titre _]]) = do
+  classe = "fr-node" + (if i == etat.sel then " sel" else "") + (if i == actuelle then " now" else "") + (if i < etat.sel then " passe" else "")
+  li([
+    button({type: "button" class: classe style: {"--i": i} on_click: Choisir(i) "aria-pressed": (if i == etat.sel then "true" else "false")}, [
+      span({class: "fr-num"}, [text(i + 1)])
+      span({class: "fr-name"}, [titre])
+    ])
+  ])
+end
+
+fn view(etat) = do
+  t = etat.t
+  i = etat.sel
+  [titre texte] = etat.phases[i]
+  criteres = liens[i].map { |k| etat.criteres[k] }
+  total = len(etat.phases)
+  div({class: "fr" role: "group" "aria-label": t.label style: {"--p": (i + 1) * 100 / total}}, [
+    div({class: "fr-track"}, [
+      div({class: "fr-rail" "aria-hidden": "true"}, [span({class: "fr-fill"}, [])])
+      ol({class: "fr-nodes"} etat.phases.enumerate.map { |x| _noeud(etat x) })
+    ])
+    div({class: "fr-card" key: text(i) "aria-live": "polite"}, [
+      div({class: "fr-head"}, [
+        span({class: "fr-big" "aria-hidden": "true"}, [if i < 9 then "0{i + 1}" else text(i + 1)])
+        div([
+          span({class: "fr-status" + (if i == actuelle then " now" else "")}, ["{t.phase} {i + 1} / {total} · {_statut(t i)}"])
+          h3([titre])
+        ])
+      ])
+      p({class: "fr-text"}, [texte])
+      if criteres == [] then p({class: "fr-none"}, [t.prepare]) else div([
+        h("h3", {class: "fr-sub"}, [t.rapproche])
+        ul({class: "fr-criteria"} criteres.enumerate.map { |[k c]| li({style: {"--k": k}}, [span({class: "fr-check" "aria-hidden": "true"}, []) c]) })
+      ])
+    ])
+    div({class: "fr-controls"}, [
+      button({type: "button" class: "btn btn-ghost btn-sm" on_click: Precedente disabled: i == 0}, ["← " t.precedente])
+      button({type: "button" class: "btn btn-primary btn-sm fr-play" on_click: Lecture "aria-pressed": (if etat.lecture then "true" else "false")}, [if etat.lecture then t.pause else t.lecture])
+      button({type: "button" class: "btn btn-ghost btn-sm" on_click: Suivante disabled: i == total - 1}, [t.suivante " →"])
+    ])
+  ])
+end
+
+component = {name: "feuille" init update view}
