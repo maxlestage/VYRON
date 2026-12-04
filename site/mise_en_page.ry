@@ -1,0 +1,158 @@
+# The frame of every page: the head, the header, the menu, the footer.
+# No hand-written JavaScript: the menu is a popover, the motion is CSS.
+
+use textes
+use icones
+
+## The address of the site, for canonical URLs and social cards (SITE_URL).
+site = unwrap_or(env("SITE_URL") "")
+
+depot = "https://github.com/maxlestage/VYRON"
+
+version = "0.1.0-dev"
+
+fn _absolue(chemin) = if site == "" then None else Some(site + chemin)
+
+## A link of the home page: an anchor of the home page in the language.
+fn ancre(lang cible) = if starts_with(cible "#") then textes.lien(lang "/") + cible else textes.lien(lang cible)
+
+fn _langues(lang actuel classe) = div({class: classe role: "group" "aria-label": textes.textes(lang).langue} textes.langues.map { |l|
+  a({href: textes.lien(l actuel) hreflang: l lang: l "aria-current": (if l == lang then "true" else ())}, [upper(l)])
+})
+
+fn marque(lang) = a({class: "brand" href: textes.lien(lang "/") "aria-label": "VYRON"}, [icones.logo span({class: "brand-name"}, ["VYRON"])])
+
+fn entete(lang actuel) = do
+  t = textes.textes(lang)
+  header({class: "site-header"}, [
+    div({class: "wrap header-row"}, [
+      marque(lang)
+      nav({class: "nav-desktop" "aria-label": "Navigation"} t.nav.map { |[cible texte]| a({href: ancre(lang cible)}, [texte]) })
+      div({class: "header-actions"}, [
+        _langues(lang actuel "lang-switch")
+        a({class: "btn btn-ghost btn-sm gh" href: depot rel: "noopener" "aria-label": t.github}, [icones.github span({class: "gh-label"}, ["GitHub"])])
+        a({class: "menu-toggle" href: "#menu-mobile" "aria-label": t.menu "aria-controls": "menu-mobile"}, [span({class: "burger"}, [h("i") h("i") h("i")])])
+      ])
+    ])
+    div({class: "scroll-progress" "aria-hidden": "true"}, [])
+  ])
+end
+
+fn menu_mobile(lang actuel) = do
+  t = textes.textes(lang)
+  div({class: "menu-mobile" id: "menu-mobile" "aria-label": t.menu}, [
+    div({class: "menu-head"}, [
+      marque(lang)
+      a({class: "menu-close" href: "#menu-ferme" "aria-label": t.fermer}, [icones.croix])
+    ])
+    nav({class: "menu-links" "aria-label": t.menu} t.nav.enumerate.map { |[i [cible texte]]|
+      a({href: ancre(lang cible) style: {"--i": i}}, [span({class: "menu-n"}, ["0{i + 1}"]) texte])
+    })
+    _langues(lang actuel "lang-switch big")
+    a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.github])
+  ])
+end
+
+fn _colonne(titre liens) = div({class: "footer-col"}, [
+  h3([titre])
+  ul(liens.map { |[href texte]| li([a({href}, [texte])]) })
+])
+
+fn pied(lang actuel) = do
+  t = textes.textes(lang)
+  l = fn(c) = textes.lien(lang c)
+  annee = "2026"
+  footer({class: "site-footer"}, [
+    div({class: "footer-aurora" "aria-hidden": "true"}, [span([]) span([]) span([])])
+    div({class: "wrap"}, [
+      div({class: "footer-cta reveal"}, [
+        div([
+          p({class: "eyebrow"}, ["VYRON · Code without limits."])
+          p({class: "footer-cta-text"}, [t.final_texte])
+        ])
+        a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.suivre icones.fleche])
+      ])
+      div({class: "footer-top"}, [
+        div({class: "footer-brand"}, [
+          marque(lang)
+          p([t.footer_texte])
+          div({class: "footer-badges"}, [
+            span({class: "pill"}, ["🦀 100 % Rust"])
+            span({class: "pill"}, ["v{version}"])
+            span({class: "pill live"}, [span({class: "pulse-dot"}, []) t.statut])
+          ])
+          div({class: "socials"}, [
+            a({href: depot "aria-label": "GitHub" rel: "noopener"}, [icones.github])
+            a({href: depot + "/issues" "aria-label": t.liens_dev[1][1] rel: "noopener"}, [icones.bulle])
+            a({href: depot + "/commits/master.atom" "aria-label": "RSS" rel: "noopener"}, [icones.flux])
+            a({href: l("/") + "#feuille-de-route" "aria-label": t.road_eyebrow}, [icones.horloge])
+          ])
+        ])
+        _colonne(t.footer_cols.produit t.liens_produit.map { |[c x]| [ancre(lang c) x] })
+        _colonne(t.footer_cols.fonctions t.liens_fonctions.map { |[c x]| [ancre(lang c) x] })
+        _colonne(t.footer_cols.developpeurs t.liens_dev.map { |[c x]| [depot + c x] })
+        div({class: "footer-col"}, [
+          h3([t.footer_cols.ecosysteme])
+          ul(t.liens_eco.map { |[nom role]| li([a({href: "https://github.com/maxlestage/" + nom rel: "noopener"}, [nom " " small([role])])]) })
+          h3({class: "footer-sub"}, [t.footer_cols.site])
+          ul(t.liens_site.map { |[c x]| li([a({href: (if c == "/sitemap.xml" or c == "/manifest.webmanifest" then c else l(c))}, [x])]) })
+        ])
+      ])
+      div({class: "footer-platforms"}, [
+        span({class: "fp"}, [icones.apple "macOS · Apple Silicon"])
+        span({class: "fp"}, [icones.apple "macOS · Intel"])
+        span({class: "fp"}, [icones.fenetres "Windows 10 / 11"])
+        span({class: "fp"}, [icones.pingouin "Linux"])
+      ])
+      div({class: "footer-install"}, [icones.telecharger span([t.installer])])
+      p({class: "footer-giant" "aria-hidden": "true"}, ["VYRON"])
+      div({class: "footer-bottom"}, [
+        span(["© {annee} Maxime Nathan Lestage · VYRON · " t.droits])
+        span({class: "made"}, [t.fait_avec])
+        div({class: "footer-bottom-links"}, [
+          _langues(lang actuel "lang-switch")
+          a({class: "top-link" href: "#haut"}, [icones.haut t.haut])
+        ])
+      ])
+    ])
+  ])
+end
+
+## The menu of phones is shown while the address ends with #menu-mobile (CSS
+## `:target`): a link of the menu changes the address, which closes it.
+
+## A whole page of the site.
+fn document(lang actuel reglages contenu) = do
+  t = textes.textes(lang)
+  page({
+    lang: lang
+    title: unwrap_or(reglages.title t.titre)
+    description: unwrap_or(reglages.description t.description)
+    url: _absolue(textes.lien(lang actuel))
+    image: _absolue("/static/img/og.png")
+    site_name: "VYRON"
+    locale: t.locale
+    theme_color: "#05060b"
+    icon: "/static/img/favicon.svg"
+    alternates: {fr: textes.lien("fr" actuel) en: textes.lien("en" actuel) es: textes.lien("es" actuel) "x-default": textes.lien("fr" actuel)}
+    css: ["/static/css/site.css"]
+    base_css: false
+    json_ld: reglages.json_ld
+    status: reglages.status
+    noindex: reglages.status == 404
+  }, [
+    icones.defs
+    a({class: "skip" href: "#contenu"}, [t.aller_au_contenu])
+    div({class: "intro" "aria-hidden": "true"}, [icones.logo])
+    div({class: "bg-grid" "aria-hidden": "true"}, [])
+    div({class: "bg-noise" "aria-hidden": "true"}, [])
+    span({id: "haut"}, [])
+    entete(lang actuel)
+    menu_mobile(lang actuel)
+    main({id: "contenu"} contenu)
+    pied(lang actuel)
+  ])
+end
+
+## The settings of a page, all optional: `reglages({title: Some("...")})`.
+fn reglages(r) = {title: None description: None json_ld: () status: 200 ..r}

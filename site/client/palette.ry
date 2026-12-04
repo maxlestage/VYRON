@@ -1,0 +1,73 @@
+# The command palette: type to filter the commands of VYRON, the arrows to
+# move, Enter or a click to run one.
+
+type Message = Tape(texte) | Touche(nom) | Lancer(nom) | Effacer
+
+fn init(props) = {t: props.textes q: "" sel: 0 lancee: None}
+
+fn _sans_accents(texte) = texte
+  |> lower
+  |> replace_all("[éèêë]" "e")
+  |> replace_all("[àâäá]" "a")
+  |> replace_all("[îïí]" "i")
+  |> replace_all("[ôöó]" "o")
+  |> replace_all("[ùûüú]" "u")
+  |> replace_all("ç" "c")
+  |> replace_all("ñ" "n")
+
+## The commands whose name holds every word typed, in any order.
+fn _trouvees(etat) = do
+  mots = split(_sans_accents(etat.q))
+  etat.t.commandes.filter { |[nom _]| mots.all { |m| contains(_sans_accents(nom) m) } }
+end
+
+fn update(etat message) = match message
+  Tape(texte) -> {..etat q: texte sel: 0}
+  Touche("ArrowDown") -> {..etat sel: min(etat.sel + 1 max(len(_trouvees(etat)) - 1 0))}
+  Touche("ArrowUp") -> {..etat sel: max(etat.sel - 1 0)}
+  Touche("Enter") -> match get(_trouvees(etat) etat.sel)
+    Some([nom _]) -> with_effects({..etat lancee: Some(nom)}, [after(2600 Effacer)])
+    _ -> etat
+  end
+  Touche("Escape") -> {..etat q: "" sel: 0}
+  Touche(_) -> etat
+  Lancer(nom) -> with_effects({..etat lancee: Some(nom)}, [after(2600 Effacer)])
+  Effacer -> {..etat lancee: None}
+end
+
+fn _commande(etat i [nom raccourci]) = do
+  [categorie titre] = match find_first(nom "^[^:]+:")
+    Some(c) -> [c slice(nom len(c))]
+    None -> ["" nom]
+  end
+  li({class: (if i == etat.sel then "pal-item sel" else "pal-item") style: {"--i": i}}, [
+    button({type: "button" on_click: Lancer(nom)}, [
+      span({class: "pal-cat"}, [categorie])
+      span({class: "pal-name"}, [titre])
+      if raccourci == "" then span([]) else h("kbd", [raccourci])
+    ])
+  ])
+end
+
+fn view(etat) = do
+  t = etat.t
+  trouvees = _trouvees(etat)
+  div({class: "palette" role: "search" "aria-label": t.label}, [
+    div({class: "pal-input"}, [
+      span({class: "pal-chevron" "aria-hidden": "true"}, ["›"])
+      h("input" {type: "text" value: etat.q placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" spellcheck: "false" on_input: Tape on_keydown: Touche})
+      h("kbd", ["Ctrl Shift P"])
+    ])
+    if trouvees == [] then p({class: "pal-empty"}, [t.aucune]) else ul({class: "pal-list"} trouvees.take(7).enumerate.map { |[i c]| _commande(etat i c) })
+    div({class: "pal-foot"}, [
+      span([t.aide])
+      span({class: "pal-count"}, ["{len(trouvees)} / {len(t.commandes)}"])
+    ])
+    match etat.lancee
+      Some(nom) -> div({class: "pal-toast" role: "status"}, ["✓ " t.executee " " strong([nom])])
+      None -> span({class: "pal-toast-empty"}, [])
+    end
+  ])
+end
+
+component = {name: "palette" init update view}

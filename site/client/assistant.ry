@@ -1,0 +1,71 @@
+# The AI assistant of VYRON, played in the browser: pick a request, the
+# answer is written word by word, then a change is proposed, which you apply
+# or reject. Nothing is applied without your approval. Without a click, the
+# first request plays by itself.
+
+type Message = Choisir(i) | Auto | Pense(tour) | Ecrit(tour) | Appliquer | Refuser
+
+fn init(props) = with_effects({t: props.textes choix: None mots: 0 etape: :attente tour: 0}, [after(3200 Auto)])
+
+fn _reponse(etat) = match etat.choix
+  Some(i) -> split(etat.t.invites[i][1])
+  None -> []
+end
+
+fn _choisir(etat i) = with_effects({..etat choix: Some(i) mots: 0 etape: :pense tour: etat.tour + 1}, [after(900 Pense(etat.tour + 1))])
+
+fn update(etat message) = match message
+  Auto -> if etat.choix == None then _choisir(etat 0) else etat
+  Choisir(i) -> _choisir(etat i)
+  Pense(tour) -> if tour == etat.tour then with_effects({..etat etape: :ecrit}, [after(40 Ecrit(tour))]) else etat
+  Ecrit(tour) -> if tour != etat.tour then etat
+    else if etat.mots >= len(_reponse(etat)) then {..etat etape: :propose}
+    else with_effects({..etat mots: etat.mots + 2}, [after(55 Ecrit(tour))])
+  Appliquer -> {..etat etape: :appliquee}
+  Refuser -> {..etat etape: :refusee}
+end
+
+fn _diff(texte) = lines(texte).map { |l| div({class: (if starts_with(l "+") then "df add" else if starts_with(l "-") then "df del" else "df")}, [l]) }
+
+fn _bulle_ia(etat) = match etat.choix
+  None -> div({class: "msg ia"}, [span({class: "msg-who"}, ["✦ VYRON"]) p([etat.t.question])])
+  Some(i) -> do
+    [demande _texte diff fichier] = etat.t.invites[i]
+    corps = if etat.etape == :pense then [p({class: "thinking"}, [span({class: "dots"}, [h("i") h("i") h("i")]) " " etat.t.reflechit])]
+      else [p({class: "typed-answer"}, [_reponse(etat).take(etat.mots).join(" ")])]
+    proposition = if diff == "" or not contains([:propose :appliquee :refusee] etat.etape) then []
+      else [div({class: "diff"}, [
+        div({class: "diff-head"}, [span(["± " fichier])])
+        div({class: "diff-body"} _diff(diff))
+        match etat.etape
+          :propose -> div({class: "diff-actions"}, [
+            button({class: "btn-apply" type: "button" on_click: Appliquer}, ["✓ " etat.t.appliquer])
+            button({class: "btn-reject" type: "button" on_click: Refuser}, ["✕ " etat.t.refuser])
+          ])
+          :appliquee -> p({class: "diff-done ok" role: "status"}, ["✓ " etat.t.applique])
+          _ -> p({class: "diff-done" role: "status"}, ["✕ " etat.t.refuse])
+        end
+      ])]
+    fragment([
+      div({class: "msg user"}, [p([demande])])
+      div({class: "msg ia"}, [span({class: "msg-who"}, ["✦ VYRON"]) ..corps ..proposition])
+    ])
+  end
+end
+
+fn view(etat) = do
+  t = etat.t
+  div({class: "assistant" role: "group" "aria-label": t.label}, [
+    div({class: "as-head"}, [
+      span({class: "as-orb" "aria-hidden": "true"}, [])
+      strong(["VYRON AI"])
+      span({class: "as-model"}, [span({class: "pulse-dot"}, []) t.modele])
+    ])
+    div({class: "as-chat"}, [_bulle_ia(etat)])
+    div({class: "as-prompts"} t.invites.enumerate.map { |[i [demande _ _ _]]|
+      button({type: "button" class: (if etat.choix == Some(i) then "chip active" else "chip") on_click: Choisir(i)}, [demande])
+    })
+  ])
+end
+
+component = {name: "assistant" init update view}

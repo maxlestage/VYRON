@@ -1,0 +1,151 @@
+# The editor of the home page: the code types itself line by line, the AI
+# suggests the next lines (shown as a ghost, then accepted), and the bottom
+# panel builds and tests the project. Then the next file, forever.
+# Every message carries the number of its run (`tour`): a click on a tab
+# starts a new run, and the messages of the old one are ignored.
+
+type Message = Tic(tour) | Accepter(tour) | Sortie(tour) | Suivant(tour) | Choisir(i) | Rejouer
+
+fn init(props) = with_effects({
+  fichiers: props.fichiers
+  t: props.textes
+  f: 0
+  n: len(props.fichiers[0][2])
+  etape: :fini
+  sortie: 6
+  tour: 0
+}, [after(2600 Suivant(0))])
+
+fn _lignes(etat) = etat.fichiers[etat.f][2]
+
+## The position of the first line suggested by the AI, after `n`.
+fn _suggestion(lignes n) = match lignes.enumerate.find { |[i [ia _]]| ia and i >= n }
+  Some([i _]) -> Some(i)
+  _ -> None
+end
+
+fn _fin_suggestion(lignes debut) = match lignes.enumerate.find { |[i [ia _]]| i > debut and not ia }
+  Some([i _]) -> i
+  _ -> len(lignes)
+end
+
+fn _depart(etat f) = with_effects({..etat f: f n: 0 etape: :frappe sortie: 0 tour: etat.tour + 1}, [after(500 Tic(etat.tour + 1))])
+
+fn _tic(etat) = do
+  lignes = _lignes(etat)
+  if etat.n >= len(lignes) then with_effects({..etat etape: :compile sortie: 0}, [after(500 Sortie(etat.tour))])
+  else match _suggestion(lignes etat.n)
+    Some(i) -> if i == etat.n then with_effects({..etat etape: :suggere}, [after(1700 Accepter(etat.tour))]) else with_effects({..etat n: etat.n + 1}, [after(230 Tic(etat.tour))])
+    None -> with_effects({..etat n: etat.n + 1}, [after(230 Tic(etat.tour))])
+  end
+end
+
+fn update(etat message) = match message
+  Tic(tour) -> if tour == etat.tour then _tic(etat) else etat
+  Accepter(tour) -> if tour == etat.tour then with_effects({..etat n: _fin_suggestion(_lignes(etat) etat.n) etape: :acceptee}, [after(600 Tic(tour))]) else etat
+  Sortie(tour) -> if tour != etat.tour then etat
+    else if etat.sortie >= 5 then with_effects({..etat sortie: 6 etape: :fini}, [after(3800 Suivant(tour))])
+    else with_effects({..etat sortie: etat.sortie + 1}, [after(420 Sortie(tour))])
+  Suivant(tour) -> if tour == etat.tour then _depart(etat, (etat.f + 1) % len(etat.fichiers)) else etat
+  Choisir(i) -> _depart(etat i)
+  Rejouer -> _depart(etat etat.f)
+end
+
+fn _jeton(j) = span({class: "tk-{j[0]}"}, [j[1]])
+
+fn _ligne(etat i [ia jetons]) = do
+  fantome = etat.etape == :suggere and ia and i >= etat.n
+  visible = i < etat.n or fantome
+  classe = if fantome then "ed-line ghost" else if not visible then "ed-line pending" else if i == etat.n - 1 and etat.etape != :fini then "ed-line typed last" else "ed-line typed"
+  longueur = jetons.map { |[_ t]| len(t) } |> sum
+  div({class: (if ia and visible and not fantome then classe + " ai" else classe) style: {"--len": longueur}}, [
+    span({class: "ed-num" "aria-hidden": "true"}, [i + 1])
+    code(jetons.map(_jeton))
+  ])
+end
+
+fn _onglet(etat i [nom langage _]) = button({class: (if i == etat.f then "ed-tab active" else "ed-tab") on_click: Choisir(i) type: "button"}, [
+  span({class: "dot dot-{lower(langage)}"}, [])
+  nom
+])
+
+fn _sortie(etat) = do
+  t = etat.t
+  nom = etat.fichiers[etat.f][0]
+  lignes = [
+    ["out-dim" "$ vyron build --release"]
+    ["out-ok" "   {t.compile} vyron-core v0.1.0"]
+    ["out-ok" "   {t.compile} vyron-editor v0.1.0"]
+    ["out-bar" "   [████████████████████] 100%"]
+    ["out-ok" "✓ {t.termine}"]
+    ["out-ok" "✓ 42 {t.tests} · {nom}"]
+  ]
+  lignes.take(etat.sortie).map { |[classe texte]| div({class: "out " + classe}, [texte]) }
+end
+
+fn _statut(etat) = do
+  t = etat.t
+  [_nom langage lignes] = etat.fichiers[etat.f]
+  derniere = if etat.n > 0 and etat.n <= len(lignes) then lignes[etat.n - 1][1].map { |[_ x]| len(x) } |> sum else 0
+  etiquette = match etat.etape
+    :suggere -> t.suggestion
+    :acceptee -> t.acceptee
+    :compile -> t.compile + "…"
+    _ -> t.pret
+  end
+  div({class: "ed-status"}, [
+    span({class: "st-branch"}, ["⎇ main"])
+    span({class: (if etat.etape == :suggere then "st-ai on" else "st-ai")}, ["✦ " etiquette])
+    span({class: "st-right"}, ["{t.ligne} {max(etat.n 1)}, {t.colonne} {derniere + 1}"])
+    span({class: "st-right st-lang"}, [langage])
+    span({class: "st-right st-enc"}, ["UTF-8"])
+  ])
+end
+
+fn view(etat) = do
+  t = etat.t
+  [nom _langage lignes] = etat.fichiers[etat.f]
+  etape = match etat.etape
+    :frappe -> "frappe"
+    :suggere -> "suggere"
+    :acceptee -> "acceptee"
+    :compile -> "compile"
+    _ -> "fini"
+  end
+  div({class: "ed-frame etape-{etape}" role: "img" "aria-label": t.label}, [
+    div({class: "ed-titlebar"}, [
+      span({class: "ed-lights"}, [h("i") h("i") h("i")])
+      span({class: "ed-search"}, ["⌘K  vyron · {nom}"])
+      button({class: "ed-replay" on_click: Rejouer type: "button"}, ["↻ " t.rejouer])
+    ])
+    div({class: "ed-body"}, [
+      div({class: "ed-side" "aria-hidden": "true"}, [
+        span({class: "ed-side-title"}, [t.explorateur])
+        ..etat.fichiers.enumerate.map { |[i [n _ _]]| span({class: (if i == etat.f then "ed-file active" else "ed-file")}, [n]) }
+        span({class: "ed-file dim"}, ["Cargo.toml"])
+        span({class: "ed-file dim"}, ["vyron.toml"])
+      ])
+      div({class: "ed-main"}, [
+        div({class: "ed-tabs"} etat.fichiers.enumerate.map { |[i f]| _onglet(etat i f) })
+        div({class: "ed-code"}, [
+          ..lignes.enumerate.map { |[i l]| _ligne(etat i l) }
+          if etat.etape == :suggere then div({class: "ed-hint"}, ["✦ " t.suggestion]) else span([])
+        ])
+        div({class: "ed-panel"}, [
+          div({class: "ed-panel-tabs"}, [span({class: "active"}, [t.terminal]) span([t.problemes " 0"]) span([t.sortie])])
+          div({class: "ed-out"} _sortie(etat))
+        ])
+      ])
+      div({class: "ed-mini" "aria-hidden": "true"} lignes.enumerate.map { |[i [ia j]]| i_mini(etat i j) })
+    ])
+    _statut(etat)
+  ])
+end
+
+fn i_mini(etat i jetons) = do
+  longueur = jetons.map { |[_ x]| len(x) } |> sum
+  largeur = min(100, longueur * 2)
+  span({class: (if i < etat.n then "mini-line on" else "mini-line") style: {"--w": "{largeur}%"}}, [])
+end
+
+component = {name: "editeur" init update view}

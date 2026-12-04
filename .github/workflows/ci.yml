@@ -1,0 +1,68 @@
+name: CI
+
+# Checks and tests the site (written in Rythme with Facile), tries its static
+# export, then merges the branch into master by itself: nothing to do from a
+# phone but push. A branch whose name starts with wip/ is tested and never
+# merged. After the merge, the site is published (pages.yml, heroku.yml).
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rythme and Facile, ready-made programs (no Rust needed)
+        run: |
+          curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/rythme" install facile
+      - run: rythme --version && facile version
+      - name: The checker finds nothing
+        run: facile check site
+      - name: The tests pass
+        run: facile test site
+      - name: The static export works
+        run: |
+          scripts/export-pages.sh dist
+          for f in index.html en/index.html es/index.html legal.html 404.html sw.js manifest.webmanifest _facile/facile.wasm static/css/site.css; do
+            test -s "dist/$f" || { echo "::error::dist/$f is missing"; exit 1; }
+          done
+
+  merge:
+    name: Merge into master
+    needs: test
+    if: github.event_name == 'push' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/wip/') && startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Merge
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch="${GITHUB_REF#refs/heads/}"
+          git checkout master
+          git merge --no-edit "origin/$branch" -m "Merge $branch into master"
+          git push origin master
+      # A push made with GITHUB_TOKEN starts no workflow: they are started here.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run pages.yml --ref master
+          gh workflow run heroku.yml --ref master

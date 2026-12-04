@@ -1,0 +1,44 @@
+# The other pages: legal notice, privacy, 404.
+
+use textes
+use icones
+use mise_en_page
+
+fn _simple(lang chemin titre lead sections) = mise_en_page.document(lang chemin mise_en_page.reglages({title: Some("{titre} · VYRON")}) [
+  section({class: "section page-simple"}, [
+    div({class: "wrap narrow"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) "VYRON"])
+      h1({class: "section-title reveal" style: {"--i": 1}}, [titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [lead])
+      div({class: "prose"} sections.enumerate.map { |[i [sous_titre texte]]|
+        article({class: "card reveal" style: {"--i": i}}, [h2([sous_titre]) p([texte])])
+      })
+      p([a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " textes.textes(lang).accueil])])
+    ])
+  ])
+])
+
+fn mentions(lang) = do
+  t = textes.textes(lang)
+  _simple(lang "/legal" t.mentions t.mentions_lead t.mentions_texte)
+end
+
+fn vie_privee(lang) = do
+  t = textes.textes(lang)
+  _simple(lang "/privacy" t.confidentialite t.vie_privee_lead t.vie_privee_texte)
+end
+
+fn introuvable(lang) = do
+  t = textes.textes(lang)
+  mise_en_page.document(lang "/" mise_en_page.reglages({title: Some("404 · VYRON") status: 404}) [
+    section({class: "section not-found"}, [
+      div({class: "wrap narrow center"}, [
+        p({class: "big-404" "aria-hidden": "true"}, [span(["4"]) span({class: "zero"}, [icones.logo]) span(["4"])])
+        h1({class: "section-title"}, [t.introuvable_titre])
+        p({class: "section-lead"}, [t.introuvable_texte])
+        div({class: "glitch-code" "aria-hidden": "true"}, ["error[E0404]: page not found → vyron::router"])
+        p([a({class: "btn btn-primary" href: textes.lien(lang "/")}, ["← " t.accueil])])
+      ])
+    ])
+  ])
+end

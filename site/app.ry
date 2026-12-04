@@ -1,0 +1,67 @@
+# The presentation website of VYRON, written in Rythme and served by Facile.
+#   facile dev site        http://localhost:3000
+#
+# Every page exists in French (/), English (/en/) and Spanish (/es/).
+
+use textes
+use accueil
+use pages
+use mise_en_page
+
+fn _accueil(lang) = fn(req) = accueil.page_accueil(lang)
+
+fn _page(f lang) = fn(req) = f(lang)
+
+## The 404 page, in the language of the path.
+fn introuvable(req) = pages.introuvable(if starts_with(req.path "/en/") then "en" else if starts_with(req.path "/es/") then "es" else "fr")
+
+fn robots(req) = "User-agent: *\nAllow: /\nSitemap: {mise_en_page.site}/sitemap.xml\n"
+
+chemins = ["/" "/legal" "/privacy"]
+
+fn sitemap(req) = do
+  urls = chemins.flat_map { |c| textes.langues.map { |l| textes.lien(l c) } }
+  corps = urls.map { |u| "  <url><loc>{mise_en_page.site}{u}</loc></url>" }.join("\n")
+  "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{corps}\n</urlset>\n"
+    |> with_header("content-type" "application/xml")
+end
+
+fn sante(req) = {status: "ok" site: "VYRON" langage: "Rythme" framework: "Facile"}
+
+icones_pwa = [
+  {src: "/static/img/icon-192.png" sizes: "192x192"}
+  {src: "/static/img/icon-512.png" sizes: "512x512"}
+  {src: "/static/img/icon-maskable-512.png" sizes: "512x512" purpose: :maskable}
+]
+
+app("VYRON")
+  |> settings({lang: "fr"})
+  |> on_get("/" _accueil("fr"))
+  |> on_get("/en/" _accueil("en"))
+  |> on_get("/es/" _accueil("es"))
+  |> on_get("/legal" _page(pages.mentions "fr"))
+  |> on_get("/en/legal" _page(pages.mentions "en"))
+  |> on_get("/es/legal" _page(pages.mentions "es"))
+  |> on_get("/privacy" _page(pages.vie_privee "fr"))
+  |> on_get("/en/privacy" _page(pages.vie_privee "en"))
+  |> on_get("/es/privacy" _page(pages.vie_privee "es"))
+  |> on_get("/robots.txt" robots)
+  |> on_get("/sitemap.xml" sitemap)
+  |> on_get("/health" sante)
+  |> not_found(introuvable)
+  |> pwa({
+    name: "VYRON — Code without limits."
+    short_name: "VYRON"
+    description: textes.fr.description
+    theme_color: "#05060b"
+    background_color: "#05060b"
+    start_url: "/"
+    display: "standalone"
+    lang: "fr"
+    categories: ["developer" "productivity"]
+    icons: icones_pwa
+    precache: ["/en/" "/es/" "/static/css/site.css" "/static/img/favicon.svg" "/legal" "/privacy"]
+  })
+  |> assets("/static" "public")
+  |> middleware(mw.shield())
+  |> middleware(mw.cache_control("public, max-age=300"))

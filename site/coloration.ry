@@ -1,0 +1,47 @@
+# The code shown by the editor of the home page, colored on the server.
+# A line starting with `@@` in a file of `code/` is what the AI suggests.
+
+mots_cles = {
+  rust: ["use" "pub" "struct" "impl" "fn" "let" "mut" "self" "for" "in" "if" "else" "match" "return" "mod" "enum" "where" "async" "await" "Self"]
+  rythme: ["fn" "type" "match" "end" "if" "then" "else" "use" "do" "test" "true" "false"]
+  python: ["import" "from" "def" "return" "for" "in" "if" "else" "with" "as" "class" "None" "True" "False" "r" "f"]
+}
+
+motif = "\"[^\"]*\"|//.*|#.*|[A-Za-z_][A-Za-z0-9_]*!?|[0-9]+([.][0-9]+)?|\\s+|."
+
+## The kind of a piece of code: c (comment), s (text), k (keyword), f (function),
+## t (type), n (number), m (macro) or p (the rest).
+fn _genre(piece suite mots) = if starts_with(piece "//") or starts_with(piece "#") and not starts_with(piece "#[") then "c"
+  else if starts_with(piece "\"") then "s"
+  else if contains(mots piece) then "k"
+  else if matches(piece "[0-9]+([.][0-9]+)?") then "n"
+  else if ends_with(piece "!") then "m"
+  else if matches(piece "[A-Z][A-Za-z0-9_]*") then "t"
+  else if matches(piece "[a-z_][A-Za-z0-9_]*") and starts_with(suite "(") then "f"
+  else "p"
+
+## Pieces of the same kind next to each other become one: fewer elements to draw.
+fn _fusion(acc jeton) = match acc.last
+  Some([genre texte]) -> if genre == jeton[0] and genre == "p" then acc.take(len(acc) - 1) + [[genre texte + jeton[1]]] else acc + [jeton]
+  _ -> [jeton]
+end
+
+fn _jetons(ligne mots) = do
+  pieces = find_all(ligne motif)
+  pieces.enumerate.map { |[i piece]| [_genre(piece unwrap_or(get(pieces i + 1) "") mots) piece] } |> fold([] _fusion)
+end
+
+## The lines of a file: `[ai tokens]`, where `ai` says whether the AI suggests it.
+fn lignes(source langage) = do
+  mots = get(mots_cles langage) |> unwrap_or([])
+  lines(source).map { |l| if starts_with(l "@@") then [true _jetons(slice(l 2) mots)] else [false _jetons(l mots)] }
+end
+
+fn _fichier(chemin) = unwrap_or(read(chemin) "")
+
+## The files of the demo: name, language shown, lines.
+fichiers = [
+  ["buffer.rs" "Rust" lignes(_fichier("code/buffer.rs") "rust")]
+  ["main.ry" "RYTHME" lignes(_fichier("code/main.ry") "rythme")]
+  ["bench.py" "Python" lignes(_fichier("code/bench.py") "python")]
+]

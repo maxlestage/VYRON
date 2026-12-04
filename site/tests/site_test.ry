@@ -1,0 +1,82 @@
+# The tests of the site: `facile test site` runs them against the application,
+# in memory, without opening a port.
+
+test "the home page answers in French, English and Spanish"
+  fr = client.get("/")
+  en = client.get("/en/")
+  es = client.get("/es/")
+  assert_eq(fr.status 200)
+  assert_eq(en.status 200)
+  assert_eq(es.status 200)
+  assert(fr.body.contains("<html lang=\"fr\">") "French page")
+  assert(en.body.contains("<html lang=\"en\">") "English page")
+  assert(es.body.contains("<html lang=\"es\">") "Spanish page")
+  assert(fr.body.contains("Pas un habillage") "French texts")
+  assert(en.body.contains("Not a skin") "English texts")
+  assert(es.body.contains("No es un disfraz") "Spanish texts")
+end
+
+test "each page names its translations"
+  page = client.get("/en/legal").body
+  assert(page.contains("hreflang=\"fr\" href=\"/legal\"") "French version")
+  assert(page.contains("hreflang=\"es\" href=\"/es/legal\"") "Spanish version")
+  assert(page.contains("hreflang=\"x-default\"") "default version")
+end
+
+test "the home page shows every section"
+  page = client.get("/").body
+  ids = ["vision" "architecture" "interface" "editeur" "langages" "outils" "ia" "extensions" "recherche" "projets" "exclusives" "performances" "securite" "plateformes" "feuille-de-route" "decisions"]
+  ids.each { |id| assert(page.contains("id=\"{id}\"") "section {id}") }
+end
+
+test "the four islands are on the home page"
+  page = client.get("/").body
+  ["editeur" "palette" "assistant" "themes"].each { |c| assert(page.contains("data-component=\"{c}\"") "island {c}") }
+end
+
+test "the editor shows the code of VYRON, colored"
+  page = client.get("/").body
+  assert(page.contains("buffer.rs") "the Rust file")
+  assert(page.contains("main.ry") "the RYTHME file")
+  assert(page.contains("tk-k") "keywords are colored")
+end
+
+test "the legal pages exist in every language"
+  ["/legal" "/privacy" "/en/legal" "/en/privacy" "/es/legal" "/es/privacy"].each { |c| assert_eq(client.get(c).status 200) }
+end
+
+test "an unknown page is a 404 in the language of its path"
+  fr = client.get("/nulle-part")
+  es = client.get("/es/ninguna-parte")
+  assert_eq(fr.status 404)
+  assert_eq(es.status 404)
+  assert(es.body.contains("Esta página no existe") "Spanish 404")
+end
+
+test "the site is an installable application"
+  manifest = client.get("/manifest.webmanifest")
+  assert_eq(manifest.status 200)
+  assert_eq(manifest.json.short_name "VYRON")
+  assert_eq(len(manifest.json.icons) 3)
+  assert_eq(client.get("/sw.js").status 200)
+  assert_eq(client.get("/static/img/icon-512.png").status 200)
+  assert(client.get("/").body.contains("rel=\"manifest\"") "pages link the manifest")
+end
+
+test "search engines find every page"
+  sitemap = client.get("/sitemap.xml").body
+  assert(sitemap.contains("/es/privacy") "the sitemap lists every page")
+  assert(client.get("/robots.txt").body.contains("Sitemap:") "robots.txt names the sitemap")
+end
+
+test "the footer links the three languages and the legal pages"
+  page = client.get("/es/").body
+  assert(page.contains("site-footer") "the footer")
+  assert(page.contains("href=\"/es/legal\"") "legal notice")
+  assert(page.contains("href=\"/es/privacy\"") "privacy")
+  assert(page.contains("hreflang=\"en\" lang=\"en\"") "language switch")
+end
+
+test "the server says it is well"
+  assert_eq(client.get("/health").json.status "ok")
+end

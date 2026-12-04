@@ -1,0 +1,697 @@
+# Every text of the site, in French, English and Spanish.
+# `textes(lang)` gives the record of a language; `lien(lang chemin)` the address
+# of a page in that language.
+
+langues = ["fr" "en" "es"]
+
+fn lien(lang chemin) = if lang == "fr" then chemin else if chemin == "/" then "/{lang}/" else "/{lang}{chemin}"
+
+fr = {
+  lang: "fr"
+  locale: "fr_FR"
+  nom_langue: "Français"
+  titre: "VYRON — Code without limits. L'IDE de nouvelle génération, 100 % Rust"
+  description: "VYRON est un environnement de développement professionnel écrit exclusivement en Rust : son propre moteur d'édition, ses extensions WebAssembly, son terminal, Git, un débogueur et une IA intégrée, jamais obligatoire. Pour macOS, Windows et Linux."
+  aller_au_contenu: "Aller au contenu"
+  menu: "Menu"
+  fermer: "Fermer le menu"
+  langue: "Langue"
+  nav: [["#vision" "Vision"] ["#architecture" "Architecture"] ["#editeur" "Éditeur"] ["#ia" "IA"] ["#exclusives" "Exclusivités"] ["#feuille-de-route" "Feuille de route"]]
+  github: "Voir sur GitHub"
+  badge: "Phase 1"
+  badge_texte: "Fondations en cours de construction"
+  hero_sur: "Next-generation development environment"
+  hero_lead: "Un IDE professionnel écrit <strong>exclusivement en Rust</strong>. Son propre moteur d'édition, ses propres extensions, son terminal, Git, un débogueur et une intelligence artificielle intégrée — rapide, stable, hors ligne, et capable d'ouvrir des dépôts de plusieurs millions de lignes."
+  decouvrir: "Découvrir VYRON"
+  hero_puces: [["100" "%" "Rust, de l'interface au débogueur"] ["2" "s" "pour ouvrir l'interface (objectif)"] ["500" "ms" "pour une recherche globale (objectif)"] ["0" "" "compte obligatoire"]]
+  defiler: "Défiler"
+  editeur: {
+    explorateur: "Explorateur"
+    terminal: "Terminal"
+    problemes: "Problèmes"
+    sortie: "Sortie"
+    suggestion: "Suggestion de l'IA · Tab pour accepter"
+    acceptee: "Suggestion acceptée"
+    compile: "Compilation"
+    termine: "Terminé en 0,84 s · 0 erreur · 0 avertissement"
+    tests: "tests réussis"
+    ligne: "Ln"
+    colonne: "Col"
+    pret: "Prêt"
+    rejouer: "Rejouer"
+    label: "Démonstration animée de l'éditeur de VYRON"
+  }
+  vision_eyebrow: "Vision"
+  vision_titre: "Pas un habillage. Un IDE indépendant."
+  vision_lead: "VYRON ne reproduit pas une interface : il construit son propre moteur, de bout en bout. Huit fondations, toutes écrites en Rust, toutes à lui."
+  piliers: [
+    ["curseur" "Moteur d'édition" "Un moteur de texte conçu pour VYRON, qui garde l'interface fluide même sur les fichiers géants."]
+    ["puzzle" "Extensions" "Un écosystème à lui : catalogue, versions, permissions, signatures, et un SDK Rust officiel."]
+    ["arbre" "Analyse de code" "Tree-sitter, LSP, diagnostics, navigation et refactoring, pilotés par un moteur Rust."]
+    ["dossier" "Projets" "Workspaces multi-dossiers, environnements détectés, tâches, profils et modèles de projets."]
+    ["terminal" "Terminal intégré" "Bash, Zsh, PowerShell : orchestrés, en onglets, avec historique et sessions persistantes."]
+    ["insecte" "Débogueur" "Le Debug Adapter Protocol, des points d'arrêt conditionnels, la pile et les variables."]
+    ["etincelle" "Intelligence artificielle" "Un assistant et des agents, locaux ou distants, toujours optionnels et sous votre contrôle."]
+    ["reseau" "Écosystème" "Une communauté de développeurs, une API publique et des extensions vérifiées."]
+  ]
+  langages_defile: "Langages pris en charge"
+  rust_eyebrow: "100 % Rust"
+  rust_titre: "Une seule langue, de l'interface au débogueur."
+  rust_lead: "C'est la contrainte fondatrice : tout le code applicatif de VYRON est écrit en Rust. L'interface, l'édition, l'analyse, le terminal, Git, le débogueur, l'IA, les réglages et les mises à jour."
+  rust_pile: [["Interface graphique" "egui · Iced"] ["Édition de texte" "Moteur Rust maison"] ["Analyse syntaxique" "Tree-sitter"] ["Asynchrone" "Tokio"] ["Sérialisation" "Serde"] ["Base locale" "SQLite"] ["Communication" "IPC · JSON-RPC"] ["Extensions" "WASM · Wasmtime"] ["Git" "gitoxide"] ["Journaux" "tracing"]]
+  rust_note: "Les dépendances transitives sont auditées. Les compilateurs, débogueurs et outils externes des langages restent utilisables : ils ne sont pas du code applicatif VYRON."
+  crates_titre: "Un monorepo, vingt crates."
+  crates_lead: "Chaque crate a une responsabilité claire et des interfaces documentées : faible couplage, tâches lourdes en arrière-plan, aucune interface bloquée."
+  principes: ["Séparation stricte des responsabilités" "Architecture événementielle" "Concurrence maîtrisée" "API internes documentées" "Tests unitaires et d'intégration" "Dépendances auditées"]
+  ui_eyebrow: "Interface"
+  ui_titre: "Moderne, minimaliste, entièrement à vous."
+  ui_lead: "Six zones, toutes redimensionnables et déplaçables. Les thèmes, les couleurs, les raccourcis et les espaces de travail se règlent jusqu'au moindre détail."
+  ui_zones: [["Barre supérieure" "Menus, commandes, recherche, fenêtres"] ["Barre latérale gauche" "Fichiers, recherche, Git, extensions, projets"] ["Éditeur" "Le cœur : plusieurs éditeurs, onglets, minimap"] ["Barre latérale droite" "IA, documentation, inspecteur, outils"] ["Panneau inférieur" "Terminal, problèmes, débogage, compilation"] ["Barre de statut" "Branche, langage, encodage, curseur"]]
+  perso: ["Thèmes clairs et sombres" "Thèmes personnels" "Couleurs syntaxiques" "Panneaux déplaçables" "Éditeurs simultanés" "Onglets repositionnables" "Multi-fenêtres" "Raccourcis configurables" "Panneaux redimensionnables" "Espaces de travail sauvegardés"]
+  themes: {titre: "Essayez un thème" texte: "Un îlot en Rythme, compilé en WebAssembly : choisissez, l'interface change." noms: [["nuit" "Nuit"] ["aube" "Aube"] ["neon" "Néon"] ["papier" "Papier"] ["foret" "Forêt"]]}
+  moteur_eyebrow: "Moteur d'édition"
+  moteur_titre: "Le cœur de VYRON."
+  moteur_lead: "Un moteur d'édition indépendant, pensé pour les fichiers volumineux : la saisie ne bloque jamais, même quand l'analyse tourne en arrière-plan."
+  moteur: ["Coloration syntaxique avancée" "Autocomplétion" "Suggestions contextuelles" "Rechercher et remplacer" "Expressions régulières" "Sélection multiple" "Édition multicurseur" "Indentation intelligente" "Formatage automatique" "Pliage de code" "Numérotation des lignes" "Minimap" "Comparaison de fichiers" "Historique des modifications" "Annuler et rétablir" "Plusieurs fichiers à la fois" "Erreurs en temps réel" "Navigation entre symboles" "Refactoring"]
+  langages_eyebrow: "Langages"
+  langages_titre: "Dix-huit langages. Un seul natif."
+  langages_lead: "VYRON n'est pas limité à Rust. Le moteur Rust pilote les serveurs de langage (LSP), qui peuvent être des processus externes, et le langage RYTHME y est intégré nativement."
+  avance: "Support avancé"
+  natif: "Support natif"
+  lsp: ["LSP" "Analyse syntaxique" "Analyse sémantique" "Diagnostics" "Définitions" "Références" "Renommage intelligent" "Documentation" "Formatage" "Refactoring"]
+  outils_eyebrow: "Outils intégrés"
+  outils_titre: "Terminal, Git, débogueur : tout est là."
+  outils_lead: "VYRON n'invente pas de nouveaux shells : il les orchestre. Et il intègre un vrai Git et un vrai débogueur."
+  outils: [
+    ["terminal" "Terminal" "Plusieurs terminaux en onglets, des profils, Bash, Zsh et PowerShell, l'historique, la recherche dans les sorties et des sessions persistantes." ["Onglets" "Profils" "Historique" "Sessions persistantes"]]
+    ["branche" "Git" "Clone, commit, push, pull, branches, merge, rebase, cherry-pick, stash, conflits, historique et tags, avec gitoxide, une implémentation en Rust." ["GitHub" "GitLab" "Conflits" "Différences"]]
+    ["insecte" "Débogueur" "Points d'arrêt conditionnels, pas à pas, pile d'appels, variables, expressions surveillées et sessions simultanées, par le Debug Adapter Protocol." ["DAP" "Pas à pas" "Pile d'appels" "Exceptions"]]
+  ]
+  ia_eyebrow: "Intelligence artificielle"
+  ia_titre: "Une IA puissante. Jamais obligatoire."
+  ia_lead: "Un assistant qui comprend plusieurs fichiers, explique, corrige, teste et documente. Un agent qui propose des modifications : vous les validez avant qu'elles ne s'appliquent."
+  ia_fonctions: ["Assistant de programmation" "Explication du code" "Génération de fonctions" "Correction d'erreurs" "Refactoring assisté" "Génération de tests" "Documentation automatique" "Analyse de projets" "Recherche dans tout le dépôt" "Compréhension multi-fichiers" "Agent de modification" "Validation avant application"]
+  ia_fournisseurs: "Votre fournisseur, votre modèle"
+  ia_confidentialite: "Aucun code n'est envoyé à un fournisseur externe sans votre autorisation explicite."
+  assistant: {
+    label: "Démonstration de l'assistant de VYRON"
+    modele: "Modèle local · hors ligne"
+    question: "Que voulez-vous faire ?"
+    invites: [
+      ["Expliquer cette fonction" "La fonction parcourt les lignes modifiées, ne réanalyse que les fichiers dont l'empreinte a changé, puis fusionne les nouveaux symboles dans l'index. Coût : proportionnel aux changements, pas à la taille du dépôt." "" ""]
+      ["Écrire un test" "Voici un test qui vérifie qu'un fichier inchangé n'est jamais réanalysé :" "+ #[test]\n+ fn index_skips_unchanged_files() \{\n+     let mut index = Index::default();\n+     index.update(&[\"src/main.rs\"]);\n+     assert_eq!(index.update(&[\"src/main.rs\"]), 0);\n+ }" "tests/index.rs"]
+      ["Corriger l'erreur" "La valeur est empruntée après avoir été déplacée. Je propose d'emprunter `path` au lieu de le déplacer :" "- let file = open(path)?;\n+ let file = open(&path)?;\n  index.insert(path, file);" "src/index.rs"]
+    ]
+    appliquer: "Appliquer"
+    refuser: "Refuser"
+    applique: "Modification appliquée après votre validation."
+    refuse: "Modification refusée : rien n'a changé."
+    reflechit: "Analyse du projet…"
+  }
+  ext_eyebrow: "Extensions"
+  ext_titre: "Un écosystème à lui, isolé par WebAssembly."
+  ext_lead: "Chaque extension tourne dans un bac à sable Wasmtime, avec les permissions que vous lui accordez. Un SDK Rust officiel aide la communauté à construire un écosystème cohérent."
+  ext_schema: ["Extension" "Signature vérifiée" "Permissions" "Bac à sable Wasmtime" "API VYRON"]
+  ext_points: ["Catalogue d'extensions" "Installer, désinstaller" "Activer, désactiver" "Mises à jour et versions" "Permissions" "Compatibilité par version" "API publique" "Extensions locales" "Publication" "Signature et vérification"]
+  rech_eyebrow: "Recherche globale"
+  rech_titre: "Tout retrouver, en un geste."
+  rech_lead: "Fichiers, symboles, fonctions, classes, dépendances, historique Git, commandes et documentation. L'index Rust est incrémental : un fichier inchangé n'est jamais réanalysé."
+  rech_points: ["Tous les fichiers" "Symboles" "Fonctions et classes" "Dépendances" "Historique Git" "Commandes" "Documentation" "Expressions régulières" "Exclusions" "Indexation incrémentale"]
+  palette: {
+    label: "Palette de commandes de VYRON"
+    placeholder: "Tapez une commande…"
+    aucune: "Aucune commande ne correspond."
+    executee: "Commande lancée :"
+    aide: "Essayez : git, test, thème, ia…"
+    commandes: [
+      ["Fichier : Ouvrir un dossier" "Ctrl O"] ["Fichier : Projets récents" "Ctrl R"] ["Recherche : Dans tous les fichiers" "Ctrl Maj F"] ["Recherche : Aller au symbole" "Ctrl T"]
+      ["Git : Valider (commit)" "Ctrl Entrée"] ["Git : Changer de branche" ""] ["Git : Résoudre les conflits" ""] ["Terminal : Nouveau terminal" "Ctrl `"]
+      ["Débogueur : Lancer" "F5"] ["Débogueur : Point d'arrêt" "F9"] ["Tests : Tout exécuter" ""] ["Compilation : Profil Release" ""]
+      ["IA : Expliquer la sélection" ""] ["IA : Générer des tests" ""] ["Thème : Changer de thème" ""] ["Extensions : Parcourir le catalogue" ""]
+      ["Project Graph : Ouvrir" ""] ["Code Timeline : Ce fichier" ""]
+    ]
+  }
+  projets_eyebrow: "Projets, compilation, tests"
+  projets_titre: "Du dossier ouvert au test qui passe."
+  projets_lead: "Chaque langage garde son compilateur et son système de construction : VYRON ne se limite pas à Cargo."
+  colonnes: [
+    ["dossier" "Projets" ["Workspaces multi-dossiers" "Projets récents et favoris" "Environnements détectés" "Variables d'environnement" "Profils de compilation" "Modèles de projets"]]
+    ["engrenage" "Compilation et exécution" ["Tâches configurables" "Compilation incrémentale" "Profils Debug et Release" "Sorties et erreurs" "Intégration CI/CD" "Outils détectés"]]
+    ["fiole" "Tests et qualité" ["Découverte automatique" "Tests unitaires et d'intégration" "Exécution individuelle ou globale" "Couverture de code" "Relance des tests concernés" "Analyse statique"]]
+  ]
+  excl_eyebrow: "Exclusivités"
+  excl_titre: "Au-delà de l'éditeur."
+  excl_lead: "Huit fonctionnalités qui donnent à VYRON une identité propre."
+  exclusives: [
+    ["graphe" "Project Graph" "Les dépendances entre fichiers, modules, fonctions et composants, en un graphe interactif."]
+    ["horloge" "Code Timeline" "L'évolution visuelle de chaque fichier, et la comparaison entre ses versions."]
+    ["pouls" "Performance Observatory" "Mémoire, CPU, temps d'exécution et opérations coûteuses de votre application."]
+    ["couches" "Parallel Workspaces" "Plusieurs environnements indépendants pour développer plusieurs fonctionnalités en même temps."]
+    ["bouclier" "Dependency Guardian" "Les dépendances analysées, les vulnérabilités connues détectées, les mises à jour suivies."]
+    ["flux" "Build Flow" "Les étapes de compilation, leurs dépendances et leurs opérations, en un schéma vivant."]
+    ["cerveau" "Project Memory" "Une mémoire locale et indexée : architecture, décisions techniques, documentation, historique."]
+    ["pipeline" "Visual Pipeline" "Vos workflows de compilation, de tests et de déploiement, créés et suivis visuellement."]
+  ]
+  perf_eyebrow: "Performances"
+  perf_titre: "Réactif, même sur des millions de lignes."
+  perf_lead: "Des objectifs initiaux, mesurés sur des machines de référence : la promesse d'un IDE qui ne vous fait jamais attendre."
+  perfs: [["2" "s" "Ouverture de l'interface" 92] ["500" "ms" "Recherche globale sur index existant" 84] ["100" "ms" "Réponse des commandes de l'interface" 96] ["0" "ms" "Latence perceptible à la saisie" 100]]
+  perf_extra: [["Indexation" "Incrémentale"] ["Réseau" "Facultatif"] ["Hors ligne" "Oui"]]
+  perf_note: "Ce sont des objectifs à mesurer, pas des performances garanties dès la première version."
+  sec_eyebrow: "Sécurité et confidentialité"
+  sec_titre: "Vos données restent chez vous."
+  sec_lead: "La sécurité est intégrée dès la conception. VYRON s'utilise sans compte et sans connexion permanente."
+  securite: ["Paramètres sensibles stockés localement" "Clés API protégées" "Permissions des extensions" "Isolation des plugins" "Extensions vérifiées" "Protection contre les modifications non autorisées" "Confirmation des commandes sensibles" "Contrôle des accès aux fichiers" "Journal des opérations" "Données locales protégées" "Fonctionnement hors ligne"]
+  plat_eyebrow: "Plateformes"
+  plat_titre: "Pensé pour l'ordinateur."
+  plat_lead: "Une expérience native sur chaque système de bureau."
+  plateformes: [["apple" "macOS" "Apple Silicon" true] ["apple" "macOS" "Intel" true] ["fenetres" "Windows" "10 et 11" true] ["pingouin" "Linux" "x86_64 · ARM" true] ["mobile" "iOS" "Non prévu" false] ["mobile" "Android" "Non prévu" false]]
+  oui: "Pris en charge"
+  non: "Non prévu"
+  road_eyebrow: "Feuille de route"
+  road_titre: "Dix phases, validées une à une."
+  road_lead: "VYRON se construit progressivement : chaque étape est validée avant la suivante."
+  phases: [
+    ["Fondations" "Architecture Rust, fenêtres, interface, configuration et fichiers."]
+    ["Éditeur" "Moteur de texte, coloration, onglets, recherche et multicurseur."]
+    ["Intelligence linguistique" "LSP, diagnostics, autocomplétion, premiers langages."]
+    ["Terminal et projets" "Workspaces, terminal, tâches et compilation."]
+    ["Git" "Branches, commits, différences et conflits."]
+    ["Débogueur" "DAP, points d'arrêt et inspection des variables."]
+    ["Extensions" "API, SDK Rust, isolation WebAssembly et catalogue."]
+    ["Intelligence artificielle" "Fournisseurs externes, modèles locaux et agents."]
+    ["Fonctionnalités exclusives" "Project Graph, Code Timeline, Project Memory, Performance Observatory."]
+    ["Production" "Optimisation, tests multiplateformes, installateurs et mises à jour."]
+  ]
+  phase: "Phase"
+  en_cours: "En cours"
+  a_venir: "À venir"
+  criteres_titre: "Prêt pour une première version professionnelle quand :"
+  criteres: ["L'éditeur est pleinement fonctionnel" "Les projets s'ouvrent et se modifient" "Plusieurs langages sont utilisables" "L'autocomplétion et les diagnostics fonctionnent" "Le terminal est opérationnel" "Git est intégré" "La compilation et l'exécution sont possibles" "Le débogueur est utilisable" "Les extensions s'installent" "macOS, Windows et Linux sont pris en charge" "La stabilité et les performances sont validées" "L'audit Rust confirme l'architecture"]
+  dec_eyebrow: "Décisions techniques"
+  dec_titre: "Les choix à verrouiller."
+  dec_lead: "Avant d'écrire la première ligne de l'éditeur, cinq décisions restent ouvertes. Le cap est clair : un moteur indépendant, une architecture modulaire, le local d'abord."
+  decisions: [
+    ["Framework d'interface" [["egui" "rapide, Rust natif, multiplateforme"] ["Iced" "moderne et déclaratif"]]]
+    ["Moteur d'édition" [["Entièrement développé pour VYRON" "l'identité technique"] ["Moteur Rust existant" "adapté et étendu"]]]
+    ["Intelligence artificielle" [["Hybride" "local et API externes"] ["100 % locale" ""] ["Optionnelle" "désactivée par défaut"]]]
+    ["Hors ligne" [["Complet" "aucune limite locale"] ["Partiel" "certaines fonctions en ligne"]]]
+    ["Distribution" [["Open source" ""] ["Propriétaire" "commerciale"] ["Double licence" "communautaire et pro"]]]
+  ]
+  conseil: "Le conseil : investir dans un véritable moteur d'édition indépendant, une architecture modulaire et un fonctionnement local prioritaire."
+  final_titre: "Code without limits."
+  final_texte: "Un environnement de développement. Un moteur indépendant. Un écosystème complet. Suivez la construction de VYRON, phase après phase."
+  ambitions: ["La puissance d'un IDE professionnel" "La flexibilité d'un éditeur extensible" "La rapidité de Rust" "L'IA intégrée" "Un écosystème indépendant" "Une expérience desktop cohérente"]
+  suivre: "Suivre le projet"
+  footer_texte: "L'environnement de développement de nouvelle génération, écrit exclusivement en Rust. Rapide, stable, extensible, hors ligne."
+  footer_cols: {produit: "Produit" fonctions: "Fonctionnalités" developpeurs: "Développeurs" ecosysteme: "Écosystème" site: "Ce site"}
+  liens_produit: [["#vision" "Vision"] ["#architecture" "Architecture Rust"] ["#interface" "Interface"] ["#plateformes" "Plateformes"] ["#feuille-de-route" "Feuille de route"] ["#decisions" "Décisions techniques"]]
+  liens_fonctions: [["#editeur" "Moteur d'édition"] ["#langages" "Langages"] ["#outils" "Terminal, Git, débogueur"] ["#ia" "Intelligence artificielle"] ["#extensions" "Extensions"] ["#recherche" "Recherche globale"] ["#exclusives" "Exclusivités"] ["#securite" "Sécurité"]]
+  liens_dev: [["" "Dépôt GitHub"] ["/issues" "Signaler un problème"] ["/discussions" "Discussions"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "Licence"] ["/commits/master" "Historique"]]
+  liens_eco: [["Rythme" "le langage"] ["Facile" "le framework web"] ["RYFORGE" "le buildpack"]]
+  liens_site: [["/legal" "Mentions légales"] ["/privacy" "Confidentialité"] ["/sitemap.xml" "Plan du site"] ["/manifest.webmanifest" "Application (PWA)"]]
+  installer: "Installez ce site comme une application : il fonctionne aussi hors ligne."
+  statut: "En construction · Phase 1 sur 10"
+  fait_avec: "Site écrit en Rythme avec Facile"
+  droits: "Tous droits réservés."
+  haut: "Haut de page"
+  mentions: "Mentions légales"
+  confidentialite: "Confidentialité"
+  introuvable_titre: "Cette page n'existe pas."
+  introuvable_texte: "Elle a peut-être été déplacée, ou l'adresse contient une faute de frappe."
+  accueil: "Retour à l'accueil"
+  mentions_lead: "Qui publie ce site, et qui l'héberge."
+  mentions_texte: [
+    ["Éditeur" "Ce site présente VYRON, un projet de Maxime Nathan Lestage. Pour toute question : la page des problèmes du dépôt GitHub du projet."]
+    ["Hébergement" "Le site est servi par Facile, le framework web de Rythme, sur GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, États-Unis) ou sur Heroku (Salesforce, Inc.)."]
+    ["Propriété intellectuelle" "Le nom VYRON, son logo et les textes de ce site appartiennent à leur auteur. Le code du site est publié dans le dépôt du projet."]
+  ]
+  vie_privee_lead: "Ce que ce site garde de vous : rien."
+  vie_privee_texte: [
+    ["Aucun traceur" "Ce site n'utilise ni cookie publicitaire, ni outil de mesure d'audience, ni police ou script chargés depuis un autre site."]
+    ["Stockage local" "Le thème que vous essayez peut être gardé dans votre navigateur (localStorage). Le service worker garde une copie des pages pour qu'elles fonctionnent hors ligne. Rien de cela ne quitte votre appareil."]
+    ["Journaux techniques" "L'hébergeur peut garder des journaux techniques (adresse IP, date, page demandée) pour la sécurité du service, pendant une durée limitée."]
+  ]
+}
+
+en = {
+  lang: "en"
+  locale: "en_US"
+  nom_langue: "English"
+  titre: "VYRON — Code without limits. The next-generation IDE, 100% Rust"
+  description: "VYRON is a professional development environment written exclusively in Rust: its own editing engine, WebAssembly extensions, a terminal, Git, a debugger and built-in AI that is never mandatory. For macOS, Windows and Linux."
+  aller_au_contenu: "Skip to content"
+  menu: "Menu"
+  fermer: "Close the menu"
+  langue: "Language"
+  nav: [["#vision" "Vision"] ["#architecture" "Architecture"] ["#editeur" "Editor"] ["#ia" "AI"] ["#exclusives" "Exclusives"] ["#feuille-de-route" "Roadmap"]]
+  github: "View on GitHub"
+  badge: "Phase 1"
+  badge_texte: "Foundations under construction"
+  hero_sur: "Next-generation development environment"
+  hero_lead: "A professional IDE written <strong>exclusively in Rust</strong>. Its own editing engine, its own extensions, a terminal, Git, a debugger and built-in artificial intelligence — fast, stable, offline, and able to open repositories of several million lines."
+  decouvrir: "Discover VYRON"
+  hero_puces: [["100" "%" "Rust, from the interface to the debugger"] ["2" "s" "to open the interface (target)"] ["500" "ms" "for a global search (target)"] ["0" "" "account required"]]
+  defiler: "Scroll"
+  editeur: {
+    explorateur: "Explorer"
+    terminal: "Terminal"
+    problemes: "Problems"
+    sortie: "Output"
+    suggestion: "AI suggestion · Tab to accept"
+    acceptee: "Suggestion accepted"
+    compile: "Building"
+    termine: "Finished in 0.84 s · 0 errors · 0 warnings"
+    tests: "tests passed"
+    ligne: "Ln"
+    colonne: "Col"
+    pret: "Ready"
+    rejouer: "Replay"
+    label: "Animated demo of the VYRON editor"
+  }
+  vision_eyebrow: "Vision"
+  vision_titre: "Not a skin. An independent IDE."
+  vision_lead: "VYRON does not copy an interface: it builds its own engine, end to end. Eight foundations, all written in Rust, all its own."
+  piliers: [
+    ["curseur" "Editing engine" "A text engine designed for VYRON, keeping the interface smooth even on huge files."]
+    ["puzzle" "Extensions" "An ecosystem of its own: catalog, versions, permissions, signatures, and an official Rust SDK."]
+    ["arbre" "Code analysis" "Tree-sitter, LSP, diagnostics, navigation and refactoring, driven by a Rust engine."]
+    ["dossier" "Projects" "Multi-folder workspaces, detected environments, tasks, profiles and project templates."]
+    ["terminal" "Built-in terminal" "Bash, Zsh, PowerShell: orchestrated, in tabs, with history and persistent sessions."]
+    ["insecte" "Debugger" "The Debug Adapter Protocol, conditional breakpoints, the call stack and variables."]
+    ["etincelle" "Artificial intelligence" "An assistant and agents, local or remote, always optional and under your control."]
+    ["reseau" "Ecosystem" "A developer community, a public API and verified extensions."]
+  ]
+  langages_defile: "Supported languages"
+  rust_eyebrow: "100% Rust"
+  rust_titre: "One language, from the interface to the debugger."
+  rust_lead: "This is the founding constraint: all of VYRON's application code is written in Rust. The interface, editing, analysis, terminal, Git, debugger, AI, settings and updates."
+  rust_pile: [["User interface" "egui · Iced"] ["Text editing" "Custom Rust engine"] ["Parsing" "Tree-sitter"] ["Async" "Tokio"] ["Serialization" "Serde"] ["Local database" "SQLite"] ["Communication" "IPC · JSON-RPC"] ["Extensions" "WASM · Wasmtime"] ["Git" "gitoxide"] ["Logs" "tracing"]]
+  rust_note: "Transitive dependencies are audited. The compilers, debuggers and external tools of each language remain usable: they are not VYRON application code."
+  crates_titre: "One monorepo, twenty crates."
+  crates_lead: "Each crate has one clear responsibility and documented interfaces: loose coupling, heavy work in the background, never a blocked interface."
+  principes: ["Strict separation of concerns" "Event-driven architecture" "Controlled concurrency" "Documented internal APIs" "Unit and integration tests" "Audited dependencies"]
+  ui_eyebrow: "Interface"
+  ui_titre: "Modern, minimal, entirely yours."
+  ui_lead: "Six areas, all resizable and movable. Themes, colors, shortcuts and workspaces can be tuned down to the smallest detail."
+  ui_zones: [["Top bar" "Menus, commands, search, windows"] ["Left sidebar" "Files, search, Git, extensions, projects"] ["Editor" "The core: several editors, tabs, minimap"] ["Right sidebar" "AI, documentation, inspector, tools"] ["Bottom panel" "Terminal, problems, debugging, build"] ["Status bar" "Branch, language, encoding, cursor"]]
+  perso: ["Light and dark themes" "Your own themes" "Syntax colors" "Movable panels" "Side-by-side editors" "Rearrangeable tabs" "Multiple windows" "Configurable shortcuts" "Resizable panels" "Saved workspaces"]
+  themes: {titre: "Try a theme" texte: "An island written in Rythme, compiled to WebAssembly: pick one, the interface changes." noms: [["nuit" "Night"] ["aube" "Dawn"] ["neon" "Neon"] ["papier" "Paper"] ["foret" "Forest"]]}
+  moteur_eyebrow: "Editing engine"
+  moteur_titre: "The heart of VYRON."
+  moteur_lead: "An independent editing engine, built for large files: typing never blocks, even while analysis runs in the background."
+  moteur: ["Advanced syntax highlighting" "Autocompletion" "Contextual suggestions" "Find and replace" "Regular expressions" "Multiple selection" "Multi-cursor editing" "Smart indentation" "Automatic formatting" "Code folding" "Line numbers" "Minimap" "File comparison" "Change history" "Undo and redo" "Several files at once" "Real-time errors" "Symbol navigation" "Refactoring"]
+  langages_eyebrow: "Languages"
+  langages_titre: "Eighteen languages. One of them native."
+  langages_lead: "VYRON is not limited to Rust. The Rust engine drives language servers (LSP), which may be external processes, and the RYTHME language is built in natively."
+  avance: "Advanced support"
+  natif: "Native support"
+  lsp: ["LSP" "Syntax analysis" "Semantic analysis" "Diagnostics" "Definitions" "References" "Smart rename" "Documentation" "Formatting" "Refactoring"]
+  outils_eyebrow: "Built-in tools"
+  outils_titre: "Terminal, Git, debugger: it's all there."
+  outils_lead: "VYRON does not reinvent shells: it orchestrates them. And it builds in a real Git and a real debugger."
+  outils: [
+    ["terminal" "Terminal" "Several terminals in tabs, profiles, Bash, Zsh and PowerShell, history, search in the output and persistent sessions." ["Tabs" "Profiles" "History" "Persistent sessions"]]
+    ["branche" "Git" "Clone, commit, push, pull, branches, merge, rebase, cherry-pick, stash, conflicts, history and tags, with gitoxide, a Rust implementation." ["GitHub" "GitLab" "Conflicts" "Diffs"]]
+    ["insecte" "Debugger" "Conditional breakpoints, stepping, call stack, variables, watch expressions and simultaneous sessions, through the Debug Adapter Protocol." ["DAP" "Stepping" "Call stack" "Exceptions"]]
+  ]
+  ia_eyebrow: "Artificial intelligence"
+  ia_titre: "Powerful AI. Never mandatory."
+  ia_lead: "An assistant that understands several files, explains, fixes, tests and documents. An agent that proposes changes: you approve them before they are applied."
+  ia_fonctions: ["Programming assistant" "Code explanation" "Function generation" "Error fixing" "Assisted refactoring" "Test generation" "Automatic documentation" "Project analysis" "Search across the repository" "Multi-file understanding" "Editing agent" "Approval before applying"]
+  ia_fournisseurs: "Your provider, your model"
+  ia_confidentialite: "No code is ever sent to an external provider without your explicit permission."
+  assistant: {
+    label: "Demo of the VYRON assistant"
+    modele: "Local model · offline"
+    question: "What would you like to do?"
+    invites: [
+      ["Explain this function" "The function walks through the changed lines, re-analyzes only the files whose fingerprint changed, then merges the new symbols into the index. Cost: proportional to the changes, not to the size of the repository." "" ""]
+      ["Write a test" "Here is a test checking that an unchanged file is never analyzed again:" "+ #[test]\n+ fn index_skips_unchanged_files() \{\n+     let mut index = Index::default();\n+     index.update(&[\"src/main.rs\"]);\n+     assert_eq!(index.update(&[\"src/main.rs\"]), 0);\n+ }" "tests/index.rs"]
+      ["Fix the error" "The value is borrowed after it was moved. I suggest borrowing `path` instead of moving it:" "- let file = open(path)?;\n+ let file = open(&path)?;\n  index.insert(path, file);" "src/index.rs"]
+    ]
+    appliquer: "Apply"
+    refuser: "Reject"
+    applique: "Change applied after your approval."
+    refuse: "Change rejected: nothing was modified."
+    reflechit: "Analyzing the project…"
+  }
+  ext_eyebrow: "Extensions"
+  ext_titre: "An ecosystem of its own, isolated by WebAssembly."
+  ext_lead: "Each extension runs in a Wasmtime sandbox, with the permissions you grant it. An official Rust SDK helps the community build a coherent ecosystem."
+  ext_schema: ["Extension" "Verified signature" "Permissions" "Wasmtime sandbox" "VYRON API"]
+  ext_points: ["Extension catalog" "Install, uninstall" "Enable, disable" "Updates and versions" "Permissions" "Per-version compatibility" "Public API" "Local extensions" "Publishing" "Signing and verification"]
+  rech_eyebrow: "Global search"
+  rech_titre: "Find anything, in one move."
+  rech_lead: "Files, symbols, functions, classes, dependencies, Git history, commands and documentation. The Rust index is incremental: an unchanged file is never analyzed again."
+  rech_points: ["All files" "Symbols" "Functions and classes" "Dependencies" "Git history" "Commands" "Documentation" "Regular expressions" "Exclusions" "Incremental indexing"]
+  palette: {
+    label: "VYRON command palette"
+    placeholder: "Type a command…"
+    aucune: "No matching command."
+    executee: "Command run:"
+    aide: "Try: git, test, theme, ai…"
+    commandes: [
+      ["File: Open Folder" "Ctrl O"] ["File: Recent Projects" "Ctrl R"] ["Search: In All Files" "Ctrl Shift F"] ["Search: Go to Symbol" "Ctrl T"]
+      ["Git: Commit" "Ctrl Enter"] ["Git: Switch Branch" ""] ["Git: Resolve Conflicts" ""] ["Terminal: New Terminal" "Ctrl `"]
+      ["Debugger: Start" "F5"] ["Debugger: Toggle Breakpoint" "F9"] ["Tests: Run All" ""] ["Build: Release Profile" ""]
+      ["AI: Explain Selection" ""] ["AI: Generate Tests" ""] ["Theme: Change Theme" ""] ["Extensions: Browse Catalog" ""]
+      ["Project Graph: Open" ""] ["Code Timeline: This File" ""]
+    ]
+  }
+  projets_eyebrow: "Projects, builds, tests"
+  projets_titre: "From an open folder to a passing test."
+  projets_lead: "Each language keeps its own compiler and build system: VYRON is not limited to Cargo."
+  colonnes: [
+    ["dossier" "Projects" ["Multi-folder workspaces" "Recent projects and favorites" "Detected environments" "Environment variables" "Build profiles" "Project templates"]]
+    ["engrenage" "Build and run" ["Configurable tasks" "Incremental builds" "Debug and Release profiles" "Output and errors" "CI/CD integration" "Detected tools"]]
+    ["fiole" "Tests and quality" ["Automatic discovery" "Unit and integration tests" "Run one or all" "Code coverage" "Re-run affected tests" "Static analysis"]]
+  ]
+  excl_eyebrow: "Exclusives"
+  excl_titre: "Beyond the editor."
+  excl_lead: "Eight features that give VYRON an identity of its own."
+  exclusives: [
+    ["graphe" "Project Graph" "Dependencies between files, modules, functions and components, as an interactive graph."]
+    ["horloge" "Code Timeline" "The visual history of each file, and comparison between its versions."]
+    ["pouls" "Performance Observatory" "Memory, CPU, execution time and costly operations of your application."]
+    ["couches" "Parallel Workspaces" "Several independent environments to build several features at the same time."]
+    ["bouclier" "Dependency Guardian" "Dependencies analyzed, known vulnerabilities detected, updates tracked."]
+    ["flux" "Build Flow" "Build steps, their dependencies and operations, as a living diagram."]
+    ["cerveau" "Project Memory" "A local, indexed memory: architecture, technical decisions, documentation, history."]
+    ["pipeline" "Visual Pipeline" "Your build, test and deployment workflows, created and followed visually."]
+  ]
+  perf_eyebrow: "Performance"
+  perf_titre: "Responsive, even on millions of lines."
+  perf_lead: "Initial targets, measured on reference machines: the promise of an IDE that never makes you wait."
+  perfs: [["2" "s" "Interface startup" 92] ["500" "ms" "Global search on an existing index" 84] ["100" "ms" "UI command response" 96] ["0" "ms" "Perceptible typing latency" 100]]
+  perf_extra: [["Indexing" "Incremental"] ["Network" "Optional"] ["Offline" "Yes"]]
+  perf_note: "These are targets to measure, not performance guaranteed from the first version."
+  sec_eyebrow: "Security and privacy"
+  sec_titre: "Your data stays with you."
+  sec_lead: "Security is built in from the start. VYRON works without an account and without a permanent connection."
+  securite: ["Sensitive settings stored locally" "Protected API keys" "Extension permissions" "Plugin isolation" "Verified extensions" "Protection against unauthorized changes" "Confirmation of sensitive commands" "File access control" "Operation log" "Protected local data" "Offline operation"]
+  plat_eyebrow: "Platforms"
+  plat_titre: "Built for the computer."
+  plat_lead: "A native experience on every desktop system."
+  plateformes: [["apple" "macOS" "Apple Silicon" true] ["apple" "macOS" "Intel" true] ["fenetres" "Windows" "10 and 11" true] ["pingouin" "Linux" "x86_64 · ARM" true] ["mobile" "iOS" "Not planned" false] ["mobile" "Android" "Not planned" false]]
+  oui: "Supported"
+  non: "Not planned"
+  road_eyebrow: "Roadmap"
+  road_titre: "Ten phases, validated one by one."
+  road_lead: "VYRON is built step by step: each phase is validated before the next one starts."
+  phases: [
+    ["Foundations" "Rust architecture, windows, interface, configuration and files."]
+    ["Editor" "Text engine, highlighting, tabs, search and multi-cursor."]
+    ["Language intelligence" "LSP, diagnostics, autocompletion, first languages."]
+    ["Terminal and projects" "Workspaces, terminal, tasks and builds."]
+    ["Git" "Branches, commits, diffs and conflicts."]
+    ["Debugger" "DAP, breakpoints and variable inspection."]
+    ["Extensions" "API, Rust SDK, WebAssembly isolation and catalog."]
+    ["Artificial intelligence" "External providers, local models and agents."]
+    ["Exclusive features" "Project Graph, Code Timeline, Project Memory, Performance Observatory."]
+    ["Production" "Optimization, cross-platform tests, installers and updates."]
+  ]
+  phase: "Phase"
+  en_cours: "In progress"
+  a_venir: "Upcoming"
+  criteres_titre: "Ready for a first professional release when:"
+  criteres: ["The editor is fully functional" "Projects can be opened and edited" "Several languages are usable" "Autocompletion and diagnostics work" "The terminal is operational" "Git is built in" "Building and running are possible" "The debugger is usable" "Extensions can be installed" "macOS, Windows and Linux are supported" "Stability and performance are validated" "The Rust audit confirms the architecture"]
+  dec_eyebrow: "Technical decisions"
+  dec_titre: "The choices to lock in."
+  dec_lead: "Before the first line of the editor is written, five decisions remain open. The direction is clear: an independent engine, a modular architecture, local first."
+  decisions: [
+    ["Interface framework" [["egui" "fast, native Rust, cross-platform"] ["Iced" "modern and declarative"]]]
+    ["Editing engine" [["Built entirely for VYRON" "its technical identity"] ["Existing Rust engine" "adapted and extended"]]]
+    ["Artificial intelligence" [["Hybrid" "local and external APIs"] ["100% local" ""] ["Optional" "off by default"]]]
+    ["Offline" [["Complete" "no local limits"] ["Partial" "some features online"]]]
+    ["Distribution" [["Open source" ""] ["Proprietary" "commercial"] ["Dual license" "community and pro"]]]
+  ]
+  conseil: "The advice: invest in a truly independent editing engine, a modular architecture and local-first operation."
+  final_titre: "Code without limits."
+  final_texte: "One development environment. One independent engine. One complete ecosystem. Follow VYRON being built, phase after phase."
+  ambitions: ["The power of a professional IDE" "The flexibility of an extensible editor" "The speed of Rust" "Built-in AI" "An independent ecosystem" "A consistent desktop experience"]
+  suivre: "Follow the project"
+  footer_texte: "The next-generation development environment, written exclusively in Rust. Fast, stable, extensible, offline."
+  footer_cols: {produit: "Product" fonctions: "Features" developpeurs: "Developers" ecosysteme: "Ecosystem" site: "This site"}
+  liens_produit: [["#vision" "Vision"] ["#architecture" "Rust architecture"] ["#interface" "Interface"] ["#plateformes" "Platforms"] ["#feuille-de-route" "Roadmap"] ["#decisions" "Technical decisions"]]
+  liens_fonctions: [["#editeur" "Editing engine"] ["#langages" "Languages"] ["#outils" "Terminal, Git, debugger"] ["#ia" "Artificial intelligence"] ["#extensions" "Extensions"] ["#recherche" "Global search"] ["#exclusives" "Exclusives"] ["#securite" "Security"]]
+  liens_dev: [["" "GitHub repository"] ["/issues" "Report an issue"] ["/discussions" "Discussions"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "License"] ["/commits/master" "History"]]
+  liens_eco: [["Rythme" "the language"] ["Facile" "the web framework"] ["RYFORGE" "the buildpack"]]
+  liens_site: [["/legal" "Legal notice"] ["/privacy" "Privacy"] ["/sitemap.xml" "Sitemap"] ["/manifest.webmanifest" "App (PWA)"]]
+  installer: "Install this site as an app: it works offline too."
+  statut: "Under construction · Phase 1 of 10"
+  fait_avec: "Site written in Rythme with Facile"
+  droits: "All rights reserved."
+  haut: "Back to top"
+  mentions: "Legal notice"
+  confidentialite: "Privacy"
+  introuvable_titre: "This page does not exist."
+  introuvable_texte: "It may have moved, or the address has a typo."
+  accueil: "Back to the home page"
+  mentions_lead: "Who publishes this site, and who hosts it."
+  mentions_texte: [
+    ["Publisher" "This site presents VYRON, a project by Maxime Nathan Lestage. For any question: the issues page of the project's GitHub repository."]
+    ["Hosting" "The site is served by Facile, the web framework of Rythme, on GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, USA) or on Heroku (Salesforce, Inc.)."]
+    ["Intellectual property" "The VYRON name, its logo and the texts of this site belong to their author. The code of the site is published in the project's repository."]
+  ]
+  vie_privee_lead: "What this site keeps about you: nothing."
+  vie_privee_texte: [
+    ["No trackers" "This site uses no advertising cookie, no analytics tool, and no font or script loaded from another site."]
+    ["Local storage" "The theme you try may be kept in your browser (localStorage). The service worker keeps a copy of the pages so that they work offline. None of it leaves your device."]
+    ["Technical logs" "The host may keep technical logs (IP address, date, requested page) for the security of the service, for a limited time."]
+  ]
+}
+
+es = {
+  lang: "es"
+  locale: "es_ES"
+  nom_langue: "Español"
+  titre: "VYRON — Code without limits. El IDE de nueva generación, 100 % Rust"
+  description: "VYRON es un entorno de desarrollo profesional escrito exclusivamente en Rust: su propio motor de edición, extensiones WebAssembly, un terminal, Git, un depurador y una IA integrada que nunca es obligatoria. Para macOS, Windows y Linux."
+  aller_au_contenu: "Ir al contenido"
+  menu: "Menú"
+  fermer: "Cerrar el menú"
+  langue: "Idioma"
+  nav: [["#vision" "Visión"] ["#architecture" "Arquitectura"] ["#editeur" "Editor"] ["#ia" "IA"] ["#exclusives" "Exclusivas"] ["#feuille-de-route" "Hoja de ruta"]]
+  github: "Ver en GitHub"
+  badge: "Fase 1"
+  badge_texte: "Cimientos en construcción"
+  hero_sur: "Next-generation development environment"
+  hero_lead: "Un IDE profesional escrito <strong>exclusivamente en Rust</strong>. Su propio motor de edición, sus propias extensiones, un terminal, Git, un depurador e inteligencia artificial integrada — rápido, estable, sin conexión y capaz de abrir repositorios de varios millones de líneas."
+  decouvrir: "Descubrir VYRON"
+  hero_puces: [["100" "%" "Rust, de la interfaz al depurador"] ["2" "s" "para abrir la interfaz (objetivo)"] ["500" "ms" "para una búsqueda global (objetivo)"] ["0" "" "cuenta obligatoria"]]
+  defiler: "Desplazar"
+  editeur: {
+    explorateur: "Explorador"
+    terminal: "Terminal"
+    problemes: "Problemas"
+    sortie: "Salida"
+    suggestion: "Sugerencia de la IA · Tab para aceptar"
+    acceptee: "Sugerencia aceptada"
+    compile: "Compilando"
+    termine: "Terminado en 0,84 s · 0 errores · 0 advertencias"
+    tests: "pruebas superadas"
+    ligne: "Lín"
+    colonne: "Col"
+    pret: "Listo"
+    rejouer: "Repetir"
+    label: "Demostración animada del editor de VYRON"
+  }
+  vision_eyebrow: "Visión"
+  vision_titre: "No es un disfraz. Es un IDE independiente."
+  vision_lead: "VYRON no copia una interfaz: construye su propio motor, de principio a fin. Ocho cimientos, todos escritos en Rust, todos suyos."
+  piliers: [
+    ["curseur" "Motor de edición" "Un motor de texto diseñado para VYRON, que mantiene la interfaz fluida incluso con archivos enormes."]
+    ["puzzle" "Extensiones" "Un ecosistema propio: catálogo, versiones, permisos, firmas y un SDK oficial en Rust."]
+    ["arbre" "Análisis de código" "Tree-sitter, LSP, diagnósticos, navegación y refactorización, dirigidos por un motor Rust."]
+    ["dossier" "Proyectos" "Espacios de trabajo multicarpeta, entornos detectados, tareas, perfiles y plantillas de proyecto."]
+    ["terminal" "Terminal integrado" "Bash, Zsh, PowerShell: orquestados, en pestañas, con historial y sesiones persistentes."]
+    ["insecte" "Depurador" "El Debug Adapter Protocol, puntos de interrupción condicionales, la pila y las variables."]
+    ["etincelle" "Inteligencia artificial" "Un asistente y agentes, locales o remotos, siempre opcionales y bajo tu control."]
+    ["reseau" "Ecosistema" "Una comunidad de desarrolladores, una API pública y extensiones verificadas."]
+  ]
+  langages_defile: "Lenguajes compatibles"
+  rust_eyebrow: "100 % Rust"
+  rust_titre: "Un solo lenguaje, de la interfaz al depurador."
+  rust_lead: "Es la restricción fundacional: todo el código de la aplicación VYRON está escrito en Rust. La interfaz, la edición, el análisis, el terminal, Git, el depurador, la IA, los ajustes y las actualizaciones."
+  rust_pile: [["Interfaz gráfica" "egui · Iced"] ["Edición de texto" "Motor Rust propio"] ["Análisis sintáctico" "Tree-sitter"] ["Asíncrono" "Tokio"] ["Serialización" "Serde"] ["Base local" "SQLite"] ["Comunicación" "IPC · JSON-RPC"] ["Extensiones" "WASM · Wasmtime"] ["Git" "gitoxide"] ["Registros" "tracing"]]
+  rust_note: "Las dependencias transitivas se auditan. Los compiladores, depuradores y herramientas externas de cada lenguaje siguen siendo utilizables: no son código de la aplicación VYRON."
+  crates_titre: "Un monorepo, veinte crates."
+  crates_lead: "Cada crate tiene una responsabilidad clara e interfaces documentadas: bajo acoplamiento, trabajo pesado en segundo plano, nunca una interfaz bloqueada."
+  principes: ["Separación estricta de responsabilidades" "Arquitectura orientada a eventos" "Concurrencia controlada" "API internas documentadas" "Pruebas unitarias y de integración" "Dependencias auditadas"]
+  ui_eyebrow: "Interfaz"
+  ui_titre: "Moderna, minimalista, totalmente tuya."
+  ui_lead: "Seis zonas, todas redimensionables y movibles. Temas, colores, atajos y espacios de trabajo se ajustan hasta el último detalle."
+  ui_zones: [["Barra superior" "Menús, comandos, búsqueda, ventanas"] ["Barra lateral izquierda" "Archivos, búsqueda, Git, extensiones, proyectos"] ["Editor" "El corazón: varios editores, pestañas, minimapa"] ["Barra lateral derecha" "IA, documentación, inspector, herramientas"] ["Panel inferior" "Terminal, problemas, depuración, compilación"] ["Barra de estado" "Rama, lenguaje, codificación, cursor"]]
+  perso: ["Temas claros y oscuros" "Temas propios" "Colores de sintaxis" "Paneles movibles" "Editores simultáneos" "Pestañas reordenables" "Varias ventanas" "Atajos configurables" "Paneles redimensionables" "Espacios de trabajo guardados"]
+  themes: {titre: "Prueba un tema" texte: "Una isla escrita en Rythme, compilada a WebAssembly: elige uno y la interfaz cambia." noms: [["nuit" "Noche"] ["aube" "Alba"] ["neon" "Neón"] ["papier" "Papel"] ["foret" "Bosque"]]}
+  moteur_eyebrow: "Motor de edición"
+  moteur_titre: "El corazón de VYRON."
+  moteur_lead: "Un motor de edición independiente, pensado para archivos grandes: escribir nunca se bloquea, incluso mientras el análisis trabaja en segundo plano."
+  moteur: ["Resaltado de sintaxis avanzado" "Autocompletado" "Sugerencias contextuales" "Buscar y reemplazar" "Expresiones regulares" "Selección múltiple" "Edición multicursor" "Sangría inteligente" "Formato automático" "Plegado de código" "Números de línea" "Minimapa" "Comparación de archivos" "Historial de cambios" "Deshacer y rehacer" "Varios archivos a la vez" "Errores en tiempo real" "Navegación entre símbolos" "Refactorización"]
+  langages_eyebrow: "Lenguajes"
+  langages_titre: "Dieciocho lenguajes. Uno nativo."
+  langages_lead: "VYRON no se limita a Rust. El motor Rust dirige los servidores de lenguaje (LSP), que pueden ser procesos externos, y el lenguaje RYTHME está integrado de forma nativa."
+  avance: "Soporte avanzado"
+  natif: "Soporte nativo"
+  lsp: ["LSP" "Análisis sintáctico" "Análisis semántico" "Diagnósticos" "Definiciones" "Referencias" "Renombrado inteligente" "Documentación" "Formato" "Refactorización"]
+  outils_eyebrow: "Herramientas integradas"
+  outils_titre: "Terminal, Git, depurador: todo está ahí."
+  outils_lead: "VYRON no reinventa los shells: los orquesta. E integra un Git de verdad y un depurador de verdad."
+  outils: [
+    ["terminal" "Terminal" "Varios terminales en pestañas, perfiles, Bash, Zsh y PowerShell, historial, búsqueda en la salida y sesiones persistentes." ["Pestañas" "Perfiles" "Historial" "Sesiones persistentes"]]
+    ["branche" "Git" "Clone, commit, push, pull, ramas, merge, rebase, cherry-pick, stash, conflictos, historial y etiquetas, con gitoxide, una implementación en Rust." ["GitHub" "GitLab" "Conflictos" "Diferencias"]]
+    ["insecte" "Depurador" "Puntos de interrupción condicionales, paso a paso, pila de llamadas, variables, expresiones vigiladas y sesiones simultáneas, mediante el Debug Adapter Protocol." ["DAP" "Paso a paso" "Pila de llamadas" "Excepciones"]]
+  ]
+  ia_eyebrow: "Inteligencia artificial"
+  ia_titre: "Una IA potente. Nunca obligatoria."
+  ia_lead: "Un asistente que entiende varios archivos, explica, corrige, prueba y documenta. Un agente que propone cambios: los validas antes de que se apliquen."
+  ia_fonctions: ["Asistente de programación" "Explicación del código" "Generación de funciones" "Corrección de errores" "Refactorización asistida" "Generación de pruebas" "Documentación automática" "Análisis de proyectos" "Búsqueda en todo el repositorio" "Comprensión multiarchivo" "Agente de modificación" "Validación antes de aplicar"]
+  ia_fournisseurs: "Tu proveedor, tu modelo"
+  ia_confidentialite: "Ningún código se envía a un proveedor externo sin tu autorización explícita."
+  assistant: {
+    label: "Demostración del asistente de VYRON"
+    modele: "Modelo local · sin conexión"
+    question: "¿Qué quieres hacer?"
+    invites: [
+      ["Explicar esta función" "La función recorre las líneas modificadas, vuelve a analizar solo los archivos cuya huella cambió y luego fusiona los nuevos símbolos en el índice. Coste: proporcional a los cambios, no al tamaño del repositorio." "" ""]
+      ["Escribir una prueba" "Aquí tienes una prueba que verifica que un archivo sin cambios nunca se vuelve a analizar:" "+ #[test]\n+ fn index_skips_unchanged_files() \{\n+     let mut index = Index::default();\n+     index.update(&[\"src/main.rs\"]);\n+     assert_eq!(index.update(&[\"src/main.rs\"]), 0);\n+ }" "tests/index.rs"]
+      ["Corregir el error" "El valor se toma prestado después de haber sido movido. Propongo tomar prestado `path` en lugar de moverlo:" "- let file = open(path)?;\n+ let file = open(&path)?;\n  index.insert(path, file);" "src/index.rs"]
+    ]
+    appliquer: "Aplicar"
+    refuser: "Rechazar"
+    applique: "Cambio aplicado tras tu validación."
+    refuse: "Cambio rechazado: nada se ha modificado."
+    reflechit: "Analizando el proyecto…"
+  }
+  ext_eyebrow: "Extensiones"
+  ext_titre: "Un ecosistema propio, aislado por WebAssembly."
+  ext_lead: "Cada extensión se ejecuta en un entorno aislado Wasmtime, con los permisos que le concedes. Un SDK oficial en Rust ayuda a la comunidad a construir un ecosistema coherente."
+  ext_schema: ["Extensión" "Firma verificada" "Permisos" "Entorno aislado Wasmtime" "API de VYRON"]
+  ext_points: ["Catálogo de extensiones" "Instalar, desinstalar" "Activar, desactivar" "Actualizaciones y versiones" "Permisos" "Compatibilidad por versión" "API pública" "Extensiones locales" "Publicación" "Firma y verificación"]
+  rech_eyebrow: "Búsqueda global"
+  rech_titre: "Encontrarlo todo, en un gesto."
+  rech_lead: "Archivos, símbolos, funciones, clases, dependencias, historial de Git, comandos y documentación. El índice Rust es incremental: un archivo sin cambios nunca se vuelve a analizar."
+  rech_points: ["Todos los archivos" "Símbolos" "Funciones y clases" "Dependencias" "Historial de Git" "Comandos" "Documentación" "Expresiones regulares" "Exclusiones" "Indexación incremental"]
+  palette: {
+    label: "Paleta de comandos de VYRON"
+    placeholder: "Escribe un comando…"
+    aucune: "Ningún comando coincide."
+    executee: "Comando ejecutado:"
+    aide: "Prueba: git, test, tema, ia…"
+    commandes: [
+      ["Archivo: Abrir carpeta" "Ctrl O"] ["Archivo: Proyectos recientes" "Ctrl R"] ["Búsqueda: En todos los archivos" "Ctrl Mayús F"] ["Búsqueda: Ir al símbolo" "Ctrl T"]
+      ["Git: Confirmar (commit)" "Ctrl Intro"] ["Git: Cambiar de rama" ""] ["Git: Resolver conflictos" ""] ["Terminal: Nuevo terminal" "Ctrl `"]
+      ["Depurador: Iniciar" "F5"] ["Depurador: Punto de interrupción" "F9"] ["Tests: Ejecutar todo" ""] ["Compilación: Perfil Release" ""]
+      ["IA: Explicar la selección" ""] ["IA: Generar pruebas" ""] ["Tema: Cambiar de tema" ""] ["Extensiones: Explorar el catálogo" ""]
+      ["Project Graph: Abrir" ""] ["Code Timeline: Este archivo" ""]
+    ]
+  }
+  projets_eyebrow: "Proyectos, compilación, pruebas"
+  projets_titre: "De la carpeta abierta a la prueba superada."
+  projets_lead: "Cada lenguaje conserva su compilador y su sistema de construcción: VYRON no se limita a Cargo."
+  colonnes: [
+    ["dossier" "Proyectos" ["Espacios multicarpeta" "Proyectos recientes y favoritos" "Entornos detectados" "Variables de entorno" "Perfiles de compilación" "Plantillas de proyecto"]]
+    ["engrenage" "Compilación y ejecución" ["Tareas configurables" "Compilación incremental" "Perfiles Debug y Release" "Salidas y errores" "Integración CI/CD" "Herramientas detectadas"]]
+    ["fiole" "Pruebas y calidad" ["Descubrimiento automático" "Pruebas unitarias y de integración" "Ejecución individual o global" "Cobertura de código" "Relanzar las pruebas afectadas" "Análisis estático"]]
+  ]
+  excl_eyebrow: "Exclusivas"
+  excl_titre: "Más allá del editor."
+  excl_lead: "Ocho funciones que dan a VYRON una identidad propia."
+  exclusives: [
+    ["graphe" "Project Graph" "Las dependencias entre archivos, módulos, funciones y componentes, en un grafo interactivo."]
+    ["horloge" "Code Timeline" "La evolución visual de cada archivo y la comparación entre sus versiones."]
+    ["pouls" "Performance Observatory" "Memoria, CPU, tiempo de ejecución y operaciones costosas de tu aplicación."]
+    ["couches" "Parallel Workspaces" "Varios entornos independientes para desarrollar varias funciones a la vez."]
+    ["bouclier" "Dependency Guardian" "Dependencias analizadas, vulnerabilidades conocidas detectadas, actualizaciones seguidas."]
+    ["flux" "Build Flow" "Las etapas de compilación, sus dependencias y operaciones, en un esquema vivo."]
+    ["cerveau" "Project Memory" "Una memoria local e indexada: arquitectura, decisiones técnicas, documentación, historial."]
+    ["pipeline" "Visual Pipeline" "Tus flujos de compilación, pruebas y despliegue, creados y seguidos visualmente."]
+  ]
+  perf_eyebrow: "Rendimiento"
+  perf_titre: "Reactivo, incluso con millones de líneas."
+  perf_lead: "Objetivos iniciales, medidos en máquinas de referencia: la promesa de un IDE que nunca te hace esperar."
+  perfs: [["2" "s" "Apertura de la interfaz" 92] ["500" "ms" "Búsqueda global en un índice existente" 84] ["100" "ms" "Respuesta de los comandos de la interfaz" 96] ["0" "ms" "Latencia perceptible al escribir" 100]]
+  perf_extra: [["Indexación" "Incremental"] ["Red" "Opcional"] ["Sin conexión" "Sí"]]
+  perf_note: "Son objetivos que medir, no un rendimiento garantizado desde la primera versión."
+  sec_eyebrow: "Seguridad y privacidad"
+  sec_titre: "Tus datos se quedan contigo."
+  sec_lead: "La seguridad está integrada desde el diseño. VYRON se usa sin cuenta y sin conexión permanente."
+  securite: ["Ajustes sensibles guardados localmente" "Claves API protegidas" "Permisos de las extensiones" "Aislamiento de los plugins" "Extensiones verificadas" "Protección contra cambios no autorizados" "Confirmación de comandos sensibles" "Control de acceso a los archivos" "Registro de operaciones" "Datos locales protegidos" "Funcionamiento sin conexión"]
+  plat_eyebrow: "Plataformas"
+  plat_titre: "Pensado para el ordenador."
+  plat_lead: "Una experiencia nativa en cada sistema de escritorio."
+  plateformes: [["apple" "macOS" "Apple Silicon" true] ["apple" "macOS" "Intel" true] ["fenetres" "Windows" "10 y 11" true] ["pingouin" "Linux" "x86_64 · ARM" true] ["mobile" "iOS" "No previsto" false] ["mobile" "Android" "No previsto" false]]
+  oui: "Compatible"
+  non: "No previsto"
+  road_eyebrow: "Hoja de ruta"
+  road_titre: "Diez fases, validadas una a una."
+  road_lead: "VYRON se construye paso a paso: cada fase se valida antes de empezar la siguiente."
+  phases: [
+    ["Cimientos" "Arquitectura Rust, ventanas, interfaz, configuración y archivos."]
+    ["Editor" "Motor de texto, resaltado, pestañas, búsqueda y multicursor."]
+    ["Inteligencia lingüística" "LSP, diagnósticos, autocompletado, primeros lenguajes."]
+    ["Terminal y proyectos" "Espacios de trabajo, terminal, tareas y compilación."]
+    ["Git" "Ramas, commits, diferencias y conflictos."]
+    ["Depurador" "DAP, puntos de interrupción e inspección de variables."]
+    ["Extensiones" "API, SDK Rust, aislamiento WebAssembly y catálogo."]
+    ["Inteligencia artificial" "Proveedores externos, modelos locales y agentes."]
+    ["Funciones exclusivas" "Project Graph, Code Timeline, Project Memory, Performance Observatory."]
+    ["Producción" "Optimización, pruebas multiplataforma, instaladores y actualizaciones."]
+  ]
+  phase: "Fase"
+  en_cours: "En curso"
+  a_venir: "Próximamente"
+  criteres_titre: "Listo para una primera versión profesional cuando:"
+  criteres: ["El editor es plenamente funcional" "Los proyectos se abren y se modifican" "Varios lenguajes son utilizables" "El autocompletado y los diagnósticos funcionan" "El terminal está operativo" "Git está integrado" "La compilación y la ejecución son posibles" "El depurador es utilizable" "Las extensiones se instalan" "macOS, Windows y Linux son compatibles" "La estabilidad y el rendimiento están validados" "La auditoría Rust confirma la arquitectura"]
+  dec_eyebrow: "Decisiones técnicas"
+  dec_titre: "Las elecciones por fijar."
+  dec_lead: "Antes de escribir la primera línea del editor, quedan cinco decisiones abiertas. El rumbo es claro: un motor independiente, una arquitectura modular, lo local primero."
+  decisions: [
+    ["Framework de interfaz" [["egui" "rápido, Rust nativo, multiplataforma"] ["Iced" "moderno y declarativo"]]]
+    ["Motor de edición" [["Desarrollado por completo para VYRON" "su identidad técnica"] ["Motor Rust existente" "adaptado y ampliado"]]]
+    ["Inteligencia artificial" [["Híbrida" "local y API externas"] ["100 % local" ""] ["Opcional" "desactivada por defecto"]]]
+    ["Sin conexión" [["Completo" "sin límites locales"] ["Parcial" "algunas funciones en línea"]]]
+    ["Distribución" [["Código abierto" ""] ["Propietaria" "comercial"] ["Doble licencia" "comunitaria y profesional"]]]
+  ]
+  conseil: "El consejo: invertir en un verdadero motor de edición independiente, una arquitectura modular y un funcionamiento local prioritario."
+  final_titre: "Code without limits."
+  final_texte: "Un entorno de desarrollo. Un motor independiente. Un ecosistema completo. Sigue la construcción de VYRON, fase tras fase."
+  ambitions: ["La potencia de un IDE profesional" "La flexibilidad de un editor extensible" "La rapidez de Rust" "La IA integrada" "Un ecosistema independiente" "Una experiencia de escritorio coherente"]
+  suivre: "Seguir el proyecto"
+  footer_texte: "El entorno de desarrollo de nueva generación, escrito exclusivamente en Rust. Rápido, estable, extensible, sin conexión."
+  footer_cols: {produit: "Producto" fonctions: "Funciones" developpeurs: "Desarrolladores" ecosysteme: "Ecosistema" site: "Este sitio"}
+  liens_produit: [["#vision" "Visión"] ["#architecture" "Arquitectura Rust"] ["#interface" "Interfaz"] ["#plateformes" "Plataformas"] ["#feuille-de-route" "Hoja de ruta"] ["#decisions" "Decisiones técnicas"]]
+  liens_fonctions: [["#editeur" "Motor de edición"] ["#langages" "Lenguajes"] ["#outils" "Terminal, Git, depurador"] ["#ia" "Inteligencia artificial"] ["#extensions" "Extensiones"] ["#recherche" "Búsqueda global"] ["#exclusives" "Exclusivas"] ["#securite" "Seguridad"]]
+  liens_dev: [["" "Repositorio GitHub"] ["/issues" "Informar de un problema"] ["/discussions" "Discusiones"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "Licencia"] ["/commits/master" "Historial"]]
+  liens_eco: [["Rythme" "el lenguaje"] ["Facile" "el framework web"] ["RYFORGE" "el buildpack"]]
+  liens_site: [["/legal" "Aviso legal"] ["/privacy" "Privacidad"] ["/sitemap.xml" "Mapa del sitio"] ["/manifest.webmanifest" "Aplicación (PWA)"]]
+  installer: "Instala este sitio como una aplicación: también funciona sin conexión."
+  statut: "En construcción · Fase 1 de 10"
+  fait_avec: "Sitio escrito en Rythme con Facile"
+  droits: "Todos los derechos reservados."
+  haut: "Volver arriba"
+  mentions: "Aviso legal"
+  confidentialite: "Privacidad"
+  introuvable_titre: "Esta página no existe."
+  introuvable_texte: "Puede que se haya movido, o que la dirección tenga una errata."
+  accueil: "Volver al inicio"
+  mentions_lead: "Quién publica este sitio y quién lo aloja."
+  mentions_texte: [
+    ["Editor" "Este sitio presenta VYRON, un proyecto de Maxime Nathan Lestage. Para cualquier pregunta: la página de incidencias del repositorio GitHub del proyecto."]
+    ["Alojamiento" "El sitio lo sirve Facile, el framework web de Rythme, en GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, EE. UU.) o en Heroku (Salesforce, Inc.)."]
+    ["Propiedad intelectual" "El nombre VYRON, su logotipo y los textos de este sitio pertenecen a su autor. El código del sitio se publica en el repositorio del proyecto."]
+  ]
+  vie_privee_lead: "Lo que este sitio guarda de ti: nada."
+  vie_privee_texte: [
+    ["Sin rastreadores" "Este sitio no usa cookies publicitarias, ni herramientas de medición de audiencia, ni fuentes o scripts cargados desde otro sitio."]
+    ["Almacenamiento local" "El tema que pruebas puede guardarse en tu navegador (localStorage). El service worker guarda una copia de las páginas para que funcionen sin conexión. Nada de ello sale de tu dispositivo."]
+    ["Registros técnicos" "El alojamiento puede conservar registros técnicos (dirección IP, fecha, página solicitada) para la seguridad del servicio, durante un tiempo limitado."]
+  ]
+}
+
+fn textes(lang) = match lang
+  "en" -> en
+  "es" -> es
+  _ -> fr
+end

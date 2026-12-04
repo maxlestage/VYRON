@@ -1,0 +1,12 @@
+# RYTHME, natively in VYRON
+type Shape = Circle(r) | Square(s)
+
+fn area(Circle(r)) = pi * r * r
+fn area(Square(s)) = s * s
+
+shapes = [Circle(1) Square(3)]
+
+@@shapes
+@@  |> map(area)
+@@  |> sum
+  |> print   # 12.14

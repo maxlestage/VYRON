@@ -1,0 +1,456 @@
+# The home page: what VYRON is, section after section, in motion.
+
+use textes
+use icones
+use coloration
+use mise_en_page
+use client/editeur
+use client/palette
+use client/assistant
+use client/themes
+
+## The languages VYRON speaks, with the color of their dot.
+langages = [
+  ["Rust" "#f74c00"] ["Python" "#3776ab"] ["JavaScript" "#f7df1e"] ["TypeScript" "#3178c6"] ["C" "#a8b9cc"] ["C++" "#00599c"]
+  ["C#" "#9b4f96"] ["Java" "#ed8b00"] ["Go" "#00add8"] ["Swift" "#f05138"] ["Kotlin" "#7f52ff"] ["Dart" "#0175c2"]
+  ["PHP" "#777bb4"] ["Ruby" "#cc342d"] ["HTML" "#e34f26"] ["CSS" "#1572b6"] ["SQL" "#e38c00"]
+]
+
+crates = ["app" "ui" "editor" "renderer" "core" "filesystem" "projects" "language" "lsp" "terminal" "git" "debugger" "extensions" "ai" "search" "build" "testing" "security" "settings" "update"]
+
+dossiers = ["extensions/" "themes/" "assets/" "resources/" "tests/" "benchmarks/" "documentation/" "scripts/"]
+
+fournisseurs = ["Ollama" "OpenAI API" "Anthropic" "llama.cpp" "LM Studio" "Mistral" "vLLM" "Custom"]
+
+## An element that appears when it scrolls into view, `i` steps after the others.
+fn _r(i) = {class: "reveal" style: {"--i": i}}
+
+fn _intro(id eyebrow titre lead centre) = div({class: (if centre then "section-intro center" else "section-intro")}, [
+  span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) eyebrow])
+  h2({class: "section-title reveal" id: "titre-{id}" style: {"--i": 1}}, [titre])
+  p({class: "section-lead reveal" style: {"--i": 2}}, [lead])
+])
+
+fn _section(id classe contenu) = section({class: "section " + classe id: id "aria-labelledby": "titre-{id}"}, [div({class: "wrap"} contenu)])
+
+## A number that counts up when it is seen (CSS only), read as it is by screen readers.
+fn _compteur(valeur) = fragment([span({class: "count" style: {"--to": valeur} "aria-hidden": "true"}, []) span({class: "sr-only"}, [valeur])])
+
+# ── Hero ────────────────────────────────────────────────────────────────
+
+fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
+  div({class: "hero-bg" "aria-hidden": "true"}, [
+    div({class: "aurora"}, [span([]) span([]) span([]) span([])])
+    div({class: "stars"}, (0..36).map { |i| span({style: {"--i": i "--x": "{i * 37 % 100}%" "--y": "{i * 61 % 100}%" "--d": "{2 + i % 5}s"}}, []) })
+    div({class: "floor"}, [])
+    div({class: "beam"}, [])
+  ])
+  div({class: "wrap hero-inner"}, [
+    a({class: "badge" href: textes.lien(lang "/") + "#feuille-de-route"}, [span({class: "badge-tag"}, [span({class: "pulse-dot"}, []) t.badge]) span([t.badge_texte]) icones.fleche])
+    p({class: "hero-over"}, [span({class: "typing"}, [t.hero_sur])])
+    h1({class: "hero-title" id: "titre-heros"}, [
+      span({class: "sr-only"}, ["VYRON — Code without limits."])
+      span({class: "letters" "aria-hidden": "true" "data-text": "VYRON"} chars("VYRON").enumerate.map { |[i c]| span({style: {"--i": i}}, [c]) })
+    ])
+    p({class: "hero-tagline" "aria-hidden": "true"}, [span(["Code"]) span(["without"]) span({class: "grad"}, ["limits."])])
+    p({class: "lead"}, [raw(t.hero_lead)])
+    div({class: "cta"}, [
+      a({class: "btn btn-primary btn-shine" href: "#vision"}, [t.decouvrir icones.bas])
+      a({class: "btn btn-ghost" href: mise_en_page.depot rel: "noopener"}, [icones.github t.github])
+    ])
+    ul({class: "hero-chips"} t.hero_puces.enumerate.map { |[i [valeur unite texte]]|
+      li({style: {"--i": i}}, [strong([_compteur(valeur) unite]) span([texte])])
+    })
+  ])
+  div({class: "wrap hero-editor"}, [
+    div({class: "editor-glow" "aria-hidden": "true"}, [])
+    island(editeur.component {fichiers: coloration.fichiers textes: t.editeur})
+  ])
+  a({class: "scroll-hint" href: "#vision" "aria-label": t.defiler}, [span({class: "mouse"}, [h("i")]) span({class: "scroll-text"}, [t.defiler])])
+])
+
+fn _defile(t) = div({class: "marquee" "aria-label": t.langages_defile}, [
+  div({class: "marquee-track"}, [
+    ..[1 2].flat_map { |copie| [..langages.map { |[nom couleur]| span({class: "mq-item" "aria-hidden": (if copie == 2 then "true" else ())}, [span({class: "mq-dot" style: {background: couleur}}, []) nom]) } span({class: "mq-item native" "aria-hidden": (if copie == 2 then "true" else ())}, [span({class: "mq-dot"}, []) "RYTHME"])] }
+  ])
+])
+
+# ── Vision ──────────────────────────────────────────────────────────────
+
+fn vision(t) = _section("vision" "" [
+  _intro("vision" t.vision_eyebrow t.vision_titre t.vision_lead true)
+  div({class: "grid grid-4 pillars"} t.piliers.enumerate.map { |[i [ic titre texte]]|
+    article({class: "card card-glow reveal" style: {"--i": i % 4}}, [
+      div({class: "card-icon"}, [icones.icone(ic)])
+      span({class: "card-n"}, ["0{i + 1}"])
+      h3([titre])
+      p([texte])
+    ])
+  })
+])
+
+# ── 100 % Rust ──────────────────────────────────────────────────────────
+
+fn architecture(t) = _section("architecture" "section-rust" [
+  div({class: "split"}, [
+    div([
+      _intro("architecture" t.rust_eyebrow t.rust_titre t.rust_lead false)
+      div({class: "stack-table reveal" style: {"--i": 3}} t.rust_pile.enumerate.map { |[i [composant techno]]|
+        div({class: "stack-row" style: {"--i": i}}, [span([composant]) strong([techno])])
+      })
+      p({class: "note reveal"}, [icones.bouclier span([t.rust_note])])
+    ])
+    div({class: "crate-tree reveal" style: {"--i": 2} "aria-label": t.crates_titre}, [
+      div({class: "tree-head"}, [span({class: "ed-lights"}, [h("i") h("i") h("i")]) span(["vyron/ — Cargo workspace"])])
+      div({class: "tree-body"}, [
+        div({class: "tl root"}, ["vyron/"])
+        div({class: "tl"}, ["├── Cargo.toml"])
+        div({class: "tl"}, ["├── rust-toolchain.toml"])
+        div({class: "tl"}, ["├── crates/"])
+        ..crates.enumerate.map { |[i c]| _crate(i c) }
+        ..dossiers.enumerate.map { |[i d]| _dossier(i d) }
+      ])
+    ])
+  ])
+  div({class: "crates-band"}, [
+    h3({class: "reveal"}, [t.crates_titre])
+    p({class: "reveal" style: {"--i": 1}}, [t.crates_lead])
+    ul({class: "chips center"} t.principes.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [icones.coche p]) })
+  ])
+])
+
+fn _crate(i c) = do
+  branche = if i == 19 then "│   └── " else "│   ├── "
+  div({class: "tl crate" style: {"--i": i}}, [branche span(["vyron-{c}"]) span({class: "tl-ok"}, ["✓"])])
+end
+
+fn _dossier(i d) = do
+  branche = if i == 7 then "└── " else "├── "
+  div({class: "tl dim"}, [branche d])
+end
+
+# ── Interface ───────────────────────────────────────────────────────────
+
+fn interface(t) = _section("interface" "" [
+  _intro("interface" t.ui_eyebrow t.ui_titre t.ui_lead true)
+  div({class: "exploded reveal" "aria-hidden": "true"}, [
+    div({class: "layers"}, [
+      div({class: "layer l-top"}, [span([t.ui_zones[0][0]])])
+      div({class: "layer l-left"}, [span([t.ui_zones[1][0]])])
+      div({class: "layer l-editor"}, [span([t.ui_zones[2][0]]) div({class: "fake-code"}, (0..7).map { |i| span({style: {"--w": "{30 + i * 53 % 60}%" "--i": i}}, []) })])
+      div({class: "layer l-right"}, [span([t.ui_zones[3][0]])])
+      div({class: "layer l-bottom"}, [span([t.ui_zones[4][0]])])
+      div({class: "layer l-status"}, [span([t.ui_zones[5][0]])])
+    ])
+  ])
+  ol({class: "zones"} t.ui_zones.enumerate.map { |[i [nom texte]]| li({class: "reveal" style: {"--i": i}}, [span({class: "zone-n"}, ["0{i + 1}"]) div([strong([nom]) span([texte])])]) })
+  div({class: "split split-theme"}, [
+    div([
+      h3({class: "sub-title reveal"}, [t.themes.titre])
+      p({class: "reveal muted" style: {"--i": 1}}, [t.themes.texte])
+      ul({class: "chips"} t.perso.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [p]) })
+    ])
+    div({class: "reveal" style: {"--i": 2}}, [island(themes.component {textes: t.themes})])
+  ])
+])
+
+# ── Editing engine ──────────────────────────────────────────────────────
+
+fn moteur(t) = _section("editeur" "section-engine" [
+  div({class: "split"}, [
+    div([
+      _intro("editeur" t.moteur_eyebrow t.moteur_titre t.moteur_lead false)
+      ul({class: "chips"} t.moteur.enumerate.map { |[i p]| li({class: "chip-static wave reveal" style: {"--i": i}}, [p]) })
+    ])
+    div({class: "multicursor reveal" style: {"--i": 2} "aria-hidden": "true"}, [
+      div({class: "mc-head"}, [span({class: "ed-lights"}, [h("i") h("i") h("i")]) span(["multi-cursor · 3"])])
+      div({class: "mc-body"}, [
+        ..["let width" "let height" "let depth"].enumerate.map { |[i v]| div({class: "mc-line" style: {"--i": i}}, [span({class: "ln"}, [i + 12]) h("b" {class: "k"}, ["let"]) " " span([slice(v 4)]) span({class: "mc-typed"}, [": u32 = 0;"]) span({class: "caret"}, [])]) }
+        div({class: "mc-line fold"}, [span({class: "ln"}, ["15"]) span({class: "fold-arrow"}, ["▸"]) h("b" {class: "k"}, [" impl"]) " Volume " span({class: "dim"}, ["\{ … \}"])])
+        div({class: "mc-line search"}, [span({class: "ln"}, ["16"]) span(["/"]) span({class: "match"}, ["\\bwidth\\b"]) span({class: "dim"}, ["  3 / 3"])])
+      ])
+      div({class: "mc-minimap"}, (0..14).map { |i| span({style: {"--w": "{20 + i * 47 % 70}%"}}, []) })
+    ])
+  ])
+])
+
+# ── Languages ───────────────────────────────────────────────────────────
+
+fn langues(t) = _section("langages" "" [
+  _intro("langages" t.langages_eyebrow t.langages_titre t.langages_lead true)
+  div({class: "lang-grid"}, [
+    div({class: "lang-tile native reveal"}, [span({class: "lt-glow"}, []) strong(["RYTHME"]) span([t.natif]) span({class: "lt-badge"}, ["✦"])])
+    ..langages.enumerate.map { |[i [nom couleur]]| div({class: "lang-tile reveal" style: {"--i": i % 6 "--c": couleur}}, [span({class: "lt-dot"}, []) strong([nom]) span([t.avance])]) }
+  ])
+  ul({class: "chips center lsp"} t.lsp.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [p]) })
+])
+
+# ── Terminal, Git, debugger ─────────────────────────────────────────────
+
+fn _visuel_outil(nom) = match nom
+  "terminal" -> div({class: "viz viz-term" "aria-hidden": "true"}, [
+    div({class: "vt-tabs"}, [span({class: "on"}, ["zsh"]) span(["bash"]) span(["pwsh"]) span(["+"])])
+    div({class: "vt-line l1"}, [span({class: "p"}, ["~/vyron ❯ "]) span({class: "ty"}, ["cargo test -p vyron-core"])])
+    div({class: "vt-line l2 ok"}, ["running 42 tests ........ ok"])
+    div({class: "vt-line l3"}, [span({class: "p"}, ["~/vyron ❯ "]) span({class: "ty"}, ["git status"]) span({class: "caret"}, [])])
+  ])
+  "branche" -> div({class: "viz viz-git" "aria-hidden": "true"}, [raw("<svg viewBox='0 0 240 120'><path class='g-main' d='M10 90H230'/><path class='g-feat' d='M50 90C70 90 70 40 95 40H160C185 40 185 90 205 90'/><path class='g-fix' d='M120 90C135 90 135 65 150 65H170'/><g class='g-dots'><circle cx='30' cy='90' r='6'/><circle cx='50' cy='90' r='6'/><circle cx='95' cy='40' r='6' class='f'/><circle cx='130' cy='40' r='6' class='f'/><circle cx='160' cy='40' r='6' class='f'/><circle cx='120' cy='90' r='6'/><circle cx='170' cy='65' r='6' class='x'/><circle cx='205' cy='90' r='7' class='m'/></g></svg>")])
+  _ -> div({class: "viz viz-debug" "aria-hidden": "true"}, [
+    div({class: "dbg-code"}, [
+      div({class: "dl"}, [span({class: "bp"}, []) "let total = items.len();"])
+      div({class: "dl"}, ["for item in &items \{"])
+      div({class: "dl"}, [span({class: "bp cond"}, []) "  sum += item.price;"])
+      div({class: "dl"}, ["\}"])
+      div({class: "dbg-current"}, [])
+    ])
+    div({class: "dbg-vars"}, [div(["total = ", h("b", ["3"])]) div(["sum = ", h("b" {class: "counting"}, ["42.5"])]) div(["item = ", h("b", ["Item \{ … \}"])])])
+  ])
+end
+
+fn outils(t) = _section("outils" "" [
+  _intro("outils" t.outils_eyebrow t.outils_titre t.outils_lead true)
+  div({class: "grid grid-3"} t.outils.enumerate.map { |[i [ic titre texte points]]|
+    article({class: "card tool-card reveal" style: {"--i": i}}, [
+      _visuel_outil(ic)
+      div({class: "card-icon"}, [icones.icone(ic)])
+      h3([titre])
+      p([texte])
+      ul({class: "mini-chips"} points.map { |p| li([p]) })
+    ])
+  })
+])
+
+# ── AI ──────────────────────────────────────────────────────────────────
+
+fn ia(t) = _section("ia" "section-ai" [
+  div({class: "ai-orbs" "aria-hidden": "true"}, [span([]) span([])])
+  div({class: "split"}, [
+    div([
+      _intro("ia" t.ia_eyebrow t.ia_titre t.ia_lead false)
+      ul({class: "check-list cols-2"} t.ia_fonctions.enumerate.map { |[i f]| li({class: "reveal" style: {"--i": i % 6}}, [icones.coche f]) })
+      div({class: "providers reveal"}, [
+        h3([t.ia_fournisseurs])
+        div({class: "provider-row"} fournisseurs.enumerate.map { |[i f]| span({class: "provider" style: {"--i": i}}, [f]) })
+      ])
+      p({class: "privacy reveal"}, [icones.cadenas span([t.ia_confidentialite])])
+    ])
+    div({class: "reveal" style: {"--i": 2}}, [island(assistant.component {textes: t.assistant})])
+  ])
+])
+
+# ── Extensions ──────────────────────────────────────────────────────────
+
+fn extensions(t) = _section("extensions" "" [
+  _intro("extensions" t.ext_eyebrow t.ext_titre t.ext_lead true)
+  ol({class: "ext-flow"} t.ext_schema.enumerate.map { |[i e]|
+    li({class: (if i == 3 then "ext-node sandbox reveal" else "ext-node reveal") style: {"--i": i}}, [
+      span({class: "ext-ico"}, [match i
+        0 -> icones.puzzle
+        1 -> icones.coche
+        2 -> icones.cadenas
+        3 -> icones.bouclier
+        _ -> icones.reseau
+      end])
+      strong([e])
+      if i < 4 then span({class: "ext-link" "aria-hidden": "true"}, [h("i")]) else span([])
+    ])
+  })
+  ul({class: "chips center"} t.ext_points.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [icones.coche p]) })
+])
+
+# ── Search ──────────────────────────────────────────────────────────────
+
+fn recherche(t) = _section("recherche" "section-search" [
+  div({class: "split"}, [
+    div([
+      _intro("recherche" t.rech_eyebrow t.rech_titre t.rech_lead false)
+      ul({class: "check-list cols-2"} t.rech_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.loupe p]) })
+    ])
+    div({class: "reveal" style: {"--i": 2}}, [island(palette.component {textes: t.palette})])
+  ])
+])
+
+# ── Projects, builds, tests ─────────────────────────────────────────────
+
+fn projets(t) = _section("projets" "" [
+  _intro("projets" t.projets_eyebrow t.projets_titre t.projets_lead true)
+  div({class: "grid grid-3"} t.colonnes.enumerate.map { |[i [ic titre points]]|
+    article({class: "card col-card reveal" style: {"--i": i}}, [
+      div({class: "card-icon"}, [icones.icone(ic)])
+      h3([titre])
+      div({class: "col-viz col-viz-{i}" "aria-hidden": "true"}, [span([]) span([]) span([])])
+      ul({class: "check-list"} points.map { |p| li([icones.coche p]) })
+    ])
+  })
+])
+
+# ── Exclusives ──────────────────────────────────────────────────────────
+
+graphe_svg = raw("<svg class='pg' viewBox='0 0 320 200' aria-hidden='true'><g class='pg-edges'><path d='M160 100 70 45'/><path d='M160 100 250 45'/><path d='M160 100 60 150'/><path d='M160 100 260 155'/><path d='M70 45 30 90'/><path d='M250 45 295 95'/><path d='M60 150 120 185'/><path d='M260 155 200 185'/><path d='M70 45 250 45'/><path d='M60 150 260 155'/></g><g class='pg-nodes'><circle cx='160' cy='100' r='14' class='core'/><circle cx='70' cy='45' r='9'/><circle cx='250' cy='45' r='9'/><circle cx='60' cy='150' r='9'/><circle cx='260' cy='155' r='9'/><circle cx='30' cy='90' r='6'/><circle cx='295' cy='95' r='6'/><circle cx='120' cy='185' r='6'/><circle cx='200' cy='185' r='6'/></g></svg>")
+
+fn _visuel_exclusif(i) = match i
+  0 -> graphe_svg
+  1 -> div({class: "ex-timeline" "aria-hidden": "true"}, (0..6).map { |k| span({style: {"--i": k}}, []) })
+  2 -> raw("<svg class='ex-spark' viewBox='0 0 200 60' aria-hidden='true'><path d='M0 45 20 40 35 48 55 20 70 30 90 12 110 35 130 25 150 40 170 15 200 22'/></svg>")
+  3 -> div({class: "ex-stack" "aria-hidden": "true"}, [span([]) span([]) span([])])
+  4 -> div({class: "ex-scan" "aria-hidden": "true"}, [span([]) span([]) span([]) span([])])
+  5 -> div({class: "ex-build" "aria-hidden": "true"}, (0..5).map { |k| span({style: {"--i": k}}, []) })
+  6 -> div({class: "ex-memory" "aria-hidden": "true"}, (0..9).map { |k| span({style: {"--i": k}}, []) })
+  _ -> div({class: "ex-pipe" "aria-hidden": "true"}, [span([]) span([]) span([]) span([]) h("i")])
+end
+
+fn exclusives(t) = _section("exclusives" "section-exclusives" [
+  _intro("exclusives" t.excl_eyebrow t.excl_titre t.excl_lead true)
+  div({class: "bento"} t.exclusives.enumerate.map { |[i [ic titre texte]]|
+    article({class: (if i == 0 then "card bento-card big reveal" else "card bento-card reveal") style: {"--i": i % 4}}, [
+      div({class: "bento-viz"}, [_visuel_exclusif(i)])
+      div({class: "bento-text"}, [div({class: "card-icon"}, [icones.icone(ic)]) h3([titre]) p([texte])])
+    ])
+  })
+])
+
+# ── Performance ─────────────────────────────────────────────────────────
+
+fn performances(t) = _section("performances" "" [
+  _intro("performances" t.perf_eyebrow t.perf_titre t.perf_lead true)
+  div({class: "gauges"} t.perfs.enumerate.map { |[i [valeur unite texte pourcent]]|
+    div({class: "gauge reveal" style: {"--i": i "--p": pourcent}}, [
+      div({class: "gauge-ring"}, [strong(if valeur == "0" then ["≈ 0 " small([unite])] else ["< " _compteur(valeur) " " small([unite])])])
+      p([texte])
+    ])
+  })
+  div({class: "perf-extra"} t.perf_extra.enumerate.map { |[i [nom valeur]]| div({class: "reveal" style: {"--i": i}}, [span([nom]) strong([valeur])]) })
+  p({class: "note center reveal"}, [t.perf_note])
+])
+
+# ── Security ────────────────────────────────────────────────────────────
+
+fn securite(t) = _section("securite" "" [
+  div({class: "split"}, [
+    div({class: "shield-scene reveal" "aria-hidden": "true"}, [
+      span({class: "ring r1"}, []) span({class: "ring r2"}, []) span({class: "ring r3"}, [])
+      div({class: "shield-core"}, [icones.bouclier])
+      ..(0..5).map { |i| span({class: "orbit-dot" style: {"--i": i}}, []) }
+    ])
+    div([
+      _intro("securite" t.sec_eyebrow t.sec_titre t.sec_lead false)
+      ul({class: "check-list cols-2"} t.securite.enumerate.map { |[i s]| li({class: "reveal" style: {"--i": i % 6}}, [icones.coche s]) })
+    ])
+  ])
+])
+
+# ── Platforms ───────────────────────────────────────────────────────────
+
+fn plateformes(t) = _section("plateformes" "" [
+  _intro("plateformes" t.plat_eyebrow t.plat_titre t.plat_lead true)
+  div({class: "platforms"} t.plateformes.enumerate.map { |[i [ic nom detail oui]]|
+    div({class: (if oui then "platform yes reveal" else "platform no reveal") style: {"--i": i}}, [
+      div({class: "platform-icon"}, [icones.icone(ic)])
+      strong([nom])
+      span([detail])
+      _etat_plateforme(t oui)
+    ])
+  })
+])
+
+fn _etat_plateforme(t oui) = do
+  icone = if oui then icones.coche else icones.croix
+  texte = if oui then t.oui else t.non
+  span({class: "platform-state"}, [icone texte])
+end
+
+fn _etiquette_phase(t i) = do
+  etat = if i == 0 then t.en_cours else t.a_venir
+  "{t.phase} {i + 1} · {etat}"
+end
+
+# ── Roadmap ─────────────────────────────────────────────────────────────
+
+fn feuille(t) = _section("feuille-de-route" "" [
+  _intro("feuille-de-route" t.road_eyebrow t.road_titre t.road_lead true)
+  ol({class: "roadmap"}, [
+    li({class: "road-line" "aria-hidden": "true"}, [span([])])
+    ..t.phases.enumerate.map { |[i [titre texte]]|
+      li({class: (if i == 0 then "phase now reveal" else "phase reveal")}, [
+        span({class: "phase-dot"}, [text(i + 1)])
+        div({class: "phase-card"}, [
+          span({class: "phase-label"}, [_etiquette_phase(t i)])
+          h3([titre])
+          p([texte])
+        ])
+      ])
+    }
+  ])
+  div({class: "criteria reveal"}, [
+    h3([t.criteres_titre])
+    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) })
+  ])
+])
+
+# ── Decisions ───────────────────────────────────────────────────────────
+
+fn decisions(t) = _section("decisions" "" [
+  _intro("decisions" t.dec_eyebrow t.dec_titre t.dec_lead true)
+  div({class: "decisions"} t.decisions.enumerate.map { |[i [titre options]]|
+    div({class: "decision reveal" style: {"--i": i}}, [
+      span({class: "decision-n"}, ["0{i + 1}"])
+      h3([titre])
+      ul({class: "options"} options.enumerate.map { |[k [nom detail]]| li({style: {"--k": k}}, [strong([nom]) if detail == "" then span([]) else small([detail])]) })
+    ])
+  })
+  blockquote({class: "advice reveal"}, [icones.etincelle p([t.conseil])])
+])
+
+# ── Final ───────────────────────────────────────────────────────────────
+
+fn final(t) = section({class: "section final" "aria-labelledby": "titre-final"}, [
+  div({class: "final-ring" "aria-hidden": "true"}, [])
+  div({class: "wrap"}, [
+    div({class: "final-logo reveal"}, [icones.logo])
+    h2({class: "final-title reveal" id: "titre-final"}, [t.final_titre])
+    p({class: "reveal" style: {"--i": 1}}, [t.final_texte])
+    ul({class: "ambitions"} t.ambitions.enumerate.map { |[i a]| li({class: "reveal" style: {"--i": i}}, [icones.etincelle a]) })
+    div({class: "cta center reveal" style: {"--i": 2}}, [
+      a({class: "btn btn-primary btn-shine" href: mise_en_page.depot rel: "noopener"}, [icones.github t.suivre])
+      a({class: "btn btn-ghost" href: "#feuille-de-route"}, [t.road_eyebrow icones.fleche])
+    ])
+  ])
+])
+
+## The page, in a language.
+fn page_accueil(lang) = do
+  t = textes.textes(lang)
+  ld = {
+    "@context": "https://schema.org"
+    "@type": "SoftwareApplication"
+    name: "VYRON"
+    applicationCategory: "DeveloperApplication"
+    operatingSystem: "macOS, Windows, Linux"
+    description: t.description
+    programmingLanguage: "Rust"
+    softwareVersion: mise_en_page.version
+    url: mise_en_page.depot
+    inLanguage: lang
+  }
+  mise_en_page.document(lang "/" mise_en_page.reglages({json_ld: ld}) [
+    heros(t lang)
+    _defile(t)
+    vision(t)
+    architecture(t)
+    interface(t)
+    moteur(t)
+    langues(t)
+    outils(t)
+    ia(t)
+    extensions(t)
+    recherche(t)
+    projets(t)
+    exclusives(t)
+    performances(t)
+    securite(t)
+    plateformes(t)
+    feuille(t)
+    decisions(t)
+    final(t)
+  ])
+end

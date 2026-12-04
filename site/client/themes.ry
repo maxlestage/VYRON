@@ -1,0 +1,48 @@
+# A miniature VYRON whose theme changes: by itself every few seconds, until
+# you pick one, which is kept in the browser.
+
+type Message = Choisir(nom) | Tourne | Charge(valeur)
+
+fn init(props) = with_effects({t: props.textes theme: "nuit" auto: true}, [load("vyron-theme" Charge) after(3000 Tourne)])
+
+fn _suivant(etat) = do
+  noms = etat.t.noms.map { |[n _]| n }
+  i = match noms.enumerate.find { |[_ n]| n == etat.theme }
+    Some([i _]) -> i
+    _ -> 0
+  end
+  noms[(i + 1) % len(noms)]
+end
+
+fn update(etat message) = match message
+  Choisir(nom) -> with_effects({..etat theme: nom auto: false}, [save("vyron-theme" nom)])
+  Tourne -> if etat.auto then with_effects({..etat theme: _suivant(etat)}, [after(3000 Tourne)]) else etat
+  Charge(Some(nom)) -> {..etat theme: nom auto: false}
+  Charge(None) -> etat
+end
+
+fn view(etat) = do
+  t = etat.t
+  div({class: "themer"}, [
+    div({class: "mini-ide th-{etat.theme}" "aria-hidden": "true"}, [
+      div({class: "mi-top"}, [h("i") h("i") h("i") span({class: "mi-search"}, [])])
+      div({class: "mi-body"}, [
+        div({class: "mi-side"}, [span([]) span([]) span([]) span([])])
+        div({class: "mi-code"}, [
+          div([h("b" {class: "k"}, ["fn"]) " " h("b" {class: "f"}, ["main"]) "() \{"])
+          div(["  " h("b" {class: "k"}, ["let"]) " ide = " h("b" {class: "t"}, ["Vyron"]) "::" h("b" {class: "f"}, ["new"]) "();"])
+          div(["  ide." h("b" {class: "f"}, ["open"]) "(" h("b" {class: "s"}, ["\"~/code\""]) ");"])
+          div(["  " h("b" {class: "c"}, ["// 0 ms"])])
+          div(["\}"])
+        ])
+        div({class: "mi-ai"}, [span([]) span([]) span([])])
+      ])
+      div({class: "mi-status"}, [span(["⎇ main"]) span(["Rust"])])
+    ])
+    div({class: "theme-picker" role: "radiogroup" "aria-label": t.titre} t.noms.map { |[nom libelle]|
+      button({type: "button" role: "radio" "aria-checked": (if nom == etat.theme then "true" else "false") class: "swatch sw-{nom}" on_click: Choisir(nom)}, [span({class: "sw-dot"}, []) libelle])
+    })
+  ])
+end
+
+component = {name: "themes" init update view}
