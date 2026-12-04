@@ -1,0 +1,82 @@
+# The breaks of VYRON, to try: choose how often and how long, see what it
+# makes of a day of eight hours, then take a short break with the breathing
+# circle that VYRON shows.
+
+type Message = Intervalle(minutes) | Duree(minutes) | Commencer | Tic(tour) | Reprendre
+
+intervalles = [25 50 90]
+durees = [5 10 15]
+
+## The length of the break of the demonstration, in seconds.
+essai = 20
+
+## One breath: four seconds in, four seconds out.
+souffle = 4
+
+## A day of work, in minutes.
+journee = 480
+
+fn init(props) = {t: props.textes intervalle: 50 duree: 5 restant: 0 tour: 0}
+
+fn update(etat message) = match message
+  Intervalle(intervalle) -> {..etat intervalle}
+  Duree(duree) -> {..etat duree}
+  Commencer -> with_effects({..etat restant: essai tour: etat.tour + 1}, [after(1000 Tic(etat.tour + 1))])
+  Tic(tour) -> if tour != etat.tour or etat.restant <= 0 then etat
+    else if etat.restant == 1 then {..etat restant: 0}
+    else with_effects({..etat restant: etat.restant - 1}, [after(1000 Tic(tour))])
+  Reprendre -> {..etat restant: 0 tour: etat.tour + 1}
+end
+
+fn _choix(liste actuel message libelle) = div({class: "fb-seg" role: "group"}, liste.map { |v|
+  button({type: "button" class: (if v == actuel then "on" else "") "aria-pressed": (if v == actuel then "true" else "false") on_click: message(v)}, [libelle(v)])
+})
+
+fn _horloge(s) = if s >= 10 then "0:{s}" else "0:0{s}"
+
+## The day: work, then a break, as many times as they fit in it.
+fn _jour(etat) = do
+  cycle = etat.intervalle + etat.duree
+  pauses = journee // cycle
+  reste = journee - pauses * cycle
+  blocs = (1..pauses).flat_map { |_| [["travail" etat.intervalle] ["pause" etat.duree]] }
+  if reste > 0 then [..blocs ["travail" reste]] else blocs
+end
+
+fn view(etat) = do
+  t = etat.t
+  blocs = _jour(etat)
+  pauses = blocs.filter { |[k _]| k == "pause" }.len
+  en_pause = etat.restant > 0
+  ecoule = essai - etat.restant
+  inspire = (ecoule // souffle) % 2 == 0
+  div({class: "ps" + (if en_pause then " on" else "") role: "region" "aria-label": t.label}, [
+    div({class: "ps-controls"}, [
+      div([h("h3", [t.intervalle]) _choix(intervalles etat.intervalle Intervalle fn(v) = "{v} min")])
+      div([h("h3", [t.duree]) _choix(durees etat.duree Duree fn(v) = "{v} min")])
+    ])
+    div({class: "ps-day" "aria-hidden": "true"}, blocs.enumerate.map { |[i [k m]]|
+      span({class: "ps-bloc {k}" style: {"--w": "{m / journee * 100}%" "--k": i} title: "{m} min"}, [])
+    })
+    div({class: "ps-hours" "aria-hidden": "true"}, [span(["9 h"]) span(["13 h"]) span(["17 h"])])
+    ul({class: "ps-stats"}, [
+      li([strong([text(pauses)]) t.pauses])
+      li([strong(["{pauses * etat.duree} min"]) t.repos])
+      li([strong([text(journee // 20)]) t.yeux])
+    ])
+    div({class: "ps-stage"}, [
+      div({class: "ps-circle" + (if en_pause then (if inspire then " ps-in" else " ps-out") else "") "aria-hidden": "true"}, [span({class: "ps-ring"}, []) span({class: "ps-core"}, [])])
+      if en_pause then div({class: "ps-live"}, [
+        p({class: "ps-breath" role: "status"}, [if inspire then t.inspirez else t.expirez])
+        p({class: "ps-time" role: "timer"}, [_horloge(etat.restant)])
+        button({type: "button" class: "btn btn-ghost btn-sm" on_click: Reprendre}, [t.reprendre])
+      ]) else div({class: "ps-live"}, [
+        p({class: "ps-breath"}, [if etat.tour > 0 then t.fin else t.invite])
+        button({type: "button" class: "btn btn-primary btn-sm btn-shine" on_click: Commencer}, [t.essayer])
+      ])
+    ])
+    p({class: "fb-note"}, [t.note])
+  ])
+end
+
+component = {name: "pause" init update view}

@@ -160,6 +160,14 @@ test "the features show the comfort of VYRON and its 36 colors, in three languag
   assert_eq(client.get("/static/img/vyron-confort-720.webp").status 200)
 end
 
+test "the breaks of VYRON can be tried, in three languages"
+  fr = client.get("/features").body
+  assert(fr.contains("Les pauses de VYRON, à essayer") "the island of the breaks")
+  assert(fr.contains("Essayer une pause") "its button")
+  assert(client.get("/en/features").body.contains("Try a break") "in English")
+  assert(client.get("/es/features").body.contains("Probar una pausa") "in Spanish")
+end
+
 test "the technical decisions are locked, and say which option won"
   fr = client.get("/architecture").body
   assert(fr.contains("Les choix sont verrouillés.") "the new title")

@@ -16,6 +16,7 @@ use client/extensions as gestion
 use client/git as graphe
 use client/feuille as parcours
 use client/budget as image
+use client/pause as pause
 use client/timeline as histoire
 
 # ── The hero of a page ──────────────────────────────────────────────────
@@ -224,6 +225,7 @@ fn confort(lang) = do
       ])
       ul({class: "check-list p1-points"} c.confort_points.enumerate.map { |[i point]| li({class: "reveal" style: {"--i": i}}, [span({class: "box"}, [icones.coche]) point]) })
     ])
+    div({class: "ps-wrap reveal"}, [island(pause.component {textes: c.pause})])
     h3({class: "syn-title reveal"}, [c.couleurs_titre])
     p({class: "syn-lead reveal"}, [c.couleurs_lead])
     ul({class: "syn-chips reveal"} couleurs_code.map { |[cle couleur italique]| li({class: (if italique then "it" else "") style: {"--c": couleur}}, [cle]) })
