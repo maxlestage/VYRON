@@ -1,0 +1,129 @@
+# Find and replace, as in the editor of VYRON: type a word, the matches
+# light up in the code, the arrows (or Enter) go from one to the next, and
+# Replace changes the current one, Replace all every one of them. Match
+# case and Whole word work as in the real find bar.
+
+type Message = Cherche(texte) | Remplace(texte) | Casse | Mot | Suivant | Precedent | Touche(nom) | Un | Tous | Rendre
+
+fn init(props) = {t: props.textes lignes: props.textes.code q: props.textes.cherche r: props.textes.remplace casse: false mot: false cur: 0 note: None}
+
+fn _mot(c) = is_letter(c) or is_digit(c) or c == "_"
+
+fn _borne(ligne i) = do
+  j = i + 1
+  (i < 0) or (i >= len(ligne)) or not _mot(slice(ligne i j))
+end
+
+# Where the query starts in a line, in order, without overlaps.
+fn _dans(ligne aiguille n casse mot i acc) =
+  if n == 0 or i + n > len(ligne) then acc
+  else do
+    avant = i - 1
+    apres = i + n
+    morceau = slice(ligne i apres)
+    pareil = if casse then morceau == aiguille else lower(morceau) == lower(aiguille)
+    ok = pareil and ((not mot) or (_borne(ligne avant) and _borne(ligne apres)))
+    suite = i + 1
+    if ok then _dans(ligne aiguille n casse mot apres acc + [i]) else _dans(ligne aiguille n casse mot suite acc)
+  end
+
+fn _debuts(etat ligne) = _dans(ligne etat.q len(etat.q) etat.casse etat.mot 0 [])
+
+# Every match of the code: [line start].
+fn toutes(etat) = etat.lignes.enumerate.fold([]) { |acc [k ligne]| acc + _debuts(etat ligne).map { |d| [k d] } }
+
+fn _remplacer_dans(ligne debuts n par) = debuts.reverse.fold(ligne) { |l d| slice(l 0 d) + par + slice(l d + n len(l)) }
+
+fn _total(etat) = len(toutes(etat))
+
+fn _pas(etat avant) = do
+  n = _total(etat)
+  pas = if avant then n - 1 else 1
+  if n == 0 then etat else {..etat cur: (etat.cur + pas) % n note: None}
+end
+
+fn update(etat message) = match message
+  Cherche(texte) -> {..etat q: texte cur: 0 note: None}
+  Remplace(texte) -> {..etat r: texte}
+  Casse -> {..etat casse: not etat.casse cur: 0 note: None}
+  Mot -> {..etat mot: not etat.mot cur: 0 note: None}
+  Suivant -> _pas(etat false)
+  Precedent -> _pas(etat true)
+  Touche("Enter") -> _pas(etat false)
+  Touche("ArrowDown") -> _pas(etat false)
+  Touche("ArrowUp") -> _pas(etat true)
+  Touche("Escape") -> {..etat q: "" cur: 0 note: None}
+  Touche(_) -> etat
+  Un -> match get(toutes(etat) etat.cur)
+    Some([k d]) -> do
+      lignes = etat.lignes.enumerate.map { |[j l]| if j == k then _remplacer_dans(l [d] len(etat.q) etat.r) else l }
+      etat2 = {..etat lignes: lignes note: Some(1)}
+      n = _total(etat2)
+      {..etat2 cur: (if n == 0 then 0 else etat.cur % n)}
+    end
+    _ -> etat
+  end
+  Tous -> do
+    n = _total(etat)
+    lignes = etat.lignes.map { |l| _remplacer_dans(l _debuts(etat l) len(etat.q) etat.r) }
+    if n == 0 then etat else {..etat lignes: lignes cur: 0 note: Some(n)}
+  end
+  Rendre -> {..etat lignes: etat.t.code cur: 0 note: None}
+end
+
+# A line of code, with its matches marked; `premier` is the number of the
+# first match of this line among all of them.
+fn _ligne(etat k ligne premier) = do
+  n = len(etat.q)
+  debuts = _debuts(etat ligne)
+  bornes = [0] + debuts.map { |d| d + n }
+  morceaux = debuts.enumerate.fold([]) { |acc [j d]|
+    acc + [slice(ligne bornes[j] d) h("mark" {class: (if premier + j == etat.cur then "cur" else "")}, [slice(ligne d d + n)])]
+  }
+  fin = slice(ligne bornes[len(debuts)] len(ligne))
+  div({class: "ch-line"}, [span({class: "ch-num" "aria-hidden": "true"}, ["{k + 1}"]) h("code", morceaux + [fin])])
+end
+
+fn _lignes(etat) = do
+  comptes = etat.lignes.map { |l| len(_debuts(etat l)) }
+  etat.lignes.enumerate.map { |[k l]| _ligne(etat k l comptes.take(k).fold(0) { |a b| a + b }) }
+end
+
+fn _bascule(actif titre texte message) = button({type: "button" class: (if actif then "ch-opt on" else "ch-opt") "aria-pressed": (if actif then "true" else "false") title: titre "data-g": texte on_click: message}, [span({class: "sr-only"}, [titre])])
+
+fn _compte(etat n) =
+  if etat.q == "" then ""
+  else if n == 0 then etat.t.aucun
+  else etat.t.sur |> replace("\{a}" text(etat.cur + 1)) |> replace("\{b}" text(n))
+
+fn view(etat) = do
+  t = etat.t
+  n = _total(etat)
+  div({class: "chercher" role: "search" "aria-label": t.label}, [
+    div({class: "ch-bar"}, [
+      div({class: "ch-row"}, [
+        h("input" {type: "text" class: "ch-field" value: etat.q placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" spellcheck: "false" on_input: Cherche on_keydown: Touche})
+        _bascule(etat.casse t.casse "Aa" Casse)
+        _bascule(etat.mot t.mot "ab|" Mot)
+        span({class: "ch-count" role: "status"}, [_compte(etat n)])
+        button({type: "button" class: "ch-nav" title: t.precedent "aria-label": t.precedent on_click: Precedent}, ["↑"])
+        button({type: "button" class: "ch-nav" title: t.suivant "aria-label": t.suivant on_click: Suivant}, ["↓"])
+      ])
+      div({class: "ch-row"}, [
+        h("input" {type: "text" class: "ch-field" value: etat.r placeholder: t.par "aria-label": t.par autocomplete: "off" spellcheck: "false" on_input: Remplace})
+        button({type: "button" class: "ch-act" on_click: Un}, [t.un])
+        button({type: "button" class: "ch-act" on_click: Tous}, [t.tous])
+      ])
+    ])
+    div({class: "ch-code" "aria-label": t.code_label tabindex: "0"}, _lignes(etat))
+    div({class: "ch-foot"}, [
+      match etat.note
+        Some(k) -> span({role: "status"}, ["✓ " (t.faits |> replace("\{n}" text(k)))])
+        None -> span([t.aide])
+      end
+      button({type: "button" class: "ch-reset" on_click: Rendre}, [t.rendre])
+    ])
+  ])
+end
+
+component = {name: "chercher" init update view}

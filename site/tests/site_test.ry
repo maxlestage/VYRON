@@ -1,6 +1,8 @@
 # The tests of the site: `facile test site` runs them against the application,
 # in memory, without opening a port.
 
+use ../client/chercher
+
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
   en = client.get("/en/")
@@ -187,4 +189,36 @@ test "the technical decisions are locked, and say which option won"
   assert(fr.contains("Retenu") "the chosen option is named, not only colored")
   assert(client.get("/en/architecture").body.contains("Chosen") "in English")
   assert(client.get("/es/faq").body.contains("Propietaria: todos los derechos reservados.") "the FAQ gives the license")
+end
+
+test "find and replace can be tried on the features, in three languages"
+  page = client.get("/features").body
+  assert(page.contains("data-component=\"chercher\"") "the find and replace island")
+  assert(page.contains("Tout remplacer") "its buttons in French")
+  assert(page.contains("1 sur 5") "the five matches of the word searched")
+  assert(client.get("/en/features").body.contains("1 of 5") "the matches in English")
+  assert(client.get("/es/features").body.contains("Reemplazar todo") "its buttons in Spanish")
+end
+
+test "the find island finds, steps and replaces"
+  t = {code: ["let total = sous_total + Total;" "total"] cherche: "total" remplace: "somme"}
+  e = chercher.init({textes: t})
+  assert_eq(chercher.toutes(e) [[0 4] [0 17] [0 25] [1 0]])
+  mot = chercher.update(e chercher.Mot)
+  assert_eq(chercher.toutes(mot) [[0 4] [0 25] [1 0]])
+  casse = chercher.update(mot chercher.Casse)
+  assert_eq(len(chercher.toutes(casse)) 2)
+  assert_eq(chercher.update(casse chercher.Precedent).cur 1)
+  un = chercher.update(casse chercher.Un)
+  assert_eq(un.lignes ["let somme = sous_total + Total;" "total"])
+  tous = chercher.update(casse chercher.Tous)
+  assert_eq(tous.lignes ["let somme = sous_total + Total;" "somme"])
+  assert_eq(tous.note Some(2))
+  assert_eq(chercher.update(tous chercher.Rendre).lignes t.code)
+end
+
+test "the palette knows the commands to go to a file and to a line"
+  assert(client.get("/features").body.contains("21 / 21") "every command is counted")
+  assert(client.get("/en/features").body.contains("Go to File") "in English")
+  assert(client.get("/es/features").body.contains("Ir al archivo") "in Spanish")
 end

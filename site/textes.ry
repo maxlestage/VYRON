@@ -116,6 +116,36 @@ fr = {
   rech_titre: "Tout retrouver, en un geste."
   rech_lead: "Fichiers, symboles, fonctions, classes, dépendances, historique Git, commandes et documentation. L'index Rust est incrémental : un fichier inchangé n'est jamais réanalysé."
   rech_points: ["Tous les fichiers" "Symboles" "Fonctions et classes" "Dépendances" "Historique Git" "Commandes" "Documentation" "Expressions régulières" "Exclusions" "Indexation incrémentale"]
+  chercher: {
+    label: "Rechercher et remplacer, comme dans VYRON"
+    placeholder: "Rechercher"
+    par: "Remplacer par"
+    cherche: "quantite"
+    remplace: "qte"
+    casse: "Respecter la casse"
+    mot: "Mot entier"
+    precedent: "Résultat précédent"
+    suivant: "Résultat suivant"
+    un: "Remplacer"
+    tous: "Tout remplacer"
+    aucun: "Aucun résultat"
+    sur: "\{a} sur \{b}"
+    faits: "\{n} remplacé(s), en une seule annulation"
+    aide: "Entrée : résultat suivant"
+    rendre: "Remettre le code"
+    code_label: "Le code où l'on cherche"
+    code: [
+      "fn total(prix: f64, quantite: u32) -> f64 \{"
+      "    let sous_total = prix * quantite as f64;"
+      "    let remise = remise_pour(quantite);"
+      "    sous_total * (1.0 - remise)"
+      "\}"
+      ""
+      "fn remise_pour(quantite: u32) -> f64 \{"
+      "    if quantite >= 10 \{ 0.1 \} else \{ 0.0 \}"
+      "\}"
+    ]
+  }
   palette: {
     label: "Palette de commandes de VYRON"
     placeholder: "Tapez une commande…"
@@ -128,6 +158,7 @@ fr = {
       ["Débogueur : Lancer" "F5"] ["Débogueur : Point d'arrêt" "F9"] ["Tests : Tout exécuter" ""] ["Compilation : Profil Release" ""]
       ["IA : Expliquer la sélection" ""] ["IA : Générer des tests" ""] ["Thème : Changer de thème" ""] ["Extensions : Parcourir le catalogue" ""]
       ["Project Graph : Ouvrir" ""] ["Code Timeline : Ce fichier" ""]
+      ["Aller : Aller au fichier" "Ctrl P"] ["Aller : Aller à la ligne" "Ctrl G"] ["Édition : Commenter la ligne" "Ctrl /"]
     ]
   }
   projets_eyebrow: "Projets, compilation, tests"
@@ -347,6 +378,36 @@ en = {
   rech_titre: "Find anything, in one move."
   rech_lead: "Files, symbols, functions, classes, dependencies, Git history, commands and documentation. The Rust index is incremental: an unchanged file is never analyzed again."
   rech_points: ["All files" "Symbols" "Functions and classes" "Dependencies" "Git history" "Commands" "Documentation" "Regular expressions" "Exclusions" "Incremental indexing"]
+  chercher: {
+    label: "Find and replace, as in VYRON"
+    placeholder: "Find"
+    par: "Replace with"
+    cherche: "quantity"
+    remplace: "qty"
+    casse: "Match case"
+    mot: "Whole word"
+    precedent: "Previous match"
+    suivant: "Next match"
+    un: "Replace"
+    tous: "Replace all"
+    aucun: "No results"
+    sur: "\{a} of \{b}"
+    faits: "\{n} replaced, undone in one step"
+    aide: "Enter: next match"
+    rendre: "Reset the code"
+    code_label: "The code being searched"
+    code: [
+      "fn total(price: f64, quantity: u32) -> f64 \{"
+      "    let subtotal = price * quantity as f64;"
+      "    let discount = discount_for(quantity);"
+      "    subtotal * (1.0 - discount)"
+      "\}"
+      ""
+      "fn discount_for(quantity: u32) -> f64 \{"
+      "    if quantity >= 10 \{ 0.1 \} else \{ 0.0 \}"
+      "\}"
+    ]
+  }
   palette: {
     label: "VYRON command palette"
     placeholder: "Type a command…"
@@ -359,6 +420,7 @@ en = {
       ["Debugger: Start" "F5"] ["Debugger: Toggle Breakpoint" "F9"] ["Tests: Run All" ""] ["Build: Release Profile" ""]
       ["AI: Explain Selection" ""] ["AI: Generate Tests" ""] ["Theme: Change Theme" ""] ["Extensions: Browse Catalog" ""]
       ["Project Graph: Open" ""] ["Code Timeline: This File" ""]
+      ["Go: Go to File" "Ctrl P"] ["Go: Go to Line" "Ctrl G"] ["Edit: Toggle Line Comment" "Ctrl /"]
     ]
   }
   projets_eyebrow: "Projects, builds, tests"
@@ -578,6 +640,36 @@ es = {
   rech_titre: "Encontrarlo todo, en un gesto."
   rech_lead: "Archivos, símbolos, funciones, clases, dependencias, historial de Git, comandos y documentación. El índice Rust es incremental: un archivo sin cambios nunca se vuelve a analizar."
   rech_points: ["Todos los archivos" "Símbolos" "Funciones y clases" "Dependencias" "Historial de Git" "Comandos" "Documentación" "Expresiones regulares" "Exclusiones" "Indexación incremental"]
+  chercher: {
+    label: "Buscar y reemplazar, como en VYRON"
+    placeholder: "Buscar"
+    par: "Reemplazar por"
+    cherche: "cantidad"
+    remplace: "cant"
+    casse: "Coincidir mayúsculas"
+    mot: "Palabra completa"
+    precedent: "Resultado anterior"
+    suivant: "Resultado siguiente"
+    un: "Reemplazar"
+    tous: "Reemplazar todo"
+    aucun: "Sin resultados"
+    sur: "\{a} de \{b}"
+    faits: "\{n} reemplazado(s), se deshace de una vez"
+    aide: "Intro: resultado siguiente"
+    rendre: "Restaurar el código"
+    code_label: "El código donde se busca"
+    code: [
+      "fn total(precio: f64, cantidad: u32) -> f64 \{"
+      "    let subtotal = precio * cantidad as f64;"
+      "    let descuento = descuento_para(cantidad);"
+      "    subtotal * (1.0 - descuento)"
+      "\}"
+      ""
+      "fn descuento_para(cantidad: u32) -> f64 \{"
+      "    if cantidad >= 10 \{ 0.1 \} else \{ 0.0 \}"
+      "\}"
+    ]
+  }
   palette: {
     label: "Paleta de comandos de VYRON"
     placeholder: "Escribe un comando…"
@@ -590,6 +682,7 @@ es = {
       ["Depurador: Iniciar" "F5"] ["Depurador: Punto de interrupción" "F9"] ["Tests: Ejecutar todo" ""] ["Compilación: Perfil Release" ""]
       ["IA: Explicar la selección" ""] ["IA: Generar pruebas" ""] ["Tema: Cambiar de tema" ""] ["Extensiones: Explorar el catálogo" ""]
       ["Project Graph: Abrir" ""] ["Code Timeline: Este archivo" ""]
+      ["Ir: Ir al archivo" "Ctrl P"] ["Ir: Ir a la línea" "Ctrl G"] ["Edición: Comentar la línea" "Ctrl /"]
     ]
   }
   projets_eyebrow: "Proyectos, compilación, pruebas"

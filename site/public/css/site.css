@@ -794,6 +794,34 @@ kbd { padding: 2px 7px; border-radius: 6px; border: 1px solid var(--line-2); bor
 .pal-toast { position: absolute; left: 12px; right: 12px; bottom: 44px; padding: 10px 14px; border-radius: 12px; background: var(--green); color: #052014; font-size: .85rem; animation: toast 2.6s var(--ease) both; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @keyframes toast { 0% { opacity: 0; transform: translateY(20px); } 12%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(10px); } }
 
+/* Find and replace: the find bar of VYRON, over a few lines of Rust. */
+.rech-demos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
+.rech-demos > * { min-width: 0; }
+.chercher { border-radius: 18px; border: 1px solid var(--line-2); background: rgba(12,14,26,.95); box-shadow: 0 40px 100px -40px rgba(124,248,255,.35); overflow: hidden; min-width: 0; }
+.ch-bar { display: grid; gap: 8px; padding: 12px; border-bottom: 1px solid var(--line); }
+.ch-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ch-field { flex: 1 1 140px; min-width: 0; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--line-2); background: rgba(255,255,255,.04); color: var(--text); font: 500 .88rem var(--mono); }
+.ch-field:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1px; }
+.ch-field::placeholder { color: var(--dim); }
+.ch-opt, .ch-nav, .ch-act, .ch-reset { min-height: 34px; padding: 4px 10px; border-radius: 8px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); color: var(--muted); font: 600 .78rem var(--mono); cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+.ch-opt { min-width: 38px; }
+.ch-opt::before { content: attr(data-g); content: attr(data-g) / ""; }
+.ch-nav { min-width: 34px; padding: 4px 0; font-size: .9rem; }
+.ch-opt:hover, .ch-nav:hover, .ch-act:hover, .ch-reset:hover { color: var(--text); background: rgba(139,92,255,.16); }
+.ch-opt.on { color: var(--text); border-color: var(--cyan); background: rgba(124,248,255,.14); }
+.ch-act { color: var(--text); font-family: var(--sans); }
+.ch-count { min-width: 6.5em; font: .76rem var(--mono); color: var(--muted); text-align: center; white-space: nowrap; }
+.ch-code { margin: 0; padding: 10px 0; overflow-x: auto; font: .8rem/1.65 var(--mono); color: #c9cde8; }
+.ch-code:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+.ch-line { display: flex; min-height: 1.65em; white-space: pre; }
+.ch-num { flex: none; width: 2.6em; padding-right: .9em; text-align: right; color: #6f7598; user-select: none; }
+.ch-line code { font: inherit; background: none; padding: 0 12px 0 0; }
+.ch-code mark { border-radius: 3px; background: rgba(255,196,77,.24); color: inherit; box-shadow: 0 0 0 1px rgba(255,196,77,.35); }
+.ch-code mark.cur { background: rgba(255,196,77,.5); box-shadow: 0 0 0 1.5px #ffc44d; animation: ch-pop .35s var(--spring); }
+@keyframes ch-pop { from { box-shadow: 0 0 0 5px rgba(255,196,77,0); } }
+.ch-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: .76rem; color: var(--muted); }
+.ch-reset { min-height: 30px; font-family: var(--sans); }
+
 /* ── Projects, builds, tests ───────────────────────────────────────── */
 
 .col-viz { display: flex; gap: 6px; height: 44px; margin: 16px 0 6px; align-items: flex-end; }
