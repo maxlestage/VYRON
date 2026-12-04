@@ -2017,69 +2017,146 @@ fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     card(colors).show(ui, |ui| {
         ui.set_width(ui.available_width());
         section_title(ui, t.theme, colors);
-        ui.add_space(8.0);
-        let current = wb.settings.appearance.theme.clone();
-        let themes: Vec<_> = wb.themes.all().to_vec();
-        let mut chosen = None;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
-            for theme in &themes {
-                let p = Palette::of(theme);
-                let selected = theme.name == current;
-                let name = theme.name.trim_start_matches("VYRON ").to_owned();
-                let (rect, r) = ui.allocate_exact_size(vec2(88.0, 58.0), Sense::click());
-                r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, &theme.name));
-                let painter = ui.painter();
-                painter.rect(
-                    rect,
-                    10.0,
-                    p.background,
-                    Stroke::new(
-                        if selected { 2.0 } else { 1.0 },
-                        if selected {
-                            colors.accent
-                        } else if r.hovered() {
-                            mix(colors.border, colors.accent, 0.5)
-                        } else {
-                            colors.border
-                        },
-                    ),
-                    egui::StrokeKind::Inside,
-                );
-                // Three strokes of code, in the colors of the theme.
-                let left = rect.left() + 10.0;
-                for (i, (kind, w)) in [
-                    (crate::highlight::Kind::Keyword, 18.0),
-                    (crate::highlight::Kind::Function, 30.0),
-                    (crate::highlight::Kind::String, 22.0),
-                ]
+        ui.add_space(6.0);
+        // Many themes: a filter by kind, and a list that scrolls.
+        let id = Id::unique("vyron-theme-filter");
+        let mut filter: u8 = ui.data(|d| d.get_temp(id)).unwrap_or(0);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(6.0, 0.0);
+            for (i, label) in [t.themes_all, t.themes_dark, t.themes_light]
                 .into_iter()
                 .enumerate()
-                {
-                    let y = rect.top() + 11.0 + i as f32 * 7.0;
-                    let x = left + (i as f32) * 6.0;
-                    painter.rect_filled(
-                        Rect::from_min_size(pos2(x, y), vec2(w, 3.5)),
-                        2.0,
-                        p.syntax(kind),
-                    );
-                }
-                painter.text(
-                    pos2(left, rect.bottom() - 10.0),
-                    Align2::LEFT_BOTTOM,
-                    &name,
-                    strong(11.5),
-                    p.text,
-                );
-                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-                    chosen = Some(theme.name.clone());
+            {
+                if filter_chip(ui, label, filter == i as u8, colors) {
+                    filter = i as u8;
                 }
             }
         });
+        ui.data_mut(|d| d.insert_temp(id, filter));
+        ui.add_space(8.0);
+        let current = wb.settings.appearance.theme.clone();
+        let themes: Vec<_> = wb
+            .themes
+            .all()
+            .iter()
+            .filter(|th| match filter {
+                1 => th.kind == vyron_settings::ThemeKind::Dark,
+                2 => th.kind == vyron_settings::ThemeKind::Light,
+                _ => true,
+            })
+            .cloned()
+            .collect();
+        let mut chosen = None;
+        ScrollArea::vertical()
+            .id_salt("vyron-theme-tiles")
+            .max_height(206.0)
+            .min_scrolled_height(206.0)
+            .auto_shrink([false, true])
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                // As many tiles a row as fit, stretched to fill it.
+                let width = ui.available_width();
+                let per_row = (((width + 8.0) / 96.0).floor() as usize).max(1);
+                let tile = (width - 8.0 * (per_row - 1) as f32) / per_row as f32;
+                for row in themes.chunks(per_row) {
+                    ui.horizontal(|ui| {
+                        for theme in row {
+                            let p = Palette::of(theme);
+                            let selected = theme.name == current;
+                            let name = theme.name.trim_start_matches("VYRON ").to_owned();
+                            let (rect, r) =
+                                ui.allocate_exact_size(vec2(tile, 58.0), Sense::click());
+                            r.widget_info(|| {
+                                WidgetInfo::selected(Role::Button, true, selected, &theme.name)
+                            });
+                            let painter = ui.painter();
+                            painter.rect(
+                                rect,
+                                10.0,
+                                p.background,
+                                Stroke::new(
+                                    if selected { 2.0 } else { 1.0 },
+                                    if selected {
+                                        colors.accent
+                                    } else if r.hovered() {
+                                        mix(colors.border, colors.accent, 0.5)
+                                    } else {
+                                        colors.border
+                                    },
+                                ),
+                                egui::StrokeKind::Inside,
+                            );
+                            // Three strokes of code, in the colors of the theme.
+                            let left = rect.left() + 10.0;
+                            for (i, (kind, w)) in [
+                                (crate::highlight::Kind::Keyword, 18.0),
+                                (crate::highlight::Kind::Function, 30.0),
+                                (crate::highlight::Kind::String, 22.0),
+                            ]
+                            .into_iter()
+                            .enumerate()
+                            {
+                                let y = rect.top() + 11.0 + i as f32 * 7.0;
+                                let x = left + (i as f32) * 6.0;
+                                painter.rect_filled(
+                                    Rect::from_min_size(pos2(x, y), vec2(w, 3.5)),
+                                    2.0,
+                                    p.syntax(kind),
+                                );
+                            }
+                            painter.text(
+                                pos2(left, rect.bottom() - 10.0),
+                                Align2::LEFT_BOTTOM,
+                                &name,
+                                strong(11.5),
+                                p.text,
+                            );
+                            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                                chosen = Some(theme.name.clone());
+                            }
+                        }
+                    });
+                }
+            });
         if let Some(name) = chosen {
             wb.change_settings(|s| s.appearance.theme = name);
         }
     });
+}
+
+/// A small rounded choice, as in a filter; true when clicked.
+fn filter_chip(ui: &mut Ui, label: &str, selected: bool, colors: &Palette) -> bool {
+    let galley = ui.painter().layout_no_wrap(
+        label.to_owned(),
+        strong(11.5),
+        if selected {
+            colors.accent_text
+        } else {
+            colors.text_muted
+        },
+    );
+    let size = vec2(galley.size().x + 20.0, 22.0);
+    let (rect, r) = ui.allocate_exact_size(size, Sense::click());
+    r.widget_info(|| WidgetInfo::selected(Role::Button, true, selected, label));
+    let fill = if selected {
+        colors.accent
+    } else if r.hovered() {
+        colors.surface_alt
+    } else {
+        Color32::TRANSPARENT
+    };
+    let stroke = if selected { fill } else { colors.border };
+    ui.painter().rect(
+        rect,
+        11.0,
+        fill,
+        Stroke::new(1.0, stroke),
+        egui::StrokeKind::Inside,
+    );
+    ui.painter()
+        .galley(rect.center() - galley.size() / 2.0, galley, colors.text);
+    r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
 }
 
 /// Three tips for a first time.
