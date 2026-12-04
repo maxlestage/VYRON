@@ -1,0 +1,88 @@
+//! VYRON — Code without limits.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod args;
+mod dialogs;
+mod icon;
+mod logging;
+
+use eframe::egui;
+use std::process::ExitCode;
+use vyron_core::log::LogBuffer;
+use vyron_settings::Paths;
+use vyron_ui::{Options, Workbench};
+
+struct App {
+    workbench: Workbench,
+}
+
+impl eframe::App for App {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.workbench.ui(ui);
+    }
+}
+
+fn main() -> ExitCode {
+    let paths = match args::parse(std::env::args_os().skip(1)) {
+        Ok(args::Action::Run(paths)) => paths,
+        Ok(args::Action::Help) => {
+            print!("{}", args::HELP);
+            return ExitCode::SUCCESS;
+        }
+        Ok(args::Action::Version) => {
+            println!("{} {}", vyron_core::NAME, vyron_core::VERSION);
+            return ExitCode::SUCCESS;
+        }
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::from(2);
+        }
+    };
+    let settings = Paths::system();
+    let log = LogBuffer::default();
+    logging::init(&log, settings.as_ref());
+    tracing::info!(
+        "{} {} — {}",
+        vyron_core::NAME,
+        vyron_core::VERSION,
+        std::env::consts::OS
+    );
+    if settings.is_none() {
+        tracing::warn!("no settings folder on this system: the settings are kept in memory");
+    }
+    let (folder, files) = args::split(paths);
+
+    let native = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title(vyron_core::NAME)
+            .with_app_id("vyron")
+            .with_inner_size([1280.0, 820.0])
+            .with_min_inner_size([640.0, 420.0])
+            .with_icon(icon::icon()),
+        persist_window: true,
+        ..Default::default()
+    };
+    let result = eframe::run_native(
+        vyron_core::NAME,
+        native,
+        Box::new(move |_cc| {
+            let workbench = Workbench::new(Options {
+                paths: settings,
+                log,
+                dialogs: Box::new(dialogs::SystemDialogs),
+                folder,
+                files,
+            });
+            Ok(Box::new(App { workbench }))
+        }),
+    );
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("the window could not open: {e}");
+            eprintln!("VYRON: the window could not open: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}

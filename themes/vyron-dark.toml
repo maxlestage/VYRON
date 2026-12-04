@@ -1,0 +1,25 @@
+# VYRON Dark: the theme of VYRON, dark.
+# Copy this file into the themes folder of your settings, change its name and
+# its colors, and it appears in the preferences. `extends` takes the colors of
+# another theme: only write the ones you change.
+name = "VYRON Dark"
+kind = "dark"
+
+[colors]
+background = "#0b0d16"
+surface = "#11131f"
+surface_alt = "#161a2a"
+border = "#252a40"
+text = "#e6e8f5"
+text_muted = "#8b93b8"
+accent = "#8b7cff"
+accent_text = "#ffffff"
+selection = "#8b7cff45"
+caret = "#7cf8ff"
+line_highlight = "#ffffff0a"
+gutter = "#4f567a"
+gutter_active = "#c9cff3"
+error = "#ff5c7a"
+warning = "#ffd166"
+success = "#3ef0a0"
+info = "#7cf8ff"

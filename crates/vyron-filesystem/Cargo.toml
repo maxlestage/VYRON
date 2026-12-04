@@ -1,0 +1,16 @@
+[package]
+name = "vyron-filesystem"
+description = "The files of VYRON: the tree of a project, reading and writing text (encodings, line endings), atomic saves, and a background worker."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+tracing.workspace = true
+
+[lints]
+workspace = true

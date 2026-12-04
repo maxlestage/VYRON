@@ -1,0 +1,16 @@
+[package]
+name = "vyron-editor"
+description = "The text engine of VYRON, written for VYRON: a balanced rope, selections, editing, undo and redo."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true

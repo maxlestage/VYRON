@@ -2,8 +2,8 @@
 
 **English** · [Français](README.fr.md) · [Español](README.es.md)
 
-The presentation website of **VYRON**, the next-generation professional IDE written exclusively in Rust.
-The site itself is written **only in [Rythme](https://github.com/maxlestage/Rythme)**, with the web framework **[Facile](https://github.com/maxlestage/Facile)**.
+**VYRON**, the next-generation professional IDE written exclusively in Rust (`crates/`), and its presentation website (`site/`).
+The site is written **only in [Rythme](https://github.com/maxlestage/Rythme)**, with the web framework **[Facile](https://github.com/maxlestage/Facile)**.
 
 **Live:** https://maxlestage.github.io/VYRON/
 
@@ -38,6 +38,25 @@ site/
   tests/            the tests (facile test site)
 ```
 
+## The software (phase 1 — Foundations)
+
+VYRON itself is in `crates/`, in Rust (edition 2024, Rust 1.100), with an interface drawn by **egui**.
+
+```
+crates/
+  vyron-core        commands, shortcuts, languages, the log, texts in fr / en / es
+  vyron-editor      VYRON's own text engine: a balanced rope, selections, history
+  vyron-settings    settings in TOML (user, then project), themes, recent folders
+  vyron-filesystem  project tree, UTF-8 / UTF-16, LF / CRLF, atomic saves, a files thread
+  vyron-ui          the window: menus, explorer, tabs, editor, panels, palette, preferences
+  vyron-app         the `vyron` program
+themes/             VYRON Dark, VYRON Light, VYRON Aurora
+```
+
+What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), the preferences, three themes, three languages, panels that can be moved and hidden, a confirmation before losing changes. The places of the later phases (terminal, Git, debugger, AI…) are already in the window, each saying which phase brings it.
+
+Every push checks the formatting, runs Clippy and the tests (including tests that drive the window: clicks, keys, typing), then builds VYRON for **Linux, Windows and macOS (Apple silicon and Intel)**. The programs are attached to the run, in *Actions → CI → Artifacts*.
+
 ## Working from a phone only
 
 Edit a file on github.com (or in the GitHub app), then commit on any branch.
@@ -61,4 +80,4 @@ facile test site
 scripts/export-pages.sh  # static export in dist/
 ```
 
-© 2026 Maxime Nathan Lestage
+© 2026 Maxime Nathan Lestage. All rights reserved: see [LICENSE](LICENSE).

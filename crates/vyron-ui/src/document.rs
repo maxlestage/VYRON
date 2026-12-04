@@ -1,0 +1,124 @@
+//! An open document: a buffer, and the file it comes from.
+
+use std::path::{Path, PathBuf};
+use vyron_core::Language;
+use vyron_editor::Buffer;
+use vyron_filesystem::{Decoded, Encoding, LineEnding};
+
+/// What the editor remembers of a document between two frames.
+#[derive(Debug, Clone, Default)]
+pub struct View {
+    /// The widest line seen so far, in points: the width to scroll.
+    pub max_width: f32,
+    /// The height of the editor at the last frame, for Page Up and Page Down.
+    pub page_height: f32,
+    /// Bring the caret into view at the next frame.
+    pub scroll_to_caret: bool,
+    /// When the caret last moved, for its blinking.
+    pub last_activity: f64,
+}
+
+/// An open document.
+#[derive(Debug)]
+pub struct Document {
+    /// Its number, stable while it is open.
+    pub id: u64,
+    /// Its file, if it has one.
+    pub path: Option<PathBuf>,
+    /// "Untitled-2", for a document without a file.
+    pub untitled: String,
+    /// Its text and history.
+    pub buffer: Buffer,
+    /// The encoding of its file.
+    pub encoding: Encoding,
+    /// The line endings of its file.
+    pub line_ending: LineEnding,
+    /// Its language.
+    pub language: Language,
+    /// The version being saved, while it is.
+    pub saving: Option<u64>,
+    /// The editor's memory.
+    pub view: View,
+}
+
+impl Document {
+    /// A new document without a file.
+    pub fn untitled(id: u64, name: String) -> Document {
+        Document {
+            id,
+            path: None,
+            untitled: name,
+            buffer: Buffer::new(""),
+            encoding: Encoding::Utf8,
+            line_ending: LineEnding::native(),
+            language: Language::PlainText,
+            saving: None,
+            view: View::default(),
+        }
+    }
+
+    /// A document read from a file.
+    pub fn from_file(id: u64, path: PathBuf, decoded: Decoded) -> Document {
+        Document {
+            id,
+            language: Language::from_path(&path),
+            path: Some(path),
+            untitled: String::new(),
+            buffer: Buffer::new(&decoded.text),
+            encoding: decoded.encoding,
+            line_ending: decoded.line_ending,
+            saving: None,
+            view: View {
+                scroll_to_caret: true,
+                ..View::default()
+            },
+        }
+    }
+
+    /// The name shown on its tab.
+    pub fn title(&self) -> String {
+        match &self.path {
+            Some(p) => p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| p.display().to_string()),
+            None => self.untitled.clone(),
+        }
+    }
+
+    /// Whether it has changes that are not saved.
+    pub fn is_dirty(&self) -> bool {
+        self.buffer.is_dirty() || (self.path.is_none() && !self.buffer.rope().is_empty())
+    }
+
+    /// Whether it is the document of a file.
+    pub fn is_file(&self, path: &Path) -> bool {
+        self.path.as_deref() == Some(path)
+    }
+
+    /// Gives it a file (after "Save as").
+    pub fn set_path(&mut self, path: PathBuf) {
+        self.language = Language::from_path(&path);
+        self.path = Some(path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn titles_and_changes() {
+        let mut d = Document::untitled(1, "Untitled-1".into());
+        assert_eq!(d.title(), "Untitled-1");
+        assert!(!d.is_dirty(), "an empty new document has nothing to lose");
+        d.buffer.insert("x");
+        assert!(d.is_dirty());
+        d.set_path(PathBuf::from("/p/main.rs"));
+        assert_eq!(d.title(), "main.rs");
+        assert_eq!(d.language, Language::Rust);
+        assert!(d.is_file(Path::new("/p/main.rs")));
+        d.buffer.mark_saved();
+        assert!(!d.is_dirty());
+    }
+}

@@ -1,0 +1,29 @@
+//! The shared foundations of VYRON.
+//!
+//! Every other crate builds on these pieces:
+//!
+//! - [`command`]: the commands of the application and their identifiers;
+//! - [`shortcut`]: keyboard shortcuts, parsed from text such as `Mod+Shift+P`;
+//! - [`i18n`]: the languages of the interface (French, English, Spanish);
+//! - [`language`]: the programming language of a file, from its name;
+//! - [`log`]: the log of the application, shown in the Output panel.
+
+pub mod command;
+pub mod i18n;
+pub mod language;
+pub mod log;
+pub mod shortcut;
+
+pub use command::CommandId;
+pub use i18n::{Locale, Strings};
+pub use language::Language;
+pub use shortcut::Shortcut;
+
+/// The name of the application.
+pub const NAME: &str = "VYRON";
+
+/// The motto of the application.
+pub const TAGLINE: &str = "Code without limits.";
+
+/// The version of the application, from `Cargo.toml`.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");

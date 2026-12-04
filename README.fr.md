@@ -2,8 +2,8 @@
 
 [English](README.md) · **Français** · [Español](README.es.md)
 
-Le site de présentation de **VYRON**, l'IDE professionnel de nouvelle génération écrit exclusivement en Rust.
-Le site lui-même est écrit **uniquement en [Rythme](https://github.com/maxlestage/Rythme)**, avec le framework web **[Facile](https://github.com/maxlestage/Facile)**.
+**VYRON**, l'IDE professionnel de nouvelle génération écrit exclusivement en Rust (`crates/`), et son site de présentation (`site/`).
+Le site est écrit **uniquement en [Rythme](https://github.com/maxlestage/Rythme)**, avec le framework web **[Facile](https://github.com/maxlestage/Facile)**.
 
 **En ligne :** https://maxlestage.github.io/VYRON/
 
@@ -20,6 +20,25 @@ Le site lui-même est écrit **uniquement en [Rythme](https://github.com/maxlest
   - un sélecteur de thèmes.
 - **PWA** : un manifeste, un service worker, un mode hors ligne et des icônes installables.
 - **Un footer complet** : produit, fonctionnalités, développeurs, écosystème, plateformes, pages légales et choix de la langue.
+
+## Le logiciel (phase 1 — Fondations)
+
+VYRON lui-même est dans `crates/`, en Rust (édition 2024, Rust 1.100), avec une interface dessinée par **egui**.
+
+```
+crates/
+  vyron-core        commandes, raccourcis, langages, journal, textes fr / en / es
+  vyron-editor      le moteur de texte de VYRON : une corde équilibrée, sélections, historique
+  vyron-settings    réglages TOML (utilisateur, puis projet), thèmes, dossiers récents
+  vyron-filesystem  arborescence, UTF-8 / UTF-16, LF / CRLF, enregistrements atomiques, fil des fichiers
+  vyron-ui          la fenêtre : menus, explorateur, onglets, éditeur, panneaux, palette, préférences
+  vyron-app         le programme `vyron`
+themes/             VYRON Dark, VYRON Light, VYRON Aurora
+```
+
+Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, trois thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
+
+À chaque envoi, la CI vérifie la mise en forme, lance Clippy et les tests (dont des tests qui pilotent la fenêtre : clics, touches, frappe), puis compile VYRON pour **Linux, Windows et macOS (Apple silicon et Intel)**. Les programmes sont joints à l'exécution, dans *Actions → CI → Artifacts*.
 
 ## Travailler depuis un téléphone uniquement
 
@@ -44,4 +63,4 @@ facile test site
 scripts/export-pages.sh  # export statique dans dist/
 ```
 
-© 2026 Maxime Nathan Lestage
+© 2026 Maxime Nathan Lestage. Tous droits réservés : voir [LICENSE](LICENSE).

@@ -1,0 +1,12 @@
+# VYRON Aurora: VYRON Dark, under a northern light.
+name = "VYRON Aurora"
+extends = "VYRON Dark"
+
+[colors]
+background = "#090b14"
+surface = "#0e1220"
+surface_alt = "#13182b"
+accent = "#3ef0a0"
+accent_text = "#05060b"
+selection = "#3ef0a03a"
+caret = "#ff4fd8"

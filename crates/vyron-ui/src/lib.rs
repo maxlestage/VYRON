@@ -1,0 +1,18 @@
+//! The interface of VYRON.
+//!
+//! A [`Workbench`] holds everything open in a window: the project, the
+//! documents, the panels, the settings. [`Workbench::ui`] draws it with egui
+//! and handles what happened; the application only gives it a window.
+
+pub mod document;
+pub mod editor;
+pub mod keys;
+pub mod look;
+pub mod palette;
+pub mod view;
+pub mod workbench;
+
+pub use document::Document;
+pub use workbench::{
+    Answer, BottomView, Confirm, Dialogs, LeftView, NoDialogs, Options, RightView, Workbench,
+};

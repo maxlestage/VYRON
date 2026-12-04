@@ -1,0 +1,22 @@
+# VYRON Light: the theme of VYRON, light.
+name = "VYRON Light"
+kind = "light"
+
+[colors]
+background = "#fbfbfe"
+surface = "#f1f2f8"
+surface_alt = "#e7e9f3"
+border = "#d5d8e8"
+text = "#1b1e2e"
+text_muted = "#5d6382"
+accent = "#6a4cff"
+accent_text = "#ffffff"
+selection = "#6a4cff33"
+caret = "#6a4cff"
+line_highlight = "#1b1e2e0a"
+gutter = "#9ca1bd"
+gutter_active = "#1b1e2e"
+error = "#d62a4a"
+warning = "#b7791f"
+success = "#13a36b"
+info = "#1f7ae0"

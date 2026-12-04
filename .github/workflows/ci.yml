@@ -1,9 +1,12 @@
 name: CI
 
-# Checks and tests the site (written in Rythme with Facile), tries its static
-# export, then merges the branch into master by itself: nothing to do from a
-# phone but push. A branch whose name starts with wip/ is tested and never
-# merged. After the merge, the site is published on GitHub Pages (pages.yml).
+# Checks and tests the site (written in Rythme with Facile) and tries its
+# static export; checks, lints and tests the VYRON software (Rust); then
+# merges the branch into master by itself: nothing to do from a phone but
+# push. A branch whose name starts with wip/ is tested and never merged.
+# After the merge, the site is published on GitHub Pages (pages.yml).
+# VYRON is also built for Linux, Windows and macOS: the programs are attached
+# to the run (Artifacts).
 
 on:
   push:
@@ -17,8 +20,13 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
 jobs:
   test:
+    name: Site
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -39,9 +47,59 @@ jobs:
             test -s "dist/$f" || { echo "::error::dist/$f is missing"; exit 1; }
           done
 
+  rust:
+    name: Software
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust (the version of rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: The formatting is right
+        run: cargo fmt --all --check
+      - name: Clippy finds nothing
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: The tests pass
+        run: cargo test --workspace --locked
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: rust
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, exe: vyron }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, exe: vyron.exe }
+          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, exe: vyron }
+          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin, exe: vyron }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        shell: bash
+        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          key: ${{ matrix.target }}
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked -p vyron-app --target ${{ matrix.target }}
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p "dist/vyron-${{ matrix.name }}"
+          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" README.md LICENSE "dist/vyron-${{ matrix.name }}/"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vyron-${{ matrix.name }}
+          path: dist/vyron-${{ matrix.name }}
+          retention-days: 30
+
   merge:
     name: Merge into master
-    needs: test
+    needs: [test, rust]
     if: github.event_name == 'push' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/wip/') && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
     permissions:

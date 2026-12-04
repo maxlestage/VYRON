@@ -1,0 +1,220 @@
+//! A thread that reads and writes files away from the interface.
+//!
+//! The interface sends requests and goes on drawing; the answers come back
+//! when they are ready, and the worker wakes the interface up.
+
+use crate::exclude::Exclude;
+use crate::io::{ReadError, read_text, write_atomic};
+use crate::text::{self, Decoded, Encoding, LineEnding};
+use crate::tree::{Entry, read_dir_sorted};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// What the interface asks for.
+#[derive(Debug, Clone)]
+pub enum Request {
+    /// The content of a folder.
+    ReadDir {
+        /// The folder.
+        dir: PathBuf,
+        /// The names to hide.
+        exclude: Arc<Exclude>,
+    },
+    /// The text of a file.
+    Open {
+        /// The file.
+        path: PathBuf,
+        /// The largest size to read, in bytes.
+        limit: u64,
+    },
+    /// Writes a document into its file.
+    Save {
+        /// Which document, for the answer.
+        document: u64,
+        /// The file.
+        path: PathBuf,
+        /// The text, with `\n` line endings.
+        text: String,
+        /// The encoding to write.
+        encoding: Encoding,
+        /// The line endings to write.
+        line_ending: LineEnding,
+        /// The version of the document that is saved.
+        version: u64,
+    },
+}
+
+/// What the worker answers.
+#[derive(Debug, Clone)]
+pub enum Response {
+    /// The content of a folder.
+    Dir {
+        /// The folder.
+        dir: PathBuf,
+        /// What it holds, or why it could not be read.
+        result: Result<Vec<Entry>, String>,
+    },
+    /// The text of a file.
+    Opened {
+        /// The file.
+        path: PathBuf,
+        /// Its text, or why it could not be read.
+        result: Result<Decoded, ReadError>,
+    },
+    /// A document was written, or not.
+    Saved {
+        /// Which document.
+        document: u64,
+        /// The file.
+        path: PathBuf,
+        /// The version that was saved.
+        version: u64,
+        /// Whether it worked.
+        result: Result<(), String>,
+    },
+}
+
+/// The thread that reads and writes files.
+pub struct Worker {
+    requests: Sender<Request>,
+    responses: Receiver<Response>,
+}
+
+impl Worker {
+    /// Starts the thread. `wake` is called after each answer, to wake the
+    /// interface up.
+    pub fn start(wake: impl Fn() + Send + 'static) -> Worker {
+        let (requests, inbox) = channel::<Request>();
+        let (outbox, responses) = channel::<Response>();
+        std::thread::Builder::new()
+            .name("vyron-files".into())
+            .spawn(move || {
+                for request in inbox {
+                    let response = handle(request);
+                    if outbox.send(response).is_err() {
+                        break;
+                    }
+                    wake();
+                }
+            })
+            .expect("the files thread starts");
+        Worker {
+            requests,
+            responses,
+        }
+    }
+
+    /// Asks for something; the answer comes later.
+    pub fn send(&self, request: Request) {
+        if self.requests.send(request).is_err() {
+            tracing::error!("the files thread has stopped");
+        }
+    }
+
+    /// The answers that are ready.
+    pub fn answers(&self) -> Vec<Response> {
+        self.responses.try_iter().collect()
+    }
+
+    /// Waits for the next answer (for tests and scripts).
+    pub fn wait(&self) -> Option<Response> {
+        self.responses.recv().ok()
+    }
+}
+
+fn handle(request: Request) -> Response {
+    match request {
+        Request::ReadDir { dir, exclude } => {
+            let result = read_dir_sorted(&dir, &exclude).map_err(|e| e.to_string());
+            Response::Dir { dir, result }
+        }
+        Request::Open { path, limit } => {
+            let result = read_text(&path, limit);
+            if let Err(e) = &result {
+                tracing::warn!("{}: {e}", path.display());
+            }
+            Response::Opened { path, result }
+        }
+        Request::Save {
+            document,
+            path,
+            text,
+            encoding,
+            line_ending,
+            version,
+        } => {
+            let bytes = text::encode(&text, encoding, line_ending);
+            let result = write_atomic(&path, &bytes).map_err(|e| e.to_string());
+            match &result {
+                Ok(()) => tracing::info!("saved {} ({} bytes)", path.display(), bytes.len()),
+                Err(e) => tracing::error!("could not save {}: {e}", path.display()),
+            }
+            Response::Saved {
+                document,
+                path,
+                version,
+                result,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn answers_in_the_background_and_wakes_up() {
+        let dir = std::env::temp_dir().join(format!("vyron-worker-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let woken = Arc::new(AtomicUsize::new(0));
+        let counter = woken.clone();
+        let worker = Worker::start(move || {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+        let file = dir.join("src/lib.rs");
+        worker.send(Request::Save {
+            document: 7,
+            path: file.clone(),
+            text: "pub fn a() {}\n".into(),
+            encoding: Encoding::Utf8,
+            line_ending: LineEnding::Crlf,
+            version: 3,
+        });
+        let Some(Response::Saved {
+            document: 7,
+            version: 3,
+            result: Ok(()),
+            ..
+        }) = worker.wait()
+        else {
+            panic!("saved");
+        };
+        worker.send(Request::Open {
+            path: file.clone(),
+            limit: 1 << 20,
+        });
+        let Some(Response::Opened { result: Ok(d), .. }) = worker.wait() else {
+            panic!("opened");
+        };
+        assert_eq!(d.text, "pub fn a() {}\n");
+        assert_eq!(d.line_ending, LineEnding::Crlf);
+        worker.send(Request::ReadDir {
+            dir: dir.clone(),
+            exclude: Arc::new(Exclude::default()),
+        });
+        let Some(Response::Dir {
+            result: Ok(entries),
+            ..
+        }) = worker.wait()
+        else {
+            panic!("read");
+        };
+        assert_eq!(entries[0].name, "src");
+        assert_eq!(woken.load(Ordering::SeqCst), 3);
+        assert!(worker.answers().is_empty());
+    }
+}

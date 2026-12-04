@@ -1,0 +1,225 @@
+//! The commands of VYRON.
+//!
+//! A command is something the user can ask for: from a menu, a shortcut or the
+//! command palette. Each one has a stable identifier, used in the settings to
+//! bind it to a shortcut (`"file.save" = "Mod+S"`).
+
+use std::fmt;
+use std::str::FromStr;
+
+/// Every command of VYRON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum CommandId {
+    /// Create an empty, untitled document.
+    NewFile,
+    /// Choose a file and open it.
+    OpenFile,
+    /// Choose a folder and open it as the project.
+    OpenFolder,
+    /// Save the active document.
+    Save,
+    /// Save the active document under another name.
+    SaveAs,
+    /// Save every modified document.
+    SaveAll,
+    /// Close the active tab.
+    CloseTab,
+    /// Close the project folder.
+    CloseFolder,
+    /// Leave VYRON.
+    Quit,
+    /// Undo the last change.
+    Undo,
+    /// Redo the change that was undone.
+    Redo,
+    /// Select the whole document.
+    SelectAll,
+    /// Show the commands, to search and run one.
+    CommandPalette,
+    /// Show or hide the left sidebar.
+    ToggleLeftSidebar,
+    /// Show or hide the right sidebar.
+    ToggleRightSidebar,
+    /// Show or hide the bottom panel.
+    ToggleBottomPanel,
+    /// Switch between the dark and the light theme.
+    ToggleTheme,
+    /// Make the interface bigger.
+    ZoomIn,
+    /// Make the interface smaller.
+    ZoomOut,
+    /// Give the interface its normal size.
+    ZoomReset,
+    /// Go to the next tab.
+    NextTab,
+    /// Go to the previous tab.
+    PreviousTab,
+    /// Show the preferences.
+    OpenSettings,
+    /// Open the settings file in the editor.
+    OpenSettingsFile,
+    /// Read the settings and the themes again.
+    ReloadSettings,
+    /// Show the Explorer in the left sidebar.
+    ShowExplorer,
+    /// Refresh the tree of the project.
+    RefreshExplorer,
+    /// Show what VYRON is.
+    About,
+}
+
+impl CommandId {
+    /// Every command, in the order of the command palette.
+    pub const ALL: [CommandId; 28] = [
+        CommandId::NewFile,
+        CommandId::OpenFile,
+        CommandId::OpenFolder,
+        CommandId::Save,
+        CommandId::SaveAs,
+        CommandId::SaveAll,
+        CommandId::CloseTab,
+        CommandId::CloseFolder,
+        CommandId::Quit,
+        CommandId::Undo,
+        CommandId::Redo,
+        CommandId::SelectAll,
+        CommandId::CommandPalette,
+        CommandId::ToggleLeftSidebar,
+        CommandId::ToggleRightSidebar,
+        CommandId::ToggleBottomPanel,
+        CommandId::ToggleTheme,
+        CommandId::ZoomIn,
+        CommandId::ZoomOut,
+        CommandId::ZoomReset,
+        CommandId::NextTab,
+        CommandId::PreviousTab,
+        CommandId::OpenSettings,
+        CommandId::OpenSettingsFile,
+        CommandId::ReloadSettings,
+        CommandId::ShowExplorer,
+        CommandId::RefreshExplorer,
+        CommandId::About,
+    ];
+
+    /// The stable identifier of the command, as written in the settings.
+    pub fn id(self) -> &'static str {
+        match self {
+            CommandId::NewFile => "file.new",
+            CommandId::OpenFile => "file.open",
+            CommandId::OpenFolder => "file.open_folder",
+            CommandId::Save => "file.save",
+            CommandId::SaveAs => "file.save_as",
+            CommandId::SaveAll => "file.save_all",
+            CommandId::CloseTab => "file.close_tab",
+            CommandId::CloseFolder => "file.close_folder",
+            CommandId::Quit => "app.quit",
+            CommandId::Undo => "edit.undo",
+            CommandId::Redo => "edit.redo",
+            CommandId::SelectAll => "edit.select_all",
+            CommandId::CommandPalette => "view.command_palette",
+            CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
+            CommandId::ToggleRightSidebar => "view.toggle_right_sidebar",
+            CommandId::ToggleBottomPanel => "view.toggle_bottom_panel",
+            CommandId::ToggleTheme => "view.toggle_theme",
+            CommandId::ZoomIn => "view.zoom_in",
+            CommandId::ZoomOut => "view.zoom_out",
+            CommandId::ZoomReset => "view.zoom_reset",
+            CommandId::NextTab => "view.next_tab",
+            CommandId::PreviousTab => "view.previous_tab",
+            CommandId::OpenSettings => "app.settings",
+            CommandId::OpenSettingsFile => "app.settings_file",
+            CommandId::ReloadSettings => "app.reload_settings",
+            CommandId::ShowExplorer => "view.explorer",
+            CommandId::RefreshExplorer => "explorer.refresh",
+            CommandId::About => "app.about",
+        }
+    }
+
+    /// The shortcut a command has when the settings give it none.
+    ///
+    /// `Mod` is Command on macOS and Control elsewhere.
+    pub fn default_shortcut(self) -> Option<&'static str> {
+        Some(match self {
+            CommandId::NewFile => "Mod+N",
+            CommandId::OpenFile => "Mod+O",
+            CommandId::OpenFolder => "Mod+Shift+O",
+            CommandId::Save => "Mod+S",
+            CommandId::SaveAs => "Mod+Shift+S",
+            CommandId::SaveAll => "Mod+Alt+S",
+            CommandId::CloseTab => "Mod+W",
+            CommandId::Quit => "Mod+Q",
+            CommandId::Undo => "Mod+Z",
+            CommandId::Redo => "Mod+Shift+Z",
+            CommandId::SelectAll => "Mod+A",
+            CommandId::CommandPalette => "Mod+Shift+P",
+            CommandId::ToggleLeftSidebar => "Mod+B",
+            CommandId::ToggleRightSidebar => "Mod+Alt+B",
+            CommandId::ToggleBottomPanel => "Mod+J",
+            CommandId::ToggleTheme => "Mod+K",
+            CommandId::ZoomIn => "Mod+Plus",
+            CommandId::ZoomOut => "Mod+Minus",
+            CommandId::ZoomReset => "Mod+0",
+            CommandId::NextTab => "Ctrl+Tab",
+            CommandId::PreviousTab => "Ctrl+Shift+Tab",
+            CommandId::OpenSettings => "Mod+Comma",
+            CommandId::ShowExplorer => "Mod+Shift+E",
+            _ => return None,
+        })
+    }
+}
+
+impl fmt::Display for CommandId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// The identifier names no command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownCommand(pub String);
+
+impl fmt::Display for UnknownCommand {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "unknown command `{}`", self.0)
+    }
+}
+
+impl std::error::Error for UnknownCommand {}
+
+impl FromStr for CommandId {
+    type Err = UnknownCommand;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        CommandId::ALL
+            .into_iter()
+            .find(|c| c.id() == s)
+            .ok_or_else(|| UnknownCommand(s.to_owned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn identifiers_are_unique_and_read_back() {
+        let mut seen = HashSet::new();
+        for c in CommandId::ALL {
+            assert!(seen.insert(c.id()), "{} twice", c.id());
+            assert_eq!(c.id().parse::<CommandId>(), Ok(c));
+        }
+        assert!("file.nope".parse::<CommandId>().is_err());
+    }
+
+    #[test]
+    fn default_shortcuts_are_valid_and_unique() {
+        let mut seen = HashSet::new();
+        for c in CommandId::ALL {
+            if let Some(s) = c.default_shortcut() {
+                let parsed: crate::Shortcut = s.parse().expect(s);
+                assert!(seen.insert(parsed), "{s} twice");
+            }
+        }
+    }
+}

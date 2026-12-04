@@ -1,0 +1,49 @@
+VYRON — Proprietary license
+Copyright (c) 2026 Maxime Nathan Lestage. All rights reserved.
+
+This repository (the VYRON software, its website, their source code, documents,
+themes, images and every other file of it, the "Work") is the property of
+Maxime Nathan Lestage. Its source is published for reading only.
+
+No license is granted. Without the prior written permission of the copyright
+holder, you may not use, copy, modify, merge, publish, distribute, sublicense,
+sell, or create derivative works of the Work, in whole or in part, nor run it
+for any purpose other than evaluating it privately. Viewing the Work and
+forking it on GitHub are allowed only as far as the GitHub Terms of Service
+require.
+
+The Work is provided "as is", without warranty of any kind, express or
+implied, including but not limited to the warranties of merchantability,
+fitness for a particular purpose and noninfringement. In no event shall the
+copyright holder be liable for any claim, damages or other liability arising
+from, out of or in connection with the Work or its use.
+
+Third-party components used by the Work (Rust crates, fonts and other
+libraries) remain under their own licenses, which this license does not
+change.
+
+For permissions: open an issue on the repository.
+
+---
+
+VYRON — Licence propriétaire
+Copyright (c) 2026 Maxime Nathan Lestage. Tous droits réservés.
+
+Ce dépôt (le logiciel VYRON, son site, leur code source, documents, thèmes,
+images et tout autre fichier, l'« Œuvre ») est la propriété de Maxime Nathan
+Lestage. Sa source est publiée pour être lue seulement.
+
+Aucune licence n'est accordée. Sans l'autorisation écrite préalable du titulaire
+des droits, il est interdit d'utiliser, copier, modifier, fusionner, publier,
+distribuer, sous-licencier, vendre l'Œuvre ou d'en créer des œuvres dérivées,
+en tout ou partie, et de l'exécuter dans un autre but que son évaluation privée.
+La consultation et la duplication (fork) sur GitHub ne sont permises que dans
+la mesure où les conditions d'utilisation de GitHub l'exigent.
+
+L'Œuvre est fournie « en l'état », sans garantie d'aucune sorte. Le titulaire
+des droits ne pourra être tenu responsable d'aucun dommage lié à l'Œuvre ou à
+son utilisation.
+
+Les composants tiers utilisés par l'Œuvre (crates Rust, polices et autres
+bibliothèques) restent sous leurs propres licences, que cette licence ne
+modifie pas.

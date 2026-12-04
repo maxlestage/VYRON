@@ -1,0 +1,106 @@
+//! The command palette: every command, found by typing a few letters.
+
+/// How well a query matches a title, if it does: higher is better.
+///
+/// The letters of the query must appear in the title in order; a letter at
+/// the start of a word, or right after the previous one, counts more.
+/// Case and accents do not matter.
+pub fn score(query: &str, title: &str) -> Option<i32> {
+    let query: Vec<char> = query
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(fold)
+        .collect();
+    if query.is_empty() {
+        return Some(0);
+    }
+    let title: Vec<char> = title.chars().map(fold).collect();
+    let mut score = 0;
+    let mut q = 0;
+    let mut last: Option<usize> = None;
+    for (i, c) in title.iter().enumerate() {
+        if q < query.len() && *c == query[q] {
+            let word_start = i == 0 || !title[i - 1].is_alphanumeric();
+            score += 1;
+            if word_start {
+                score += 8;
+            }
+            if last.is_some_and(|l| l + 1 == i) {
+                score += 5;
+            }
+            if i == 0 {
+                score += 3;
+            }
+            last = Some(i);
+            q += 1;
+        }
+    }
+    (q == query.len()).then(|| score * 4 - title.len() as i32 / 4)
+}
+
+/// A letter without its case or accent.
+fn fold(c: char) -> char {
+    let c = c.to_lowercase().next().unwrap_or(c);
+    match c {
+        'à' | 'á' | 'â' | 'ä' | 'ã' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'ö' | 'õ' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        'ñ' => 'n',
+        other => other,
+    }
+}
+
+/// The items that match a query, best first.
+pub fn filter<'a, T>(query: &str, items: &'a [T], title: impl Fn(&T) -> &str) -> Vec<&'a T> {
+    let mut found: Vec<(i32, usize, &T)> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| score(query, title(item)).map(|s| (s, i, item)))
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    found.into_iter().map(|(_, _, item)| item).collect()
+}
+
+/// The state of the palette while it is open.
+#[derive(Debug, Clone, Default)]
+pub struct PaletteState {
+    /// What was typed.
+    pub query: String,
+    /// The highlighted line.
+    pub selected: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_letters_in_order() {
+        assert!(score("sv", "Save").is_some());
+        assert!(score("vs", "Save").is_none());
+        assert!(score("", "anything").is_some());
+        assert!(
+            score("prefs", "Préférences").is_some(),
+            "accents do not matter"
+        );
+        assert!(score("OPEN", "open folder").is_some());
+    }
+
+    #[test]
+    fn word_starts_come_first() {
+        let items = [
+            "Close folder",
+            "Open folder",
+            "Open file",
+            "Toggle bottom panel",
+        ];
+        let found = filter("of", &items, |s| s);
+        assert_eq!(found[..2], [&"Open folder", &"Open file"]);
+        assert!(!found.contains(&&"Toggle bottom panel"));
+        let found = filter("save all", &["Save", "Save as…", "Save all"], |s| s);
+        assert_eq!(found[0], &"Save all");
+    }
+}
