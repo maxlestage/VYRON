@@ -22,6 +22,23 @@ apparence = {
   "/about": ["livre" 330]
 }
 
+## What floats behind the title of each page.
+scenes = {
+  "/features": ["⌘P" "Ctrl+D" "\{ \}" "fold ▸" "minimap" "⌥⇧↓" "/regex/" "diff" "undo" "Tab"]
+  "/languages": ["Rust" "Python" "Go" "TypeScript" "Swift" "Kotlin" "C++" "RYTHME" "Dart" "SQL"]
+  "/tools": ["$ cargo run" "git push" "F5" "zsh" "● break" "pwsh" "rebase -i" "F10" "stash" "bash"]
+  "/ai": ["✦" "</>" "Tab ⇥" "+ diff" "agent" "local" "explain()" "tests" "refactor" "Ollama"]
+  "/extensions": [".wasm" "sdk" "signed ✓" "sandbox" "v1.2.0" "fs: read" "api" "net: off" "install" "update"]
+  "/exclusives": ["graph" "timeline" "memory" "pipeline" "guardian" "build flow" "observatory" "parallel" "◉" "◆"]
+  "/architecture": ["vyron-core" "vyron-ui" "tokio" "serde" "egui" "wasmtime" "gitoxide" "tracing" "sqlite" "tree-sitter"]
+  "/performance": ["< 2 s" "< 500 ms" "< 100 ms" "0 lag" "60 fps" "index" "O(log n)" "⚡" "async" "rope"]
+  "/security": ["local" "sandbox" "signed ✓" "offline" "audit" "keys" "permissions" "no account" "log" "confirm"]
+  "/download": ["macOS" "Windows" "Linux" "arm64" "x86_64" "Apple Silicon" "Intel" "10 / 11" "native" "update"]
+  "/roadmap": ["01" "02" "03" "04" "05" "06" "07" "08" "09" "10"]
+  "/faq": ["?" "¿" "?" "…" "?" "!" "?" "¿" "?" "¡"]
+  "/about": ["Rust" "Rythme" "Facile" "VYRON" "✦" "2026" "IDE" "∞" "open" "local"]
+}
+
 fr = {
   accueil: "Accueil"
   precedent: "Précédent"
@@ -59,6 +76,7 @@ fr = {
     ["Quelle sera sa licence ?" "La décision reste ouverte : open source, propriétaire et commerciale, ou double licence, communautaire et professionnelle."]
     ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
+  faq_recherche: {placeholder: "Rechercher une question…" aucune: "Aucune question ne correspond." label: "Rechercher dans la FAQ" sur: "questions"}
   faq_plus: "Une autre question ? Posez-la sur GitHub."
   dl_etat_titre: "Pas encore de version à télécharger."
   dl_etat_texte: "VYRON est en phase 1 sur 10 : les fondations. Les installateurs natifs et les mises à jour arriveront en phase 10, la mise en production."
@@ -151,6 +169,7 @@ en = {
     ["What will its license be?" "The decision is still open: open source, proprietary and commercial, or a dual license, community and professional."]
     ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
   ]
+  faq_recherche: {placeholder: "Search a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
   faq_plus: "Another question? Ask it on GitHub."
   dl_etat_titre: "No release to download yet."
   dl_etat_texte: "VYRON is in phase 1 of 10: the foundations. Native installers and updates will come in phase 10, production."
@@ -243,6 +262,7 @@ es = {
     ["¿Cuál será su licencia?" "La decisión sigue abierta: código abierto, propietaria y comercial, o doble licencia, comunitaria y profesional."]
     ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
+  faq_recherche: {placeholder: "Buscar una pregunta…" aucune: "Ninguna pregunta coincide." label: "Buscar en la FAQ" sur: "preguntas"}
   faq_plus: "¿Otra pregunta? Hazla en GitHub."
   dl_etat_titre: "Todavía no hay versión para descargar."
   dl_etat_texte: "VYRON está en la fase 1 de 10: los cimientos. Los instaladores nativos y las actualizaciones llegarán en la fase 10, la puesta en producción."

@@ -40,6 +40,7 @@ end
 
 test "a page has its hero, its title and the pages around it"
   page = client.get("/en/ai").body
+  assert(page.contains("ph-scene scene-ai") "what floats behind the title")
   assert(page.contains("<h1 class=\"ph-title\"") "the title of the page")
   assert(page.contains("An assistant that understands the whole repository") "English texts")
   assert(page.contains("rel=\"prev\"") "the previous page")
@@ -52,7 +53,8 @@ test "the questions are answered"
   assert(page.contains("\"FAQPage\"") "the questions, for search engines")
   assert(client.get("/en/tools").body.contains("\"BreadcrumbList\"") "where a page is")
   assert(page.contains("¿Qué es VYRON?") "Spanish questions")
-  assert_eq(len(page.split("<details")) - 1 11)
+  assert_eq(len(page.split("class=\"faq-toggle\"")) - 1 11)
+  assert(page.contains("data-component=\"faq\"") "the questions can be searched")
 end
 
 test "the islands are on their pages"

@@ -1,0 +1,60 @@
+# The questions of VYRON: type to find one (in the question or its answer,
+# accents or not), touch a question to open its answer; one is open at a time.
+
+type Message = Tape(texte) | Basculer(i) | Vider
+
+fn init(props) = {t: props.textes faq: props.faq q: "" ouverte: None}
+
+fn _plat(texte) = texte
+  |> lower
+  |> replace_all("[éèêë]" "e")
+  |> replace_all("[àâäá]" "a")
+  |> replace_all("[îïí]" "i")
+  |> replace_all("[ôöó]" "o")
+  |> replace_all("[ùûüú]" "u")
+  |> replace_all("ç" "c")
+  |> replace_all("ñ" "n")
+  |> replace_all("[¿?¡!]" "")
+
+## The questions that hold every word typed, with their number.
+fn _trouvees(etat) = do
+  mots = split(_plat(etat.q))
+  etat.faq.enumerate.filter { |[_ [q r]]|
+    texte = _plat(q + " " + r)
+    mots.all { |m| contains(texte m) }
+  }
+end
+
+fn update(etat message) = match message
+  Tape(texte) -> {..etat q: texte ouverte: None}
+  Basculer(i) -> {..etat ouverte: (if etat.ouverte == Some(i) then None else Some(i))}
+  Vider -> {..etat q: "" ouverte: None}
+end
+
+fn _question(etat [i [q r]]) = do
+  ouverte = etat.ouverte == Some(i)
+  div({class: (if ouverte then "faq-item open" else "faq-item") style: {"--i": i % 4} key: text(i)}, [
+    button({type: "button" class: "faq-toggle" id: "faq-q-{i}" "aria-expanded": (if ouverte then "true" else "false") "aria-controls": "faq-a-{i}" on_click: Basculer(i)}, [
+      span({class: "faq-n"}, [if i < 9 then "0{i + 1}" else text(i + 1)])
+      span({class: "faq-q"}, [q])
+      span({class: "faq-plus" "aria-hidden": "true"}, [])
+    ])
+    div({class: "faq-panel" id: "faq-a-{i}" role: "region" "aria-labelledby": "faq-q-{i}"}, [div({class: "faq-a"}, [p([r])])])
+  ])
+end
+
+fn view(etat) = do
+  t = etat.t
+  trouvees = _trouvees(etat)
+  div({class: "faq-search"}, [
+    div({class: "faq-field" role: "search"}, [
+      span({class: "faq-loupe" "aria-hidden": "true"}, [])
+      h("input" {type: "search" value: etat.q placeholder: t.placeholder "aria-label": t.label autocomplete: "off" enterkeyhint: "search" on_input: Tape})
+      if etat.q == "" then span([]) else button({type: "button" class: "faq-clear" "aria-label": "×" on_click: Vider}, ["×"])
+    ])
+    p({class: "faq-count" role: "status"}, ["{len(trouvees)} / {len(etat.faq)} {t.sur}"])
+    if trouvees == [] then p({class: "faq-none"}, [t.aucune]) else div({class: "faq"} trouvees.map { |x| _question(etat x) })
+  ])
+end
+
+component = {name: "faq" init update view}

@@ -11,6 +11,7 @@ use mise_en_page
 use client/editeur
 use client/terminal
 use client/debogueur
+use client/faq
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -23,6 +24,9 @@ fn heros_page(lang pg) = do
       div({class: "ph-mesh"}, [span([]) span([]) span([])])
       div({class: "stars"}, (0..24).map { |i| span({style: {"--i": i "--x": "{i * 41 % 100}%" "--y": "{i * 67 % 100}%" "--d": "{2 + i % 4}s"}}, []) })
       div({class: "ph-rings"}, [span([]) span([]) span([])])
+      div({class: "ph-scene scene-" + slice(pg.chemin 1)} contenu.scenes[pg.chemin].enumerate.map { |[i mot]|
+        span({style: {"--i": i "--x": "{(i * 37 + 7) % 92}%" "--y": "{(i * 53 + 11) % 88}%" "--d": "{9 + i % 5 * 2}s" "--z": i % 3}}, [mot])
+      })
     ])
     div({class: "wrap ph-inner"}, [
       nav({class: "crumbs" "aria-label": c.accueil}, [
@@ -68,16 +72,11 @@ end
 
 # ── Sections that only one page has ─────────────────────────────────────
 
-fn faq(lang) = do
+fn questions(lang) = do
   c = contenu.contenu(lang)
   sections.bloc("questions" "section-faq" [
     div({class: "sr-only"}, [h2({id: "titre-questions"}, [contenu.page_info(lang "/faq").titre])])
-    div({class: "faq"} c.faq.enumerate.map { |[i [q r]]|
-      h("details" {class: "faq-item reveal" style: {"--i": i % 4} name: "faq"}, [
-        h("summary", [span({class: "faq-n"}, [if i < 9 then "0{i + 1}" else text(i + 1)]) span({class: "faq-q"}, [q]) span({class: "faq-plus" "aria-hidden": "true"}, [])])
-        div({class: "faq-a"}, [p([r])])
-      ])
-    })
+    div({class: "reveal"}, [island(faq.component {textes: c.faq_recherche faq: c.faq})])
     a({class: "btn btn-ghost faq-more reveal" href: mise_en_page.depot + "/issues" rel: "noopener"}, [icones.bulle c.faq_plus icones.fleche])
   ])
 end
@@ -178,7 +177,7 @@ fn _sujet(lang chemin) = do
     "/security" -> [sections.securite(seul)]
     "/download" -> [telechargement(lang) sections.plateformes(t)]
     "/roadmap" -> [sections.feuille(seul)]
-    "/faq" -> [faq(lang)]
+    "/faq" -> [questions(lang)]
     _ -> [a_propos(lang)]
   end
 end
