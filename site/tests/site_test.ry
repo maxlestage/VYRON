@@ -137,3 +137,22 @@ end
 test "the server says it is well"
   assert_eq(client.get("/health").json.status "ok")
 end
+
+test "the roadmap shows a real screenshot of phase 1, in three languages"
+  fr = client.get("/roadmap").body
+  assert(fr.contains("/static/img/phase1-1280.webp") "the screenshot")
+  assert(fr.contains("cran de VYRON : l") "a French description of it")
+  assert(fr.contains("Les fondations tournent déjà.") "its title")
+  assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
+  assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
+  assert_eq(client.get("/static/img/phase1-720.webp").status 200)
+end
+
+test "the technical decisions are locked, and say which option won"
+  fr = client.get("/architecture").body
+  assert(fr.contains("Les choix sont verrouillés.") "the new title")
+  assert_eq(len(fr.split("class=\"chosen\"")) - 1 5)
+  assert(fr.contains("Retenu") "the chosen option is named, not only colored")
+  assert(client.get("/en/architecture").body.contains("Chosen") "in English")
+  assert(client.get("/es/faq").body.contains("Propietaria: todos los derechos reservados.") "the FAQ gives the license")
+end

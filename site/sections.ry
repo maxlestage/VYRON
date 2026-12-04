@@ -359,13 +359,20 @@ fn feuille_criteres(t) = bloc("criteres" "" [
 
 # ── Decisions ───────────────────────────────────────────────────────────
 
+## One option of a decision: the chosen one says so, in words, not only in color.
+fn _option(t k choisi nom detail) = do
+  precision = if detail == "" then span([]) else small([detail])
+  badge = span({class: "chosen-badge"}, [icones.coche t.retenu])
+  if k == choisi then li({class: "chosen" style: {"--k": k}}, [badge strong([nom]) precision]) else li({class: "dropped" style: {"--k": k}}, [strong([nom]) precision])
+end
+
 fn decisions(t) = bloc("decisions" "" [
   intro(t "decisions" t.dec_eyebrow t.dec_titre t.dec_lead true)
-  div({class: "decisions"} t.decisions.enumerate.map { |[i [titre options]]|
+  div({class: "decisions"} t.decisions.enumerate.map { |[i [titre options choisi]]|
     div({class: "decision reveal" style: {"--i": i}}, [
       span({class: "decision-n"}, ["0{i + 1}"])
       h3([titre])
-      ul({class: "options"} options.enumerate.map { |[k [nom detail]]| li({style: {"--k": k}}, [strong([nom]) if detail == "" then span([]) else small([detail])]) })
+      ul({class: "options"} options.enumerate.map { |[k [nom detail]]| _option(t k choisi nom detail) })
     ])
   })
   blockquote({class: "advice reveal"}, [icones.etincelle p([t.conseil])])
