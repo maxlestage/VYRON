@@ -1,0 +1,16 @@
+[package]
+name = "vyron-terminal"
+description = "The terminal of VYRON: the user's shell in a pseudo-terminal (ConPTY on Windows), and the screen it draws, read by a complete VT emulator."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+alacritty_terminal.workspace = true
+
+[lints]
+workspace = true

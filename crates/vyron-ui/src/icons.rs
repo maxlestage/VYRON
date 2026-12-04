@@ -72,3 +72,5 @@ pub const REMOVE: &str = "\u{EB3B}";
 pub const DISCARD: &str = "\u{EAE2}";
 /// A question mark, for help.
 pub const QUESTION: &str = "\u{EB32}";
+/// A trash can.
+pub const TRASH: &str = "\u{EA81}";

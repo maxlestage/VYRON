@@ -18,9 +18,11 @@ vyron-filesystem = { path = "crates/vyron-filesystem" }
 vyron-editor = { path = "crates/vyron-editor" }
 vyron-ui = { path = "crates/vyron-ui" }
 vyron-git = { path = "crates/vyron-git" }
+vyron-terminal = { path = "crates/vyron-terminal" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"
+alacritty_terminal = { version = "0.26.0", default-features = false }
 egui_kittest = "0.38"
 serde = { version = "1.0.229", features = ["derive"] }
 toml = "1.2.3"

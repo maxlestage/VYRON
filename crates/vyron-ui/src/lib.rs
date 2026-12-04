@@ -17,6 +17,7 @@ pub mod look;
 pub mod matching;
 pub mod palette;
 pub mod project;
+pub mod terminal;
 pub mod view;
 pub mod workbench;
 

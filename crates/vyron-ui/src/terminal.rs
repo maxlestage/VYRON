@@ -1,0 +1,1354 @@
+//! The terminal of the bottom panel: shells in tabs, drawn cell by cell
+//! with the colors of the theme, the keyboard sent as programs expect it,
+//! the mouse for selecting, scrolling and opening what the text names.
+
+use crate::chrome::icon_button;
+use crate::icons;
+use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
+use crate::workbench::{BottomView, Workbench};
+use egui::{
+    Align2, Color32, CursorIcon, Event, EventFilter, FontFamily, FontId, Frame, Id, Key, Margin,
+    Modifiers, PointerButton, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
+};
+use std::path::PathBuf;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_settings::ThemeKind;
+use vyron_terminal::engine::index::{Column, Line, Point, Side};
+use vyron_terminal::engine::selection::{Selection, SelectionType};
+use vyron_terminal::engine::term::TermMode;
+use vyron_terminal::engine::term::cell::Flags;
+use vyron_terminal::engine::vte::ansi::{Color, CursorShape, Rgb};
+use vyron_terminal::keys::{self, Mods};
+use vyron_terminal::links::{self, Link};
+use vyron_terminal::{Colors, Notice, Session, Size, Start};
+
+/// Lines kept above the screen.
+const HISTORY: usize = 10_000;
+
+/// The id of the terminal: whichever tab is shown, the keyboard goes there.
+pub(crate) fn focus_id() -> Id {
+    Id::unique("vyron-terminal")
+}
+
+/// A terminal in its tab.
+pub(crate) struct Tab {
+    /// The shell, once started.
+    pub session: Option<Session>,
+    /// The title the program gave.
+    pub title: Option<String>,
+    /// Why the shell did not start.
+    pub error: Option<String>,
+    /// The folder it started in.
+    pub directory: Option<PathBuf>,
+    /// When the bell rang, on egui's clock.
+    pub bell: f64,
+    /// Text to run once the shell is there.
+    pub pending: Vec<String>,
+}
+
+impl Tab {
+    fn new(directory: Option<PathBuf>) -> Tab {
+        Tab {
+            session: None,
+            title: None,
+            error: None,
+            directory,
+            bell: f64::NEG_INFINITY,
+            pending: Vec::new(),
+        }
+    }
+
+    /// The name of the tab: the title of the program, or the shell's.
+    fn name(&self) -> String {
+        if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
+            return t.clone();
+        }
+        shell_name()
+    }
+
+    fn exited(&self) -> Option<Option<i32>> {
+        self.session.as_ref().and_then(Session::exited)
+    }
+}
+
+fn shell_name() -> String {
+    let shell = if cfg!(windows) {
+        "powershell".to_owned()
+    } else {
+        std::env::var("SHELL").unwrap_or_else(|_| "sh".to_owned())
+    };
+    shell
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or("sh")
+        .trim_end_matches(".exe")
+        .to_owned()
+}
+
+/// The terminals.
+#[derive(Default)]
+pub(crate) struct TerminalState {
+    /// The tabs.
+    pub tabs: Vec<Tab>,
+    /// The tab shown.
+    pub active: usize,
+    /// Give it the keyboard at the next frame.
+    pub focus: bool,
+    /// The terminal has the keyboard.
+    pub focused: bool,
+    /// The help card is open.
+    pub help: bool,
+    /// The last one was closed on purpose: do not open one by itself.
+    pub closed: bool,
+    /// Wheel movement not yet a whole line.
+    wheel: f32,
+    /// A mouse button held, as reported to the program.
+    held: Option<u8>,
+}
+
+/// The colors of the terminal, from the theme: the usual ANSI colors,
+/// moved towards those the theme gives errors, success, warnings and info.
+fn ansi_colors(p: &Palette, dark: bool) -> Colors {
+    let rgb = |c: Color32| Rgb {
+        r: c.r(),
+        g: c.g(),
+        b: c.b(),
+    };
+    let hex = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
+    let base: [u32; 16] = if dark {
+        [
+            0x1d1f26, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc8ccd4,
+            0x5c6370, 0xf07a84, 0xa9d68a, 0xf0cc8a, 0x7cc0f7, 0xd68fe8, 0x6fcbd6, 0xffffff,
+        ]
+    } else {
+        [
+            0x1f2328, 0xc4314b, 0x1a7f37, 0x9a6700, 0x0b5cc2, 0x8250df, 0x1b7c83, 0x6e7781,
+            0x57606a, 0xd94f63, 0x2a9a4a, 0xb88200, 0x2f74d0, 0x9a6ee8, 0x2a929a, 0x8c959f,
+        ]
+    };
+    let mut ansi: [Rgb; 16] = std::array::from_fn(|i| rgb(hex(base[i])));
+    for (i, theme) in [(1, p.error), (2, p.success), (3, p.warning), (4, p.info)] {
+        ansi[i] = rgb(mix(hex(base[i]), theme, 0.5));
+        ansi[i + 8] = rgb(mix(hex(base[i + 8]), theme, 0.35));
+    }
+    ansi[5] = rgb(mix(hex(base[5]), p.accent, 0.35));
+    Colors {
+        foreground: rgb(p.text),
+        background: rgb(p.surface),
+        cursor: rgb(p.caret),
+        ansi,
+    }
+}
+
+fn color32(c: Rgb) -> Color32 {
+    Color32::from_rgb(c.r, c.g, c.b)
+}
+
+impl Workbench {
+    fn terminal_folder(&self) -> Option<PathBuf> {
+        self.tree
+            .as_ref()
+            .map(|t| t.root().to_path_buf())
+            .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()))
+    }
+
+    /// Shows the terminal and gives it the keyboard; opens one if there is
+    /// none.
+    pub(crate) fn show_terminal(&mut self) {
+        self.bottom = BottomView::Terminal;
+        if !self.settings.layout.bottom_panel {
+            self.change_settings(|s| s.layout.bottom_panel = true);
+        }
+        if self.terminal.tabs.is_empty() {
+            self.terminal_new();
+        }
+        self.terminal.focus = true;
+    }
+
+    /// Opens another terminal.
+    pub(crate) fn terminal_new(&mut self) {
+        let folder = self.terminal_folder();
+        self.terminal.tabs.push(Tab::new(folder));
+        self.terminal.active = self.terminal.tabs.len() - 1;
+        self.terminal.closed = false;
+        self.bottom = BottomView::Terminal;
+        if !self.settings.layout.bottom_panel {
+            self.change_settings(|s| s.layout.bottom_panel = true);
+        }
+        self.terminal.focus = true;
+    }
+
+    /// `Ctrl+\``: to the terminal, or back to the code when it already
+    /// has the keyboard.
+    pub(crate) fn terminal_toggle(&mut self) {
+        let shown = self.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
+        if shown && self.terminal.focused {
+            self.change_settings(|s| s.layout.bottom_panel = false);
+            self.focus_editor = self.active.is_some();
+        } else {
+            self.show_terminal();
+        }
+    }
+
+    /// Closes a terminal, and stops its shell.
+    pub(crate) fn terminal_close(&mut self, index: usize) {
+        if index >= self.terminal.tabs.len() {
+            return;
+        }
+        self.terminal.tabs.remove(index);
+        let t = &mut self.terminal;
+        if t.active >= t.tabs.len() {
+            t.active = t.tabs.len().saturating_sub(1);
+        } else if t.active > index {
+            t.active -= 1;
+        }
+        if t.tabs.is_empty() {
+            t.closed = true;
+            self.focus_editor = self.active.is_some();
+        } else {
+            t.focus = true;
+        }
+    }
+
+    /// Empties the screen and the history of the terminal shown.
+    pub(crate) fn terminal_clear(&mut self) {
+        let t = &mut self.terminal;
+        if let Some(s) = t.tabs.get(t.active).and_then(|tab| tab.session.as_ref()) {
+            s.clear();
+        }
+        t.focus = true;
+    }
+
+    /// Sends the selected text, or the line of the caret, and runs it.
+    pub(crate) fn terminal_run_selection(&mut self) {
+        let Some(doc) = self.active_document() else {
+            let t = self.strings();
+            self.say(Level::Warn, t.term_nothing_to_run.to_owned());
+            return;
+        };
+        let mut text = doc.buffer.selected_text();
+        if text.is_empty() {
+            let (line, _) = doc.buffer.caret_position();
+            let rope = doc.buffer.rope();
+            if line < rope.len_lines() {
+                text = rope.line(line).to_string();
+            }
+        }
+        let text = text.trim_end_matches(['\n', '\r']).to_owned();
+        if text.trim().is_empty() {
+            return;
+        }
+        self.show_terminal();
+        let t = &mut self.terminal;
+        if let Some(tab) = t.tabs.get_mut(t.active) {
+            match &tab.session {
+                Some(s) if s.exited().is_none() => {
+                    s.paste(&text);
+                    s.write(b"\r".to_vec());
+                }
+                _ => tab.pending.push(text),
+            }
+        }
+    }
+
+    /// Reads what the shells reported.
+    pub(crate) fn terminal_poll(&mut self, ctx: &egui::Context) {
+        let dark = self.theme().kind == ThemeKind::Dark;
+        let palette = ansi_colors(&Palette::of(self.theme()), dark);
+        let now = ctx.input(|i| i.time);
+        let mut said = Vec::new();
+        for tab in &mut self.terminal.tabs {
+            let Some(session) = &mut tab.session else {
+                continue;
+            };
+            for notice in session.update(&palette) {
+                match notice {
+                    Notice::Title(title) => tab.title = Some(title),
+                    Notice::ResetTitle => tab.title = None,
+                    Notice::Copy(text) => ctx.copy_text(text),
+                    Notice::Bell => {
+                        tab.bell = now;
+                        ctx.request_repaint_after(std::time::Duration::from_millis(400));
+                    }
+                    Notice::Exited(code) => said.push(code),
+                }
+            }
+            if !tab.pending.is_empty() && session.exited().is_none() {
+                for text in std::mem::take(&mut tab.pending) {
+                    session.paste(&text);
+                    session.write(b"\r".to_vec());
+                }
+            }
+        }
+        if !said.is_empty() {
+            ctx.request_repaint();
+        }
+    }
+}
+
+// ── Header ─────────────────────────────────────────────────────────────
+
+/// The tabs of the terminals and their buttons, in the header of the
+/// bottom panel (drawn from right to left).
+pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    if icon_button(
+        ui,
+        icons::QUESTION,
+        t.term_help_button,
+        24.0,
+        wb.terminal.help,
+        colors,
+    )
+    .clicked()
+    {
+        wb.terminal.help ^= true;
+        wb.terminal.focus = true;
+    }
+    if !wb.terminal.tabs.is_empty() {
+        if icon_button(ui, icons::TRASH, t.term_kill, 24.0, false, colors).clicked() {
+            let i = wb.terminal.active;
+            wb.terminal_close(i);
+        }
+        if icon_button(ui, icons::CLEAR, t.term_clear, 24.0, false, colors).clicked() {
+            wb.terminal_clear();
+        }
+    }
+    if icon_button(ui, icons::ADD, t.term_new, 24.0, false, colors).clicked() {
+        wb.terminal_new();
+    }
+    if wb.terminal.tabs.len() < 2 {
+        return;
+    }
+    ui.add_space(6.0);
+    let now = ui.input(|i| i.time);
+    let mut close = None;
+    for i in (0..wb.terminal.tabs.len()).rev() {
+        let tab = &wb.terminal.tabs[i];
+        let active = i == wb.terminal.active;
+        let ringing = now - tab.bell < 0.4;
+        let mut name = tab.name();
+        if name.chars().count() > 18 {
+            name = name.chars().take(17).collect::<String>() + "…";
+        }
+        let ended = tab.exited().is_some();
+        let fill = if active {
+            mix(colors.surface_alt, colors.accent, 0.14)
+        } else if ringing {
+            mix(colors.surface_alt, colors.warning, 0.3)
+        } else {
+            colors.surface_alt
+        };
+        let text_color = if active {
+            colors.text
+        } else {
+            colors.text_muted
+        };
+        let r = Frame::new()
+            .fill(fill)
+            .corner_radius(6)
+            .inner_margin(Margin::symmetric(6, 2))
+            .show(ui, |ui| {
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let label = RichText::new(format!("{}  {name}", icons::TERMINAL))
+                        .size(12.0)
+                        .color(text_color);
+                    let label = if ended { label.strikethrough() } else { label };
+                    let r = ui.add(egui::Label::new(label).sense(Sense::click()));
+                    let x = ui.add(
+                        egui::Label::new(RichText::new(icons::CLOSE).size(11.0).color(text_color))
+                            .sense(Sense::click()),
+                    );
+                    if x.on_hover_text(t.term_kill).clicked() {
+                        close = Some(i);
+                    }
+                    r
+                })
+                .inner
+            })
+            .inner;
+        if r.clicked() {
+            wb.terminal.active = i;
+            wb.terminal.focus = true;
+        }
+        if r.middle_clicked() {
+            close = Some(i);
+        }
+    }
+    if let Some(i) = close {
+        wb.terminal_close(i);
+    }
+}
+
+// ── Body ───────────────────────────────────────────────────────────────
+
+/// The terminal shown, filling the panel.
+pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    if wb.terminal.tabs.is_empty() {
+        if wb.terminal.closed {
+            empty(wb, ui, t, colors);
+            return;
+        }
+        wb.terminal_new();
+    }
+    if wb.terminal.active >= wb.terminal.tabs.len() {
+        wb.terminal.active = 0;
+    }
+    if wb.terminal.help {
+        help_card(wb, ui, t, colors);
+    }
+    let size = wb.settings.appearance.editor_font_size;
+    let font = FontId::monospace(size);
+    let italic = FontId::new(size, FontFamily::Name(MONO_ITALIC_FAMILY.into()));
+    let (row_h, cell_w) = ui.fonts_mut(|f| (f.row_height(&font).ceil(), f.glyph_width(&font, '0')));
+    let rect = ui.available_rect_before_wrap();
+    let rect = Rect::from_min_size(rect.min, vec2(rect.width(), rect.height().max(row_h)));
+    ui.allocate_rect(rect, Sense::hover());
+    let id = focus_id();
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, t.terminal));
+    let origin = rect.min + vec2(6.0, 2.0);
+    let columns = ((rect.width() - 12.0) / cell_w).floor().max(2.0) as u16;
+    let lines = ((rect.height() - 4.0) / row_h).floor().max(1.0) as u16;
+    let grid = Size {
+        columns,
+        lines,
+        cell_width: cell_w.round() as u16,
+        cell_height: row_h as u16,
+    };
+
+    // Starts the shell of the tab once its size is known.
+    let waker = wb.waker();
+    let tab = &mut wb.terminal.tabs[wb.terminal.active];
+    if tab.session.is_none() && tab.error.is_none() {
+        let start = Start {
+            directory: tab.directory.clone(),
+            shell: None,
+            history: HISTORY,
+        };
+        match Session::start(&start, grid, waker) {
+            Ok(s) => tab.session = Some(s),
+            Err(e) => tab.error = Some(e.to_string()),
+        }
+    }
+    if let Some(error) = tab.error.clone() {
+        failed(wb, ui, rect, &error, t, colors);
+        return;
+    }
+    let Some(session) = tab.session.as_mut() else {
+        return;
+    };
+    session.resize(grid);
+
+    if std::mem::take(&mut wb.terminal.focus) {
+        response.request_focus();
+    }
+    if response.clicked() || response.drag_started() {
+        response.request_focus();
+    }
+    let focused = response.has_focus();
+    wb.terminal.focused = focused;
+
+    let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
+    let geometry = Geometry {
+        origin,
+        cell_w,
+        row_h,
+        columns,
+        lines,
+    };
+    let restart = keyboard(wb, ui, focused, mac);
+    if restart {
+        let t = &mut wb.terminal;
+        if let Some(tab) = t.tabs.get_mut(t.active) {
+            tab.session = None;
+            tab.title = None;
+        }
+        ui.ctx().request_repaint();
+        return;
+    }
+    let link = mouse(wb, ui, &response, &geometry, mac, t);
+    if let Some(link) = link {
+        open_link(wb, ui, link, t);
+    }
+
+    let dark = wb.theme().kind == ThemeKind::Dark;
+    let palette = ansi_colors(colors, dark);
+    let tab = &wb.terminal.tabs[wb.terminal.active];
+    let Some(session) = tab.session.as_ref() else {
+        return;
+    };
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, color32(palette.background));
+    let offset = draw(
+        session, &painter, &geometry, &palette, colors, &font, &italic, focused,
+    );
+
+    // Scrolled up: a way back down.
+    if offset > 0 {
+        let text = fill(t.term_bottom, &[&offset]);
+        let galley = painter.layout_no_wrap(
+            format!("{}  {text}", icons::CHEVRON_DOWN),
+            FontId::proportional(12.0),
+            colors.text,
+        );
+        let pill = Rect::from_min_size(
+            pos2(
+                rect.right() - galley.size().x - 34.0,
+                rect.bottom() - galley.size().y - 20.0,
+            ),
+            galley.size() + vec2(20.0, 10.0),
+        );
+        let r = ui.interact(pill, id.with("bottom"), Sense::click());
+        painter.rect(
+            pill,
+            8.0,
+            if r.hovered() {
+                mix(colors.surface_alt, colors.accent, 0.3)
+            } else {
+                colors.surface_alt
+            },
+            Stroke::new(1.0, colors.border),
+            egui::StrokeKind::Inside,
+        );
+        painter.galley(pill.min + vec2(10.0, 5.0), galley, colors.text);
+        if r.clicked() {
+            session.scroll_to_bottom();
+            wb.terminal.focus = true;
+        }
+    }
+
+    // The shell ended: what now.
+    if let Some(code) = tab.exited() {
+        let text = match code {
+            Some(c) => fill(t.term_exited, &[&c]),
+            None => t.term_exited_plain.to_owned(),
+        };
+        let band = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 30.0), rect.max);
+        painter.rect_filled(band, 0.0, mix(colors.surface_alt, colors.warning, 0.12));
+        painter.text(
+            pos2(band.left() + 10.0, band.center().y),
+            Align2::LEFT_CENTER,
+            format!("{}  {text}  {}", icons::INFO, t.term_restart_hint),
+            FontId::proportional(12.5),
+            colors.text,
+        );
+    }
+}
+
+/// Where the cells are.
+struct Geometry {
+    origin: Pos2,
+    cell_w: f32,
+    row_h: f32,
+    columns: u16,
+    lines: u16,
+}
+
+impl Geometry {
+    /// The cell under a point of the screen (row of the screen, column), and
+    /// on which half of it.
+    fn cell(&self, pos: Pos2) -> (usize, usize, Side) {
+        let x = (pos.x - self.origin.x) / self.cell_w;
+        let y = (pos.y - self.origin.y) / self.row_h;
+        let column = (x.max(0.0) as usize).min(self.columns as usize - 1);
+        let row = (y.max(0.0) as usize).min(self.lines as usize - 1);
+        let side = if x - x.floor() < 0.5 {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        (row, column, side)
+    }
+}
+
+fn point(row: usize, column: usize, offset: usize) -> Point {
+    Point::new(Line(row as i32 - offset as i32), Column(column))
+}
+
+fn empty(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    ui.add_space(10.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new(icons::TERMINAL)
+                .size(26.0)
+                .color(colors.text_muted),
+        );
+        ui.add_space(4.0);
+        ui.label(RichText::new(t.term_none).strong().color(colors.text));
+        ui.add_space(2.0);
+        ui.label(
+            RichText::new(t.term_none_help)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        ui.add_space(8.0);
+        if ui
+            .button(format!("{}  {}", icons::ADD, t.term_open))
+            .on_hover_text(t.term_new)
+            .clicked()
+        {
+            wb.terminal_new();
+        }
+    });
+}
+
+fn failed(wb: &mut Workbench, ui: &mut Ui, rect: Rect, error: &str, t: &Strings, colors: &Palette) {
+    let mut retry = false;
+    ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink(12.0)), |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(icons::ERROR).color(colors.error));
+            ui.label(RichText::new(fill(t.term_failed, &[&error])).color(colors.text));
+        });
+        ui.label(
+            RichText::new(t.term_failed_help)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        ui.add_space(6.0);
+        retry = ui.button(t.term_retry).clicked();
+    });
+    if retry {
+        let t = &mut wb.terminal;
+        if let Some(tab) = t.tabs.get_mut(t.active) {
+            tab.error = None;
+        }
+    }
+}
+
+fn help_card(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    Frame::new()
+        .fill(mix(colors.surface_alt, colors.accent, 0.06))
+        .stroke(Stroke::new(1.0, mix(colors.border, colors.accent, 0.25)))
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(icons::LIGHTBULB).color(colors.accent));
+                ui.label(RichText::new(t.term_help_title).strong().color(colors.text));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if icon_button(ui, icons::CLOSE, t.close, 20.0, false, colors).clicked() {
+                        wb.terminal.help = false;
+                    }
+                });
+            });
+            for line in t.term_help.lines() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("•").color(colors.accent));
+                    ui.label(RichText::new(line).size(12.5).color(colors.text_muted));
+                });
+            }
+        });
+    ui.add_space(4.0);
+}
+
+// ── Keyboard ───────────────────────────────────────────────────────────
+
+fn egui_key(key: Key) -> Option<keys::Key> {
+    use keys::Key as K;
+    Some(match key {
+        Key::Enter => K::Enter,
+        Key::Backspace => K::Backspace,
+        Key::Tab => K::Tab,
+        Key::Escape => K::Escape,
+        Key::ArrowUp => K::Up,
+        Key::ArrowDown => K::Down,
+        Key::ArrowLeft => K::Left,
+        Key::ArrowRight => K::Right,
+        Key::Home => K::Home,
+        Key::End => K::End,
+        Key::PageUp => K::PageUp,
+        Key::PageDown => K::PageDown,
+        Key::Insert => K::Insert,
+        Key::Delete => K::Delete,
+        Key::F1 => K::F(1),
+        Key::F2 => K::F(2),
+        Key::F3 => K::F(3),
+        Key::F4 => K::F(4),
+        Key::F5 => K::F(5),
+        Key::F6 => K::F(6),
+        Key::F7 => K::F(7),
+        Key::F8 => K::F(8),
+        Key::F9 => K::F(9),
+        Key::F10 => K::F(10),
+        Key::F11 => K::F(11),
+        Key::F12 => K::F(12),
+        Key::Space => K::Char(' '),
+        Key::OpenBracket => K::Char('['),
+        Key::CloseBracket => K::Char(']'),
+        Key::Backslash => K::Char('\\'),
+        Key::Minus => K::Char('-'),
+        Key::Slash => K::Char('/'),
+        Key::Questionmark => K::Char('?'),
+        Key::Backtick => K::Char('`'),
+        k => {
+            let name = k.name();
+            let mut chars = name.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) if c.is_ascii_alphanumeric() => K::Char(c.to_ascii_lowercase()),
+                _ => return None,
+            }
+        }
+    })
+}
+
+/// Sends the keyboard to the shell. Returns true when a new shell should
+/// start (Enter after the old one ended).
+fn keyboard(wb: &mut Workbench, ui: &mut Ui, focused: bool, mac: bool) -> bool {
+    if !focused {
+        return false;
+    }
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            focus_id(),
+            EventFilter {
+                tab: true,
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+            },
+        )
+    });
+    let t = &mut wb.terminal;
+    let Some(session) = t.tabs.get(t.active).and_then(|tab| tab.session.as_ref()) else {
+        return false;
+    };
+    let ended = session.exited().is_some();
+    let mut restart = false;
+    let mut copied = None;
+    let lines = session.size().lines as i32;
+    ui.input_mut(|i| {
+        let held = i.modifiers;
+        i.events.retain(|event| {
+            if ended {
+                // Enter starts a new shell; nothing else is sent.
+                if let Event::Key {
+                    key: Key::Enter,
+                    pressed: true,
+                    ..
+                } = event
+                {
+                    restart = true;
+                }
+                return !matches!(event, Event::Key { .. } | Event::Text(_));
+            }
+            match event {
+                Event::Text(text) => {
+                    if held.alt && !mac {
+                        let mut bytes = vec![0x1b];
+                        bytes.extend_from_slice(text.as_bytes());
+                        session.scroll_to_bottom();
+                        session.write(bytes);
+                    } else {
+                        session.type_text(text);
+                    }
+                    false
+                }
+                Event::Ime(egui::ImeEvent::Commit(text)) => {
+                    session.type_text(text);
+                    false
+                }
+                Event::Paste(text) => {
+                    session.paste(text);
+                    false
+                }
+                Event::Copy => {
+                    let selected = session.lock().selection_to_string();
+                    match selected.filter(|s| !s.is_empty()) {
+                        Some(s) => {
+                            copied = Some(s);
+                            session.lock().selection = None;
+                        }
+                        None if !mac => {
+                            session.key(keys::Key::Char('c'), ctrl());
+                        }
+                        None => {}
+                    }
+                    false
+                }
+                Event::Cut => {
+                    if !mac {
+                        session.key(keys::Key::Char('x'), ctrl());
+                    }
+                    false
+                }
+                Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } => !key_event(session, *key, *modifiers, mac, lines, &mut copied),
+                _ => true,
+            }
+        });
+    });
+    if let Some(text) = copied {
+        ui.ctx().copy_text(text);
+    }
+    restart
+}
+
+fn ctrl() -> Mods {
+    Mods {
+        shift: false,
+        ctrl: true,
+        alt: false,
+    }
+}
+
+/// A key pressed; true when the terminal used it.
+fn key_event(
+    session: &Session,
+    key: Key,
+    m: Modifiers,
+    mac: bool,
+    lines: i32,
+    copied: &mut Option<String>,
+) -> bool {
+    // The keys of the window (Command on a Mac) are not the shell's.
+    if m.mac_cmd {
+        if key == Key::K {
+            session.clear();
+            return true;
+        }
+        return false;
+    }
+    // Shift with the page keys moves in the history.
+    if m.shift && !m.ctrl && !m.alt {
+        match key {
+            Key::PageUp => {
+                session.scroll(lines - 1);
+                return true;
+            }
+            Key::PageDown => {
+                session.scroll(-(lines - 1));
+                return true;
+            }
+            _ => {}
+        }
+    }
+    // Control+Shift+C copies, as in the terminals of Linux.
+    if m.ctrl && m.shift && key == Key::C && !mac {
+        if let Some(s) = session.lock().selection_to_string() {
+            *copied = Some(s);
+        }
+        return true;
+    }
+    let Some(k) = egui_key(key) else {
+        return false;
+    };
+    // Text is sent by the text events; only Control makes a letter a key.
+    if matches!(k, keys::Key::Char(_)) && !m.ctrl {
+        return false;
+    }
+    let mods = Mods {
+        shift: m.shift,
+        ctrl: m.ctrl,
+        alt: m.alt,
+    };
+    session.key(k, mods)
+}
+
+// ── Mouse ──────────────────────────────────────────────────────────────
+
+/// Selection, scrolling, the mouse of full-screen programs, links. Returns
+/// the link to open.
+fn mouse(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    response: &egui::Response,
+    g: &Geometry,
+    mac: bool,
+    t: &Strings,
+) -> Option<Link> {
+    let state = &mut wb.terminal;
+    let tab = state.tabs.get(state.active)?;
+    let session = tab.session.as_ref()?;
+    let (mode, offset) = {
+        let term = session.lock();
+        (*term.mode(), term.grid().display_offset())
+    };
+    let modifiers = ui.input(|i| i.modifiers);
+    let reporting = mode.intersects(TermMode::MOUSE_MODE) && !modifiers.shift;
+    let hover = response.hover_pos();
+
+    // The wheel.
+    if let Some(pos) = hover {
+        let delta = ui.input(|i| i.smooth_scroll_delta.y);
+        if delta != 0.0 {
+            state.wheel += delta / g.row_h;
+            let steps = state.wheel.trunc() as i32;
+            state.wheel -= steps as f32;
+            if steps != 0 {
+                let (row, column, _) = g.cell(pos);
+                if reporting {
+                    let button = if steps > 0 { 64 } else { 65 };
+                    for _ in 0..steps.unsigned_abs().min(10) {
+                        report(session, mode, button, modifiers, column, row, true);
+                    }
+                } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+                    let key = if steps > 0 {
+                        keys::Key::Up
+                    } else {
+                        keys::Key::Down
+                    };
+                    for _ in 0..steps.unsigned_abs().min(10) {
+                        session.key(key, Mods::default());
+                    }
+                } else {
+                    session.scroll(steps * 3);
+                }
+            }
+        }
+    }
+
+    // Programs that ask for the mouse get it (Shift keeps it for selecting).
+    if reporting {
+        let events = ui.input(|i| i.events.clone());
+        for event in events {
+            match event {
+                Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers,
+                } if response.rect.contains(pos) => {
+                    let b = match button {
+                        PointerButton::Primary => 0,
+                        PointerButton::Middle => 1,
+                        PointerButton::Secondary => 2,
+                        _ => continue,
+                    };
+                    let (row, column, _) = g.cell(pos);
+                    report(session, mode, b, modifiers, column, row, pressed);
+                    state.held = pressed.then_some(b);
+                }
+                Event::PointerMoved(pos)
+                    if response.rect.contains(pos)
+                        && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) =>
+                {
+                    if let Some(b) = state.held {
+                        let (row, column, _) = g.cell(pos);
+                        report(session, mode, 32 + b, modifiers, column, row, true);
+                    } else if mode.contains(TermMode::MOUSE_MOTION) {
+                        let (row, column, _) = g.cell(pos);
+                        report(session, mode, 35, modifiers, column, row, true);
+                    }
+                }
+                _ => {}
+            }
+        }
+        return None;
+    }
+
+    // Selecting.
+    let selecting = |ty: SelectionType, pos: Pos2| {
+        let (row, column, side) = g.cell(pos);
+        let mut term = session.lock();
+        term.selection = Some(Selection::new(ty, point(row, column, offset), side));
+    };
+    if response.triple_clicked() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            selecting(SelectionType::Lines, pos);
+        }
+    } else if response.double_clicked() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            selecting(SelectionType::Semantic, pos);
+        }
+    } else if response.drag_started_by(PointerButton::Primary) {
+        if let Some(pos) = ui.input(|i| i.pointer.press_origin()) {
+            selecting(SelectionType::Simple, pos);
+        }
+    } else if response.dragged_by(PointerButton::Primary)
+        && let Some(pos) = response.interact_pointer_pos()
+    {
+        let (row, column, side) = g.cell(pos);
+        let mut term = session.lock();
+        if let Some(sel) = term.selection.as_mut() {
+            sel.update(point(row, column, offset), side);
+        }
+        // Dragging past an edge scrolls.
+        if pos.y < response.rect.top() {
+            term.scroll_display(vyron_terminal::engine::grid::Scroll::Delta(1));
+        } else if pos.y > response.rect.bottom() {
+            term.scroll_display(vyron_terminal::engine::grid::Scroll::Delta(-1));
+        }
+    }
+
+    // Links, with Control (Command on a Mac).
+    let link_held = if mac {
+        modifiers.mac_cmd
+    } else {
+        modifiers.ctrl
+    };
+    let mut open = None;
+    if link_held && let Some(pos) = hover {
+        let (row, column, _) = g.cell(pos);
+        if let Some(link) = links::at(&session.line_text(row), column) {
+            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            response.clone().on_hover_text_at_pointer(t.term_open_hint);
+            if response.clicked() {
+                open = Some(link);
+            }
+        }
+    } else if response.clicked_by(PointerButton::Primary)
+        && !response.double_clicked()
+        && !response.triple_clicked()
+    {
+        session.lock().selection = None;
+    }
+
+    // The menu of the right button.
+    let has_selection = session
+        .lock()
+        .selection
+        .as_ref()
+        .is_some_and(|s| !s.is_empty());
+    let mut action = None;
+    response.context_menu(|ui| {
+        if ui
+            .add_enabled(has_selection, egui::Button::new(t.term_copy))
+            .clicked()
+        {
+            action = Some(0);
+            ui.close();
+        }
+        ui.label(RichText::new(t.term_paste_hint).size(12.0).weak());
+        ui.separator();
+        if ui.button(t.term_clear).clicked() {
+            action = Some(1);
+            ui.close();
+        }
+        if ui.button(t.term_new).clicked() {
+            action = Some(2);
+            ui.close();
+        }
+        if ui.button(t.term_kill).clicked() {
+            action = Some(3);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(t.term_help_button).clicked() {
+            action = Some(4);
+            ui.close();
+        }
+    });
+    match action {
+        Some(0) => {
+            if let Some(s) = session.lock().selection_to_string() {
+                ui.ctx().copy_text(s);
+            }
+        }
+        Some(1) => wb.terminal_clear(),
+        Some(2) => wb.terminal_new(),
+        Some(3) => {
+            let i = wb.terminal.active;
+            wb.terminal_close(i);
+        }
+        Some(4) => wb.terminal.help = true,
+        _ => {}
+    }
+    open
+}
+
+/// Tells a program about the mouse, as xterm does.
+fn report(
+    session: &Session,
+    mode: TermMode,
+    button: u8,
+    m: Modifiers,
+    column: usize,
+    row: usize,
+    pressed: bool,
+) {
+    let mut code = button;
+    if m.shift {
+        code += 4;
+    }
+    if m.alt {
+        code += 8;
+    }
+    if m.ctrl {
+        code += 16;
+    }
+    if mode.contains(TermMode::SGR_MOUSE) {
+        let end = if pressed { 'M' } else { 'm' };
+        session.write(format!("\x1b[<{code};{};{}{end}", column + 1, row + 1).into_bytes());
+    } else {
+        // The old encoding: one byte each, released buttons are 3.
+        let code = if pressed || button >= 64 { code } else { 3 };
+        let at = |v: usize| (32 + 1 + v).min(255) as u8;
+        session.write(vec![0x1b, b'[', b'M', 32 + code, at(column), at(row)]);
+    }
+}
+
+fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
+    match link {
+        Link::Url(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+        Link::File { path, line, column } => {
+            let given = PathBuf::from(&path);
+            let tab_dir = wb
+                .terminal
+                .tabs
+                .get(wb.terminal.active)
+                .and_then(|t| t.directory.clone());
+            let candidates = if given.is_absolute() {
+                vec![given]
+            } else {
+                [tab_dir, wb.terminal_folder()]
+                    .into_iter()
+                    .flatten()
+                    .map(|d| d.join(&given))
+                    .collect()
+            };
+            match candidates.into_iter().find(|p| p.is_file()) {
+                Some(found) => {
+                    let line = line.unwrap_or(1).saturating_sub(1);
+                    let column = column.unwrap_or(1).saturating_sub(1);
+                    wb.open_at(found, line, column);
+                }
+                None => wb.say(Level::Warn, fill(t.term_not_found, &[&path])),
+            }
+        }
+    }
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────
+
+/// A piece of a line drawn in one go.
+struct Run {
+    row: usize,
+    column: usize,
+    text: String,
+    color: Color32,
+    italic: bool,
+    bold: bool,
+    underline: bool,
+    strike: bool,
+}
+
+/// Draws the screen; returns how far up in the history it is.
+#[allow(clippy::too_many_arguments)]
+fn draw(
+    session: &Session,
+    painter: &egui::Painter,
+    g: &Geometry,
+    k: &Colors,
+    colors: &Palette,
+    font: &FontId,
+    italic: &FontId,
+    focused: bool,
+) -> usize {
+    let term = session.lock();
+    let content = term.renderable_content();
+    let offset = content.display_offset;
+    let changed = content.colors;
+    let selection = content.selection;
+    let cursor = content.cursor;
+    let default_bg = k.background;
+    let selected_bg = colors.selection;
+    let cell_rect = |row: usize, column: usize, width: usize| {
+        Rect::from_min_size(
+            pos2(
+                g.origin.x + column as f32 * g.cell_w,
+                g.origin.y + row as f32 * g.row_h,
+            ),
+            vec2(g.cell_w * width as f32, g.row_h),
+        )
+    };
+    let paint_run = |run: &Run| {
+        if run.text.trim().is_empty() && !run.underline && !run.strike {
+            return;
+        }
+        let rect = cell_rect(run.row, run.column, run.text.chars().count());
+        let f = if run.italic { italic } else { font };
+        painter.text(rect.min, Align2::LEFT_TOP, &run.text, f.clone(), run.color);
+        if run.bold {
+            painter.text(
+                rect.min + vec2(0.6, 0.0),
+                Align2::LEFT_TOP,
+                &run.text,
+                f.clone(),
+                run.color,
+            );
+        }
+        if run.underline {
+            let y = rect.bottom() - 2.0;
+            painter.hline(rect.x_range(), y, Stroke::new(1.0, run.color));
+        }
+        if run.strike {
+            painter.hline(rect.x_range(), rect.center().y, Stroke::new(1.0, run.color));
+        }
+    };
+
+    let mut run: Option<Run> = None;
+    let mut bg_run: Option<(usize, usize, usize, Color32)> = None;
+    let flush_bg = |bg: &mut Option<(usize, usize, usize, Color32)>| {
+        if let Some((row, column, width, color)) = bg.take() {
+            painter.rect_filled(cell_rect(row, column, width), 0.0, color);
+        }
+    };
+    // Backgrounds first, then text, so that wide letters are not cut.
+    let mut texts: Vec<Run> = Vec::new();
+    let mut singles: Vec<(usize, usize, usize, String, Color32, bool)> = Vec::new();
+    for indexed in content.display_iter {
+        let cell = indexed.cell;
+        let p = indexed.point;
+        let row = (p.line.0 + offset as i32) as usize;
+        let column = p.column.0;
+        if cell
+            .flags
+            .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+        {
+            continue;
+        }
+        let width = if cell.flags.contains(Flags::WIDE_CHAR) {
+            2
+        } else {
+            1
+        };
+        // Bold makes the eight first colors bright, as terminals do.
+        let fg_color = match cell.fg {
+            Color::Named(n) if cell.flags.contains(Flags::BOLD) && (n as usize) < 8 => {
+                Color::Indexed(n as u8 + 8)
+            }
+            c => c,
+        };
+        let mut fg = k.resolve(fg_color, changed);
+        let mut bg = k.resolve(cell.bg, changed);
+        if cell.flags.contains(Flags::DIM) {
+            fg = Rgb {
+                r: (fg.r as u16 * 2 / 3) as u8,
+                g: (fg.g as u16 * 2 / 3) as u8,
+                b: (fg.b as u16 * 2 / 3) as u8,
+            };
+        }
+        if cell.flags.contains(Flags::INVERSE) {
+            std::mem::swap(&mut fg, &mut bg);
+        }
+        let mut bg32 = color32(bg);
+        let selected = selection.is_some_and(|s| s.contains(p));
+        if selected {
+            bg32 = selected_bg;
+        }
+        // Background, merged along the line.
+        if bg != default_bg || selected {
+            match &mut bg_run {
+                Some((r, c, w, color)) if *r == row && *c + *w == column && *color == bg32 => {
+                    *w += width;
+                }
+                _ => {
+                    flush_bg(&mut bg_run);
+                    bg_run = Some((row, column, width, bg32));
+                }
+            }
+        } else {
+            flush_bg(&mut bg_run);
+        }
+        // Text.
+        let fg32 = color32(fg);
+        let hidden = cell.flags.contains(Flags::HIDDEN);
+        let c = if hidden { ' ' } else { cell.c };
+        let zero = cell.zerowidth().filter(|z| !z.is_empty());
+        let italic_cell = cell.flags.contains(Flags::ITALIC);
+        let bold = cell.flags.contains(Flags::BOLD);
+        let underline = cell.flags.intersects(Flags::ALL_UNDERLINES);
+        let strike = cell.flags.contains(Flags::STRIKEOUT);
+        if !c.is_ascii() || zero.is_some() || width == 2 {
+            if let Some(r) = run.take() {
+                texts.push(r);
+            }
+            let mut s = c.to_string();
+            if let Some(z) = zero {
+                s.extend(z.iter());
+            }
+            singles.push((row, column, width, s, fg32, italic_cell));
+            continue;
+        }
+        let same = run.as_ref().is_some_and(|r| {
+            r.row == row
+                && r.column + r.text.len() == column
+                && r.color == fg32
+                && r.italic == italic_cell
+                && r.bold == bold
+                && r.underline == underline
+                && r.strike == strike
+        });
+        if same {
+            if let Some(r) = run.as_mut() {
+                r.text.push(c);
+            }
+        } else {
+            if let Some(r) = run.take() {
+                texts.push(r);
+            }
+            run = Some(Run {
+                row,
+                column,
+                text: c.to_string(),
+                color: fg32,
+                italic: italic_cell,
+                bold,
+                underline,
+                strike,
+            });
+        }
+    }
+    flush_bg(&mut bg_run);
+    if let Some(r) = run.take() {
+        texts.push(r);
+    }
+    for r in &texts {
+        paint_run(r);
+    }
+    for (row, column, width, s, color, it) in &singles {
+        let rect = cell_rect(*row, *column, *width);
+        let f = if *it { italic } else { font };
+        painter.text(rect.center(), Align2::CENTER_CENTER, s, f.clone(), *color);
+    }
+
+    // The caret.
+    let row = cursor.point.line.0 + offset as i32;
+    if row >= 0 && (row as usize) < g.lines as usize && cursor.shape != CursorShape::Hidden {
+        let row = row as usize;
+        let column = cursor.point.column.0.min(g.columns as usize - 1);
+        let wide = term.grid()[cursor.point].flags.contains(Flags::WIDE_CHAR);
+        let rect = cell_rect(row, column, if wide { 2 } else { 1 });
+        let caret = color32(k.cursor);
+        match (focused, cursor.shape) {
+            (false, _) | (_, CursorShape::HollowBlock) => {
+                painter.rect_stroke(rect, 1.0, Stroke::new(1.0, caret), egui::StrokeKind::Inside);
+            }
+            (true, CursorShape::Beam) => {
+                painter.rect_filled(
+                    Rect::from_min_size(rect.min, vec2(2.0, rect.height())),
+                    0.0,
+                    caret,
+                );
+            }
+            (true, CursorShape::Underline) => {
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max),
+                    0.0,
+                    caret,
+                );
+            }
+            (true, _) => {
+                painter.rect_filled(rect, 1.0, caret);
+                let cell = &term.grid()[cursor.point];
+                if cell.c != ' ' {
+                    painter.text(
+                        rect.center(),
+                        Align2::CENTER_CENTER,
+                        cell.c,
+                        font.clone(),
+                        color32(k.background),
+                    );
+                }
+            }
+        }
+    }
+    offset
+}

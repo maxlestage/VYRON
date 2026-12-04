@@ -68,6 +68,13 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Dans l'explorateur** : chaque fichier porte sa lettre (M modifié, A ajouté, U nouveau, D supprimé) et sa couleur ; un dossier montre un point quand quelque chose a changé dedans.
 - Rien à installer : VYRON utilise le `git` déjà présent sur l'ordinateur, et propose de créer un dépôt quand le dossier n'en a pas.
 
+### Le terminal
+
+- **Votre propre shell** (bash, zsh, fish, PowerShell…), ouvert dans le dossier du projet, dans le panneau du bas : `` Ctrl+` `` le montre ou revient au code, `` Ctrl+Maj+` `` en ouvre un autre en onglet (sur un clavier sans accent grave, la touche sous Échap suffit). Couleurs, gras, italique, programmes plein écran (vim, htop, less), souris pour les programmes qui la demandent : un terminal complet, avec le moteur d'Alacritty.
+- `Ctrl+C` copie la sélection, ou arrête le programme quand rien n'est sélectionné ; `Ctrl+V` colle. Double clic : un mot ; triple clic : la ligne. La molette ou `Maj+Page haut` remontent l'historique (10 000 lignes) ; un bouton ramène en bas.
+- **`Ctrl+clic`** sur `src/main.rs:12:5` dans la sortie d'un compilateur ouvre le fichier à cette ligne ; sur une adresse, le navigateur.
+- *Lancer la sélection dans le terminal* envoie les lignes choisies dans l'éditeur. Quand le shell se termine, `Entrée` en relance un. Le bouton `?` résume tout cela.
+
 ### Les couleurs du code
 
 Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, avec **36 sortes de couleurs** : mots-clés qui déclarent et mots-clés qui dirigent, fonctions là où elles sont définies et là où elles sont appelées, méthodes, champs, paramètres, nouvelles variables, espaces de noms, constantes, nombres, échappements et interpolations dans les chaînes (`{nom}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO` et liens dans les commentaires, macros, attributs, durées de vie, balises, et parenthèses colorées selon leur profondeur. Les commentaires, la documentation et les paramètres sont en italique. En Markdown, les blocs de code prennent les couleurs de leur langage.

@@ -1,0 +1,493 @@
+//! The terminal of VYRON.
+//!
+//! A [`Session`] runs the user's shell in a pseudo-terminal (a PTY on Linux
+//! and macOS, ConPTY on Windows). What the shell writes is read on a thread
+//! of its own by the emulator of Alacritty, which keeps the screen, the
+//! history, the colors and the modes. The interface reads that screen to
+//! draw it, and sends back what is typed: [`keys`] turns keys into the bytes
+//! programs expect, [`links`] finds what can be opened in the text.
+
+pub mod keys;
+pub mod links;
+
+use std::borrow::Cow;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+
+pub use alacritty_terminal as engine;
+
+use engine::event::{Event, EventListener, WindowSize};
+use engine::event_loop::{EventLoop, EventLoopSender, Msg};
+use engine::grid::{Dimensions, Scroll};
+use engine::index::{Column, Line, Point};
+use engine::sync::FairMutex;
+use engine::term::{Config, Term, TermMode};
+use engine::tty;
+use engine::vte::ansi::{Color, Rgb};
+
+/// Where the events of the emulator go: to the session, and a wake-up for
+/// the window, which then draws what changed.
+pub struct Listener {
+    events: Sender<Event>,
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl EventListener for Listener {
+    fn send_event(&self, event: Event) {
+        if self.events.send(event).is_ok() {
+            (self.wake)();
+        }
+    }
+}
+
+/// The emulator of a session.
+pub type Emulator = Term<Listener>;
+
+/// The size of a terminal: cells, and the size of one cell in pixels (some
+/// programs ask for it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Size {
+    /// Columns.
+    pub columns: u16,
+    /// Lines on the screen.
+    pub lines: u16,
+    /// Width of a cell.
+    pub cell_width: u16,
+    /// Height of a cell.
+    pub cell_height: u16,
+}
+
+impl Size {
+    fn window(self) -> WindowSize {
+        WindowSize {
+            num_lines: self.lines,
+            num_cols: self.columns,
+            cell_width: self.cell_width,
+            cell_height: self.cell_height,
+        }
+    }
+}
+
+impl Dimensions for Size {
+    fn total_lines(&self) -> usize {
+        self.lines as usize
+    }
+
+    fn screen_lines(&self) -> usize {
+        self.lines as usize
+    }
+
+    fn columns(&self) -> usize {
+        self.columns as usize
+    }
+}
+
+/// How to start a session.
+#[derive(Debug, Clone, Default)]
+pub struct Start {
+    /// The folder the shell starts in.
+    pub directory: Option<PathBuf>,
+    /// The program and its arguments; the user's shell when empty.
+    pub shell: Option<(String, Vec<String>)>,
+    /// Lines kept above the screen.
+    pub history: usize,
+}
+
+/// What happened in a session, for the interface.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    /// The program gave the terminal a title.
+    Title(String),
+    /// The program went back to no title.
+    ResetTitle,
+    /// The program asked to copy text to the clipboard.
+    Copy(String),
+    /// The bell.
+    Bell,
+    /// The shell ended, with its code when it has one.
+    Exited(Option<i32>),
+}
+
+/// The colors a terminal draws with when programs do not choose: the
+/// sixteen of ANSI and those of the text, all from the theme.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    /// Text.
+    pub foreground: Rgb,
+    /// Behind the text.
+    pub background: Rgb,
+    /// The caret.
+    pub cursor: Rgb,
+    /// Black, red, green, yellow, blue, magenta, cyan, white, then their
+    /// bright forms.
+    pub ansi: [Rgb; 16],
+}
+
+fn dim(c: Rgb) -> Rgb {
+    Rgb {
+        r: (c.r as u16 * 2 / 3) as u8,
+        g: (c.g as u16 * 2 / 3) as u8,
+        b: (c.b as u16 * 2 / 3) as u8,
+    }
+}
+
+impl Colors {
+    /// Color number `index` (as numbered by the emulator: the 256 of xterm,
+    /// then the named colors), unless a program changed it.
+    pub fn get(&self, index: usize, changed: &engine::term::color::Colors) -> Rgb {
+        if let Some(c) = changed[index] {
+            return c;
+        }
+        match index {
+            0..16 => self.ansi[index],
+            16..232 => {
+                let i = index - 16;
+                let level = |v: usize| if v == 0 { 0 } else { (55 + 40 * v) as u8 };
+                Rgb {
+                    r: level(i / 36),
+                    g: level((i / 6) % 6),
+                    b: level(i % 6),
+                }
+            }
+            232..256 => {
+                let v = (8 + 10 * (index - 232)) as u8;
+                Rgb { r: v, g: v, b: v }
+            }
+            256 | 267 => self.foreground,
+            257 => self.background,
+            258 => self.cursor,
+            259..267 => dim(self.ansi[index - 259]),
+            _ => dim(self.foreground),
+        }
+    }
+
+    /// The color of a cell.
+    pub fn resolve(&self, color: Color, changed: &engine::term::color::Colors) -> Rgb {
+        match color {
+            Color::Spec(rgb) => rgb,
+            Color::Indexed(i) => self.get(i as usize, changed),
+            Color::Named(n) => self.get(n as usize, changed),
+        }
+    }
+}
+
+/// A shell running in a terminal.
+pub struct Session {
+    term: Arc<FairMutex<Emulator>>,
+    sender: EventLoopSender,
+    events: Receiver<Event>,
+    size: Size,
+    exited: Option<Option<i32>>,
+    directory: Option<PathBuf>,
+}
+
+impl Session {
+    /// Starts the shell. `wake` is called, from another thread, when there
+    /// is something new to draw.
+    pub fn start(
+        start: &Start,
+        size: Size,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Session> {
+        let mut env = std::collections::HashMap::new();
+        env.insert("TERM".to_owned(), "xterm-256color".to_owned());
+        env.insert("COLORTERM".to_owned(), "truecolor".to_owned());
+        env.insert("TERM_PROGRAM".to_owned(), "VYRON".to_owned());
+        let options = tty::Options {
+            shell: start
+                .shell
+                .as_ref()
+                .map(|(program, args)| tty::Shell::new(program.clone(), args.clone())),
+            working_directory: start.directory.clone(),
+            drain_on_exit: true,
+            env,
+            #[cfg(windows)]
+            escape_args: true,
+        };
+        let pty = tty::new(&options, size.window(), 0)?;
+        let (events_tx, events) = channel();
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        // The emulator and its thread each report through a listener.
+        let listener = Listener {
+            events: events_tx.clone(),
+            wake: wake.clone(),
+        };
+        let config = Config {
+            scrolling_history: start.history,
+            ..Config::default()
+        };
+        let term = Arc::new(FairMutex::new(Term::new(config, &size, listener)));
+        let loop_listener = Listener {
+            events: events_tx,
+            wake,
+        };
+        let event_loop = EventLoop::new(term.clone(), loop_listener, pty, true, false)?;
+        let sender = event_loop.channel();
+        event_loop.spawn();
+        Ok(Session {
+            term,
+            sender,
+            events,
+            size,
+            exited: None,
+            directory: start.directory.clone(),
+        })
+    }
+
+    /// The emulator, locked: the screen, the history, the modes.
+    pub fn lock(&self) -> impl std::ops::DerefMut<Target = Emulator> + '_ {
+        self.term.lock()
+    }
+
+    /// The folder the shell started in.
+    pub fn directory(&self) -> Option<&PathBuf> {
+        self.directory.as_ref()
+    }
+
+    /// The size of the terminal.
+    pub fn size(&self) -> Size {
+        self.size
+    }
+
+    /// The code of the shell when it has ended.
+    pub fn exited(&self) -> Option<Option<i32>> {
+        self.exited
+    }
+
+    /// Sends bytes to the shell, as if typed.
+    pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
+        if self.exited.is_none() {
+            let _ = self.sender.send(Msg::Input(bytes.into()));
+        }
+    }
+
+    /// Sends text: the screen goes back to the bottom, as when typing.
+    pub fn type_text(&self, text: &str) {
+        self.scroll_to_bottom();
+        self.write(text.as_bytes().to_vec());
+    }
+
+    /// Pastes text, in bracketed paste when the program asked for it.
+    pub fn paste(&self, text: &str) {
+        let bracketed = self.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        self.scroll_to_bottom();
+        self.write(keys::paste(text, bracketed));
+    }
+
+    /// Sends a key.
+    pub fn key(&self, key: keys::Key, mods: keys::Mods) -> bool {
+        let app_cursor = self.lock().mode().contains(TermMode::APP_CURSOR);
+        match keys::encode(key, mods, app_cursor) {
+            Some(bytes) => {
+                self.scroll_to_bottom();
+                self.write(bytes);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Goes back to the last lines.
+    pub fn scroll_to_bottom(&self) {
+        let mut term = self.lock();
+        if term.grid().display_offset() != 0 {
+            term.scroll_display(Scroll::Bottom);
+        }
+    }
+
+    /// Scrolls the history: up when `lines` is positive.
+    pub fn scroll(&self, lines: i32) {
+        self.lock().scroll_display(Scroll::Delta(lines));
+    }
+
+    /// Changes the size of the terminal.
+    pub fn resize(&mut self, size: Size) {
+        if size == self.size || size.columns < 2 || size.lines < 1 {
+            return;
+        }
+        self.size = size;
+        self.lock().resize(size);
+        let _ = self.sender.send(Msg::Resize(size.window()));
+    }
+
+    /// Empties the screen and the history, as `clear` does, and lets the
+    /// shell draw its prompt again.
+    pub fn clear(&self) {
+        {
+            let mut term = self.lock();
+            term.grid_mut().clear_history();
+            term.scroll_display(Scroll::Bottom);
+        }
+        // Control+L: the shell clears the screen and draws its prompt.
+        self.write(vec![0x0c]);
+    }
+
+    /// Handles what the emulator reported; `colors` answers programs that
+    /// ask which colors are used.
+    pub fn update(&mut self, colors: &Colors) -> Vec<Notice> {
+        let mut notices = Vec::new();
+        while let Ok(event) = self.events.try_recv() {
+            match event {
+                Event::PtyWrite(text) => self.write(text.into_bytes()),
+                Event::Title(title) => notices.push(Notice::Title(title)),
+                Event::ResetTitle => notices.push(Notice::ResetTitle),
+                Event::ClipboardStore(_, text) => notices.push(Notice::Copy(text)),
+                Event::ColorRequest(index, format) => {
+                    let rgb = colors.get(index, self.lock().colors());
+                    self.write(format(rgb).into_bytes());
+                }
+                Event::TextAreaSizeRequest(format) => {
+                    self.write(format(self.size.window()).into_bytes());
+                }
+                Event::Bell => notices.push(Notice::Bell),
+                Event::ChildExit(status) => {
+                    if self.exited.is_none() {
+                        let code = status.code();
+                        self.exited = Some(code);
+                        notices.push(Notice::Exited(code));
+                    }
+                }
+                Event::Exit => {
+                    if self.exited.is_none() {
+                        self.exited = Some(None);
+                        notices.push(Notice::Exited(None));
+                    }
+                }
+                Event::ClipboardLoad(..)
+                | Event::Wakeup
+                | Event::MouseCursorDirty
+                | Event::CursorBlinkingChange => {}
+            }
+        }
+        notices
+    }
+
+    /// The text of a line of the screen (0 is the top of what is shown).
+    pub fn line_text(&self, line: usize) -> String {
+        let term = self.lock();
+        let offset = term.grid().display_offset() as i32;
+        let row = Line(line as i32 - offset);
+        let columns = term.columns();
+        if columns == 0 {
+            return String::new();
+        }
+        term.bounds_to_string(
+            Point::new(row, Column(0)),
+            Point::new(row, Column(columns - 1)),
+        )
+    }
+
+    /// All the text, history included: to look for something, or to save.
+    pub fn all_text(&self) -> String {
+        let term = self.lock();
+        let top = term.topmost_line();
+        let bottom = term.bottommost_line();
+        let last = Column(term.columns().saturating_sub(1));
+        term.bounds_to_string(Point::new(top, Column(0)), Point::new(bottom, last))
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // The thread of the session ends, which ends the shell.
+        let _ = self.sender.send(Msg::Shutdown);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn colors() -> Colors {
+        let c = |v: u8| Rgb { r: v, g: v, b: v };
+        Colors {
+            foreground: c(200),
+            background: c(20),
+            cursor: c(180),
+            ansi: std::array::from_fn(|i| c(i as u8 * 10)),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn runs_a_shell() {
+        let start = Start {
+            directory: None,
+            shell: Some((
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    "printf '\\033[31mbonjour\\033[0m'; sleep 0.2".into(),
+                ],
+            )),
+            history: 100,
+        };
+        let size = Size {
+            columns: 20,
+            lines: 3,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut session = Session::start(&start, size, || {}).unwrap();
+        let mut ended = false;
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            if session
+                .update(&colors())
+                .iter()
+                .any(|n| matches!(n, Notice::Exited(_)))
+            {
+                ended = true;
+                break;
+            }
+        }
+        assert!(ended);
+        assert_eq!(session.exited(), Some(Some(0)));
+        assert!(session.line_text(0).starts_with("bonjour"));
+        let term = session.lock();
+        let cell = &term.grid()[Point::new(Line(0), Column(0))];
+        assert_eq!(cell.fg, Color::Named(engine::vte::ansi::NamedColor::Red));
+    }
+
+    #[test]
+    fn colors_of_cells() {
+        let term = Term::new(
+            Config::default(),
+            &Size {
+                columns: 10,
+                lines: 2,
+                cell_width: 8,
+                cell_height: 16,
+            },
+            engine::event::VoidListener,
+        );
+        let changed = term.colors();
+        let k = colors();
+        assert_eq!(
+            k.get(3, changed),
+            Rgb {
+                r: 30,
+                g: 30,
+                b: 30
+            }
+        );
+        assert_eq!(k.get(16, changed), Rgb { r: 0, g: 0, b: 0 });
+        assert_eq!(
+            k.get(231, changed),
+            Rgb {
+                r: 255,
+                g: 255,
+                b: 255
+            }
+        );
+        assert_eq!(k.get(196, changed), Rgb { r: 255, g: 0, b: 0 });
+        assert_eq!(k.get(232, changed), Rgb { r: 8, g: 8, b: 8 });
+        assert_eq!(k.get(256, changed), k.foreground);
+        assert_eq!(k.get(257, changed), k.background);
+        assert_eq!(
+            k.resolve(Color::Spec(Rgb { r: 1, g: 2, b: 3 }), changed),
+            Rgb { r: 1, g: 2, b: 3 }
+        );
+    }
+}
