@@ -58,7 +58,8 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **Ir a la línea** (`Ctrl+G`): `120`, o `120:8` para la columna.
 - **Buscar y reemplazar** (`Ctrl+F`, `Ctrl+Alt+F`): una barra sobre el código, cada coincidencia resaltada, un contador («3 de 17»), mayúsculas y palabras completas como opciones, `Intro` y `Mayús+Intro` para pasar de una a otra, `F3` y `Mayús+F3` desde el código. *Reemplazar todo* se deshace de una vez.
 - **Buscar en el proyecto** (`Ctrl+Mayús+F`): cada archivo se lee en un hilo aparte (hasta 5000 líneas encontradas, sin los archivos binarios, los de más de 4 MB ni las carpetas excluidas). Los resultados se agrupan por archivo, y un clic abre el archivo en la línea correcta.
-- **Las líneas**: comentar o descomentar (`Ctrl+/`, en el lenguaje del archivo), duplicar (`Ctrl+Mayús+D`), subir o bajar (`Alt+↑`, `Alt+↓`), eliminar (`Ctrl+Mayús+K`). `Ctrl+D` selecciona la palabra y luego su siguiente aparición.
+- **Las líneas**: comentar o descomentar (`Ctrl+/`, en el lenguaje del archivo), duplicar (`Ctrl+Mayús+D`), subir o bajar (`Alt+↑`, `Alt+↓`), eliminar (`Ctrl+Mayús+K`).
+- **Varios cursores**: `Ctrl+D` selecciona la palabra y luego añade un cursor en cada una de sus siguientes apariciones; `Ctrl+Mayús+L` las toma todas. `Alt+clic` añade o quita un cursor, `Ctrl+Alt+↑` y `Ctrl+Alt+↓` añaden uno arriba o abajo, `Alt+Mayús+arrastrar` selecciona una columna, `Esc` vuelve a uno solo. Todo lo que se escribe, borra, pega (una línea por cursor cuando el número coincide), comenta o sangra se hace en cada cursor y se deshace de una vez. El menú *Selección* lo reúne todo.
 
 ### Los colores del código
 

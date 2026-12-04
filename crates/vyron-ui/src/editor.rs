@@ -4,7 +4,7 @@
 //! lines costs no more than one of fifty. The text lives in the rope of the
 //! buffer; this widget turns input into buffer operations, and paints.
 
-use crate::document::Document;
+use crate::document::{Document, Drag};
 use crate::highlight::{self, Kind, Span};
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::matching;
@@ -227,21 +227,44 @@ pub fn show(
             let column = laid.column_at(pos.x - origin.x);
             doc.buffer.rope().line_to_char(line) + column
         };
+        // The column under the pointer, even past the end of the line.
+        let column_at = |pos: Pos2| ((pos.x - origin.x) / char_w).round().max(0.0) as usize;
         let pressed = ui.input(|i| i.pointer.primary_pressed());
-        let shift = ui.input(|i| i.modifiers.shift);
+        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
         if let Some(pos) = response.interact_pointer_pos() {
-            if response.triple_clicked() {
+            if response.triple_clicked() && !alt {
                 doc.buffer.select_line(line_at(pos.y));
-            } else if response.double_clicked() {
+            } else if response.double_clicked() && !alt {
                 let at = position_at(ui, doc, pos);
                 doc.buffer.select_word_at(at);
-            } else if pressed && response.is_pointer_button_down_on() {
+            } else if pressed && (response.is_pointer_button_down_on() || response.clicked()) {
+                // (A quick tap can press and release within one frame.)
                 let at = position_at(ui, doc, pos);
-                doc.buffer.set_caret(at, shift);
+                if alt && shift {
+                    // A column: one selection on each line.
+                    let from = (line_at(pos.y), column_at(pos));
+                    doc.view.drag = Drag::Column(from.0, from.1);
+                    doc.buffer.select_columns(from, from);
+                } else if alt {
+                    doc.view.drag = Drag::Caret;
+                    doc.buffer.toggle_caret(at);
+                } else {
+                    doc.view.drag = Drag::Text;
+                    doc.buffer.set_caret(at, shift);
+                }
                 response.request_focus();
             } else if response.dragged() {
-                let at = position_at(ui, doc, pos);
-                doc.buffer.set_caret(at, true);
+                match doc.view.drag {
+                    Drag::Text => {
+                        let at = position_at(ui, doc, pos);
+                        doc.buffer.set_caret(at, true);
+                    }
+                    Drag::Column(line, column) => {
+                        doc.buffer
+                            .select_columns((line, column), (line_at(pos.y), column_at(pos)));
+                    }
+                    Drag::Caret => {}
+                }
                 doc.view.scroll_to_caret = true;
             }
             doc.view.last_activity = ui.input(|i| i.time);
@@ -254,6 +277,8 @@ pub fn show(
         let focused = response.has_focus();
         output.focused = focused;
         if focused {
+            // With several carets, Escape brings back one: the editor keeps it.
+            let many = doc.buffer.caret_count() > 1;
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(
                     id,
@@ -261,7 +286,7 @@ pub fn show(
                         tab: true,
                         horizontal_arrows: true,
                         vertical_arrows: true,
-                        escape: false,
+                        escape: many,
                     },
                 )
             });
@@ -298,16 +323,27 @@ pub fn show(
         let selection = doc.buffer.selection();
         let range = selection.range();
         let (caret_line, caret_col) = doc.buffer.caret_position();
+        // With several carets, each is drawn; the main one is the one the
+        // view follows.
+        let selections = doc.buffer.selections();
+        let many = selections.len() > 1;
+        let mut caret_lines: Vec<usize> = selections
+            .iter()
+            .map(|s| doc.buffer.rope().char_to_line(s.head))
+            .collect();
+        caret_lines.dedup();
         let visible_left = rect.min.x + viewport.min.x;
         let visible_right = rect.min.x + viewport.max.x;
 
-        if options.highlight_current_line && (first..last).contains(&caret_line) {
-            let y = origin.y + caret_line as f32 * row;
-            painter.rect_filled(
-                Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
-                0.0,
-                colors.line_highlight,
-            );
+        if options.highlight_current_line {
+            for &l in caret_lines.iter().filter(|l| (first..last).contains(l)) {
+                let y = origin.y + l as f32 * row;
+                painter.rect_filled(
+                    Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                    0.0,
+                    colors.line_highlight,
+                );
+            }
         }
 
         let rope = doc.buffer.rope();
@@ -321,7 +357,8 @@ pub fn show(
         // The word under the caret, when nothing is selected, and the
         // brackets around it.
         let caret_at = selection.head;
-        let word: Option<Vec<char>> = if options.highlight_occurrences && range.is_empty() {
+        let word: Option<Vec<char>> = if options.highlight_occurrences && range.is_empty() && !many
+        {
             let line: Vec<char> = rope.line(caret_line).chars().collect();
             matching::word_at(&line, caret_col)
                 .filter(|(a, b)| b - a >= 2)
@@ -329,7 +366,7 @@ pub fn show(
         } else {
             None
         };
-        let brackets: Vec<(usize, usize)> = if options.match_brackets && range.is_empty() {
+        let brackets: Vec<(usize, usize)> = if options.match_brackets && range.is_empty() && !many {
             let from = caret_at.saturating_sub(matching::REACH);
             let to = (caret_at + matching::REACH).min(rope.len_chars());
             let window: Vec<char> = rope.slice(from, to).chars().collect();
@@ -350,6 +387,7 @@ pub fn show(
         let found_now = mix(colors.background, colors.warning, 0.42);
         let frame = mix(colors.background, colors.accent, 0.7);
         let mut caret_rect = None;
+        let mut other_carets = Vec::new();
         for line in first..last {
             let y = origin.y + line as f32 * row;
             let text = rope.line(line);
@@ -373,22 +411,33 @@ pub fn show(
                 }
             }
 
-            // Selection.
+            // Selections.
             let start = rope.line_to_char(line);
             let len = laid.columns.len() - 1;
             let end = start + len;
-            if !range.is_empty() && range.start <= end && range.end > start {
-                let a = range.start.max(start) - start;
-                let b = range.end.min(end) - start;
-                let mut x1 = origin.x + laid.x_of(b);
-                if range.end > end {
-                    x1 += char_w * 0.6; // The line break is selected too.
+            let from = selections.partition_point(|s| s.range().end < start);
+            for s in &selections[from..] {
+                let range = s.range();
+                if range.start > end {
+                    break;
                 }
-                painter.rect_filled(
-                    Rect::from_min_max(pos2(origin.x + laid.x_of(a), y), pos2(x1, y + row)),
-                    3.0,
-                    colors.selection,
-                );
+                if !range.is_empty() && range.end > start {
+                    let a = range.start.max(start) - start;
+                    let b = range.end.min(end) - start;
+                    let mut x1 = origin.x + laid.x_of(b);
+                    if range.end > end {
+                        x1 += char_w * 0.6; // The line break is selected too.
+                    }
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(origin.x + laid.x_of(a), y), pos2(x1, y + row)),
+                        3.0,
+                        colors.selection,
+                    );
+                }
+                if many && *s != selection && (start..=end).contains(&s.head) {
+                    let x = origin.x + laid.x_of(s.head - start);
+                    other_carets.push(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
+                }
             }
 
             // The matches of the search.
@@ -469,7 +518,7 @@ pub fn show(
             let gutter_font = FontId::monospace(options.font_size * 0.86);
             for line in first..last {
                 let y = origin.y + line as f32 * row + row / 2.0;
-                let color = if line == caret_line {
+                let color = if caret_lines.contains(&line) {
                     colors.gutter_active
                 } else {
                     colors.gutter
@@ -502,6 +551,9 @@ pub fn show(
             let on = !options.cursor_blink || since < 0.6 || (since * 1.6).fract() < 0.55;
             if focused && on {
                 painter.rect_filled(shown, 1.0, colors.caret);
+                for other in &other_carets {
+                    painter.rect_filled(*other, 1.0, colors.caret);
+                }
             } else if !focused {
                 painter.rect_stroke(
                     shown.shrink2(vec2(0.5, 0.0)),
@@ -774,7 +826,7 @@ fn handle(ui: &Ui, doc: &mut Document, event: &Event, page: usize, auto_close: b
         Event::Paste(text) => {
             let text = text.replace("\r\n", "\n").replace('\r', "\n");
             if !text.is_empty() {
-                b.insert(&text);
+                b.paste(&text);
             }
         }
         Event::Copy => {
@@ -824,23 +876,14 @@ fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize
         Key::Home => b.move_line_start(extend),
         Key::End => b.move_line_end(extend),
         Key::Enter if !m.command => b.newline(),
-        Key::Backspace if word => {
-            if b.selection().is_empty() {
-                b.move_left(true, true);
-            }
-            b.backspace();
-        }
-        Key::Delete if word => {
-            if b.selection().is_empty() {
-                b.move_right(true, true);
-            }
-            b.delete();
-        }
+        Key::Backspace if word => b.backspace_word(),
+        Key::Delete if word => b.delete_word(),
         Key::Backspace => b.backspace(),
         Key::Delete => b.delete(),
         Key::Tab if m.shift => b.outdent(),
         Key::Tab if !m.ctrl && !m.command => b.indent(),
-        Key::Escape => {
+        // Escape: first back to one caret, then nothing selected.
+        Key::Escape if !b.single() => {
             let at = b.selection().head;
             b.set_caret(at, false);
         }

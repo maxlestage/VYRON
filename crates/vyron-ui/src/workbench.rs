@@ -929,6 +929,23 @@ impl Workbench {
             CommandId::FindNext => self.find_step(true),
             CommandId::FindPrevious => self.find_step(false),
             CommandId::SelectNextOccurrence => self.select_next_occurrence(),
+            CommandId::SelectAllOccurrences => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.select_all_occurrences();
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::AddCaretAbove | CommandId::AddCaretBelow => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.add_caret_line(command == CommandId::AddCaretAbove);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::SingleCaret => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.single();
+                }
+            }
             CommandId::ToggleComment => {
                 if let Some(d) = self.active_document_mut()
                     && let Some(prefix) = d.language.line_comment()
@@ -1231,6 +1248,9 @@ impl Workbench {
                     | CommandId::Redo
                     | CommandId::SelectAll
                     | CommandId::SelectNextOccurrence
+                    | CommandId::SelectAllOccurrences
+                    | CommandId::AddCaretAbove
+                    | CommandId::AddCaretBelow
                     | CommandId::ToggleComment
                     | CommandId::DuplicateLine
                     | CommandId::MoveLineUp

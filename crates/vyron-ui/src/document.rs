@@ -26,6 +26,20 @@ pub struct View {
     pub found: std::sync::Arc<Vec<std::ops::Range<usize>>>,
     /// The match the selection is on.
     pub found_current: Option<usize>,
+    /// What a drag of the mouse does, from the press that started it.
+    pub drag: Drag,
+}
+
+/// What a drag of the mouse does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Drag {
+    /// It selects text.
+    #[default]
+    Text,
+    /// Alt+Shift: it selects a column, from this line and column.
+    Column(usize, usize),
+    /// Alt: a caret was added or taken away; the drag does nothing more.
+    Caret,
 }
 
 /// An open document.

@@ -48,6 +48,14 @@ pub enum CommandId {
     FindPrevious,
     /// Select the word, then its next occurrence.
     SelectNextOccurrence,
+    /// Select every place of the word, with a caret at each.
+    SelectAllOccurrences,
+    /// Add a caret on the line above.
+    AddCaretAbove,
+    /// Add a caret on the line below.
+    AddCaretBelow,
+    /// Keep only the main caret.
+    SingleCaret,
     /// Find in every file of the project.
     FindInProject,
     /// Comment or uncomment the selected lines.
@@ -100,7 +108,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 43] = [
+    pub const ALL: [CommandId; 47] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -120,6 +128,10 @@ impl CommandId {
         CommandId::FindNext,
         CommandId::FindPrevious,
         CommandId::SelectNextOccurrence,
+        CommandId::SelectAllOccurrences,
+        CommandId::AddCaretAbove,
+        CommandId::AddCaretBelow,
+        CommandId::SingleCaret,
         CommandId::FindInProject,
         CommandId::ToggleComment,
         CommandId::DuplicateLine,
@@ -168,6 +180,10 @@ impl CommandId {
             CommandId::FindNext => "edit.find_next",
             CommandId::FindPrevious => "edit.find_previous",
             CommandId::SelectNextOccurrence => "edit.select_next",
+            CommandId::SelectAllOccurrences => "edit.select_all_occurrences",
+            CommandId::AddCaretAbove => "edit.add_caret_above",
+            CommandId::AddCaretBelow => "edit.add_caret_below",
+            CommandId::SingleCaret => "edit.single_caret",
             CommandId::FindInProject => "search.project",
             CommandId::ToggleComment => "edit.comment",
             CommandId::DuplicateLine => "edit.duplicate_line",
@@ -237,6 +253,9 @@ impl CommandId {
             CommandId::OpenSettings => "Mod+Comma",
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",
+            CommandId::SelectAllOccurrences => "Mod+Shift+L",
+            CommandId::AddCaretAbove => "Mod+Alt+Up",
+            CommandId::AddCaretBelow => "Mod+Alt+Down",
             _ => return None,
         })
     }

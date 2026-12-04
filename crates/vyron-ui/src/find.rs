@@ -165,22 +165,8 @@ impl Workbench {
         let Some(d) = self.active_document_mut() else {
             return;
         };
-        if d.buffer.selection().is_empty() {
-            d.buffer.select_word_at(d.buffer.selection().head);
-            return;
-        }
-        let text = d.buffer.selected_text();
-        let query = Query {
-            text,
-            case_sensitive: true,
-            whole_word: false,
-        };
-        let chars: Vec<char> = d.buffer.rope().chunks().flat_map(str::chars).collect();
-        let matches = query.find_in(&chars);
-        let r = d.buffer.selection().range();
-        if let Some(i) = next_match(&matches, r.end, true) {
-            let m = &matches[i];
-            d.buffer.select(m.start, m.end);
+        // Each press adds a caret at the next place of the same text.
+        if d.buffer.select_next_occurrence() {
             d.view.scroll_to_caret = true;
         }
     }

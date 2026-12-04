@@ -64,7 +64,22 @@ enum Kind {
 struct Step {
     rope: Rope,
     selection: Selection,
+    extra: Vec<Selection>,
     version: u64,
+}
+
+/// An edit made at every caret: it is one step of the history.
+#[derive(Debug, Clone)]
+struct Batch {
+    selection: Selection,
+    extra: Vec<Selection>,
+    all_empty: bool,
+    remembered: bool,
+}
+
+/// Moves a position by the length a text gained or lost before it.
+fn shifted(at: usize, delta: isize) -> usize {
+    (at as isize + delta).max(0) as usize
 }
 
 /// The kind of a character, to move and select by words.
@@ -110,7 +125,11 @@ const HISTORY: usize = 1000;
 #[derive(Debug, Clone)]
 pub struct Buffer {
     rope: Rope,
+    /// The main selection: the one the view follows.
     selection: Selection,
+    /// The other selections, when there are several carets.
+    extra: Vec<Selection>,
+    batch: Option<Batch>,
     /// The column the caret goes back to when moving up and down.
     preferred_column: Option<usize>,
     undo: Vec<Step>,
@@ -135,6 +154,8 @@ impl Buffer {
         Buffer {
             rope: Rope::from(text),
             selection: Selection::caret(0),
+            extra: Vec::new(),
+            batch: None,
             preferred_column: None,
             undo: Vec::new(),
             redo: Vec::new(),
@@ -151,9 +172,19 @@ impl Buffer {
         &self.rope
     }
 
-    /// The selection.
+    /// The main selection: the one the view follows.
     pub fn selection(&self) -> Selection {
         self.selection
+    }
+
+    /// Every selection, the main one included, in the order of the text.
+    pub fn selections(&self) -> Vec<Selection> {
+        self.tagged().into_iter().map(|(s, _)| s).collect()
+    }
+
+    /// How many carets there are.
+    pub fn caret_count(&self) -> usize {
+        self.extra.len() + 1
     }
 
     /// The whole text, as a string.
@@ -204,11 +235,28 @@ impl Buffer {
     // ── History ─────────────────────────────────────────────────────────
 
     fn remember(&mut self, kind: Kind) {
-        let grouped = kind != Kind::Other && kind == self.last && self.selection.is_empty();
+        let (selection, extra, all_empty) = match &mut self.batch {
+            // One step for the edit at every caret.
+            Some(b) if b.remembered => {
+                self.last = kind;
+                return;
+            }
+            Some(b) => {
+                b.remembered = true;
+                (b.selection, b.extra.clone(), b.all_empty)
+            }
+            None => (
+                self.selection,
+                self.extra.clone(),
+                self.selection.is_empty() && self.extra.iter().all(Selection::is_empty),
+            ),
+        };
+        let grouped = kind != Kind::Other && kind == self.last && all_empty;
         if !grouped {
             self.undo.push(Step {
                 rope: self.rope.clone(),
-                selection: self.selection,
+                selection,
+                extra,
                 version: self.version,
             });
             if self.undo.len() > HISTORY {
@@ -229,6 +277,7 @@ impl Buffer {
         self.redo.push(Step {
             rope: std::mem::replace(&mut self.rope, step.rope),
             selection: self.selection,
+            extra: std::mem::replace(&mut self.extra, step.extra),
             version: self.version,
         });
         self.selection = step.selection;
@@ -246,6 +295,7 @@ impl Buffer {
         self.undo.push(Step {
             rope: std::mem::replace(&mut self.rope, step.rope),
             selection: self.selection,
+            extra: std::mem::replace(&mut self.extra, step.extra),
             version: self.version,
         });
         self.selection = step.selection;
@@ -272,6 +322,7 @@ impl Buffer {
         self.rope = Rope::from(text);
         let end = self.rope.len_chars();
         self.selection = Selection::caret(self.selection.head.min(end));
+        self.extra.clear();
     }
 
     // ── Editing ─────────────────────────────────────────────────────────
@@ -285,7 +336,7 @@ impl Buffer {
     }
 
     /// Types text: it takes the place of the selection.
-    pub fn insert(&mut self, text: &str) {
+    fn insert_one(&mut self, text: &str) {
         if text.is_empty() && self.selection.is_empty() {
             return;
         }
@@ -297,7 +348,7 @@ impl Buffer {
     /// Types one character, closing the pairs: `(` gives `()` with the
     /// caret inside, a selection is wrapped in the pair, and typing what
     /// closes just before the same character steps over it.
-    pub fn type_char(&mut self, c: char) {
+    fn type_char_one(&mut self, c: char) {
         let at = self.selection.head;
         let next = self.rope.char_at(at);
         let prev = at.checked_sub(1).and_then(|p| self.rope.char_at(p));
@@ -334,7 +385,7 @@ impl Buffer {
                 return;
             }
         }
-        self.insert(&c.to_string());
+        self.insert_one(&c.to_string());
     }
 
     /// One level of indentation.
@@ -349,7 +400,7 @@ impl Buffer {
     /// Starts a new line, indented like the current one; one level deeper
     /// after an opening bracket, and between two brackets of a pair the
     /// closing one goes to a line of its own.
-    pub fn newline(&mut self) {
+    fn newline_one(&mut self) {
         let r = self.selection.range();
         let (line, column) = self.position_of(r.start);
         let indentation: String = self
@@ -380,7 +431,7 @@ impl Buffer {
 
     /// Removes the selection, or the character before the caret. In the
     /// indentation, with spaces, it goes back to the previous tab stop.
-    pub fn backspace(&mut self) {
+    fn backspace_one(&mut self) {
         if !self.selection.is_empty() {
             self.remember(Kind::Other);
             self.replace_selection("");
@@ -415,7 +466,7 @@ impl Buffer {
     }
 
     /// Removes the selection, or the character after the caret.
-    pub fn delete(&mut self) {
+    fn delete_one(&mut self) {
         if !self.selection.is_empty() {
             self.remember(Kind::Other);
             self.replace_selection("");
@@ -432,7 +483,12 @@ impl Buffer {
 
     /// The selected lines, first and last.
     fn selected_lines(&self) -> (usize, usize) {
-        let r = self.selection.range();
+        self.lines_of(self.selection)
+    }
+
+    /// The lines a selection touches, first and last.
+    fn lines_of(&self, selection: Selection) -> (usize, usize) {
+        let r = selection.range();
         let first = self.rope.char_to_line(r.start);
         let mut last = self.rope.char_to_line(r.end);
         // A selection that ends at the start of a line does not take that line.
@@ -443,7 +499,7 @@ impl Buffer {
     }
 
     /// Tab: indents the selected lines, or inserts an indentation at the caret.
-    pub fn indent(&mut self) {
+    fn indent_one(&mut self) {
         let (first, last) = self.selected_lines();
         let unit = if self.indent.insert_spaces {
             " ".repeat(self.indent.tab_size.max(1))
@@ -486,7 +542,7 @@ impl Buffer {
     }
 
     /// Shift+Tab: removes one level of indentation from the selected lines.
-    pub fn outdent(&mut self) {
+    fn outdent_one(&mut self) {
         let (first, last) = self.selected_lines();
         let size = self.indent.tab_size.max(1);
         let mut removed = Vec::new();
@@ -520,7 +576,7 @@ impl Buffer {
 
     /// Removes the selected text and gives it back; with nothing selected,
     /// removes the whole line.
-    pub fn cut(&mut self) -> String {
+    fn cut_one(&mut self) -> String {
         if self.selection.is_empty() {
             let line = self.rope.char_to_line(self.selection.head);
             let start = self.rope.line_to_char(line);
@@ -542,7 +598,7 @@ impl Buffer {
     }
 
     /// The text to copy: the selection, or the whole line when nothing is selected.
-    pub fn copy(&self) -> String {
+    fn copy_one(&self) -> String {
         if self.selection.is_empty() {
             let line = self.rope.char_to_line(self.selection.head);
             let mut text = self.rope.line(line);
@@ -588,7 +644,7 @@ impl Buffer {
 
     /// Comments the selected lines with `prefix` (`//`, `#`…), or removes
     /// the comment when every one of them has it. Blank lines are left alone.
-    pub fn toggle_comment(&mut self, prefix: &str) {
+    fn toggle_comment_one(&mut self, prefix: &str) {
         let (first, last) = self.selected_lines();
         let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
         let blank = |l: &String| l.trim().is_empty();
@@ -649,7 +705,7 @@ impl Buffer {
     }
 
     /// Copies the selected lines below them; the selection follows the copy.
-    pub fn duplicate_lines(&mut self) {
+    fn duplicate_lines_one(&mut self) {
         let (first, last) = self.selected_lines();
         let block: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
         let mut out = block.clone();
@@ -662,6 +718,7 @@ impl Buffer {
 
     /// Moves the selected lines one line up or down. Returns whether they moved.
     pub fn move_lines(&mut self, up: bool) -> bool {
+        self.extra.clear();
         let (first, last) = self.selected_lines();
         if up && first == 0 || !up && last + 1 >= self.rope.len_lines() {
             return false;
@@ -682,7 +739,7 @@ impl Buffer {
     }
 
     /// Removes the selected lines, line breaks included.
-    pub fn delete_lines(&mut self) {
+    fn delete_lines_one(&mut self) {
         let (first, last) = self.selected_lines();
         let (_, column) = self.caret_position();
         let mut start = self.rope.line_to_char(first);
@@ -704,6 +761,7 @@ impl Buffer {
         if ranges.is_empty() {
             return;
         }
+        self.extra.clear();
         self.remember(Kind::Other);
         let len = with.chars().count();
         let mut shift: isize = 0;
@@ -736,12 +794,14 @@ impl Buffer {
 
     /// Puts the caret at a position, or extends the selection to it.
     pub fn set_caret(&mut self, at: usize, extend: bool) {
+        self.extra.clear();
         self.move_to(at, extend);
         self.preferred_column = None;
     }
 
     /// Selects from `anchor` to `head`.
     pub fn select(&mut self, anchor: usize, head: usize) {
+        self.extra.clear();
         let end = self.rope.len_chars();
         self.selection = Selection {
             anchor: anchor.min(end),
@@ -757,7 +817,7 @@ impl Buffer {
     }
 
     /// Moves one character, or one word, to the left.
-    pub fn move_left(&mut self, extend: bool, word: bool) {
+    fn move_left_one(&mut self, extend: bool, word: bool) {
         let s = self.selection;
         let at = if !extend && !s.is_empty() && !word {
             s.range().start
@@ -770,7 +830,7 @@ impl Buffer {
     }
 
     /// Moves one character, or one word, to the right.
-    pub fn move_right(&mut self, extend: bool, word: bool) {
+    fn move_right_one(&mut self, extend: bool, word: bool) {
         let s = self.selection;
         let at = if !extend && !s.is_empty() && !word {
             s.range().end
@@ -783,7 +843,7 @@ impl Buffer {
     }
 
     /// Moves up `lines` lines, keeping the column.
-    pub fn move_up(&mut self, extend: bool, lines: usize) {
+    fn move_up_one(&mut self, extend: bool, lines: usize) {
         let (line, column) = self.caret_position();
         let column = *self.preferred_column.get_or_insert(column);
         let at = if line == 0 {
@@ -795,7 +855,7 @@ impl Buffer {
     }
 
     /// Moves down `lines` lines, keeping the column.
-    pub fn move_down(&mut self, extend: bool, lines: usize) {
+    fn move_down_one(&mut self, extend: bool, lines: usize) {
         let (line, column) = self.caret_position();
         let column = *self.preferred_column.get_or_insert(column);
         let last = self.rope.len_lines() - 1;
@@ -808,7 +868,7 @@ impl Buffer {
     }
 
     /// Home: the first character that is not a space, then the start of the line.
-    pub fn move_line_start(&mut self, extend: bool) {
+    fn move_line_start_one(&mut self, extend: bool) {
         let (line, column) = self.caret_position();
         let indent = self
             .rope
@@ -821,7 +881,7 @@ impl Buffer {
     }
 
     /// End: the end of the line.
-    pub fn move_line_end(&mut self, extend: bool) {
+    fn move_line_end_one(&mut self, extend: bool) {
         let (line, _) = self.caret_position();
         self.set_caret(
             self.rope.line_to_char(line) + self.rope.line_len(line),
@@ -897,6 +957,448 @@ impl Buffer {
             self.rope.len_chars()
         };
         self.select(start, end);
+    }
+}
+
+// ── Several carets ──────────────────────────────────────────────────────
+//
+// Each edit runs at every caret, from the last to the first, so that what
+// changes at one caret moves only the carets after it; all of it is one
+// step of the history.
+
+impl Buffer {
+    /// Every selection, marked `true` for the main one, in the order of the text.
+    fn tagged(&self) -> Vec<(Selection, bool)> {
+        let mut all = vec![(self.selection, true)];
+        all.extend(self.extra.iter().map(|s| (*s, false)));
+        all.sort_by_key(|(s, _)| (s.range().start, s.range().end));
+        all
+    }
+
+    /// Takes these selections: those that overlap become one.
+    fn set_tagged(&mut self, mut all: Vec<(Selection, bool)>) {
+        let end = self.rope.len_chars();
+        for (s, _) in &mut all {
+            s.anchor = s.anchor.min(end);
+            s.head = s.head.min(end);
+        }
+        all.sort_by_key(|(s, _)| (s.range().start, s.range().end));
+        let mut merged: Vec<(Selection, bool)> = Vec::with_capacity(all.len());
+        for (s, main) in all {
+            if let Some((m, m_main)) = merged.last_mut() {
+                let (a, b) = (m.range(), s.range());
+                if b.start < a.end || b.start == a.start {
+                    let (start, stop) = (a.start, a.end.max(b.end));
+                    *m = if m.head >= m.anchor {
+                        Selection {
+                            anchor: start,
+                            head: stop,
+                        }
+                    } else {
+                        Selection {
+                            anchor: stop,
+                            head: start,
+                        }
+                    };
+                    *m_main |= main;
+                    continue;
+                }
+            }
+            merged.push((s, main));
+        }
+        let main = merged
+            .iter()
+            .position(|(_, m)| *m)
+            .unwrap_or(merged.len().saturating_sub(1));
+        if merged.is_empty() {
+            return;
+        }
+        self.selection = merged.remove(main).0;
+        self.extra = merged.into_iter().map(|(s, _)| s).collect();
+    }
+
+    /// Runs an edit at every caret; `f` is given the number of the caret,
+    /// in the order of the text. With `by_line`, one caret per line.
+    fn each(&mut self, by_line: bool, mut f: impl FnMut(&mut Buffer, usize)) {
+        if self.extra.is_empty() {
+            f(self, 0);
+            return;
+        }
+        let mut all = self.tagged();
+        if by_line {
+            let mut last_line = None;
+            all.retain(|(s, _)| {
+                let (first, last) = self.lines_of(*s);
+                let keep = last_line.is_none_or(|l| first > l);
+                if keep {
+                    last_line = Some(last);
+                }
+                keep
+            });
+        }
+        self.batch = Some(Batch {
+            selection: self.selection,
+            extra: std::mem::take(&mut self.extra),
+            all_empty: all.iter().all(|(s, _)| s.is_empty()),
+            remembered: false,
+        });
+        let mut done: Vec<(Selection, bool)> = Vec::with_capacity(all.len());
+        for (k, (s, main)) in all.into_iter().enumerate().rev() {
+            let before = self.rope.len_chars() as isize;
+            self.selection = s;
+            self.extra.clear();
+            self.preferred_column = None;
+            f(self, k);
+            let delta = self.rope.len_chars() as isize - before;
+            if delta != 0 {
+                for (d, _) in &mut done {
+                    d.anchor = shifted(d.anchor, delta);
+                    d.head = shifted(d.head, delta);
+                }
+            }
+            done.push((self.selection, main));
+        }
+        self.batch = None;
+        self.preferred_column = None;
+        self.set_tagged(done);
+    }
+
+    /// Moves every caret.
+    fn each_move(&mut self, mut f: impl FnMut(&mut Buffer)) {
+        if self.extra.is_empty() {
+            f(self);
+            return;
+        }
+        let all = self.tagged();
+        let mut done = Vec::with_capacity(all.len());
+        for (s, main) in all {
+            self.selection = s;
+            self.extra.clear();
+            self.preferred_column = None;
+            f(self);
+            done.push((self.selection, main));
+        }
+        self.preferred_column = None;
+        self.set_tagged(done);
+    }
+
+    /// Back to one caret, the main one. Returns whether there were several.
+    pub fn single(&mut self) -> bool {
+        let many = !self.extra.is_empty();
+        self.extra.clear();
+        many
+    }
+
+    /// Alt+click: a new caret there, or the caret there goes away.
+    pub fn toggle_caret(&mut self, at: usize) {
+        let at = at.min(self.rope.len_chars());
+        if let Some(i) = self.extra.iter().position(|s| s.is_empty() && s.head == at) {
+            self.extra.remove(i);
+            return;
+        }
+        if self.selection.is_empty() && self.selection.head == at {
+            if let Some(s) = self.extra.pop() {
+                self.selection = s;
+            }
+            return;
+        }
+        let mut all: Vec<_> = self.tagged().into_iter().map(|(s, _)| (s, false)).collect();
+        all.push((Selection::caret(at), true));
+        self.preferred_column = None;
+        self.last = Kind::Other;
+        self.set_tagged(all);
+    }
+
+    /// A new caret on the line above the first caret, or below the last.
+    /// Returns whether there was a line.
+    pub fn add_caret_line(&mut self, up: bool) -> bool {
+        let all = self.selections();
+        let edge = if up { all[0] } else { all[all.len() - 1] };
+        let (line, column) = self.position_of(edge.head);
+        let column = if self.extra.is_empty() {
+            *self.preferred_column.get_or_insert(column)
+        } else {
+            self.preferred_column.unwrap_or(column)
+        };
+        let target = if up {
+            match line.checked_sub(1) {
+                Some(l) => l,
+                None => return false,
+            }
+        } else if line + 1 < self.rope.len_lines() {
+            line + 1
+        } else {
+            return false;
+        };
+        let keep = self.preferred_column;
+        let mut tagged: Vec<_> = all.into_iter().map(|s| (s, false)).collect();
+        tagged.push((Selection::caret(self.position_at(target, column)), true));
+        self.set_tagged(tagged);
+        self.preferred_column = keep;
+        true
+    }
+
+    /// Where `needle` is in the text, from `from` on, going round at the end,
+    /// leaving out what is already selected.
+    fn next_occurrence(&self, needle: &[char], from: usize) -> Option<usize> {
+        let text: Vec<char> = self.rope.to_string().chars().collect();
+        let n = needle.len();
+        if n == 0 || n > text.len() {
+            return None;
+        }
+        let taken = self.selections();
+        let free = |at: usize| {
+            taken
+                .iter()
+                .all(|s| s.range().end <= at || s.range().start >= at + n)
+        };
+        let starts = (from..=text.len() - n).chain(0..from.min(text.len() - n + 1));
+        starts
+            .into_iter()
+            .find(|&at| text[at..at + n] == *needle && free(at))
+    }
+
+    /// Ctrl+D: selects the word at the caret; once it is selected, adds the
+    /// next place of the same text. Returns whether a selection was added.
+    pub fn select_next_occurrence(&mut self) -> bool {
+        if self.selection.is_empty() {
+            self.each_move(|b| {
+                let at = b.selection.head;
+                b.select_word_at(at);
+            });
+            return !self.selection.is_empty();
+        }
+        let needle: Vec<char> = self.selected_text().chars().collect();
+        let from = self
+            .selections()
+            .iter()
+            .map(|s| s.range().end)
+            .max()
+            .unwrap_or(0);
+        let Some(at) = self.next_occurrence(&needle, from) else {
+            return false;
+        };
+        let mut all: Vec<_> = self.tagged().into_iter().map(|(s, _)| (s, false)).collect();
+        all.push((
+            Selection {
+                anchor: at,
+                head: at + needle.len(),
+            },
+            true,
+        ));
+        self.set_tagged(all);
+        self.last = Kind::Other;
+        true
+    }
+
+    /// Selects every place of the selected text (or of the word at the
+    /// caret). Returns how many selections there are.
+    pub fn select_all_occurrences(&mut self) -> usize {
+        if self.selection.is_empty() {
+            let at = self.selection.head;
+            self.select_word_at(at);
+        }
+        let needle: Vec<char> = self.selected_text().chars().collect();
+        if needle.is_empty() {
+            return 1;
+        }
+        let main = self.selection;
+        let text: Vec<char> = self.rope.to_string().chars().collect();
+        let n = needle.len();
+        let mut all = Vec::new();
+        let mut at = 0;
+        while at + n <= text.len() {
+            if text[at..at + n] == *needle {
+                let s = Selection {
+                    anchor: at,
+                    head: at + n,
+                };
+                all.push((s, s.range() == main.range()));
+                at += n;
+            } else {
+                at += 1;
+            }
+        }
+        self.set_tagged(all);
+        self.caret_count()
+    }
+
+    /// Alt+Shift+drag: a selection on each line, between two columns.
+    pub fn select_columns(&mut self, from: (usize, usize), to: (usize, usize)) {
+        let (top, bottom) = (from.0.min(to.0), from.0.max(to.0));
+        let all = (top..=bottom)
+            .map(|line| {
+                let s = Selection {
+                    anchor: self.position_at(line, from.1),
+                    head: self.position_at(line, to.1),
+                };
+                (s, line == to.0)
+            })
+            .collect();
+        self.extra.clear();
+        self.preferred_column = None;
+        self.last = Kind::Other;
+        self.set_tagged(all);
+    }
+
+    // ── Edits, at every caret ───────────────────────────────────────────
+
+    /// Types text: it takes the place of each selection.
+    pub fn insert(&mut self, text: &str) {
+        self.each(false, |b, _| b.insert_one(text));
+    }
+
+    /// Types one character, closing the pairs: `(` gives `()` with the
+    /// caret inside, a selection is wrapped in the pair, and typing what
+    /// closes just before the same character steps over it.
+    pub fn type_char(&mut self, c: char) {
+        self.each(false, |b, _| b.type_char_one(c));
+    }
+
+    /// Pastes: with as many lines as carets, one line at each caret.
+    pub fn paste(&mut self, text: &str) {
+        let lines: Vec<&str> = text
+            .strip_suffix('\n')
+            .unwrap_or(text)
+            .split('\n')
+            .collect();
+        if !self.extra.is_empty() && lines.len() == self.caret_count() {
+            self.each(false, |b, k| b.insert_one(lines[k]));
+        } else {
+            self.insert(text);
+        }
+    }
+
+    /// Starts a new line, indented like the current one; one level deeper
+    /// after an opening bracket, and between two brackets of a pair the
+    /// closing one goes to a line of its own.
+    pub fn newline(&mut self) {
+        self.each(false, |b, _| b.newline_one());
+    }
+
+    /// Removes the selection, or the character before the caret. In the
+    /// indentation, with spaces, it goes back to the previous tab stop.
+    pub fn backspace(&mut self) {
+        self.each(false, |b, _| b.backspace_one());
+    }
+
+    /// Removes the selection, or the character after the caret.
+    pub fn delete(&mut self) {
+        self.each(false, |b, _| b.delete_one());
+    }
+
+    /// Removes the selection, or the word before the caret.
+    pub fn backspace_word(&mut self) {
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                let at = b.word_start_before(b.selection.head);
+                b.selection.anchor = at;
+            }
+            b.backspace_one();
+        });
+    }
+
+    /// Removes the selection, or the word after the caret.
+    pub fn delete_word(&mut self) {
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                let at = b.word_end_after(b.selection.head);
+                b.selection.anchor = at;
+            }
+            b.delete_one();
+        });
+    }
+
+    /// Tab: indents the selected lines, or inserts an indentation at the caret.
+    pub fn indent(&mut self) {
+        let lines = self.selections().iter().any(|s| !s.is_empty());
+        self.each(lines, |b, _| b.indent_one());
+    }
+
+    /// Shift+Tab: removes one level of indentation from the selected lines.
+    pub fn outdent(&mut self) {
+        self.each(true, |b, _| b.outdent_one());
+    }
+
+    /// Comments the selected lines with `prefix` (`//`, `#`…), or removes
+    /// the comment when every one of them has it. Blank lines are left alone.
+    pub fn toggle_comment(&mut self, prefix: &str) {
+        self.each(true, |b, _| b.toggle_comment_one(prefix));
+    }
+
+    /// Copies the selected lines below them; the selection follows the copy.
+    pub fn duplicate_lines(&mut self) {
+        self.each(true, |b, _| b.duplicate_lines_one());
+    }
+
+    /// Removes the selected lines, line breaks included.
+    pub fn delete_lines(&mut self) {
+        self.each(true, |b, _| b.delete_lines_one());
+    }
+
+    /// The text to copy: the selections, one per line, or the whole lines
+    /// of the carets when nothing is selected.
+    pub fn copy(&self) -> String {
+        if self.extra.is_empty() {
+            return self.copy_one();
+        }
+        let all = self.selections();
+        if all.iter().all(Selection::is_empty) {
+            all.iter()
+                .map(|s| {
+                    let line = self.rope.char_to_line(s.head);
+                    format!("{}\n", self.rope.line(line))
+                })
+                .collect()
+        } else {
+            all.iter()
+                .map(|s| self.rope.slice(s.range().start, s.range().end))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    }
+
+    /// Removes the selected text and gives it back; with nothing selected,
+    /// removes the whole line.
+    pub fn cut(&mut self) -> String {
+        let text = self.copy();
+        let lines = self.selections().iter().all(Selection::is_empty);
+        self.each(lines, |b, _| {
+            b.cut_one();
+        });
+        text
+    }
+
+    // ── Moves, of every caret ───────────────────────────────────────────
+
+    /// Moves one character, or one word, to the left.
+    pub fn move_left(&mut self, extend: bool, word: bool) {
+        self.each_move(|b| b.move_left_one(extend, word));
+    }
+
+    /// Moves one character, or one word, to the right.
+    pub fn move_right(&mut self, extend: bool, word: bool) {
+        self.each_move(|b| b.move_right_one(extend, word));
+    }
+
+    /// Moves up `lines` lines, keeping the column.
+    pub fn move_up(&mut self, extend: bool, lines: usize) {
+        self.each_move(|b| b.move_up_one(extend, lines));
+    }
+
+    /// Moves down `lines` lines, keeping the column.
+    pub fn move_down(&mut self, extend: bool, lines: usize) {
+        self.each_move(|b| b.move_down_one(extend, lines));
+    }
+
+    /// Home: the first character that is not a space, then the start of the line.
+    pub fn move_line_start(&mut self, extend: bool) {
+        self.each_move(|b| b.move_line_start_one(extend));
+    }
+
+    /// End: the end of the line.
+    pub fn move_line_end(&mut self, extend: bool) {
+        self.each_move(|b| b.move_line_end_one(extend));
     }
 }
 
@@ -1167,5 +1669,129 @@ mod tests {
         assert_eq!(show(&b), "xy.xy.xy|");
         b.undo();
         assert_eq!(b.text(), "a.a.a");
+    }
+    fn with_carets(text: &str) -> Buffer {
+        // Each `|` is a caret.
+        let mut b = Buffer::new(&text.replace('|', ""));
+        let mut at = Vec::new();
+        for (i, c) in text.chars().enumerate() {
+            if c == '|' {
+                at.push(i - at.len());
+            }
+        }
+        b.set_caret(at[0], false);
+        for a in &at[1..] {
+            b.toggle_caret(*a);
+        }
+        b
+    }
+
+    fn show_all(b: &Buffer) -> String {
+        let mut t: Vec<char> = b.text().chars().collect();
+        for s in b.selections().iter().rev() {
+            if s.is_empty() {
+                t.insert(s.head, '|');
+            } else {
+                let r = s.range();
+                t.insert(r.end, ']');
+                t.insert(r.start, '[');
+            }
+        }
+        t.into_iter().collect()
+    }
+
+    #[test]
+    fn types_at_every_caret_as_one_step() {
+        let mut b = with_carets("a|\nb|\nc|");
+        assert_eq!(b.caret_count(), 3);
+        type_all(&mut b, "x(");
+        assert_eq!(show_all(&b), "ax(|)\nbx(|)\ncx(|)");
+        b.backspace();
+        b.backspace();
+        assert_eq!(show_all(&b), "a|\nb|\nc|");
+        b.newline();
+        assert_eq!(b.text(), "a\n\nb\n\nc\n");
+        b.undo();
+        assert_eq!(show_all(&b), "a|\nb|\nc|");
+        b.undo();
+        assert_eq!(show_all(&b), "ax(|)\nbx(|)\ncx(|)");
+        b.undo();
+        assert_eq!(
+            show_all(&b),
+            "a|\nb|\nc|",
+            "typing at every caret is one step"
+        );
+    }
+
+    #[test]
+    fn carets_move_together_and_merge() {
+        let mut b = with_carets("|ab|c");
+        b.move_right(false, false);
+        assert_eq!(show_all(&b), "a|bc|");
+        b.move_line_start(false);
+        assert_eq!(show_all(&b), "|abc", "two carets in one place are one");
+        assert_eq!(b.caret_count(), 1);
+        let mut b = with_carets("one| two| three");
+        b.move_left(true, true);
+        assert_eq!(show_all(&b), "[one] [two] three");
+        b.toggle_caret(9);
+        assert_eq!(b.caret_count(), 3);
+        b.toggle_caret(9);
+        assert_eq!(b.caret_count(), 2, "Alt+click again takes the caret away");
+        assert!(b.single());
+        assert_eq!(b.caret_count(), 1);
+    }
+
+    #[test]
+    fn ctrl_d_adds_the_next_occurrence() {
+        let mut b = with_caret("let va|lue = value + values;");
+        assert!(b.select_next_occurrence());
+        assert_eq!(show_all(&b), "let [value] = value + values;");
+        assert!(b.select_next_occurrence());
+        assert!(b.select_next_occurrence());
+        assert_eq!(show_all(&b), "let [value] = [value] + [value]s;");
+        assert!(!b.select_next_occurrence(), "all of them are taken");
+        b.insert("v");
+        assert_eq!(show_all(&b), "let v| = v| + v|s;");
+        let mut b = with_caret("a.|b.a.b");
+        assert_eq!(b.select_all_occurrences(), 2);
+        b.insert("c");
+        assert_eq!(b.text(), "a.c.a.c");
+    }
+
+    #[test]
+    fn carets_above_and_below_and_columns() {
+        let mut b = with_caret("abc\nab|c\nabc");
+        assert!(b.add_caret_line(true));
+        assert!(b.add_caret_line(false));
+        assert!(!b.add_caret_line(false), "no line below");
+        type_all(&mut b, "-");
+        assert_eq!(b.text(), "ab-c\nab-c\nab-c");
+        let mut b = Buffer::new("one\ntwo\nthree");
+        b.select_columns((0, 1), (2, 3));
+        assert_eq!(show_all(&b), "o[ne]\nt[wo]\nt[hr]ee");
+        b.delete();
+        assert_eq!(b.text(), "o\nt\ntee");
+    }
+
+    #[test]
+    fn line_edits_and_clipboard_with_carets() {
+        let mut b = with_carets("a|b\nc|d\ne");
+        b.toggle_comment("//");
+        assert_eq!(b.text(), "// ab\n// cd\ne");
+        let mut b = with_carets("x|x x|x");
+        b.toggle_comment("#");
+        assert_eq!(b.text(), "# xx xx", "one comment per line");
+        let mut b = with_carets("|one\n|two");
+        b.move_line_end(true);
+        assert_eq!(b.copy(), "one\ntwo");
+        b.move_line_start(false);
+        b.paste("1\n2\n");
+        assert_eq!(b.text(), "1one\n2two", "a line at each caret");
+        b.paste("+");
+        assert_eq!(b.text(), "1+one\n2+two");
+        let mut b = with_carets("ab|c abc|");
+        b.backspace_word();
+        assert_eq!(b.text(), "c ");
     }
 }
