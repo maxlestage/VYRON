@@ -1,0 +1,129 @@
+# The Code Timeline of VYRON, to try: move through the history of one file, see
+# what each commit added and removed, and how the file grew.
+
+type Message = Aller(i) | Curseur(texte) | Lecture | Tic
+
+fichier = "src/config.rs"
+
+## Each version: its commit, and its lines ["+" added, "-" removed, "" kept].
+versions = [
+  {h: "3f9a1c2" auteur: "maxime" jours: 42 msg: "Add the config loader" lignes: [
+    ["+" "fn load(path: &str) -> Config \{"]
+    ["+" "    let text = fs::read_to_string(path).unwrap();"]
+    ["+" "    toml::from_str(&text).unwrap()"]
+    ["+" "\}"]
+  ]}
+  {h: "8c04e7d" auteur: "maxime" jours: 35 msg: "Return errors instead of panicking" lignes: [
+    ["-" "fn load(path: &str) -> Config \{"]
+    ["+" "fn load(path: &str) -> Result<Config, Error> \{"]
+    ["-" "    let text = fs::read_to_string(path).unwrap();"]
+    ["+" "    let text = fs::read_to_string(path)?;"]
+    ["-" "    toml::from_str(&text).unwrap()"]
+    ["+" "    Ok(toml::from_str(&text)?)"]
+    ["" "\}"]
+  ]}
+  {h: "b71d530" auteur: "lea" jours: 21 msg: "Accept any kind of path" lignes: [
+    ["-" "fn load(path: &str) -> Result<Config, Error> \{"]
+    ["+" "fn load(path: impl AsRef<Path>) -> Result<Config, Error> \{"]
+    ["" "    let text = fs::read_to_string(path)?;"]
+    ["" "    Ok(toml::from_str(&text)?)"]
+    ["" "\}"]
+  ]}
+  {h: "e2a9f44" auteur: "maxime" jours: 12 msg: "Fall back to the defaults" lignes: [
+    ["" "fn load(path: impl AsRef<Path>) -> Result<Config, Error> \{"]
+    ["+" "    let path = path.as_ref();"]
+    ["+" "    if !path.exists() \{"]
+    ["+" "        return Ok(Config::default());"]
+    ["+" "    \}"]
+    ["" "    let text = fs::read_to_string(path)?;"]
+    ["" "    Ok(toml::from_str(&text)?)"]
+    ["" "\}"]
+  ]}
+  {h: "5d3c8b1" auteur: "sam" jours: 5 msg: "Validate the config before using it" lignes: [
+    ["" "fn load(path: impl AsRef<Path>) -> Result<Config, Error> \{"]
+    ["" "    let path = path.as_ref();"]
+    ["" "    if !path.exists() \{"]
+    ["" "        return Ok(Config::default());"]
+    ["" "    \}"]
+    ["" "    let text = fs::read_to_string(path)?;"]
+    ["-" "    Ok(toml::from_str(&text)?)"]
+    ["+" "    let config: Config = toml::from_str(&text)?;"]
+    ["+" "    config.validate()?;"]
+    ["+" "    Ok(config)"]
+    ["" "\}"]
+  ]}
+  {h: "a04f6e9" auteur: "lea" jours: 1 msg: "Document load()" lignes: [
+    ["+" "/// Reads the configuration, or the defaults when there is none."]
+    ["" "fn load(path: impl AsRef<Path>) -> Result<Config, Error> \{"]
+    ["" "    let path = path.as_ref();"]
+    ["" "    if !path.exists() \{"]
+    ["" "        return Ok(Config::default());"]
+    ["" "    \}"]
+    ["" "    let text = fs::read_to_string(path)?;"]
+    ["" "    let config: Config = toml::from_str(&text)?;"]
+    ["" "    config.validate()?;"]
+    ["" "    Ok(config)"]
+    ["" "\}"]
+  ]}
+]
+
+fin = len(versions) - 1
+
+fn _compte(v genre) = len(v.lignes.filter { |[g _]| g == genre })
+
+## The size of the file after a version: the lines that remain.
+fn _taille(v) = len(v.lignes) - _compte(v "-")
+
+plus_grande = versions.fold(1) { |m v| max(m _taille(v)) }
+
+fn init(props) = {t: props.textes sel: fin lecture: false}
+
+fn update(etat message) = match message
+  Aller(i) -> {..etat sel: i lecture: false}
+  Curseur(texte) -> {..etat sel: min(max(int(texte) 0) fin) lecture: false}
+  Lecture -> if etat.lecture then {..etat lecture: false} else with_effects({..etat lecture: true sel: 0}, [after(1500 Tic)])
+  Tic -> if not etat.lecture then etat else if etat.sel >= fin then {..etat lecture: false} else with_effects({..etat sel: etat.sel + 1}, [after(1500 Tic)])
+end
+
+fn _ligne([k [genre texte]]) = do
+  classe = if genre == "+" then "ct-l add" else if genre == "-" then "ct-l del" else "ct-l"
+  div({class: classe style: {"--k": k}}, [span({class: "ct-g" "aria-hidden": "true"}, [if genre == "" then " " else genre]) h("code", [texte])])
+end
+
+fn view(etat) = do
+  t = etat.t
+  i = etat.sel
+  v = versions[i]
+  ajouts = _compte(v "+")
+  retraits = _compte(v "-")
+  quand = if v.jours == 1 then t.hier else trim("{t.il_y_a} {v.jours} {t.jours}")
+  div({class: "ct" role: "group" "aria-label": t.label}, [
+    div({class: "ct-top"}, [
+      span({class: "ed-lights" "aria-hidden": "true"}, [h("i") h("i") h("i")])
+      span({class: "ct-file"}, [fichier])
+      span({class: "ct-ver"}, ["{t.version} {i + 1} / {len(versions)}"])
+    ])
+    div({class: "ct-history"}, [
+      div({class: "ct-bars" "aria-hidden": "true"} versions.enumerate.map { |[k x]|
+        button({type: "button" tabindex: "-1" class: "ct-bar" + (if k == i then " on" else "") + (if k < i then " past" else "") style: {"--s": _taille(x) * 100 / plus_grande} on_click: Aller(k)}, [span([])])
+      })
+      h("input" {type: "range" class: "ct-range" min: "0" max: text(fin) step: "1" value: text(i) "aria-label": t.curseur "aria-valuetext": "{t.version} {i + 1} · {v.msg}" on_input: Curseur})
+    ])
+    div({class: "ct-commit" key: "c{i}" role: "status"}, [
+      span({class: "ct-avatar a-{v.auteur}" "aria-hidden": "true"}, [slice(v.auteur 0 1)])
+      div({class: "ct-meta"}, [
+        strong([v.msg])
+        span([h("code", [v.h]) " · {v.auteur} · {quand}"])
+      ])
+      span({class: "ct-stats"}, [span({class: "ct-plus"}, ["+{ajouts}"]) span({class: "ct-minus"}, ["−{retraits}"])])
+    ])
+    div({class: "ct-code" key: "v{i}"} v.lignes.enumerate.map(_ligne))
+    div({class: "ct-controls"}, [
+      button({type: "button" class: "btn btn-ghost btn-sm" on_click: Aller(max(i - 1 0)) disabled: i == 0}, ["← " t.avant])
+      button({type: "button" class: "btn btn-primary btn-sm" on_click: Lecture "aria-pressed": (if etat.lecture then "true" else "false")}, [if etat.lecture then t.pause else t.lecture])
+      button({type: "button" class: "btn btn-ghost btn-sm" on_click: Aller(min(i + 1 fin)) disabled: i == fin}, [t.apres " →"])
+    ])
+  ])
+end
+
+component = {name: "timeline" init update view}

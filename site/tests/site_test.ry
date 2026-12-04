@@ -74,6 +74,8 @@ test "the islands are on their pages"
   assert(roadmap.contains("data-component=\"feuille\"") "the interactive roadmap")
   assert(roadmap.contains("Fase") "the phases in Spanish")
   assert(client.get("/performance").body.contains("data-component=\"budget\"") "the frame budget")
+  assert(client.get("/en/exclusives").body.contains("data-component=\"timeline\"") "the Code Timeline")
+  assert(client.get("/es/exclusives").body.contains("src/config.rs") "the Code Timeline shows its file")
   assert(client.get("/en/performance").body.contains("Every keystroke fits in a frame.") "the frame budget in English")
   assert(client.get("/es/extensions").body.contains("data-component=\"extensions\"") "the extension manager")
 end

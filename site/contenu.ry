@@ -174,6 +174,10 @@ fr = {
     taper: "Taper une touche"
     note: "Ordres de grandeur illustratifs, pour montrer le principe : ce sont des objectifs, pas des mesures."
   }
+  timeline_eyebrow: "Code Timeline"
+  timeline_titre: "Remontez le temps d'un fichier."
+  timeline_lead: "Glissez le curseur ou lancez la lecture : chaque commit montre ce qu'il a ajouté et retiré, et les barres racontent comment le fichier a grandi."
+  timeline: {label: "Code Timeline de démonstration" version: "Version" curseur: "Version du fichier" il_y_a: "il y a" jours: "jours" hier: "hier" avant: "Avant" apres: "Après" lecture: "▶ Rejouer l'historique" pause: "❚❚ Pause"}
   gestionnaire_eyebrow: "À vous"
   gestionnaire_titre: "Installez, autorisez, refusez."
   gestionnaire_lead: "Un gestionnaire d'extensions à essayer, écrit en Rythme : la signature est vérifiée à l'installation, et le bac à sable bloque tout ce que vous n'avez pas accordé."
@@ -337,6 +341,10 @@ en = {
     taper: "Press a key"
     note: "Illustrative orders of magnitude, to show the principle: these are targets, not measurements."
   }
+  timeline_eyebrow: "Code Timeline"
+  timeline_titre: "Travel back through a file."
+  timeline_lead: "Drag the slider or press play: each commit shows what it added and removed, and the bars tell how the file grew."
+  timeline: {label: "Demo Code Timeline" version: "Version" curseur: "Version of the file" il_y_a: "" jours: "days ago" hier: "yesterday" avant: "Before" apres: "After" lecture: "▶ Replay the history" pause: "❚❚ Pause"}
   gestionnaire_eyebrow: "Your turn"
   gestionnaire_titre: "Install, grant, refuse."
   gestionnaire_lead: "An extension manager to try, written in Rythme: the signature is checked at installation, and the sandbox blocks everything you did not grant."
@@ -500,6 +508,10 @@ es = {
     taper: "Pulsar una tecla"
     note: "Órdenes de magnitud ilustrativos, para mostrar el principio: son objetivos, no mediciones."
   }
+  timeline_eyebrow: "Code Timeline"
+  timeline_titre: "Viaja atrás en la historia de un archivo."
+  timeline_lead: "Desliza el control o pulsa reproducir: cada commit muestra lo que añadió y quitó, y las barras cuentan cómo creció el archivo."
+  timeline: {label: "Code Timeline de demostración" version: "Versión" curseur: "Versión del archivo" il_y_a: "hace" jours: "días" hier: "ayer" avant: "Antes" apres: "Después" lecture: "▶ Reproducir la historia" pause: "❚❚ Pausa"}
   gestionnaire_eyebrow: "Tu turno"
   gestionnaire_titre: "Instala, permite, rechaza."
   gestionnaire_lead: "Un gestor de extensiones para probar, escrito en Rythme: la firma se verifica al instalar, y el sandbox bloquea todo lo que no hayas permitido."

@@ -16,6 +16,7 @@ use client/extensions as gestion
 use client/git as graphe
 use client/feuille as parcours
 use client/budget as image
+use client/timeline as histoire
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -194,6 +195,19 @@ fn budget_image(lang) = do
   ])
 end
 
+## The Code Timeline, to try.
+fn code_timeline(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("timeline" "section-try" [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.timeline_eyebrow])
+      h2({class: "section-title reveal" id: "titre-timeline" style: {"--i": 1}}, [c.timeline_titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [c.timeline_lead])
+    ])
+    div({class: "ct-wrap reveal"}, [island(histoire.component {textes: c.timeline})])
+  ])
+end
+
 ## The extension manager, to try.
 fn gestionnaire(lang) = do
   c = contenu.contenu(lang)
@@ -224,7 +238,7 @@ fn _sujet(lang chemin) = do
     "/tools" -> [sections.outils(seul) essai(lang) git_graphe(lang)]
     "/ai" -> [sections.ia(seul)]
     "/extensions" -> [sections.extensions(seul) gestionnaire(lang)]
-    "/exclusives" -> [sections.exclusives(seul)]
+    "/exclusives" -> [sections.exclusives(seul) code_timeline(lang)]
     "/architecture" -> [sections.architecture(seul) sections.decisions(t)]
     "/performance" -> [sections.performances(seul) budget_image(lang)]
     "/security" -> [sections.securite(seul)]

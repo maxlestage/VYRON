@@ -1538,6 +1538,63 @@ body { font-size: 17px; }
   .fb-controls { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1.2fr); align-items: end; }
 }
 
+/* ── The Code Timeline, to try ─────────────────────────────────────── */
+
+.ct-wrap { max-width: 900px; margin: 0 auto; }
+.ct { border-radius: 20px; border: 1px solid var(--line-2); background: #070912; overflow: hidden; box-shadow: 0 30px 80px -40px hsl(var(--h) 90% 55% / .7); }
+.ct-top { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); background: rgba(255,255,255,.03); font: 600 .78rem var(--mono); color: var(--muted); }
+.ct-file { color: var(--text); overflow-wrap: anywhere; }
+.ct-ver { margin-left: auto; color: var(--dim); white-space: nowrap; }
+.ct-history { padding: 16px 14px 6px; }
+.ct-bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: end; gap: 8px; height: 70px; padding: 0 9px; }
+.ct-bar { position: relative; height: 100%; padding: 0; border: 0; background: none; display: flex; align-items: flex-end; }
+.ct-bar span { display: block; width: 100%; height: calc(var(--s) * 1%); min-height: 6px; border-radius: 6px 6px 2px 2px; background: rgba(255,255,255,.1); transition: background .4s, height .6s var(--spring), box-shadow .4s; }
+.ct-bar.past span { background: hsl(var(--h) 70% 55% / .45); }
+.ct-bar.on span { background: var(--grad); box-shadow: 0 0 22px hsl(var(--h) 90% 60% / .7); }
+.ct-range { width: 100%; margin: 12px 0 0; accent-color: hsl(var(--h) 90% 66%); cursor: pointer; }
+.ct-commit { display: flex; align-items: center; gap: 12px; margin: 8px 14px 0; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,.03); animation: reveal .45s var(--ease) both; }
+.ct-avatar { display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 50%; font-weight: 800; text-transform: uppercase; color: #05060b; }
+.a-maxime { background: linear-gradient(140deg, #7cf8ff, #8b7cff); }
+.a-lea { background: linear-gradient(140deg, #ff4fd8, #ffd166); }
+.a-sam { background: linear-gradient(140deg, #3ef0a0, #7cf8ff); }
+.ct-meta { display: grid; min-width: 0; flex: 1; }
+.ct-meta strong { font-size: .95rem; overflow-wrap: anywhere; }
+.ct-meta span { color: var(--dim); font-size: .78rem; }
+.ct-meta code { color: var(--yellow); font: 600 .76rem var(--mono); }
+.ct-stats { display: grid; justify-items: end; font: 700 .78rem var(--mono); }
+.ct-plus { color: var(--green); }
+.ct-minus { color: var(--red); }
+.ct-code { margin: 12px 14px 0; padding: 10px 0; border-radius: 12px; background: #0b0d18; font: .74rem/1.65 var(--mono); }
+.ct-l { display: flex; gap: 8px; padding: 0 12px; animation: tm-in .35s calc(var(--k) * 35ms) var(--ease) both; }
+.ct-g { width: 1ch; flex: none; color: var(--dim); }
+.ct-l code { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #d7dbf7; }
+.ct-l.add { background: rgba(62,240,160,.1); box-shadow: inset 3px 0 0 var(--green); }
+.ct-l.add .ct-g { color: var(--green); }
+.ct-l.del { background: rgba(255,92,122,.1); box-shadow: inset 3px 0 0 var(--red); }
+.ct-l.del .ct-g { color: var(--red); }
+.ct-l.del code { color: #ffadbd; text-decoration: line-through; text-decoration-color: rgba(255,92,122,.6); }
+.ct-controls { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 14px; }
+.ct-controls .btn:disabled { opacity: .38; cursor: not-allowed; transform: none; box-shadow: none; }
+@media (min-width: 760px) {
+  .ct-code { font-size: .82rem; }
+  .ct-history { padding: 20px 20px 6px; }
+}
+
+/* ── More scrolling: islands tilt in, the pages around slide in ────── */
+
+@supports (animation-timeline: view()) {
+  .gg, .xm, .fb, .ct, .fr, .try-grid .term, .try-grid .dbg, .faq-search { animation: tilt-in linear both; animation-timeline: view(); animation-range: entry 0% cover 30%; transform-origin: 50% 100%; }
+  .pager-card.prev { animation: from-left linear both; animation-timeline: view(); animation-range: entry 0% cover 35%; }
+  .pager-card.next { animation: from-right linear both; animation-timeline: view(); animation-range: entry 0% cover 35%; }
+  .footer-giant { animation: giant 7s linear infinite, giant-in linear both; animation-timeline: auto, view(); animation-range: normal, entry 0% cover 50%; }
+  .bento-card { animation: bento-in linear both; animation-timeline: view(); animation-range: entry 0% cover 30%; }
+}
+@keyframes tilt-in { from { opacity: .3; transform: perspective(1200px) rotateX(18deg) scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes from-left { from { opacity: 0; transform: translateX(-40px) rotate(-2deg); } }
+@keyframes from-right { from { opacity: 0; transform: translateX(40px) rotate(2deg); } }
+@keyframes giant-in { from { letter-spacing: -.12em; opacity: .2; filter: blur(8px); } }
+@keyframes bento-in { from { opacity: 0; transform: translateY(50px) scale(.94); filter: blur(6px); } }
+
 /* ── Larger screens, for the pages ─────────────────────────────────── */
 
 @media (min-width: 600px) {
