@@ -195,6 +195,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     {
         crate::git::hunk_card(wb, &ctx, t, &colors, at);
     }
+    crate::lsp::draw(wb, &ctx, t, &colors);
 }
 
 /// The space between two islands.
@@ -567,23 +568,30 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         .on_hover_text(t.git_not_repo_help);
                     }
                 }
-                let n = wb.problems.len();
-                let color = if n > 0 {
+                let (errors, warnings) = wb.lsp.counts();
+                let warnings = warnings + wb.problems.len();
+                let color = if errors > 0 {
+                    colors.error
+                } else if warnings > 0 {
                     colors.warning
                 } else {
                     colors.text_muted
                 };
                 let r = ui
-                    .add(Button::new(small(format!("{}  {n}", icons::WARNING), color)).frame(false))
-                    .on_hover_text(t.problems);
-                let label = format!("⚠ {n}");
+                    .add(
+                        Button::new(small(
+                            format!("{}  {errors}  {}  {warnings}", icons::ERROR, icons::WARNING),
+                            color,
+                        ))
+                        .frame(false),
+                    )
+                    .on_hover_text(t.lsp_counts_help);
+                let label = fill(t.lsp_counts, &[&errors, &warnings]);
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
                 if r.clicked() {
-                    wb.bottom = BottomView::Problems;
-                    if !wb.settings.layout.bottom_panel {
-                        wb.queue.push(CommandId::ToggleBottomPanel);
-                    }
+                    crate::lsp::show_problems(wb);
                 }
+                crate::lsp::status_item(wb, ui, t, colors);
                 match &wb.message {
                     Some(m) => {
                         let (icon, color) = match m.level {
@@ -1627,7 +1635,8 @@ fn bottom_panel(
         ))
         .show_collapsible(ui, open, |ui| {
             ui.horizontal(|ui| {
-                let problems = format!("{} ({})", t.problems, wb.problems.len());
+                let (e, w) = wb.lsp.counts();
+                let problems = format!("{} ({})", t.problems, wb.problems.len() + e + w);
                 tab_strip(
                     ui,
                     &mut wb.bottom,
@@ -1659,24 +1668,7 @@ fn bottom_panel(
             match wb.bottom {
                 BottomView::Terminal => crate::terminal::show(wb, ui, t, colors),
                 BottomView::Debug => coming(ui, t, 6, colors),
-                BottomView::Problems => {
-                    if wb.problems.is_empty() {
-                        ui.label(
-                            RichText::new(format!("{}  {}", icons::PASS, t.no_problems))
-                                .color(colors.success),
-                        );
-                    }
-                    ScrollArea::vertical()
-                        .id_salt("vyron-problems")
-                        .show(ui, |ui| {
-                            for p in &wb.problems {
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(RichText::new(icons::WARNING).color(colors.warning));
-                                    ui.label(RichText::new(p).color(colors.text));
-                                });
-                            }
-                        });
-                }
+                BottomView::Problems => crate::lsp::problems_view(wb, ui, t, colors),
                 BottomView::Output => {
                     let lines = wb.log.lines();
                     let font = egui::FontId::monospace(12.0);
@@ -1727,6 +1719,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         indent_guides: settings.editor.indent_guides,
         match_brackets: settings.editor.match_brackets,
         highlight_occurrences: settings.editor.highlight_occurrences,
+        inline_problems: settings.editor.inline_problems,
         auto_close: settings.editor.auto_close,
         smooth_caret: settings.editor.smooth_caret,
         gutter_help: wb.strings().gutter_help,
@@ -1747,8 +1740,11 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let rect = ui.available_rect_before_wrap();
     let doc = &mut wb.docs[index];
     crate::git::update_hunks(doc);
+    crate::lsp::before_editor(wb, ui, index);
+    let doc = &mut wb.docs[index];
     let label = doc.title();
-    editor::show(ui, doc, options, colors, &label);
+    let out = editor::show(ui, doc, options, colors, &label);
+    crate::lsp::after_editor(wb, ui, index, &out);
     crate::find::bar(wb, ui, rect, options.minimap, t, colors);
 }
 
@@ -3257,6 +3253,14 @@ fn settings_rows(
         t.d_auto_close,
         "editor.auto_close",
         |ui| toggle(ui, &mut d.editor.auto_close, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_inline_problems,
+        t.d_inline_problems,
+        "editor.inline_problems",
+        |ui| toggle(ui, &mut d.editor.inline_problems, colors),
     );
     // Files.
     rows.row(

@@ -1,0 +1,1012 @@
+//! The messages of the protocol: what VYRON sends, and what it reads in the
+//! answers. Positions are lines and columns; the columns of the protocol
+//! count UTF-16 units unless the server agreed on UTF-8.
+
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+// ── Positions ──────────────────────────────────────────────────────────
+
+/// How the server counts columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Encoding {
+    /// Bytes of UTF-8.
+    Utf8,
+    /// Units of UTF-16, the default of the protocol.
+    #[default]
+    Utf16,
+    /// Characters.
+    Utf32,
+}
+
+impl Encoding {
+    /// From the name a server answers with.
+    pub fn from_name(name: &str) -> Encoding {
+        match name {
+            "utf-8" => Encoding::Utf8,
+            "utf-32" => Encoding::Utf32,
+            _ => Encoding::Utf16,
+        }
+    }
+
+    fn width(self, c: char) -> usize {
+        match self {
+            Encoding::Utf8 => c.len_utf8(),
+            Encoding::Utf16 => c.len_utf16(),
+            Encoding::Utf32 => 1,
+        }
+    }
+
+    /// The column of the protocol of the `column`-th character of a line.
+    pub fn to_server(self, line: &str, column: usize) -> usize {
+        line.chars().take(column).map(|c| self.width(c)).sum()
+    }
+
+    /// The character at a column of the protocol (clamped to the line).
+    pub fn from_server(self, line: &str, column: usize) -> usize {
+        let mut units = 0;
+        for (i, c) in line.chars().enumerate() {
+            if units >= column || c == '\n' || c == '\r' {
+                return i;
+            }
+            units += self.width(c);
+        }
+        line.chars().count()
+    }
+}
+
+/// A place in a text, as the protocol gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, PartialOrd, Ord)]
+pub struct Position {
+    /// The line, from 0.
+    pub line: usize,
+    /// The column, in the units of the server.
+    pub character: usize,
+}
+
+/// A range of text, as the protocol gives it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Range {
+    /// Where it starts.
+    pub start: Position,
+    /// Where it ends.
+    pub end: Position,
+}
+
+fn position(v: &Value) -> Option<Position> {
+    Some(Position {
+        line: v.get("line")?.as_u64()? as usize,
+        character: v.get("character")?.as_u64()? as usize,
+    })
+}
+
+fn range(v: &Value) -> Option<Range> {
+    Some(Range {
+        start: position(v.get("start")?)?,
+        end: position(v.get("end")?)?,
+    })
+}
+
+/// A position for the protocol.
+pub fn position_json(p: Position) -> Value {
+    json!({ "line": p.line, "character": p.character })
+}
+
+// ── Files ──────────────────────────────────────────────────────────────
+
+/// The address of a file: `file:///home/me/a%20b.rs`.
+pub fn uri(path: &Path) -> String {
+    let mut text = path.to_string_lossy().replace('\\', "/");
+    // Windows writes canonical paths `\\?\C:\x`, and `\\?\UNC\server\x`.
+    if let Some(rest) = text.strip_prefix("//?/UNC/") {
+        text = format!("//{rest}");
+    } else if let Some(rest) = text.strip_prefix("//?/") {
+        text = rest.to_owned();
+    }
+    let mut out = String::from(if text.starts_with("//") {
+        "file:" // `//server/x`: the server is the host.
+    } else {
+        "file://"
+    });
+    if !text.starts_with('/') {
+        out.push('/'); // `C:/x` on Windows.
+    }
+    for b in text.bytes() {
+        let keep = b.is_ascii_alphanumeric() || b"/-_.~:".contains(&b);
+        if keep {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// The file of an address, if it is one.
+pub fn path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let bytes = rest.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let Ok(b) = u8::from_str_radix(&rest[i + 1..i + 3], 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    let text = String::from_utf8(out).ok()?;
+    // `/C:/x` is `C:/x` on Windows.
+    let text = if text.len() > 2 && text.as_bytes()[2] == b':' && text.starts_with('/') {
+        text[1..].to_owned()
+    } else {
+        text
+    };
+    Some(PathBuf::from(text))
+}
+
+// ── What VYRON sends ───────────────────────────────────────────────────
+
+/// The first message: who VYRON is and what it understands.
+pub fn initialize(root: &Path, locale: &str) -> Value {
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    json!({
+        "processId": std::process::id(),
+        "clientInfo": { "name": "VYRON" },
+        "locale": locale,
+        "rootUri": uri(root),
+        "rootPath": root.to_string_lossy(),
+        "workspaceFolders": [{ "uri": uri(root), "name": name }],
+        "capabilities": {
+            "general": { "positionEncodings": ["utf-8", "utf-16"] },
+            "window": { "workDoneProgress": true, "showMessage": {} },
+            "workspace": {
+                "applyEdit": true,
+                "configuration": true,
+                "workspaceFolders": true,
+                "workspaceEdit": { "documentChanges": true },
+            },
+            "textDocument": {
+                "synchronization": { "didSave": true, "willSave": false },
+                "completion": {
+                    "contextSupport": true,
+                    "completionItem": {
+                        "snippetSupport": true,
+                        "labelDetailsSupport": true,
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "deprecatedSupport": true,
+                    },
+                },
+                "hover": { "contentFormat": ["markdown", "plaintext"] },
+                "signatureHelp": {
+                    "signatureInformation": {
+                        "documentationFormat": ["markdown", "plaintext"],
+                        "parameterInformation": { "labelOffsetSupport": true },
+                    },
+                },
+                "definition": { "linkSupport": true },
+                "references": {},
+                "rename": { "prepareSupport": false },
+                "formatting": {},
+                "publishDiagnostics": { "relatedInformation": false },
+            },
+        },
+    })
+}
+
+/// A document opened.
+pub fn did_open(path: &Path, language_id: &str, version: i64, text: &str) -> Value {
+    json!({
+        "textDocument": {
+            "uri": uri(path),
+            "languageId": language_id,
+            "version": version,
+            "text": text,
+        }
+    })
+}
+
+/// A document changed: its whole text.
+pub fn did_change(path: &Path, version: i64, text: &str) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path), "version": version },
+        "contentChanges": [{ "text": text }],
+    })
+}
+
+/// A document saved or closed.
+pub fn document(path: &Path) -> Value {
+    json!({ "textDocument": { "uri": uri(path) } })
+}
+
+/// A place in a document, for completion, hover, definitions…
+pub fn at(path: &Path, p: Position) -> Value {
+    json!({ "textDocument": { "uri": uri(path) }, "position": position_json(p) })
+}
+
+/// Completion, with what started it.
+pub fn completion(path: &Path, p: Position, trigger: Option<char>) -> Value {
+    let mut v = at(path, p);
+    v["context"] = match trigger {
+        Some(c) => json!({ "triggerKind": 2, "triggerCharacter": c.to_string() }),
+        None => json!({ "triggerKind": 1 }),
+    };
+    v
+}
+
+/// The other uses of a name.
+pub fn references(path: &Path, p: Position) -> Value {
+    let mut v = at(path, p);
+    v["context"] = json!({ "includeDeclaration": true });
+    v
+}
+
+/// A new name.
+pub fn rename(path: &Path, p: Position, name: &str) -> Value {
+    let mut v = at(path, p);
+    v["newName"] = json!(name);
+    v
+}
+
+/// Formatting a whole document.
+pub fn formatting(path: &Path, tab_size: usize, spaces: bool) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path) },
+        "options": { "tabSize": tab_size, "insertSpaces": spaces },
+    })
+}
+
+// ── What servers answer ────────────────────────────────────────────────
+
+/// What a server can do, from its answer to `initialize`.
+#[derive(Debug, Clone, Default)]
+pub struct Capabilities {
+    /// How it counts columns.
+    pub encoding: Encoding,
+    /// Characters after which it offers completion.
+    pub completion_triggers: Vec<char>,
+    /// Characters after which it shows the signature.
+    pub signature_triggers: Vec<char>,
+    /// It completes.
+    pub completion: bool,
+    /// It explains on hover.
+    pub hover: bool,
+    /// It finds definitions.
+    pub definition: bool,
+    /// It finds references.
+    pub references: bool,
+    /// It renames.
+    pub rename: bool,
+    /// It formats.
+    pub formatting: bool,
+    /// It shows signatures.
+    pub signature: bool,
+    /// Its name and version.
+    pub server: Option<String>,
+}
+
+fn offered(v: &Value, key: &str) -> bool {
+    match v.get(key) {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(_) => true,
+    }
+}
+
+fn chars(v: Option<&Value>) -> Vec<char> {
+    v.and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(|c| c.as_str()?.chars().next())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Reads the answer to `initialize`.
+pub fn capabilities(result: &Value) -> Capabilities {
+    let c = &result["capabilities"];
+    let server = result.get("serverInfo").and_then(|s| {
+        let name = s.get("name")?.as_str()?;
+        Some(match s.get("version").and_then(Value::as_str) {
+            Some(v) => format!("{name} {v}"),
+            None => name.to_owned(),
+        })
+    });
+    Capabilities {
+        encoding: c
+            .get("positionEncoding")
+            .and_then(Value::as_str)
+            .map(Encoding::from_name)
+            .unwrap_or_default(),
+        completion_triggers: chars(c.pointer("/completionProvider/triggerCharacters")),
+        signature_triggers: chars(c.pointer("/signatureHelpProvider/triggerCharacters")),
+        completion: offered(c, "completionProvider"),
+        hover: offered(c, "hoverProvider"),
+        definition: offered(c, "definitionProvider"),
+        references: offered(c, "referencesProvider"),
+        rename: offered(c, "renameProvider"),
+        formatting: offered(c, "documentFormattingProvider"),
+        signature: offered(c, "signatureHelpProvider"),
+        server,
+    }
+}
+
+/// How serious a diagnostic is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Severity {
+    /// An error.
+    Error,
+    /// A warning.
+    Warning,
+    /// Information.
+    Info,
+    /// A hint.
+    Hint,
+}
+
+/// A problem a server found in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// Where.
+    pub range: Range,
+    /// How serious.
+    pub severity: Severity,
+    /// What.
+    pub message: String,
+    /// Who found it (`rustc`, `clippy`, `Pylance`…).
+    pub source: Option<String>,
+    /// Its code (`E0308`).
+    pub code: Option<String>,
+}
+
+/// The problems of a file: its path, and them.
+pub fn diagnostics(params: &Value) -> Option<(PathBuf, Vec<Diagnostic>)> {
+    let file = path(params.get("uri")?.as_str()?)?;
+    let list = params
+        .get("diagnostics")?
+        .as_array()?
+        .iter()
+        .filter_map(|d| {
+            Some(Diagnostic {
+                range: range(d.get("range")?)?,
+                severity: match d.get("severity").and_then(Value::as_u64) {
+                    Some(2) => Severity::Warning,
+                    Some(3) => Severity::Info,
+                    Some(4) => Severity::Hint,
+                    _ => Severity::Error,
+                },
+                message: d.get("message")?.as_str()?.to_owned(),
+                source: d.get("source").and_then(Value::as_str).map(str::to_owned),
+                code: match d.get("code") {
+                    Some(Value::String(s)) => Some(s.clone()),
+                    Some(Value::Number(n)) => Some(n.to_string()),
+                    _ => None,
+                },
+            })
+        })
+        .collect();
+    Some((file, list))
+}
+
+/// A change of text: a range and what goes there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextEdit {
+    /// The range replaced.
+    pub range: Range,
+    /// The new text.
+    pub text: String,
+}
+
+fn text_edit(v: &Value) -> Option<TextEdit> {
+    // An `InsertReplaceEdit` has `insert` and `replace` instead of `range`.
+    let r = v.get("range").or_else(|| v.get("replace"))?;
+    Some(TextEdit {
+        range: range(r)?,
+        text: v.get("newText")?.as_str()?.to_owned(),
+    })
+}
+
+/// A list of changes of text.
+pub fn text_edits(v: &Value) -> Vec<TextEdit> {
+    v.as_array()
+        .map(|a| a.iter().filter_map(text_edit).collect())
+        .unwrap_or_default()
+}
+
+/// What kind of thing a completion is.
+pub fn kind_name(kind: u64) -> &'static str {
+    match kind {
+        2 => "method",
+        3 => "function",
+        4 => "constructor",
+        5 => "field",
+        6 => "variable",
+        7 => "class",
+        8 => "interface",
+        9 => "module",
+        10 => "property",
+        11 => "unit",
+        12 => "value",
+        13 => "enum",
+        14 => "keyword",
+        15 => "snippet",
+        16 => "color",
+        17 => "file",
+        18 => "reference",
+        19 => "folder",
+        20 => "member",
+        21 => "constant",
+        22 => "struct",
+        23 => "event",
+        24 => "operator",
+        25 => "type",
+        _ => "text",
+    }
+}
+
+/// A proposal of completion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Completion {
+    /// What the list shows.
+    pub label: String,
+    /// Its kind (see [`kind_name`]).
+    pub kind: u64,
+    /// A short detail: a type, a signature.
+    pub detail: Option<String>,
+    /// Its documentation, in Markdown.
+    pub documentation: Option<String>,
+    /// The text to put, when there is no edit.
+    pub insert: String,
+    /// The text is a snippet (`${1:x}`).
+    pub snippet: bool,
+    /// The exact change, when the server gives one.
+    pub edit: Option<TextEdit>,
+    /// What to compare the typed word with.
+    pub filter: String,
+    /// The order the server wants.
+    pub sort: String,
+    /// More changes (an `use` added at the top).
+    pub more: Vec<TextEdit>,
+    /// It should not be used any more.
+    pub deprecated: bool,
+}
+
+fn documentation(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) => Some(s.clone()),
+        Value::Object(o) => o.get("value")?.as_str().map(str::to_owned),
+        _ => None,
+    }
+    .filter(|s| !s.trim().is_empty())
+}
+
+/// The proposals of an answer to `completion`.
+pub fn completions(result: &Value) -> Vec<Completion> {
+    let items = match result {
+        Value::Array(a) => a,
+        Value::Object(_) => match result.get("items").and_then(Value::as_array) {
+            Some(a) => a,
+            None => return Vec::new(),
+        },
+        _ => return Vec::new(),
+    };
+    items
+        .iter()
+        .filter_map(|i| {
+            let label = i.get("label")?.as_str()?.to_owned();
+            let edit = i.get("textEdit").and_then(text_edit);
+            let insert = i
+                .get("insertText")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .or_else(|| edit.as_ref().map(|e| e.text.clone()))
+                .unwrap_or_else(|| label.clone());
+            let mut detail = i.get("detail").and_then(Value::as_str).map(str::to_owned);
+            if detail.is_none() {
+                detail = i
+                    .pointer("/labelDetails/description")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned);
+            }
+            Some(Completion {
+                kind: i.get("kind").and_then(Value::as_u64).unwrap_or(1),
+                detail: detail.filter(|d| !d.is_empty()),
+                documentation: documentation(i.get("documentation")),
+                insert,
+                snippet: i.get("insertTextFormat").and_then(Value::as_u64) == Some(2),
+                edit,
+                filter: i
+                    .get("filterText")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&label)
+                    .to_owned(),
+                sort: i
+                    .get("sortText")
+                    .and_then(Value::as_str)
+                    .unwrap_or(&label)
+                    .to_owned(),
+                more: i
+                    .get("additionalTextEdits")
+                    .map(text_edits)
+                    .unwrap_or_default(),
+                deprecated: i.get("deprecated").and_then(Value::as_bool) == Some(true)
+                    || i.get("tags")
+                        .and_then(Value::as_array)
+                        .is_some_and(|t| t.iter().any(|x| x.as_u64() == Some(1))),
+                label,
+            })
+        })
+        .collect()
+}
+
+/// A snippet as plain text: `println!(${1:x})$0` is `println!(x)`, with
+/// the text of the first stop (`x`), to select.
+pub fn expand_snippet(snippet: &str) -> (String, std::ops::Range<usize>) {
+    let chars: Vec<char> = snippet.chars().collect();
+    let mut out = String::new();
+    // The place of each stop: the first time its number is seen.
+    let mut stops: Vec<(u32, std::ops::Range<usize>)> = Vec::new();
+    let mut open: Vec<(u32, usize)> = Vec::new();
+    let mut i = 0;
+    let note =
+        |stops: &mut Vec<(u32, std::ops::Range<usize>)>, n: u32, r: std::ops::Range<usize>| {
+            if !stops.iter().any(|(m, _)| *m == n) {
+                stops.push((n, r));
+            }
+        };
+    while i < chars.len() {
+        let c = chars[i];
+        let here = out.chars().count();
+        if c == '\\' && i + 1 < chars.len() {
+            out.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if c == '$' && i + 1 < chars.len() {
+            if chars[i + 1].is_ascii_digit() {
+                let mut j = i + 1;
+                let mut n = 0u32;
+                while j < chars.len() && chars[j].is_ascii_digit() {
+                    n = n * 10 + chars[j].to_digit(10).unwrap_or(0);
+                    j += 1;
+                }
+                note(&mut stops, n, here..here);
+                i = j;
+                continue;
+            }
+            if chars[i + 1] == '{' {
+                let mut j = i + 2;
+                let mut n = 0u32;
+                while j < chars.len() && chars[j].is_ascii_digit() {
+                    n = n * 10 + chars[j].to_digit(10).unwrap_or(0);
+                    j += 1;
+                }
+                if j < chars.len() && chars[j] == '|' {
+                    // `${1|a,b|}`: the first choice.
+                    let mut k = j + 1;
+                    while k < chars.len() && chars[k] != ',' && chars[k] != '|' {
+                        out.push(chars[k]);
+                        k += 1;
+                    }
+                    while k < chars.len() && chars[k] != '}' {
+                        k += 1;
+                    }
+                    note(&mut stops, n, here..out.chars().count());
+                    i = k + 1;
+                    continue;
+                }
+                if j < chars.len() && chars[j] == ':' {
+                    j += 1;
+                }
+                // Its default is kept; it ends at the matching `}`.
+                open.push((n, here));
+                i = j;
+                continue;
+            }
+        }
+        if c == '}'
+            && let Some((n, from)) = open.pop()
+        {
+            note(&mut stops, n, from..here);
+            i += 1;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    let len = out.chars().count();
+    let first = stops
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .min_by_key(|(n, _)| *n)
+        .or_else(|| stops.iter().find(|(n, _)| *n == 0))
+        .map(|(_, r)| r.clone())
+        .unwrap_or(len..len);
+    (out, first)
+}
+
+/// The text of an answer to `hover`, in Markdown.
+pub fn hover(result: &Value) -> Option<String> {
+    let contents = result.get("contents")?;
+    let one = |v: &Value| -> Option<String> {
+        match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Object(o) => {
+                let value = o.get("value")?.as_str()?;
+                match o.get("language").and_then(Value::as_str) {
+                    Some(lang) => Some(format!("```{lang}\n{value}\n```")),
+                    None => Some(value.to_owned()),
+                }
+            }
+            _ => None,
+        }
+    };
+    let text = match contents {
+        Value::Array(a) => a.iter().filter_map(one).collect::<Vec<_>>().join("\n\n"),
+        v => one(v)?,
+    };
+    (!text.trim().is_empty()).then_some(text)
+}
+
+/// The signature of the call around the caret, and the parameter at it
+/// (as a range of characters of the label).
+pub fn signature(
+    result: &Value,
+) -> Option<(String, Option<std::ops::Range<usize>>, Option<String>)> {
+    let sigs = result.get("signatures")?.as_array()?;
+    let active = result
+        .get("activeSignature")
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let sig = sigs.get(active).or_else(|| sigs.first())?;
+    let label = sig.get("label")?.as_str()?.to_owned();
+    let param = sig
+        .get("activeParameter")
+        .or_else(|| result.get("activeParameter"))
+        .and_then(Value::as_u64)
+        .unwrap_or(0) as usize;
+    let range = sig
+        .get("parameters")
+        .and_then(Value::as_array)
+        .and_then(|p| p.get(param))
+        .and_then(|p| match p.get("label")? {
+            Value::String(s) => {
+                let start = label.find(s.as_str())?;
+                let start = label[..start].chars().count();
+                Some(start..start + s.chars().count())
+            }
+            Value::Array(a) => {
+                // Offsets in UTF-16 units.
+                let a16 = a.first()?.as_u64()? as usize;
+                let b16 = a.get(1)?.as_u64()? as usize;
+                let a = Encoding::Utf16.from_server(&label, a16);
+                let b = Encoding::Utf16.from_server(&label, b16);
+                Some(a..b)
+            }
+            _ => None,
+        });
+    let doc = documentation(sig.get("documentation"));
+    Some((label, range, doc))
+}
+
+/// A place in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    /// The file.
+    pub path: PathBuf,
+    /// The range.
+    pub range: Range,
+}
+
+/// The places of an answer to `definition` or `references`.
+pub fn locations(result: &Value) -> Vec<Location> {
+    let one = |v: &Value| -> Option<Location> {
+        // A `LocationLink` has `targetUri` and `targetSelectionRange`.
+        let uri = v.get("uri").or_else(|| v.get("targetUri"))?.as_str()?;
+        let r = v
+            .get("range")
+            .or_else(|| v.get("targetSelectionRange"))
+            .or_else(|| v.get("targetRange"))?;
+        Some(Location {
+            path: path(uri)?,
+            range: range(r)?,
+        })
+    };
+    match result {
+        Value::Array(a) => a.iter().filter_map(one).collect(),
+        Value::Object(_) => one(result).into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The changes of a `WorkspaceEdit`, file by file.
+pub fn workspace_edit(v: &Value) -> Vec<(PathBuf, Vec<TextEdit>)> {
+    let mut out: Vec<(PathBuf, Vec<TextEdit>)> = Vec::new();
+    if let Some(changes) = v.get("changes").and_then(Value::as_object) {
+        for (uri, edits) in changes {
+            if let Some(p) = path(uri) {
+                out.push((p, text_edits(edits)));
+            }
+        }
+    }
+    if let Some(list) = v.get("documentChanges").and_then(Value::as_array) {
+        for change in list {
+            let Some(uri) = change.pointer("/textDocument/uri").and_then(Value::as_str) else {
+                continue; // Creating, renaming or deleting files: not done.
+            };
+            if let (Some(p), Some(edits)) = (path(uri), change.get("edits")) {
+                out.push((p, text_edits(edits)));
+            }
+        }
+    }
+    out
+}
+
+/// The progress a server reports (`$/progress`): its token, a title, a
+/// message, a percentage, and whether it is over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    /// Which work.
+    pub token: String,
+    /// Its title (given at the start).
+    pub title: Option<String>,
+    /// What it is doing now.
+    pub message: Option<String>,
+    /// How far, from 0 to 100.
+    pub percentage: Option<u32>,
+    /// It ended.
+    pub done: bool,
+}
+
+/// Reads `$/progress`.
+pub fn progress(params: &Value) -> Option<Progress> {
+    let token = match params.get("token")? {
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
+    };
+    let value = params.get("value")?;
+    Some(Progress {
+        token,
+        title: value
+            .get("title")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        message: value
+            .get("message")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        percentage: value
+            .get("percentage")
+            .and_then(Value::as_u64)
+            .map(|p| p as u32),
+        done: value.get("kind").and_then(Value::as_str) == Some("end"),
+    })
+}
+
+// ── Markdown, simply ───────────────────────────────────────────────────
+
+/// A piece of the help of a server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Block {
+    /// Code, in a language.
+    Code(String),
+    /// A paragraph, without the marks of Markdown.
+    Text(String),
+    /// A line between parts.
+    Rule,
+}
+
+/// Markdown made simple enough to show: code blocks, paragraphs, rules.
+pub fn markdown(text: &str) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let mut code: Option<String> = None;
+    let mut para = String::new();
+    let flush = |para: &mut String, blocks: &mut Vec<Block>| {
+        let p = para.trim();
+        if !p.is_empty() {
+            blocks.push(Block::Text(plain(p)));
+        }
+        para.clear();
+    };
+    for line in text.lines() {
+        if line.trim_start().starts_with("```") {
+            match code.take() {
+                Some(c) => blocks.push(Block::Code(c.trim_end().to_owned())),
+                None => {
+                    flush(&mut para, &mut blocks);
+                    code = Some(String::new());
+                }
+            }
+            continue;
+        }
+        if let Some(c) = &mut code {
+            c.push_str(line);
+            c.push('\n');
+            continue;
+        }
+        let t = line.trim();
+        if t == "---" || t == "***" || t == "___" {
+            flush(&mut para, &mut blocks);
+            blocks.push(Block::Rule);
+        } else if t.is_empty() {
+            flush(&mut para, &mut blocks);
+        } else {
+            if !para.is_empty() {
+                // A list item or a heading starts a new line, and so does
+                // the line after a heading.
+                let after_heading = para.lines().last().is_some_and(|l| l.starts_with('#'));
+                if after_heading
+                    || t.starts_with(['-', '*', '#'])
+                    || t.starts_with(|c: char| c.is_ascii_digit())
+                {
+                    para.push('\n');
+                } else {
+                    para.push(' ');
+                }
+            }
+            para.push_str(t);
+        }
+    }
+    if let Some(c) = code {
+        blocks.push(Block::Code(c.trim_end().to_owned()));
+    }
+    flush(&mut para, &mut blocks);
+    blocks
+}
+
+/// The text of a paragraph without `**`, backquotes, `#` and links.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        match c {
+            '*' | '_' if i + 1 < chars.len() && chars[i + 1] == c => i += 2,
+            '`' => i += 1,
+            '\\' if i + 1 < chars.len() && chars[i + 1].is_ascii_punctuation() => {
+                out.push(chars[i + 1]);
+                i += 2;
+            }
+            '[' => {
+                // `[text](address)`: the text.
+                let close = chars[i..].iter().position(|&x| x == ']').map(|p| p + i);
+                match close {
+                    Some(j) if j + 1 < chars.len() && chars[j + 1] == '(' => {
+                        out.extend(&chars[i + 1..j]);
+                        let end = chars[j..].iter().position(|&x| x == ')').map(|p| p + j);
+                        i = end.map_or(chars.len(), |e| e + 1);
+                    }
+                    _ => {
+                        out.push(c);
+                        i += 1;
+                    }
+                }
+            }
+            '#' if out.is_empty() || out.ends_with('\n') => {
+                while i < chars.len() && (chars[i] == '#' || chars[i] == ' ') {
+                    i += 1;
+                }
+            }
+            _ => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn columns() {
+        let line = "a😀b\n";
+        assert_eq!(Encoding::Utf16.to_server(line, 2), 3);
+        assert_eq!(Encoding::Utf8.to_server(line, 2), 5);
+        assert_eq!(Encoding::Utf16.from_server(line, 3), 2);
+        assert_eq!(Encoding::Utf16.from_server(line, 99), 3, "not past the end");
+        assert_eq!(Encoding::Utf32.from_server(line, 1), 1);
+    }
+
+    #[test]
+    fn addresses() {
+        assert_eq!(uri(Path::new(r"\\?\C:\x\a b.rs")), "file:///C:/x/a%20b.rs");
+        assert_eq!(uri(Path::new(r"\\?\UNC\srv\x\y.rs")), "file://srv/x/y.rs");
+        let p = Path::new("/home/me/a b/é.rs");
+        let u = uri(p);
+        assert_eq!(u, "file:///home/me/a%20b/%C3%A9.rs");
+        assert_eq!(path(&u).unwrap(), p);
+        assert_eq!(
+            path("file:///C:/x/y.rs").unwrap(),
+            PathBuf::from("C:/x/y.rs")
+        );
+    }
+
+    #[test]
+    fn snippets() {
+        assert_eq!(
+            expand_snippet("println!(${1:x})$0"),
+            ("println!(x)".into(), 9..10)
+        );
+        assert_eq!(expand_snippet("foo($1, $2)"), ("foo(, )".into(), 4..4));
+        assert_eq!(expand_snippet("a$0b"), ("ab".into(), 1..1));
+        assert_eq!(expand_snippet("${1|one,two|}!"), ("one!".into(), 0..3));
+        assert_eq!(expand_snippet("x \\$y"), ("x $y".into(), 4..4));
+        assert_eq!(
+            expand_snippet("if ${1:cond} {\n\t$0\n}"),
+            ("if cond {\n\t\n}".into(), 3..7)
+        );
+        assert_eq!(
+            expand_snippet("total(${1:prix}, ${2:remise})$0"),
+            ("total(prix, remise)".into(), 6..10)
+        );
+        assert_eq!(expand_snippet("f(${1:a${2:b}})"), ("f(ab)".into(), 2..4));
+    }
+
+    #[test]
+    fn answers() {
+        let items = completions(&json!({ "isIncomplete": false, "items": [
+            { "label": "len", "kind": 2, "detail": "fn(&self) -> usize",
+              "textEdit": { "range": { "start": {"line":0,"character":2},
+                                       "end": {"line":0,"character":4} },
+                            "newText": "len()" },
+              "documentation": { "kind": "markdown", "value": "The length." } },
+            { "label": "push", "insertText": "push(${1:x})", "insertTextFormat": 2 }
+        ]}));
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].edit.as_ref().unwrap().text, "len()");
+        assert_eq!(items[0].documentation.as_deref(), Some("The length."));
+        assert!(items[1].snippet);
+        assert_eq!(kind_name(items[0].kind), "method");
+
+        let (file, list) = diagnostics(&json!({ "uri": "file:///a.rs", "diagnostics": [
+            { "range": { "start": {"line":1,"character":0}, "end": {"line":1,"character":3} },
+              "severity": 2, "message": "unused", "source": "rustc", "code": "W1" }
+        ]}))
+        .unwrap();
+        assert_eq!(file, PathBuf::from("/a.rs"));
+        assert_eq!(list[0].severity, Severity::Warning);
+        assert_eq!(list[0].code.as_deref(), Some("W1"));
+
+        let h = hover(
+            &json!({ "contents": { "kind": "markdown", "value": "```rust\nfn x()\n```\nDoes *x*." } }),
+        );
+        assert!(h.unwrap().starts_with("```rust"));
+        let l = locations(&json!([{ "targetUri": "file:///b.rs",
+            "targetRange": { "start": {"line":3,"character":0}, "end": {"line":5,"character":1} },
+            "targetSelectionRange": { "start": {"line":3,"character":3}, "end": {"line":3,"character":4} } }]));
+        assert_eq!(l[0].range.start.character, 3);
+        let e = workspace_edit(&json!({ "documentChanges": [
+            { "textDocument": { "uri": "file:///c.rs", "version": 1 },
+              "edits": [{ "range": { "start": {"line":0,"character":0}, "end": {"line":0,"character":1} }, "newText": "y" }] }
+        ]}));
+        assert_eq!(e[0].0, PathBuf::from("/c.rs"));
+        assert_eq!(e[0].1[0].text, "y");
+        let (label, param, _) = signature(&json!({ "signatures": [
+            { "label": "fn add(a: i32, b: i32)", "parameters": [{ "label": "a: i32" }, { "label": [15, 21] }] }
+        ], "activeParameter": 1 })).unwrap();
+        assert_eq!(&label[param.unwrap()], "b: i32");
+    }
+
+    #[test]
+    fn markdown_made_simple() {
+        let b = markdown(
+            "```rust\nfn x() -> u8\n```\n---\nReturns **one** [byte](http://x).\n\n# Panics\nNever.",
+        );
+        assert_eq!(b[0], Block::Code("fn x() -> u8".into()));
+        assert_eq!(b[1], Block::Rule);
+        assert_eq!(b[2], Block::Text("Returns one byte.".into()));
+        assert_eq!(b[3], Block::Text("Panics\nNever.".into()));
+    }
+}

@@ -1,0 +1,2435 @@
+//! Language servers in the window: each open file is given to the server
+//! of its language, which answers with completion, errors as you type,
+//! definitions, references, renaming, formatting and help on hover. When a
+//! language has no server on the computer, VYRON says which one to install,
+//! and how.
+
+use crate::chrome::icon_button;
+use crate::document::Document;
+use crate::icons;
+use crate::look::{Palette, mix};
+use crate::workbench::{BottomView, Workbench};
+use egui::{
+    Align2, Color32, Event, FontId, Frame, Id, Key, Margin, Modifiers, Pos2, Rect, RichText,
+    ScrollArea, Sense, Stroke, Ui, pos2, vec2,
+};
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_core::{Language, Strings};
+use vyron_lsp::proto::{
+    self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
+};
+use vyron_lsp::servers::{self, Server as Spec};
+use vyron_lsp::{Client, Incoming, Value, json};
+
+/// A problem of the server, placed in the text of a document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mark {
+    /// The characters it is about.
+    pub range: Range<usize>,
+    /// How serious.
+    pub severity: Severity,
+    /// What.
+    pub message: String,
+}
+
+/// The color of a severity.
+pub fn severity_color(s: Severity, colors: &Palette) -> Color32 {
+    match s {
+        Severity::Error => colors.error,
+        Severity::Warning => colors.warning,
+        Severity::Info => colors.info,
+        Severity::Hint => colors.text_muted,
+    }
+}
+
+fn severity_icon(s: Severity) -> &'static str {
+    match s {
+        Severity::Error => icons::ERROR,
+        Severity::Warning => icons::WARNING,
+        _ => icons::INFO,
+    }
+}
+
+/// Where a server is.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ServerState {
+    /// Started, not ready yet.
+    Starting,
+    /// Answering.
+    Ready,
+    /// It could not start, or it stopped: why.
+    Failed(String),
+}
+
+/// A document as the server knows it.
+#[derive(Debug, Clone, Copy)]
+struct Opened {
+    /// The version sent.
+    version: i64,
+    /// The version of the buffer it was.
+    buffer: u64,
+    /// The document had changes not saved.
+    dirty: bool,
+}
+
+/// A language server and its project.
+pub(crate) struct Server {
+    pub spec: &'static Spec,
+    pub root: PathBuf,
+    client: Option<Client>,
+    pub state: ServerState,
+    pub caps: Capabilities,
+    init: i64,
+    open: HashMap<PathBuf, Opened>,
+    /// Work in progress, by token.
+    pub progress: HashMap<String, proto::Progress>,
+}
+
+impl Server {
+    fn encoding(&self) -> Encoding {
+        self.caps.encoding
+    }
+
+    /// What it is doing, in a few words.
+    pub fn busy(&self) -> Option<String> {
+        let p = self.progress.values().next()?;
+        let mut text = p.title.clone().unwrap_or_default();
+        if let Some(m) = &p.message {
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            text.push_str(m);
+        }
+        if let Some(pct) = p.percentage {
+            text.push_str(&format!(" {pct}%"));
+        }
+        Some(text)
+    }
+}
+
+/// What a request was for.
+#[derive(Debug, Clone)]
+enum Pending {
+    Completion { doc: u64, start: usize },
+    Hover { doc: u64, range: Range<usize> },
+    Definition,
+    References { name: String },
+    Rename,
+    Format { doc: u64, version: u64 },
+    Signature { doc: u64 },
+}
+
+/// The list of completion.
+pub(crate) struct Menu {
+    doc: u64,
+    server: usize,
+    /// Where the word being completed starts.
+    start: usize,
+    items: Vec<Completion>,
+    /// The items shown, in order.
+    shown: Vec<usize>,
+    selected: usize,
+    /// Below the caret, on the screen.
+    anchor: Pos2,
+    /// The server said the list is not complete: ask again as one types.
+    incomplete: bool,
+}
+
+/// The card of help under the pointer, or at the caret.
+pub(crate) struct Card {
+    doc: u64,
+    /// The word it is about.
+    range: Range<usize>,
+    at: Pos2,
+    problems: Vec<(Severity, String)>,
+    help: Option<Vec<Block>>,
+    loading: bool,
+    /// Opened with the keyboard: it stays until Escape or a move.
+    keyboard: bool,
+    caret: usize,
+}
+
+/// The signature of the call being typed.
+pub(crate) struct Signature {
+    doc: u64,
+    label: String,
+    param: Option<Range<usize>>,
+    help: Option<String>,
+    at: Pos2,
+    line: usize,
+}
+
+/// The field of a new name.
+pub(crate) struct RenameBox {
+    doc: u64,
+    at: usize,
+    text: String,
+    pos: Pos2,
+    focus: bool,
+}
+
+/// A list of places (references, several definitions).
+pub(crate) struct Places {
+    title: String,
+    items: Vec<(PathBuf, usize, usize, String)>,
+}
+
+/// Language servers.
+#[derive(Default)]
+pub(crate) struct LspState {
+    pub servers: Vec<Server>,
+    /// The server installed for a language, once looked for.
+    found: HashMap<Language, Option<(&'static Spec, PathBuf)>>,
+    /// The server of each file.
+    by_path: HashMap<PathBuf, usize>,
+    pending: HashMap<(usize, i64), Pending>,
+    /// The problems of each file.
+    pub diagnostics: HashMap<PathBuf, Vec<Diagnostic>>,
+    /// Changes each time problems come.
+    generation: u64,
+    /// The generation at which the problems of each file last came.
+    changed: HashMap<PathBuf, u64>,
+    pub menu: Option<Menu>,
+    pub card: Option<Card>,
+    card_rect: Option<Rect>,
+    /// The word under the pointer, and since when.
+    resting: Option<(u64, Range<usize>, f64)>,
+    pub signature: Option<Signature>,
+    pub rename: Option<RenameBox>,
+    pub places: Option<Places>,
+    /// The window of help about the server of a language.
+    pub help: Option<Language>,
+    /// Languages already said to have no server.
+    told: HashSet<Language>,
+    /// Show the card at the caret at the next frame (after a jump).
+    pending_card: bool,
+    /// The last request of completion: older answers are too late.
+    last_completion: Option<(usize, i64)>,
+    /// Where the pointer clicked: no card there until it moves.
+    clicked_at: Option<Pos2>,
+}
+
+impl LspState {
+    /// The errors and warnings of every file.
+    pub fn counts(&self) -> (usize, usize) {
+        let mut e = 0;
+        let mut w = 0;
+        for d in self.diagnostics.values().flatten() {
+            match d.severity {
+                Severity::Error => e += 1,
+                Severity::Warning => w += 1,
+                _ => {}
+            }
+        }
+        (e, w)
+    }
+}
+
+// ── Positions ──────────────────────────────────────────────────────────
+
+fn to_lsp(doc: &Document, at: usize, enc: Encoding) -> Position {
+    let rope = doc.buffer.rope();
+    let at = at.min(rope.len_chars());
+    let line = rope.char_to_line(at);
+    let column = at - rope.line_to_char(line);
+    Position {
+        line,
+        character: enc.to_server(&rope.line(line), column),
+    }
+}
+
+fn from_lsp(doc: &Document, p: Position, enc: Encoding) -> usize {
+    let rope = doc.buffer.rope();
+    if p.line >= rope.len_lines() {
+        return rope.len_chars();
+    }
+    rope.line_to_char(p.line) + enc.from_server(&rope.line(p.line), p.character)
+}
+
+/// Applies edits to a text that is not open (a rename in another file).
+fn apply_to_text(text: &str, edits: &[TextEdit], enc: Encoding) -> String {
+    let mut starts = vec![0];
+    for (i, b) in text.bytes().enumerate() {
+        if b == b'\n' {
+            starts.push(i + 1);
+        }
+    }
+    let offset = |p: Position| -> usize {
+        let Some(&s) = starts.get(p.line) else {
+            return text.len();
+        };
+        let end = starts.get(p.line + 1).copied().unwrap_or(text.len());
+        let line = &text[s..end];
+        let chars = enc.from_server(line, p.character);
+        s + line
+            .char_indices()
+            .nth(chars)
+            .map_or(line.len(), |(i, _)| i)
+    };
+    let mut spans: Vec<(usize, usize, &str)> = edits
+        .iter()
+        .map(|e| (offset(e.range.start), offset(e.range.end), e.text.as_str()))
+        .collect();
+    spans.sort_by_key(|s| std::cmp::Reverse((s.0, s.1)));
+    let mut out = text.to_owned();
+    for (a, b, t) in spans {
+        if a <= b && b <= out.len() {
+            out.replace_range(a..b, t);
+        }
+    }
+    out
+}
+
+fn doc_edits(doc: &Document, edits: &[TextEdit], enc: Encoding) -> Vec<(Range<usize>, String)> {
+    edits
+        .iter()
+        .map(|e| {
+            let a = from_lsp(doc, e.range.start, enc);
+            let b = from_lsp(doc, e.range.end, enc);
+            (a.min(b)..b.max(a), e.text.clone())
+        })
+        .collect()
+}
+
+/// The word around a character: letters, digits and `_`.
+fn word_around(doc: &Document, at: usize) -> Range<usize> {
+    let rope = doc.buffer.rope();
+    let line = rope.char_to_line(at.min(rope.len_chars()));
+    let start = rope.line_to_char(line);
+    let chars: Vec<char> = rope.line(line).chars().collect();
+    let column = at - start;
+    match crate::matching::word_at(&chars, column) {
+        Some((a, b)) => start + a..start + b,
+        None => at..at,
+    }
+}
+
+/// Where the word before the caret starts.
+fn word_start(doc: &Document, caret: usize) -> usize {
+    let rope = doc.buffer.rope();
+    let mut at = caret;
+    while at > 0
+        && rope
+            .char_at(at - 1)
+            .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '$')
+    {
+        at -= 1;
+    }
+    at
+}
+
+fn locale(wb: &Workbench) -> &'static str {
+    match wb.settings().locale() {
+        vyron_core::i18n::Locale::Fr => "fr",
+        vyron_core::i18n::Locale::Es => "es",
+        vyron_core::i18n::Locale::En => "en",
+    }
+}
+
+/// How well `query` matches `text`: lower is better; `None` if it does not.
+fn score(text: &str, query: &str) -> Option<u32> {
+    if query.is_empty() {
+        return Some(0);
+    }
+    let t: Vec<char> = text.chars().map(|c| c.to_ascii_lowercase()).collect();
+    let q: Vec<char> = query.chars().map(|c| c.to_ascii_lowercase()).collect();
+    if t.starts_with(&q) {
+        // Same case is better still.
+        return Some(if text.starts_with(query) { 0 } else { 1 });
+    }
+    // Letters in order; gaps cost.
+    let mut i = 0;
+    let mut cost = 10;
+    let mut last = None;
+    for c in &q {
+        let found = t[i..].iter().position(|x| x == c)?;
+        if let Some(l) = last
+            && i + found != l + 1
+        {
+            cost += 3;
+        }
+        last = Some(i + found);
+        i += found + 1;
+    }
+    Some(cost + i as u32 / 4)
+}
+
+// ── The workbench ──────────────────────────────────────────────────────
+
+impl Workbench {
+    /// The server installed for a language, looked for once.
+    fn lsp_find(&mut self, language: Language) -> Option<(&'static Spec, PathBuf)> {
+        self.lsp
+            .found
+            .entry(language)
+            .or_insert_with(|| {
+                servers::for_language(language)
+                    .iter()
+                    .find_map(|s| servers::which(s.program).map(|p| (s, p)))
+            })
+            .clone()
+    }
+
+    /// The server of a document, started if needed.
+    fn lsp_server_for(&mut self, index: usize) -> Option<usize> {
+        let doc = &self.docs[index];
+        let path = doc.path.clone()?;
+        if let Some(&s) = self.lsp.by_path.get(&path) {
+            return Some(s);
+        }
+        let language = doc.language;
+        if servers::for_language(language).is_empty() {
+            return None;
+        }
+        let Some((spec, program)) = self.lsp_find(language) else {
+            if self.lsp.told.insert(language) {
+                tracing::info!("no language server for {}", language.name());
+            }
+            return None;
+        };
+        let top = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = servers::root_for(&path, spec, top.as_deref());
+        let found = self
+            .lsp
+            .servers
+            .iter()
+            .position(|s| s.spec.program == spec.program && s.root == root);
+        let s = match found {
+            Some(s) => s,
+            None => {
+                let locale = locale(self);
+                let mut server = Server {
+                    spec,
+                    root: root.clone(),
+                    client: None,
+                    state: ServerState::Starting,
+                    caps: Capabilities::default(),
+                    init: 0,
+                    open: HashMap::new(),
+                    progress: HashMap::new(),
+                };
+                match Client::start(&program, spec.args, &root, self.waker()) {
+                    Ok(mut client) => {
+                        server.init =
+                            client.request("initialize", proto::initialize(&root, locale));
+                        server.client = Some(client);
+                        tracing::info!("{} started in {}", spec.name, root.display());
+                    }
+                    Err(e) => server.state = ServerState::Failed(e.to_string()),
+                }
+                self.lsp.servers.push(server);
+                self.lsp.servers.len() - 1
+            }
+        };
+        self.lsp.by_path.insert(path, s);
+        Some(s)
+    }
+
+    /// Tells the server the text of a document, if it changed.
+    fn lsp_sync(&mut self, index: usize, s: usize) {
+        let doc = &self.docs[index];
+        let Some(path) = doc.path.clone() else {
+            return;
+        };
+        let server = &mut self.lsp.servers[s];
+        if server.state != ServerState::Ready {
+            return;
+        }
+        let Some(client) = &server.client else {
+            return;
+        };
+        let version = doc.buffer.version();
+        let dirty = doc.is_dirty();
+        match server.open.get_mut(&path) {
+            None => {
+                let id = servers::language_id(doc.language);
+                client.notify(
+                    "textDocument/didOpen",
+                    proto::did_open(&path, id, 1, &doc.buffer.text()),
+                );
+                server.open.insert(
+                    path,
+                    Opened {
+                        version: 1,
+                        buffer: version,
+                        dirty,
+                    },
+                );
+            }
+            Some(o) => {
+                if o.buffer != version {
+                    o.version += 1;
+                    o.buffer = version;
+                    client.notify(
+                        "textDocument/didChange",
+                        proto::did_change(&path, o.version, &doc.buffer.text()),
+                    );
+                }
+                if o.dirty && !dirty {
+                    // Saved: some servers check the project only then.
+                    client.notify("textDocument/didSave", proto::document(&path));
+                }
+                o.dirty = dirty;
+            }
+        }
+    }
+
+    /// Each frame: servers for the open files, their texts, their answers.
+    pub(crate) fn lsp_tick(&mut self, ctx: &egui::Context) {
+        for i in 0..self.docs.len() {
+            if let Some(s) = self.lsp_server_for(i) {
+                self.lsp_sync(i, s);
+            }
+        }
+        // Files closed.
+        let open: HashSet<PathBuf> = self.docs.iter().filter_map(|d| d.path.clone()).collect();
+        for server in &mut self.lsp.servers {
+            let gone: Vec<PathBuf> = server
+                .open
+                .keys()
+                .filter(|p| !open.contains(*p))
+                .cloned()
+                .collect();
+            for p in gone {
+                if let Some(c) = &server.client {
+                    c.notify("textDocument/didClose", proto::document(&p));
+                }
+                server.open.remove(&p);
+            }
+        }
+        self.lsp.by_path.retain(|p, _| open.contains(p));
+        for s in 0..self.lsp.servers.len() {
+            let messages = match &self.lsp.servers[s].client {
+                Some(c) => c.poll(),
+                None => continue,
+            };
+            for m in messages {
+                self.lsp_handle(s, m, ctx);
+            }
+        }
+        if self.lsp.servers.iter().any(|s| !s.progress.is_empty()) {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+    }
+
+    fn lsp_handle(&mut self, s: usize, message: Incoming, ctx: &egui::Context) {
+        match message {
+            Incoming::Response { id, result } => {
+                let server = &mut self.lsp.servers[s];
+                if id == server.init {
+                    match result {
+                        Ok(v) => {
+                            server.caps = proto::capabilities(&v);
+                            server.state = ServerState::Ready;
+                            if let Some(c) = &server.client {
+                                c.notify("initialized", json!({}));
+                            }
+                            tracing::info!("{} is ready", server.spec.name);
+                        }
+                        Err(e) => server.state = ServerState::Failed(e),
+                    }
+                    ctx.request_repaint();
+                    return;
+                }
+                if let Some(p) = self.lsp.pending.remove(&(s, id)) {
+                    if matches!(p, Pending::Completion { .. })
+                        && self.lsp.last_completion != Some((s, id))
+                    {
+                        return;
+                    }
+                    match result {
+                        Ok(v) => self.lsp_answer(s, p, v, ctx),
+                        Err(e) => tracing::debug!("{}: {e}", self.lsp.servers[s].spec.name),
+                    }
+                }
+            }
+            Incoming::Notification { method, params } => match method.as_str() {
+                "textDocument/publishDiagnostics" => {
+                    if let Some((path, list)) = proto::diagnostics(&params) {
+                        let path = std::fs::canonicalize(&path).unwrap_or(path);
+                        self.lsp.generation += 1;
+                        self.lsp.changed.insert(path.clone(), self.lsp.generation);
+                        if list.is_empty() {
+                            self.lsp.diagnostics.remove(&path);
+                        } else {
+                            self.lsp.diagnostics.insert(path, list);
+                        }
+                    }
+                }
+                "$/progress" => {
+                    if let Some(p) = proto::progress(&params) {
+                        let server = &mut self.lsp.servers[s];
+                        if p.done {
+                            server.progress.remove(&p.token);
+                        } else {
+                            let entry = server.progress.entry(p.token.clone()).or_insert(p.clone());
+                            if p.title.is_some() {
+                                entry.title = p.title;
+                            }
+                            entry.message = p.message.or(entry.message.take());
+                            entry.percentage = p.percentage.or(entry.percentage);
+                        }
+                    }
+                }
+                "window/showMessage" => {
+                    let text = params["message"].as_str().unwrap_or_default();
+                    let level = match params["type"].as_u64() {
+                        Some(1) => Level::Error,
+                        Some(2) => Level::Warn,
+                        _ => Level::Info,
+                    };
+                    let name = self.lsp.servers[s].spec.name;
+                    self.say(level, format!("{name} : {text}"));
+                }
+                "window/logMessage" => {
+                    tracing::debug!(
+                        "{}: {}",
+                        self.lsp.servers[s].spec.name,
+                        params["message"].as_str().unwrap_or_default()
+                    );
+                }
+                _ => {}
+            },
+            Incoming::Request { id, method, params } => {
+                let answer = match method.as_str() {
+                    "workspace/configuration" => {
+                        let n = params["items"].as_array().map_or(0, Vec::len);
+                        Some(Value::Array(vec![Value::Null; n]))
+                    }
+                    "client/registerCapability"
+                    | "client/unregisterCapability"
+                    | "window/workDoneProgress/create"
+                    | "window/showMessageRequest"
+                    | "workspace/codeLens/refresh"
+                    | "workspace/semanticTokens/refresh"
+                    | "workspace/inlayHint/refresh"
+                    | "workspace/diagnostic/refresh" => Some(Value::Null),
+                    "workspace/workspaceFolders" => {
+                        let root = &self.lsp.servers[s].root;
+                        Some(
+                            json!([{ "uri": proto::uri(root), "name": root.file_name().map(|n| n.to_string_lossy().into_owned()) }]),
+                        )
+                    }
+                    "workspace/applyEdit" => {
+                        let enc = self.lsp.servers[s].encoding();
+                        let edits = proto::workspace_edit(&params["edit"]);
+                        self.lsp_apply_workspace(&edits, enc);
+                        Some(json!({ "applied": true }))
+                    }
+                    _ => None,
+                };
+                if let Some(c) = &self.lsp.servers[s].client {
+                    match answer {
+                        Some(v) => c.respond(id, v),
+                        None => c.respond_error(id, -32601, "not supported by VYRON"),
+                    }
+                }
+            }
+            Incoming::Closed(last) => {
+                let server = &mut self.lsp.servers[s];
+                server.client = None;
+                server.progress.clear();
+                // The line that says what went wrong, rather than the end of a trace.
+                let why = last
+                    .lines()
+                    .find(|l| l.trim_start().to_lowercase().starts_with("error"))
+                    .or_else(|| last.lines().rfind(|l| !l.trim().is_empty()))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_owned();
+                tracing::warn!("{} stopped: {why}", server.spec.name);
+                server.state = ServerState::Failed(why);
+                ctx.request_repaint();
+            }
+        }
+    }
+
+    fn lsp_answer(&mut self, s: usize, pending: Pending, v: Value, ctx: &egui::Context) {
+        let t = self.strings();
+        let enc = self.lsp.servers[s].encoding();
+        match pending {
+            Pending::Completion { doc, start } => {
+                let Some(index) = self.active.filter(|&i| self.docs[i].id == doc) else {
+                    return;
+                };
+                let incomplete = v.get("isIncomplete").and_then(Value::as_bool) == Some(true);
+                let items = proto::completions(&v);
+                let d = &self.docs[index];
+                let caret = d.buffer.selection().head;
+                if caret < start {
+                    self.lsp.menu = None;
+                    return;
+                }
+                let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
+                self.lsp.menu = Some(Menu {
+                    doc,
+                    server: s,
+                    start,
+                    items,
+                    shown: Vec::new(),
+                    selected: 0,
+                    anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+                    incomplete,
+                });
+                self.lsp_filter();
+            }
+            Pending::Hover { doc, range } => {
+                if let Some(card) = &mut self.lsp.card
+                    && card.doc == doc
+                    && card.range == range
+                {
+                    card.loading = false;
+                    card.help = proto::hover(&v).map(|m| proto::markdown(&m));
+                    if card.help.is_none() && card.problems.is_empty() {
+                        self.lsp.card = None;
+                    }
+                }
+            }
+            Pending::Definition => {
+                let found = proto::locations(&v);
+                match found.len() {
+                    0 => self.say(Level::Info, t.lsp_no_definition.to_owned()),
+                    1 => {
+                        let l = &found[0];
+                        self.lsp_open_location(&l.path, l.range.start, enc);
+                    }
+                    _ => {
+                        let title = t.lsp_definitions.to_owned();
+                        self.lsp_show_places(title, &found, enc);
+                    }
+                }
+            }
+            Pending::References { name } => {
+                let found = proto::locations(&v);
+                if found.is_empty() {
+                    self.say(Level::Info, t.lsp_no_references.to_owned());
+                } else {
+                    let title = fill(t.lsp_references_of, &[&name, &found.len()]);
+                    self.lsp_show_places(title, &found, enc);
+                }
+            }
+            Pending::Rename => {
+                let edits = proto::workspace_edit(&v);
+                if edits.is_empty() {
+                    self.say(Level::Info, t.lsp_rename_nothing.to_owned());
+                    return;
+                }
+                let (changes, files) = self.lsp_apply_workspace(&edits, enc);
+                let text = if files == 1 {
+                    fill(t.lsp_renamed_one, &[&changes])
+                } else {
+                    fill(t.lsp_renamed, &[&changes, &files])
+                };
+                self.say(Level::Info, text);
+            }
+            Pending::Format { doc, version } => {
+                let edits = proto::text_edits(&v);
+                if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc)
+                    && d.buffer.version() == version
+                {
+                    if edits.is_empty() {
+                        self.say(Level::Info, t.lsp_formatted_nothing.to_owned());
+                    } else {
+                        let changes = doc_edits(d, &edits, enc);
+                        d.buffer.apply_edits(&changes);
+                        d.view.scroll_to_caret = true;
+                        self.say(Level::Info, t.lsp_formatted.to_owned());
+                    }
+                }
+            }
+            Pending::Signature { doc } => {
+                let Some(index) = self.active.filter(|&i| self.docs[i].id == doc) else {
+                    return;
+                };
+                let line = self.docs[index]
+                    .buffer
+                    .rope()
+                    .char_to_line(self.docs[index].buffer.selection().head);
+                self.lsp.signature = proto::signature(&v).map(|(label, param, help)| Signature {
+                    doc,
+                    label,
+                    param,
+                    help,
+                    at: self.lsp_caret_top,
+                    line,
+                });
+            }
+        }
+        ctx.request_repaint();
+    }
+
+    /// Applies a `WorkspaceEdit`: in the open documents, or in the files.
+    /// Returns how many changes, in how many files.
+    fn lsp_apply_workspace(
+        &mut self,
+        edits: &[(PathBuf, Vec<TextEdit>)],
+        enc: Encoding,
+    ) -> (usize, usize) {
+        let mut changes = 0;
+        let mut files = 0;
+        for (path, list) in edits {
+            if list.is_empty() {
+                continue;
+            }
+            let path = std::fs::canonicalize(path).unwrap_or(path.clone());
+            files += 1;
+            changes += list.len();
+            if let Some(doc) = self.docs.iter_mut().find(|d| d.is_file(&path)) {
+                let e = doc_edits(doc, list, enc);
+                doc.buffer.apply_edits(&e);
+            } else if let Ok(text) = std::fs::read_to_string(&path) {
+                let new = apply_to_text(&text, list, enc);
+                if let Err(e) = std::fs::write(&path, new) {
+                    self.say(Level::Error, format!("{}: {e}", path.display()));
+                }
+            }
+        }
+        (changes, files)
+    }
+
+    fn lsp_open_location(&mut self, path: &Path, p: Position, enc: Encoding) {
+        // The column needs the text of the line.
+        let line_text = self
+            .docs
+            .iter()
+            .find(|d| d.is_file(path))
+            .map(|d| {
+                d.buffer
+                    .rope()
+                    .line(p.line.min(d.buffer.rope().len_lines() - 1))
+            })
+            .or_else(|| {
+                std::fs::read_to_string(path)
+                    .ok()
+                    .and_then(|t| t.lines().nth(p.line).map(str::to_owned))
+            })
+            .unwrap_or_default();
+        let column = enc.from_server(&line_text, p.character);
+        self.open_at(path.to_path_buf(), p.line, column);
+    }
+
+    fn lsp_show_places(&mut self, title: String, found: &[proto::Location], enc: Encoding) {
+        let mut cache: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        let mut items = Vec::new();
+        for l in found {
+            let lines = cache.entry(l.path.clone()).or_insert_with(|| {
+                self.docs
+                    .iter()
+                    .find(|d| d.is_file(&l.path))
+                    .map(|d| d.buffer.text())
+                    .or_else(|| std::fs::read_to_string(&l.path).ok())
+                    .unwrap_or_default()
+                    .lines()
+                    .map(str::to_owned)
+                    .collect()
+            });
+            let text = lines.get(l.range.start.line).cloned().unwrap_or_default();
+            let column = enc.from_server(&text, l.range.start.character);
+            items.push((
+                l.path.clone(),
+                l.range.start.line,
+                column,
+                text.trim().to_owned(),
+            ));
+        }
+        items.sort_by(|a, b| (&a.0, a.1, a.2).cmp(&(&b.0, b.1, b.2)));
+        items.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2 == b.2);
+        self.lsp.places = Some(Places { title, items });
+    }
+
+    /// The server of the active document, ready, with its encoding; the
+    /// text sent first. Says why when there is none.
+    fn lsp_active(&mut self, tell: bool) -> Option<(usize, usize)> {
+        let index = self.active?;
+        let Some(s) = self.lsp_server_for(index) else {
+            if tell {
+                let language = self.docs[index].language;
+                if servers::for_language(language).is_empty() {
+                    let t = self.strings();
+                    self.say(Level::Info, fill(t.lsp_unsupported, &[&language.name()]));
+                } else {
+                    self.lsp.help = Some(language);
+                }
+            }
+            return None;
+        };
+        self.lsp_sync(index, s);
+        match &self.lsp.servers[s].state {
+            ServerState::Ready => Some((index, s)),
+            ServerState::Starting => {
+                if tell {
+                    let t = self.strings();
+                    let name = self.lsp.servers[s].spec.name;
+                    self.say(Level::Info, fill(t.lsp_starting, &[&name]));
+                }
+                None
+            }
+            ServerState::Failed(_) => {
+                if tell {
+                    self.lsp.help = Some(self.docs[index].language);
+                }
+                None
+            }
+        }
+    }
+
+    fn lsp_request(&mut self, s: usize, method: &str, params: Value, pending: Pending) {
+        if let Some(c) = &mut self.lsp.servers[s].client {
+            let id = c.request(method, params);
+            if matches!(pending, Pending::Completion { .. }) {
+                if let Some((old_s, old)) = self.lsp.last_completion
+                    && old_s == s
+                    && self.lsp.pending.remove(&(s, old)).is_some()
+                {
+                    c.cancel(old);
+                }
+                self.lsp.last_completion = Some((s, id));
+            }
+            self.lsp.pending.insert((s, id), pending);
+        }
+    }
+
+    /// Asks for completion at the caret.
+    pub(crate) fn lsp_complete(&mut self, trigger: Option<char>, tell: bool) {
+        let Some((index, s)) = self.lsp_active(tell) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.completion {
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let caret = doc.buffer.selection().head;
+        let start = word_start(doc, caret);
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::completion(&path, to_lsp(doc, caret, enc), trigger);
+        let pending = Pending::Completion { doc: doc.id, start };
+        self.lsp_request(s, "textDocument/completion", params, pending);
+    }
+
+    /// Filters and orders the list for the word typed so far.
+    fn lsp_filter(&mut self) {
+        let Some(menu) = &mut self.lsp.menu else {
+            return;
+        };
+        let Some(doc) = self.docs.iter().find(|d| d.id == menu.doc) else {
+            self.lsp.menu = None;
+            return;
+        };
+        let caret = doc.buffer.selection().head;
+        let typed = doc.buffer.rope().slice(menu.start, caret.max(menu.start));
+        let mut shown: Vec<(u32, &str, usize)> = menu
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, c)| score(&c.filter, &typed).map(|sc| (sc, c.sort.as_str(), i)))
+            .collect();
+        shown.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+        menu.shown = shown.into_iter().take(300).map(|(_, _, i)| i).collect();
+        menu.selected = 0;
+        if menu.shown.is_empty() {
+            self.lsp.menu = None;
+        }
+    }
+
+    /// Puts the chosen completion in the text.
+    fn lsp_accept(&mut self) {
+        let Some(menu) = self.lsp.menu.take() else {
+            return;
+        };
+        let Some(&i) = menu.shown.get(menu.selected) else {
+            return;
+        };
+        let item = menu.items[i].clone();
+        let enc = self
+            .lsp
+            .servers
+            .get(menu.server)
+            .map(Server::encoding)
+            .unwrap_or_default();
+        let Some(doc) = self.docs.iter_mut().find(|d| d.id == menu.doc) else {
+            return;
+        };
+        let caret = doc.buffer.selection().head;
+        let (start, end) = match &item.edit {
+            Some(e) => {
+                let a = from_lsp(doc, e.range.start, enc);
+                let b = from_lsp(doc, e.range.end, enc);
+                (a.min(caret), b.max(caret))
+            }
+            None => (menu.start.min(caret), caret),
+        };
+        let raw = item
+            .edit
+            .as_ref()
+            .map_or(item.insert.as_str(), |e| e.text.as_str());
+        let (text, stop) = if item.snippet {
+            proto::expand_snippet(raw)
+        } else {
+            let n = raw.chars().count();
+            (raw.to_owned(), n..n)
+        };
+        // Other edits (an import at the top) go first; they move the word.
+        let mut shift = 0isize;
+        if !item.more.is_empty() {
+            let more = doc_edits(doc, &item.more, enc);
+            for (r, t) in &more {
+                if r.end <= start {
+                    shift += t.chars().count() as isize - r.len() as isize;
+                }
+            }
+            doc.buffer.apply_edits(&more);
+        }
+        let start = (start as isize + shift).max(0) as usize;
+        let end = (end as isize + shift).max(0) as usize;
+        doc.buffer.replace_with_caret(start..end, &text, stop.end);
+        if !stop.is_empty() {
+            // The first value to give is selected: typing replaces it.
+            doc.buffer.set_caret(start + stop.start, false);
+            doc.buffer.set_caret(start + stop.end, true);
+        }
+        doc.view.scroll_to_caret = true;
+        // Inside parentheses: the signature helps with what comes.
+        if text.contains('(') {
+            self.lsp_signature();
+        }
+    }
+
+    /// Asks for the signature of the call at the caret.
+    pub(crate) fn lsp_signature(&mut self) {
+        let Some((index, s)) = self.lsp_active(false) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.signature {
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::at(&path, to_lsp(doc, doc.buffer.selection().head, enc));
+        let pending = Pending::Signature { doc: doc.id };
+        self.lsp_request(s, "textDocument/signatureHelp", params, pending);
+    }
+
+    /// Goes to the definition of what is at `at` (the caret when `None`).
+    pub(crate) fn lsp_definition(&mut self, at: Option<usize>) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let at = at.unwrap_or(doc.buffer.selection().head);
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::at(&path, to_lsp(doc, at, enc));
+        self.lsp_request(s, "textDocument/definition", params, Pending::Definition);
+    }
+
+    /// Lists the uses of the name at the caret.
+    pub(crate) fn lsp_references(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let word = word_around(doc, at);
+        let name = doc.buffer.rope().slice(word.start, word.end);
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::references(&path, to_lsp(doc, at, enc));
+        self.lsp_request(
+            s,
+            "textDocument/references",
+            params,
+            Pending::References { name },
+        );
+    }
+
+    /// Opens the field of the new name of the symbol at the caret.
+    pub(crate) fn lsp_start_rename(&mut self) {
+        let Some((index, _)) = self.lsp_active(true) else {
+            return;
+        };
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let word = word_around(doc, at);
+        if word.is_empty() {
+            return;
+        }
+        let text = doc.buffer.rope().slice(word.start, word.end);
+        self.lsp.rename = Some(RenameBox {
+            doc: doc.id,
+            at,
+            text,
+            pos: self.lsp_caret_anchor,
+            focus: true,
+        });
+    }
+
+    fn lsp_finish_rename(&mut self, name: String, doc_id: u64, at: usize) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        let doc = &self.docs[index];
+        if doc.id != doc_id || name.trim().is_empty() {
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::rename(&path, to_lsp(doc, at, enc), name.trim());
+        self.lsp_request(s, "textDocument/rename", params, Pending::Rename);
+    }
+
+    /// Formats the active document.
+    pub(crate) fn lsp_format(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.formatting {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_format, &[&name]));
+            return;
+        }
+        let doc = &self.docs[index];
+        let path = doc.path.clone().unwrap_or_default();
+        let indent = doc.buffer.indent;
+        let params = proto::formatting(&path, indent.tab_size, indent.insert_spaces);
+        let pending = Pending::Format {
+            doc: doc.id,
+            version: doc.buffer.version(),
+        };
+        self.lsp_request(s, "textDocument/formatting", params, pending);
+    }
+
+    /// Shows the help of the symbol at the caret.
+    pub(crate) fn lsp_hover_at_caret(&mut self) {
+        let Some(index) = self.active else {
+            return;
+        };
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let pos = self.lsp_caret_anchor;
+        self.lsp_open_card(index, at, pos, true);
+    }
+
+    fn lsp_open_card(&mut self, index: usize, at: usize, pos: Pos2, keyboard: bool) {
+        let doc = &self.docs[index];
+        let mut range = word_around(doc, at);
+        if range.is_empty() {
+            range = at..at + 1;
+        }
+        let problems: Vec<(Severity, String)> = doc
+            .view
+            .marks
+            .iter()
+            .filter(|m| {
+                m.range.start <= at
+                    && (at < m.range.end || m.range.is_empty() && at == m.range.start)
+            })
+            .map(|m| (m.severity, m.message.clone()))
+            .collect();
+        let doc_id = doc.id;
+        let mut loading = false;
+        if let Some((index, s)) = self.lsp_active(keyboard)
+            && self.lsp.servers[s].caps.hover
+            && !self.docs[index]
+                .buffer
+                .rope()
+                .slice(range.start, range.end)
+                .trim()
+                .is_empty()
+        {
+            let enc = self.lsp.servers[s].encoding();
+            let doc = &self.docs[index];
+            let path = doc.path.clone().unwrap_or_default();
+            let params = proto::at(&path, to_lsp(doc, at, enc));
+            let pending = Pending::Hover {
+                doc: doc_id,
+                range: range.clone(),
+            };
+            self.lsp_request(s, "textDocument/hover", params, pending);
+            loading = true;
+        }
+        if problems.is_empty() && !loading {
+            self.lsp.card = None;
+            return;
+        }
+        self.lsp.card = Some(Card {
+            doc: doc_id,
+            range,
+            at: pos,
+            problems,
+            help: None,
+            loading,
+            keyboard,
+            caret: at,
+        });
+    }
+
+    /// Goes to the next problem of the active document (or the previous).
+    pub(crate) fn lsp_next_problem(&mut self, forward: bool) {
+        let Some(index) = self.active else {
+            return;
+        };
+        let doc = &self.docs[index];
+        let caret = doc.buffer.selection().head;
+        let marks: Vec<usize> = doc
+            .view
+            .marks
+            .iter()
+            .filter(|m| m.severity <= Severity::Warning)
+            .map(|m| m.range.start)
+            .collect();
+        if marks.is_empty() {
+            let t = self.strings();
+            self.say(Level::Info, t.lsp_no_problem_here.to_owned());
+            return;
+        }
+        let target = if forward {
+            marks
+                .iter()
+                .copied()
+                .find(|&m| m > caret)
+                .unwrap_or(marks[0])
+        } else {
+            marks
+                .iter()
+                .copied()
+                .rev()
+                .find(|&m| m < caret)
+                .unwrap_or(*marks.last().expect("not empty"))
+        };
+        let doc = &mut self.docs[index];
+        doc.buffer.set_caret(target, false);
+        doc.view.scroll_to_caret = true;
+        self.lsp.pending_card = true;
+    }
+
+    /// Stops the servers; they start again as files need them.
+    pub(crate) fn lsp_restart(&mut self) {
+        self.lsp.servers.clear();
+        self.lsp.by_path.clear();
+        self.lsp.pending.clear();
+        self.lsp.found.clear();
+        self.lsp.told.clear();
+        self.lsp.diagnostics.clear();
+        self.lsp.changed.clear();
+        self.lsp.generation += 1;
+        self.lsp.menu = None;
+        self.lsp.card = None;
+        let t = self.strings();
+        self.say(Level::Info, t.lsp_restarted.to_owned());
+    }
+}
+
+// ── Around the editor ──────────────────────────────────────────────────
+
+/// Before the editor draws: the problems placed in its text, and the keys
+/// of the list of completion.
+pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
+    let doc = &wb.docs[index];
+    let generation = doc
+        .path
+        .as_ref()
+        .and_then(|p| wb.lsp.changed.get(p))
+        .copied()
+        .unwrap_or(0);
+    let key = (generation, doc.buffer.version());
+    let rope = doc.buffer.rope();
+    let (len, caret) = (rope.len_chars(), doc.buffer.selection().range().start);
+    if doc.view.marks_key.0 == generation && doc.view.marks_key.1 != key.1 {
+        // The text changed, the problems did not come yet: they follow the
+        // text, from where it changed (near the caret, most of the time).
+        let at = doc.view.marks_caret.min(caret);
+        let delta = len as isize - doc.view.marks_len as isize;
+        let moved = |x: usize| {
+            if x >= at {
+                (x as isize + delta).max(at as isize) as usize
+            } else {
+                x
+            }
+        };
+        let marks: Vec<Mark> = doc
+            .view
+            .marks
+            .iter()
+            .map(|m| Mark {
+                range: moved(m.range.start)..moved(m.range.end),
+                ..m.clone()
+            })
+            .collect();
+        let doc = &mut wb.docs[index];
+        doc.view.marks = Arc::new(marks);
+        doc.view.marks_key = key;
+    } else if doc.view.marks_key != key {
+        let enc = doc
+            .path
+            .as_ref()
+            .and_then(|p| wb.lsp.by_path.get(p))
+            .and_then(|&s| wb.lsp.servers.get(s))
+            .map(Server::encoding)
+            .unwrap_or_default();
+        let marks: Vec<Mark> = doc
+            .path
+            .as_ref()
+            .and_then(|p| wb.lsp.diagnostics.get(p))
+            .map(|list| {
+                let mut m: Vec<Mark> = list
+                    .iter()
+                    .map(|d| {
+                        let a = from_lsp(doc, d.range.start, enc);
+                        let b = from_lsp(doc, d.range.end, enc);
+                        let mut message = d.message.clone();
+                        if let Some(code) = &d.code {
+                            message.push_str(&format!(" ({code})"));
+                        }
+                        Mark {
+                            range: a.min(b)..b.max(a),
+                            severity: d.severity,
+                            message,
+                        }
+                    })
+                    .collect();
+                m.sort_by_key(|m| (m.range.start, m.severity));
+                m
+            })
+            .unwrap_or_default();
+        let doc = &mut wb.docs[index];
+        doc.view.marks = Arc::new(marks);
+        doc.view.marks_key = key;
+    }
+    let doc = &mut wb.docs[index];
+    doc.view.marks_len = len;
+    doc.view.marks_caret = caret;
+
+    // The list of completion takes the arrows, Enter, Tab and Escape.
+    let editor = Id::unique(("vyron-editor", wb.docs[index].id));
+    if ui.memory(|m| m.focused()) != Some(editor) {
+        return;
+    }
+    let menu_open = wb
+        .lsp
+        .menu
+        .as_ref()
+        .is_some_and(|m| m.doc == wb.docs[index].id);
+    let mut accept = false;
+    let mut close_menu = false;
+    let mut close_cards = false;
+    let mut step: i32 = 0;
+    ui.input_mut(|i| {
+        i.events.retain(|e| {
+            let Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } = e
+            else {
+                return true;
+            };
+            if *modifiers != Modifiers::NONE && *modifiers != Modifiers::SHIFT {
+                return true;
+            }
+            if menu_open {
+                match key {
+                    Key::ArrowDown => step += 1,
+                    Key::ArrowUp => step -= 1,
+                    Key::PageDown => step += 8,
+                    Key::PageUp => step -= 8,
+                    Key::Enter | Key::Tab if *modifiers == Modifiers::NONE => accept = true,
+                    Key::Escape => close_menu = true,
+                    _ => return true,
+                }
+                return false;
+            }
+            if *key == Key::Escape && (wb.lsp.card.is_some() || wb.lsp.signature.is_some()) {
+                close_cards = true;
+                return false;
+            }
+            true
+        });
+    });
+    if let Some(menu) = &mut wb.lsp.menu {
+        let n = menu.shown.len() as i32;
+        if n > 0 && step != 0 {
+            menu.selected = (menu.selected as i32 + step).rem_euclid(n) as usize;
+        }
+    }
+    if close_menu {
+        wb.lsp.menu = None;
+    }
+    if close_cards {
+        wb.lsp.card = None;
+        wb.lsp.signature = None;
+    }
+    if accept {
+        wb.lsp_accept();
+    }
+}
+
+/// After the editor drew: what was typed asks for completion, the pointer
+/// resting on a word asks for help, Control+click goes to a definition.
+pub(crate) fn after_editor(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    index: usize,
+    out: &crate::editor::Output,
+) {
+    let now = ui.input(|i| i.time);
+    if let Some(caret) = out.caret {
+        wb.lsp_caret_anchor = caret.left_bottom() + vec2(0.0, 2.0);
+        wb.lsp_caret_top = caret.left_top();
+    }
+    let doc_id = wb.docs[index].id;
+    let caret = wb.docs[index].buffer.selection().head;
+
+    // Typing.
+    if out.changed {
+        let typed = out.typed;
+        let (triggers, sig_triggers) = wb.docs[index]
+            .path
+            .as_ref()
+            .and_then(|p| wb.lsp.by_path.get(p))
+            .and_then(|&s| wb.lsp.servers.get(s))
+            .map(|s| {
+                (
+                    s.caps.completion_triggers.clone(),
+                    s.caps.signature_triggers.clone(),
+                )
+            })
+            .unwrap_or_default();
+        let word_char = |c: char| c.is_alphanumeric() || c == '_';
+        match typed {
+            Some(c) if triggers.contains(&c) => {
+                wb.lsp.menu = None;
+                wb.lsp_complete(Some(c), false);
+            }
+            Some(c)
+                if word_char(c) && !c.is_ascii_digit() || word_char(c) && wb.lsp.menu.is_some() =>
+            {
+                let refilter = wb.lsp.menu.as_ref().is_some_and(|m| m.doc == doc_id);
+                if refilter && !wb.lsp.menu.as_ref().is_some_and(|m| m.incomplete) {
+                    wb.lsp_filter();
+                } else {
+                    wb.lsp_complete(None, false);
+                }
+            }
+            Some(_) => wb.lsp.menu = None,
+            None => {
+                // Erased: the list follows, or closes before its word.
+                if let Some(m) = &wb.lsp.menu {
+                    if caret <= m.start {
+                        wb.lsp.menu = None;
+                    } else {
+                        wb.lsp_filter();
+                    }
+                }
+            }
+        }
+        if let Some(c) = typed {
+            if sig_triggers.contains(&c) {
+                wb.lsp_signature();
+            } else if c == ')' {
+                wb.lsp.signature = None;
+            }
+        }
+        if wb.lsp.card.as_ref().is_some_and(|c| c.keyboard) {
+            wb.lsp.card = None;
+        }
+    }
+    // The caret left the word of the list, or the line of the signature.
+    if let Some(m) = &wb.lsp.menu
+        && (m.doc != doc_id || caret < m.start || {
+            let doc = &wb.docs[index];
+            let rope = doc.buffer.rope();
+            rope.char_to_line(caret) != rope.char_to_line(m.start)
+        })
+    {
+        wb.lsp.menu = None;
+    }
+    if let Some(sig) = &wb.lsp.signature {
+        let line = wb.docs[index].buffer.rope().char_to_line(caret);
+        if sig.doc != doc_id || line != sig.line {
+            wb.lsp.signature = None;
+        }
+    }
+    if let Some(card) = &wb.lsp.card
+        && card.keyboard
+        && (card.doc != doc_id || card.caret != caret)
+    {
+        wb.lsp.card = None;
+    }
+    if std::mem::take(&mut wb.lsp.pending_card) {
+        wb.lsp_hover_at_caret();
+    }
+
+    // A click puts the card of the pointer away.
+    if ui.input(|i| i.pointer.any_pressed()) && !over_card_now(wb, ui) {
+        if wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
+            wb.lsp.card = None;
+        }
+        wb.lsp.resting = None;
+        wb.lsp.clicked_at = ui.input(|i| i.pointer.hover_pos());
+    }
+    if let Some(at) = wb.lsp.clicked_at
+        && ui
+            .input(|i| i.pointer.hover_pos())
+            .is_none_or(|p| p.distance(at) > 4.0)
+    {
+        wb.lsp.clicked_at = None;
+    }
+
+    // Control+click.
+    if let Some(at) = out.go_to {
+        wb.lsp_definition(Some(at));
+    }
+
+    // The pointer resting on a word.
+    let over_card = over_card_now(wb, ui);
+    match out.hover {
+        Some((at, pos)) if !ui.input(|i| i.pointer.any_down()) && wb.lsp.clicked_at.is_none() => {
+            let doc = &wb.docs[index];
+            let mut range = word_around(doc, at);
+            if range.is_empty() {
+                range = at..at + 1;
+            }
+            let same_card = wb
+                .lsp
+                .card
+                .as_ref()
+                .is_some_and(|c| c.doc == doc_id && c.range == range);
+            if same_card || over_card {
+                wb.lsp.resting = None;
+            } else {
+                if wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
+                    wb.lsp.card = None;
+                }
+                match &wb.lsp.resting {
+                    Some((d, r, since)) if *d == doc_id && *r == range => {
+                        if now - since > 0.45 {
+                            wb.lsp.resting = None;
+                            wb.lsp_open_card(index, at, pos + vec2(0.0, 18.0), false);
+                        } else {
+                            ui.ctx()
+                                .request_repaint_after(std::time::Duration::from_millis(120));
+                        }
+                    }
+                    _ => {
+                        wb.lsp.resting = Some((doc_id, range, now));
+                        ui.ctx()
+                            .request_repaint_after(std::time::Duration::from_millis(480));
+                    }
+                }
+            }
+        }
+        _ => {
+            wb.lsp.resting = None;
+            if !over_card && wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
+                wb.lsp.card = None;
+            }
+        }
+    }
+}
+
+fn over_card_now(wb: &Workbench, ui: &Ui) -> bool {
+    wb.lsp
+        .card_rect
+        .zip(ui.input(|i| i.pointer.hover_pos()))
+        .is_some_and(|(r, p)| r.expand(6.0).contains(p))
+}
+
+// ── Drawing ────────────────────────────────────────────────────────────
+
+fn popup_frame(colors: &Palette) -> Frame {
+    Frame::new()
+        .fill(colors.surface_alt)
+        .stroke(Stroke::new(1.0, mix(colors.border, colors.text, 0.08)))
+        .corner_radius(8)
+        .inner_margin(Margin::same(8))
+        .shadow(egui::Shadow {
+            offset: [0, 6],
+            blur: 18,
+            spread: 0,
+            color: Color32::from_black_alpha(70),
+        })
+}
+
+/// Cuts a long text: a card is help at a glance, not a page.
+fn shorten(text: &str, lines: usize, chars: usize) -> String {
+    let mut out: String = text.lines().take(lines).collect::<Vec<_>>().join("\n");
+    if out.chars().count() > chars {
+        out = out.chars().take(chars).collect();
+    }
+    if out.len() < text.trim_end().len() {
+        out.push_str(" …");
+    }
+    out
+}
+
+fn show_blocks(ui: &mut Ui, blocks: &[Block], colors: &Palette, font_size: f32) {
+    // Cards cannot scroll (they take the size of what they show): long
+    // help is cut, and the first blocks are the ones that matter.
+    for (i, b) in blocks.iter().take(8).enumerate() {
+        if i > 0 {
+            ui.add_space(4.0);
+        }
+        match b {
+            Block::Code(code) => {
+                Frame::new()
+                    .fill(mix(colors.surface_alt, colors.background, 0.6))
+                    .corner_radius(5)
+                    .inner_margin(Margin::symmetric(6, 4))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(shorten(code, 18, 1600))
+                                .font(FontId::monospace(font_size * 0.92))
+                                .color(colors.text),
+                        );
+                    });
+            }
+            Block::Text(text) => {
+                ui.label(
+                    RichText::new(shorten(text, 14, 900))
+                        .size(12.5)
+                        .color(colors.text_muted),
+                );
+            }
+            Block::Rule => {
+                ui.separator();
+            }
+        }
+    }
+}
+
+/// The lists and cards over the editor.
+pub(crate) fn draw(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    let font_size = wb.settings().appearance.editor_font_size;
+    let screen = ctx.content_rect();
+    completion_menu(wb, ctx, t, colors, font_size, screen);
+    hover_card(wb, ctx, t, colors, font_size, screen);
+    signature_card(wb, ctx, colors, font_size);
+    rename_box(wb, ctx, t, colors);
+    places_window(wb, ctx, t, colors);
+    install_window(wb, ctx, t, colors);
+}
+
+fn kind_color(kind: u64, colors: &Palette) -> Color32 {
+    match kind {
+        2..=4 => colors.accent,
+        5 | 10 | 20 => colors.info,
+        6 | 12 | 21 => colors.success,
+        7 | 8 | 13 | 22 | 25 => colors.warning,
+        14 => colors.error,
+        _ => colors.text_muted,
+    }
+}
+
+fn completion_menu(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &Strings,
+    colors: &Palette,
+    font_size: f32,
+    screen: Rect,
+) {
+    let Some(menu) = &wb.lsp.menu else {
+        return;
+    };
+    let row = 24.0;
+    let shown = menu.shown.len();
+    let visible = shown.min(10);
+    let width = 380.0;
+    let list_h = visible as f32 * row + 30.0;
+    let mut at = menu.anchor;
+    if at.y + list_h > screen.bottom() - 30.0 {
+        at.y = (at.y - list_h - 26.0).max(screen.top());
+    }
+    at.x = at.x.min(screen.right() - width - 20.0).max(screen.left());
+    let mut chosen = None;
+    let selected = menu.selected;
+    let items: Vec<Completion> = menu.shown.iter().map(|&i| menu.items[i].clone()).collect();
+    let r = egui::Area::new(Id::unique("vyron-completion"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .show(ctx, |ui| {
+            popup_frame(colors)
+                .inner_margin(Margin::same(4))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ScrollArea::vertical()
+                        .max_height(visible as f32 * row)
+                        .auto_shrink([false, true])
+                        .show_rows(ui, row, shown, |ui, range| {
+                            for k in range {
+                                let item = &items[k];
+                                let (rect, r) =
+                                    ui.allocate_exact_size(vec2(width, row), Sense::click());
+                                if k == selected {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        5.0,
+                                        mix(colors.surface_alt, colors.accent, 0.25),
+                                    );
+                                    r.scroll_to_me(None);
+                                } else if r.hovered() {
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        5.0,
+                                        mix(colors.surface_alt, colors.text, 0.05),
+                                    );
+                                }
+                                let kind = proto::kind_name(item.kind);
+                                let letter =
+                                    kind.chars().next().unwrap_or('·').to_ascii_uppercase();
+                                ui.painter().text(
+                                    pos2(rect.left() + 12.0, rect.center().y),
+                                    Align2::CENTER_CENTER,
+                                    letter,
+                                    FontId::monospace(11.0),
+                                    kind_color(item.kind, colors),
+                                );
+                                let mut label_color = colors.text;
+                                if item.deprecated {
+                                    label_color = colors.text_muted;
+                                }
+                                let label = ui.painter().text(
+                                    pos2(rect.left() + 26.0, rect.center().y),
+                                    Align2::LEFT_CENTER,
+                                    &item.label,
+                                    FontId::monospace(font_size * 0.92),
+                                    label_color,
+                                );
+                                if let Some(detail) = &item.detail {
+                                    let room = rect.right() - label.right() - 16.0;
+                                    if room > 40.0 {
+                                        let max = (room / 6.5) as usize;
+                                        let mut d: String = detail.chars().take(max).collect();
+                                        if detail.chars().count() > max {
+                                            d.push('…');
+                                        }
+                                        ui.painter().text(
+                                            pos2(rect.right() - 8.0, rect.center().y),
+                                            Align2::RIGHT_CENTER,
+                                            d,
+                                            FontId::proportional(11.0),
+                                            colors.text_muted,
+                                        );
+                                    }
+                                }
+                                r.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::ListItem,
+                                        true,
+                                        &item.label,
+                                    )
+                                });
+                                if r.clicked() {
+                                    chosen = Some(k);
+                                }
+                            }
+                        });
+                    ui.add_space(2.0);
+                    ui.label(
+                        RichText::new(t.lsp_menu_hint)
+                            .size(10.5)
+                            .color(colors.text_muted),
+                    );
+                });
+        });
+    let menu_rect = r.response.rect;
+    // The documentation of the chosen item, beside the list.
+    if let Some(item) = items.get(selected)
+        && (item.documentation.is_some() || item.detail.is_some())
+    {
+        let side = 340.0;
+        let x = if menu_rect.right() + side + 8.0 < screen.right() {
+            menu_rect.right() + 6.0
+        } else {
+            menu_rect.left() - side - 6.0
+        };
+        egui::Area::new(Id::unique("vyron-completion-doc"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(pos2(x.max(screen.left()), menu_rect.top()))
+            .interactable(false)
+            .show(ctx, |ui| {
+                popup_frame(colors).show(ui, |ui| {
+                    ui.set_max_width(side);
+                    if let Some(d) = &item.detail {
+                        ui.label(
+                            RichText::new(d)
+                                .font(FontId::monospace(font_size * 0.88))
+                                .color(colors.text),
+                        );
+                    }
+                    if let Some(doc) = &item.documentation {
+                        let blocks = proto::markdown(doc);
+                        show_blocks(ui, &blocks, colors, font_size);
+                    }
+                });
+            });
+    }
+    if let Some(k) = chosen {
+        if let Some(m) = &mut wb.lsp.menu {
+            m.selected = k;
+        }
+        wb.lsp_accept();
+        wb.focus_editor = true;
+    }
+}
+
+fn hover_card(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &Strings,
+    colors: &Palette,
+    font_size: f32,
+    screen: Rect,
+) {
+    let Some(card) = &wb.lsp.card else {
+        wb.lsp.card_rect = None;
+        return;
+    };
+    if wb.lsp.menu.is_some()
+        || wb.lsp.rename.is_some()
+        || wb.lsp.places.is_some()
+        || wb.lsp.help.is_some()
+    {
+        wb.lsp.card_rect = None;
+        return;
+    }
+    let width = 460.0;
+    let mut at = card.at;
+    at.x = at.x.min(screen.right() - width - 20.0).max(screen.left());
+    let r = egui::Area::new(Id::unique("vyron-hover"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .show(ctx, |ui| {
+            popup_frame(colors).show(ui, |ui| {
+                ui.set_min_width(280.0);
+                ui.set_max_width(width);
+                for (sev, message) in &card.problems {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(
+                            RichText::new(severity_icon(*sev)).color(severity_color(*sev, colors)),
+                        );
+                        ui.label(RichText::new(message).size(12.5).color(colors.text));
+                    });
+                }
+                if !card.problems.is_empty() && (card.help.is_some() || card.loading) {
+                    ui.separator();
+                }
+                if let Some(blocks) = &card.help {
+                    show_blocks(ui, blocks, colors, font_size);
+                } else if card.loading {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(
+                            RichText::new(t.lsp_loading)
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        );
+                    });
+                }
+                if card.keyboard {
+                    ui.label(
+                        RichText::new(t.lsp_card_hint)
+                            .size(10.5)
+                            .color(colors.text_muted),
+                    );
+                }
+            });
+        });
+    // Below the bottom of the screen: above the word instead.
+    let rect = r.response.rect;
+    if rect.bottom() > screen.bottom()
+        && let Some(card) = &mut wb.lsp.card
+    {
+        card.at.y = (card.at.y - rect.height() - 26.0).max(screen.top());
+    }
+    // Its size follows its text one frame late: draw again until it settles.
+    if wb.lsp.card_rect.map(|r| r.size()) != Some(rect.size()) {
+        ctx.request_repaint();
+    }
+    wb.lsp.card_rect = Some(rect);
+}
+
+fn signature_card(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette, font_size: f32) {
+    let Some(sig) = &wb.lsp.signature else {
+        return;
+    };
+    let font = FontId::monospace(font_size * 0.92);
+    let r = egui::Area::new(Id::unique("vyron-signature"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(sig.at - vec2(0.0, 8.0))
+        .pivot(Align2::LEFT_BOTTOM)
+        .interactable(false)
+        .show(ctx, |ui| {
+            popup_frame(colors).show(ui, |ui| {
+                ui.set_max_width(520.0);
+                let mut job = egui::text::LayoutJob::default();
+                let chars: Vec<char> = sig.label.chars().collect();
+                let (a, b) = sig.param.clone().map_or((0, 0), |r| (r.start, r.end));
+                let piece = |s: &[char]| s.iter().collect::<String>();
+                let plain = egui::TextFormat::simple(font.clone(), colors.text_muted);
+                let strong = egui::TextFormat {
+                    font_id: font.clone(),
+                    color: colors.text,
+                    underline: Stroke::new(1.5, colors.accent),
+                    ..Default::default()
+                };
+                job.append(&piece(&chars[..a.min(chars.len())]), 0.0, plain.clone());
+                job.append(
+                    &piece(&chars[a.min(chars.len())..b.min(chars.len())]),
+                    0.0,
+                    strong,
+                );
+                job.append(&piece(&chars[b.min(chars.len())..]), 0.0, plain);
+                ui.label(job);
+                if let Some(help) = &sig.help {
+                    let first = proto::markdown(help);
+                    if let Some(Block::Text(text)) =
+                        first.iter().find(|b| matches!(b, Block::Text(_)))
+                    {
+                        ui.label(RichText::new(text).size(12.0).color(colors.text_muted));
+                    }
+                }
+            });
+        });
+    let _ = r;
+}
+
+fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Palette) {
+    let Some(rb) = &mut wb.lsp.rename else {
+        return;
+    };
+    let mut done = None;
+    let mut cancel = false;
+    egui::Area::new(Id::unique("vyron-rename"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rb.pos)
+        .show(ctx, |ui| {
+            popup_frame(colors).show(ui, |ui| {
+                ui.label(
+                    RichText::new(t.lsp_rename_title)
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut rb.text)
+                        .desired_width(260.0)
+                        .font(FontId::monospace(13.0)),
+                );
+                if rb.focus {
+                    r.request_focus();
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                        let all = egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(rb.text.chars().count()),
+                        );
+                        state.cursor.set_char_range(Some(all));
+                        state.store(ui.ctx(), r.id);
+                    }
+                    rb.focus = false;
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    done = Some((rb.text.clone(), rb.doc, rb.at));
+                } else if ui.input(|i| i.key_pressed(Key::Escape)) || r.lost_focus() {
+                    cancel = true;
+                }
+                ui.label(
+                    RichText::new(t.lsp_rename_hint)
+                        .size(10.5)
+                        .color(colors.text_muted),
+                );
+            });
+        });
+    if let Some((name, doc, at)) = done {
+        wb.lsp.rename = None;
+        wb.lsp_finish_rename(name, doc, at);
+        wb.focus_editor = true;
+    } else if cancel {
+        wb.lsp.rename = None;
+        wb.focus_editor = true;
+    }
+}
+
+fn places_window(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Palette) {
+    let Some(places) = &wb.lsp.places else {
+        return;
+    };
+    let screen = ctx.content_rect();
+    let width = (screen.width() * 0.6).clamp(360.0, 760.0);
+    let mut go = None;
+    let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+    let top = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+    egui::Area::new(Id::unique("vyron-places"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + 80.0))
+        .show(ctx, |ui| {
+            popup_frame(colors)
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(icons::LIST_TREE).color(colors.accent));
+                        ui.label(RichText::new(&places.title).strong().color(colors.text));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button(ui, icons::CLOSE, t.close, 22.0, false, colors).clicked()
+                            {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(4.0);
+                    ScrollArea::vertical()
+                        .max_height(screen.height() * 0.55)
+                        .show(ui, |ui| {
+                            let mut last: Option<&PathBuf> = None;
+                            for (k, (path, line, _, text)) in places.items.iter().enumerate() {
+                                if last != Some(path) {
+                                    let shown = top
+                                        .as_ref()
+                                        .and_then(|r| path.strip_prefix(r).ok())
+                                        .unwrap_or(path);
+                                    ui.add_space(4.0);
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{}  {}",
+                                            icons::NEW_FILE,
+                                            shown.display()
+                                        ))
+                                        .size(12.0)
+                                        .color(colors.text_muted),
+                                    );
+                                    last = Some(path);
+                                }
+                                let r = ui.add(
+                                    egui::Button::new(
+                                        RichText::new(format!("{:>5}   {text}", line + 1))
+                                            .font(FontId::monospace(12.5))
+                                            .color(colors.text),
+                                    )
+                                    .frame(false),
+                                );
+                                if r.clicked() {
+                                    go = Some(k);
+                                }
+                            }
+                        });
+                    ui.label(
+                        RichText::new(t.lsp_places_hint)
+                            .size(10.5)
+                            .color(colors.text_muted),
+                    );
+                });
+        });
+    if let Some(k) = go {
+        let (path, line, column, _) = places.items[k].clone();
+        wb.lsp.places = None;
+        wb.open_at(path, line, column);
+    } else if close {
+        wb.lsp.places = None;
+    }
+}
+
+fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    let Some(language) = wb.lsp.help else {
+        return;
+    };
+    let screen = ctx.content_rect();
+    let width = 520.0_f32.min(screen.width() - 40.0);
+    let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
+    let mut run = None;
+    let mut retry = false;
+    let mut restart = false;
+    let server = wb
+        .active_document()
+        .and_then(|d| d.path.as_ref())
+        .and_then(|p| wb.lsp.by_path.get(p))
+        .and_then(|&s| wb.lsp.servers.get(s));
+    let state = server.map(|s| {
+        (
+            s.spec.name,
+            s.state.clone(),
+            s.caps.server.clone(),
+            s.root.clone(),
+        )
+    });
+    egui::Area::new(Id::unique("vyron-lsp-help"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + 90.0))
+        .show(ctx, |ui| {
+            popup_frame(colors)
+                .inner_margin(Margin::same(16))
+                .show(ui, |ui| {
+                    ui.set_width(width);
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(icons::SPARKLE)
+                                .size(18.0)
+                                .color(colors.accent),
+                        );
+                        let title = match &state {
+                            Some((name, _, _, _)) => {
+                                fill(t.lsp_server_of, &[name, &language.name()])
+                            }
+                            None => fill(t.lsp_missing_title, &[&language.name()]),
+                        };
+                        ui.label(RichText::new(title).strong().size(15.0).color(colors.text));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if icon_button(ui, icons::CLOSE, t.close, 22.0, false, colors).clicked()
+                            {
+                                close = true;
+                            }
+                        });
+                    });
+                    ui.add_space(6.0);
+                    ui.label(
+                        RichText::new(t.lsp_what)
+                            .size(12.5)
+                            .color(colors.text_muted),
+                    );
+                    ui.add_space(8.0);
+                    match &state {
+                        Some((_, ServerState::Ready, version, root)) => {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(icons::PASS).color(colors.success));
+                                ui.label(
+                                    RichText::new(version.clone().unwrap_or_default())
+                                        .color(colors.text),
+                                );
+                            });
+                            ui.label(
+                                RichText::new(fill(t.lsp_root, &[&root.display()]))
+                                    .size(12.0)
+                                    .color(colors.text_muted),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(t.lsp_keys)
+                                    .size(12.0)
+                                    .color(colors.text_muted),
+                            );
+                        }
+                        Some((_, ServerState::Starting, _, _)) => {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(t.lsp_loading).color(colors.text_muted));
+                            });
+                        }
+                        Some((_, ServerState::Failed(why), _, _)) => {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label(RichText::new(icons::ERROR).color(colors.error));
+                                ui.label(RichText::new(t.lsp_failed).color(colors.text));
+                            });
+                            if !why.is_empty() {
+                                ui.label(
+                                    RichText::new(why)
+                                        .font(FontId::monospace(11.5))
+                                        .color(colors.text_muted),
+                                );
+                            }
+                        }
+                        None => {
+                            for spec in servers::for_language(language) {
+                                Frame::new()
+                                    .fill(mix(colors.surface_alt, colors.background, 0.5))
+                                    .corner_radius(6)
+                                    .inner_margin(Margin::same(8))
+                                    .show(ui, |ui| {
+                                        ui.set_width(width - 16.0);
+                                        ui.horizontal(|ui| {
+                                            ui.label(
+                                                RichText::new(spec.name)
+                                                    .strong()
+                                                    .color(colors.text),
+                                            );
+                                            ui.hyperlink_to(
+                                                RichText::new(t.lsp_page).size(11.5),
+                                                spec.install.url,
+                                            );
+                                        });
+                                        match spec.install.command() {
+                                            Some(cmd) => {
+                                                ui.label(
+                                                    RichText::new(cmd)
+                                                        .font(FontId::monospace(12.0))
+                                                        .color(colors.accent),
+                                                );
+                                                ui.horizontal(|ui| {
+                                                    if ui.button(t.lsp_copy).clicked() {
+                                                        ui.ctx().copy_text(cmd.to_owned());
+                                                    }
+                                                    if ui.button(t.lsp_run_in_terminal).clicked() {
+                                                        run = Some(cmd);
+                                                    }
+                                                });
+                                            }
+                                            None => {
+                                                ui.label(
+                                                    RichText::new(t.lsp_see_page)
+                                                        .size(12.0)
+                                                        .color(colors.text_muted),
+                                                );
+                                            }
+                                        }
+                                    });
+                                ui.add_space(4.0);
+                            }
+                        }
+                    }
+                    ui.add_space(8.0);
+                    ui.horizontal(|ui| {
+                        if state.is_none() {
+                            if ui.button(t.lsp_retry).clicked() {
+                                retry = true;
+                            }
+                        } else if ui.button(t.lsp_restart).clicked() {
+                            restart = true;
+                        }
+                    });
+                });
+        });
+    if let Some(cmd) = run {
+        wb.terminal_run(cmd.to_owned());
+        wb.lsp.help = None;
+        wb.lsp.found.remove(&language);
+        wb.lsp.told.remove(&language);
+    }
+    if retry {
+        wb.lsp.found.remove(&language);
+        wb.lsp.told.remove(&language);
+        wb.lsp.help = None;
+        if wb.lsp_find(language).is_none() {
+            let t = wb.strings();
+            wb.say(Level::Warn, fill(t.lsp_still_missing, &[&language.name()]));
+        }
+    }
+    if restart {
+        wb.lsp.help = None;
+        wb.lsp_restart();
+    }
+    if close {
+        wb.lsp.help = None;
+    }
+}
+
+// ── Status bar and problems ────────────────────────────────────────────
+
+/// The state of the server of the active document, in the status bar.
+pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    let Some(doc) = wb.active_document() else {
+        return;
+    };
+    let language = doc.language;
+    if servers::for_language(language).is_empty() || doc.path.is_none() {
+        return;
+    }
+    let server = doc
+        .path
+        .as_ref()
+        .and_then(|p| wb.lsp.by_path.get(p))
+        .and_then(|&s| wb.lsp.servers.get(s));
+    let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
+    let (text, color, hint) = match server {
+        None => (
+            format!(
+                "{}  {}",
+                icons::WARNING,
+                fill(t.lsp_status_missing, &[&language.name()])
+            ),
+            colors.warning,
+            t.lsp_status_missing_help.to_owned(),
+        ),
+        Some(s) => match &s.state {
+            ServerState::Ready => match s.busy() {
+                Some(work) => (
+                    format!("{}  {} · {work}", icons::SYNC, s.spec.name),
+                    colors.text_muted,
+                    t.lsp_status_busy.to_owned(),
+                ),
+                None => (
+                    format!("{}  {}", icons::CHECK, s.spec.name),
+                    colors.text_muted,
+                    t.lsp_status_ready.to_owned(),
+                ),
+            },
+            ServerState::Starting => (
+                format!("{}  {}", icons::SYNC, s.spec.name),
+                colors.text_muted,
+                t.lsp_loading.to_owned(),
+            ),
+            ServerState::Failed(_) => (
+                format!("{}  {}", icons::ERROR, s.spec.name),
+                colors.error,
+                t.lsp_failed.to_owned(),
+            ),
+        },
+    };
+    let mut text = text;
+    if text.chars().count() > 60 {
+        text = text.chars().take(59).collect::<String>() + "…";
+    }
+    let r = ui
+        .add(egui::Button::new(small(text, color)).frame(false))
+        .on_hover_text(hint);
+    if r.clicked() {
+        wb.lsp.help = Some(language);
+    }
+}
+
+/// The problems of the files, in the bottom panel.
+pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    let top = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+    let mut files: Vec<(&PathBuf, &Vec<Diagnostic>)> = wb.lsp.diagnostics.iter().collect();
+    files.sort_by_key(|(p, list)| {
+        (
+            list.iter()
+                .map(|d| d.severity)
+                .min()
+                .unwrap_or(Severity::Hint),
+            (*p).clone(),
+        )
+    });
+    let mut go = None;
+    let settings_problems = wb.problems().to_vec();
+    if files.is_empty() && settings_problems.is_empty() {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(icons::PASS).color(colors.success));
+            ui.label(RichText::new(t.no_problems).color(colors.success));
+        });
+        ui.label(
+            RichText::new(t.lsp_problems_help)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        return;
+    }
+    ScrollArea::vertical()
+        .id_salt("vyron-problems")
+        .auto_shrink(false)
+        .show(ui, |ui| {
+            for p in &settings_problems {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new(icons::WARNING).color(colors.warning));
+                    ui.label(RichText::new(p).color(colors.text));
+                });
+            }
+            for (path, list) in files {
+                let shown = top
+                    .as_ref()
+                    .and_then(|r| path.strip_prefix(r).ok())
+                    .unwrap_or(path);
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!(
+                        "{}  {}  ({})",
+                        icons::NEW_FILE,
+                        shown.display(),
+                        list.len()
+                    ))
+                    .size(12.0)
+                    .strong()
+                    .color(colors.text_muted),
+                );
+                let mut sorted: Vec<&Diagnostic> = list.iter().collect();
+                sorted.sort_by_key(|d| (d.severity, d.range.start));
+                for d in sorted {
+                    let first = d.message.lines().next().unwrap_or_default();
+                    let mut text = format!("{}  {first}", severity_icon(d.severity));
+                    if let Some(src) = &d.source {
+                        text.push_str(&format!("   {src}"));
+                    }
+                    let place = format!(
+                        "  [{}:{}]",
+                        d.range.start.line + 1,
+                        d.range.start.character + 1
+                    );
+                    let r = ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new(text + &place)
+                                    .size(12.5)
+                                    .color(severity_color(d.severity, colors)),
+                            )
+                            .frame(false),
+                        )
+                        .on_hover_text(&d.message);
+                    if r.clicked() {
+                        go = Some((path.clone(), d.range.start));
+                    }
+                }
+            }
+        });
+    if let Some((path, p)) = go {
+        let enc = wb
+            .lsp
+            .by_path
+            .get(&path)
+            .and_then(|&s| wb.lsp.servers.get(s))
+            .map(Server::encoding)
+            .unwrap_or_default();
+        wb.lsp_open_location(&path, p, enc);
+    }
+}
+
+/// The bottom panel shows the problems.
+pub(crate) fn show_problems(wb: &mut Workbench) {
+    wb.bottom = BottomView::Problems;
+    if !wb.settings().layout.bottom_panel {
+        wb.queue.push(vyron_core::CommandId::ToggleBottomPanel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scores() {
+        assert_eq!(score("println", "pri"), Some(0));
+        assert_eq!(score("Println", "pri"), Some(1));
+        assert!(score("print_line", "pln").is_some());
+        assert_eq!(score("abc", "x"), None);
+        assert!(score("to_string", "ts").unwrap() > score("to_string", "to").unwrap());
+    }
+
+    #[test]
+    fn edits_in_files_not_open() {
+        let edits = vec![
+            TextEdit {
+                range: proto::Range {
+                    start: Position {
+                        line: 1,
+                        character: 4,
+                    },
+                    end: Position {
+                        line: 1,
+                        character: 5,
+                    },
+                },
+                text: "total".into(),
+            },
+            TextEdit {
+                range: proto::Range {
+                    start: Position {
+                        line: 0,
+                        character: 2,
+                    },
+                    end: Position {
+                        line: 0,
+                        character: 3,
+                    },
+                },
+                text: "total".into(),
+            },
+        ];
+        let out = apply_to_text("é a\nlet a = 1;\n", &edits, Encoding::Utf16);
+        assert_eq!(out, "é total\nlet total = 1;\n");
+    }
+}

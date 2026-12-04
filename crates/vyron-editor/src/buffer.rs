@@ -777,6 +777,57 @@ impl Buffer {
         self.preferred_column = None;
     }
 
+    /// Applies edits made elsewhere (a language server renaming, formatting):
+    /// each range of the text as it is now gets its own text, as one step.
+    /// The caret stays with the text around it.
+    pub fn apply_edits(&mut self, edits: &[(Range<usize>, String)]) {
+        if edits.is_empty() {
+            return;
+        }
+        let mut edits = edits.to_vec();
+        edits.sort_by_key(|(r, _)| (r.start, r.end));
+        self.extra.clear();
+        self.remember(Kind::Other);
+        let caret = self.selection.head;
+        let mut shift: isize = 0;
+        let mut inside = None;
+        let len = self.rope.len_chars();
+        for (r, text) in &edits {
+            let end = r.end.min(len);
+            let start = r.start.min(end);
+            let added = text.chars().count();
+            if end <= caret && !(start == end && start == caret) {
+                shift += added as isize - (end - start) as isize;
+            } else if start < caret && caret < end {
+                inside = Some((start as isize + shift) as usize + added);
+            }
+        }
+        for (r, text) in edits.iter().rev() {
+            let end = r.end.min(len);
+            let start = r.start.min(end);
+            self.rope.remove(start, end);
+            self.rope.insert(start, text);
+        }
+        let at = inside.unwrap_or((caret as isize + shift).max(0) as usize);
+        self.selection = Selection::caret(at.min(self.rope.len_chars()));
+        self.preferred_column = None;
+    }
+
+    /// Replaces a range, as typing does (a completion that was accepted),
+    /// and puts the caret `caret` characters into the new text.
+    pub fn replace_with_caret(&mut self, range: Range<usize>, text: &str, caret: usize) {
+        self.extra.clear();
+        self.remember(Kind::Other);
+        let len = self.rope.len_chars();
+        let end = range.end.min(len);
+        let start = range.start.min(end);
+        self.rope.remove(start, end);
+        self.rope.insert(start, text);
+        let at = start + caret.min(text.chars().count());
+        self.selection = Selection::caret(at);
+        self.preferred_column = None;
+    }
+
     // ── Moving ──────────────────────────────────────────────────────────
 
     fn move_to(&mut self, at: usize, extend: bool) {
@@ -1793,5 +1844,37 @@ mod tests {
         let mut b = with_carets("ab|c abc|");
         b.backspace_word();
         assert_eq!(b.text(), "c ");
+    }
+
+    #[test]
+    fn edits_from_elsewhere() {
+        // "let a = 1; a + a" with every `a` renamed to `total`.
+        let mut b = Buffer::new("let a = 1; a + a");
+        b.set_caret(15, false); // before the last `a`
+        b.apply_edits(&[
+            (15..16, "total".into()),
+            (4..5, "total".into()),
+            (11..12, "total".into()),
+        ]);
+        assert_eq!(b.text(), "let total = 1; total + total");
+        assert_eq!(
+            b.selection().head,
+            23,
+            "the caret stays before the same word"
+        );
+        assert!(b.undo());
+        assert_eq!(b.text(), "let a = 1; a + a", "one step");
+        // A caret inside a replaced range goes to its end.
+        let mut b = Buffer::new("abcdef");
+        b.set_caret(3, false);
+        b.apply_edits(&[(2..4, "XYZ".into())]);
+        assert_eq!(b.text(), "abXYZef");
+        assert_eq!(b.selection().head, 5);
+        // A completion: `pri|` becomes `println!(|)`.
+        let mut b = Buffer::new("pri");
+        b.set_caret(3, false);
+        b.replace_with_caret(0..3, "println!()", 9);
+        assert_eq!(b.text(), "println!()");
+        assert_eq!(b.selection().head, 9);
     }
 }

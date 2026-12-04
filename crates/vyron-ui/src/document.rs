@@ -28,6 +28,15 @@ pub struct View {
     pub found_current: Option<usize>,
     /// What a drag of the mouse does, from the press that started it.
     pub drag: Drag,
+    /// The problems the language server found, placed in the text.
+    pub marks: std::sync::Arc<Vec<crate::lsp::Mark>>,
+    /// What the marks were computed from: (problems, text).
+    pub marks_key: (u64, u64),
+    /// The length of the text, and where the selection started, when the
+    /// marks were last placed: to move them with what is typed.
+    pub marks_len: usize,
+    /// See `marks_len`.
+    pub marks_caret: usize,
 }
 
 /// What a drag of the mouse does.

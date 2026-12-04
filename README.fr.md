@@ -75,6 +75,15 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **`Ctrl+clic`** sur `src/main.rs:12:5` dans la sortie d'un compilateur ouvre le fichier à cette ligne ; sur une adresse, le navigateur.
 - *Lancer la sélection dans le terminal* envoie les lignes choisies dans l'éditeur. Quand le shell se termine, `Entrée` en relance un. Le bouton `?` résume tout cela.
 
+### Les serveurs de langage
+
+Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pour chaque projet, dès que vous ouvrez un fichier : rust-analyzer pour Rust, Pyright pour Python, clangd pour C et C++, gopls pour Go, typescript-language-server pour JavaScript et TypeScript, et une vingtaine d'autres (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+
+- **Erreurs en direct** : une vague sous le texte, le message au bout de la ligne, le compte dans la barre d'état. Le panneau *Problèmes* (`Ctrl+Maj+M`) les classe par fichier ; un clic y mène. `F8` va au problème suivant.
+- **Suggestions** pendant que vous tapez (ou `Ctrl+Espace`), avec la documentation à côté ; `Entrée` ou `Tab` insère, et le premier paramètre est sélectionné pour être remplacé. La signature de l'appel s'affiche sur `(`.
+- **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`. **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
+- Si le serveur d'un langage n'est pas installé, la barre d'état le dit ; un clic montre quoi installer, avec la commande à copier ou à lancer directement dans le terminal.
+
 ### Les couleurs du code
 
 Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), en JetBrains Mono, avec **36 sortes de couleurs** : mots-clés qui déclarent et mots-clés qui dirigent, fonctions là où elles sont définies et là où elles sont appelées, méthodes, champs, paramètres, nouvelles variables, espaces de noms, constantes, nombres, échappements et interpolations dans les chaînes (`{nom}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO` et liens dans les commentaires, macros, attributs, durées de vie, balises, et parenthèses colorées selon leur profondeur. Les commentaires, la documentation et les paramètres sont en italique. En Markdown, les blocs de code prennent les couleurs de leur langage.

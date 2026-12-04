@@ -92,6 +92,15 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **`Ctrl+click`** on `src/main.rs:12:5` in the output of a compiler opens the file at that line; on an address, the browser.
 - *Run the Selection in the Terminal* sends the lines chosen in the editor. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
 
+### Language servers
+
+A language server reads your code like the compiler does. VYRON starts one for each project as soon as you open a file: rust-analyzer for Rust, Pyright for Python, clangd for C and C++, gopls for Go, typescript-language-server for JavaScript and TypeScript, and about twenty more (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+
+- **Live errors**: a wave under the text, the message at the end of the line, the count in the status bar. The *Problems* panel (`Ctrl+Shift+M`) sorts them by file; a click goes there. `F8` goes to the next one.
+- **Suggestions** as you type (or `Ctrl+Space`), with the documentation beside them; `Enter` or `Tab` inserts, and the first parameter is selected, ready to be replaced. The signature of the call shows on `(`.
+- **Go to the definition**: `F12` or `Ctrl+click`. **Every use**: `Shift+F12`. **Rename everywhere**: `F2`. **Format**: `Shift+Alt+F`. **Help on a symbol**: rest the mouse on a name, or `Ctrl+I`.
+- When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
+
 ### The colors of the code
 
 Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), in JetBrains Mono, with **36 kinds of colors**: keywords that declare and keywords that steer, functions where they are defined and where they are called, methods, fields, parameters, new variables, namespaces, constants, numbers, escapes and interpolations inside strings (`{name}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO`s and links in comments, macros, attributes, lifetimes, tags, and brackets colored by how deep they are. Comments, documentation and parameters are in italics. In Markdown, code blocks take the colors of their language.

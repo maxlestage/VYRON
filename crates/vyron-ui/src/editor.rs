@@ -40,6 +40,8 @@ pub struct Options {
     pub auto_close: bool,
     /// The tip of the marks of Git in the margin.
     pub gutter_help: &'static str,
+    /// Write the problems at the end of their line.
+    pub inline_problems: bool,
 }
 
 /// What happened in the editor during a frame.
@@ -49,6 +51,15 @@ pub struct Output {
     pub changed: bool,
     /// The editor has the keyboard.
     pub focused: bool,
+    /// The last character typed, this frame.
+    pub typed: Option<char>,
+    /// The caret, on the screen, when it is in view.
+    pub caret: Option<Rect>,
+    /// The character under the pointer, and where the pointer is.
+    pub hover: Option<(usize, Pos2)>,
+    /// Control+click (Command+click on a Mac): go to the definition of
+    /// what is at this character.
+    pub go_to: Option<usize>,
 }
 
 /// One line, laid out: tabs are drawn as spaces up to the next tab stop.
@@ -300,6 +311,9 @@ pub fn show(
                 } else {
                     doc.view.drag = Drag::Text;
                     doc.buffer.set_caret(at, shift);
+                    if ui.input(|i| i.modifiers.command) && !shift {
+                        output.go_to = Some(at);
+                    }
                 }
                 response.request_focus();
             } else if response.dragged() {
@@ -320,6 +334,21 @@ pub fn show(
         }
         if response.clicked() {
             response.request_focus();
+        }
+        if let Some(pos) = response.hover_pos()
+            && pos.x >= origin.x
+            && pos.y < origin.y + lines as f32 * row
+        {
+            let at = position_at(ui, doc, pos);
+            let line = line_at(pos.y);
+            // Past the end of the line, nothing is under the pointer.
+            let end = doc.buffer.rope().line_to_char(line) + doc.buffer.rope().line_len(line);
+            if at < end || at == end && pos.x < origin.x + char_w {
+                output.hover = Some((at, pos));
+            }
+            if ui.input(|i| i.modifiers.command) {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
         }
 
         // ── Keyboard ──────────────────────────────────────────────
@@ -347,9 +376,15 @@ pub fn show(
             let caret_before = doc.buffer.selection();
             let first_line = doc.buffer.rope().char_to_line(caret_before.range().start);
             for event in events {
+                if let Event::Text(t) = &event {
+                    output.typed = t.chars().last();
+                }
                 handle(ui, doc, &event, page, options.auto_close);
             }
             output.changed = doc.buffer.version() != before;
+            if !output.changed {
+                output.typed = None;
+            }
             if output.changed {
                 // Only the lines from the change on are colored again.
                 let now = doc
@@ -437,6 +472,7 @@ pub fn show(
         let frame = mix(colors.background, colors.accent, 0.7);
         let mut caret_rect = None;
         let mut other_carets = Vec::new();
+        let marks = doc.view.marks.clone();
         for line in first..last {
             let y = origin.y + line as f32 * row;
             let text = rope.line(line);
@@ -548,6 +584,69 @@ pub fn show(
                 colors.text,
             );
 
+            // The problems of the language server: a wave under their text,
+            // and the first one written at the end of the line.
+            let line_start = rope.line_to_char(line);
+            let line_end = line_start + text.chars().count();
+            let mut told = false;
+            for m in marks.iter() {
+                if m.range.start > line_end {
+                    break;
+                }
+                let on_line = m.range.end >= line_start
+                    && (m.range.end > line_start || m.range.start == m.range.end);
+                if !on_line {
+                    continue;
+                }
+                let color = crate::lsp::severity_color(m.severity, colors);
+                let a = m.range.start.max(line_start) - line_start;
+                let b = m.range.end.min(line_end) - line_start;
+                let (x0, mut x1) = (origin.x + laid.x_of(a), origin.x + laid.x_of(b));
+                if x1 - x0 < char_w {
+                    x1 = x0 + char_w;
+                }
+                let base = y + row - 2.5;
+                if m.severity == vyron_lsp::proto::Severity::Hint {
+                    painter.line_segment(
+                        [pos2(x0, base + 1.0), pos2(x1, base + 1.0)],
+                        Stroke::new(1.0, mix(colors.background, color, 0.6)),
+                    );
+                } else {
+                    let mut points = Vec::new();
+                    let mut x = x0;
+                    let mut up = true;
+                    while x < x1 {
+                        points.push(pos2(x, if up { base - 1.2 } else { base + 1.2 }));
+                        x += 2.0;
+                        up = !up;
+                    }
+                    points.push(pos2(x1, base));
+                    painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
+                }
+                if options.inline_problems
+                    && !told
+                    && m.severity <= vyron_lsp::proto::Severity::Warning
+                    && m.range.start >= line_start
+                {
+                    told = true;
+                    let first = m.message.lines().next().unwrap_or_default();
+                    let mut shown: String = first.chars().take(120).collect();
+                    if first.chars().count() > 120 {
+                        shown.push('…');
+                    }
+                    painter.text(
+                        pos2(
+                            origin.x + laid.galley.size().x + char_w * 3.0,
+                            y + row / 2.0,
+                        ),
+                        Align2::LEFT_CENTER,
+                        shown,
+                        FontId::proportional(options.font_size * 0.82),
+                        mix(colors.background, color, 0.75),
+                    );
+                }
+            }
+
             if line == caret_line {
                 let x = origin.x + laid.x_of(caret_col);
                 caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
@@ -620,6 +719,9 @@ pub fn show(
 
         // Caret: it glides to where it goes.
         if let Some(caret) = caret_rect {
+            if ui.clip_rect().intersects(caret) {
+                output.caret = Some(caret);
+            }
             let target = caret.min - origin;
             let at = if options.smooth_caret {
                 let ctx = ui.ctx();

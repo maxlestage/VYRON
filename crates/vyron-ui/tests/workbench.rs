@@ -287,7 +287,7 @@ fn shows_problems_of_the_settings() {
         vec![],
     );
     assert_eq!(h.state().problems().len(), 1);
-    h.get_by_label("⚠ 1").click();
+    h.get_by_label("Errors: 0, warnings: 1").click();
     h.run();
     h.get_by_label("Problems (1)");
     // The broken file is never overwritten by a change.
