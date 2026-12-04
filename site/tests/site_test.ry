@@ -140,12 +140,24 @@ end
 
 test "the roadmap shows a real screenshot of phase 1, in three languages"
   fr = client.get("/roadmap").body
-  assert(fr.contains("/static/img/phase1-1280.webp") "the screenshot")
+  assert(fr.contains("/static/img/vyron-editor-1280.webp") "the screenshot")
   assert(fr.contains("cran de VYRON : l") "a French description of it")
   assert(fr.contains("Les fondations tournent déjà.") "its title")
   assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
   assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
-  assert_eq(client.get("/static/img/phase1-720.webp").status 200)
+  assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
+end
+
+test "the features show Neovim mode and convert the settings of VS Code, in three languages"
+  fr = client.get("/features").body
+  assert(fr.contains("/static/img/vyron-nvim-1280.webp") "the screenshot of Neovim mode")
+  assert(fr.contains("Vos habitudes viennent avec vous.") "its title")
+  assert(fr.contains("editor.minimap.enabled") "the settings.json of the island")
+  assert(fr.contains("tab_size = 2") "the settings.toml it gives at first")
+  assert(fr.contains("Cargo.toml") "the explorer with its nested files")
+  assert(client.get("/en/features").body.contains("Your habits come with you.") "in English")
+  assert(client.get("/es/features").body.contains("Sus costumbres vienen con usted.") "in Spanish")
+  assert_eq(client.get("/static/img/vyron-nvim-720.webp").status 200)
 end
 
 test "the technical decisions are locked, and say which option won"
