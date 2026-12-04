@@ -514,18 +514,39 @@ main, .site-footer { overflow-x: clip; }
 /* The theme island. */
 .themer { display: grid; gap: 16px; }
 .mini-ide {
-  --ib: #14161f; --ip: #171925; --it: #d9dcec; --ik: #b69bff; --if: #7fb3ff; --ity: #5fe0c8; --is: #a6e07a; --ic: #7b84a6; --ia: #8b7cff; --ist: #0b0c12;
+  --ib: #14161f; --ip: #171925; --it: #d9dcec; --ik: #b69bff; --if: #7fb3ff; --ity: #5fe0c8; --is: #a6e07a; --ic: #646b8a; --ia: #8b7cff; --ist: #0c0d13; --in: #f78c6c; --ipr: #b4bdf5; --ipa: #ffb97a; --iop: #89ddff;
   border-radius: 16px; overflow: hidden; border: 1px solid var(--line-2); background: var(--ib); color: var(--it);
   box-shadow: 0 30px 70px -30px var(--ia);
   transition: background .6s var(--ease), color .6s, box-shadow .6s;
 }
 .mini-ide * { transition: background .6s var(--ease), color .6s var(--ease), border-color .6s; }
-/* The real themes of VYRON (themes/*.toml): background, panels, text,
-   keyword, function, type, string, comment, accent, and the base under the
-   islands for the status bar. */
-.th-light { --ib: #faf9f6; --ip: #f2f1ed; --it: #25262f; --ik: #7c3aed; --if: #1d4ed8; --ity: #0f766e; --is: #15803d; --ic: #8a8c99; --ia: #6a4cff; --ist: #e6e5e1; }
-.th-ember { --ib: #1b1715; --ip: #1f1a18; --it: #eadccd; --ik: #ea9a97; --if: #9ccfd8; --ity: #e9c46a; --is: #b5d98a; --ic: #7e6f64; --ia: #ff9e64; --ist: #100d0c; }
-.th-aurora { --ib: #10141c; --ip: #131822; --it: #d9dcec; --ik: #3ef0a0; --if: #7fb3ff; --ity: #a78bfa; --is: #a6e07a; --ic: #646b8a; --ia: #3ef0a0; --ist: #090c10; }
+/* The 25 real themes of VYRON (themes/*.toml): background, panels, text,
+   keyword, function, type, string, comment, accent, status bar, number,
+   property, parameter and operator. */
+.th-light { --ib: #faf9f6; --ip: #f2f1ed; --it: #25262f; --ik: #7c3aed; --if: #1d4ed8; --ity: #0f766e; --is: #15803d; --ic: #8a8c99; --ia: #6a4cff; --ist: #e8e6e1; --in: #d9480f; --ipr: #5b4fd6; --ipa: #b45309; --iop: #0e7490; }
+.th-ember { --ib: #1b1715; --ip: #1f1a18; --it: #eadccd; --ik: #ea9a97; --if: #9ccfd8; --ity: #e9c46a; --is: #b5d98a; --ic: #7e6f64; --ia: #ff9e64; --ist: #100e0d; --in: #f5a97f; --ipr: #d9b8a3; --ipa: #f2a477; --iop: #e6b98a; }
+.th-aurora { --ib: #10141c; --ip: #131822; --it: #d9dcec; --ik: #3ef0a0; --if: #7fb3ff; --ity: #a78bfa; --is: #a6e07a; --ic: #646b8a; --ia: #3ef0a0; --ist: #0a0c11; --in: #f78c6c; --ipr: #b4bdf5; --ipa: #ffb97a; --iop: #89ddff; }
+.th-nuit { --ib: #0e1220; --ip: #121729; --it: #d8deef; --ik: #b6a6ff; --if: #8ab4ff; --ity: #f2d488; --is: #a8dba8; --ic: #5f6a8f; --ia: #a9b8ff; --ist: #080b13; --in: #f0a878; --ipr: #c3cbe4; --ipa: #f0a878; --iop: #89ddff; }
+.th-aube { --ib: #fbf4ee; --ip: #f6ece4; --it: #3a2f33; --ik: #c04a28; --if: #2f63b8; --ity: #1b766c; --is: #3b7f3f; --ic: #a08e94; --ia: #bf4a24; --ist: #efe1d6; --in: #bd4d1a; --ipr: #5a4650; --ipa: #bd4d1a; --iop: #1c7891; }
+.th-neon { --ib: #0b0a14; --ip: #0f0d1c; --it: #ecebff; --ik: #ff2ea6; --if: #ffe14d; --ity: #2ef2ff; --is: #39ff9e; --ic: #6c66a0; --ia: #ff2ea6; --ist: #07060c; --in: #ff9f43; --ipr: #d6d3ff; --ipa: #ff9f43; --iop: #2ef2ff; }
+.th-papier { --ib: #f5f2ea; --ip: #efebe1; --it: #2b2a27; --ik: #1f3f73; --if: #2b5d9a; --ity: #5c4a7a; --is: #3b6e2e; --ic: #958f84; --ia: #2b5d9a; --ist: #e7e2d5; --in: #8a4a1f; --ipr: #4a463f; --ipa: #8a4a1f; --iop: #5a5650; }
+.th-foret { --ib: #0f1a17; --ip: #12201c; --it: #dfe7dc; --ik: #e29a5c; --if: #e8c86a; --ity: #6fcfb0; --is: #b5d47f; --ic: #5f7669; --ia: #d9a441; --ist: #09100e; --in: #e29a5c; --ipr: #c9d6cc; --ipa: #e29a5c; --iop: #7fd0cf; }
+.th-abyss { --ib: #0c1724; --ip: #0f1c2b; --it: #cfe2f0; --ik: #6fa8ff; --if: #7cc7ff; --ity: #5ee6d0; --is: #9ee6a0; --ic: #4f6a82; --ia: #4cc9f0; --ist: #070e16; --in: #ff9f7a; --ipr: #b7cde0; --ipa: #ffb57a; --iop: #8fd3ff; }
+.th-nebula { --ib: #15121f; --ip: #181425; --it: #e4def5; --ik: #c58fff; --if: #8cc8ff; --ity: #8cf0e0; --is: #b8f08c; --ic: #655c85; --ia: #c58fff; --ist: #0d0b13; --in: #ffb38a; --ipr: #cfc4ef; --ipa: #ffbd7a; --iop: #a6b4ff; }
+.th-sylve { --ib: #111a15; --ip: #141f19; --it: #d6e5d9; --ik: #7bd88f; --if: #8fd0c0; --ity: #c6e08a; --is: #d9e08a; --ic: #5a7563; --ia: #7bd88f; --ist: #0a100d; --in: #f7a86b; --ipr: #bcd2c1; --ipa: #f2c46d; --iop: #a8d8b0; }
+.th-dune { --ib: #f7f1e6; --ip: #f1e9db; --it: #3d3326; --ik: #a3452a; --if: #2f6a9a; --ity: #2f7a6f; --is: #5e8c31; --ic: #a39373; --ia: #c2742f; --ist: #e9dfcd; --in: #9a4fa0; --ipr: #6e5638; --ipa: #a8661f; --iop: #8a6a45; }
+.th-sakura { --ib: #fcf7f8; --ip: #f7eff1; --it: #3b2e35; --ik: #b0357f; --if: #3a6fc4; --ity: #1f7f86; --is: #3f8f4f; --ic: #a8949e; --ia: #d6457a; --ist: #f0e4e8; --in: #b8501e; --ipr: #7a4e64; --ipa: #b85c1f; --iop: #9a5c7a; }
+.th-ocean { --ib: #0d1b22; --ip: #10212a; --it: #d4e4ea; --ik: #4fd1b8; --if: #6cb8f0; --ity: #ffd580; --is: #9ce0a4; --ic: #58737f; --ia: #ff8a65; --ist: #081014; --in: #ff9d76; --ipr: #bcd2da; --ipa: #ff9d76; --iop: #8ccaf7; }
+.th-carbone { --ib: #151515; --ip: #1a1a1a; --it: #e0e0e0; --ik: #c09cf5; --if: #7aa2f7; --ity: #f0c674; --is: #a3d97a; --ic: #6a6a6a; --ia: #3fd1c0; --ist: #0d0d0d; --in: #f59e6c; --ipr: #cacaca; --ipa: #f59e6c; --iop: #3fd1c0; }
+.th-graphite { --ib: #232428; --ip: #26282c; --it: #dcdde0; --ik: #c3a6ff; --if: #82aaff; --ity: #ffcb6b; --is: #b5d98c; --ic: #6c7079; --ia: #ffb547; --ist: #151618; --in: #f78c6c; --ipr: #c6c8cc; --ipa: #f78c6c; --iop: #80cbc4; }
+.th-ardoise { --ib: #252a3d; --ip: #282e43; --it: #d6daf0; --ik: #c5a8ff; --if: #86a8ff; --ity: #ffd58a; --is: #bfe39a; --ic: #6b7399; --ia: #a99cff; --ist: #161925; --in: #ffa77a; --ipr: #bfc4e2; --ipa: #ffa77a; --iop: #8de0f0; }
+.th-crepuscule { --ib: #1c1420; --ip: #211826; --it: #f0e2e4; --ik: #ff8fc4; --if: #ffd27a; --ity: #cfa2ff; --is: #c3e08a; --ic: #7a6475; --ia: #ff9a5a; --ist: #110c13; --in: #ff9a5a; --ipr: #ddcbd0; --ipa: #ffb38a; --iop: #8fd8e8; }
+.th-givre { --ib: #f2f6fa; --ip: #eaf0f6; --it: #22303c; --ik: #6a4cc2; --if: #2268b8; --ity: #16786f; --is: #2f7f4f; --ic: #8a9aa8; --ia: #2470c0; --ist: #e0e8f0; --in: #b55418; --ipr: #3e4f5e; --ipa: #b55418; --iop: #0f7c94; }
+.th-contraste { --ib: #000000; --ip: #0a0a0a; --it: #ffffff; --ik: #ffe500; --if: #7ab8ff; --ity: #ffe500; --is: #7dff8a; --ic: #b0b0b0; --ia: #ffe500; --ist: #000000; --in: #ffa64d; --ipr: #f0f0f0; --ipa: #ffa64d; --iop: #5ef0ff; }
+.th-ayu-dark { --ib: #0d1017; --ip: #0f131a; --it: #bfbdb6; --ik: #ff8f40; --if: #ffb454; --ity: #59c2ff; --is: #aad94c; --ic: #5c6773; --ia: #e6b450; --ist: #080a0e; --in: #d2a6ff; --ipr: #39bae6; --ipa: #e6b673; --iop: #f29668; }
+.th-ayu-mirage { --ib: #1f2430; --ip: #1c212b; --it: #cccac2; --ik: #ffad66; --if: #ffd173; --ity: #73d0ff; --is: #d5ff80; --ic: #6e7c8f; --ia: #ffcc66; --ist: #13161d; --in: #dfbfff; --ipr: #5ccfe6; --ipa: #ffdfb3; --iop: #f29e74; }
+.th-ayu-light { --ib: #fcfcfc; --ip: #f8f9fa; --it: #5c6166; --ik: #fa8d3e; --if: #eb9b2a; --ity: #399ee6; --is: #86b300; --ic: #9ca0a6; --ia: #f29718; --ist: #eef0f2; --in: #a37acc; --ipr: #55b4d4; --ipa: #c88a3c; --iop: #ed9366; }
+.th-dracula { --ib: #282a36; --ip: #21222c; --it: #f8f8f2; --ik: #ff79c6; --if: #50fa7b; --ity: #8be9fd; --is: #f1fa8c; --ic: #6272a4; --ia: #bd93f9; --ist: #181920; --in: #bd93f9; --ipr: #f8f8f2; --ipa: #ffb86c; --iop: #ff79c6; }
 .mi-top { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: var(--ip); }
 .mi-top i { width: 9px; height: 9px; border-radius: 50%; background: #ff5f57; }
 .mi-top i:nth-child(2) { background: #febc2e; } .mi-top i:nth-child(3) { background: #28c840; }
@@ -536,18 +557,45 @@ main, .site-footer { overflow-x: clip; }
 .mi-side span:nth-child(2) { width: 70%; background: var(--ia); opacity: 1; }
 .mi-code { padding: 12px; font: clamp(.66rem, 2.8vw, .82rem)/1.8 var(--mono); white-space: pre; overflow: hidden; min-width: 0; }
 .mi-code b { font-weight: 500; }
-.mi-code .k { color: var(--ik); } .mi-code .f { color: var(--if); } .mi-code .t { color: var(--ity); } .mi-code .s { color: var(--is); } .mi-code .c { color: var(--ic); font-style: italic; }
+.mi-code .k { color: var(--ik); } .mi-code .f { color: var(--if); } .mi-code .t { color: var(--ity); } .mi-code .s { color: var(--is); } .mi-code .c { color: color-mix(in srgb, var(--ic) 60%, var(--it)); font-style: italic; }
+.mi-code .n { color: var(--in); } .mi-code .p { color: var(--ipr); } .mi-code .a { color: var(--ipa); font-style: italic; } .mi-code .o { color: var(--iop); }
 .mi-ai { display: none; }
 .mi-status { display: flex; justify-content: space-between; padding: 4px 10px; background: var(--ist); color: var(--it); font: 600 .64rem var(--mono); }
 .theme-picker { display: flex; flex-wrap: wrap; gap: 8px; }
-.swatch { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); font-size: .85rem; transition: transform .3s var(--spring), border-color .3s, background .3s; }
+.swatch { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); font-size: .8rem; transition: transform .3s var(--spring), border-color .3s, background .3s; }
 .swatch:hover { transform: translateY(-2px); }
 .swatch[aria-checked="true"] { border-color: var(--cyan); background: rgba(124,248,255,.1); box-shadow: 0 0 0 3px rgba(124,248,255,.12); }
 .sw-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid rgba(255,255,255,.3); }
-.sw-dark .sw-dot { background: linear-gradient(135deg, #14161f, #8b7cff); }
-.sw-light .sw-dot { background: linear-gradient(135deg, #faf9f6, #6a4cff); }
-.sw-ember .sw-dot { background: linear-gradient(135deg, #1b1715, #ff9e64); }
-.sw-aurora .sw-dot { background: linear-gradient(135deg, #10141c, #3ef0a0); }
+.sw-dark .sw-dot { background: linear-gradient(135deg, #14161f 45%, #8b7cff 55%); }
+.sw-light .sw-dot { background: linear-gradient(135deg, #faf9f6 45%, #6a4cff 55%); }
+.sw-ember .sw-dot { background: linear-gradient(135deg, #1b1715 45%, #ff9e64 55%); }
+.sw-aurora .sw-dot { background: linear-gradient(135deg, #10141c 45%, #3ef0a0 55%); }
+.sw-nuit .sw-dot { background: linear-gradient(135deg, #0e1220 45%, #a9b8ff 55%); }
+.sw-aube .sw-dot { background: linear-gradient(135deg, #fbf4ee 45%, #bf4a24 55%); }
+.sw-neon .sw-dot { background: linear-gradient(135deg, #0b0a14 45%, #ff2ea6 55%); }
+.sw-papier .sw-dot { background: linear-gradient(135deg, #f5f2ea 45%, #2b5d9a 55%); }
+.sw-foret .sw-dot { background: linear-gradient(135deg, #0f1a17 45%, #d9a441 55%); }
+.sw-abyss .sw-dot { background: linear-gradient(135deg, #0c1724 45%, #4cc9f0 55%); }
+.sw-nebula .sw-dot { background: linear-gradient(135deg, #15121f 45%, #c58fff 55%); }
+.sw-sylve .sw-dot { background: linear-gradient(135deg, #111a15 45%, #7bd88f 55%); }
+.sw-dune .sw-dot { background: linear-gradient(135deg, #f7f1e6 45%, #c2742f 55%); }
+.sw-sakura .sw-dot { background: linear-gradient(135deg, #fcf7f8 45%, #d6457a 55%); }
+.sw-ocean .sw-dot { background: linear-gradient(135deg, #0d1b22 45%, #ff8a65 55%); }
+.sw-carbone .sw-dot { background: linear-gradient(135deg, #151515 45%, #3fd1c0 55%); }
+.sw-graphite .sw-dot { background: linear-gradient(135deg, #232428 45%, #ffb547 55%); }
+.sw-ardoise .sw-dot { background: linear-gradient(135deg, #252a3d 45%, #a99cff 55%); }
+.sw-crepuscule .sw-dot { background: linear-gradient(135deg, #1c1420 45%, #ff9a5a 55%); }
+.sw-givre .sw-dot { background: linear-gradient(135deg, #f2f6fa 45%, #2470c0 55%); }
+.sw-contraste .sw-dot { background: linear-gradient(135deg, #000000 45%, #ffe500 55%); }
+.sw-ayu-dark .sw-dot { background: linear-gradient(135deg, #0d1017 45%, #e6b450 55%); }
+.sw-ayu-mirage .sw-dot { background: linear-gradient(135deg, #1f2430 45%, #ffcc66 55%); }
+.sw-ayu-light .sw-dot { background: linear-gradient(135deg, #fcfcfc 45%, #f29718 55%); }
+.sw-dracula .sw-dot { background: linear-gradient(135deg, #282a36 45%, #bd93f9 55%); }
+.th-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.th-seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); }
+.th-seg button { padding: 5px 12px; border: 0; border-radius: 999px; background: none; font-size: .8rem; color: var(--muted); transition: background .3s, color .3s; }
+.th-seg button:hover { color: var(--text); }
+.th-seg button[aria-checked="true"] { background: var(--cyan); color: #05060b; font-weight: 600; }
 
 /* ── Editing engine ────────────────────────────────────────────────── */
 
