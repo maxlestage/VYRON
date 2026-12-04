@@ -120,6 +120,125 @@ fr = {
   lsp_titre: "Le code expliqué pendant que vous tapez."
   lsp_lead: "VYRON lance le serveur de langage de chaque projet : rust-analyzer, Pyright, clangd, gopls, TypeScript et une vingtaine d'autres. Les erreurs sont soulignées avant même la compilation, chaque nom a son aide, et un renommage change tout le projet sans rien casser. S'il manque un serveur, VYRON dit lequel installer, et comment."
   lsp_points: ["Erreurs en direct, message en fin de ligne" "Suggestions avec leur documentation" "Signature de l'appel en cours" "Aide au survol d'un nom" "Aller à la définition (F12, Ctrl+clic)" "Toutes les utilisations (Maj+F12)" "Renommer partout (F2)" "Mise en forme du document" "Panneau Problèmes, F8 pour le suivant" "Guide complet sous F1"]
+  guide_eyebrow: "De l'aide partout"
+  guide_titre: "Perdu ? Appuyez sur F1."
+  guide_lead: "VYRON explique ce qu'il sait faire, là où vous en avez besoin : un guide en huit rubriques sous F1, tous les raccourcis avec une recherche, des astuces sur l'écran d'accueil, des bulles d'aide sur les boutons. Voici le même guide, avec les vrais raccourcis de VYRON."
+  guide_points: ["Guide en huit rubriques, sous F1" "Chaque raccourci, cherché par nom ou par touche" "Un bouton « Essayer » sur chaque action" "Des astuces sur l'écran d'accueil" "Des bulles d'aide sur les boutons" "Tous les raccourcis se changent"]
+  curseurs: {
+    label: "Plusieurs curseurs, comme dans VYRON"
+    code_label: "Le code où l'on pose les curseurs"
+    mot: "qte"
+    code: [
+      "fn ligne(prix: f64, qte: u32) -> f64 \{"
+      "    let total = prix * qte as f64;"
+      "    if qte >= 10 \{"
+      "        return total * 0.9; // remise"
+      "    \}"
+      "    total"
+      "\}"
+    ]
+    suivante: "Occurrence suivante"
+    toutes: "Toutes"
+    un_seul: "Un seul curseur"
+    ecrire: "Tapez : chaque curseur écrit"
+    valider: "Écrire"
+    compte: "Curseurs : \{n}"
+    deja: "Toutes les occurrences ont déjà un curseur."
+    invalide: "Un nom : des lettres, des chiffres et _."
+    fait: "Écrit partout d'un coup (endroits : \{n}), une seule annulation"
+    aide: "Alt+clic : touchez un nom pour ajouter ou retirer un curseur"
+    rendre: "Remettre le code"
+    maj: "Maj"
+    echap: "Échap"
+  }
+  guide: {
+    label: "Le guide de VYRON, sous F1"
+    titre: "Guide de VYRON"
+    placeholder: "Chercher une action ou une touche"
+    tout: "Toutes"
+    resultats: "Résultats : \{n}"
+    aucun: "Rien ne correspond. Essayez « curseur », « Git » ou « F12 »."
+    palette: "Palette"
+    mac: "Ctrl devient Cmd sur macOS. Chaque raccourci se change dans les préférences."
+    rubriques: [
+      {nom: "Premiers pas" intro: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez." actions: [
+        {nom: "Ouvrir un dossier…" touches: ["Ctrl" "Maj" "O"]}
+        {nom: "Palette de commandes" touches: ["Ctrl" "Maj" "P"]}
+        {nom: "Aller au fichier…" touches: ["Ctrl" "P"]}
+        {nom: "Explorateur" touches: ["Ctrl" "Maj" "E"]}
+        {nom: "Préférences" touches: ["Ctrl" ","]}
+        {nom: "Thème clair / sombre" touches: ["Ctrl" "K"]}
+      ]}
+      {nom: "Écrire du code" intro: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez." actions: [
+        {nom: "Enregistrer" touches: ["Ctrl" "S"]}
+        {nom: "Tout enregistrer" touches: ["Ctrl" "Alt" "S"]}
+        {nom: "Annuler" touches: ["Ctrl" "Z"]}
+        {nom: "Rétablir" touches: ["Ctrl" "Maj" "Z"]}
+        {nom: "Commenter / décommenter" touches: ["Ctrl" "/"]}
+        {nom: "Dupliquer la ligne" touches: ["Ctrl" "Maj" "D"]}
+        {nom: "Monter la ligne" touches: ["Alt" "↑"]}
+        {nom: "Descendre la ligne" touches: ["Alt" "↓"]}
+        {nom: "Supprimer la ligne" touches: ["Ctrl" "Maj" "K"]}
+        {nom: "Mettre en forme le document" touches: ["Maj" "Alt" "F"]}
+      ]}
+      {nom: "Plusieurs curseurs" intro: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur. À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne." actions: [
+        {nom: "Sélectionner l'occurrence suivante" touches: ["Ctrl" "D"]}
+        {nom: "Sélectionner toutes les occurrences" touches: ["Ctrl" "Maj" "L"]}
+        {nom: "Ajouter un curseur au-dessus" touches: ["Ctrl" "Alt" "↑"]}
+        {nom: "Ajouter un curseur en dessous" touches: ["Ctrl" "Alt" "↓"]}
+        {nom: "Garder un seul curseur" touches: []}
+      ]}
+      {nom: "Chercher et naviguer" intro: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi)." actions: [
+        {nom: "Rechercher" touches: ["Ctrl" "F"]}
+        {nom: "Remplacer" touches: ["Ctrl" "Alt" "F"]}
+        {nom: "Occurrence suivante" touches: ["F3"]}
+        {nom: "Occurrence précédente" touches: ["Maj" "F3"]}
+        {nom: "Rechercher dans le projet" touches: ["Ctrl" "Maj" "F"]}
+        {nom: "Aller au fichier…" touches: ["Ctrl" "P"]}
+        {nom: "Aller à la ligne…" touches: ["Ctrl" "G"]}
+        {nom: "Onglet suivant" touches: ["Ctrl" "Tab"]}
+        {nom: "Onglet précédent" touches: ["Ctrl" "Maj" "Tab"]}
+      ]}
+      {nom: "Comprendre le code" intro: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène. Si rien ne se passe, la barre d'état dit quel serveur installer." actions: [
+        {nom: "Afficher les suggestions" touches: ["Ctrl" "Espace"]}
+        {nom: "Afficher l'aide du symbole" touches: ["Ctrl" "I"]}
+        {nom: "Aller à la définition" touches: ["F12"]}
+        {nom: "Trouver toutes les utilisations" touches: ["Maj" "F12"]}
+        {nom: "Renommer le symbole" touches: ["F2"]}
+        {nom: "Problème suivant" touches: ["F8"]}
+        {nom: "Problème précédent" touches: ["Maj" "F8"]}
+        {nom: "Afficher les problèmes" touches: ["Ctrl" "Maj" "M"]}
+        {nom: "Serveur de langage : état et installation" touches: []}
+      ]}
+      {nom: "Git" intro: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation." actions: [
+        {nom: "Afficher Git" touches: ["Ctrl" "Maj" "G"]}
+        {nom: "Git : voir les différences du fichier" touches: []}
+        {nom: "Aller au changement suivant" touches: ["Alt" "F5"]}
+        {nom: "Aller au changement précédent" touches: ["Alt" "Maj" "F5"]}
+        {nom: "Git : annuler le changement sous le curseur" touches: []}
+        {nom: "Git : tout indexer" touches: []}
+        {nom: "Git : valider" touches: []}
+      ]}
+      {nom: "Terminal" intro: "Le terminal ouvre le shell de votre ordinateur dans le dossier du projet, en bas de la fenêtre. Ctrl+clic sur fichier:ligne dans la sortie d'un compilateur ouvre l'endroit. Le bouton « ? » du terminal en dit plus." actions: [
+        {nom: "Afficher ou masquer le terminal" touches: ["Ctrl" "`"]}
+        {nom: "Nouveau terminal" touches: ["Ctrl" "Maj" "`"]}
+        {nom: "Lancer la sélection dans le terminal" touches: []}
+        {nom: "Effacer le terminal" touches: []}
+        {nom: "Fermer le terminal" touches: []}
+      ]}
+      {nom: "Confort" intro: "VYRON est fait pour de longues journées : le mode concentration ne garde que le code, des pauses sont proposées pour les yeux, les thèmes clairs et sombres se changent d'une touche. Tout se règle dans les préférences, chaque réglage avec son explication." actions: [
+        {nom: "Mode concentration" touches: ["Ctrl" "Alt" "Z"]}
+        {nom: "Faire une pause" touches: []}
+        {nom: "Thème clair / sombre" touches: ["Ctrl" "K"]}
+        {nom: "Agrandir" touches: ["Ctrl" "+"]}
+        {nom: "Réduire" touches: ["Ctrl" "−"]}
+        {nom: "Taille normale" touches: ["Ctrl" "0"]}
+        {nom: "Barre latérale gauche" touches: ["Ctrl" "B"]}
+        {nom: "Barre latérale droite" touches: ["Ctrl" "Alt" "B"]}
+        {nom: "Panneau inférieur" touches: ["Ctrl" "J"]}
+      ]}
+    ]
+  }
   comprendre: {
     label: "Comprendre le code, comme dans VYRON"
     fichier: "src/main.rs"
@@ -422,6 +541,125 @@ en = {
   lsp_titre: "Your code explained as you type."
   lsp_lead: "VYRON starts the language server of each project: rust-analyzer, Pyright, clangd, gopls, TypeScript and about twenty more. Errors are underlined before you even compile, every name has its help, and a rename changes the whole project without breaking anything. If a server is missing, VYRON says which one to install, and how."
   lsp_points: ["Live errors, message at the end of the line" "Suggestions with their documentation" "Signature of the call being typed" "Help when hovering a name" "Go to the definition (F12, Ctrl+click)" "Every use (Shift+F12)" "Rename everywhere (F2)" "Document formatting" "Problems panel, F8 for the next one" "A complete guide under F1"]
+  guide_eyebrow: "Help everywhere"
+  guide_titre: "Lost? Press F1."
+  guide_lead: "VYRON explains what it can do, where you need it: a guide in eight topics under F1, every shortcut with a search, tips on the welcome screen, tooltips on the buttons. Here is the same guide, with VYRON's real shortcuts."
+  guide_points: ["A guide in eight topics, under F1" "Every shortcut, found by name or by key" "A “Try it” button on each action" "Tips on the welcome screen" "Tooltips on the buttons" "Every shortcut can be changed"]
+  curseurs: {
+    label: "Several carets, as in VYRON"
+    code_label: "The code where carets are placed"
+    mot: "qty"
+    code: [
+      "fn line_total(price: f64, qty: u32) -> f64 \{"
+      "    let total = price * qty as f64;"
+      "    if qty >= 10 \{"
+      "        return total * 0.9; // discount"
+      "    \}"
+      "    total"
+      "\}"
+    ]
+    suivante: "Next occurrence"
+    toutes: "All"
+    un_seul: "One caret"
+    ecrire: "Type: every caret writes"
+    valider: "Write"
+    compte: "Carets: \{n}"
+    deja: "Every occurrence already has a caret."
+    invalide: "A name: letters, digits and _."
+    fait: "Written everywhere at once (places: \{n}), a single undo"
+    aide: "Alt+click: touch a name to add or remove a caret"
+    rendre: "Reset the code"
+    maj: "Shift"
+    echap: "Esc"
+  }
+  guide: {
+    label: "The guide of VYRON, under F1"
+    titre: "VYRON guide"
+    placeholder: "Look for an action or a key"
+    tout: "All"
+    resultats: "Results: \{n}"
+    aucun: "Nothing matches. Try “caret”, “Git” or “F12”."
+    palette: "Palette"
+    mac: "Ctrl becomes Cmd on macOS. Every shortcut can be changed in the settings."
+    rubriques: [
+      {nom: "First steps" intro: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for." actions: [
+        {nom: "Open Folder…" touches: ["Ctrl" "Shift" "O"]}
+        {nom: "Command Palette" touches: ["Ctrl" "Shift" "P"]}
+        {nom: "Go to File…" touches: ["Ctrl" "P"]}
+        {nom: "Explorer" touches: ["Ctrl" "Shift" "E"]}
+        {nom: "Preferences" touches: ["Ctrl" ","]}
+        {nom: "Light / Dark Theme" touches: ["Ctrl" "K"]}
+      ]}
+      {nom: "Writing code" intro: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want." actions: [
+        {nom: "Save" touches: ["Ctrl" "S"]}
+        {nom: "Save All" touches: ["Ctrl" "Alt" "S"]}
+        {nom: "Undo" touches: ["Ctrl" "Z"]}
+        {nom: "Redo" touches: ["Ctrl" "Shift" "Z"]}
+        {nom: "Toggle Comment" touches: ["Ctrl" "/"]}
+        {nom: "Duplicate Line" touches: ["Ctrl" "Shift" "D"]}
+        {nom: "Move Line Up" touches: ["Alt" "↑"]}
+        {nom: "Move Line Down" touches: ["Alt" "↓"]}
+        {nom: "Delete Line" touches: ["Ctrl" "Shift" "K"]}
+        {nom: "Format the Document" touches: ["Shift" "Alt" "F"]}
+      ]}
+      {nom: "Several carets" intro: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret. With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column." actions: [
+        {nom: "Select Next Occurrence" touches: ["Ctrl" "D"]}
+        {nom: "Select All Occurrences" touches: ["Ctrl" "Shift" "L"]}
+        {nom: "Add Caret Above" touches: ["Ctrl" "Alt" "↑"]}
+        {nom: "Add Caret Below" touches: ["Ctrl" "Alt" "↓"]}
+        {nom: "Keep One Caret" touches: []}
+      ]}
+      {nom: "Find your way" intro: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too)." actions: [
+        {nom: "Find" touches: ["Ctrl" "F"]}
+        {nom: "Replace" touches: ["Ctrl" "Alt" "F"]}
+        {nom: "Find Next" touches: ["F3"]}
+        {nom: "Find Previous" touches: ["Shift" "F3"]}
+        {nom: "Find in Project" touches: ["Ctrl" "Shift" "F"]}
+        {nom: "Go to File…" touches: ["Ctrl" "P"]}
+        {nom: "Go to Line…" touches: ["Ctrl" "G"]}
+        {nom: "Next Tab" touches: ["Ctrl" "Tab"]}
+        {nom: "Previous Tab" touches: ["Ctrl" "Shift" "Tab"]}
+      ]}
+      {nom: "Understanding the code" intro: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there. If nothing happens, the status bar says which server to install." actions: [
+        {nom: "Show the Suggestions" touches: ["Ctrl" "Space"]}
+        {nom: "Show Help on the Symbol" touches: ["Ctrl" "I"]}
+        {nom: "Go to the Definition" touches: ["F12"]}
+        {nom: "Find Every Use" touches: ["Shift" "F12"]}
+        {nom: "Rename the Symbol" touches: ["F2"]}
+        {nom: "Next Problem" touches: ["F8"]}
+        {nom: "Previous Problem" touches: ["Shift" "F8"]}
+        {nom: "Show the Problems" touches: ["Ctrl" "Shift" "M"]}
+        {nom: "Language Server: State and Installation" touches: []}
+      ]}
+      {nom: "Git" intro: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit." actions: [
+        {nom: "Show Git" touches: ["Ctrl" "Shift" "G"]}
+        {nom: "Git: Show File Changes" touches: []}
+        {nom: "Go to Next Change" touches: ["Alt" "F5"]}
+        {nom: "Go to Previous Change" touches: ["Alt" "Shift" "F5"]}
+        {nom: "Git: Revert Change at Caret" touches: []}
+        {nom: "Git: Stage All Changes" touches: []}
+        {nom: "Git: Commit" touches: []}
+      ]}
+      {nom: "Terminal" intro: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more." actions: [
+        {nom: "Show or Hide the Terminal" touches: ["Ctrl" "`"]}
+        {nom: "New Terminal" touches: ["Ctrl" "Shift" "`"]}
+        {nom: "Run the Selection in the Terminal" touches: []}
+        {nom: "Clear the Terminal" touches: []}
+        {nom: "Close the Terminal" touches: []}
+      ]}
+      {nom: "Comfort" intro: "VYRON is made for long days: focus mode keeps only the code, breaks are offered for the eyes, light and dark themes change with one key. Everything is set in the preferences, each setting with its explanation." actions: [
+        {nom: "Focus Mode" touches: ["Ctrl" "Alt" "Z"]}
+        {nom: "Take a Break" touches: []}
+        {nom: "Light / Dark Theme" touches: ["Ctrl" "K"]}
+        {nom: "Zoom In" touches: ["Ctrl" "+"]}
+        {nom: "Zoom Out" touches: ["Ctrl" "−"]}
+        {nom: "Reset Zoom" touches: ["Ctrl" "0"]}
+        {nom: "Left Sidebar" touches: ["Ctrl" "B"]}
+        {nom: "Right Sidebar" touches: ["Ctrl" "Alt" "B"]}
+        {nom: "Bottom Panel" touches: ["Ctrl" "J"]}
+      ]}
+    ]
+  }
   comprendre: {
     label: "Understanding the code, as in VYRON"
     fichier: "src/main.rs"
@@ -724,6 +962,125 @@ es = {
   lsp_titre: "El código explicado mientras escribe."
   lsp_lead: "VYRON arranca el servidor de lenguaje de cada proyecto: rust-analyzer, Pyright, clangd, gopls, TypeScript y una veintena más. Los errores se subrayan antes incluso de compilar, cada nombre tiene su ayuda y un renombrado cambia todo el proyecto sin romper nada. Si falta un servidor, VYRON dice cuál instalar, y cómo."
   lsp_points: ["Errores en directo, mensaje al final de la línea" "Sugerencias con su documentación" "Firma de la llamada en curso" "Ayuda al pasar sobre un nombre" "Ir a la definición (F12, Ctrl+clic)" "Todos los usos (Mayús+F12)" "Renombrar en todas partes (F2)" "Formato del documento" "Panel de problemas, F8 para el siguiente" "Una guía completa con F1"]
+  guide_eyebrow: "Ayuda en todas partes"
+  guide_titre: "¿Perdido? Pulse F1."
+  guide_lead: "VYRON explica lo que sabe hacer, donde lo necesita: una guía en ocho temas con F1, todos los atajos con un buscador, consejos en la pantalla de inicio, burbujas de ayuda en los botones. Aquí está la misma guía, con los atajos reales de VYRON."
+  guide_points: ["Guía en ocho temas, con F1" "Cada atajo, buscado por nombre o por tecla" "Un botón «Probar» en cada acción" "Consejos en la pantalla de inicio" "Burbujas de ayuda en los botones" "Todos los atajos se pueden cambiar"]
+  curseurs: {
+    label: "Varios cursores, como en VYRON"
+    code_label: "El código donde se colocan los cursores"
+    mot: "cant"
+    code: [
+      "fn linea(precio: f64, cant: u32) -> f64 \{"
+      "    let total = precio * cant as f64;"
+      "    if cant >= 10 \{"
+      "        return total * 0.9; // descuento"
+      "    \}"
+      "    total"
+      "\}"
+    ]
+    suivante: "Siguiente aparición"
+    toutes: "Todas"
+    un_seul: "Un solo cursor"
+    ecrire: "Escriba: cada cursor escribe"
+    valider: "Escribir"
+    compte: "Cursores: \{n}"
+    deja: "Todas las apariciones ya tienen un cursor."
+    invalide: "Un nombre: letras, cifras y _."
+    fait: "Escrito en todas partes a la vez (lugares: \{n}), se deshace de una vez"
+    aide: "Alt+clic: toque un nombre para añadir o quitar un cursor"
+    rendre: "Restaurar el código"
+    maj: "Mayús"
+    echap: "Esc"
+  }
+  guide: {
+    label: "La guía de VYRON, con F1"
+    titre: "Guía de VYRON"
+    placeholder: "Buscar una acción o una tecla"
+    tout: "Todas"
+    resultats: "Resultados: \{n}"
+    aucun: "Nada coincide. Pruebe «cursor», «Git» o «F12»."
+    palette: "Paleta"
+    mac: "Ctrl se convierte en Cmd en macOS. Cada atajo se puede cambiar en las preferencias."
+    rubriques: [
+      {nom: "Primeros pasos" intro: "Abra una carpeta: es su proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno. ¿No sabe dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escriba unas letras de lo que busca." actions: [
+        {nom: "Abrir carpeta…" touches: ["Ctrl" "Mayús" "O"]}
+        {nom: "Paleta de comandos" touches: ["Ctrl" "Mayús" "P"]}
+        {nom: "Ir al archivo…" touches: ["Ctrl" "P"]}
+        {nom: "Explorador" touches: ["Ctrl" "Mayús" "E"]}
+        {nom: "Preferencias" touches: ["Ctrl" ","]}
+        {nom: "Tema claro / oscuro" touches: ["Ctrl" "K"]}
+      ]}
+      {nom: "Escribir código" intro: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierra por error, VYRON pregunta antes. Deshacer retrocede tanto como quiera." actions: [
+        {nom: "Guardar" touches: ["Ctrl" "S"]}
+        {nom: "Guardar todo" touches: ["Ctrl" "Alt" "S"]}
+        {nom: "Deshacer" touches: ["Ctrl" "Z"]}
+        {nom: "Rehacer" touches: ["Ctrl" "Mayús" "Z"]}
+        {nom: "Comentar / descomentar" touches: ["Ctrl" "/"]}
+        {nom: "Duplicar la línea" touches: ["Ctrl" "Mayús" "D"]}
+        {nom: "Subir la línea" touches: ["Alt" "↑"]}
+        {nom: "Bajar la línea" touches: ["Alt" "↓"]}
+        {nom: "Eliminar la línea" touches: ["Ctrl" "Mayús" "K"]}
+        {nom: "Formatear el documento" touches: ["Mayús" "Alt" "F"]}
+      ]}
+      {nom: "Varios cursores" intro: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Ponga el cursor en una palabra y añada la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor. Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna." actions: [
+        {nom: "Seleccionar la siguiente coincidencia" touches: ["Ctrl" "D"]}
+        {nom: "Seleccionar todas las apariciones" touches: ["Ctrl" "Mayús" "L"]}
+        {nom: "Añadir un cursor arriba" touches: ["Ctrl" "Alt" "↑"]}
+        {nom: "Añadir un cursor abajo" touches: ["Ctrl" "Alt" "↓"]}
+        {nom: "Dejar un solo cursor" touches: []}
+      ]}
+      {nom: "Buscar y navegar" intro: "Busque en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona)." actions: [
+        {nom: "Buscar" touches: ["Ctrl" "F"]}
+        {nom: "Reemplazar" touches: ["Ctrl" "Alt" "F"]}
+        {nom: "Buscar siguiente" touches: ["F3"]}
+        {nom: "Buscar anterior" touches: ["Mayús" "F3"]}
+        {nom: "Buscar en el proyecto" touches: ["Ctrl" "Mayús" "F"]}
+        {nom: "Ir al archivo…" touches: ["Ctrl" "P"]}
+        {nom: "Ir a la línea…" touches: ["Ctrl" "G"]}
+        {nom: "Pestaña siguiente" touches: ["Ctrl" "Tab"]}
+        {nom: "Pestaña anterior" touches: ["Ctrl" "Mayús" "Tab"]}
+      ]}
+      {nom: "Entender el código" intro: "Un servidor de lenguaje lee su código como el compilador: subraya los errores mientras escribe, sugiere lo que sigue, conoce cada definición. Deje el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí. Si no ocurre nada, la barra de estado indica qué servidor instalar." actions: [
+        {nom: "Mostrar las sugerencias" touches: ["Ctrl" "Espacio"]}
+        {nom: "Mostrar la ayuda del símbolo" touches: ["Ctrl" "I"]}
+        {nom: "Ir a la definición" touches: ["F12"]}
+        {nom: "Buscar todos los usos" touches: ["Mayús" "F12"]}
+        {nom: "Renombrar el símbolo" touches: ["F2"]}
+        {nom: "Problema siguiente" touches: ["F8"]}
+        {nom: "Problema anterior" touches: ["Mayús" "F8"]}
+        {nom: "Mostrar los problemas" touches: ["Ctrl" "Mayús" "M"]}
+        {nom: "Servidor de lenguaje: estado e instalación" touches: []}
+      ]}
+      {nom: "Git" intro: "Git guarda el historial de sus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haga clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación." actions: [
+        {nom: "Mostrar Git" touches: ["Ctrl" "Mayús" "G"]}
+        {nom: "Git: ver las diferencias del archivo" touches: []}
+        {nom: "Ir al cambio siguiente" touches: ["Alt" "F5"]}
+        {nom: "Ir al cambio anterior" touches: ["Alt" "Mayús" "F5"]}
+        {nom: "Git: deshacer el cambio bajo el cursor" touches: []}
+        {nom: "Git: preparar todos los cambios" touches: []}
+        {nom: "Git: confirmar" touches: []}
+      ]}
+      {nom: "Terminal" intro: "El terminal abre el shell de su ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre el lugar. El botón «?» del terminal explica más." actions: [
+        {nom: "Mostrar u ocultar el terminal" touches: ["Ctrl" "`"]}
+        {nom: "Nuevo terminal" touches: ["Ctrl" "Mayús" "`"]}
+        {nom: "Ejecutar la selección en el terminal" touches: []}
+        {nom: "Borrar el terminal" touches: []}
+        {nom: "Cerrar el terminal" touches: []}
+      ]}
+      {nom: "Comodidad" intro: "VYRON está hecho para jornadas largas: el modo concentración solo deja el código, se proponen pausas para los ojos, los temas claros y oscuros cambian con una tecla. Todo se ajusta en las preferencias, cada ajuste con su explicación." actions: [
+        {nom: "Modo concentración" touches: ["Ctrl" "Alt" "Z"]}
+        {nom: "Tomar una pausa" touches: []}
+        {nom: "Tema claro / oscuro" touches: ["Ctrl" "K"]}
+        {nom: "Ampliar" touches: ["Ctrl" "+"]}
+        {nom: "Reducir" touches: ["Ctrl" "−"]}
+        {nom: "Tamaño normal" touches: ["Ctrl" "0"]}
+        {nom: "Barra lateral izquierda" touches: ["Ctrl" "B"]}
+        {nom: "Barra lateral derecha" touches: ["Ctrl" "Alt" "B"]}
+        {nom: "Panel inferior" touches: ["Ctrl" "J"]}
+      ]}
+    ]
+  }
   comprendre: {
     label: "Entender el código, como en VYRON"
     fichier: "src/main.rs"

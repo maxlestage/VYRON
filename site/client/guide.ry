@@ -1,0 +1,83 @@
+# The guide of VYRON, as F1 opens it: eight topics, each with a few words
+# to understand it and its actions with their real shortcuts; the search
+# looks in every topic, by the name of an action or by its keys.
+
+type Message = Rubrique(k) | Cherche(texte) | Touche(nom)
+
+fn init(props) = {t: props.textes rubrique: 0 q: ""}
+
+fn _touches(touches) = touches.fold("") { |acc x| if acc == "" then x else acc + "+" + x }
+
+# Whether an action matches what is looked for: every word somewhere in its
+# name or its keys.
+fn _correspond(q nom touches) = do
+  meule = lower(nom + " " + _touches(touches))
+  lower(q).split(" ").filter { |m| m != "" }.all { |m| meule.contains(m) }
+end
+
+# The actions found: {rubrique nom touches}, in the order of the guide, each once.
+fn cherche(etat) = do
+  q = trim(etat.q)
+  trouves = etat.t.rubriques.enumerate.fold([]) { |acc [k r]|
+    acc + r.actions.filter { |a| _correspond(q a.nom a.touches) }.map { |a| {rubrique: k nom: a.nom touches: a.touches} }
+  }
+  trouves.fold([]) { |acc a| if acc.any { |b| b.nom == a.nom } then acc else acc + [a] }
+end
+
+fn update(etat message) = match message
+  Rubrique(k) -> {..etat rubrique: k q: ""}
+  Cherche(texte) -> {..etat q: texte}
+  Touche("Escape") -> {..etat q: ""}
+  Touche(_) -> etat
+end
+
+# ── Drawing ─────────────────────────────────────────────────────────────
+
+fn _clavier(etat touches) =
+  if len(touches) == 0 then span({class: "gd-pal"}, [etat.t.palette])
+  else span({class: "gd-keys"}, touches.map { |x| h("kbd", [x]) })
+
+fn _action(etat rubrique nom touches) = li({class: "gd-row"}, [
+  span({class: "gd-name"}, [nom] + (match rubrique
+    Some(r) -> [span({class: "gd-topic"}, [r])]
+    None -> []
+  end))
+  _clavier(etat touches)
+])
+
+fn view(etat) = do
+  t = etat.t
+  q = trim(etat.q)
+  trouves = cherche(etat)
+  div({class: "chercher guide" role: "region" "aria-label": t.label}, [
+    div({class: "gd-head"}, [
+      h("kbd", ["F1"])
+      strong([t.titre])
+    ])
+    div({class: "ch-bar"}, [
+      div({class: "ch-row"}, [
+        h("input" {type: "search" class: "ch-field" value: etat.q placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" spellcheck: "false" on_input: Cherche on_keydown: Touche})
+      ])
+      div({class: "gd-tabs"} t.rubriques.enumerate.map { |[k r]|
+        actif = q == "" and etat.rubrique == k
+        button({type: "button" class: (if actif then "gd-tab on" else "gd-tab") "aria-pressed": (if actif then "true" else "false") on_click: Rubrique(k)}, [r.nom])
+      })
+    ])
+    div({class: "gd-body" "aria-live": "polite"}, [
+      if q != "" then fragment([
+        p({class: "gd-count"}, [if len(trouves) == 0 then t.aucun else t.resultats |> replace("\{n}" text(len(trouves)))])
+        h("ul" {class: "gd-list"}, trouves.map { |a| _action(etat Some(t.rubriques[a.rubrique].nom) a.nom a.touches) })
+      ])
+      else match get(t.rubriques etat.rubrique)
+        Some(r) -> fragment([
+          p({class: "gd-intro"}, [r.intro])
+          h("ul" {class: "gd-list"}, r.actions.map { |a| _action(etat None a.nom a.touches) })
+        ])
+        None -> fragment([])
+      end
+    ])
+    div({class: "ch-foot"}, [span([t.mac])])
+  ])
+end
+
+component = {name: "guide" init update view}

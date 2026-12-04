@@ -9,6 +9,7 @@ use mise_en_page
 use client/palette
 use client/chercher
 use client/comprendre
+use client/curseurs
 use client/assistant
 use client/themes
 
@@ -126,15 +127,7 @@ fn moteur(t) = bloc("editeur" "section-engine" [
       intro(t "editeur" t.moteur_eyebrow t.moteur_titre t.moteur_lead false)
       ul({class: "chips"} t.moteur.enumerate.map { |[i p]| li({class: "chip-static wave reveal" style: {"--i": i}}, [p]) })
     ])
-    div({class: "multicursor reveal" style: {"--i": 2} "aria-hidden": "true"}, [
-      div({class: "mc-head"}, [span({class: "ed-lights"}, [h("i") h("i") h("i")]) span(["multi-cursor · 3"])])
-      div({class: "mc-body"}, [
-        ..["let width" "let height" "let depth"].enumerate.map { |[i v]| div({class: "mc-line" style: {"--i": i}}, [span({class: "ln"}, [i + 12]) h("b" {class: "k"}, ["let"]) " " span([slice(v 4)]) span({class: "mc-typed"}, [": u32 = 0;"]) span({class: "caret"}, [])]) }
-        div({class: "mc-line fold"}, [span({class: "ln"}, ["15"]) span({class: "fold-arrow"}, ["▸"]) h("b" {class: "k"}, [" impl"]) " Volume " span({class: "dim"}, ["\{ … \}"])])
-        div({class: "mc-line search"}, [span({class: "ln"}, ["16"]) span(["/"]) span({class: "match"}, ["\\bwidth\\b"]) span({class: "dim"}, ["  3 / 3"])])
-      ])
-      div({class: "mc-minimap"}, (0..14).map { |i| span({style: {"--w": "{20 + i * 47 % 70}%"}}, []) })
-    ])
+    div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(curseurs.component {textes: t.curseurs})])])
   ])
 ])
 
