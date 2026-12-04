@@ -1,4 +1,5 @@
-//! The icon of VYRON, for the window: the logo, drawn by the program.
+//! The icon of VYRON, for the window: the logo (a V in a hexagon), drawn by
+//! the program.
 
 /// The icon, for the window.
 pub fn icon() -> eframe::egui::IconData {
