@@ -5,7 +5,7 @@
 El sitio de presentación de **VYRON**, el IDE profesional de nueva generación escrito exclusivamente en Rust.
 El sitio está escrito **únicamente en [Rythme](https://github.com/maxlestage/Rythme)**, con el framework web **[Facile](https://github.com/maxlestage/Facile)**.
 
-**En línea:** https://maxlestage.github.io/VYRON/
+**En línea:** https://vyron-553d4a29519e.herokuapp.com/ (Heroku) · https://maxlestage.github.io/VYRON/ (GitHub Pages)
 
 ## Qué contiene
 
@@ -32,9 +32,9 @@ Todo lo demás es automático:
 ### Una sola vez
 
 - *Settings → Pages → Source*: **GitHub Actions**.
-- *Opcional*: para ejecutar también el sitio en Heroku, servido por Facile:
-  - añade el secreto `HEROKU_API_KEY` en *Settings → Secrets and variables → Actions*;
-  - también puedes definir la variable `HEROKU_APP`.
+- *Heroku*: el sitio también lo sirve Facile en Heroku (app `vyron`). `scripts/deploy-heroku.sh` pone el programa `facile` listo para usar y el sitio en un slug, y lo envía por la Platform API: no se compila nada en Heroku.
+  - Para que cada actualización de `master` se despliegue, añade el secreto `HEROKU_API_KEY` en *Settings → Secrets and variables → Actions*. Para obtenerlo, abre Heroku y luego *Account settings → API Key*.
+  - La variable `HEROKU_APP_NAME` es opcional.
 
 ## En un ordenador (opcional)
 
