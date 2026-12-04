@@ -33,17 +33,20 @@ crates/
   vyron-filesystem  arborescence, UTF-8 / UTF-16, LF / CRLF, enregistrements atomiques, fil des fichiers
   vyron-ui          la fenêtre : menus, explorateur, onglets, éditeur, panneaux, palette, préférences
   vyron-app         le programme `vyron`
-themes/             VYRON Dark, VYRON Light, VYRON Ember, VYRON Aurora
+themes/             13 thèmes : 9 de VYRON, Ayu (Dark, Mirage, Light) et Dracula
 ```
 
-Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, quatre thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
+Ce qui fonctionne aujourd'hui : ouvrir un dossier ou des fichiers (aussi par glisser-déposer), parcourir le projet, éditer avec annuler et rétablir, enregistrer sans jamais laisser de fichier à moitié écrit, garder l'encodage et les fins de ligne de chaque fichier, la palette de commandes (`Ctrl+Maj+P`), les préférences, 13 thèmes, trois langues, des panneaux qu'on redimensionne et qu'on masque, une confirmation avant de perdre des modifications. Les emplacements des phases suivantes (terminal, Git, débogueur, IA…) sont déjà dans la fenêtre, chacun indiquant la phase qui l'apporte.
 
 ### Une interface faite pour les longues journées
 
 VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en importe rien. Son interface est pensée pour ceux qui passent leurs journées devant un écran.
 
 - **Des îlots** : l'explorateur, l'éditeur et les panneaux flottent sur un fond plus sombre, aux coins arrondis et aux bordures douces ; les barres de titre et d'état s'y fondent, pour que seul le code ressorte.
-- **Des thèmes doux** : VYRON Dark, VYRON Light (sur un papier chaud), **VYRON Ember** (chaud, avec peu de lumière bleue, pour le soir) et VYRON Aurora. Chacun se choisit dès l'écran d'accueil.
+- **13 thèmes**, chacun avec ses 36 couleurs de code, à choisir dès l'écran d'accueil :
+  - les thèmes de VYRON : Dark, Light (sur un papier chaud), **Ember** (chaud, avec peu de lumière bleue, pour le soir), Aurora, **Abyss** (les grands fonds, bleu et calme), **Nebula** (violet et rose), **Sylve** (une forêt la nuit), **Dune** (sable et terre cuite, clair) et **Sakura** (rose pâle, clair) ;
+  - **Ayu** Dark, Mirage et Light, d'Ike Ku, et **Dracula**, de Zeno Rocha, repris avec leurs couleurs d'origine sous licence MIT (la notice est dans chaque fichier de `themes/`).
+  Un test vérifie que le texte et chaque couleur de code restent lisibles sur le fond de chaque thème.
 - **Mode concentration** (`Ctrl+Alt+Z`) : il ne reste que le code, dans une colonne centrée.
 - **Des pauses** : VYRON compte le temps de travail et propose une pause (toutes les 50 minutes par défaut, pendant 5 minutes, réglables dans *Préférences → Confort*) ; pendant la pause, un cercle de respiration et un compte à rebours. Toutes les 20 minutes, un rappel de regarder au loin 20 secondes pour reposer les yeux. Un moment sans rien toucher compte comme une pause.
 - **Un écran d'accueil** avec de grandes tuiles (nouveau fichier, ouvrir un dossier, ouvrir un fichier, commandes), les dossiers récents, les thèmes et quelques astuces.

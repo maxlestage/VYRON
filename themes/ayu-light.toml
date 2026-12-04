@@ -1,0 +1,68 @@
+# Ayu Light: Ayu by day, on a white that does not glare.#
+# The colors of Ayu, by Ike Ku and its contributors (github.com/ayu-theme),
+# under the MIT license: Copyright (c) 2016 Ike Ku. Permission is hereby
+# granted, free of charge, to any person obtaining a copy of this software and
+# associated documentation files, to deal in the Software without
+# restriction; the above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software. THE SOFTWARE
+# IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+name = "Ayu Light"
+kind = "light"
+
+[colors]
+background = "#fcfcfc"
+surface = "#f8f9fa"
+surface_alt = "#eef0f2"
+border = "#e1e4e8"
+text = "#5c6166"
+text_muted = "#8a9199"
+accent = "#f29718"
+accent_text = "#ffffff"
+selection = "#035bd626"
+caret = "#f29718"
+line_highlight = "#8a91990f"
+gutter = "#b7bcc2"
+gutter_active = "#5c6166"
+error = "#e65050"
+warning = "#f2ae49"
+success = "#6cbf43"
+info = "#399ee6"
+
+# The colors of the code, by kind.
+[syntax]
+text = "#5c6166"
+keyword = "#fa8d3e"
+control = "#fa8d3e"
+operator = "#ed9366"
+punctuation = "#8a9199"
+bracket1 = "#eb9b2a"
+bracket2 = "#a37acc"
+bracket3 = "#55b4d4"
+type = "#399ee6"
+builtin = "#55b4d4"
+function = "#eb9b2a"
+function_definition = "#eb9b2a"
+method = "#eb9b2a"
+property = "#55b4d4"
+parameter = "#c88a3c"
+variable = "#5c6166"
+namespace = "#399ee6"
+constant = "#a37acc"
+number = "#a37acc"
+string = "#86b300"
+escape = "#4cbf99"
+interpolation = "#4cbf99"
+comment = "#9ca0a6"
+doc_comment = "#9ca0a6"
+todo = "#f29718"
+macro = "#f2ae49"
+attribute = "#c88a3c"
+lifetime = "#fa8d3e"
+tag = "#55b4d4"
+heading = "#f07171"
+emphasis = "#c88a3c"
+strong = "#fa8d3e"
+link = "#399ee6"
+url = "#55b4d4"
+code = "#86b300"
+quote = "#9ca0a6"

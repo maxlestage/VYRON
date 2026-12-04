@@ -1,0 +1,68 @@
+# Dracula: a dark theme in purple, pink and green, for many editors.#
+# The colors of Dracula, by Zeno Rocha and its contributors (draculatheme.com),
+# under the MIT license: Copyright (c) 2016 Dracula Theme. Permission is
+# hereby granted, free of charge, to any person obtaining a copy of this
+# software and associated documentation files, to deal in the Software without
+# restriction; the above copyright notice and this permission notice shall be
+# included in all copies or substantial portions of the Software. THE SOFTWARE
+# IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+name = "Dracula"
+kind = "dark"
+
+[colors]
+background = "#282a36"
+surface = "#21222c"
+surface_alt = "#343746"
+border = "#191a21"
+text = "#f8f8f2"
+text_muted = "#9ea3c0"
+accent = "#bd93f9"
+accent_text = "#282a36"
+selection = "#44475acc"
+caret = "#f8f8f2"
+line_highlight = "#44475a66"
+gutter = "#6272a4"
+gutter_active = "#f8f8f2"
+error = "#ff5555"
+warning = "#ffb86c"
+success = "#50fa7b"
+info = "#8be9fd"
+
+# The colors of the code, by kind.
+[syntax]
+text = "#f8f8f2"
+keyword = "#ff79c6"
+control = "#ff79c6"
+operator = "#ff79c6"
+punctuation = "#b6b9cc"
+bracket1 = "#f1fa8c"
+bracket2 = "#bd93f9"
+bracket3 = "#8be9fd"
+type = "#8be9fd"
+builtin = "#bd93f9"
+function = "#50fa7b"
+function_definition = "#50fa7b"
+method = "#50fa7b"
+property = "#f8f8f2"
+parameter = "#ffb86c"
+variable = "#f8f8f2"
+namespace = "#8be9fd"
+constant = "#bd93f9"
+number = "#bd93f9"
+string = "#f1fa8c"
+escape = "#ff79c6"
+interpolation = "#ff79c6"
+comment = "#6272a4"
+doc_comment = "#7282b4"
+todo = "#ffb86c"
+macro = "#8be9fd"
+attribute = "#50fa7b"
+lifetime = "#ff79c6"
+tag = "#ff79c6"
+heading = "#bd93f9"
+emphasis = "#f1fa8c"
+strong = "#ffb86c"
+link = "#8be9fd"
+url = "#8be9fd"
+code = "#50fa7b"
+quote = "#6272a4"
