@@ -56,6 +56,8 @@ pub const LIGHTBULB: &str = "\u{EA61}";
 pub const CHEVRON_DOWN: &str = "\u{EAB4}";
 /// An eye: rest for the eyes.
 pub const EYE: &str = "\u{EA70}";
+/// A document beside its preview.
+pub const PREVIEW: &str = "\u{EB2F}";
 /// A cup: a break.
 pub const COFFEE: &str = "\u{EC15}";
 /// A watch: the time of work.

@@ -48,6 +48,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
   - **Ayu** Dark, Mirage y Light, de Ike Ku, y **Dracula**, de Zeno Rocha, con sus colores originales bajo licencia MIT (el aviso está en cada archivo de `themes/`).
   Una prueba comprueba que el texto y cada color de código se leen sobre el fondo de cada tema.
 - **Modo concentración** (`Ctrl+Alt+Z`): solo queda el código, en una columna centrada.
+- **Vista previa de Markdown** (`Ctrl+Mayús+V`, o el botón arriba a la derecha de un archivo `.md`): el documento maquetado junto a su texto, al día mientras escribes: títulos, listas, tareas, citas y notas de GitHub (`> [!TIP]`), tablas, texto tachado, bloques de código con los colores de su lenguaje. Sigue al cursor; un doble clic en un pasaje lleva el cursor allí; los enlaces abren el navegador, otro archivo o un título del documento.
 - **Pausas**: VYRON cuenta el tiempo de trabajo y propone una pausa (cada 50 minutos por defecto, durante 5 minutos, ajustables en *Preferencias → Confort*); durante la pausa, un círculo de respiración y una cuenta atrás. Cada 20 minutos, un aviso para mirar a lo lejos 20 segundos y descansar la vista. Un rato sin tocar nada cuenta como pausa.
 - **Una pantalla de bienvenida** con grandes mosaicos (nuevo archivo, abrir una carpeta, abrir un archivo, comandos), las carpetas recientes, los temas y algunos consejos.
 - **El logo**: una V dentro de un hexágono, del cian al rosa, sobre una tesela de noche iluminada de violeta y turquesa; es también el icono de la ventana.

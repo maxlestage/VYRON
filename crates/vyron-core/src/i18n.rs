@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 99],
+    pub commands: [&'static str; 100],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -543,6 +543,18 @@ pub struct Strings {
     pub git_pushing: &'static str,
     /// The repository has no remote to push to.
     pub git_no_remote: &'static str,
+    /// The title of the preview of Markdown.
+    pub preview: &'static str,
+    /// The preview of a document with nothing to show.
+    pub preview_empty: &'static str,
+    /// The preview asked for a file that is not Markdown.
+    pub preview_markdown_only: &'static str,
+    /// The help of the preview.
+    pub preview_help: &'static str,
+    /// A link of the preview that leads nowhere.
+    pub preview_no_link: &'static str,
+    /// The titles of the notes of GitHub: note, tip, important, warning, caution.
+    pub callouts: [&'static str; 5],
     /// The title of the help.
     pub git_help_title: &'static str,
     /// The help of the Git view.
@@ -929,6 +941,7 @@ pub static FR: Strings = Strings {
         "Serveur de langage : état et installation",
         "Redémarrer les serveurs de langage",
         "Mode concentration",
+        "Aperçu Markdown",
         "Faire une pause",
         "Ouvrir le guide",
         "Tous les raccourcis clavier",
@@ -1220,6 +1233,12 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     git_pulling: "Récupération des commits…",
     git_pushing: "Envoi des commits…",
     git_no_remote: "Ce dépôt n'a pas de dépôt distant : git remote add origin <adresse>",
+    preview: "Aperçu",
+    preview_empty: "Rien à afficher pour l'instant.",
+    preview_markdown_only: "L'aperçu est fait pour les fichiers Markdown (.md).",
+    preview_help: "Double-clic : aller à ce passage dans le texte. Clic sur un lien : le suivre.",
+    preview_no_link: "Ce lien ne mène à rien : {}",
+    callouts: ["Note", "Astuce", "Important", "Attention", "Prudence"],
     git_help_title: "Comment ça marche ?",
     git_help: "1. Modifiez vos fichiers : ils apparaissent dans « Changements ».
 2. Choisissez ce qui part dans la prochaine validation avec « + » (indexer). Sans rien choisir, tout part.
@@ -1505,6 +1524,7 @@ pub static EN: Strings = Strings {
         "Language Server: State and Installation",
         "Restart Language Servers",
         "Focus Mode",
+        "Markdown Preview",
         "Take a Break",
         "Open Guide",
         "Every Keyboard Shortcut",
@@ -1796,6 +1816,12 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     git_pulling: "Bringing the commits…",
     git_pushing: "Sending the commits…",
     git_no_remote: "This repository has no remote: git remote add origin <address>",
+    preview: "Preview",
+    preview_empty: "Nothing to show yet.",
+    preview_markdown_only: "The preview is made for Markdown files (.md).",
+    preview_help: "Double-click: go to this passage in the text. Click a link: follow it.",
+    preview_no_link: "This link leads nowhere: {}",
+    callouts: ["Note", "Tip", "Important", "Warning", "Caution"],
     git_help_title: "How does it work?",
     git_help: "1. Change your files: they appear under \"Changes\".
 2. Choose what goes into the next commit with \"+\" (stage). If you choose nothing, everything goes.
@@ -2081,6 +2107,7 @@ pub static ES: Strings = Strings {
         "Servidor de lenguaje: estado e instalación",
         "Reiniciar los servidores de lenguaje",
         "Modo concentración",
+        "Vista previa de Markdown",
         "Tomar una pausa",
         "Abrir la guía",
         "Todos los atajos de teclado",
@@ -2372,6 +2399,12 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     git_pulling: "Trayendo los commits…",
     git_pushing: "Enviando los commits…",
     git_no_remote: "Este repositorio no tiene remoto: git remote add origin <dirección>",
+    preview: "Vista previa",
+    preview_empty: "Nada que mostrar por ahora.",
+    preview_markdown_only: "La vista previa está hecha para archivos Markdown (.md).",
+    preview_help: "Doble clic: ir a este pasaje en el texto. Clic en un enlace: seguirlo.",
+    preview_no_link: "Este enlace no lleva a nada: {}",
+    callouts: ["Nota", "Consejo", "Importante", "Advertencia", "Precaución"],
     git_help_title: "¿Cómo funciona?",
     git_help: "1. Modifica tus archivos: aparecen en «Cambios».
 2. Elige lo que va en la próxima confirmación con «+» (preparar). Si no eliges nada, va todo.

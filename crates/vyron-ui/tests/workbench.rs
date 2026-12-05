@@ -1115,3 +1115,55 @@ fn branches_are_made_and_switched_from_the_palette() {
     h.run();
     h.get_by_label("A branch name holds no space, no ~ ^ : ? * [ \\, no “..”.");
 }
+
+#[test]
+fn markdown_is_previewed_beside_its_text() {
+    let dir = temp("preview");
+    std::fs::write(
+        dir.join("README.md"),
+        "# Hello\n\nSome **bold** words.\n\n[the other](other.md)\n\n## Second\n\nEnd.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("other.md"), "# Other\n").unwrap();
+    std::fs::write(dir.join("notes.txt"), "plain").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+
+    // Only for Markdown.
+    h.state_mut().open_path(dir.join("notes.txt"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::MarkdownPreview);
+    h.run();
+    assert!(h.query_by_label("Close Preview").is_none());
+
+    h.state_mut().open_path(dir.join("README.md"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::V);
+    h.run();
+    h.get_by_label("Hello");
+    h.get_by_label("Some bold words.");
+
+    // A double click goes to the passage in the text.
+    // (The harness gives each event a frame of its own: time enough to
+    // count two clicks as two.)
+    h.ctx
+        .options_mut(|o| o.input_options.max_double_click_delay = 60.0);
+    let second = h.get_by_label("Second");
+    second.click();
+    second.click();
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.caret_position(),
+        (6, 0)
+    );
+
+    // A link to a file opens it.
+    h.get_by_label("the other").click();
+    settle(&mut h);
+    assert_eq!(h.state().active_document().unwrap().title(), "other.md");
+    h.get_by_label("Other");
+
+    // The button of the title closes it.
+    h.get_by_label("Close Preview").click();
+    h.run();
+    assert!(h.query_by_label("Other").is_none());
+}

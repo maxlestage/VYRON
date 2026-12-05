@@ -1649,7 +1649,7 @@ fn comment_spans(c: &[char], start: usize, end: usize, base: Kind) -> Vec<Span> 
 }
 
 /// The language of a block of code in Markdown: ```` ```rust ````.
-fn fence_language(name: &str) -> Option<Language> {
+pub(crate) fn fence_language(name: &str) -> Option<Language> {
     let name = name.trim().to_ascii_lowercase();
     let ext = match name.as_str() {
         "" => return None,
