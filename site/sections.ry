@@ -297,6 +297,20 @@ fn performances(t) = bloc("performances" "" [
   p({class: "note center reveal"}, [t.perf_note])
 ])
 
+## The targets put against the current build: real measures, with how
+## they were taken.
+fn mesures(t) = bloc("mesures" "section-measures" [
+  intro(t "mesures" t.mesure_eyebrow t.mesure_titre t.mesure_lead true)
+  ul({class: "measures"} t.mesures.enumerate.map { |[i m]|
+    li({class: (if i == 0 then "measure big reveal" else "measure reveal") style: {"--i": i % 3}}, [
+      strong({class: "m-value"}, [m.valeur span({class: "m-unit"}, [" " m.unite])])
+      span({class: "m-name"}, [m.nom])
+      span({class: "m-detail"}, [m.detail])
+    ] + (if m.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{m.part} % " + t.mesure_objectif style: {"--p": "{m.part}%"}}, [span({class: "m-fill"}, [])])] else []))
+  })
+  p({class: "note center reveal"}, [t.mesure_note])
+])
+
 # ── Security ────────────────────────────────────────────────────────────
 
 fn securite(t) = bloc("securite" "" [

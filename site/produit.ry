@@ -321,7 +321,7 @@ fn _sujet(lang chemin) = do
     "/extensions" -> [sections.extensions(seul) gestionnaire(lang)]
     "/exclusives" -> [sections.exclusives(seul) code_timeline(lang)]
     "/architecture" -> [sections.architecture(seul) sections.decisions(t)]
-    "/performance" -> [sections.performances(seul) budget_image(lang)]
+    "/performance" -> [sections.performances(seul) sections.mesures(t) budget_image(lang)]
     "/security" -> [sections.securite(seul)]
     "/download" -> [telechargement(lang) sections.plateformes(t)]
     "/roadmap" -> [parcours_route(lang) apercu_phase1(lang) sections.feuille_criteres(t)]

@@ -622,7 +622,7 @@ es = {
   }
   marge_eyebrow: "Git en el editor"
   marge_titre: "Cada cambio, en el margen."
-  marge_lead: "VYRON compara el archivo con el último commit mientras escribe. Una barra verde marca las líneas añadidas, una azul las cambiadas, un triángulo rojo las eliminadas. Toque una marca para ver el antes y el después, o deshacer solo ese cambio."
+  marge_lead: "VYRON compara el archivo con el último commit mientras escribes. Una barra verde marca las líneas añadidas, una azul las cambiadas, un triángulo rojo las eliminadas. Toca una marca para ver el antes y el después, o deshacer solo ese cambio."
   marge_points: ["Barra verde: líneas añadidas" "Barra azul: líneas cambiadas" "Triángulo rojo: líneas eliminadas" "El antes y el después en un clic" "Deshacer un solo cambio" "Alt+F5: cambio siguiente" "Estado de los archivos en el explorador" "Commit desde la vista Git (Ctrl+Mayús+G)"]
   marge: {
     label: "Git en el margen, como en VYRON"
@@ -641,7 +641,7 @@ es = {
     fait: "[main \{h}] \{m} · 1 archivo, +\{a} −\{r}"
     rien: "Nada que confirmar: el margen está limpio."
     annule: "Cambio deshecho: estas líneas vuelven al último commit."
-    aide: "Toque una marca de color, a la izquierda de los números"
+    aide: "Toca una marca de color, a la izquierda de los números"
     rendre: "Restaurar el archivo"
     empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
     segments: [
@@ -655,7 +655,7 @@ es = {
   }
   nouv_eyebrow: "Novedades de VYRON"
   nouv_titre: "Recién llegado, para probar aquí."
-  nouv_lead: "Las últimas funciones de VYRON, cada una con una demostración que funciona en su navegador."
+  nouv_lead: "Las últimas funciones de VYRON, cada una con una demostración que funciona en tu navegador."
   nouv_essayer: "Probar"
   nouveautes: [
     {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." chemin: "/features" ancre: "comprendre"}
