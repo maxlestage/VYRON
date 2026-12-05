@@ -177,6 +177,15 @@ impl Workbench {
     /// Opens another terminal.
     pub(crate) fn terminal_new(&mut self) {
         let folder = self.terminal_folder();
+        self.terminal_open(folder);
+    }
+
+    /// Opens another terminal in a folder.
+    pub(crate) fn terminal_new_in(&mut self, folder: PathBuf) {
+        self.terminal_open(Some(folder));
+    }
+
+    fn terminal_open(&mut self, folder: Option<PathBuf>) {
         self.terminal.tabs.push(Tab::new(folder));
         self.terminal.active = self.terminal.tabs.len() - 1;
         self.terminal.closed = false;

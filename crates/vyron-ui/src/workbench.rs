@@ -236,6 +236,10 @@ pub struct Workbench {
     pub(crate) auto_save: crate::autosave::AutoSaveState,
     /// The files open, as last seen on the disk.
     pub(crate) disk: crate::disk::DiskState,
+    /// The window that asks for the name of a new file, a new folder, a rename.
+    pub(crate) naming: Option<crate::files::NameBox>,
+    /// What is about to go to the trash, once confirmed.
+    pub(crate) trashing: Option<PathBuf>,
     /// The tasks of the project.
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
@@ -327,6 +331,8 @@ impl Workbench {
             terminal: Default::default(),
             auto_save: Default::default(),
             disk: Default::default(),
+            naming: None,
+            trashing: None,
             tasks: Default::default(),
             lsp: Default::default(),
             guide: None,

@@ -186,6 +186,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     preferences(wb, &ctx, t, &colors);
     about(wb, &ctx, t, &colors);
     confirm(wb, &ctx, t);
+    crate::files::windows(wb, &ctx, t);
     crate::git::diff_window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -913,6 +914,7 @@ enum TreeAction {
     Toggle(PathBuf),
     ToggleNest(PathBuf),
     Open(PathBuf),
+    File(crate::files::FileAction),
 }
 
 fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
@@ -927,9 +929,14 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             if icon_button(ui, icons::REFRESH, refresh, 24.0, false, colors).clicked() {
                 wb.queue.push(CommandId::RefreshExplorer);
             }
-            let new_file = t.command(CommandId::NewFile);
-            if icon_button(ui, icons::NEW_FILE, new_file, 24.0, false, colors).clicked() {
-                wb.queue.push(CommandId::NewFile);
+            let root = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+            if let Some(root) = root {
+                if icon_button(ui, icons::FOLDER, t.ex_new_folder, 24.0, false, colors).clicked() {
+                    wb.ask_name(crate::files::Naming::Folder(root.clone()));
+                }
+                if icon_button(ui, icons::NEW_FILE, t.ex_new_file, 24.0, false, colors).clicked() {
+                    wb.ask_name(crate::files::Naming::File(root));
+                }
             }
         }
     });
@@ -964,13 +971,19 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         recent_list(wb, ui, t, colors);
         return;
     };
+    let mut root_action = None;
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        ui.label(
-            RichText::new(format!("{}  {}", icons::FOLDER_OPENED, tree.name()))
-                .font(strong(12.5))
-                .color(colors.text),
+        let r = ui.add(
+            egui::Label::new(
+                RichText::new(format!("{}  {}", icons::FOLDER_OPENED, tree.name()))
+                    .font(strong(12.5))
+                    .color(colors.text),
+            )
+            .sense(Sense::click()),
         );
+        let root = tree.root();
+        r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true));
     });
     ui.add_space(2.0);
     let active = wb.active_document().and_then(|d| d.path.clone());
@@ -1000,7 +1013,11 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 }
             }
             TreeAction::Open(path) => wb.open_path(path),
+            TreeAction::File(action) => wb.file_action(action, &ui.ctx().clone()),
         }
+    }
+    if let Some(action) = root_action {
+        wb.file_action(action, &ui.ctx().clone());
     }
 }
 
@@ -1222,6 +1239,16 @@ fn entry_rows(
         Some((change, false)) => r.on_hover_text(crate::git::change_name(change, cx.t)),
         _ => r,
     };
+    r.context_menu(|ui| {
+        let dir = if entry.is_dir {
+            entry.path.as_path()
+        } else {
+            entry.path.parent().unwrap_or(&entry.path)
+        };
+        if let Some(a) = crate::files::menu(ui, cx.t, &entry.path, dir, false) {
+            actions.push(TreeAction::File(a));
+        }
+    });
     if r.clicked() {
         actions.push(if entry.is_dir {
             TreeAction::Toggle(entry.path.clone())

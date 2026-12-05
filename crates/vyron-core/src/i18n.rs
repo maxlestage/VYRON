@@ -133,6 +133,54 @@ pub struct Strings {
     pub save: &'static str,
     pub dont_save: &'static str,
     pub cancel: &'static str,
+    /// Explorer menu: a new file.
+    pub ex_new_file: &'static str,
+    /// Explorer menu: a new folder.
+    pub ex_new_folder: &'static str,
+    /// Explorer menu: rename.
+    pub ex_rename: &'static str,
+    /// Explorer menu, and the button: move to the trash.
+    pub ex_trash: &'static str,
+    /// Explorer menu: copy the full path.
+    pub ex_copy_path: &'static str,
+    /// Explorer menu: copy the path from the project.
+    pub ex_copy_relative: &'static str,
+    /// Explorer menu: show in the file manager of the system.
+    pub ex_reveal: &'static str,
+    /// Explorer menu: a terminal in this folder.
+    pub ex_terminal: &'static str,
+    /// Title: new file in {} (a folder).
+    pub ex_new_file_in: &'static str,
+    /// Title: new folder in {}.
+    pub ex_new_folder_in: &'static str,
+    /// Title: rename {}.
+    pub ex_rename_title: &'static str,
+    /// The field of a new name.
+    pub ex_name_hint: &'static str,
+    /// Button: create.
+    pub ex_create: &'static str,
+    /// Button: rename.
+    pub ex_rename_button: &'static str,
+    /// No name typed.
+    pub ex_name_empty: &'static str,
+    /// A separator in a rename.
+    pub ex_name_separator: &'static str,
+    /// `.`, `..`.
+    pub ex_name_outside: &'static str,
+    /// A refused character {}.
+    pub ex_name_character: &'static str,
+    /// {} is already there.
+    pub ex_name_exists: &'static str,
+    /// An operation failed: {} the path, {} why.
+    pub ex_failed: &'static str,
+    /// Move {} to the trash?
+    pub ex_trash_question: &'static str,
+    /// What the trash does, for a file.
+    pub ex_trash_file: &'static str,
+    /// What the trash does, for a folder.
+    pub ex_trash_folder: &'static str,
+    /// {} was moved to the trash.
+    pub ex_trashed: &'static str,
     pub close: &'static str,
 
     // Status bar.
@@ -859,6 +907,30 @@ pub static FR: Strings = Strings {
     save: "Enregistrer",
     dont_save: "Ne pas enregistrer",
     cancel: "Annuler",
+    ex_new_file: "Nouveau fichier…",
+    ex_new_folder: "Nouveau dossier…",
+    ex_rename: "Renommer…",
+    ex_trash: "Mettre à la corbeille",
+    ex_copy_path: "Copier le chemin",
+    ex_copy_relative: "Copier le chemin relatif",
+    ex_reveal: "Montrer dans le gestionnaire de fichiers",
+    ex_terminal: "Ouvrir un terminal ici",
+    ex_new_file_in: "Nouveau fichier dans {}",
+    ex_new_folder_in: "Nouveau dossier dans {}",
+    ex_rename_title: "Renommer {}",
+    ex_name_hint: "nom.rs, ou dossier/nom.rs",
+    ex_create: "Créer",
+    ex_rename_button: "Renommer",
+    ex_name_empty: "Donnez un nom.",
+    ex_name_separator: "Un nom ne peut pas contenir / ni \\ : pour déplacer, renommez le dossier.",
+    ex_name_outside: "Ce nom sortirait du dossier.",
+    ex_name_character: "Le caractère « {} » n'est pas permis dans un nom de fichier.",
+    ex_name_exists: "{} existe déjà.",
+    ex_failed: "Impossible pour {} : {}",
+    ex_trash_question: "Mettre « {} » à la corbeille ?",
+    ex_trash_file: "Vous pourrez le récupérer dans la corbeille du système.",
+    ex_trash_folder: "Le dossier et tout ce qu'il contient ; vous pourrez le récupérer dans la corbeille du système.",
+    ex_trashed: "« {} » est dans la corbeille.",
     close: "Fermer",
     line_col: "Ln {}, Col {}",
     selected: "{} sélectionnés",
@@ -910,7 +982,7 @@ pub static FR: Strings = Strings {
     gt_terminal: "Terminal",
     gt_comfort: "Confort",
     gt_all: "Tous les raccourcis",
-    gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez.",
+    gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un, un clic droit crée, renomme ou met à la corbeille. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez.",
     gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez.",
     gi_carets: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur.
 
@@ -1367,6 +1439,30 @@ pub static EN: Strings = Strings {
     save: "Save",
     dont_save: "Don't Save",
     cancel: "Cancel",
+    ex_new_file: "New File…",
+    ex_new_folder: "New Folder…",
+    ex_rename: "Rename…",
+    ex_trash: "Move to Trash",
+    ex_copy_path: "Copy Path",
+    ex_copy_relative: "Copy Relative Path",
+    ex_reveal: "Show in the File Manager",
+    ex_terminal: "Open a Terminal Here",
+    ex_new_file_in: "New file in {}",
+    ex_new_folder_in: "New folder in {}",
+    ex_rename_title: "Rename {}",
+    ex_name_hint: "name.rs, or folder/name.rs",
+    ex_create: "Create",
+    ex_rename_button: "Rename",
+    ex_name_empty: "Give a name.",
+    ex_name_separator: "A name cannot hold / or \\: to move it, rename the folder.",
+    ex_name_outside: "This name would leave the folder.",
+    ex_name_character: "The character “{}” is not allowed in a file name.",
+    ex_name_exists: "{} already exists.",
+    ex_failed: "Could not do it for {}: {}",
+    ex_trash_question: "Move “{}” to the trash?",
+    ex_trash_file: "You can get it back from the trash of the system.",
+    ex_trash_folder: "The folder and everything in it; you can get it back from the trash of the system.",
+    ex_trashed: "“{}” is in the trash.",
     close: "Close",
     line_col: "Ln {}, Col {}",
     selected: "{} selected",
@@ -1418,7 +1514,7 @@ pub static EN: Strings = Strings {
     gt_terminal: "Terminal",
     gt_comfort: "Comfort",
     gt_all: "Every shortcut",
-    gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for.",
+    gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one, a right click creates, renames or moves to the trash. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for.",
     gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want.",
     gi_carets: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret.
 
@@ -1875,6 +1971,30 @@ pub static ES: Strings = Strings {
     save: "Guardar",
     dont_save: "No guardar",
     cancel: "Cancelar",
+    ex_new_file: "Nuevo archivo…",
+    ex_new_folder: "Nueva carpeta…",
+    ex_rename: "Renombrar…",
+    ex_trash: "Mover a la papelera",
+    ex_copy_path: "Copiar la ruta",
+    ex_copy_relative: "Copiar la ruta relativa",
+    ex_reveal: "Mostrar en el gestor de archivos",
+    ex_terminal: "Abrir un terminal aquí",
+    ex_new_file_in: "Nuevo archivo en {}",
+    ex_new_folder_in: "Nueva carpeta en {}",
+    ex_rename_title: "Renombrar {}",
+    ex_name_hint: "nombre.rs, o carpeta/nombre.rs",
+    ex_create: "Crear",
+    ex_rename_button: "Renombrar",
+    ex_name_empty: "Escribe un nombre.",
+    ex_name_separator: "Un nombre no puede contener / ni \\: para moverlo, renombra la carpeta.",
+    ex_name_outside: "Este nombre saldría de la carpeta.",
+    ex_name_character: "El carácter «{}» no está permitido en un nombre de archivo.",
+    ex_name_exists: "{} ya existe.",
+    ex_failed: "No se pudo con {}: {}",
+    ex_trash_question: "¿Mover «{}» a la papelera?",
+    ex_trash_file: "Podrás recuperarlo en la papelera del sistema.",
+    ex_trash_folder: "La carpeta y todo lo que contiene; podrás recuperarla en la papelera del sistema.",
+    ex_trashed: "«{}» está en la papelera.",
     close: "Cerrar",
     line_col: "Lín {}, Col {}",
     selected: "{} seleccionados",
@@ -1926,7 +2046,7 @@ pub static ES: Strings = Strings {
     gt_terminal: "Terminal",
     gt_comfort: "Comodidad",
     gt_all: "Todos los atajos",
-    gi_start: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas.",
+    gi_start: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno, un clic derecho crea, renombra o mueve a la papelera. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas.",
     gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras.",
     gi_carets: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor.
 

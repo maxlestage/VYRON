@@ -6,6 +6,7 @@
 //! - [`tree`]: the folders of a project, as the explorer shows them.
 //! - [`exclude`]: the names hidden from the explorer.
 //! - [`nesting`]: files shown under others (`Cargo.lock` under `Cargo.toml`).
+//! - [`ops`]: create, rename, put in the trash, for the explorer.
 //! - [`tasks`]: what a project knows how to do (build, test, run), to run
 //!   in the terminal.
 //! - [`worker`]: a thread that does all of this away from the interface,
@@ -14,6 +15,7 @@
 pub mod exclude;
 pub mod io;
 pub mod nesting;
+pub mod ops;
 pub mod project;
 pub mod tasks;
 pub mod text;
