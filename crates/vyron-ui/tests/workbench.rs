@@ -407,3 +407,57 @@ fn the_guide_explains_each_topic_and_every_shortcut() {
     h.run();
     assert!(h.query_by_label("VYRON guide").is_none());
 }
+
+#[test]
+fn tasks_run_in_a_terminal_of_their_own() {
+    // Without a folder, it says what to do.
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::RunBuildTask);
+    h.run();
+    let text = &h.state().message().expect("a message").text;
+    assert!(text.contains("Open a folder"), "{text}");
+    assert!(h.state().terminals().0.is_empty());
+
+    // Harmless tasks of the user, before those of Cargo.
+    let dir = project();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        "[[task]]\nname = \"hello\"\ncommand = \"echo hello\"\ngroup = \"build\"\n\n\
+         [[task]]\nname = \"bye\"\ncommand = \"echo bye\"\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run();
+    assert_eq!(h.state().terminals(), (vec!["hello".to_owned()], 0));
+
+    // The list: the tasks of the user, then those of Cargo.
+    h.state_mut().run(CommandId::RunTask);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.get_by_label("bye");
+    h.get_by_label("clippy");
+    h.event(Event::Text("bye".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(!h.state().palette_is_open());
+    assert_eq!(
+        h.state().terminals(),
+        (vec!["hello".to_owned(), "bye".to_owned()], 1)
+    );
+
+    // Running a task again replaces its terminal.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run();
+    assert_eq!(
+        h.state().terminals(),
+        (vec!["hello".to_owned(), "bye".to_owned()], 0)
+    );
+    h.state_mut().run(CommandId::RerunLastTask);
+    h.run();
+    assert_eq!(h.state().terminals().1, 0, "the last one was hello");
+}

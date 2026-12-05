@@ -1,0 +1,510 @@
+//! The tasks of a project: what it already knows how to do (build, test,
+//! run…), read from its own files, and those the user writes in
+//! `.vyron/tasks.toml`. VYRON runs them in the terminal.
+//!
+//! Read from: `Cargo.toml`, `package.json` (with npm, pnpm, yarn or bun,
+//! after the lock file), `Makefile`, `justfile`, `go.mod`.
+
+use serde::Deserialize;
+use std::path::Path;
+
+/// The file where the user writes the tasks of a project, from its root.
+pub const USER_FILE: &str = ".vyron/tasks.toml";
+
+/// The most tasks read from one file.
+const MAX_PER_FILE: usize = 60;
+
+/// Where a task comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// `.vyron/tasks.toml`.
+    User,
+    /// `Cargo.toml`.
+    Cargo,
+    /// The scripts of `package.json`, run with the package manager of the
+    /// project.
+    Npm(Manager),
+    /// The targets of a `Makefile`.
+    Make,
+    /// The recipes of a `justfile`.
+    Just,
+    /// `go.mod`.
+    Go,
+}
+
+/// The package manager a JavaScript project uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Manager {
+    /// npm, with `package-lock.json` or no lock file.
+    Npm,
+    /// pnpm, with `pnpm-lock.yaml`.
+    Pnpm,
+    /// Yarn, with `yarn.lock`.
+    Yarn,
+    /// Bun, with `bun.lock` or `bun.lockb`.
+    Bun,
+}
+
+impl Manager {
+    /// The program.
+    pub fn program(self) -> &'static str {
+        match self {
+            Manager::Npm => "npm",
+            Manager::Pnpm => "pnpm",
+            Manager::Yarn => "yarn",
+            Manager::Bun => "bun",
+        }
+    }
+}
+
+impl Source {
+    /// The short name shown before the task: `cargo`, `npm`…; none for the
+    /// tasks of the user.
+    pub fn label(self) -> Option<&'static str> {
+        Some(match self {
+            Source::User => return None,
+            Source::Cargo => "cargo",
+            Source::Npm(m) => m.program(),
+            Source::Make => "make",
+            Source::Just => "just",
+            Source::Go => "go",
+        })
+    }
+}
+
+/// What a task is for: the build and test tasks have their own command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Group {
+    /// Builds the project: Mod+Shift+B.
+    Build,
+    /// Runs its tests.
+    Test,
+    /// Starts the program.
+    Run,
+    /// Anything else.
+    #[default]
+    Other,
+}
+
+/// Something the project knows how to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    /// Its name: `build`, `test`, or that of a script, a target, a recipe.
+    pub name: String,
+    /// What is typed in the terminal.
+    pub command: String,
+    /// Where it comes from.
+    pub source: Source,
+    /// What it is for.
+    pub group: Group,
+}
+
+impl Task {
+    fn new(source: Source, group: Group, name: &str, command: String) -> Task {
+        Task {
+            name: name.to_owned(),
+            command,
+            source,
+            group,
+        }
+    }
+
+    /// How it is shown: `cargo: build`, or the name alone for the tasks of
+    /// the user.
+    pub fn title(&self) -> String {
+        match self.source.label() {
+            Some(label) => format!("{label}: {}", self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
+/// The tasks of a project, those of the user first, and what could not be
+/// read in `.vyron/tasks.toml`.
+pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
+    let mut tasks = Vec::new();
+    let mut problem = None;
+    match user_tasks(root) {
+        Ok(found) => tasks.extend(found),
+        Err(e) => problem = Some(e),
+    }
+    if root.join("Cargo.toml").is_file() {
+        tasks.extend(cargo());
+    }
+    if let Some(found) = npm(root) {
+        tasks.extend(found);
+    }
+    if let Some(text) = ["Makefile", "makefile", "GNUmakefile"]
+        .iter()
+        .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
+    {
+        tasks.extend(make(&text));
+    }
+    if let Some(text) = ["justfile", "Justfile", ".justfile"]
+        .iter()
+        .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
+    {
+        tasks.extend(just(&text));
+    }
+    if root.join("go.mod").is_file() {
+        tasks.extend(go());
+    }
+    (tasks, problem)
+}
+
+/// The task of a group to run first: that of the user, then the one the
+/// project names after the group (`build`, `test`), then the first one.
+pub fn default_for(tasks: &[Task], group: Group) -> Option<&Task> {
+    let of_group = || tasks.iter().filter(move |t| t.group == group);
+    of_group()
+        .find(|t| t.source == Source::User)
+        .or_else(|| {
+            let name = match group {
+                Group::Build => "build",
+                Group::Test => "test",
+                Group::Run => "run",
+                Group::Other => "",
+            };
+            of_group().find(|t| t.name == name)
+        })
+        .or_else(|| of_group().next())
+}
+
+// ── Each kind of project ────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct UserFile {
+    #[serde(default)]
+    task: Vec<UserTask>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UserTask {
+    name: String,
+    command: String,
+    #[serde(default)]
+    group: Group,
+}
+
+/// The tasks of `.vyron/tasks.toml`:
+///
+/// ```toml
+/// [[task]]
+/// name = "Serve"
+/// command = "cargo run -p server"
+/// group = "run"   # build, test, run or other
+/// ```
+fn user_tasks(root: &Path) -> Result<Vec<Task>, String> {
+    let path = root.join(USER_FILE);
+    let Ok(text) = std::fs::read_to_string(&path) else {
+        return Ok(Vec::new());
+    };
+    let file: UserFile = toml::from_str(&text).map_err(|e| format!("{USER_FILE}: {e}"))?;
+    Ok(file
+        .task
+        .into_iter()
+        .filter(|t| !t.name.trim().is_empty() && !t.command.trim().is_empty())
+        .take(MAX_PER_FILE)
+        .map(|t| Task::new(Source::User, t.group, t.name.trim(), t.command))
+        .collect())
+}
+
+fn cargo() -> Vec<Task> {
+    let c = |group, name: &str, command: &str| {
+        Task::new(Source::Cargo, group, name, command.to_owned())
+    };
+    vec![
+        c(Group::Build, "build", "cargo build"),
+        c(Group::Build, "build --release", "cargo build --release"),
+        c(Group::Build, "check", "cargo check"),
+        c(Group::Test, "test", "cargo test"),
+        c(Group::Run, "run", "cargo run"),
+        c(Group::Other, "clippy", "cargo clippy"),
+        c(Group::Other, "fmt", "cargo fmt"),
+    ]
+}
+
+#[derive(Deserialize)]
+struct Package {
+    #[serde(default)]
+    scripts: serde_json::Map<String, serde_json::Value>,
+}
+
+/// The scripts of `package.json`, in their order, run with the manager whose
+/// lock file is there.
+fn npm(root: &Path) -> Option<Vec<Task>> {
+    let text = std::fs::read_to_string(root.join("package.json")).ok()?;
+    let package: Package = serde_json::from_str(&text).ok()?;
+    let manager = if root.join("pnpm-lock.yaml").is_file() {
+        Manager::Pnpm
+    } else if root.join("yarn.lock").is_file() {
+        Manager::Yarn
+    } else if root.join("bun.lock").is_file() || root.join("bun.lockb").is_file() {
+        Manager::Bun
+    } else {
+        Manager::Npm
+    };
+    Some(
+        package
+            .scripts
+            .keys()
+            .take(MAX_PER_FILE)
+            .map(|name| {
+                let group = match name.as_str() {
+                    "build" | "compile" => Group::Build,
+                    "test" | "check" => Group::Test,
+                    "start" | "dev" | "serve" | "preview" => Group::Run,
+                    _ => Group::Other,
+                };
+                let command = format!("{} run {}", manager.program(), quote(name));
+                Task::new(Source::Npm(manager), group, name, command)
+            })
+            .collect(),
+    )
+}
+
+/// The group a target or a recipe belongs to, after its name.
+fn group_of(name: &str) -> Group {
+    match name {
+        "build" | "all" | "compile" => Group::Build,
+        "test" | "tests" | "check" => Group::Test,
+        "run" | "start" | "serve" | "dev" => Group::Run,
+        _ => Group::Other,
+    }
+}
+
+/// The targets of a Makefile that can be asked for by name: not the special
+/// ones (`.PHONY`), not the patterns (`%.o`), not the variables.
+fn make(text: &str) -> Vec<Task> {
+    let mut seen = Vec::new();
+    for line in text.lines() {
+        if line.starts_with(['\t', ' ', '#', '.']) {
+            continue;
+        }
+        let Some(colon) = line.find(':') else {
+            continue;
+        };
+        if line[colon..].starts_with(":=") || line[..colon].contains('=') {
+            continue;
+        }
+        for name in line[..colon].split_whitespace() {
+            let plain = name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.' | '/'));
+            if plain && !seen.iter().any(|s: &String| s == name) {
+                seen.push(name.to_owned());
+            }
+        }
+        if seen.len() >= MAX_PER_FILE {
+            break;
+        }
+    }
+    seen.iter()
+        .map(|name| Task::new(Source::Make, group_of(name), name, format!("make {name}")))
+        .collect()
+}
+
+/// The recipes of a justfile: a name at the start of a line, its arguments,
+/// then a colon; not the settings, the aliases, the imports, the variables.
+fn just(text: &str) -> Vec<Task> {
+    let mut seen: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if line.starts_with([' ', '\t', '#', '[']) {
+            continue;
+        }
+        let Some(colon) = line.find(':') else {
+            continue;
+        };
+        if line[colon..].starts_with(":=") {
+            continue;
+        }
+        let head = line[..colon].trim_start_matches('@');
+        let Some(name) = head.split_whitespace().next() else {
+            continue;
+        };
+        let keyword = matches!(
+            name,
+            "set" | "alias" | "export" | "import" | "mod" | "unexport"
+        );
+        let plain = name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'));
+        if !keyword && plain && !seen.iter().any(|s| s == name) {
+            seen.push(name.to_owned());
+        }
+        if seen.len() >= MAX_PER_FILE {
+            break;
+        }
+    }
+    seen.iter()
+        .map(|name| Task::new(Source::Just, group_of(name), name, format!("just {name}")))
+        .collect()
+}
+
+fn go() -> Vec<Task> {
+    let g =
+        |group, name: &str, command: &str| Task::new(Source::Go, group, name, command.to_owned());
+    vec![
+        g(Group::Build, "build", "go build ./..."),
+        g(Group::Test, "test", "go test ./..."),
+        g(Group::Run, "run", "go run ."),
+        g(Group::Other, "vet", "go vet ./..."),
+    ]
+}
+
+/// A word as a shell reads it: quoted when it holds more than letters,
+/// digits and `-_:./`.
+fn quote(word: &str) -> String {
+    if !word.is_empty()
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ':' | '.' | '/'))
+    {
+        word.to_owned()
+    } else {
+        format!("\"{}\"", word.replace(['"', '\\', '$', '`'], ""))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vyron-tasks-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (path, text) in files {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn titles(tasks: &[Task]) -> Vec<String> {
+        tasks.iter().map(Task::title).collect()
+    }
+
+    #[test]
+    fn a_rust_project_builds_tests_and_runs() {
+        let dir = project("cargo", &[("Cargo.toml", "[package]\nname = \"a\"\n")]);
+        let (tasks, problem) = detect(&dir);
+        assert!(problem.is_none());
+        assert!(titles(&tasks).contains(&"cargo: clippy".to_owned()));
+        assert_eq!(
+            default_for(&tasks, Group::Build).unwrap().command,
+            "cargo build"
+        );
+        assert_eq!(
+            default_for(&tasks, Group::Test).unwrap().command,
+            "cargo test"
+        );
+        assert_eq!(
+            default_for(&tasks, Group::Run).unwrap().command,
+            "cargo run"
+        );
+    }
+
+    #[test]
+    fn scripts_run_with_the_manager_of_the_lock_file() {
+        let package = r#"{"name": "a", "scripts": {"dev": "vite", "build": "vite build", "lint:fix": "eslint --fix", "a b": "x"}}"#;
+        let dir = project("npm", &[("package.json", package)]);
+        let (tasks, _) = detect(&dir);
+        assert_eq!(
+            tasks.iter().map(|t| t.command.as_str()).collect::<Vec<_>>(),
+            [
+                "npm run dev",
+                "npm run build",
+                "npm run lint:fix",
+                "npm run \"a b\""
+            ]
+        );
+        assert_eq!(default_for(&tasks, Group::Build).unwrap().name, "build");
+        assert_eq!(default_for(&tasks, Group::Run).unwrap().name, "dev");
+        let dir = project("pnpm", &[("package.json", package), ("pnpm-lock.yaml", "")]);
+        assert_eq!(detect(&dir).0[0].command, "pnpm run dev");
+        assert_eq!(detect(&dir).0[0].title(), "pnpm: dev");
+        let dir = project("broken", &[("package.json", "{ not json")]);
+        assert!(
+            detect(&dir).0.is_empty(),
+            "a broken package.json gives nothing"
+        );
+    }
+
+    #[test]
+    fn make_targets_without_the_special_ones() {
+        let text = ".PHONY: all test\nCC := gcc\nall: main.o\n\tgcc -o app main.o\n%.o: %.c\n\t$(CC) -c $<\ntest:\n\t./run-tests\nclean install: \n\trm -f app\nVAR = a:b\n# note: not a target\n";
+        let tasks = make(text);
+        assert_eq!(
+            tasks.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(),
+            ["all", "test", "clean", "install"]
+        );
+        assert_eq!(
+            default_for(&tasks, Group::Build).unwrap().command,
+            "make all"
+        );
+        assert_eq!(
+            default_for(&tasks, Group::Test).unwrap().command,
+            "make test"
+        );
+    }
+
+    #[test]
+    fn just_recipes_without_settings_nor_variables() {
+        let text = "set shell := [\"bash\", \"-c\"]\nversion := \"1.0\"\nalias b := build\n\n# Build it\nbuild:\n    cargo build\n@test filter='':\n    cargo test {{filter}}\n[private]\nhelper:\n    echo\nserve port=\"8000\": build\n    ./serve\n";
+        let tasks = just(text);
+        assert_eq!(
+            tasks.iter().map(|t| t.command.as_str()).collect::<Vec<_>>(),
+            ["just build", "just test", "just helper", "just serve"]
+        );
+        assert_eq!(default_for(&tasks, Group::Run).unwrap().name, "serve");
+    }
+
+    #[test]
+    fn the_tasks_of_the_user_come_first_and_win() {
+        let user = "[[task]]\nname = \"Everything\"\ncommand = \"cargo build --workspace\"\ngroup = \"build\"\n\n[[task]]\nname = \"Docs\"\ncommand = \"cargo doc --open\"\n";
+        let dir = project(
+            "user",
+            &[
+                ("Cargo.toml", "[package]\n"),
+                (USER_FILE, user),
+                ("go.mod", "module a\n"),
+            ],
+        );
+        let (tasks, problem) = detect(&dir);
+        assert!(problem.is_none());
+        assert_eq!(titles(&tasks)[..2], ["Everything", "Docs"]);
+        assert_eq!(tasks[1].group, Group::Other);
+        assert_eq!(
+            default_for(&tasks, Group::Build).unwrap().command,
+            "cargo build --workspace"
+        );
+        assert!(titles(&tasks).contains(&"go: vet".to_owned()));
+    }
+
+    #[test]
+    fn a_wrong_task_file_is_reported_and_the_rest_still_found() {
+        let dir = project(
+            "wrong",
+            &[
+                ("Cargo.toml", "[package]\n"),
+                (USER_FILE, "[[task]]\nname = \"x\"\ncomand = \"y\"\n"),
+            ],
+        );
+        let (tasks, problem) = detect(&dir);
+        assert!(problem.unwrap().starts_with(USER_FILE));
+        assert_eq!(tasks[0].title(), "cargo: build");
+    }
+
+    #[test]
+    fn nothing_to_do_in_an_empty_folder() {
+        let dir = project("empty", &[]);
+        let (tasks, problem) = detect(&dir);
+        assert!(tasks.is_empty() && problem.is_none());
+        assert!(default_for(&tasks, Group::Build).is_none());
+    }
+}

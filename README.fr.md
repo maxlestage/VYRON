@@ -75,6 +75,20 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **`Ctrl+clic`** sur `src/main.rs:12:5` dans la sortie d'un compilateur ouvre le fichier à cette ligne ; sur une adresse, le navigateur.
 - *Lancer la sélection dans le terminal* envoie les lignes choisies dans l'éditeur. Quand le shell se termine, `Entrée` en relance un. Le bouton `?` résume tout cela.
 
+### Les tâches
+
+- **Ce que le projet sait faire**, lu dans ses fichiers : `Cargo.toml` (build, check, test, run, clippy, fmt), les scripts de `package.json` (lancés avec npm, pnpm, yarn ou bun, d'après le fichier de verrouillage), les cibles d'un `Makefile`, les recettes d'un `justfile`, `go.mod`.
+- `Ctrl+Maj+B` compile ; *Lancer les tests* lance les tests ; *Lancer une tâche…* les liste toutes, à choisir en tapant quelques lettres ; *Relancer la dernière tâche* relance la dernière.
+- Chaque tâche tourne dans son propre onglet de terminal, à son nom, dans le dossier du projet ; la relancer remplace cet onglet au lieu d'en empiler de nouveaux. `Ctrl+clic` sur `fichier:ligne` dans sa sortie ouvre l'endroit.
+- Vos propres tâches s'écrivent dans `.vyron/tasks.toml`, avant les autres ; une tâche du groupe `build` ou `test` devient celle de `Ctrl+Maj+B` ou des tests :
+
+```toml
+[[task]]
+name = "serve"
+command = "cargo run -- --port 8080"
+group = "run"   # build, test, run ou other
+```
+
 ### Les serveurs de langage
 
 Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pour chaque projet, dès que vous ouvrez un fichier : rust-analyzer pour Rust, Pyright pour Python, clangd pour C et C++, gopls pour Go, typescript-language-server pour JavaScript et TypeScript, et une vingtaine d'autres (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).

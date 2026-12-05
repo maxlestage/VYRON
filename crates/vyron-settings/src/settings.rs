@@ -347,6 +347,24 @@ fn diff(mine: &toml::Table, base: &toml::Table) -> toml::Table {
     out
 }
 
+/// Writes every number with a fraction as short as it was set: the settings
+/// hold `f32`, and `1.05` widened to `f64` would be written `1.0499999523162842`.
+fn tidy_floats(table: &mut toml::Table) {
+    fn tidy(value: &mut toml::Value) {
+        match value {
+            toml::Value::Float(f) => {
+                if let Ok(short) = (*f as f32).to_string().parse::<f64>() {
+                    *f = short;
+                }
+            }
+            toml::Value::Table(t) => t.iter_mut().for_each(|(_, v)| tidy(v)),
+            toml::Value::Array(a) => a.iter_mut().for_each(tidy),
+            _ => {}
+        }
+    }
+    table.iter_mut().for_each(|(_, v)| tidy(v));
+}
+
 /// Writes the values of `layer` over those of `base`, table by table.
 fn merge(base: &mut toml::Table, layer: toml::Table) {
     for (key, value) in layer {
@@ -415,8 +433,10 @@ impl Settings {
     /// Writes into the file of the user what differs from the defaults.
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
         let base = Settings::default();
-        let mine = toml::Table::try_from(self).map_err(std::io::Error::other)?;
-        let base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
+        let mut mine = toml::Table::try_from(self).map_err(std::io::Error::other)?;
+        let mut base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
+        tidy_floats(&mut mine);
+        tidy_floats(&mut base);
         let text = toml::to_string_pretty(&diff(&mine, &base)).map_err(std::io::Error::other)?;
         if let Some(dir) = paths.settings.parent() {
             std::fs::create_dir_all(dir)?;
@@ -430,7 +450,10 @@ impl Settings {
         if paths.settings.exists() {
             return Ok(false);
         }
-        let text = toml::to_string_pretty(&Settings::default()).map_err(std::io::Error::other)?;
+        let mut defaults =
+            toml::Table::try_from(Settings::default()).map_err(std::io::Error::other)?;
+        tidy_floats(&mut defaults);
+        let text = toml::to_string_pretty(&defaults).map_err(std::io::Error::other)?;
         let commented: Vec<String> = text
             .lines()
             .map(|l| {
@@ -615,6 +638,20 @@ mod tests {
             !text.contains("line_numbers"),
             "only what differs from the defaults is written:\n{text}"
         );
+    }
+
+    #[test]
+    fn numbers_are_written_as_they_were_set() {
+        let dir = temp("floats");
+        let paths = Paths::under(&dir, &dir);
+        let mut s = Settings::default();
+        s.appearance.ui_scale = 1.05;
+        s.appearance.editor_font_size = 14.3;
+        s.save(&paths).unwrap();
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(text.contains("ui_scale = 1.05\n"), "{text}");
+        assert!(text.contains("editor_font_size = 14.3\n"), "{text}");
+        assert_eq!(Settings::load(&paths, None).settings, s);
     }
 
     #[test]

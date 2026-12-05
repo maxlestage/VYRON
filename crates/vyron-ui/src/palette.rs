@@ -74,6 +74,8 @@ pub enum Mode {
     Files,
     /// A line of the document (Go to Line).
     Line,
+    /// The tasks of the project.
+    Tasks,
 }
 
 /// The state of the palette while it is open.

@@ -92,6 +92,20 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **`Ctrl+click`** on `src/main.rs:12:5` in the output of a compiler opens the file at that line; on an address, the browser.
 - *Run Selection in Terminal* sends the lines chosen in the editor. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
 
+### Tasks
+
+- **What the project knows how to do**, found in its files: `Cargo.toml` (build, check, test, run, clippy, fmt), the scripts of `package.json` (run with npm, pnpm, yarn or bun, after the lock file), the targets of a `Makefile`, the recipes of a `justfile`, `go.mod`.
+- `Ctrl+Shift+B` builds; *Run Test Task* runs the tests; *Run Task…* lists everything, to pick by typing a few letters; *Rerun Last Task* runs the last one again.
+- Each task runs in a terminal tab of its own, named after it, in the folder of the project; running it again replaces that tab rather than piling up new ones. `Ctrl+click` on `file:line` in its output opens the place.
+- Your own tasks go in `.vyron/tasks.toml`, before the others; a task in the `build` or `test` group becomes the one of `Ctrl+Shift+B` or of the tests:
+
+```toml
+[[task]]
+name = "serve"
+command = "cargo run -- --port 8080"
+group = "run"   # build, test, run or other
+```
+
 ### Language servers
 
 A language server reads your code like the compiler does. VYRON starts one for each project as soon as you open a file: rust-analyzer for Rust, Pyright for Python, clangd for C and C++, gopls for Go, typescript-language-server for JavaScript and TypeScript, and about twenty more (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).

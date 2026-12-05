@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 73],
+    pub commands: [&'static str; 77],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -371,6 +371,22 @@ pub struct Strings {
     pub term_none_help: &'static str,
     /// Button: open a terminal.
     pub term_open: &'static str,
+    /// The tasks of the project, as a menu of the palette.
+    pub tasks: &'static str,
+    /// The field of the list of the tasks.
+    pub tasks_hint: &'static str,
+    /// Before the tasks of `.vyron/tasks.toml`, in place of `cargo`, `npm`…
+    pub tasks_yours: &'static str,
+    /// Tasks asked for with no folder open.
+    pub tasks_no_folder: &'static str,
+    /// No task found, and where they are looked for.
+    pub tasks_none: &'static str,
+    /// The project has no build task.
+    pub tasks_no_build: &'static str,
+    /// The project has no test task.
+    pub tasks_no_test: &'static str,
+    /// "{} could not be read: {}": the file of the tasks, the problem.
+    pub tasks_file_problem: &'static str,
     /// Run selection without a document.
     pub term_nothing_to_run: &'static str,
     /// The tip of the branch in the status bar.
@@ -741,6 +757,10 @@ pub static FR: Strings = Strings {
         "Fermer le terminal",
         "Effacer le terminal",
         "Lancer la sélection dans le terminal",
+        "Lancer une tâche…",
+        "Lancer la compilation",
+        "Lancer les tests",
+        "Relancer la dernière tâche",
         "Afficher les suggestions",
         "Aller à la définition",
         "Trouver toutes les utilisations",
@@ -913,6 +933,7 @@ Glisser sélectionne ; double clic : un mot ; triple clic : la ligne.
 La molette, ou Maj+Page haut et Maj+Page bas, remontent l'historique ; taper revient en bas.
 Ctrl+clic sur un chemin comme src/main.rs:12:5 l'ouvre dans l'éditeur, à la bonne ligne ; sur une adresse web, dans le navigateur.
 Dans l'éditeur, « Lancer la sélection dans le terminal » envoie les lignes choisies.
+Ctrl+Maj+B compile le projet ; « Lancer une tâche… » liste ce qu'il sait faire (Cargo, npm, Make, just, Go), chaque tâche dans son propre onglet.
 Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les autres touches vont au shell.",
     term_starting: "Démarrage du shell…",
     term_failed: "Le shell n'a pas pu démarrer : {}",
@@ -930,6 +951,14 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     term_none: "Aucun terminal ouvert.",
     term_none_help: "Un terminal lance le shell de votre ordinateur dans le dossier du projet : pour compiler, lancer les tests, utiliser Git…",
     term_open: "Ouvrir un terminal",
+    tasks: "Tâches",
+    tasks_hint: "Nom d'une tâche du projet…",
+    tasks_yours: "projet",
+    tasks_no_folder: "Ouvrez un dossier pour lancer ses tâches.",
+    tasks_none: "Aucune tâche trouvée. VYRON lit Cargo.toml, package.json, Makefile, justfile et go.mod ; vous pouvez aussi écrire les vôtres dans .vyron/tasks.toml.",
+    tasks_no_build: "Ce projet n'a pas de tâche de compilation : choisissez-en une dans la liste.",
+    tasks_no_test: "Ce projet n'a pas de tâche de tests : choisissez-en une dans la liste.",
+    tasks_file_problem: "{} n'a pas pu être lu : {}",
     term_nothing_to_run: "Ouvrez un fichier et sélectionnez des lignes à lancer.",
     git_status_help: "La branche Git, et le nombre de fichiers changés : cliquez pour ouvrir la vue Git (Ctrl+Maj+G).",
     git_no_folder: "Ouvrez un dossier pour voir son historique Git ici.",
@@ -1188,6 +1217,10 @@ pub static EN: Strings = Strings {
         "Close Terminal",
         "Clear Terminal",
         "Run Selection in Terminal",
+        "Run Task…",
+        "Run Build Task",
+        "Run Test Task",
+        "Rerun Last Task",
         "Show Suggestions",
         "Go to Definition",
         "Find All References",
@@ -1360,6 +1393,7 @@ Drag to select; double click: a word; triple click: the line.
 The wheel, or Shift+Page Up and Shift+Page Down, go back in the history; typing comes back down.
 Ctrl+click on a path such as src/main.rs:12:5 opens it in the editor, at the right line; on a web address, in the browser.
 In the editor, “Run Selection in Terminal” sends the chosen lines.
+Ctrl+Shift+B builds the project; “Run Task…” lists what it knows how to do (Cargo, npm, Make, just, Go), each task in a tab of its own.
 The shortcuts of VYRON (palette, files, panels) still work; the other keys go to the shell.",
     term_starting: "Starting the shell…",
     term_failed: "The shell could not start: {}",
@@ -1377,6 +1411,14 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     term_none: "No terminal is open.",
     term_none_help: "A terminal runs the shell of your computer in the folder of the project: to build, run the tests, use Git…",
     term_open: "Open a terminal",
+    tasks: "Tasks",
+    tasks_hint: "Name of a task of the project…",
+    tasks_yours: "project",
+    tasks_no_folder: "Open a folder to run its tasks.",
+    tasks_none: "No task found. VYRON reads Cargo.toml, package.json, Makefile, justfile and go.mod; you can also write your own in .vyron/tasks.toml.",
+    tasks_no_build: "This project has no build task: pick one in the list.",
+    tasks_no_test: "This project has no test task: pick one in the list.",
+    tasks_file_problem: "{} could not be read: {}",
     term_nothing_to_run: "Open a file and select lines to run.",
     git_status_help: "The Git branch, and how many files changed: click to open the Git view (Ctrl+Shift+G).",
     git_no_folder: "Open a folder to see its Git history here.",
@@ -1635,6 +1677,10 @@ pub static ES: Strings = Strings {
         "Cerrar el terminal",
         "Borrar el terminal",
         "Ejecutar la selección en el terminal",
+        "Ejecutar una tarea…",
+        "Ejecutar la compilación",
+        "Ejecutar las pruebas",
+        "Repetir la última tarea",
         "Mostrar las sugerencias",
         "Ir a la definición",
         "Buscar todos los usos",
@@ -1807,6 +1853,7 @@ Arrastrar selecciona; doble clic: una palabra; triple clic: la línea.
 La rueda, o Mayús+Re Pág y Mayús+Av Pág, suben por el historial; escribir vuelve abajo.
 Ctrl+clic en una ruta como src/main.rs:12:5 la abre en el editor, en la línea correcta; en una dirección web, en el navegador.
 En el editor, «Ejecutar la selección en el terminal» envía las líneas elegidas.
+Ctrl+Mayús+B compila el proyecto; «Ejecutar una tarea…» lista lo que sabe hacer (Cargo, npm, Make, just, Go), cada tarea en su propia pestaña.
 Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás teclas van al shell.",
     term_starting: "Iniciando el shell…",
     term_failed: "El shell no pudo iniciarse: {}",
@@ -1824,6 +1871,14 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     term_none: "No hay ningún terminal abierto.",
     term_none_help: "Un terminal ejecuta el shell de tu ordenador en la carpeta del proyecto: para compilar, lanzar las pruebas, usar Git…",
     term_open: "Abrir un terminal",
+    tasks: "Tareas",
+    tasks_hint: "Nombre de una tarea del proyecto…",
+    tasks_yours: "proyecto",
+    tasks_no_folder: "Abre una carpeta para ejecutar sus tareas.",
+    tasks_none: "No se encontró ninguna tarea. VYRON lee Cargo.toml, package.json, Makefile, justfile y go.mod; también puedes escribir las tuyas en .vyron/tasks.toml.",
+    tasks_no_build: "Este proyecto no tiene tarea de compilación: elige una en la lista.",
+    tasks_no_test: "Este proyecto no tiene tarea de pruebas: elige una en la lista.",
+    tasks_file_problem: "No se pudo leer {}: {}",
     term_nothing_to_run: "Abre un archivo y selecciona líneas para ejecutar.",
     git_status_help: "La rama Git y cuántos archivos cambiaron: haz clic para abrir la vista Git (Ctrl+Mayús+G).",
     git_no_folder: "Abre una carpeta para ver aquí su historial Git.",
