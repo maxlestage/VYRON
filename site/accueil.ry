@@ -94,6 +94,30 @@ fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby
   ])
 ])
 
+## What VYRON has just learned, each with its demo on the site.
+fn nouveautes(lang) = do
+  c = contenu.contenu(lang)
+  section({class: "section section-news" id: "nouveautes" "aria-labelledby": "titre-nouveautes"}, [
+    div({class: "wrap"}, [
+      div({class: "section-intro center"}, [
+        span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.nouv_eyebrow])
+        h2({class: "section-title reveal" id: "titre-nouveautes" style: {"--i": 1}}, [c.nouv_titre])
+        p({class: "section-lead reveal" style: {"--i": 2}}, [c.nouv_lead])
+      ])
+      ul({class: "news-grid"} c.nouveautes.enumerate.map { |[i n]|
+        li({class: "reveal" style: {"--i": i}}, [
+          a({class: "news-card" href: textes.lien(lang n.chemin) + "#" + n.ancre}, [
+            span({class: "card-icon" "aria-hidden": "true"}, [icones.icone(n.icone)])
+            strong({class: "news-name"}, [n.titre])
+            span({class: "news-text"}, [n.texte])
+            span({class: "news-go"}, [c.nouv_essayer icones.fleche])
+          ])
+        ])
+      })
+    ])
+  ])
+end
+
 ## The page, in a language.
 fn page_accueil(lang) = do
   t = textes.textes(lang)
@@ -115,6 +139,7 @@ fn page_accueil(lang) = do
     sections.vision(t)
     explorer(lang)
     avancement(t lang)
+    nouveautes(lang)
     sections.final(t)
   ])
 end

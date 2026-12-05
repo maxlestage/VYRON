@@ -5,6 +5,7 @@ use ../client/chercher
 use ../client/comprendre
 use ../client/curseurs
 use ../client/guide
+use ../client/marge
 
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
@@ -328,4 +329,54 @@ test "the guide finds an action by its name or by its keys"
   assert_eq(len(guide.cherche(guide.update(e guide.Cherche("aller définition")))) 1)
   assert_eq(guide.update(guide.update(e guide.Cherche("x")) guide.Rubrique(1)).q "")
   assert_eq(guide.update(e guide.Rubrique(1)).rubrique 1)
+end
+
+test "Git in the margin can be tried on the tools, in three languages"
+  page = client.get("/tools").body
+  assert(page.contains("data-component=\"marge\"") "the island of the margin")
+  assert(page.contains("Chaque changement, dans la marge.") "its title in French")
+  assert(page.contains("mg-mark mg-modif") "a changed line marked in blue")
+  assert(page.contains("mg-mark mg-suppr") "removed lines marked in red")
+  assert(client.get("/en/tools").body.contains("Every change, in the margin.") "in English")
+  assert(client.get("/es/tools").body.contains("Cada cambio, en el margen.") "in Spanish")
+end
+
+test "the margin island shows, steps through, undoes and commits the changes"
+  t = {
+    segments: [
+      {sorte: "meme" avant: [] apres: ["a"]}
+      {sorte: "modif" avant: ["b"] apres: ["B"]}
+      {sorte: "ajout" avant: [] apres: ["c" "d"]}
+      {sorte: "suppr" avant: ["e"] apres: []}
+      {sorte: "meme" avant: [] apres: ["f"]}
+    ]
+    annule: "annule" rien: "rien" message_defaut: "msg" empreintes: ["abc1234"] fait: "[main \{h}] \{m} +\{a} −\{r}"
+  }
+  e = marge.init({textes: t})
+  assert_eq(marge.changements(e) [1 2 3])
+  assert_eq(marge.ajouts(e) 3)
+  assert_eq(marge.retraits(e) 2)
+  un = marge.update(e marge.Suivant)
+  assert_eq(un.ouvert Some(1))
+  assert_eq(marge.update(marge.update(un marge.Suivant) marge.Suivant).ouvert Some(3))
+  assert_eq(marge.update(un marge.Precedent).ouvert Some(3))
+  assert_eq(marge.update(e marge.Precedent).ouvert Some(3))
+  annule = marge.update(e marge.Annuler(1))
+  assert_eq(marge.changements(annule) [2 3])
+  assert_eq(annule.segs[1].apres, ["b"])
+  assert_eq(annule.note Some("annule"))
+  fait = marge.update(marge.update(annule marge.Texte("Total")) marge.Touche("Enter"))
+  assert_eq(marge.changements(fait) [])
+  assert_eq(fait.note Some("✓ [main abc1234] Total +2 −1"))
+  assert_eq(marge.update(fait marge.Valider).note Some("rien"))
+  assert_eq(marge.changements(marge.update(fait marge.Rendre)) [1 2 3])
+end
+
+test "the home page shows what is new, each with a link to its demo"
+  fr = client.get("/").body
+  assert(fr.contains("Tout juste livré, à essayer ici.") "the news in French")
+  assert(fr.contains("href=\"/tools#git-marge\"") "the link to Git in the margin")
+  assert(fr.contains("href=\"/faq#guide\"") "the link to the guide")
+  assert(client.get("/en/").body.contains("href=\"/en/features#comprendre\"") "the links in English")
+  assert(client.get("/es/").body.contains("Recién llegado, para probar aquí.") "in Spanish")
 end
