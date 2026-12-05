@@ -95,7 +95,7 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 - **Erreurs en direct** : une vague sous le texte, le message au bout de la ligne, le compte dans la barre d'état. Le panneau *Problèmes* (`Ctrl+Maj+M`) les classe par fichier ; un clic y mène. `F8` va au problème suivant.
 - **Suggestions** pendant que vous tapez (ou `Ctrl+Espace`), avec la documentation à côté ; `Entrée` ou `Tab` insère, et le premier paramètre est sélectionné pour être remplacé. La signature de l'appel s'affiche sur `(`.
-- **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`. **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
+- **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`, ou à chaque enregistrement (*Mettre en forme à l'enregistrement* dans les préférences ; sans serveur prêt, le fichier est enregistré tel quel). **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
 - **Aller au symbole** (`Ctrl+R`) : les fonctions, types, champs… du fichier, dans son ordre et en retrait ; tapez quelques lettres, `Entrée` y va.
 - Si le serveur d'un langage n'est pas installé, la barre d'état le dit ; un clic montre quoi installer, avec la commande à copier ou à lancer directement dans le terminal.
 

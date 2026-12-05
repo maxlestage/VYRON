@@ -724,3 +724,22 @@ fn the_explorer_creates_renames_and_trashes_files() {
     assert!(h.state().documents().is_empty());
     assert!(h.query_by_label("core.rs").is_none());
 }
+
+#[test]
+fn format_on_save_never_holds_a_save_back() {
+    // No language server for a text file: saved at once, as it is.
+    let dir = project();
+    let notes = dir.join("notes.txt");
+    std::fs::write(&notes, "a\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.editor.format_on_save = true);
+    h.state_mut().open_path(notes.clone());
+    settle(&mut h);
+    h.event(Event::Text("b  ".into()));
+    h.run();
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "b  a\n");
+    assert!(!h.state().active_document().unwrap().is_dirty());
+}

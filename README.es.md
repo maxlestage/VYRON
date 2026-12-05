@@ -95,7 +95,7 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 - **Errores en directo**: una onda bajo el texto, el mensaje al final de la línea, el recuento en la barra de estado. El panel *Problemas* (`Ctrl+Mayús+M`) los ordena por archivo; un clic lleva allí. `F8` va al siguiente.
 - **Sugerencias** mientras escribe (o `Ctrl+Espacio`), con la documentación al lado; `Intro` o `Tab` inserta, y el primer parámetro queda seleccionado para reemplazarlo. La firma de la llamada aparece con `(`.
-- **Ir a la definición**: `F12` o `Ctrl+clic`. **Todos los usos**: `Mayús+F12`. **Renombrar en todas partes**: `F2`. **Formatear**: `Mayús+Alt+F`. **Ayuda de un símbolo**: deja el ratón sobre un nombre, o `Ctrl+I`.
+- **Ir a la definición**: `F12` o `Ctrl+clic`. **Todos los usos**: `Mayús+F12`. **Renombrar en todas partes**: `F2`. **Formatear**: `Mayús+Alt+F`, o en cada guardado (*Formatear al guardar* en las preferencias; sin servidor listo, el archivo se guarda tal cual). **Ayuda de un símbolo**: deja el ratón sobre un nombre, o `Ctrl+I`.
 - **Ir al símbolo** (`Ctrl+R`): las funciones, tipos, campos… del archivo, en su orden y con sangría; escribe unas letras, `Intro` te lleva allí.
 - Si el servidor de un lenguaje no está instalado, la barra de estado lo dice; un clic muestra qué instalar, con el comando para copiar o ejecutar directamente en el terminal.
 

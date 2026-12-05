@@ -115,14 +115,34 @@ impl Server {
 /// What a request was for.
 #[derive(Debug, Clone)]
 enum Pending {
-    Completion { doc: u64, start: usize },
-    Hover { doc: u64, range: Range<usize> },
+    Completion {
+        doc: u64,
+        start: usize,
+    },
+    Hover {
+        doc: u64,
+        range: Range<usize>,
+    },
     Definition,
-    References { name: String },
+    References {
+        name: String,
+    },
     Rename,
-    Format { doc: u64, version: u64 },
-    Signature { doc: u64 },
-    Symbols { doc: u64 },
+    Format {
+        doc: u64,
+        version: u64,
+    },
+    Signature {
+        doc: u64,
+    },
+    Symbols {
+        doc: u64,
+    },
+    /// Formatting before a save: the save follows the answer.
+    FormatThenSave {
+        doc: u64,
+        version: u64,
+    },
 }
 
 /// The symbols of a document, for the palette.
@@ -215,6 +235,9 @@ pub(crate) struct LspState {
     pub places: Option<Places>,
     /// The symbols of a document, for Go to Symbol.
     pub symbols: Option<Symbols>,
+    /// The documents waiting for their formatting before being saved, and
+    /// until when.
+    pub format_saves: HashMap<u64, std::time::Instant>,
     /// The window of help about the server of a language.
     pub help: Option<Language>,
     /// Languages already said to have no server.
@@ -557,7 +580,13 @@ impl Workbench {
                     }
                     match result {
                         Ok(v) => self.lsp_answer(s, p, v, ctx),
-                        Err(e) => tracing::debug!("{}: {e}", self.lsp.servers[s].spec.name),
+                        Err(e) => {
+                            tracing::debug!("{}: {e}", self.lsp.servers[s].spec.name);
+                            // Formatting failed: the save goes on all the same.
+                            if let Pending::FormatThenSave { doc, .. } = p {
+                                self.lsp_save_formatted(doc);
+                            }
+                        }
                     }
                 }
             }
@@ -754,6 +783,18 @@ impl Workbench {
                         self.say(Level::Info, t.lsp_formatted.to_owned());
                     }
                 }
+            }
+            Pending::FormatThenSave { doc, version } => {
+                let edits = proto::text_edits(&v);
+                if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc)
+                    && d.buffer.version() == version
+                    && !edits.is_empty()
+                {
+                    let changes = doc_edits(d, &edits, enc);
+                    d.buffer.apply_edits(&changes);
+                }
+                self.lsp_save_formatted(doc);
+                ctx.request_repaint();
             }
             Pending::Symbols { doc } => {
                 if let Some(symbols) = &mut self.lsp.symbols
@@ -1160,6 +1201,59 @@ impl Workbench {
         let at = from_lsp(d, at, enc);
         d.buffer.set_caret(at, false);
         d.view.scroll_to_caret = true;
+    }
+
+    /// Asks the server of a document to format it before it is saved;
+    /// false if it cannot (no server ready, no formatting), and the save
+    /// goes on at once.
+    pub(crate) fn lsp_format_before_save(&mut self, index: usize) -> bool {
+        let Some(s) = self.lsp_server_for(index) else {
+            return false;
+        };
+        self.lsp_sync(index, s);
+        let server = &self.lsp.servers[s];
+        if !matches!(server.state, ServerState::Ready) || !server.caps.formatting {
+            return false;
+        }
+        let doc = &self.docs[index];
+        let path = doc.path.clone().unwrap_or_default();
+        let indent = doc.buffer.indent;
+        let params = proto::formatting(&path, indent.tab_size, indent.insert_spaces);
+        let (id, version) = (doc.id, doc.buffer.version());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        self.lsp.format_saves.insert(id, deadline);
+        let pending = Pending::FormatThenSave { doc: id, version };
+        self.lsp_request(s, "textDocument/formatting", params, pending);
+        true
+    }
+
+    /// The formatting before a save came (or failed): the save.
+    fn lsp_save_formatted(&mut self, doc: u64) {
+        if self.lsp.format_saves.remove(&doc).is_some()
+            && let Some(i) = self.index_of(doc)
+        {
+            self.write(i, true);
+        }
+    }
+
+    /// Saves the documents whose server took too long to format them.
+    pub(crate) fn lsp_format_timeouts(&mut self, ctx: &egui::Context) {
+        if self.lsp.format_saves.is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let late: Vec<u64> = self
+            .lsp
+            .format_saves
+            .iter()
+            .filter(|(_, deadline)| **deadline <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        for doc in late {
+            tracing::warn!("formatting before saving took too long: saved as it is");
+            self.lsp_save_formatted(doc);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
 
     pub(crate) fn lsp_format(&mut self) {

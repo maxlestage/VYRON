@@ -689,7 +689,14 @@ impl Workbench {
         if self.docs[index].path.is_none() {
             return self.save_as(index);
         }
-        self.auto_save.quiet.remove(&self.docs[index].id);
+        let id = self.docs[index].id;
+        self.auto_save.quiet.remove(&id);
+        if self.lsp.format_saves.contains_key(&id) {
+            return true; // Already formatting, then saving.
+        }
+        if self.settings.editor.format_on_save && self.lsp_format_before_save(index) {
+            return true;
+        }
         self.write(index, true)
     }
 
@@ -824,6 +831,7 @@ impl Workbench {
         if self.quit_after_save
             && self.dirty_count() == 0
             && !self.docs.iter().any(|d| d.saving.is_some())
+            && self.lsp.format_saves.is_empty()
         {
             self.closing = true;
         }
@@ -1346,6 +1354,7 @@ impl Workbench {
         }
         self.auto_save(&ctx);
         self.check_disk(&ctx);
+        self.lsp_format_timeouts(&ctx);
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
             self.close_sent = true;

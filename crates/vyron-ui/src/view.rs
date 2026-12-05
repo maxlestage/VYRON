@@ -3426,6 +3426,14 @@ fn settings_rows(
         "editor.inline_problems",
         |ui| toggle(ui, &mut d.editor.inline_problems, colors),
     );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_format_on_save,
+        t.d_format_on_save,
+        "editor.format_on_save",
+        |ui| toggle(ui, &mut d.editor.format_on_save, colors),
+    );
     // Files.
     rows.row(
         ui,

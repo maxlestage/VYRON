@@ -98,6 +98,8 @@ pub struct EditorSettings {
     /// The errors and warnings of the language server are written at the
     /// end of their line.
     pub inline_problems: bool,
+    /// Formats the document with its language server before saving it.
+    pub format_on_save: bool,
 }
 
 impl Default for EditorSettings {
@@ -115,6 +117,7 @@ impl Default for EditorSettings {
             highlight_occurrences: true,
             auto_close: true,
             inline_problems: true,
+            format_on_save: false,
         }
     }
 }
