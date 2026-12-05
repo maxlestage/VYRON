@@ -1010,3 +1010,42 @@ fn tabs_are_dragged_into_place() {
         "the tab dragged is shown"
     );
 }
+
+#[test]
+fn regular_expressions_find_and_replace() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("a=1, bé=22, c".into()));
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+
+    h.state_mut().run(CommandId::Replace);
+    h.run();
+    h.event(Event::Text("(\\w+)=(".into()));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Regular expression ($1 in the replacement)")
+        .click();
+    h.run();
+    // Not finished: the expression cannot be read, and says why.
+    let bad = h.get_by_label("Invalid expression");
+    assert!(bad.rect().width() > 0.0);
+    // Find again: the field takes the keyboard, its text selected.
+    h.state_mut().run(CommandId::Find);
+    h.run();
+    h.event(Event::Text("(\\w+)=(\\d+)".into()));
+    h.run();
+    h.get_by_label("? of 2");
+
+    // The second field of the bar: the replacement.
+    h.get_all_by_role(Role::TextInput).nth(1).unwrap().click();
+    h.run();
+    h.event(Event::Text("${2}:$1".into()));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Replace all").click();
+    h.run();
+    assert_eq!(text(&h), "1:a, 22:bé, c");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "a=1, bé=22, c", "one step");
+}

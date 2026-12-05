@@ -2,6 +2,7 @@
 //!
 //! Positions are counted in characters, as everywhere in the editor.
 
+use regex::{Regex, RegexBuilder};
 use std::ops::Range;
 
 /// What to look for, and how.
@@ -13,6 +14,9 @@ pub struct Query {
     pub case_sensitive: bool,
     /// Only whole words: `id` is not found in `width`.
     pub whole_word: bool,
+    /// The text is a regular expression: `\d+`, `fn (\w+)`; the
+    /// replacement can then give back what the groups caught, `$1`, `${name}`.
+    pub regex: bool,
 }
 
 /// The most matches looked for, so that a search for `e` in a huge file
@@ -41,8 +45,44 @@ impl Query {
         self.text.is_empty()
     }
 
+    /// The regular expression of the query, or why it cannot be one.
+    fn compiled(&self) -> Result<Regex, String> {
+        let pattern = if self.whole_word {
+            format!(r"\b(?:{})\b", self.text)
+        } else {
+            self.text.clone()
+        };
+        RegexBuilder::new(&pattern)
+            .case_insensitive(!self.case_sensitive)
+            .multi_line(true)
+            .size_limit(1 << 22)
+            .build()
+            .map_err(|e| match e {
+                regex::Error::Syntax(s) => {
+                    let last = s.lines().last().unwrap_or_default().trim();
+                    last.strip_prefix("error: ").unwrap_or(last).to_owned()
+                }
+                other => other.to_string(),
+            })
+    }
+
+    /// Why the regular expression is wrong, if it is one and it is.
+    pub fn error(&self) -> Option<String> {
+        (self.regex && !self.text.is_empty())
+            .then(|| self.compiled().err())
+            .flatten()
+    }
+
     /// Where the query is found in `chars`, in order, without overlaps.
     pub fn find_in(&self, chars: &[char]) -> Vec<Range<usize>> {
+        if self.regex {
+            let text: String = chars.iter().collect();
+            return self
+                .regex_matches(&text)
+                .into_iter()
+                .map(|(r, _)| r)
+                .collect();
+        }
         let needle: Vec<char> = self.text.chars().collect();
         let n = needle.len();
         let mut found = Vec::new();
@@ -76,6 +116,82 @@ impl Query {
         let chars: Vec<char> = text.chars().collect();
         self.find_in(&chars)
     }
+
+    /// The matches of a regular expression, in characters, with where they
+    /// start in bytes; empty matches are left out.
+    fn regex_matches(&self, text: &str) -> Vec<(Range<usize>, usize)> {
+        let Ok(re) = self.compiled() else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        // Bytes to characters, counted as the matches go forward.
+        let (mut byte, mut char) = (0, 0);
+        let mut to_char = |b: usize| {
+            char += text[byte..b].chars().count();
+            byte = b;
+            char
+        };
+        for m in re.find_iter(text) {
+            if m.is_empty() {
+                continue;
+            }
+            let start = to_char(m.start());
+            let end = to_char(m.end());
+            found.push((start..end, m.start()));
+            if found.len() >= MAX_MATCHES {
+                break;
+            }
+        }
+        found
+    }
+
+    /// What each match of `text` becomes: the replacement as it is, or, for
+    /// a regular expression, with `$1`, `${name}`, `\n` and `\t` filled in.
+    pub fn replacements(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
+        if !self.regex {
+            return self
+                .find(text)
+                .into_iter()
+                .map(|r| (r, with.to_owned()))
+                .collect();
+        }
+        let Ok(re) = self.compiled() else {
+            return Vec::new();
+        };
+        let with = unescape(with);
+        self.regex_matches(text)
+            .into_iter()
+            .filter_map(|(r, byte)| {
+                let caps = re.captures_at(text, byte)?;
+                let mut out = String::new();
+                caps.expand(&with, &mut out);
+                Some((r, out))
+            })
+            .collect()
+    }
+}
+
+/// `\n` and `\t` in a replacement are a line break and a tab; `\\` is `\`.
+fn unescape(with: &str) -> String {
+    let mut out = String::with_capacity(with.len());
+    let mut chars = with.chars();
+    while let Some(c) = chars.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('\\') => out.push('\\'),
+            Some(other) => {
+                out.push('\\');
+                out.push(other);
+            }
+            None => out.push('\\'),
+        }
+    }
+    out
 }
 
 /// The match to go to from `at`: the first that starts at or after it (or
@@ -124,6 +240,55 @@ mod tests {
         assert_eq!(Query::new("aa").find("aaaa"), [0..2, 2..4]);
         assert!(Query::new("").find("abc").is_empty());
         assert!(Query::new("abcd").find("abc").is_empty());
+    }
+
+    fn re(text: &str) -> Query {
+        Query {
+            regex: true,
+            ..Query::new(text)
+        }
+    }
+
+    #[test]
+    fn regular_expressions() {
+        assert_eq!(re(r"\d+").find("a1 é22 333"), [1..2, 4..6, 7..10]);
+        assert_eq!(
+            re("^b").find("ab\nbc"),
+            vec![3..4],
+            "^ is the start of a line"
+        );
+        assert_eq!(
+            re("x*").find("abc"),
+            Vec::<Range<usize>>::new(),
+            "no empty match"
+        );
+        assert_eq!(re("AB").find("ab"), vec![0..2], "case aside by default");
+        let q = Query {
+            whole_word: true,
+            ..re("i[a-z]")
+        };
+        assert_eq!(q.find("id width if"), [0..2, 9..11]);
+        assert_eq!(re("(").error().as_deref(), Some("unclosed group"));
+        assert!(re("(").find("(").is_empty());
+        assert_eq!(Query::new("(").error(), None, "not a regular expression");
+    }
+
+    #[test]
+    fn replacements_fill_in_the_groups() {
+        let q = re(r"(\w+)=(?P<v>\d+)");
+        assert_eq!(
+            q.replacements("é=1, b=22", "${v}=$1"),
+            [(0..3, "1=é".to_owned()), (5..9, "22=b".to_owned())]
+        );
+        assert_eq!(
+            re(", ").replacements("a, b", r"\n\t\\"),
+            [(1..3, "\n\t\\".to_owned())]
+        );
+        assert_eq!(
+            Query::new("$").replacements("a$", "$1"),
+            [(1..2, "$1".to_owned())],
+            "as it is"
+        );
     }
 
     #[test]

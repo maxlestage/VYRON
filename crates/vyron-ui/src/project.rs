@@ -39,6 +39,8 @@ pub struct ProjectSearch {
     pub case_sensitive: bool,
     /// Whole words only.
     pub whole_word: bool,
+    /// The query is a regular expression.
+    pub regex: bool,
     /// The field takes the keyboard at the next frame.
     pub focus: bool,
     /// The query of the results shown, or being searched.
@@ -149,13 +151,14 @@ impl Workbench {
             text: self.search.query.clone(),
             case_sensitive: self.search.case_sensitive,
             whole_word: self.search.whole_word,
+            regex: self.search.regex,
         };
         let wanted = Some((root.clone(), query.clone()));
         if self.search.searched == wanted {
             return;
         }
         self.search.searched = wanted;
-        if query.text.chars().count() < 2 {
+        if query.text.chars().count() < 2 || query.error().is_some() {
             self.search.job = None;
             self.search.results = None;
             return;
@@ -213,7 +216,7 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             TextEdit::singleline(&mut wb.search.query)
                 .hint_text(t.project_search_hint)
                 .font(FontId::proportional(13.5))
-                .desired_width(ui.available_width() - 2.0 * 28.0)
+                .desired_width(ui.available_width() - 3.0 * 28.0)
                 .margin(Margin::symmetric(6, 5))
                 .id(id),
         );
@@ -234,6 +237,13 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         {
             wb.search.whole_word ^= true;
         }
+        let regex = wb.search.regex;
+        if icon_button(ui, crate::find::REGEX, t.use_regex, 24.0, regex, colors)
+            .on_hover_text(t.use_regex)
+            .clicked()
+        {
+            wb.search.regex ^= true;
+        }
     });
     wb.search_if_changed();
     ui.add_space(8.0);
@@ -248,6 +258,20 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             None => String::new(),
         }
     };
+    let error = Query {
+        text: wb.search.query.clone(),
+        regex: wb.search.regex,
+        ..Query::default()
+    }
+    .error();
+    if let Some(error) = error {
+        ui.label(
+            RichText::new(format!("{} : {error}", t.bad_regex))
+                .size(12.0)
+                .color(colors.error),
+        );
+        return;
+    }
     ui.label(RichText::new(status).size(12.0).color(colors.text_muted));
     if let Some(found) = wb.search.results.clone()
         && found.truncated

@@ -20,6 +20,8 @@ const ARROW_UP: &str = "\u{EAA1}";
 const ARROW_DOWN: &str = "\u{EA9A}";
 const CASE: &str = "\u{EAB1}";
 const WORD: &str = "\u{EB7E}";
+/// The `.*` of regular expressions.
+pub(crate) const REGEX: &str = "\u{EB38}";
 const REPLACE: &str = "\u{EB3D}";
 const REPLACE_ALL: &str = "\u{EB3C}";
 
@@ -43,6 +45,8 @@ pub struct FindState {
     pub case_sensitive: bool,
     /// Whole words only.
     pub whole_word: bool,
+    /// The query is a regular expression.
+    pub regex: bool,
     /// The field of the replacement is shown.
     pub show_replace: bool,
     /// The query field takes the keyboard at the next frame.
@@ -57,6 +61,7 @@ impl FindState {
             text: self.query.clone(),
             case_sensitive: self.case_sensitive,
             whole_word: self.whole_word,
+            regex: self.regex,
         }
     }
 
@@ -182,8 +187,23 @@ impl Workbench {
         let doc = &mut self.docs[index];
         let matches = find.matches(doc);
         if let Some(i) = current(&matches, doc) {
-            doc.buffer
-                .replace_ranges(std::slice::from_ref(&matches[i]), &find.replace);
+            let query = find.query();
+            if query.regex {
+                // What the groups caught, in this match.
+                let text = doc.buffer.text();
+                let with = query
+                    .replacements(&text, &find.replace)
+                    .into_iter()
+                    .find(|(r, _)| *r == matches[i])
+                    .map(|(_, w)| w);
+                if let Some(with) = with {
+                    doc.buffer
+                        .replace_ranges(std::slice::from_ref(&matches[i]), &with);
+                }
+            } else {
+                doc.buffer
+                    .replace_ranges(std::slice::from_ref(&matches[i]), &find.replace);
+            }
         }
         self.find_step(true);
     }
@@ -201,7 +221,13 @@ impl Workbench {
         if matches.is_empty() {
             return;
         }
-        doc.buffer.replace_ranges(&matches, &find.replace);
+        let query = find.query();
+        if query.regex {
+            let edits = query.replacements(&doc.buffer.text(), &find.replace);
+            doc.buffer.apply_edits(&edits);
+        } else {
+            doc.buffer.replace_ranges(&matches, &find.replace);
+        }
         doc.view.scroll_to_caret = true;
         let text = fill(self.strings().replaced, &[&matches.len()]);
         self.say(Level::Info, text);
@@ -292,7 +318,7 @@ pub fn bar(
                 {
                     find.show_replace ^= true;
                 }
-                let field = ui.available_width() - 4.0 * 28.0 - 70.0;
+                let field = ui.available_width() - 5.0 * 28.0 - 70.0;
                 let id = Id::unique("vyron-find-query");
                 let r = ui.add(
                     TextEdit::singleline(&mut find.query)
@@ -335,8 +361,17 @@ pub fn bar(
                 {
                     find.whole_word ^= true;
                 }
+                if icon_button(ui, REGEX, t.use_regex, 24.0, find.regex, colors)
+                    .on_hover_text(t.use_regex)
+                    .clicked()
+                {
+                    find.regex ^= true;
+                }
+                let error = find.query().error();
                 let count = if find.query.is_empty() {
                     String::new()
+                } else if error.is_some() {
+                    t.bad_regex.to_owned()
                 } else if matches.is_empty() {
                     t.no_matches.to_owned()
                 } else {
@@ -352,7 +387,10 @@ pub fn bar(
                     vec2(66.0, 24.0),
                     Layout::right_to_left(Align::Center),
                     |ui| {
-                        ui.label(RichText::new(count).size(11.5).color(color));
+                        let r = ui.label(RichText::new(count).size(11.5).color(color));
+                        if let Some(error) = &error {
+                            r.on_hover_text(error);
+                        }
                     },
                 );
                 if icon_button(ui, ARROW_UP, t.previous_match, 24.0, false, colors)
