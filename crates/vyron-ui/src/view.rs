@@ -276,6 +276,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::CloseOtherTabs,
             CommandId::CloseSavedTabs,
             CommandId::CloseAllTabs,
+            CommandId::ReopenClosedTab,
             CommandId::CloseFolder,
         ] {
             item(ui, wb, t, c);

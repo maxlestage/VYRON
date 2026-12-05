@@ -39,6 +39,7 @@ const TOPICS: &[Topic] = &[
             C::CommandPalette,
             C::GoToFile,
             C::ShowExplorer,
+            C::ReopenClosedTab,
             C::OpenSettings,
             C::ToggleTheme,
         ],

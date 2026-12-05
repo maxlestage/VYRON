@@ -34,6 +34,8 @@ pub enum CommandId {
     CloseSavedTabs,
     /// Close every tab.
     CloseAllTabs,
+    /// Open again the last file whose tab was closed, the caret where it was.
+    ReopenClosedTab,
     /// Close the project folder.
     CloseFolder,
     /// Leave VYRON.
@@ -198,7 +200,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 92] = [
+    pub const ALL: [CommandId; 93] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -211,6 +213,7 @@ impl CommandId {
         CommandId::CloseOtherTabs,
         CommandId::CloseSavedTabs,
         CommandId::CloseAllTabs,
+        CommandId::ReopenClosedTab,
         CommandId::CloseFolder,
         CommandId::Quit,
         CommandId::Undo,
@@ -308,6 +311,7 @@ impl CommandId {
             CommandId::CloseOtherTabs => "file.close_other_tabs",
             CommandId::CloseSavedTabs => "file.close_saved_tabs",
             CommandId::CloseAllTabs => "file.close_all_tabs",
+            CommandId::ReopenClosedTab => "file.reopen_closed_tab",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",
             CommandId::Undo => "edit.undo",
@@ -403,6 +407,7 @@ impl CommandId {
             CommandId::SaveAs => "Mod+Shift+S",
             CommandId::SaveAll => "Mod+Alt+S",
             CommandId::CloseTab => "Mod+W",
+            CommandId::ReopenClosedTab => "Mod+Shift+T",
             CommandId::Quit => "Mod+Q",
             CommandId::Undo => "Mod+Z",
             CommandId::Redo => "Mod+Shift+Z",

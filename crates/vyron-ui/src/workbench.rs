@@ -213,6 +213,8 @@ pub struct Workbench {
     closing_after_save: HashSet<u64>,
     /// Tabs to close one after the other, asking about their changes.
     close_queue: std::collections::VecDeque<u64>,
+    /// The files of the tabs closed, the last one last, with their caret.
+    closed: Vec<(PathBuf, usize, usize)>,
     quit_after_save: bool,
     pub(crate) closing: bool,
     close_sent: bool,
@@ -318,6 +320,7 @@ impl Workbench {
             confirm: None,
             closing_after_save: HashSet::new(),
             close_queue: Default::default(),
+            closed: Vec::new(),
             quit_after_save: false,
             closing: false,
             close_sent: false,
@@ -787,6 +790,16 @@ impl Workbench {
         self.close_next();
     }
 
+    /// Opens again the last file closed that is not open, and still there.
+    pub fn reopen_closed(&mut self) {
+        while let Some((path, line, column)) = self.closed.pop() {
+            if path.is_file() && !self.docs.iter().any(|d| d.is_file(&path)) {
+                self.open_at(path, line, column);
+                return;
+            }
+        }
+    }
+
     /// Asks about the next document waiting to be closed.
     fn close_next(&mut self) {
         while self.confirm.is_none()
@@ -815,7 +828,15 @@ impl Workbench {
     }
 
     fn remove(&mut self, index: usize) {
-        self.docs.remove(index);
+        let doc = self.docs.remove(index);
+        if let Some(path) = doc.path {
+            let (line, column) = doc.buffer.caret_position();
+            self.closed.retain(|(p, ..)| *p != path);
+            self.closed.push((path, line, column));
+            if self.closed.len() > 30 {
+                self.closed.remove(0);
+            }
+        }
         self.active = match self.active {
             _ if self.docs.is_empty() => None,
             Some(a) if a > index => Some(a - 1),
@@ -1056,6 +1077,7 @@ impl Workbench {
                 let ids = self.tabs_to_close(command, active);
                 self.close_many(ids);
             }
+            CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
             CommandId::Undo => {

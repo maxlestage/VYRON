@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 92],
+    pub commands: [&'static str; 93],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -806,6 +806,7 @@ pub static FR: Strings = Strings {
         "Fermer les autres onglets",
         "Fermer les onglets enregistrés",
         "Fermer tous les onglets",
+        "Rouvrir l'onglet fermé",
         "Fermer le dossier",
         "Quitter",
         "Annuler",
@@ -1355,6 +1356,7 @@ pub static EN: Strings = Strings {
         "Close Other Tabs",
         "Close Saved Tabs",
         "Close All Tabs",
+        "Reopen Closed Tab",
         "Close Folder",
         "Quit",
         "Undo",
@@ -1904,6 +1906,7 @@ pub static ES: Strings = Strings {
         "Cerrar las demás pestañas",
         "Cerrar las pestañas guardadas",
         "Cerrar todas las pestañas",
+        "Reabrir la pestaña cerrada",
         "Cerrar carpeta",
         "Salir",
         "Deshacer",
