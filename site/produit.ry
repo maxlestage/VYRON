@@ -21,6 +21,7 @@ use client/timeline as histoire
 use client/guide as guide
 use client/marge as marge
 use client/galerie as galerie
+use client/installer as installer
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -131,6 +132,27 @@ fn telechargement(lang) = do
         div({class: "card-icon"}, [icones.telecharger])
         h3([c.dl_prevu_titre])
         ul({class: "check-list"} c.dl_prevu.map { |x| li([icones.coche x]) })
+      ])
+    ])
+  ])
+end
+
+## The test builds the CI makes on every change, and how to build VYRON.
+fn essai_installer(lang) = do
+  c = contenu.contenu(lang)
+  sections.bloc("essayer" "section-tryout" [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.vt_eyebrow])
+      h2({class: "section-title reveal" id: "titre-essayer" style: {"--i": 1}}, [c.vt_titre])
+      p({class: "section-lead reveal" style: {"--i": 2}}, [c.vt_lead])
+    ])
+    div({class: "tryout"}, [
+      div({class: "reveal"}, [island(installer.component {textes: c.installer})])
+      div({class: "card build-card reveal" style: {"--i": 2}}, [
+        h3([c.vt_compiler_titre])
+        p([c.vt_compiler_texte])
+        h("pre" {class: "in-cmd"}, [h("code", c.vt_compiler.map { |l| span({class: "in-line"}, [span({class: "in-prompt" "aria-hidden": "true"}, ["$ "]) l]) })])
+        p({class: "muted small"}, [c.vt_compiler_note])
       ])
     ])
   ])
@@ -337,7 +359,7 @@ fn _sujet(lang chemin) = do
     "/architecture" -> [sections.architecture(seul) sections.decisions(t)]
     "/performance" -> [sections.performances(seul) sections.mesures(t) budget_image(lang)]
     "/security" -> [sections.securite(seul)]
-    "/download" -> [telechargement(lang) sections.plateformes(t)]
+    "/download" -> [telechargement(lang) essai_installer(lang) sections.plateformes(t)]
     "/roadmap" -> [parcours_route(lang) apercu_phase1(lang) galerie_phase1(lang) sections.feuille_criteres(t)]
     "/faq" -> [questions(lang) guide_f1(lang)]
     _ -> [a_propos(lang)]

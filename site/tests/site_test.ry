@@ -8,6 +8,8 @@ use ../client/guide
 use ../client/marge
 use ../client/galerie
 use ../client/taille
+use ../client/installer
+use ../contenu
 use ../textes
 
 test "the home page answers in French, English and Spanish"
@@ -459,4 +461,31 @@ test "the size island chooses a size, with the arrows too, and keeps its bars in
   assert_eq(taille.update(e taille.Touche("ArrowUp")).choisi 1)
   assert_eq(taille.largeur(250 500) 50)
   assert_eq(taille.largeur(900 500) 100)
+end
+
+test "the download page shows how to try a test build and how to build VYRON, in three languages"
+  fr = client.get("/download").body
+  assert(fr.contains("data-component=\"installer\"") "the island")
+  assert(fr.contains("Une version de test à chaque modification.") "its title in French")
+  assert(fr.contains("Pas encore de version officielle.") "no official release yet")
+  assert(fr.contains("cargo run --release -p vyron-app") "how to build VYRON")
+  assert(client.get("/en/download").body.contains("A test build for every change.") "in English")
+  assert(client.get("/es/download").body.contains("Una versión de prueba con cada cambio.") "in Spanish")
+  ["fr" "en" "es"].each { |l|
+    t = contenu.contenu(l).installer
+    assert_eq(t.systemes.map { |s| s.fichier }, ["vyron-linux-x86_64.zip" "vyron-windows-x86_64.zip" "vyron-macos-arm64.zip" "vyron-macos-x86_64.zip"])
+    assert(t.systemes[0].note.contains("glibc 2.43") "the C library the Linux build needs")
+    assert(t.url.starts_with("https://github.com/maxlestage/VYRON/actions/workflows/ci.yml") "the runs of the CI")
+  }
+end
+
+test "the install island goes from one system to the next, and around"
+  t = {systemes: [{nom: "a"} {nom: "b"} {nom: "c"} {nom: "d"}]}
+  e = installer.init({textes: t})
+  assert_eq(e.os 0)
+  assert_eq(installer.update(e installer.Choisir(2)).os 2)
+  assert_eq(installer.update(e installer.Touche("ArrowLeft")).os 3)
+  assert_eq(installer.update(installer.update(e installer.Choisir(3)) installer.Touche("ArrowRight")).os 0)
+  assert_eq(installer.update(e installer.Touche("End")).os 3)
+  assert_eq(installer.update(installer.update(e installer.Choisir(2)) installer.Touche("Home")).os 0)
 end

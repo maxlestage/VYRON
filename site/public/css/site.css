@@ -916,6 +916,37 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 @keyframes m-fill { from { transform: scaleX(0); } }
 @supports (animation-timeline: view()) { .m-fill { animation: m-fill linear both; animation-timeline: view(); animation-range: entry 20% cover 45%; } }
 
+/* Test builds of VYRON */
+.tryout { display: grid; gap: 20px; align-items: start; }
+.tryout > * { min-width: 0; }
+@media (min-width: 960px) { .tryout { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; } }
+.installer { display: grid; gap: 16px; padding: 18px; border-radius: var(--radius); border: 1px solid var(--line-2); background: rgba(255,255,255,.025); }
+.in-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+@media (min-width: 560px) { .in-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.in-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 52px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); color: var(--muted); font: 500 .78rem var(--sans); text-align: left; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+.in-tab strong { color: var(--text); font-size: .9rem; }
+.in-tab:hover { background: rgba(124,248,255,.08); }
+.in-tab.on { border-color: var(--cyan); background: rgba(124,248,255,.12); color: var(--text); }
+.in-tab:focus-visible, .in-go:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.in-body { display: grid; gap: 12px; }
+.in-file { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; }
+.in-file code { font: 600 .9rem var(--mono); color: var(--cyan); overflow-wrap: anywhere; }
+.in-size { color: var(--muted); font-size: .84rem; }
+.in-steps { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; color: var(--text); font-size: .92rem; line-height: 1.5; }
+.in-steps li::marker { color: var(--cyan); font-weight: 700; }
+.in-cmd { margin: 0; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: #0a0b12; overflow-x: auto; }
+.in-cmd code { display: grid; gap: 4px; font: .82rem/1.5 var(--mono); color: var(--text); }
+.in-line { white-space: pre-wrap; overflow-wrap: anywhere; }
+.in-prompt { color: var(--green); user-select: none; }
+.in-note { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,209,102,.35); background: rgba(255,209,102,.07); font-size: .86rem; line-height: 1.5; color: var(--text); }
+.in-ico { flex: none; display: grid; place-items: center; width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--yellow); color: #1a1405; font-weight: 800; font-size: .8rem; }
+.in-foot { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.in-foot p { margin: 0; color: var(--muted); font-size: .82rem; line-height: 1.5; }
+.in-go { justify-self: start; max-width: 100%; text-align: center; }
+.build-card { display: grid; gap: 12px; }
+.build-card h3, .build-card p { margin: 0; }
+.small { font-size: .84rem; }
+
 /* Opening a file, by size */
 .split-taille { margin: 8px 0 36px; }
 .taille { display: grid; gap: 16px; padding: 18px; border-radius: var(--radius); border: 1px solid var(--line-2); background: rgba(255,255,255,.025); }
