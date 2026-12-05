@@ -45,11 +45,20 @@ fn _perdu(l) = {
   }
 }
 
+## On GitHub Pages there is one 404 page for every address, the French one.
+## For an address in English or Spanish, it goes to the 404 page of that
+## language, the address typed carried after the #; that page puts it back in
+## the address bar, so the page suggested is found from it. Never for an
+## address that is already a 404 page: no loop.
+aiguillage = raw("<script>var p=location.pathname,m=p.match(/^([/][^/]+)?[/](en|es)[/]/);if(m&&!/404[.]html$/.test(p))location.replace(m[0]+\"404.html#\"+p+location.search)</script>")
+retour = raw("<script>if(location.hash.slice(0,2)==\"#/\")history.replaceState(null,\"\",location.hash.slice(1))</script>")
+
 fn introuvable(lang) = do
   t = textes.textes(lang)
   langues = {fr: _perdu("fr") en: _perdu("en") es: _perdu("es")}
   mise_en_page.document(lang "/" mise_en_page.reglages({title: Some("404 · VYRON") status: 404}) [
     section({class: "section not-found"}, [
+      if lang == "fr" then aiguillage else retour
       div({class: "nf-stars" "aria-hidden": "true"}, (0..18).map { |i| span({style: {"--i": i "--x": "{i * 47 % 100}%" "--y": "{i * 29 % 100}%"}}, []) })
       div({class: "wrap narrow center"}, [
         p({class: "big-404" "aria-hidden": "true"}, [span({class: "d4"}, ["4"]) span({class: "zero"}, [span({class: "zero-orbit"}, []) icones.logo]) span({class: "d4 r"}, ["4"])])

@@ -10,6 +10,7 @@ use ../client/galerie
 use ../client/taille
 use ../client/installer
 use ../client/reglages
+use ../client/perdu
 use ../contenu
 use ../textes
 
@@ -571,4 +572,20 @@ test "the footer is complete in every language: the same links, each with a name
     t = textes.textes(l)
     assert(not (t.liens_site + t.liens_dev + t.liens_eco).any { |[_ y]| trim(y) == "" } "a name for every link in {l}")
   }
+end
+
+test "the 404 page suggests a page from its address or from its name in the language"
+  pages = fn(l) = contenu.ordre.map { |o|
+    pg = contenu.page_info(l o)
+    {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
+  }
+  slug = fn(x) = match x
+    Some(pg) -> pg.slug
+    None -> ""
+  end
+  assert_eq(slug(perdu.proche(pages("es") "descarga")), "download")
+  assert_eq(slug(perdu.proche(pages("fr") "fonctionalites")), "features")
+  assert_eq(slug(perdu.proche(pages("en") "featurs")), "features")
+  assert_eq(slug(perdu.proche(pages("es") "hoja-de-ruta")), "roadmap")
+  assert_eq(slug(perdu.proche(pages("fr") "zzz")), "")
 end

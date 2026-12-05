@@ -13,11 +13,16 @@ fn _paires(texte) = do
   if len(l) < 2 then [] else (0..len(l) - 2).map { |i| l[i] + l[i + 1] }
 end
 
-## The page that shares the most pairs of letters with the word, if it shares enough.
-fn _proche(pages mot) = do
+## How many pairs of letters a word shares with what a page is called.
+fn _communes(tape texte) = len(_paires(texte).filter { |x| tape.contains(x) })
+
+## The page that shares the most pairs of letters with the word, if it shares
+## enough: with its address ("download") or with its name in the language of
+## the address ("Descargar", "Fonctionnalités").
+fn proche(pages mot) = do
   tape = _paires(mot)
   [meilleure score] = pages.fold([None 0]) { |[m s] page|
-    n = len(_paires(page.slug).filter { |x| tape.contains(x) })
+    n = max(_communes(tape page.slug) _communes(tape page.nom))
     if n > s then [Some(page) n] else [m s]
   }
   if score >= 2 then meilleure else None
@@ -29,7 +34,7 @@ fn update(etat message) = match message
     avant = mots.take(max(0 len(mots) - 1))
     lang = if avant.contains("en") then "en" else if avant.contains("es") then "es" else "fr"
     l = etat.langues[lang]
-    {..etat t: l.textes pages: l.pages chemin: loc.path proche: _proche(l.pages unwrap_or(mots.last ""))}
+    {..etat t: l.textes pages: l.pages chemin: loc.path proche: proche(l.pages unwrap_or(mots.last ""))}
   end
 end
 

@@ -45,6 +45,10 @@ for path in $extra; do
 done
 # A page that is not there.
 curl -s -o 404.html "$host/404" || true
+# The same page in English and in Spanish: the French one sends there.
+mkdir -p en es
+curl -s -o en/404.html "$host/en/404" || true
+curl -s -o es/404.html "$host/es/404" || true
 
 # Every path of the site starts with BASE.
 find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.webmanifest' \) -print0 |

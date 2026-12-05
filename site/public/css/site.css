@@ -1493,10 +1493,15 @@ body { font-size: 17px; }
 .pager-body strong { font-size: 1.15rem; }
 .pager-title { color: var(--muted); font-size: .92rem; }
 .pager-ico { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 14px; color: #fff; background: linear-gradient(140deg, hsl(var(--h) 95% 62%), hsl(calc(var(--h) + 48) 95% 58%)); }
-.pager-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 28px; }
-.pager-dots a { display: block; width: 12px; height: 12px; border-radius: 50%; background: hsl(var(--h) 80% 60% / .35); transition: transform .4s var(--spring), background .3s; }
-.pager-dots a:hover { transform: scale(1.5); background: hsl(var(--h) 95% 65%); }
-.pager-dots a[aria-current="page"] { width: 30px; border-radius: 6px; background: hsl(var(--h) 95% 65%); box-shadow: 0 0 18px hsl(var(--h) 95% 60% / .8); }
+.pager-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: 0; max-width: 168px; margin: 28px auto 0; padding: 0; list-style: none; }
+/* Each dot is a target of 24 by 24 pixels, the dot itself drawn inside. */
+.pager-dots a { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; }
+.pager-dots a::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: hsl(var(--h) 80% 60% / .35); transition: transform .4s var(--spring), background .3s; }
+.pager-dots a:hover::before { transform: scale(1.5); background: hsl(var(--h) 95% 65%); }
+.pager-dots a[aria-current="page"]::before { width: 20px; border-radius: 5px; background: hsl(var(--h) 95% 65%); box-shadow: 0 0 18px hsl(var(--h) 95% 60% / .8); }
+.pager-dots a[aria-current="page"]:hover::before { transform: none; }
+@media (min-width: 360px) { .pager-dots { max-width: none; } }
+@media (min-width: 600px) { .pager-dots { gap: 4px; } }
 
 /* ── Questions ─────────────────────────────────────────────────────── */
 
