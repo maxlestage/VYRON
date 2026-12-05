@@ -2560,6 +2560,7 @@ enum Choice {
     File(PathBuf),
     Line(usize, usize),
     Task(usize),
+    Symbol(usize),
 }
 
 /// A line of the palette.
@@ -2621,6 +2622,52 @@ fn palette_items(
                     detail: list[i].command.clone(),
                     keys: None,
                     choice: Choice::Task(i),
+                })
+                .collect();
+            (items, None)
+        }
+        Mode::Symbols => {
+            let doc = wb.active_document().map(|d| d.id);
+            let Some(symbols) = wb.lsp.symbols.as_ref().filter(|s| Some(s.doc) == doc) else {
+                return (Vec::new(), None);
+            };
+            let Some(list) = &symbols.list else {
+                return (Vec::new(), Some(t.symbols_loading.to_owned()));
+            };
+            if list.is_empty() {
+                return (Vec::new(), Some(t.symbols_none.to_owned()));
+            }
+            // In the order of the file, indented, until something is typed.
+            let tree = state.query.trim().is_empty();
+            let indexed: Vec<_> = list.iter().enumerate().collect();
+            let items = filter(&state.query, &indexed, |(_, s)| s.name.as_str())
+                .into_iter()
+                .map(|&(i, s)| {
+                    let kind = (s.kind as usize)
+                        .checked_sub(1)
+                        .and_then(|k| t.symbol_kinds.get(k))
+                        .copied()
+                        .unwrap_or_default();
+                    let indent = if tree {
+                        "    ".repeat(s.depth)
+                    } else {
+                        String::new()
+                    };
+                    let mut detail = format!(":{}", s.at.line + 1);
+                    if !tree && !s.container.is_empty() {
+                        detail = format!("{}  {detail}", s.container);
+                    }
+                    Item {
+                        category: if kind.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{indent}{kind}:")
+                        },
+                        name: s.name.clone(),
+                        detail,
+                        keys: None,
+                        choice: Choice::Symbol(i),
+                    }
                 })
                 .collect();
             (items, None)
@@ -2694,6 +2741,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Files => t.files_hint,
         Mode::Line => t.command(CommandId::GoToLine),
         Mode::Tasks => t.tasks_hint,
+        Mode::Symbols => t.symbols_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -2893,6 +2941,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                     d.view.scroll_to_caret = true;
                 }
             }
+            Choice::Symbol(i) => wb.lsp_go_to_symbol(i),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {
                     wb.run_task(task);
@@ -3703,5 +3752,76 @@ mod tests {
         assert_eq!(human_size(12), "12 B");
         assert_eq!(human_size(2048), "2.0 KB");
         assert_eq!(human_size(5 * 1024 * 1024 + 1), "5.0 MB");
+    }
+
+    #[test]
+    fn symbols_are_listed_then_reached() {
+        use vyron_lsp::proto::{Encoding, Position, Symbol};
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let t = wb.strings();
+        wb.new_document();
+        wb.docs[0]
+            .buffer
+            .insert("fn main() {}\n\nstruct Workbench {\n    fn new() {}\n}\n");
+        let doc = wb.docs[0].id;
+        let symbol = |name: &str, kind, container: &str, depth, line, character| Symbol {
+            name: name.to_owned(),
+            kind,
+            container: container.to_owned(),
+            depth,
+            at: Position { line, character },
+        };
+        let mut state = PaletteState {
+            mode: Mode::Symbols,
+            ..PaletteState::default()
+        };
+        assert!(
+            palette_items(&mut wb, &mut state, t).0.is_empty(),
+            "none asked"
+        );
+        wb.lsp.symbols = Some(crate::lsp::Symbols {
+            doc,
+            enc: Encoding::default(),
+            list: None,
+        });
+        assert_eq!(
+            palette_items(&mut wb, &mut state, t).1.as_deref(),
+            Some(t.symbols_loading)
+        );
+        wb.lsp.symbols.as_mut().unwrap().list = Some(vec![
+            symbol("main", 12, "", 0, 0, 3),
+            symbol("Workbench", 23, "", 0, 2, 7),
+            symbol("new", 6, "Workbench", 1, 3, 7),
+        ]);
+        let (items, note) = palette_items(&mut wb, &mut state, t);
+        assert!(note.is_none());
+        let shown: Vec<_> = items
+            .iter()
+            .map(|i| (i.category.as_str(), i.name.as_str(), i.detail.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Function:", "main", ":1"),
+                ("Struct:", "Workbench", ":3"),
+                ("    Method:", "new", ":4"),
+            ],
+            "in the order of the file, indented"
+        );
+        state.query = "new".into();
+        let (items, _) = palette_items(&mut wb, &mut state, t);
+        assert_eq!(items[0].detail, "Workbench  :4", "found: where it is");
+        assert_eq!(items[0].category, "Method:");
+        let Choice::Symbol(i) = items[0].choice else {
+            panic!("a symbol");
+        };
+        wb.lsp_go_to_symbol(i);
+        assert_eq!(wb.docs[0].buffer.caret_position(), (3, 7));
+        wb.lsp.symbols.as_mut().unwrap().list = Some(Vec::new());
+        assert_eq!(
+            palette_items(&mut wb, &mut state, t).1.as_deref(),
+            Some(t.symbols_none)
+        );
     }
 }

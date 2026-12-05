@@ -196,6 +196,10 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "references": {},
                 "rename": { "prepareSupport": false },
                 "formatting": {},
+                "documentSymbol": {
+                    "hierarchicalDocumentSymbolSupport": true,
+                    "symbolKind": { "valueSet": (1..=26).collect::<Vec<u8>>() },
+                },
                 "publishDiagnostics": { "relatedInformation": false },
             },
         },
@@ -289,6 +293,8 @@ pub struct Capabilities {
     pub formatting: bool,
     /// It shows signatures.
     pub signature: bool,
+    /// It lists the symbols of a document.
+    pub symbols: bool,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -335,6 +341,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
         rename: offered(c, "renameProvider"),
         formatting: offered(c, "documentFormattingProvider"),
         signature: offered(c, "signatureHelpProvider"),
+        symbols: offered(c, "documentSymbolProvider"),
         server,
     }
 }
@@ -450,6 +457,73 @@ pub fn kind_name(kind: u64) -> &'static str {
         25 => "type",
         _ => "text",
     }
+}
+
+/// A symbol of a document: a function, a type, a field…
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Symbol {
+    /// Its name.
+    pub name: String,
+    /// Its kind, from 1 (file) to 26 (type parameter), as the protocol
+    /// numbers them.
+    pub kind: u64,
+    /// The symbols it is in, from the outside: `Workbench › new`.
+    pub container: String,
+    /// How deep it is, from 0.
+    pub depth: usize,
+    /// Where its name is.
+    pub at: Position,
+}
+
+/// The symbols of a document, in the order of the text: from a list of
+/// `DocumentSymbol` (a tree) or of `SymbolInformation` (flat).
+pub fn symbols(result: &Value) -> Vec<Symbol> {
+    fn walk(list: &[Value], container: &[String], out: &mut Vec<Symbol>) {
+        for v in list {
+            let Some(name) = v.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            let kind = v.get("kind").and_then(Value::as_u64).unwrap_or(0);
+            let (at, children) = match v.get("selectionRange").or_else(|| v.get("range")) {
+                Some(r) => (range(r).map(|r| r.start), v.get("children")),
+                // `SymbolInformation`: its place, and the name of its container.
+                None => (
+                    v.pointer("/location/range")
+                        .and_then(range)
+                        .map(|r| r.start),
+                    None,
+                ),
+            };
+            let Some(at) = at else {
+                continue;
+            };
+            let mut outer = container.to_vec();
+            if let Some(c) = v.get("containerName").and_then(Value::as_str)
+                && !c.is_empty()
+            {
+                outer.push(c.to_owned());
+            }
+            out.push(Symbol {
+                name: name.to_owned(),
+                kind,
+                container: outer.join(" › "),
+                depth: container.len(),
+                at,
+            });
+            if let Some(children) = children.and_then(Value::as_array) {
+                let mut inner = container.to_vec();
+                inner.push(name.to_owned());
+                walk(children, &inner, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(list) = result.as_array() {
+        walk(list, &[], &mut out);
+    }
+    // The flat lists come in any order.
+    out.sort_by_key(|s| s.at);
+    out
 }
 
 /// A proposal of completion.
@@ -907,6 +981,53 @@ fn plain(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn symbols_of_a_tree_and_of_a_list() {
+        let tree = json!([{
+            "name": "Workbench", "kind": 23,
+            "range": { "start": { "line": 3, "character": 0 }, "end": { "line": 9, "character": 1 } },
+            "selectionRange": { "start": { "line": 3, "character": 11 }, "end": { "line": 3, "character": 20 } },
+            "children": [{
+                "name": "new", "kind": 6,
+                "range": { "start": { "line": 5, "character": 4 }, "end": { "line": 8, "character": 5 } },
+                "selectionRange": { "start": { "line": 5, "character": 11 }, "end": { "line": 5, "character": 14 } },
+            }],
+        }, {
+            "name": "main", "kind": 12,
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 1, "character": 1 } },
+            "selectionRange": { "start": { "line": 0, "character": 3 }, "end": { "line": 0, "character": 7 } },
+        }]);
+        let found = symbols(&tree);
+        let names: Vec<_> = found.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["main", "Workbench", "new"],
+            "in the order of the text"
+        );
+        assert_eq!(found[2].container, "Workbench");
+        assert_eq!(found[2].depth, 1);
+        assert_eq!(
+            found[2].at,
+            Position {
+                line: 5,
+                character: 11
+            }
+        );
+
+        let flat = json!([{
+            "name": "b", "kind": 12, "containerName": "m",
+            "location": { "uri": "file:///a.py", "range": { "start": { "line": 7, "character": 4 }, "end": { "line": 7, "character": 5 } } },
+        }, {
+            "name": "a", "kind": 13,
+            "location": { "uri": "file:///a.py", "range": { "start": { "line": 1, "character": 0 }, "end": { "line": 1, "character": 1 } } },
+        }, { "kind": 12 }]);
+        let found = symbols(&flat);
+        assert_eq!(found.len(), 2, "one without a name is left out");
+        assert_eq!(found[0].name, "a");
+        assert_eq!(found[1].container, "m");
+        assert!(symbols(&Value::Null).is_empty());
+    }
+
     use super::*;
 
     #[test]

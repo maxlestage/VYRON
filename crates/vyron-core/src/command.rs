@@ -38,6 +38,8 @@ pub enum CommandId {
     GoToFile,
     /// Go to a line of the document.
     GoToLine,
+    /// Lists the functions, types… of the document, to go to one.
+    GoToSymbol,
     /// Go to the next block of lines changed since the last commit.
     NextChange,
     /// Go to the previous block of lines changed since the last commit.
@@ -168,7 +170,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 77] = [
+    pub const ALL: [CommandId; 78] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -183,6 +185,7 @@ impl CommandId {
         CommandId::SelectAll,
         CommandId::GoToFile,
         CommandId::GoToLine,
+        CommandId::GoToSymbol,
         CommandId::NextChange,
         CommandId::PreviousChange,
         CommandId::Find,
@@ -265,6 +268,7 @@ impl CommandId {
             CommandId::SelectAll => "edit.select_all",
             CommandId::GoToFile => "go.file",
             CommandId::GoToLine => "go.line",
+            CommandId::GoToSymbol => "go.symbol",
             CommandId::NextChange => "go.next_change",
             CommandId::PreviousChange => "go.previous_change",
             CommandId::Find => "edit.find",
@@ -349,6 +353,7 @@ impl CommandId {
             CommandId::SelectAll => "Mod+A",
             CommandId::GoToFile => "Mod+P",
             CommandId::GoToLine => "Ctrl+G",
+            CommandId::GoToSymbol => "Mod+R",
             CommandId::Find => "Mod+F",
             CommandId::Replace => "Mod+Alt+F",
             CommandId::FindNext => "F3",
