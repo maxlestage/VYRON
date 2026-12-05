@@ -115,6 +115,7 @@ A language server reads your code like the compiler does. VYRON starts one for e
 - **Suggestions** as you type (or `Ctrl+Space`), with the documentation beside them; `Enter` or `Tab` inserts, and the first parameter is selected, ready to be replaced. The signature of the call shows on `(`.
 - **Go to the definition**: `F12` or `Ctrl+click`. **Every use**: `Shift+F12`. **Rename everywhere**: `F2`. **Format**: `Shift+Alt+F`, or at each save (*Format on save* in the preferences; with no server ready, the file is saved as it is). **Help on a symbol**: rest the mouse on a name, or `Ctrl+I`.
 - **Go to Symbol** (`Ctrl+R`): the functions, types, fields… of the file, in its order and indented; type a few letters, `Enter` goes there.
+- **Back and forward** (`Alt+←`, `Alt+→`; `Ctrl+-`, `Ctrl+Shift+-` on macOS; or the side buttons of the mouse): after a definition, a symbol, a line, another file, a click further down, back to where the caret was. Typing is not a jump.
 - When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
 
 ### Help everywhere

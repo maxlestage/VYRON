@@ -44,6 +44,10 @@ pub enum CommandId {
     GoToLine,
     /// Lists the functions, types… of the document, to go to one.
     GoToSymbol,
+    /// Go back where the caret was before the last jump.
+    GoBack,
+    /// Go forward again, after going back.
+    GoForward,
     /// Go to the next block of lines changed since the last commit.
     NextChange,
     /// Go to the previous block of lines changed since the last commit.
@@ -188,7 +192,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 87] = [
+    pub const ALL: [CommandId; 89] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -206,6 +210,8 @@ impl CommandId {
         CommandId::GoToFile,
         CommandId::GoToLine,
         CommandId::GoToSymbol,
+        CommandId::GoBack,
+        CommandId::GoForward,
         CommandId::NextChange,
         CommandId::PreviousChange,
         CommandId::Find,
@@ -298,6 +304,8 @@ impl CommandId {
             CommandId::GoToFile => "go.file",
             CommandId::GoToLine => "go.line",
             CommandId::GoToSymbol => "go.symbol",
+            CommandId::GoBack => "go.back",
+            CommandId::GoForward => "go.forward",
             CommandId::NextChange => "go.next_change",
             CommandId::PreviousChange => "go.previous_change",
             CommandId::Find => "edit.find",
@@ -390,6 +398,11 @@ impl CommandId {
             CommandId::GoToFile => "Mod+P",
             CommandId::GoToLine => "Ctrl+G",
             CommandId::GoToSymbol => "Mod+R",
+            // On a Mac, Option+arrow moves by word: Control+minus, as Xcode.
+            CommandId::GoBack if cfg!(target_os = "macos") => "Ctrl+Minus",
+            CommandId::GoBack => "Alt+Left",
+            CommandId::GoForward if cfg!(target_os = "macos") => "Ctrl+Shift+Minus",
+            CommandId::GoForward => "Alt+Right",
             CommandId::Find => "Mod+F",
             CommandId::Replace => "Mod+Alt+F",
             CommandId::FindNext => "F3",

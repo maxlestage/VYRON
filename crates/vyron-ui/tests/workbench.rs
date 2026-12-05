@@ -784,3 +784,79 @@ fn lines_are_sorted_joined_and_cleaned() {
     h.run();
     assert_eq!(text(&h), "Apple banana pear", "undone in one step");
 }
+
+#[test]
+fn back_and_forward_follow_the_jumps() {
+    let dir = temp("nav");
+    let long: String = (1..=40).map(|i| format!("line {i}\n")).collect();
+    std::fs::write(dir.join("a.txt"), &long).unwrap();
+    std::fs::write(dir.join("b.txt"), "b\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    let caret = |h: &Harness<'static, Workbench>| {
+        let d = h.state().active_document().unwrap();
+        let name = d
+            .path
+            .as_ref()
+            .unwrap()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        (name, d.buffer.caret_position().0)
+    };
+    h.state_mut().open_path(dir.join("a.txt"));
+    settle(&mut h);
+    assert_eq!(caret(&h), ("a.txt".into(), 0));
+
+    // Go to line 30, then to another file: two jumps.
+    h.state_mut().run(CommandId::GoToLine);
+    h.run();
+    h.event(Event::Text("30".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 29));
+    // Typing moves the caret, but is not a jump.
+    for _ in 0..12 {
+        h.key_press(Key::Enter);
+    }
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 41));
+    h.state_mut().open_path(dir.join("b.txt"));
+    settle(&mut h);
+    assert_eq!(caret(&h).0, "b.txt");
+
+    // Back with the keyboard: where the caret was in a.txt, then the start.
+    h.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 41));
+    h.state_mut().run(CommandId::GoBack);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 0), "line 29 was left by typing");
+    h.state_mut().run(CommandId::GoBack);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 0), "nothing further back");
+
+    // Forward, all the way to b.txt; a new jump forgets what was ahead.
+    h.state_mut().run(CommandId::GoForward);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 41));
+    h.state_mut().run(CommandId::GoForward);
+    settle(&mut h);
+    assert_eq!(caret(&h).0, "b.txt");
+    h.state_mut().run(CommandId::GoBack);
+    h.run();
+    h.state_mut().run(CommandId::GoToLine);
+    h.run();
+    h.event(Event::Text("5".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 4));
+    h.state_mut().run(CommandId::GoForward);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 4), "nothing ahead any more");
+    h.state_mut().run(CommandId::GoBack);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 41));
+}

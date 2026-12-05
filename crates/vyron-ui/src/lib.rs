@@ -20,6 +20,7 @@ pub mod logo;
 pub mod look;
 pub mod lsp;
 pub mod matching;
+pub(crate) mod nav;
 pub mod palette;
 pub mod project;
 pub(crate) mod session;

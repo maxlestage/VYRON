@@ -236,6 +236,7 @@ pub struct Workbench {
     pub(crate) auto_save: crate::autosave::AutoSaveState,
     /// The files open, as last seen on the disk.
     pub(crate) disk: crate::disk::DiskState,
+    pub(crate) nav: crate::nav::NavState,
     /// The window that asks for the name of a new file, a new folder, a rename.
     pub(crate) naming: Option<crate::files::NameBox>,
     /// What is about to go to the trash, once confirmed.
@@ -331,6 +332,7 @@ impl Workbench {
             terminal: Default::default(),
             auto_save: Default::default(),
             disk: Default::default(),
+            nav: Default::default(),
             naming: None,
             trashing: None,
             tasks: Default::default(),
@@ -1156,6 +1158,8 @@ impl Workbench {
                     self.say(Level::Info, text);
                 }
             }
+            CommandId::GoBack => self.navigate(true),
+            CommandId::GoForward => self.navigate(false),
             CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
             CommandId::GoToLine => {
                 if self.active.is_some() {
@@ -1380,6 +1384,7 @@ impl Workbench {
         self.auto_save(&ctx);
         self.check_disk(&ctx);
         self.lsp_format_timeouts(&ctx);
+        self.track_navigation();
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
             self.close_sent = true;
@@ -1474,6 +1479,8 @@ impl Workbench {
                     | CommandId::MoveLineUp
                     | CommandId::MoveLineDown
                     | CommandId::DeleteLine
+                    | CommandId::GoBack
+                    | CommandId::GoForward
             );
             if local && text_field_focused {
                 continue;
@@ -1487,6 +1494,19 @@ impl Workbench {
                 // (AZERTY): its place is enough.
                 self.queue.push(command);
             }
+        }
+        // The side buttons of the mouse.
+        let (back, forward) = ctx.input(|i| {
+            (
+                i.pointer.button_pressed(egui::PointerButton::Extra1),
+                i.pointer.button_pressed(egui::PointerButton::Extra2),
+            )
+        });
+        if back {
+            self.queue.push(CommandId::GoBack);
+        }
+        if forward {
+            self.queue.push(CommandId::GoForward);
         }
         if self.palette.is_some()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
