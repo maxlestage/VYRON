@@ -555,3 +555,20 @@ test "numbers are written without “(s)”, as in VYRON"
     assert(not textes.textes(l).chercher.faits.contains("(") "the replacements in {l}")
   }
 end
+
+test "the footer is complete in every language: the same links, each with a name"
+  fr = textes.textes("fr")
+  cfr = contenu.contenu("fr")
+  ["en" "es"].each { |l|
+    t = textes.textes(l)
+    c = contenu.contenu(l)
+    assert_eq(t.liens_site.map { |[x _]| x }, fr.liens_site.map { |[x _]| x })
+    assert_eq(t.liens_dev.map { |[x _]| x }, fr.liens_dev.map { |[x _]| x })
+    assert_eq(t.liens_eco.map { |[x _]| x }, fr.liens_eco.map { |[x _]| x })
+    assert_eq(c.footer_produit + c.footer_technologie + c.footer_ressources, cfr.footer_produit + cfr.footer_technologie + cfr.footer_ressources)
+  }
+  ["fr" "en" "es"].each { |l|
+    t = textes.textes(l)
+    assert(not (t.liens_site + t.liens_dev + t.liens_eco).any { |[_ y]| trim(y) == "" } "a name for every link in {l}")
+  }
+end
