@@ -271,7 +271,13 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         ui.separator();
-        for c in [CommandId::CloseTab, CommandId::CloseFolder] {
+        for c in [
+            CommandId::CloseTab,
+            CommandId::CloseOtherTabs,
+            CommandId::CloseSavedTabs,
+            CommandId::CloseAllTabs,
+            CommandId::CloseFolder,
+        ] {
             item(ui, wb, t, c);
         }
         ui.separator();
@@ -1850,8 +1856,11 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
 }
 
 fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
+    let t = wb.strings();
     let mut activate = None;
     let mut close = None;
+    let mut close_many = None;
+    let mut file_action = None;
     let height = 42.0;
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let mut child = ui.new_child(
@@ -1955,6 +1964,12 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                     if r.middle_clicked() {
                         close = Some(i);
                     }
+                    r.context_menu(|ui| match tab_menu(ui, t, doc.path.as_deref()) {
+                        Some(TabAction::Close) => close = Some(i),
+                        Some(TabAction::Many(c)) => close_many = Some((c, i)),
+                        Some(TabAction::File(a)) => file_action = Some(a),
+                        None => {}
+                    });
                 }
             });
         });
@@ -1964,6 +1979,59 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     if let Some(i) = close {
         wb.close(i);
     }
+    if let Some((command, i)) = close_many {
+        let ids = wb.tabs_to_close(command, Some(i));
+        wb.close_many(ids);
+    }
+    if let Some(action) = file_action {
+        let ctx = ui.ctx().clone();
+        wb.file_action(action, &ctx);
+    }
+}
+
+/// What the menu of a tab asked for.
+enum TabAction {
+    Close,
+    /// Close several; `CloseTab` stands for the tabs to the right.
+    Many(CommandId),
+    File(crate::files::FileAction),
+}
+
+/// The menu of a tab.
+fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>) -> Option<TabAction> {
+    use crate::files::FileAction;
+    let mut chosen = None;
+    let mut item = |ui: &mut Ui, label: &str, action: TabAction| {
+        if ui.button(label).clicked() {
+            chosen = Some(action);
+            ui.close();
+        }
+    };
+    item(ui, t.command(CommandId::CloseTab), TabAction::Close);
+    for c in [
+        CommandId::CloseOtherTabs,
+        CommandId::CloseSavedTabs,
+        CommandId::CloseAllTabs,
+    ] {
+        item(ui, t.command(c), TabAction::Many(c));
+    }
+    item(ui, t.tab_close_right, TabAction::Many(CommandId::CloseTab));
+    if let Some(path) = path {
+        let path = path.to_path_buf();
+        ui.separator();
+        item(
+            ui,
+            t.ex_copy_path,
+            TabAction::File(FileAction::CopyPath(path.clone())),
+        );
+        item(
+            ui,
+            t.ex_copy_relative,
+            TabAction::File(FileAction::CopyRelativePath(path.clone())),
+        );
+        item(ui, t.ex_reveal, TabAction::File(FileAction::Reveal(path)));
+    }
+    chosen
 }
 
 /// Where the active document is: project › folders › file.

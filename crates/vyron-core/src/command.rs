@@ -28,6 +28,12 @@ pub enum CommandId {
     RevertFile,
     /// Close the active tab.
     CloseTab,
+    /// Close every tab but the active one.
+    CloseOtherTabs,
+    /// Close the tabs without unsaved changes.
+    CloseSavedTabs,
+    /// Close every tab.
+    CloseAllTabs,
     /// Close the project folder.
     CloseFolder,
     /// Leave VYRON.
@@ -192,7 +198,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 89] = [
+    pub const ALL: [CommandId; 92] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -202,6 +208,9 @@ impl CommandId {
         CommandId::ToggleAutoSave,
         CommandId::RevertFile,
         CommandId::CloseTab,
+        CommandId::CloseOtherTabs,
+        CommandId::CloseSavedTabs,
+        CommandId::CloseAllTabs,
         CommandId::CloseFolder,
         CommandId::Quit,
         CommandId::Undo,
@@ -296,6 +305,9 @@ impl CommandId {
             CommandId::ToggleAutoSave => "file.toggle_auto_save",
             CommandId::RevertFile => "file.revert",
             CommandId::CloseTab => "file.close_tab",
+            CommandId::CloseOtherTabs => "file.close_other_tabs",
+            CommandId::CloseSavedTabs => "file.close_saved_tabs",
+            CommandId::CloseAllTabs => "file.close_all_tabs",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",
             CommandId::Undo => "edit.undo",

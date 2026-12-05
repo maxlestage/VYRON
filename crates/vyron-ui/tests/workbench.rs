@@ -859,4 +859,76 @@ fn back_and_forward_follow_the_jumps() {
     h.state_mut().run(CommandId::GoBack);
     h.run();
     assert_eq!(caret(&h), ("a.txt".into(), 41));
+    // The side buttons of the mouse.
+    let tab = h.get_by_role_and_label(Role::Tab, "a.txt");
+    tab.click_button(egui::PointerButton::Extra2);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 4));
+    let tab = h.get_by_role_and_label(Role::Tab, "a.txt");
+    tab.click_button(egui::PointerButton::Extra1);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 41));
+}
+
+#[test]
+fn tabs_close_by_the_handful() {
+    let dir = temp("tabs");
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        std::fs::write(dir.join(name), name).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt", "d.txt"]);
+
+    // The menu of a tab: the tabs to its right.
+    h.get_by_role_and_label(Role::Tab, "c.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Close Tabs to the Right").click();
+    h.run();
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt"]);
+
+    // The others, from the menu of b.txt, which has changes of its own.
+    h.state_mut().activate(1);
+    h.run();
+    h.event(Event::Text("!".into()));
+    h.run();
+    h.get_by_role_and_label(Role::Tab, "b.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Close Other Tabs").click();
+    h.run();
+    assert_eq!(titles(&h), ["b.txt"]);
+    assert!(h.state().confirm().is_none());
+
+    // Closing them all asks about each change in turn; Cancel stops there.
+    h.state_mut().run(CommandId::NewFile);
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.state_mut().run(CommandId::CloseSavedTabs);
+    h.run();
+    assert_eq!(
+        titles(&h),
+        ["b.txt", "Untitled-1"],
+        "the empty one had no changes"
+    );
+    h.state_mut().run(CommandId::CloseAllTabs);
+    h.run();
+    assert!(h.state().confirm().is_some());
+    h.state_mut().answer(Answer::DontSave);
+    h.run();
+    assert_eq!(titles(&h), ["Untitled-1"]);
+    assert!(h.state().confirm().is_some(), "the next one is asked about");
+    h.state_mut().answer(Answer::Cancel);
+    h.run();
+    assert_eq!(titles(&h), ["Untitled-1"]);
+    assert!(h.state().confirm().is_none());
 }

@@ -211,6 +211,8 @@ pub struct Workbench {
     pub(crate) about: bool,
     pub(crate) confirm: Option<Confirm>,
     closing_after_save: HashSet<u64>,
+    /// Tabs to close one after the other, asking about their changes.
+    close_queue: std::collections::VecDeque<u64>,
     quit_after_save: bool,
     pub(crate) closing: bool,
     close_sent: bool,
@@ -315,6 +317,7 @@ impl Workbench {
             about: false,
             confirm: None,
             closing_after_save: HashSet::new(),
+            close_queue: Default::default(),
             quit_after_save: false,
             closing: false,
             close_sent: false,
@@ -771,6 +774,46 @@ impl Workbench {
         }
     }
 
+    /// Closes several documents: those without changes at once, then asks
+    /// about each of the others in turn.
+    pub fn close_many(&mut self, ids: Vec<u64>) {
+        for id in ids {
+            match self.index_of(id) {
+                Some(i) if !self.docs[i].is_dirty() => self.remove(i),
+                Some(_) => self.close_queue.push_back(id),
+                None => {}
+            }
+        }
+        self.close_next();
+    }
+
+    /// Asks about the next document waiting to be closed.
+    fn close_next(&mut self) {
+        while self.confirm.is_none()
+            && let Some(id) = self.close_queue.pop_front()
+        {
+            if let Some(i) = self.index_of(id) {
+                self.close(i);
+            }
+        }
+    }
+
+    /// The documents a closing of several tabs concerns.
+    pub(crate) fn tabs_to_close(&self, command: CommandId, from: Option<usize>) -> Vec<u64> {
+        self.docs
+            .iter()
+            .enumerate()
+            .filter(|(i, d)| match command {
+                CommandId::CloseOtherTabs => Some(*i) != from,
+                CommandId::CloseSavedTabs => !d.is_dirty(),
+                CommandId::CloseAllTabs => true,
+                // The tabs to the right.
+                _ => from.is_some_and(|f| *i > f),
+            })
+            .map(|(_, d)| d.id)
+            .collect()
+    }
+
     fn remove(&mut self, index: usize) {
         self.docs.remove(index);
         self.active = match self.active {
@@ -806,7 +849,7 @@ impl Workbench {
             return;
         };
         match (question, answer) {
-            (_, Answer::Cancel) => {}
+            (_, Answer::Cancel) => self.close_queue.clear(),
             (Confirm::Close(id), Answer::Save) => {
                 if let Some(i) = self.index_of(id)
                     && self.save(i)
@@ -827,6 +870,7 @@ impl Workbench {
             }
             (Confirm::Quit, Answer::DontSave) => self.closing = true,
         }
+        self.close_next();
     }
 
     fn check_quit(&mut self) {
@@ -1007,6 +1051,10 @@ impl Workbench {
                 if let Some(i) = active {
                     self.close(i);
                 }
+            }
+            CommandId::CloseOtherTabs | CommandId::CloseSavedTabs | CommandId::CloseAllTabs => {
+                let ids = self.tabs_to_close(command, active);
+                self.close_many(ids);
             }
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
