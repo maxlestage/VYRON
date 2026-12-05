@@ -247,6 +247,10 @@ pub struct Strings {
     pub lsp_renamed_one: &'static str,
     /// Setting: problems at the end of the line.
     pub l_inline_problems: &'static str,
+    /// Setting: open again the folder and the files of last time.
+    pub l_restore_session: &'static str,
+    /// What it does.
+    pub d_restore_session: &'static str,
     /// Its description.
     pub d_inline_problems: &'static str,
     /// {} server cannot format.
@@ -881,6 +885,8 @@ pub static FR: Strings = Strings {
     tip_guide: "F1 ouvre le guide : chaque fonction expliquée, et tous les raccourcis.",
     lsp_renamed_one: "Renommé : {} changements dans ce fichier. Ctrl+Z annule.",
     l_inline_problems: "Problèmes en fin de ligne",
+    l_restore_session: "Reprendre là où vous en étiez",
+    d_restore_session: "Au lancement, rouvre le dernier dossier et ses fichiers, avec le curseur là où il était. Chaque dossier récent retrouve aussi ses onglets.",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
     lsp_cannot_format: "{} ne sait pas mettre en forme ce fichier.",
     lsp_card_hint: "Échap pour fermer",
@@ -1341,6 +1347,8 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     tip_guide: "F1 opens the guide: every feature explained, and every shortcut.",
     lsp_renamed_one: "Renamed: {} changes in this file. Ctrl+Z undoes.",
     l_inline_problems: "Problems at the end of the line",
+    l_restore_session: "Pick up where you left off",
+    d_restore_session: "At launch, opens the last folder and its files again, with the caret where it was. Each recent folder also finds its tabs again.",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
     lsp_cannot_format: "{} cannot format this file.",
     lsp_card_hint: "Escape to close",
@@ -1794,13 +1802,15 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     tip_rename: "F2 renombra una variable o una función en todas partes donde se usa, sin tocar las demás.",
     tip_carets: "Ctrl+D sobre una palabra selecciona la siguiente igual: escribe y todas cambian a la vez.",
     tip_goto: "Ctrl+P y unas letras abre cualquier archivo del proyecto.",
-    tip_terminal: "Ctrl+` abre el terminal y vuelve a él; otra vez, y está en el código.",
+    tip_terminal: "Ctrl+` abre el terminal y vuelve a él; otra vez, y estás en el código.",
     tip_git: "Haz clic en una barra de color del margen para ver qué cambió desde la última confirmación.",
     tip_problems: "F8 va al siguiente error del archivo, con su explicación.",
     tip_lines: "Alt+↑ y Alt+↓ mueven la línea; Ctrl+/ la comenta.",
     tip_guide: "F1 abre la guía: cada función explicada, y todos los atajos.",
     lsp_renamed_one: "Renombrado: {} cambios en este archivo. Ctrl+Z deshace.",
     l_inline_problems: "Problemas al final de la línea",
+    l_restore_session: "Continuar donde lo dejaste",
+    d_restore_session: "Al iniciar, vuelve a abrir la última carpeta y sus archivos, con el cursor donde estaba. Cada carpeta reciente recupera también sus pestañas.",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",
     lsp_cannot_format: "{} no sabe formatear este archivo.",
     lsp_card_hint: "Esc para cerrar",

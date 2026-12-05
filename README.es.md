@@ -36,7 +36,7 @@ crates/
 themes/             35 temas: 31 de VYRON, Ayu (Dark, Mirage, Light) y Dracula
 ```
 
-Lo que ya funciona: abrir una carpeta o archivos (también arrastrando), recorrer el proyecto, editar con deshacer y rehacer, guardar sin dejar nunca un archivo a medias, conservar la codificación y los finales de línea de cada archivo, la paleta de comandos (`Ctrl+Mayús+P`), ir al archivo, buscar y reemplazar, buscar en todo el proyecto, las preferencias, 35 temas, tres idiomas, paneles que se redimensionan y se ocultan, una confirmación antes de perder cambios. Los lugares de las fases siguientes (terminal, Git, depurador, IA…) ya están en la ventana, cada uno indicando la fase que lo trae.
+Lo que ya funciona: abrir una carpeta o archivos (también arrastrando), recorrer el proyecto, editar con deshacer y rehacer, guardar sin dejar nunca un archivo a medias, conservar la codificación y los finales de línea de cada archivo, la paleta de comandos (`Ctrl+Mayús+P`), ir al archivo, buscar y reemplazar, buscar en todo el proyecto, las preferencias, 35 temas, tres idiomas, paneles que se redimensionan y se ocultan, una confirmación antes de perder cambios, y el siguiente inicio continúa donde lo dejaste: la última carpeta, sus pestañas, cada cursor en su sitio (cada carpeta reciente guarda sus propias pestañas; *Continuar donde lo dejaste*, en las preferencias, lo desactiva). Los lugares de las fases siguientes (depurador, IA…) ya están en la ventana, cada uno indicando la fase que lo trae.
 
 ### Una interfaz hecha para las jornadas largas
 
@@ -100,7 +100,7 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 ### Ayuda por todas partes
 
-- **`F1` abre la guía**: cada función explicada con sencillez, tema por tema (primeros pasos, escribir, varios cursores, buscar, entender el código, Git, terminal, comodidad), con los atajos tal como están configurados en su ordenador y un botón «Probar» en cada línea.
+- **`F1` abre la guía**: cada función explicada con sencillez, tema por tema (primeros pasos, escribir, varios cursores, buscar, entender el código, Git, terminal, comodidad), con los atajos tal como están configurados en tu ordenador y un botón «Probar» en cada línea.
 - **Todos los atajos**, con búsqueda por nombre o por tecla («F2», «renombrar»).
 - Burbujas de ayuda en los botones, explicaciones en los paneles vacíos, consejos en la pantalla de inicio y un recordatorio «F1: ayuda» en la barra de estado.
 

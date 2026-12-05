@@ -131,6 +131,8 @@ pub struct FileSettings {
     pub insert_final_newline: bool,
     /// Removes the spaces at the end of lines on save.
     pub trim_trailing_whitespace: bool,
+    /// Opens again, at launch, the folder and the files left open.
+    pub restore_session: bool,
 }
 
 impl Default for FileSettings {
@@ -149,6 +151,7 @@ impl Default for FileSettings {
             large_file_mb: 64,
             insert_final_newline: false,
             trim_trailing_whitespace: false,
+            restore_session: true,
         }
     }
 }

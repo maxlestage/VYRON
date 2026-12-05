@@ -10,8 +10,40 @@ const RECENT: usize = 10;
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct State {
+    /// The folder open when VYRON was closed, opened again at the next
+    /// launch.
+    pub reopen: Option<PathBuf>,
     /// The folders opened lately, the most recent first.
     pub recent_folders: Vec<PathBuf>,
+    /// The tabs of each folder, the most recent first; the one with no
+    /// folder holds the files opened alone.
+    #[serde(rename = "session")]
+    pub sessions: Vec<Session>,
+}
+
+/// The tabs of a folder, as they were left.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    /// The folder; none for the files opened alone.
+    pub folder: Option<PathBuf>,
+    /// The files, in the order of their tabs.
+    #[serde(rename = "file")]
+    pub files: Vec<OpenFile>,
+    /// Which of them was shown.
+    pub active: Option<usize>,
+}
+
+/// A file of a session, and where its caret was.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenFile {
+    /// The file.
+    pub path: PathBuf,
+    /// The line of the caret, from 0.
+    pub line: usize,
+    /// The column of the caret, in characters, from 0.
+    pub column: usize,
 }
 
 impl State {
@@ -42,6 +74,23 @@ impl State {
     /// Forgets the folders that no longer exist.
     pub fn forget_missing(&mut self) {
         self.recent_folders.retain(|f| f.is_dir());
+        self.sessions
+            .retain(|s| s.folder.as_ref().is_none_or(|f| f.is_dir()));
+        if self.reopen.as_ref().is_some_and(|f| !f.is_dir()) {
+            self.reopen = None;
+        }
+    }
+
+    /// Keeps the tabs of a folder, in place of those kept before.
+    pub fn remember_session(&mut self, session: Session) {
+        self.sessions.retain(|s| s.folder != session.folder);
+        self.sessions.insert(0, session);
+        self.sessions.truncate(RECENT + 1);
+    }
+
+    /// The tabs of a folder, or of the files opened alone.
+    pub fn session(&self, folder: Option<&Path>) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.folder.as_deref() == folder)
     }
 }
 
@@ -68,10 +117,73 @@ mod tests {
     }
 
     #[test]
+    fn each_folder_keeps_its_tabs() {
+        let mut s = State::default();
+        let file = |p: &str, line| OpenFile {
+            path: PathBuf::from(p),
+            line,
+            column: 2,
+        };
+        s.remember_session(Session {
+            folder: Some(PathBuf::from("/a")),
+            files: vec![file("/a/x.rs", 3), file("/a/y.rs", 0)],
+            active: Some(1),
+        });
+        s.remember_session(Session {
+            folder: None,
+            files: vec![file("/notes.txt", 9)],
+            active: Some(0),
+        });
+        s.remember_session(Session {
+            folder: Some(PathBuf::from("/a")),
+            files: vec![file("/a/z.rs", 1)],
+            active: Some(0),
+        });
+        assert_eq!(s.sessions.len(), 2, "one per folder");
+        assert_eq!(s.session(Some(Path::new("/a"))).unwrap().files[0].line, 1);
+        assert_eq!(s.session(None).unwrap().files[0].line, 9);
+        assert!(s.session(Some(Path::new("/b"))).is_none());
+        for i in 0..20 {
+            s.remember_session(Session {
+                folder: Some(PathBuf::from(format!("/p{i}"))),
+                ..Session::default()
+            });
+        }
+        assert_eq!(s.sessions.len(), RECENT + 1);
+    }
+
+    #[test]
+    fn missing_folders_are_forgotten() {
+        let mut s = State {
+            reopen: Some(PathBuf::from("/no/such/folder")),
+            ..State::default()
+        };
+        s.remember_session(Session {
+            folder: Some(PathBuf::from("/no/such/folder")),
+            ..Session::default()
+        });
+        s.remember_session(Session::default());
+        s.forget_missing();
+        assert_eq!(s.reopen, None);
+        assert_eq!(s.sessions, vec![Session::default()]);
+    }
+
+    #[test]
     fn reads_back_what_it_writes() {
         let path = std::env::temp_dir().join(format!("vyron-state-{}.toml", std::process::id()));
         let mut s = State::default();
         s.remember_folder(Path::new("/home/me/project"));
+        s.reopen = Some(PathBuf::from("/home/me/project"));
+        s.remember_session(Session {
+            folder: Some(PathBuf::from("/home/me/project")),
+            files: vec![OpenFile {
+                path: PathBuf::from("/home/me/project/src/main.rs"),
+                line: 12,
+                column: 4,
+            }],
+            active: Some(0),
+        });
+        s.remember_session(Session::default());
         s.save(&path).unwrap();
         assert_eq!(State::load(&path), s);
         std::fs::write(&path, "not = [toml").unwrap();

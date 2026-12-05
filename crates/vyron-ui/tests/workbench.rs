@@ -461,3 +461,88 @@ fn tasks_run_in_a_terminal_of_their_own() {
     h.run();
     assert_eq!(h.state().terminals().1, 0, "the last one was hello");
 }
+
+#[test]
+fn the_session_comes_back_at_the_next_launch() {
+    let config = temp("config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n\npub fn b() {}\n").unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.state_mut().open_path(lib.clone());
+    settle(&mut h);
+    // Back to main.rs, line 2, column 5.
+    h.state_mut().open_path(main.clone());
+    h.run();
+    h.key_press_modifiers(Modifiers::CTRL, Key::G);
+    h.run();
+    h.event(Event::Text("2:5".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.state_mut().quit();
+    h.run();
+    assert!(h.state().is_closing());
+    drop(h);
+
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    h.run();
+    assert_eq!(
+        h.state().tree().expect("the folder").root(),
+        main.parent().unwrap().parent().unwrap()
+    );
+    let open: Vec<_> = h
+        .state()
+        .documents()
+        .iter()
+        .filter_map(|d| d.path.clone())
+        .collect();
+    assert_eq!(
+        open,
+        [main.clone(), lib.clone()],
+        "the tabs, in their order"
+    );
+    let shown = h.state().active_document().expect("a tab shown");
+    assert_eq!(shown.path.as_ref(), Some(&main));
+    assert_eq!(shown.buffer.caret_position(), (1, 4));
+
+    // Closing the folder: the next launch opens nothing.
+    h.state_mut().run(CommandId::CloseFolder);
+    h.run();
+    h.state_mut().run(CommandId::CloseTab);
+    h.state_mut().run(CommandId::CloseTab);
+    h.run();
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert!(h.state().tree().is_none());
+    assert!(h.state().documents().is_empty());
+
+    // Opening the folder again brings back its tabs.
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    assert_eq!(h.state().documents().len(), 2);
+    drop(h);
+
+    // Unless the setting says otherwise.
+    std::fs::write(&paths.settings, "[files]\nrestore_session = false\n").unwrap();
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    h.state_mut().open_folder(dir);
+    settle(&mut h);
+    assert!(h.state().documents().is_empty());
+}

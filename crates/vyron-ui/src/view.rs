@@ -3370,6 +3370,14 @@ fn settings_rows(
     rows.row(
         ui,
         C::Files,
+        t.l_restore_session,
+        t.d_restore_session,
+        "files.restore_session",
+        |ui| toggle(ui, &mut d.files.restore_session, colors),
+    );
+    rows.row(
+        ui,
+        C::Files,
         t.trim_whitespace,
         t.d_trim,
         "files.trim_trailing_whitespace",

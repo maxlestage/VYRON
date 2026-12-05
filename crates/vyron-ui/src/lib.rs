@@ -19,6 +19,7 @@ pub mod lsp;
 pub mod matching;
 pub mod palette;
 pub mod project;
+pub(crate) mod session;
 pub(crate) mod tasks;
 pub mod terminal;
 pub mod view;

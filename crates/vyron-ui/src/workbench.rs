@@ -205,6 +205,8 @@ pub struct Workbench {
     pub(crate) search: crate::project::ProjectSearch,
     /// A file to show at a line and a column, once it is open.
     pub(crate) goto: Option<(PathBuf, usize, usize)>,
+    /// The files of the session being opened again.
+    pub(crate) restoring: Option<crate::session::Restoring>,
     pub(crate) preferences: Option<crate::view::Preferences>,
     pub(crate) about: bool,
     pub(crate) confirm: Option<Confirm>,
@@ -299,6 +301,7 @@ impl Workbench {
             files: Default::default(),
             search: Default::default(),
             goto: None,
+            restoring: None,
             preferences: None,
             about: false,
             confirm: None,
@@ -326,6 +329,9 @@ impl Workbench {
             lsp_caret_top: egui::Pos2::ZERO,
         };
         wb.load_settings(theme_problems);
+        if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
+            wb.restore_last_session();
+        }
         if let Some(folder) = options.folder {
             wb.open_folder(folder);
         }
@@ -549,6 +555,9 @@ impl Workbench {
             return;
         }
         tracing::info!("opening the folder {}", folder.display());
+        if self.tree.is_some() {
+            self.remember_session();
+        }
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.tree = Some(tree);
@@ -557,15 +566,21 @@ impl Workbench {
         self.save_state();
         self.load_settings(Vec::new());
         self.left = LeftView::Explorer;
+        self.restore_session(Some(&folder));
     }
 
     /// Closes the project folder; documents stay open.
     pub fn close_folder(&mut self) {
+        if self.tree.is_some() {
+            self.remember_session();
+        }
         self.tree = None;
+        self.state.reopen = None;
+        self.save_state();
         self.load_settings(Vec::new());
     }
 
-    fn save_state(&mut self) {
+    pub(crate) fn save_state(&mut self) {
         if let Some(paths) = &self.paths
             && let Err(e) = self.state.save(&paths.state)
         {
@@ -825,6 +840,9 @@ impl Workbench {
             }
             Response::Opened { path, result } => {
                 self.opening.remove(&path);
+                if result.is_err() {
+                    self.restored(None);
+                }
                 let name = path.display().to_string();
                 match result {
                     Ok(decoded) => {
@@ -832,10 +850,11 @@ impl Workbench {
                             self.say(Level::Warn, fill(t.file_lossy, &[&name]));
                         }
                         let id = self.new_id();
-                        let mut doc = Document::from_file(id, path, decoded);
+                        let mut doc = Document::from_file(id, path.clone(), decoded);
                         doc.buffer.indent = self.indent();
                         self.docs.push(doc);
                         self.activate(self.docs.len() - 1);
+                        self.restored(Some(&path));
                         self.apply_goto();
                         self.git_refresh();
                     }
@@ -1301,6 +1320,9 @@ impl Workbench {
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
             self.close_sent = true;
+            if self.paths.is_some() {
+                self.remember_session();
+            }
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }

@@ -1,0 +1,125 @@
+//! The session: the folder and the tabs left open, with their carets, found
+//! again at the next launch; each folder keeps its own tabs.
+
+use crate::workbench::Workbench;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use vyron_settings::{OpenFile, Session};
+
+/// The files of a session still being opened.
+#[derive(Debug, Default)]
+pub(crate) struct Restoring {
+    /// Where to put the caret of each file, once read.
+    carets: HashMap<PathBuf, (usize, usize)>,
+    /// The tab to show once they are all there.
+    active: Option<PathBuf>,
+}
+
+impl Workbench {
+    /// The tabs as they are now.
+    fn current_session(&self) -> Session {
+        let mut files = Vec::new();
+        let mut active = None;
+        for (i, doc) in self.docs.iter().enumerate() {
+            let Some(path) = &doc.path else {
+                continue;
+            };
+            if self.active == Some(i) {
+                active = Some(files.len());
+            }
+            let (line, column) = doc.buffer.caret_position();
+            files.push(OpenFile {
+                path: path.clone(),
+                line,
+                column,
+            });
+        }
+        Session {
+            folder: self.tree.as_ref().map(|t| t.root().to_path_buf()),
+            files,
+            active,
+        }
+    }
+
+    /// Keeps the tabs of the folder open, and which folder it is.
+    pub(crate) fn remember_session(&mut self) {
+        let session = self.current_session();
+        self.state.reopen = session.folder.clone();
+        self.state.remember_session(session);
+        self.save_state();
+    }
+
+    /// At launch, with nothing asked: the folder and the files of last time.
+    pub(crate) fn restore_last_session(&mut self) {
+        if !self.settings.files.restore_session {
+            return;
+        }
+        match self.state.reopen.clone().filter(|f| f.is_dir()) {
+            Some(folder) => self.open_folder(folder),
+            None => self.restore_session(None),
+        }
+    }
+
+    /// Opens again the tabs of a folder, or of the files opened alone.
+    pub(crate) fn restore_session(&mut self, folder: Option<&Path>) {
+        if !self.settings.files.restore_session {
+            return;
+        }
+        let Some(session) = self.state.session(folder).cloned() else {
+            return;
+        };
+        let mut restoring = Restoring::default();
+        let mut paths = Vec::new();
+        for (i, file) in session.files.iter().enumerate() {
+            if !file.path.is_file() {
+                continue;
+            }
+            let path = std::fs::canonicalize(&file.path).unwrap_or(file.path.clone());
+            if session.active == Some(i) {
+                restoring.active = Some(path.clone());
+            }
+            restoring
+                .carets
+                .insert(path.clone(), (file.line, file.column));
+            paths.push(path);
+        }
+        if paths.is_empty() {
+            return;
+        }
+        self.restoring = Some(restoring);
+        for path in paths {
+            self.open_path(path);
+        }
+        self.restored(None);
+    }
+
+    /// A file of the session was read (or could not be): puts its caret
+    /// back; once they are all there, shows the tab that was shown.
+    pub(crate) fn restored(&mut self, path: Option<&Path>) {
+        let Some(restoring) = &mut self.restoring else {
+            return;
+        };
+        if let Some(path) = path
+            && let Some((line, column)) = restoring.carets.remove(path)
+            && let Some(d) = self.docs.iter_mut().find(|d| d.is_file(path))
+        {
+            let at = d.buffer.position_at(line, column);
+            d.buffer.set_caret(at, false);
+            d.view.scroll_to_caret = true;
+        }
+        // Those already open before need no reading.
+        let docs = &self.docs;
+        let opening = &self.opening;
+        restoring
+            .carets
+            .retain(|p, _| opening.contains(p) && !docs.iter().any(|d| d.is_file(p)));
+        if !restoring.carets.is_empty() {
+            return;
+        }
+        let active = restoring.active.take();
+        self.restoring = None;
+        if let Some(i) = active.and_then(|p| self.docs.iter().position(|d| d.is_file(&p))) {
+            self.activate(i);
+        }
+    }
+}
