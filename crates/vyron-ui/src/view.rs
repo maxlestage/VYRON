@@ -307,6 +307,21 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ] {
             item(ui, wb, t, c);
         }
+        ui.menu_button(t.menu_transform, |ui| {
+            for c in [
+                CommandId::SortLinesAscending,
+                CommandId::SortLinesDescending,
+                CommandId::UniqueLines,
+                CommandId::JoinLines,
+            ] {
+                item(ui, wb, t, c);
+            }
+            ui.separator();
+            item(ui, wb, t, CommandId::Uppercase);
+            item(ui, wb, t, CommandId::Lowercase);
+            ui.separator();
+            item(ui, wb, t, CommandId::TrimTrailingWhitespace);
+        });
         ui.separator();
         item(ui, wb, t, CommandId::GoToFile);
         item(ui, wb, t, CommandId::GoToLine);

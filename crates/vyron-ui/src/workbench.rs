@@ -1131,6 +1131,31 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::SortLinesAscending
+            | CommandId::SortLinesDescending
+            | CommandId::UniqueLines
+            | CommandId::JoinLines
+            | CommandId::Uppercase
+            | CommandId::Lowercase => {
+                if let Some(d) = self.active_document_mut() {
+                    match command {
+                        CommandId::SortLinesAscending => d.buffer.sort_lines(false),
+                        CommandId::SortLinesDescending => d.buffer.sort_lines(true),
+                        CommandId::UniqueLines => d.buffer.unique_lines(),
+                        CommandId::JoinLines => d.buffer.join_lines(),
+                        CommandId::Uppercase => d.buffer.change_case(true),
+                        _ => d.buffer.change_case(false),
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::TrimTrailingWhitespace => {
+                if let Some(d) = self.active_document_mut() {
+                    let n = d.buffer.trim_trailing_whitespace();
+                    let text = fill(self.strings().trimmed_lines, &[&n]);
+                    self.say(Level::Info, text);
+                }
+            }
             CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
             CommandId::GoToLine => {
                 if self.active.is_some() {

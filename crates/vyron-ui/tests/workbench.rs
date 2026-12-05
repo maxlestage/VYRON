@@ -743,3 +743,44 @@ fn format_on_save_never_holds_a_save_back() {
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "b  a\n");
     assert!(!h.state().active_document().unwrap().is_dirty());
 }
+
+#[test]
+fn lines_are_sorted_joined_and_cleaned() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    for (i, line) in ["pear  ", "Apple", "pear  ", "banana "].iter().enumerate() {
+        if i > 0 {
+            h.key_press(Key::Enter);
+        }
+        h.event(Event::Text((*line).into()));
+    }
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+
+    // From the menu: Edit, Transform, Sort Lines Ascending.
+    h.get_by_label("Edit").click();
+    h.run();
+    h.get_by_label("Transform").click();
+    h.run();
+    h.get_by_label("Sort Lines Ascending").click();
+    h.run();
+    assert_eq!(text(&h), "Apple\nbanana \npear  \npear  ");
+
+    h.state_mut().run(CommandId::UniqueLines);
+    h.state_mut().run(CommandId::TrimTrailingWhitespace);
+    h.run();
+    assert_eq!(text(&h), "Apple\nbanana\npear");
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("2 line(s)"), "{said}");
+
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::JoinLines);
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::Uppercase);
+    h.run();
+    assert_eq!(text(&h), "APPLE BANANA PEAR");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "Apple banana pear", "undone in one step");
+}

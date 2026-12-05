@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 80],
+    pub commands: [&'static str; 87],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -228,6 +228,8 @@ pub struct Strings {
     pub auto_save_on: &'static str,
     /// Auto save turned off.
     pub auto_save_off: &'static str,
+    /// How many line ends lost their spaces ({}).
+    pub trimmed_lines: &'static str,
     /// "Some characters of {} were not valid: they were replaced."
     pub file_lossy: &'static str,
     pub settings_reloaded: &'static str,
@@ -605,6 +607,8 @@ pub struct Strings {
     pub gutter_help: &'static str,
     /// The Selection menu.
     pub menu_selection: &'static str,
+    /// The Edit submenu that sorts, joins and changes the case of text.
+    pub menu_transform: &'static str,
     /// How to add carets with the mouse.
     pub carets_mouse_help: &'static str,
     /// "{} carets", in the status bar.
@@ -822,6 +826,13 @@ pub static FR: Strings = Strings {
         "Monter la ligne",
         "Descendre la ligne",
         "Supprimer la ligne",
+        "Trier les lignes (A → Z)",
+        "Trier les lignes (Z → A)",
+        "Supprimer les lignes en double",
+        "Joindre les lignes",
+        "Mettre en majuscules",
+        "Mettre en minuscules",
+        "Retirer les espaces de fin de ligne",
         "Palette de commandes",
         "Barre latérale gauche",
         "Barre latérale droite",
@@ -956,6 +967,7 @@ pub static FR: Strings = Strings {
     auto_save_modes: ["Non", "Après un délai", "En changeant d'onglet ou de fenêtre"],
     l_auto_save_delay: "Délai de l'enregistrement automatique",
     d_auto_save_delay: "Le temps sans modification avant d'enregistrer, avec « Après un délai ». Les espaces en fin de ligne restent alors en place pendant la frappe.",
+    trimmed_lines: "Espaces de fin retirés sur {} ligne(s).",
     auto_save_on: "Enregistrement automatique activé : {} après la dernière modification.",
     auto_save_off: "Enregistrement automatique désactivé.",
     file_lossy: "Certains caractères de {} n'étaient pas valides : ils ont été remplacés.",
@@ -1190,6 +1202,7 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
     menu_selection: "Sélection",
+    menu_transform: "Transformer",
     carets_mouse_help: "Alt+clic : ajouter ou retirer un curseur
 Alt+Maj+glisser : sélection en colonne
 Échap : revenir à un seul curseur",
@@ -1356,6 +1369,13 @@ pub static EN: Strings = Strings {
         "Move Line Up",
         "Move Line Down",
         "Delete Line",
+        "Sort Lines Ascending",
+        "Sort Lines Descending",
+        "Remove Duplicate Lines",
+        "Join Lines",
+        "Uppercase",
+        "Lowercase",
+        "Trim Trailing Whitespace",
         "Command Palette",
         "Left Sidebar",
         "Right Sidebar",
@@ -1490,6 +1510,7 @@ pub static EN: Strings = Strings {
     auto_save_modes: ["Off", "After a delay", "On tab or window change"],
     l_auto_save_delay: "Auto save delay",
     d_auto_save_delay: "The time without a change before saving, with “After a delay”. Spaces at the end of lines then stay in place while typing.",
+    trimmed_lines: "Trailing whitespace removed from {} line(s).",
     auto_save_on: "Auto save on: {} after the last change.",
     auto_save_off: "Auto save off.",
     file_lossy: "Some characters of {} were not valid: they were replaced.",
@@ -1724,6 +1745,7 @@ A click on a file shows its differences; a double click opens it. In the editor,
     hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
     gutter_help: "Changed since the last commit: click to see and revert",
     menu_selection: "Selection",
+    menu_transform: "Transform",
     carets_mouse_help: "Alt+click: add or remove a caret
 Alt+Shift+drag: column selection
 Escape: back to one caret",
@@ -1890,6 +1912,13 @@ pub static ES: Strings = Strings {
         "Subir la línea",
         "Bajar la línea",
         "Eliminar la línea",
+        "Ordenar líneas (A → Z)",
+        "Ordenar líneas (Z → A)",
+        "Quitar líneas repetidas",
+        "Unir líneas",
+        "Pasar a mayúsculas",
+        "Pasar a minúsculas",
+        "Quitar espacios al final de línea",
         "Paleta de comandos",
         "Barra lateral izquierda",
         "Barra lateral derecha",
@@ -2024,6 +2053,7 @@ pub static ES: Strings = Strings {
     auto_save_modes: ["No", "Tras un retraso", "Al cambiar de pestaña o de ventana"],
     l_auto_save_delay: "Retraso del guardado automático",
     d_auto_save_delay: "El tiempo sin cambios antes de guardar, con «Tras un retraso». Los espacios al final de las líneas se quedan entonces en su sitio mientras escribes.",
+    trimmed_lines: "Espacios finales quitados en {} línea(s).",
     auto_save_on: "Guardado automático activado: {} después del último cambio.",
     auto_save_off: "Guardado automático desactivado.",
     file_lossy: "Algunos caracteres de {} no eran válidos: se reemplazaron.",
@@ -2258,6 +2288,7 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",
     menu_selection: "Selección",
+    menu_transform: "Transformar",
     carets_mouse_help: "Alt+clic: añadir o quitar un cursor
 Alt+Mayús+arrastrar: selección en columna
 Esc: volver a un solo cursor",
