@@ -538,3 +538,13 @@ test "the preferences island writes only what differs from the defaults, by tabl
   assert_eq(reglages.visibles(reglages.update(e reglages.Rubrique(2))), [2 3])
   assert_eq(reglages.visibles(reglages.update(e reglages.Cherche("map"))), [3])
 end
+
+test "the guide speaks like VYRON: English command names without French articles, Spanish with tú"
+  en = textes.textes("en").guide.rubriques.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }
+  assert(en.contains("Go to Definition") "Go to Definition")
+  assert(en.contains("Toggle Terminal") "Toggle Terminal")
+  assert(not en.any { |n| n.contains(" the ") } "no command name with “the”")
+  es = textes.textes("es").guide.rubriques
+  assert(es.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }.contains("Seleccionar la siguiente aparición") "aparición")
+  assert(not es.any { |r| r.intro.contains("Haga ") or r.intro.contains("Abra ") or r.intro.contains(" su código") } "tú in the topics")
+end
