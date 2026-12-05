@@ -1,0 +1,133 @@
+# Git in the margin, as in the editor of VYRON: a green bar marks the lines
+# added since the last commit, a blue one the lines changed, a red triangle
+# the lines removed. Touching a mark shows before and after, and can undo
+# that change alone; Alt+F5 goes from one change to the next; the commit
+# makes the margin clean again.
+
+type Message = Ouvrir(k) | Fermer | Suivant | Precedent | Annuler(k) | Texte(texte) | Touche(nom) | Valider | Rendre
+
+fn init(props) = {t: props.textes segs: props.textes.segments ouvert: None message: "" commits: 0 note: None}
+
+fn _change(s) = s.sorte != "meme"
+
+# The places of the changes, in the order of the file.
+fn changements(etat) = etat.segs.enumerate.filter { |[_ s]| _change(s) }.map { |[k _]| k }
+
+# Lines added and lines removed since the last commit.
+fn ajouts(etat) = etat.segs.filter { |s| _change(s) }.fold(0) { |a s| a + len(s.apres) }
+fn retraits(etat) = etat.segs.filter { |s| _change(s) }.fold(0) { |a s| a + len(s.avant) }
+
+fn _voisin(etat avant) = do
+  ks = changements(etat)
+  n = len(ks)
+  pas = if avant then n - 1 else 1
+  if n == 0 then {..etat ouvert: None}
+  else match etat.ouvert
+    Some(k) -> do
+      i = ks.enumerate.fold(0 - 1) { |acc [j x]| if x == k then j else acc }
+      suite = if i < 0 then 0 else (i + pas) % n
+      {..etat ouvert: get(ks suite) note: None}
+    end
+    None -> {..etat ouvert: Some(if avant then ks[n - 1] else ks[0]) note: None}
+  end
+end
+
+fn update(etat message) = match message
+  Ouvrir(k) -> {..etat ouvert: (if etat.ouvert == Some(k) then None else Some(k)) note: None}
+  Fermer -> {..etat ouvert: None}
+  Suivant -> _voisin(etat false)
+  Precedent -> _voisin(etat true)
+  Annuler(k) -> do
+    segs = etat.segs.enumerate.map { |[j s]| if j == k then {sorte: "meme" avant: s.avant apres: s.avant} else s }
+    {..etat segs: segs ouvert: None note: Some(etat.t.annule)}
+  end
+  Texte(texte) -> {..etat message: texte}
+  Touche("Enter") -> update(etat Valider)
+  Touche(_) -> etat
+  Valider -> do
+    if len(changements(etat)) == 0 then {..etat note: Some(etat.t.rien)}
+    else do
+      texte = if trim(etat.message) == "" then etat.t.message_defaut else trim(etat.message)
+      empreinte = etat.t.empreintes[etat.commits % len(etat.t.empreintes)]
+      resume = etat.t.fait |> replace("\{h}" empreinte) |> replace("\{m}" texte) |> replace("\{a}" text(ajouts(etat))) |> replace("\{r}" text(retraits(etat)))
+      segs = etat.segs.map { |s| {sorte: "meme" avant: s.apres apres: s.apres} }
+      {..etat segs: segs ouvert: None message: "" commits: etat.commits + 1 note: Some("✓ " + resume)}
+    end
+  end
+  Rendre -> init({textes: etat.t})
+end
+
+# ── Drawing ─────────────────────────────────────────────────────────────
+
+fn _titre(t s) = match s.sorte
+  "ajout" -> t.ajout
+  "modif" -> t.modif
+  _ -> t.suppr
+end
+
+fn _marque(etat k s premiere) = do
+  ouvert = etat.ouvert == Some(k)
+  classe = "mg-mark mg-" + s.sorte + (if ouvert then " on" else "")
+  if premiere then button({type: "button" class: classe title: _titre(etat.t s) "aria-label": _titre(etat.t s) "aria-expanded": (if ouvert then "true" else "false") on_click: Ouvrir(k)}, [])
+  else span({class: classe "aria-hidden": "true"}, [])
+end
+
+fn _ligne(n texte marque) = div({class: "ch-line mg-line"}, [
+  marque
+  span({class: "ch-num" "aria-hidden": "true"}, [text(n)])
+  h("code", [texte])
+])
+
+fn _diff(etat k s) = div({class: "mg-diff"}, [
+  div({class: "mg-diff-code"}, s.avant.map { |l| div({class: "mg-old"}, [span({class: "mg-sign" "aria-hidden": "true"}, ["−"]) h("del", [l])]) } + s.apres.map { |l| div({class: "mg-new"}, [span({class: "mg-sign" "aria-hidden": "true"}, ["+"]) h("ins", [l])]) })
+  div({class: "mg-actions"}, [
+    button({type: "button" class: "ch-act" on_click: Annuler(k)}, ["↶ " etat.t.annuler])
+    button({type: "button" class: "ch-nav" title: etat.t.precedent "aria-label": etat.t.precedent on_click: Precedent}, ["↑"])
+    button({type: "button" class: "ch-nav" title: etat.t.suivant "aria-label": etat.t.suivant on_click: Suivant}, ["↓"])
+    button({type: "button" class: "ch-reset" on_click: Fermer}, [etat.t.fermer])
+  ])
+])
+
+# Every line of the file as it is now, segment by segment, with the marks
+# in the margin and, under the open change, its before and after.
+fn _lignes(etat) = do
+  etat.segs.enumerate.fold({n: 1 vues: []}) { |e [k s]|
+    lignes = if s.sorte == "suppr" then [div({class: "mg-gap"}, [_marque(etat k s true)])]
+      else s.apres.enumerate.map { |[i l]| _ligne((e.n + i) l (if _change(s) then _marque(etat k s (i == 0)) else span({class: "mg-mark" "aria-hidden": "true"}, []))) }
+    ouverte = if etat.ouvert == Some(k) and _change(s) then [_diff(etat k s)] else []
+    {n: e.n + (if s.sorte == "suppr" then 0 else len(s.apres)) vues: e.vues + lignes + ouverte}
+  }.vues
+end
+
+fn view(etat) = do
+  t = etat.t
+  propre = len(changements(etat)) == 0
+  div({class: "chercher marge" role: "group" "aria-label": t.label}, [
+    div({class: "lsp-head"}, [
+      span({class: "lsp-file"}, [t.fichier])
+      span({class: (if propre then "mg-state" else "mg-state mod")}, [if propre then "✓" else "M"])
+      span({class: "mg-plus"}, ["+{ajouts(etat)}"])
+      span({class: "mg-minus"}, ["−{retraits(etat)}"])
+      span({class: "lsp-server"}, ["⎇ main"])
+    ])
+    div({class: "ch-bar"}, [
+      div({class: "ch-row"}, [
+        button({type: "button" class: "ch-act" on_click: Suivant}, [h("kbd", ["Alt"]) h("kbd", ["F5"]) " " t.suivant])
+      ])
+      div({class: "ch-row"}, [
+        h("input" {type: "text" class: "ch-field" value: etat.message placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" spellcheck: "false" on_input: Texte on_keydown: Touche})
+        button({type: "button" class: "ch-act" on_click: Valider}, [t.valider])
+      ])
+    ])
+    div({class: "ch-code mg-code" "aria-label": t.code_label}, _lignes(etat))
+    div({class: "ch-foot"}, [
+      match etat.note
+        Some(texte) -> span({role: "status"}, [texte])
+        None -> span([t.aide])
+      end
+      button({type: "button" class: "ch-reset" on_click: Rendre}, [t.rendre])
+    ])
+  ])
+end
+
+component = {name: "marge" init update view}

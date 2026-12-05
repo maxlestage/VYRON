@@ -142,6 +142,49 @@ fr = {
     plein: "Le graphe est plein : recommencez pour continuer."
     messages: ["Premier commit" "Rendu GPU de l'éditeur" "Terminal : onglets" "Démarrage plus rapide" "Terminal : panneaux divisés" "Coloration incrémentale" "Corriger le défilement" "Tests du LSP" "Cache des index" "Palette de commandes" "Docs : raccourcis" "Thème Aurora"]
   }
+  marge_eyebrow: "Git dans l'éditeur"
+  marge_titre: "Chaque changement, dans la marge."
+  marge_lead: "VYRON compare le fichier au dernier commit pendant que vous tapez. Une barre verte marque les lignes ajoutées, une bleue les lignes changées, un triangle rouge les lignes retirées. Touchez une marque pour voir l'avant et l'après, ou annuler ce seul changement."
+  marge_points: ["Barre verte : lignes ajoutées" "Barre bleue : lignes changées" "Triangle rouge : lignes retirées" "L'avant et l'après en un clic" "Annuler un seul changement" "Alt+F5 : changement suivant" "Statut des fichiers dans l'explorateur" "Commit depuis la vue Git (Ctrl+Maj+G)"]
+  marge: {
+    label: "Git dans la marge, comme dans VYRON"
+    fichier: "src/panier.rs"
+    code_label: "Le fichier, avec ses changements depuis le dernier commit"
+    ajout: "Lignes ajoutées : voir le changement"
+    modif: "Lignes changées : voir l'avant et l'après"
+    suppr: "Lignes retirées : voir ce qui a été retiré"
+    annuler: "Annuler ce changement"
+    precedent: "Changement précédent"
+    suivant: "Changement suivant"
+    fermer: "Fermer"
+    placeholder: "Message du commit"
+    valider: "Commit"
+    message_defaut: "Le total compte les quantités"
+    fait: "[main \{h}] \{m} · 1 fichier, +\{a} −\{r}"
+    rien: "Rien à valider : la marge est propre."
+    annule: "Changement annulé : ces lignes reviennent au dernier commit."
+    aide: "Touchez une marque colorée, à gauche des numéros"
+    rendre: "Remettre le fichier"
+    empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
+    segments: [
+      {sorte: "meme" avant: [] apres: ["/// Le total du panier, en centimes." "pub fn total(articles: &[Article]) -> u32 \{" "    let mut somme = 0;" "    for a in articles \{"]}
+      {sorte: "modif" avant: ["        somme += a.prix;"] apres: ["        somme += a.prix * a.quantite;"]}
+      {sorte: "meme" avant: [] apres: ["    \}"]}
+      {sorte: "ajout" avant: [] apres: ["    // Livraison offerte dès 50 €." "    if somme < 5000 \{ somme += 490; \}"]}
+      {sorte: "suppr" avant: ["    println!(\"debug : \{somme\}\");"] apres: []}
+      {sorte: "meme" avant: [] apres: ["    somme" "\}"]}
+    ]
+  }
+  nouv_eyebrow: "Nouveau dans VYRON"
+  nouv_titre: "Tout juste livré, à essayer ici."
+  nouv_lead: "Les dernières fonctions de VYRON, chacune avec une démonstration qui tourne dans votre navigateur."
+  nouv_essayer: "Essayer"
+  nouveautes: [
+    {icone: "etincelle" titre: "Serveurs de langage" texte: "Erreurs en direct, aide au survol, F12 et F2." chemin: "/features" ancre: "comprendre"}
+    {icone: "curseur" titre: "Plusieurs curseurs" texte: "Ctrl+D, Alt+clic : écrire à dix endroits à la fois." chemin: "/features" ancre: "editeur"}
+    {icone: "branche" titre: "Git dans la marge" texte: "Chaque changement marqué, l'avant et l'après, annuler." chemin: "/tools" ancre: "git-marge"}
+    {icone: "livre" titre: "Guide F1" texte: "Huit rubriques et tous les raccourcis, avec une recherche." chemin: "/faq" ancre: "guide"}
+  ]
   feuille: {
     label: "Feuille de route interactive"
     phase: "Phase"
@@ -338,6 +381,49 @@ en = {
     plein: "The graph is full: start over to keep going."
     messages: ["Initial commit" "GPU rendering for the editor" "Terminal: tabs" "Faster startup" "Terminal: split panes" "Incremental highlighting" "Fix scrolling" "LSP tests" "Index cache" "Command palette" "Docs: shortcuts" "Aurora theme"]
   }
+  marge_eyebrow: "Git in the editor"
+  marge_titre: "Every change, in the margin."
+  marge_lead: "VYRON compares the file with the last commit as you type. A green bar marks added lines, a blue one changed lines, a red triangle removed lines. Touch a mark to see before and after, or to undo that change alone."
+  marge_points: ["Green bar: added lines" "Blue bar: changed lines" "Red triangle: removed lines" "Before and after in one click" "Undo a single change" "Alt+F5: next change" "File status in the explorer" "Commit from the Git view (Ctrl+Shift+G)"]
+  marge: {
+    label: "Git in the margin, as in VYRON"
+    fichier: "src/cart.rs"
+    code_label: "The file, with its changes since the last commit"
+    ajout: "Added lines: see the change"
+    modif: "Changed lines: see before and after"
+    suppr: "Removed lines: see what was removed"
+    annuler: "Undo this change"
+    precedent: "Previous change"
+    suivant: "Next change"
+    fermer: "Close"
+    placeholder: "Commit message"
+    valider: "Commit"
+    message_defaut: "Count quantities in the total"
+    fait: "[main \{h}] \{m} · 1 file, +\{a} −\{r}"
+    rien: "Nothing to commit: the margin is clean."
+    annule: "Change undone: these lines are back to the last commit."
+    aide: "Touch a colored mark, left of the line numbers"
+    rendre: "Reset the file"
+    empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
+    segments: [
+      {sorte: "meme" avant: [] apres: ["/// The total of the cart, in cents." "pub fn total(items: &[Item]) -> u32 \{" "    let mut sum = 0;" "    for i in items \{"]}
+      {sorte: "modif" avant: ["        sum += i.price;"] apres: ["        sum += i.price * i.quantity;"]}
+      {sorte: "meme" avant: [] apres: ["    \}"]}
+      {sorte: "ajout" avant: [] apres: ["    // Free delivery from 50 €." "    if sum < 5000 \{ sum += 490; \}"]}
+      {sorte: "suppr" avant: ["    println!(\"debug: \{sum\}\");"] apres: []}
+      {sorte: "meme" avant: [] apres: ["    sum" "\}"]}
+    ]
+  }
+  nouv_eyebrow: "New in VYRON"
+  nouv_titre: "Just shipped, to try right here."
+  nouv_lead: "The latest features of VYRON, each with a demo that runs in your browser."
+  nouv_essayer: "Try it"
+  nouveautes: [
+    {icone: "etincelle" titre: "Language servers" texte: "Live errors, help on hover, F12 and F2." chemin: "/features" ancre: "comprendre"}
+    {icone: "curseur" titre: "Several carets" texte: "Ctrl+D, Alt+click: write in ten places at once." chemin: "/features" ancre: "editeur"}
+    {icone: "branche" titre: "Git in the margin" texte: "Every change marked, before and after, undo." chemin: "/tools" ancre: "git-marge"}
+    {icone: "livre" titre: "F1 guide" texte: "Eight topics and every shortcut, with a search." chemin: "/faq" ancre: "guide"}
+  ]
   feuille: {
     label: "Interactive roadmap"
     phase: "Phase"
@@ -534,6 +620,49 @@ es = {
     plein: "El grafo está lleno: empieza de nuevo para seguir."
     messages: ["Primer commit" "Renderizado GPU del editor" "Terminal: pestañas" "Arranque más rápido" "Terminal: paneles divididos" "Resaltado incremental" "Corregir el desplazamiento" "Pruebas del LSP" "Caché de índices" "Paleta de comandos" "Docs: atajos" "Tema Aurora"]
   }
+  marge_eyebrow: "Git en el editor"
+  marge_titre: "Cada cambio, en el margen."
+  marge_lead: "VYRON compara el archivo con el último commit mientras escribe. Una barra verde marca las líneas añadidas, una azul las cambiadas, un triángulo rojo las eliminadas. Toque una marca para ver el antes y el después, o deshacer solo ese cambio."
+  marge_points: ["Barra verde: líneas añadidas" "Barra azul: líneas cambiadas" "Triángulo rojo: líneas eliminadas" "El antes y el después en un clic" "Deshacer un solo cambio" "Alt+F5: cambio siguiente" "Estado de los archivos en el explorador" "Commit desde la vista Git (Ctrl+Mayús+G)"]
+  marge: {
+    label: "Git en el margen, como en VYRON"
+    fichier: "src/carrito.rs"
+    code_label: "El archivo, con sus cambios desde el último commit"
+    ajout: "Líneas añadidas: ver el cambio"
+    modif: "Líneas cambiadas: ver el antes y el después"
+    suppr: "Líneas eliminadas: ver lo que se quitó"
+    annuler: "Deshacer este cambio"
+    precedent: "Cambio anterior"
+    suivant: "Cambio siguiente"
+    fermer: "Cerrar"
+    placeholder: "Mensaje del commit"
+    valider: "Commit"
+    message_defaut: "El total cuenta las cantidades"
+    fait: "[main \{h}] \{m} · 1 archivo, +\{a} −\{r}"
+    rien: "Nada que confirmar: el margen está limpio."
+    annule: "Cambio deshecho: estas líneas vuelven al último commit."
+    aide: "Toque una marca de color, a la izquierda de los números"
+    rendre: "Restaurar el archivo"
+    empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
+    segments: [
+      {sorte: "meme" avant: [] apres: ["/// El total del carrito, en céntimos." "pub fn total(articulos: &[Articulo]) -> u32 \{" "    let mut suma = 0;" "    for a in articulos \{"]}
+      {sorte: "modif" avant: ["        suma += a.precio;"] apres: ["        suma += a.precio * a.cantidad;"]}
+      {sorte: "meme" avant: [] apres: ["    \}"]}
+      {sorte: "ajout" avant: [] apres: ["    // Envío gratis desde 50 €." "    if suma < 5000 \{ suma += 490; \}"]}
+      {sorte: "suppr" avant: ["    println!(\"debug: \{suma\}\");"] apres: []}
+      {sorte: "meme" avant: [] apres: ["    suma" "\}"]}
+    ]
+  }
+  nouv_eyebrow: "Novedades de VYRON"
+  nouv_titre: "Recién llegado, para probar aquí."
+  nouv_lead: "Las últimas funciones de VYRON, cada una con una demostración que funciona en su navegador."
+  nouv_essayer: "Probar"
+  nouveautes: [
+    {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." chemin: "/features" ancre: "comprendre"}
+    {icone: "curseur" titre: "Varios cursores" texte: "Ctrl+D, Alt+clic: escribir en diez sitios a la vez." chemin: "/features" ancre: "editeur"}
+    {icone: "branche" titre: "Git en el margen" texte: "Cada cambio marcado, el antes y el después, deshacer." chemin: "/tools" ancre: "git-marge"}
+    {icone: "livre" titre: "Guía F1" texte: "Ocho temas y todos los atajos, con un buscador." chemin: "/faq" ancre: "guide"}
+  ]
   feuille: {
     label: "Hoja de ruta interactiva"
     phase: "Fase"

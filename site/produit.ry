@@ -19,6 +19,7 @@ use client/budget as image
 use client/pause as pause
 use client/timeline as histoire
 use client/guide as guide
+use client/marge as marge
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -175,6 +176,21 @@ fn essai(lang) = do
   ])
 end
 
+## Git in the margin of the editor, to try.
+fn git_marge(lang) = do
+  c = contenu.contenu(lang)
+  t = textes.textes(lang)
+  sections.bloc("git-marge" "section-gitmarge" [
+    div({class: "split"}, [
+      div([
+        sections.intro(t "git-marge" c.marge_eyebrow c.marge_titre c.marge_lead false)
+        ul({class: "check-list cols-2"} c.marge_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 4}}, [icones.coche p]) })
+      ])
+      div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(marge.component {textes: c.marge})])])
+    ])
+  ])
+end
+
 ## The Git graph, to try.
 fn git_graphe(lang) = do
   c = contenu.contenu(lang)
@@ -300,7 +316,7 @@ fn _sujet(lang chemin) = do
         div({class: "hero-editor reveal"}, [div({class: "editor-glow" "aria-hidden": "true"}, []) island(editeur.component {fichiers: coloration.fichiers textes: t.editeur})])
       ])
     ]
-    "/tools" -> [sections.outils(seul) essai(lang) git_graphe(lang)]
+    "/tools" -> [sections.outils(seul) essai(lang) git_graphe(lang) git_marge(lang)]
     "/ai" -> [sections.ia(seul)]
     "/extensions" -> [sections.extensions(seul) gestionnaire(lang)]
     "/exclusives" -> [sections.exclusives(seul) code_timeline(lang)]
