@@ -24,6 +24,8 @@ pub enum CommandId {
     SaveAll,
     /// Turns saving without being asked on (after a moment) or off.
     ToggleAutoSave,
+    /// Reads the file of the document again, in place of its unsaved changes.
+    RevertFile,
     /// Close the active tab.
     CloseTab,
     /// Close the project folder.
@@ -172,7 +174,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 79] = [
+    pub const ALL: [CommandId; 80] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -180,6 +182,7 @@ impl CommandId {
         CommandId::SaveAs,
         CommandId::SaveAll,
         CommandId::ToggleAutoSave,
+        CommandId::RevertFile,
         CommandId::CloseTab,
         CommandId::CloseFolder,
         CommandId::Quit,
@@ -264,6 +267,7 @@ impl CommandId {
             CommandId::SaveAs => "file.save_as",
             CommandId::SaveAll => "file.save_all",
             CommandId::ToggleAutoSave => "file.toggle_auto_save",
+            CommandId::RevertFile => "file.revert",
             CommandId::CloseTab => "file.close_tab",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",

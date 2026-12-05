@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 79],
+    pub commands: [&'static str; 80],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -158,6 +158,14 @@ pub struct Strings {
     pub save_error: &'static str,
     /// "{} saved."
     pub saved: &'static str,
+    /// "{} was deleted on the disk…"
+    pub disk_deleted: &'static str,
+    /// "{} changed on the disk, and has unsaved changes…"
+    pub disk_changed_dirty: &'static str,
+    /// "{} changed on the disk: read again."
+    pub disk_reloaded: &'static str,
+    /// "{} read again from the disk…" (the command).
+    pub disk_reverted: &'static str,
     /// Setting: save without being asked.
     pub l_auto_save: &'static str,
     /// What it does.
@@ -735,6 +743,7 @@ pub static FR: Strings = Strings {
         "Enregistrer sous…",
         "Tout enregistrer",
         "Enregistrement automatique",
+        "Recharger depuis le disque",
         "Fermer l'onglet",
         "Fermer le dossier",
         "Quitter",
@@ -862,6 +871,10 @@ pub static FR: Strings = Strings {
     file_error: "Impossible de lire {} : {}",
     save_error: "Impossible d'enregistrer {} : {}",
     saved: "{} enregistré.",
+    disk_deleted: "{} a été supprimé du disque. Il reste ouvert ; l'enregistrer le recrée.",
+    disk_changed_dirty: "{} a changé sur le disque, et vos modifications ne sont pas enregistrées. « Recharger depuis le disque » prend la version du disque ; enregistrer garde la vôtre.",
+    disk_reloaded: "{} a changé sur le disque : relu.",
+    disk_reverted: "{} relu depuis le disque. Annuler ramène vos modifications.",
     l_auto_save: "Enregistrement automatique",
     d_auto_save: "Enregistre les fichiers sans le demander : un moment après la dernière modification, ou en passant à un autre onglet ou à une autre fenêtre. Les nouveaux fichiers sans nom attendent toujours qu'on les enregistre.",
     auto_save_modes: ["Non", "Après un délai", "En changeant d'onglet ou de fenêtre"],
@@ -1238,6 +1251,7 @@ pub static EN: Strings = Strings {
         "Save As…",
         "Save All",
         "Auto Save",
+        "Reload from Disk",
         "Close Tab",
         "Close Folder",
         "Quit",
@@ -1365,6 +1379,10 @@ pub static EN: Strings = Strings {
     file_error: "Could not read {}: {}",
     save_error: "Could not save {}: {}",
     saved: "{} saved.",
+    disk_deleted: "{} was deleted on the disk. It stays open; saving it creates it again.",
+    disk_changed_dirty: "{} changed on the disk, and your changes are not saved. “Reload from Disk” takes the version of the disk; saving keeps yours.",
+    disk_reloaded: "{} changed on the disk: read again.",
+    disk_reverted: "{} read again from the disk. Undo brings your changes back.",
     l_auto_save: "Auto save",
     d_auto_save: "Saves the files without being asked: a moment after the last change, or when another tab or another window is chosen. New files without a name still wait to be saved.",
     auto_save_modes: ["Off", "After a delay", "On tab or window change"],
@@ -1741,6 +1759,7 @@ pub static ES: Strings = Strings {
         "Guardar como…",
         "Guardar todo",
         "Guardado automático",
+        "Recargar desde el disco",
         "Cerrar pestaña",
         "Cerrar carpeta",
         "Salir",
@@ -1868,6 +1887,10 @@ pub static ES: Strings = Strings {
     file_error: "No se pudo leer {}: {}",
     save_error: "No se pudo guardar {}: {}",
     saved: "{} guardado.",
+    disk_deleted: "{} se eliminó del disco. Sigue abierto; guardarlo lo vuelve a crear.",
+    disk_changed_dirty: "{} cambió en el disco y tus cambios no están guardados. «Recargar desde el disco» toma la versión del disco; guardar conserva la tuya.",
+    disk_reloaded: "{} cambió en el disco: releído.",
+    disk_reverted: "{} releído desde el disco. Deshacer recupera tus cambios.",
     l_auto_save: "Guardado automático",
     d_auto_save: "Guarda los archivos sin pedirlo: un momento después del último cambio, o al pasar a otra pestaña o a otra ventana. Los archivos nuevos sin nombre siguen esperando a que los guardes.",
     auto_save_modes: ["No", "Tras un retraso", "Al cambiar de pestaña o de ventana"],
