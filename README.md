@@ -53,7 +53,7 @@ crates/
 themes/             35 themes: 31 of VYRON, Ayu (Dark, Mirage, Light) and Dracula
 ```
 
-What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file, keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), Go to File, find and replace, find in the whole project, the preferences, 35 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes, and the next launch picks up where you left off: the last folder, its tabs, each caret where it was (each recent folder keeps its own tabs; *Pick up where you left off* in the preferences turns it off). The places of the later phases (debugger, AI…) are already in the window, each saying which phase brings it.
+What works today: open a folder or files (also by drag and drop), browse the project, edit with undo and redo, save without ever leaving half a file (or let VYRON save by itself, a moment after the last change or when you leave the tab: *File › Auto Save*), keep the encoding and line endings of each file, the command palette (`Ctrl+Shift+P`), Go to File, find and replace, find in the whole project, the preferences, 35 themes, three languages, panels that can be moved and hidden, a confirmation before losing changes, and the next launch picks up where you left off: the last folder, its tabs, each caret where it was (each recent folder keeps its own tabs; *Pick up where you left off* in the preferences turns it off). The places of the later phases (debugger, AI…) are already in the window, each saying which phase brings it.
 
 ### An interface made for long days
 

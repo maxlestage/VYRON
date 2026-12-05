@@ -22,6 +22,8 @@ pub enum CommandId {
     SaveAs,
     /// Save every modified document.
     SaveAll,
+    /// Turns saving without being asked on (after a moment) or off.
+    ToggleAutoSave,
     /// Close the active tab.
     CloseTab,
     /// Close the project folder.
@@ -170,13 +172,14 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 78] = [
+    pub const ALL: [CommandId; 79] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
         CommandId::Save,
         CommandId::SaveAs,
         CommandId::SaveAll,
+        CommandId::ToggleAutoSave,
         CommandId::CloseTab,
         CommandId::CloseFolder,
         CommandId::Quit,
@@ -260,6 +263,7 @@ impl CommandId {
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",
             CommandId::SaveAll => "file.save_all",
+            CommandId::ToggleAutoSave => "file.toggle_auto_save",
             CommandId::CloseTab => "file.close_tab",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",

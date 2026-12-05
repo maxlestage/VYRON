@@ -119,6 +119,19 @@ impl Default for EditorSettings {
     }
 }
 
+/// When files are saved without being asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AutoSave {
+    /// Only when asked.
+    #[default]
+    Off,
+    /// A moment after the last change (`auto_save_delay_ms`).
+    AfterDelay,
+    /// When another tab is shown, or the window is left.
+    OnFocusChange,
+}
+
 /// How files are read, shown and written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,6 +146,10 @@ pub struct FileSettings {
     pub trim_trailing_whitespace: bool,
     /// Opens again, at launch, the folder and the files left open.
     pub restore_session: bool,
+    /// Saves the files without being asked.
+    pub auto_save: AutoSave,
+    /// How long after the last change, with `after_delay`, in milliseconds.
+    pub auto_save_delay_ms: u64,
 }
 
 impl Default for FileSettings {
@@ -152,6 +169,8 @@ impl Default for FileSettings {
             insert_final_newline: false,
             trim_trailing_whitespace: false,
             restore_session: true,
+            auto_save: AutoSave::Off,
+            auto_save_delay_ms: 1000,
         }
     }
 }
@@ -509,6 +528,10 @@ impl Settings {
             problems.push("files.large_file_mb must be between 1 and 4096".into());
             self.files.large_file_mb = self.files.large_file_mb.clamp(1, 4096);
         }
+        if !(100..=60_000).contains(&self.files.auto_save_delay_ms) {
+            problems.push("files.auto_save_delay_ms must be between 100 and 60000".into());
+            self.files.auto_save_delay_ms = self.files.auto_save_delay_ms.clamp(100, 60_000);
+        }
         if self.comfort.break_every > 480 {
             problems.push("comfort.break_every must be between 0 and 480".into());
             self.comfort.break_every = 480;
@@ -606,6 +629,28 @@ mod tests {
         assert_eq!(loaded.problems.len(), 1);
         std::fs::write(&paths.settings, "[editor\n").unwrap();
         assert_eq!(Settings::load(&paths, None).problems.len(), 1);
+    }
+
+    #[test]
+    fn auto_save_is_read_by_name() {
+        let dir = temp("auto-save");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(
+            &paths.settings,
+            "[files]\nauto_save = \"on_focus_change\"\nauto_save_delay_ms = 5\n",
+        )
+        .unwrap();
+        let loaded = Settings::load(&paths, None);
+        assert_eq!(loaded.settings.files.auto_save, AutoSave::OnFocusChange);
+        assert_eq!(
+            loaded.settings.files.auto_save_delay_ms, 100,
+            "kept within limits"
+        );
+        assert_eq!(loaded.problems.len(), 1);
+        std::fs::write(&paths.settings, "[files]\nauto_save = \"sometimes\"\n").unwrap();
+        let loaded = Settings::load(&paths, None);
+        assert_eq!(loaded.settings.files.auto_save, AutoSave::Off);
+        assert_eq!(loaded.problems.len(), 1, "an unknown choice is reported");
     }
 
     #[test]
