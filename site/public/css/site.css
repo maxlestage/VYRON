@@ -900,6 +900,22 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 .news-go svg { width: 16px; height: 16px; transition: transform .3s var(--spring); }
 .news-card:hover .news-go svg { transform: translateX(4px); }
 
+/* Measured today */
+.measures { display: grid; gap: 14px; margin: 0 0 28px; padding: 0; list-style: none; }
+@media (min-width: 640px) { .measures { grid-template-columns: repeat(2, minmax(0, 1fr)); } .measure.big { grid-column: 1 / -1; } }
+@media (min-width: 1100px) { .measures { grid-template-columns: repeat(4, minmax(0, 1fr)); } .measure.big { grid-column: span 2; grid-row: span 2; } }
+.measure { display: flex; flex-direction: column; gap: 6px; padding: 20px; border-radius: var(--radius); border: 1px solid var(--line-2); background: rgba(255,255,255,.025); }
+.measure.big { justify-content: center; background: radial-gradient(120% 120% at 0% 0%, rgba(163,230,53,.14), transparent 60%), rgba(255,255,255,.025); border-color: rgba(163,230,53,.35); }
+.m-value { font: 800 clamp(2rem, 8vw, 2.6rem)/1 var(--sans); letter-spacing: -.03em; color: var(--text); }
+.measure.big .m-value { font-size: clamp(3rem, 14vw, 5rem); background: linear-gradient(90deg, #fde047, #a3e635); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.m-unit { font-size: .45em; font-weight: 700; letter-spacing: 0; color: var(--muted); -webkit-text-fill-color: var(--muted); }
+.m-name { font-weight: 600; color: var(--text); }
+.m-detail { font-size: .88rem; line-height: 1.5; color: var(--muted); }
+.m-bar { position: relative; display: block; height: 8px; margin-top: 10px; border-radius: 99px; background: rgba(255,255,255,.08); overflow: hidden; }
+.m-fill { position: absolute; inset: 0 auto 0 0; width: var(--p); border-radius: inherit; background: linear-gradient(90deg, #fde047, #a3e635); transform-origin: left; animation: m-fill 1.4s var(--ease) .5s both; }
+@keyframes m-fill { from { transform: scaleX(0); } }
+@supports (animation-timeline: view()) { .m-fill { animation: m-fill linear both; animation-timeline: view(); animation-range: entry 20% cover 45%; } }
+
 /* ── Projects, builds, tests ───────────────────────────────────────── */
 
 .col-viz { display: flex; gap: 6px; height: 44px; margin: 16px 0 6px; align-items: flex-end; }

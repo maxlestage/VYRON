@@ -346,6 +346,18 @@ fr = {
   perf_lead: "Des objectifs initiaux, mesurés sur des machines de référence : la promesse d'un IDE qui ne vous fait jamais attendre."
   perfs: [["2" "s" "Ouverture de l'interface" 92] ["500" "ms" "Recherche globale sur index existant" 84] ["100" "ms" "Réponse des commandes de l'interface" 96] ["0" "ms" "Latence perceptible à la saisie" 100]]
   perf_extra: [["Indexation" "Incrémentale"] ["Réseau" "Facultatif"] ["Hors ligne" "Oui"]]
+  mesure_eyebrow: "Mesuré aujourd'hui"
+  mesure_titre: "Des chiffres, pas seulement des promesses."
+  mesure_lead: "Les objectifs ci-dessus, confrontés à la version actuelle de VYRON. Chaque valeur est la médiane de cinq lancements de la compilation release, chronométrés jusqu'à l'image affichée."
+  mesure_objectif: "de l'objectif"
+  mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, processeur Xeon à 4 cœurs virtuels, sans carte graphique (rendu logiciel). Mesuré le 5 décembre 2026 ; les chiffres seront remesurés à chaque phase."
+  mesures: [
+    {valeur: "155" unite: "ms" nom: "Interface dessinée" detail: "Objectif : moins de 2 s, atteint 13 fois plus vite." part: 8}
+    {valeur: "520" unite: "ms" nom: "Un fichier d'un million de lignes" detail: "65 Mo, ouvert et coloré, lancement de VYRON compris." part: 0}
+    {valeur: "158" unite: "Mo" nom: "Mémoire, fenêtre ouverte" detail: "Rendu sans carte graphique, le cas le moins favorable." part: 0}
+    {valeur: "327" unite: "Mo" nom: "Mémoire, avec ce million de lignes" detail: "Le texte entier reste en mémoire, prêt à être édité." part: 0}
+    {valeur: "25,6" unite: "Mo" nom: "Le programme entier" detail: "Un seul exécutable, sans moteur de navigateur." part: 0}
+  ]
   perf_note: "Ce sont des objectifs à mesurer, pas des performances garanties dès la première version."
   sec_eyebrow: "Sécurité et confidentialité"
   sec_titre: "Vos données restent chez vous."
@@ -767,6 +779,18 @@ en = {
   perf_lead: "Initial targets, measured on reference machines: the promise of an IDE that never makes you wait."
   perfs: [["2" "s" "Interface startup" 92] ["500" "ms" "Global search on an existing index" 84] ["100" "ms" "UI command response" 96] ["0" "ms" "Perceptible typing latency" 100]]
   perf_extra: [["Indexing" "Incremental"] ["Network" "Optional"] ["Offline" "Yes"]]
+  mesure_eyebrow: "Measured today"
+  mesure_titre: "Numbers, not just promises."
+  mesure_lead: "The targets above, put against the current version of VYRON. Each value is the median of five launches of the release build, timed until the picture is on screen."
+  mesure_objectif: "of the target"
+  mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, Xeon processor with 4 virtual cores, no graphics card (software rendering). Measured on December 5, 2026; the numbers will be measured again at every phase."
+  mesures: [
+    {valeur: "155" unite: "ms" nom: "Interface drawn" detail: "Target: under 2 s, met 13 times faster." part: 8}
+    {valeur: "520" unite: "ms" nom: "A file of a million lines" detail: "65 MB, opened and highlighted, VYRON's launch included." part: 0}
+    {valeur: "158" unite: "MB" nom: "Memory, window open" detail: "Drawn without a graphics card, the least favorable case." part: 0}
+    {valeur: "327" unite: "MB" nom: "Memory, with that million lines" detail: "The whole text stays in memory, ready to edit." part: 0}
+    {valeur: "25.6" unite: "MB" nom: "The whole program" detail: "A single executable, no browser engine." part: 0}
+  ]
   perf_note: "These are targets to measure, not performance guaranteed from the first version."
   sec_eyebrow: "Security and privacy"
   sec_titre: "Your data stays with you."
@@ -959,11 +983,11 @@ es = {
   rech_lead: "Archivos, símbolos, funciones, clases, dependencias, historial de Git, comandos y documentación. El índice Rust es incremental: un archivo sin cambios nunca se vuelve a analizar."
   rech_points: ["Todos los archivos" "Símbolos" "Funciones y clases" "Dependencias" "Historial de Git" "Comandos" "Documentación" "Expresiones regulares" "Exclusiones" "Indexación incremental"]
   lsp_eyebrow: "Servidores de lenguaje"
-  lsp_titre: "El código explicado mientras escribe."
+  lsp_titre: "El código explicado mientras escribes."
   lsp_lead: "VYRON arranca el servidor de lenguaje de cada proyecto: rust-analyzer, Pyright, clangd, gopls, TypeScript y una veintena más. Los errores se subrayan antes incluso de compilar, cada nombre tiene su ayuda y un renombrado cambia todo el proyecto sin romper nada. Si falta un servidor, VYRON dice cuál instalar, y cómo."
   lsp_points: ["Errores en directo, mensaje al final de la línea" "Sugerencias con su documentación" "Firma de la llamada en curso" "Ayuda al pasar sobre un nombre" "Ir a la definición (F12, Ctrl+clic)" "Todos los usos (Mayús+F12)" "Renombrar en todas partes (F2)" "Formato del documento" "Panel de problemas, F8 para el siguiente" "Una guía completa con F1"]
   guide_eyebrow: "Ayuda en todas partes"
-  guide_titre: "¿Perdido? Pulse F1."
+  guide_titre: "¿Te pierdes? Pulsa F1."
   guide_lead: "VYRON explica lo que sabe hacer, donde lo necesita: una guía en ocho temas con F1, todos los atajos con un buscador, consejos en la pantalla de inicio, burbujas de ayuda en los botones. Aquí está la misma guía, con los atajos reales de VYRON."
   guide_points: ["Guía en ocho temas, con F1" "Cada atajo, buscado por nombre o por tecla" "Un botón «Probar» en cada acción" "Consejos en la pantalla de inicio" "Burbujas de ayuda en los botones" "Todos los atajos se pueden cambiar"]
   curseurs: {
@@ -982,13 +1006,13 @@ es = {
     suivante: "Siguiente aparición"
     toutes: "Todas"
     un_seul: "Un solo cursor"
-    ecrire: "Escriba: cada cursor escribe"
+    ecrire: "Escribe: cada cursor escribe"
     valider: "Escribir"
     compte: "Cursores: \{n}"
     deja: "Todas las apariciones ya tienen un cursor."
     invalide: "Un nombre: letras, cifras y _."
     fait: "Escrito en todas partes a la vez (lugares: \{n}), se deshace de una vez"
-    aide: "Alt+clic: toque un nombre para añadir o quitar un cursor"
+    aide: "Alt+clic: toca un nombre para añadir o quitar un cursor"
     rendre: "Restaurar el código"
     maj: "Mayús"
     echap: "Esc"
@@ -999,11 +1023,11 @@ es = {
     placeholder: "Buscar una acción o una tecla"
     tout: "Todas"
     resultats: "Resultados: \{n}"
-    aucun: "Nada coincide. Pruebe «cursor», «Git» o «F12»."
+    aucun: "Nada coincide. Prueba «cursor», «Git» o «F12»."
     palette: "Paleta"
     mac: "Ctrl se convierte en Cmd en macOS. Cada atajo se puede cambiar en las preferencias."
     rubriques: [
-      {nom: "Primeros pasos" intro: "Abra una carpeta: es su proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno. ¿No sabe dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escriba unas letras de lo que busca." actions: [
+      {nom: "Primeros pasos" intro: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas." actions: [
         {nom: "Abrir carpeta…" touches: ["Ctrl" "Mayús" "O"]}
         {nom: "Paleta de comandos" touches: ["Ctrl" "Mayús" "P"]}
         {nom: "Ir al archivo…" touches: ["Ctrl" "P"]}
@@ -1011,7 +1035,7 @@ es = {
         {nom: "Preferencias" touches: ["Ctrl" ","]}
         {nom: "Tema claro / oscuro" touches: ["Ctrl" "K"]}
       ]}
-      {nom: "Escribir código" intro: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierra por error, VYRON pregunta antes. Deshacer retrocede tanto como quiera." actions: [
+      {nom: "Escribir código" intro: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras." actions: [
         {nom: "Guardar" touches: ["Ctrl" "S"]}
         {nom: "Guardar todo" touches: ["Ctrl" "Alt" "S"]}
         {nom: "Deshacer" touches: ["Ctrl" "Z"]}
@@ -1023,14 +1047,14 @@ es = {
         {nom: "Eliminar la línea" touches: ["Ctrl" "Mayús" "K"]}
         {nom: "Formatear el documento" touches: ["Mayús" "Alt" "F"]}
       ]}
-      {nom: "Varios cursores" intro: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Ponga el cursor en una palabra y añada la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor. Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna." actions: [
+      {nom: "Varios cursores" intro: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor. Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna." actions: [
         {nom: "Seleccionar la siguiente coincidencia" touches: ["Ctrl" "D"]}
         {nom: "Seleccionar todas las apariciones" touches: ["Ctrl" "Mayús" "L"]}
         {nom: "Añadir un cursor arriba" touches: ["Ctrl" "Alt" "↑"]}
         {nom: "Añadir un cursor abajo" touches: ["Ctrl" "Alt" "↓"]}
         {nom: "Dejar un solo cursor" touches: []}
       ]}
-      {nom: "Buscar y navegar" intro: "Busque en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona)." actions: [
+      {nom: "Buscar y navegar" intro: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona)." actions: [
         {nom: "Buscar" touches: ["Ctrl" "F"]}
         {nom: "Reemplazar" touches: ["Ctrl" "Alt" "F"]}
         {nom: "Buscar siguiente" touches: ["F3"]}
@@ -1041,7 +1065,7 @@ es = {
         {nom: "Pestaña siguiente" touches: ["Ctrl" "Tab"]}
         {nom: "Pestaña anterior" touches: ["Ctrl" "Mayús" "Tab"]}
       ]}
-      {nom: "Entender el código" intro: "Un servidor de lenguaje lee su código como el compilador: subraya los errores mientras escribe, sugiere lo que sigue, conoce cada definición. Deje el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí. Si no ocurre nada, la barra de estado indica qué servidor instalar." actions: [
+      {nom: "Entender el código" intro: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí. Si no ocurre nada, la barra de estado indica qué servidor instalar." actions: [
         {nom: "Mostrar las sugerencias" touches: ["Ctrl" "Espacio"]}
         {nom: "Mostrar la ayuda del símbolo" touches: ["Ctrl" "I"]}
         {nom: "Ir a la definición" touches: ["F12"]}
@@ -1052,7 +1076,7 @@ es = {
         {nom: "Mostrar los problemas" touches: ["Ctrl" "Mayús" "M"]}
         {nom: "Servidor de lenguaje: estado e instalación" touches: []}
       ]}
-      {nom: "Git" intro: "Git guarda el historial de sus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haga clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación." actions: [
+      {nom: "Git" intro: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación." actions: [
         {nom: "Mostrar Git" touches: ["Ctrl" "Mayús" "G"]}
         {nom: "Git: ver las diferencias del archivo" touches: []}
         {nom: "Ir al cambio siguiente" touches: ["Alt" "F5"]}
@@ -1061,7 +1085,7 @@ es = {
         {nom: "Git: preparar todos los cambios" touches: []}
         {nom: "Git: confirmar" touches: []}
       ]}
-      {nom: "Terminal" intro: "El terminal abre el shell de su ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre el lugar. El botón «?» del terminal explica más." actions: [
+      {nom: "Terminal" intro: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre el lugar. El botón «?» del terminal explica más." actions: [
         {nom: "Mostrar u ocultar el terminal" touches: ["Ctrl" "`"]}
         {nom: "Nuevo terminal" touches: ["Ctrl" "Mayús" "`"]}
         {nom: "Ejecutar la selección en el terminal" touches: []}
@@ -1113,7 +1137,7 @@ es = {
     invalide: "Este nombre no es válido: letras, cifras y _."
     existe: "Este nombre ya existe en este archivo."
     corrige_note: "Error corregido: ningún problema."
-    astuce: "Toque un nombre (total, precio, suma…) para leer su ayuda, o el texto subrayado en rojo para entender el error."
+    astuce: "Toca un nombre (total, precio, suma…) para leer su ayuda, o el texto subrayado en rojo para entender el error."
     aide: "Como en VYRON: pasar el ratón, F12, F2"
     rendre: "Restaurar el código"
   }
@@ -1188,6 +1212,18 @@ es = {
   perf_lead: "Objetivos iniciales, medidos en máquinas de referencia: la promesa de un IDE que nunca te hace esperar."
   perfs: [["2" "s" "Apertura de la interfaz" 92] ["500" "ms" "Búsqueda global en un índice existente" 84] ["100" "ms" "Respuesta de los comandos de la interfaz" 96] ["0" "ms" "Latencia perceptible al escribir" 100]]
   perf_extra: [["Indexación" "Incremental"] ["Red" "Opcional"] ["Sin conexión" "Sí"]]
+  mesure_eyebrow: "Medido hoy"
+  mesure_titre: "Cifras, no solo promesas."
+  mesure_lead: "Los objetivos de arriba, frente a la versión actual de VYRON. Cada valor es la mediana de cinco arranques de la compilación release, cronometrados hasta que la imagen aparece."
+  mesure_objectif: "del objetivo"
+  mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, procesador Xeon con 4 núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el 5 de diciembre de 2026; las cifras se volverán a medir en cada fase."
+  mesures: [
+    {valeur: "155" unite: "ms" nom: "Interfaz dibujada" detail: "Objetivo: menos de 2 s, alcanzado 13 veces más rápido." part: 8}
+    {valeur: "520" unite: "ms" nom: "Un archivo de un millón de líneas" detail: "65 MB, abierto y coloreado, arranque de VYRON incluido." part: 0}
+    {valeur: "158" unite: "MB" nom: "Memoria, ventana abierta" detail: "Dibujado sin tarjeta gráfica, el caso menos favorable." part: 0}
+    {valeur: "327" unite: "MB" nom: "Memoria, con ese millón de líneas" detail: "Todo el texto queda en memoria, listo para editar." part: 0}
+    {valeur: "25,6" unite: "MB" nom: "El programa entero" detail: "Un solo ejecutable, sin motor de navegador." part: 0}
+  ]
   perf_note: "Son objetivos que medir, no un rendimiento garantizado desde la primera versión."
   sec_eyebrow: "Seguridad y privacidad"
   sec_titre: "Tus datos se quedan contigo."

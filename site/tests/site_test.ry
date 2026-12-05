@@ -236,7 +236,7 @@ test "the language servers can be tried on the features, in three languages"
   assert(page.contains("Le code expliqué pendant que vous tapez.") "its title in French")
   assert(page.contains("types incompatibles") "the error at the end of its line")
   assert(client.get("/en/features").body.contains("Your code explained as you type.") "in English")
-  assert(client.get("/es/features").body.contains("El código explicado mientras escribe.") "in Spanish")
+  assert(client.get("/es/features").body.contains("El código explicado mientras escribes.") "in Spanish")
 end
 
 test "the code of the language servers is cut into colored pieces"
@@ -314,7 +314,7 @@ test "the F1 guide is on the questions page, with the real shortcuts, in three l
   assert(page.contains("Perdu ? Appuyez sur F1.") "its title in French")
   assert(page.contains("Ouvrir un dossier…") "the first topic open")
   assert(client.get("/en/faq").body.contains("Lost? Press F1.") "in English")
-  assert(client.get("/es/faq").body.contains("¿Perdido? Pulse F1.") "in Spanish")
+  assert(client.get("/es/faq").body.contains("¿Te pierdes? Pulsa F1.") "in Spanish")
 end
 
 test "the guide finds an action by its name or by its keys"
@@ -379,4 +379,22 @@ test "the home page shows what is new, each with a link to its demo"
   assert(fr.contains("href=\"/faq#guide\"") "the link to the guide")
   assert(client.get("/en/").body.contains("href=\"/en/features#comprendre\"") "the links in English")
   assert(client.get("/es/").body.contains("Recién llegado, para probar aquí.") "in Spanish")
+end
+
+test "the performance page shows real measures next to the targets, in three languages"
+  fr = client.get("/performance").body
+  assert(fr.contains("Des chiffres, pas seulement des promesses.") "the title in French")
+  assert(fr.contains("Interface dessinée") "the time to draw the interface")
+  assert(fr.contains("un million de lignes") "the file of a million lines")
+  assert(fr.contains("commit 512c57d") "the version that was measured")
+  assert(fr.contains("--p: 8%") "the bar against the target")
+  assert(client.get("/en/performance").body.contains("Numbers, not just promises.") "in English")
+  assert(client.get("/es/performance").body.contains("Cifras, no solo promesas.") "in Spanish")
+end
+
+test "the Spanish pages speak to the reader with tú"
+  ["/es/" "/es/features" "/es/tools" "/es/faq"].each { |c|
+    page = client.get(c).body
+    ["Pulse F1" "Toque una" "Toque un nombre" "Escriba:" "Pruebe «" "mientras escribe." "en su navegador"].each { |m| assert(not page.contains(m) "{c}: {m}") }
+  }
 end
