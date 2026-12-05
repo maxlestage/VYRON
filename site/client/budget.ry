@@ -61,7 +61,7 @@ fn view(etat) = do
     ul({class: "fb-legend"} etapes.enumerate.map { |[k [cle cout]]| li({class: "p{k}"}, [span({class: "fb-sw"}, []) t.etapes[cle] strong(["{_ms(cout)} ms"])]) })
     div({class: "fb-verdict" role: "status"}, [
       strong([if tient then t.tient else t.deborde])
-      span([if tient then "{_ms(total)} ms / {_ms(budget)} ms · {t.marge} {_ms(budget - total)} ms" else "{_ms(total)} ms / {_ms(budget)} ms · {perdues} {t.perdues}"])
+      span([if tient then "{_ms(total)} ms / {_ms(budget)} ms · {t.marge} {_ms(budget - total)} ms" else "{_ms(total)} ms / {_ms(budget)} ms · {t.perdues} {perdues}"])
     ])
     div({class: "fb-actions"}, [button({type: "button" class: "btn btn-primary btn-sm btn-shine" on_click: Taper}, [t.taper])])
     p({class: "fb-note"}, [t.note])
