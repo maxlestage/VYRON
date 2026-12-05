@@ -149,7 +149,10 @@ fn opens_a_project_and_saves_a_file_with_its_line_endings() {
     h.get_by_label("Rust");
     // The inspector gives the path within the project.
     h.state_mut().run(CommandId::ToggleRightSidebar);
-    h.run();
+    settle(&mut h);
+    // Choosing a view of the sidebar leaves the keyboard to the code.
+    h.get_by_role_and_label(Role::Tab, "Inspector").click();
+    settle(&mut h);
     h.get_by_label(&format!("src{}main.rs", std::path::MAIN_SEPARATOR));
 
     h.key_press_modifiers(Modifiers::COMMAND, Key::End);

@@ -22,6 +22,7 @@ pub mod lsp;
 pub mod markdown;
 pub mod matching;
 pub(crate) mod nav;
+pub mod outline;
 pub mod palette;
 pub mod project;
 pub(crate) mod session;

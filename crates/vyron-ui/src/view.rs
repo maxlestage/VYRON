@@ -363,6 +363,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         for c in [
             CommandId::ShowExplorer,
+            CommandId::ShowOutline,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -1552,12 +1553,32 @@ fn tab_strip<T: Copy + PartialEq>(
     current: &mut T,
     tabs: &[(T, &str, String)],
     colors: &Palette,
-) {
+) -> bool {
+    let mut changed = false;
+    // When the names do not all fit, every tab shows its icon alone, and
+    // its name on hover: the tabs stay in place whichever is chosen.
+    let width = |text: String| {
+        ui.painter()
+            .layout_no_wrap(text, FontId::proportional(12.5), colors.text)
+            .size()
+            .x
+            + 18.0
+    };
+    let full: f32 = tabs
+        .iter()
+        .map(|(_, icon, name)| width(format!("{icon}  {name}")) + 2.0)
+        .sum();
+    let compact = full > ui.available_width();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
         for (value, icon, name) in tabs {
             let selected = *current == *value;
-            let text = format!("{icon}  {name}");
+            let short = compact;
+            let text = if short {
+                (*icon).to_owned()
+            } else {
+                format!("{icon}  {name}")
+            };
             let galley = ui.painter().layout_no_wrap(
                 text,
                 FontId::proportional(12.5),
@@ -1589,11 +1610,14 @@ fn tab_strip<T: Copy + PartialEq>(
                     colors.accent,
                 );
             }
-            if r.clicked() {
+            let r = if short { r.on_hover_text(name) } else { r };
+            if r.clicked() && !selected {
                 *current = *value;
+                changed = true;
             }
         }
     });
+    changed
 }
 
 fn right_sidebar(
@@ -1609,10 +1633,13 @@ fn right_sidebar(
         .min_size(220.0)
         .frame(island(colors.surface, colors, Margin::symmetric(10, 8)))
         .show_collapsible(ui, open, |ui| {
-            tab_strip(
+            // The panel keeps its width whichever view it shows.
+            ui.set_min_width(ui.available_width());
+            let changed = tab_strip(
                 ui,
                 &mut wb.right,
                 &[
+                    (RightView::Outline, icons::OUTLINE, t.outline.to_owned()),
                     (RightView::Ai, icons::SPARKLE, t.ai.to_owned()),
                     (RightView::Docs, icons::BOOK, t.docs.to_owned()),
                     (RightView::Inspector, icons::INSPECT, t.inspector.to_owned()),
@@ -1620,6 +1647,10 @@ fn right_sidebar(
                 ],
                 colors,
             );
+            // Only the assistant takes the keyboard: the code keeps it.
+            if changed && wb.right != RightView::Ai {
+                wb.focus_editor = wb.active.is_some();
+            }
             ui.add_space(8.0);
             match wb.right {
                 RightView::Ai => {
@@ -1635,6 +1666,7 @@ fn right_sidebar(
                     coming(ui, t, 4, colors);
                 }
                 RightView::Inspector => inspector(wb, ui, t, colors),
+                RightView::Outline => crate::outline::view(wb, ui, t, colors),
             }
         });
 }
@@ -1817,7 +1849,12 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         return;
     };
     let options = editor_options(wb);
-    if std::mem::take(&mut wb.focus_editor) {
+    // A click elsewhere this frame would take the focus back at once: the
+    // editor takes it on the next.
+    let clicking = ui.input(|i| i.pointer.any_pressed() || i.pointer.any_click());
+    if clicking && wb.focus_editor {
+        ui.ctx().request_repaint();
+    } else if std::mem::take(&mut wb.focus_editor) {
         let id = Id::unique(("vyron-editor", wb.docs[index].id));
         ui.memory_mut(|m| m.request_focus(id));
     }
@@ -2247,6 +2284,55 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
             );
             x += 16.0;
         }
+    }
+    // The symbols the caret is in, from the outline: a click goes there.
+    let chain = wb.caret_symbols();
+    let list = wb.lsp.outline.as_ref().and_then(|o| o.list.clone());
+    let mut go = None;
+    if let Some(list) = list {
+        for i in chain {
+            let s = &list[i];
+            let muted = mix(colors.text_muted, colors.background, 0.3);
+            painter.text(
+                pos2(x + 8.0, y),
+                Align2::CENTER_CENTER,
+                icons::CHEVRON_RIGHT,
+                FontId::proportional(11.0),
+                muted,
+            );
+            x += 16.0;
+            let start = x;
+            let (glyph, tint) = crate::outline::kind_icon(s.kind, colors);
+            painter.text(
+                pos2(x + 6.0, y),
+                Align2::CENTER_CENTER,
+                glyph,
+                icon(12.0),
+                tint,
+            );
+            x += 16.0;
+            let g = painter.layout_no_wrap(
+                s.name.clone(),
+                FontId::proportional(12.0),
+                colors.text_muted,
+            );
+            painter.galley(pos2(x, y - g.size().y / 2.0), g.clone(), colors.text_muted);
+            x += g.size().x;
+            let area = Rect::from_min_max(pos2(start, rect.top()), pos2(x, rect.bottom()));
+            let r = ui.interact(area, Id::unique(("vyron-crumb", i)), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &s.name));
+            if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                go = Some(i);
+            }
+            if x > rect.right() - 40.0 {
+                break;
+            }
+        }
+    }
+    if let Some(i) = go {
+        wb.outline_go(i);
+        wb.focus_editor = true;
+        return;
     }
     // The preview of Markdown, one click away.
     if doc.language == Language::Markdown {
@@ -4308,6 +4394,7 @@ mod tests {
             container: container.to_owned(),
             depth,
             at: Position { line, character },
+            span: Default::default(),
         };
         let mut state = PaletteState {
             mode: Mode::Symbols,

@@ -1,9 +1,9 @@
 //! With real language servers, when they are installed: these tests are
 //! ignored by default (`cargo test -- --ignored` runs them).
 
-use egui::{Event, Key, vec2};
+use egui::{Event, Key, Role, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
 use vyron_ui::{Options, Workbench};
@@ -66,8 +66,9 @@ fn go_to_symbol_with_pyright() {
         h.run();
         std::thread::sleep(Duration::from_millis(50));
     }
+    // The breadcrumbs may name the symbol of the caret too.
     for name in ["LIMIT", "Basket", "__init__", "total"] {
-        h.get_by_label(name);
+        assert!(h.query_all_by_label(name).next().is_some(), "{name}");
     }
     h.event(Event::Text("add".into()));
     h.run();
@@ -225,5 +226,57 @@ fn code_actions_import_with_rust_analyzer() {
             h.run();
         }
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs pyright-langserver"]
+fn the_outline_follows_the_caret_with_pyright() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-outline-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("shop.py"),
+        "class Basket:\n    def add(self, item):\n        return item\n\n    def size(self):\n        return 0\n\n\ndef total():\n    return 1\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![dir.join("shop.py")],
+        ..Options::default()
+    });
+    wb.change_settings(|s| {
+        s.appearance.locale = Some(Locale::En);
+        s.layout.right_sidebar = true;
+    });
+    let mut h = Harness::builder()
+        .with_size(vec2(1400.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    h.state_mut().run(CommandId::ShowOutline);
+    let start = Instant::now();
+    while h.query_by_label("total").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(60), "no outline came");
+        h.run();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // A click goes to the symbol; it is then the one lit, and the
+    // breadcrumbs end with it.
+    h.get_by_role_and_label(Role::TreeItem, "size").click();
+    h.run();
+    h.run();
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (4, 8), "on the name of `size`");
+    let row = h.get_by_role_and_label(Role::TreeItem, "size");
+    assert_eq!(
+        row.accesskit_node().toggled(),
+        Some(egui::accesskit::Toggled::True),
+        "the symbol of the caret is lit"
+    );
+    // The breadcrumbs: the class, then the method.
+    h.get_by_role_and_label(Role::Link, "Basket");
+    h.get_by_role_and_label(Role::Link, "size").click();
+    h.run();
     let _ = std::fs::remove_dir_all(dir);
 }

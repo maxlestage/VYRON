@@ -105,6 +105,7 @@ const TOPICS: &[Topic] = &[
             C::ShowHover,
             C::GoToDefinition,
             C::GoToSymbol,
+            C::ShowOutline,
             C::GoBack,
             C::GoForward,
             C::FindReferences,
