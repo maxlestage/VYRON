@@ -147,7 +147,7 @@ end
 
 test "the roadmap shows a real screenshot of phase 1, in three languages"
   fr = client.get("/roadmap").body
-  assert(fr.contains("/static/img/vyron-editor-1280.webp") "the screenshot")
+  assert(client.get("/en/roadmap").body.contains("/static/img/vyron-editor-1280.webp") "the screenshot")
   assert(fr.contains("cran de VYRON : l") "a French description of it")
   assert(fr.contains("Les fondations tournent déjà.") "its title")
   assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
@@ -404,13 +404,20 @@ test "the roadmap shows four real screenshots of VYRON, in three languages"
   fr = client.get("/roadmap").body
   assert(fr.contains("data-component=\"galerie\"") "the gallery")
   assert(fr.contains("Ce que VYRON fait déjà.") "its title in French")
-  assert(fr.contains("/static/img/galerie-git-1280.webp") "the first screenshot")
+  assert(fr.contains("/static/img/galerie-git-fr-1280.webp") "the first screenshot, in French")
+  assert(client.get("/es/roadmap").body.contains("/static/img/galerie-git-es-1280.webp") "the screenshots in Spanish")
+  assert(client.get("/en/roadmap").body.contains("/static/img/galerie-git-en-1280.webp") "the screenshots in English")
+  assert(fr.contains("/static/img/vyron-editor-fr-1280.webp") "the phase 1 screenshot in French")
+  assert(client.get("/es/roadmap").body.contains("/static/img/vyron-editor-es-1280.webp") "the phase 1 screenshot in Spanish")
   assert(client.get("/en/roadmap").body.contains("What VYRON already does.") "in English")
   assert(client.get("/es/roadmap").body.contains("Lo que VYRON ya hace.") "in Spanish")
   ["git" "terminal" "curseurs" "guide"].each { |n|
-    assert_eq(client.get("/static/img/galerie-{n}-1280.webp").status 200)
-    assert_eq(client.get("/static/img/galerie-{n}-720.webp").status 200)
+    ["fr" "en" "es"].each { |l|
+      assert_eq(client.get("/static/img/galerie-{n}-{l}-1280.webp").status 200)
+      assert_eq(client.get("/static/img/galerie-{n}-{l}-720.webp").status 200)
+    }
   }
+  ["vyron-editor" "vyron-editor-fr" "vyron-editor-es"].each { |b| assert_eq(client.get("/static/img/{b}-720.webp").status 200) }
 end
 
 test "the gallery goes from one screenshot to the next, and around"

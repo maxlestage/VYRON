@@ -240,7 +240,7 @@ fn apercu_phase1(lang) = do
     div({class: "p1-grid"}, [
       h("figure", {class: "p1-shot reveal"}, [
         div({class: "p1-bar" "aria-hidden": "true"}, [span({class: "ed-lights"}, [h("i") h("i") h("i")]) span(["vyron — crates/vyron-ui/src/workbench.rs"]) span({class: "p1-live"}, ["0.1"])])
-        h("img", {src: "/static/img/vyron-editor-1280.webp" srcset: "/static/img/vyron-editor-720.webp 720w, /static/img/vyron-editor-1280.webp 1280w" sizes: "(min-width: 960px) 62vw, 100vw" width: "1280" height: "820" loading: "lazy" decoding: "async" alt: c.apercu_alt}, [])
+        h("img", {src: "/static/img/{c.apercu_img}-1280.webp" srcset: "/static/img/{c.apercu_img}-720.webp 720w, /static/img/{c.apercu_img}-1280.webp 1280w" sizes: "(min-width: 960px) 62vw, 100vw" width: "1280" height: "820" loading: "lazy" decoding: "async" alt: c.apercu_alt}, [])
         h("figcaption", {}, [c.apercu_legende])
       ])
       ul({class: "check-list p1-points"} c.apercu_points.enumerate.map { |[i point]| li({class: "reveal" style: {"--i": i}}, [span({class: "box"}, [icones.coche]) point]) })
