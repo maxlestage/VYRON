@@ -630,7 +630,7 @@ en = {
         {nom: "Move Line Up" touches: ["Alt" "↑"]}
         {nom: "Move Line Down" touches: ["Alt" "↓"]}
         {nom: "Delete Line" touches: ["Ctrl" "Shift" "K"]}
-        {nom: "Format the Document" touches: ["Shift" "Alt" "F"]}
+        {nom: "Format Document" touches: ["Shift" "Alt" "F"]}
       ]}
       {nom: "Several carets" intro: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret. With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column." actions: [
         {nom: "Select Next Occurrence" touches: ["Ctrl" "D"]}
@@ -651,14 +651,14 @@ en = {
         {nom: "Previous Tab" touches: ["Ctrl" "Shift" "Tab"]}
       ]}
       {nom: "Understanding the code" intro: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there. If nothing happens, the status bar says which server to install." actions: [
-        {nom: "Show the Suggestions" touches: ["Ctrl" "Space"]}
-        {nom: "Show Help on the Symbol" touches: ["Ctrl" "I"]}
-        {nom: "Go to the Definition" touches: ["F12"]}
-        {nom: "Find Every Use" touches: ["Shift" "F12"]}
-        {nom: "Rename the Symbol" touches: ["F2"]}
+        {nom: "Show Suggestions" touches: ["Ctrl" "Space"]}
+        {nom: "Show Symbol Help" touches: ["Ctrl" "I"]}
+        {nom: "Go to Definition" touches: ["F12"]}
+        {nom: "Find All References" touches: ["Shift" "F12"]}
+        {nom: "Rename Symbol" touches: ["F2"]}
         {nom: "Next Problem" touches: ["F8"]}
         {nom: "Previous Problem" touches: ["Shift" "F8"]}
-        {nom: "Show the Problems" touches: ["Ctrl" "Shift" "M"]}
+        {nom: "Show Problems" touches: ["Ctrl" "Shift" "M"]}
         {nom: "Language Server: State and Installation" touches: []}
       ]}
       {nom: "Git" intro: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit." actions: [
@@ -671,11 +671,11 @@ en = {
         {nom: "Git: Commit" touches: []}
       ]}
       {nom: "Terminal" intro: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more." actions: [
-        {nom: "Show or Hide the Terminal" touches: ["Ctrl" "`"]}
+        {nom: "Toggle Terminal" touches: ["Ctrl" "`"]}
         {nom: "New Terminal" touches: ["Ctrl" "Shift" "`"]}
-        {nom: "Run the Selection in the Terminal" touches: []}
-        {nom: "Clear the Terminal" touches: []}
-        {nom: "Close the Terminal" touches: []}
+        {nom: "Run Selection in Terminal" touches: []}
+        {nom: "Clear Terminal" touches: []}
+        {nom: "Close Terminal" touches: []}
       ]}
       {nom: "Comfort" intro: "VYRON is made for long days: focus mode keeps only the code, breaks are offered for the eyes, light and dark themes change with one key. Everything is set in the preferences, each setting with its explanation." actions: [
         {nom: "Focus Mode" touches: ["Ctrl" "Alt" "Z"]}
@@ -1084,7 +1084,7 @@ es = {
         {nom: "Formatear el documento" touches: ["Mayús" "Alt" "F"]}
       ]}
       {nom: "Varios cursores" intro: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor. Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna." actions: [
-        {nom: "Seleccionar la siguiente coincidencia" touches: ["Ctrl" "D"]}
+        {nom: "Seleccionar la siguiente aparición" touches: ["Ctrl" "D"]}
         {nom: "Seleccionar todas las apariciones" touches: ["Ctrl" "Mayús" "L"]}
         {nom: "Añadir un cursor arriba" touches: ["Ctrl" "Alt" "↑"]}
         {nom: "Añadir un cursor abajo" touches: ["Ctrl" "Alt" "↓"]}
@@ -1121,7 +1121,7 @@ es = {
         {nom: "Git: preparar todos los cambios" touches: []}
         {nom: "Git: confirmar" touches: []}
       ]}
-      {nom: "Terminal" intro: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre el lugar. El botón «?» del terminal explica más." actions: [
+      {nom: "Terminal" intro: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre ese punto del archivo. El botón «?» del terminal explica más." actions: [
         {nom: "Mostrar u ocultar el terminal" touches: ["Ctrl" "`"]}
         {nom: "Nuevo terminal" touches: ["Ctrl" "Mayús" "`"]}
         {nom: "Ejecutar la selección en el terminal" touches: []}
