@@ -589,3 +589,24 @@ test "the 404 page suggests a page from its address or from its name in the lang
   assert_eq(slug(perdu.proche(pages("es") "hoja-de-ruta")), "roadmap")
   assert_eq(slug(perdu.proche(pages("fr") "zzz")), "")
 end
+
+test "the 404 page speaks the language of the address, as deep as the page around it"
+  pages = fn(l) = contenu.ordre.map { |o|
+    pg = contenu.page_info(l o)
+    {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
+  }
+  langues = {fr: {textes: textes.textes("fr").perdu pages: pages("fr")} en: {textes: textes.textes("en").perdu pages: pages("en")} es: {textes: textes.textes("es").perdu pages: pages("es")}}
+  e = perdu.init({langues lang: "fr"}).state
+  lieu = fn(chemin) = perdu.update(e perdu.Lieu({path: chemin})).t
+  assert_eq(lieu("/VYRON/es/descarga"), textes.textes("es").perdu)
+  assert_eq(lieu("/en/featurs"), textes.textes("en").perdu)
+  assert_eq(lieu("/VYRON/foo/es/x"), textes.textes("fr").perdu)
+  assert_eq(lieu("/VYRON/es"), textes.textes("fr").perdu)
+end
+
+test "the line typed above the title is short enough to be typed on one line on a phone"
+  ["fr" "en" "es"].each { |l|
+    assert(len(textes.textes(l).hero_sur) <= 30 "the line in {l}")
+  }
+  assert_eq(textes.textes("es").hero_sur, "El IDE de nueva generación")
+end

@@ -31,7 +31,9 @@ end
 fn update(etat message) = match message
   Lieu(loc) -> do
     mots = split(loc.path "/").filter { |m| m != "" }
-    avant = mots.take(max(0 len(mots) - 1))
+    # The language is the first part of the address, or the second one after
+    # the base of the site (/VYRON/es/…), as for the page around: never deeper.
+    avant = mots.take(max(0 len(mots) - 1)).take(2)
     lang = if avant.contains("en") then "en" else if avant.contains("es") then "es" else "fr"
     l = etat.langues[lang]
     {..etat t: l.textes pages: l.pages chemin: loc.path proche: proche(l.pages unwrap_or(mots.last ""))}

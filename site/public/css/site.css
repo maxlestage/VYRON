@@ -312,7 +312,7 @@ main, .site-footer { overflow-x: clip; }
 .badge-tag { display: inline-flex; align-items: center; gap: 7px; padding: 3px 10px; border-radius: 999px; background: rgba(62,240,160,.12); color: var(--green); font-weight: 700; flex: none; }
 @keyframes rise { from { opacity: 0; transform: translateY(24px); } }
 .hero-over { margin-top: 22px; font: 600 clamp(.66rem, 2.6vw, .82rem) var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); }
-.typing { display: inline-block; padding-right: 4px; border-right: 2px solid var(--cyan); clip-path: inset(0 100% 0 0); animation: typing 1.6s 1.3s steps(38) forwards, caret 1s steps(1) infinite; }
+.typing { display: inline-block; padding-right: 4px; border-right: 2px solid var(--cyan); clip-path: inset(0 100% 0 0); animation: typing 1.6s 1.3s steps(var(--n, 38)) forwards, caret 1s steps(1) infinite; }
 @keyframes typing { to { clip-path: inset(0 0 0 0); } }
 @keyframes caret { 50% { border-color: transparent; } }
 

@@ -19,7 +19,7 @@ fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
   ])
   div({class: "wrap hero-inner"}, [
     a({class: "badge" href: textes.lien(lang "/roadmap")}, [span({class: "badge-tag"}, [span({class: "pulse-dot"}, []) t.badge]) span([t.badge_texte]) icones.fleche])
-    p({class: "hero-over"}, [span({class: "typing"}, [t.hero_sur])])
+    p({class: "hero-over"}, [span({class: "typing" style: {"--n": len(t.hero_sur)}}, [t.hero_sur])])
     h1({class: "hero-title" id: "titre-heros"}, [
       span({class: "sr-only"}, ["VYRON — Code without limits."])
       span({class: "letters" "aria-hidden": "true" "data-text": "VYRON"} chars("VYRON").enumerate.map { |[i c]| span({style: {"--i": i}}, [c]) })
