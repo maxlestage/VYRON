@@ -1167,3 +1167,57 @@ fn markdown_is_previewed_beside_its_text() {
     h.run();
     assert!(h.query_by_label("Other").is_none());
 }
+
+#[test]
+fn text_is_replaced_in_every_file_of_the_project() {
+    let dir = temp("replace");
+    std::fs::write(dir.join("a.rs"), "let old = 1;\r\nold();\r\n").unwrap();
+    std::fs::write(dir.join("b.rs"), "fn old() {}\n").unwrap();
+    std::fs::write(dir.join("c.rs"), "fn older() {}\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("b.rs"));
+    settle(&mut h);
+
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::H);
+    h.run();
+    h.event(Event::Text("old".into()));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Whole word").click();
+    settle(&mut h);
+    h.get_by_label("3 results in 2 files");
+
+    h.get_all_by_role(Role::TextInput).nth(1).unwrap().click();
+    h.run();
+    h.event(Event::Text("new".into()));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Replace all").click();
+    h.run();
+    h.get_by_label("Replace 3 matches in 2 files with “new”?");
+    h.get_by_role_and_label(Role::Button, "Replace").click();
+    settle(&mut h);
+
+    // The file that is not open is written, in its own line endings.
+    let a = std::fs::read_to_string(dir.join("a.rs")).unwrap();
+    assert_eq!(a, "let new = 1;\r\nnew();\r\n");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("c.rs")).unwrap(),
+        "fn older() {}\n"
+    );
+    // The open file changes in the editor, not yet on the disk.
+    let b = h.state().active_document().unwrap();
+    assert_eq!(b.buffer.text(), "fn new() {}\n");
+    assert!(b.is_dirty());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("b.rs")).unwrap(),
+        "fn old() {}\n"
+    );
+    h.get_by_label("No results");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "fn old() {}\n"
+    );
+}

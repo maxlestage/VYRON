@@ -89,6 +89,7 @@ const TOPICS: &[Topic] = &[
             C::FindNext,
             C::FindPrevious,
             C::FindInProject,
+            C::ReplaceInProject,
             C::GoToFile,
             C::GoToLine,
             C::NextTab,

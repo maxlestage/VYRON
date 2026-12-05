@@ -80,6 +80,8 @@ pub enum CommandId {
     SingleCaret,
     /// Find in every file of the project.
     FindInProject,
+    /// Replace a text in every file of the project.
+    ReplaceInProject,
     /// Comment or uncomment the selected lines.
     ToggleComment,
     /// Copy the selected lines below them.
@@ -214,7 +216,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 100] = [
+    pub const ALL: [CommandId; 101] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -250,6 +252,7 @@ impl CommandId {
         CommandId::AddCaretBelow,
         CommandId::SingleCaret,
         CommandId::FindInProject,
+        CommandId::ReplaceInProject,
         CommandId::ToggleComment,
         CommandId::DuplicateLine,
         CommandId::MoveLineUp,
@@ -355,6 +358,7 @@ impl CommandId {
             CommandId::AddCaretBelow => "edit.add_caret_below",
             CommandId::SingleCaret => "edit.single_caret",
             CommandId::FindInProject => "search.project",
+            CommandId::ReplaceInProject => "search.replace_in_project",
             CommandId::ToggleComment => "edit.comment",
             CommandId::DuplicateLine => "edit.duplicate_line",
             CommandId::MoveLineUp => "edit.move_line_up",
@@ -454,6 +458,7 @@ impl CommandId {
             CommandId::FindPrevious => "Shift+F3",
             CommandId::SelectNextOccurrence => "Mod+D",
             CommandId::FindInProject => "Mod+Shift+F",
+            CommandId::ReplaceInProject => "Mod+Shift+H",
             CommandId::ToggleComment => "Mod+Slash",
             CommandId::DuplicateLine => "Mod+Shift+D",
             CommandId::MoveLineUp => "Alt+Up",

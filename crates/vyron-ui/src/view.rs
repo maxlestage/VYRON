@@ -301,6 +301,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::Find,
             CommandId::Replace,
             CommandId::FindInProject,
+            CommandId::ReplaceInProject,
         ] {
             item(ui, wb, t, c);
         }

@@ -171,6 +171,51 @@ impl Query {
     }
 }
 
+impl Query {
+    /// What each match of `text` becomes, found line by line as the search
+    /// of a project finds them: a match never runs over a line break. The
+    /// ranges are in characters from the start of `text`.
+    pub fn replacements_by_line(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        for line in text.split('\n') {
+            let content = line.strip_suffix('\r').unwrap_or(line);
+            for (r, new) in self.replacements(content, with) {
+                out.push((r.start + at..r.end + at, new));
+            }
+            at += line.chars().count() + 1;
+        }
+        out
+    }
+}
+
+/// `text` with its pieces replaced: ranges in characters, in order, apart.
+pub fn apply(text: &str, edits: &[(Range<usize>, String)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut edits = edits.iter().peekable();
+    let mut skip_to = 0;
+    for (i, c) in text.chars().enumerate() {
+        while let Some((r, new)) = edits.peek() {
+            if r.start != i {
+                break;
+            }
+            out.push_str(new);
+            skip_to = skip_to.max(r.end);
+            edits.next();
+        }
+        if i >= skip_to {
+            out.push(c);
+        }
+    }
+    let n = text.chars().count();
+    for (r, new) in edits {
+        if r.start >= n {
+            out.push_str(new);
+        }
+    }
+    out
+}
+
 /// `\n` and `\t` in a replacement are a line break and a tab; `\\` is `\`.
 fn unescape(with: &str) -> String {
     let mut out = String::with_capacity(with.len());
@@ -213,6 +258,24 @@ pub fn next_match(matches: &[Range<usize>], at: usize, forward: bool) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacements_stay_on_their_lines() {
+        let q = Query {
+            text: r"(\w+)\s*$".into(),
+            regex: true,
+            ..Query::default()
+        };
+        let text = "let a = one\r\nb two\n";
+        let edits = q.replacements_by_line(text, "<$1>");
+        assert_eq!(edits, [(8..11, "<one>".into()), (15..18, "<two>".into())]);
+        assert_eq!(apply(text, &edits), "let a = <one>\r\nb <two>\n");
+        let plain = Query::new("é");
+        let text = "été\nné";
+        let edits = plain.replacements_by_line(text, "e");
+        assert_eq!(apply(text, &edits), "ete\nne");
+        assert_eq!(apply("ab", &[(2..2, "c".into())]), "abc");
+    }
 
     #[test]
     fn finds_with_or_without_case() {

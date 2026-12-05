@@ -22,8 +22,8 @@ const CASE: &str = "\u{EAB1}";
 const WORD: &str = "\u{EB7E}";
 /// The `.*` of regular expressions.
 pub(crate) const REGEX: &str = "\u{EB38}";
-const REPLACE: &str = "\u{EB3D}";
-const REPLACE_ALL: &str = "\u{EB3C}";
+pub(crate) const REPLACE: &str = "\u{EB3D}";
+pub(crate) const REPLACE_ALL: &str = "\u{EB3C}";
 
 /// The matches of a query in one version of one document.
 #[derive(Debug, Clone, Default)]

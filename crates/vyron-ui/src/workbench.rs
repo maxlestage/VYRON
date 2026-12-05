@@ -439,7 +439,7 @@ impl Workbench {
 
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
-        self.files_busy() || self.git.is_busy()
+        self.files_busy() || self.git.is_busy() || self.search.is_busy()
     }
 
     /// Files being read or written by the files thread.
@@ -1265,6 +1265,10 @@ impl Workbench {
                 }
             }
             CommandId::FindInProject => self.open_project_search(),
+            CommandId::ReplaceInProject => {
+                self.open_project_search();
+                self.search.replacing = true;
+            }
             CommandId::ToggleAutoSave => self.toggle_auto_save(),
             CommandId::RevertFile => self.revert_document(),
             CommandId::GoToSymbol => self.lsp_symbols(),
@@ -1654,6 +1658,7 @@ fn window_command(command: CommandId) -> bool {
         CommandId::CommandPalette
             | CommandId::GoToFile
             | CommandId::FindInProject
+            | CommandId::ReplaceInProject
             | CommandId::ToggleBottomPanel
             | CommandId::ToggleTerminal
             | CommandId::NewTerminal
