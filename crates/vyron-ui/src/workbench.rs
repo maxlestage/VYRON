@@ -748,7 +748,7 @@ impl Workbench {
         self.focus_editor = self.active.is_some();
     }
 
-    fn index_of(&self, id: u64) -> Option<usize> {
+    pub(crate) fn index_of(&self, id: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
     }
 
@@ -1106,6 +1106,7 @@ impl Workbench {
                 }
             }
             CommandId::FindInProject => self.open_project_search(),
+            CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::ToggleLeftSidebar => self.change_settings(|s| s.layout.left_sidebar ^= true),
             CommandId::ToggleRightSidebar => {

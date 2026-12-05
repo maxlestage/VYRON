@@ -122,6 +122,17 @@ enum Pending {
     Rename,
     Format { doc: u64, version: u64 },
     Signature { doc: u64 },
+    Symbols { doc: u64 },
+}
+
+/// The symbols of a document, for the palette.
+pub(crate) struct Symbols {
+    /// The document.
+    pub doc: u64,
+    /// How its server counts columns.
+    pub enc: Encoding,
+    /// None while the server reads them.
+    pub list: Option<Vec<proto::Symbol>>,
 }
 
 /// The list of completion.
@@ -202,6 +213,8 @@ pub(crate) struct LspState {
     pub signature: Option<Signature>,
     pub rename: Option<RenameBox>,
     pub places: Option<Places>,
+    /// The symbols of a document, for Go to Symbol.
+    pub symbols: Option<Symbols>,
     /// The window of help about the server of a language.
     pub help: Option<Language>,
     /// Languages already said to have no server.
@@ -742,6 +755,14 @@ impl Workbench {
                     }
                 }
             }
+            Pending::Symbols { doc } => {
+                if let Some(symbols) = &mut self.lsp.symbols
+                    && symbols.doc == doc
+                {
+                    symbols.list = Some(proto::symbols(&v));
+                    ctx.request_repaint();
+                }
+            }
             Pending::Signature { doc } => {
                 let Some(index) = self.active.filter(|&i| self.docs[i].id == doc) else {
                     return;
@@ -1085,6 +1106,62 @@ impl Workbench {
     }
 
     /// Formats the active document.
+    /// Lists the symbols of the document in the palette.
+    pub(crate) fn lsp_symbols(&mut self) {
+        use crate::palette::Mode;
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Symbols)
+        {
+            self.palette = None;
+            return;
+        }
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.symbols {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_list_symbols, &[&name]));
+            return;
+        }
+        let doc = &self.docs[index];
+        let id = doc.id;
+        let params = proto::document(&doc.path.clone().unwrap_or_default());
+        self.lsp.symbols = Some(Symbols {
+            doc: id,
+            enc: self.lsp.servers[s].encoding(),
+            list: None,
+        });
+        self.lsp_request(
+            s,
+            "textDocument/documentSymbol",
+            params,
+            Pending::Symbols { doc: id },
+        );
+        self.open_palette(Mode::Symbols);
+    }
+
+    /// Puts the caret on a symbol of the list.
+    pub(crate) fn lsp_go_to_symbol(&mut self, i: usize) {
+        let Some(symbols) = &self.lsp.symbols else {
+            return;
+        };
+        let Some(symbol) = symbols.list.as_ref().and_then(|l| l.get(i)) else {
+            return;
+        };
+        let (doc, at, enc) = (symbols.doc, symbol.at, symbols.enc);
+        let Some(index) = self.index_of(doc) else {
+            return;
+        };
+        self.activate(index);
+        let d = &mut self.docs[index];
+        let at = from_lsp(d, at, enc);
+        d.buffer.set_caret(at, false);
+        d.view.scroll_to_caret = true;
+    }
+
     pub(crate) fn lsp_format(&mut self) {
         let Some((index, s)) = self.lsp_active(true) else {
             return;

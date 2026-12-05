@@ -96,6 +96,7 @@ const TOPICS: &[Topic] = &[
             C::TriggerSuggest,
             C::ShowHover,
             C::GoToDefinition,
+            C::GoToSymbol,
             C::FindReferences,
             C::RenameSymbol,
             C::NextProblem,

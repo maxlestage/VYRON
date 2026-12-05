@@ -76,6 +76,8 @@ pub enum Mode {
     Line,
     /// The tasks of the project.
     Tasks,
+    /// The symbols of the document (Go to Symbol).
+    Symbols,
 }
 
 /// The state of the palette while it is open.

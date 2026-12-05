@@ -1,0 +1,80 @@
+//! With real language servers, when they are installed: these tests are
+//! ignored by default (`cargo test -- --ignored` runs them).
+
+use egui::{Event, Key, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use std::time::{Duration, Instant};
+use vyron_core::{CommandId, Locale};
+use vyron_ui::{Options, Workbench};
+
+/// Draws until `done`, for at most a minute.
+fn until(h: &mut Harness<'static, Workbench>, what: &str, done: impl Fn(&Workbench) -> bool) {
+    let start = Instant::now();
+    while !done(h.state()) {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "waited too long: {what}"
+        );
+        h.state_mut().wait_until_idle();
+        h.run();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+#[ignore = "needs pyright-langserver"]
+fn go_to_symbol_with_pyright() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-symbols-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("shop.py"),
+        "LIMIT = 3\n\n\nclass Basket:\n    def __init__(self):\n        self.items = []\n\n    def add(self, item):\n        self.items.append(item)\n\n\ndef total(basket):\n    return len(basket.items)\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![dir.join("shop.py")],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+
+    // The server needs a moment to start: ask until the list comes.
+    let start = Instant::now();
+    loop {
+        h.state_mut().run(CommandId::GoToSymbol);
+        h.run();
+        if h.state().palette_is_open() {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "the server did not start"
+        );
+        std::thread::sleep(Duration::from_millis(200));
+        h.run();
+    }
+    let start = Instant::now();
+    while h.query_by_label("add").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(60), "no symbols came");
+        h.run();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for name in ["LIMIT", "Basket", "__init__", "total"] {
+        h.get_by_label(name);
+    }
+    h.event(Event::Text("add".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(!h.state().palette_is_open());
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (7, 8), "on the name of `add`");
+    let _ = std::fs::remove_dir_all(dir);
+}
