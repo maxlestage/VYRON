@@ -439,7 +439,7 @@ fr = {
   perdu: {erreur: "page introuvable :" aide: "vouliez-vous dire" rien: "essayez l'une des pages ci-dessous." aller: "Aller à" fin: " ?"}
   introuvable_toutes: "Toutes les pages"
   hors_ligne_titre: "Vous êtes hors ligne."
-  hors_ligne_texte: "Pas de connexion pour l'instant. Les pages déjà visitées restent disponibles : VYRON fonctionne aussi sans réseau."
+  hors_ligne_texte: "Pas de connexion pour l'instant. Toutes les pages du site restent disponibles : VYRON fonctionne aussi sans réseau."
   hors_ligne_bouton: "Réessayer"
   hors_ligne_dispo: "Disponibles sans connexion"
   accueil: "Retour à l'accueil"
@@ -890,7 +890,7 @@ en = {
   perdu: {erreur: "page not found:" aide: "did you mean" rien: "try one of the pages below." aller: "Go to" fin: "?"}
   introuvable_toutes: "All the pages"
   hors_ligne_titre: "You are offline."
-  hors_ligne_texte: "No connection for now. The pages you have already visited are still here: VYRON works without a network too."
+  hors_ligne_texte: "No connection for now. Every page of this site is still here: VYRON works without a network too."
   hors_ligne_bouton: "Try again"
   hors_ligne_dispo: "Available offline"
   accueil: "Back to the home page"
@@ -1341,7 +1341,7 @@ es = {
   perdu: {erreur: "página no encontrada:" aide: "¿quisiste decir" rien: "prueba una de las páginas de abajo." aller: "Ir a" fin: "?"}
   introuvable_toutes: "Todas las páginas"
   hors_ligne_titre: "Estás sin conexión."
-  hors_ligne_texte: "No hay conexión por ahora. Las páginas que ya visitaste siguen disponibles: VYRON también funciona sin red."
+  hors_ligne_texte: "No hay conexión por ahora. Todas las páginas del sitio siguen disponibles: VYRON también funciona sin red."
   hors_ligne_bouton: "Reintentar"
   hors_ligne_dispo: "Disponibles sin conexión"
   accueil: "Volver al inicio"

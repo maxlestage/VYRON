@@ -11,6 +11,7 @@ use ../client/taille
 use ../client/installer
 use ../client/reglages
 use ../client/perdu
+use ../pages as site_pages
 use ../contenu
 use ../textes
 
@@ -609,4 +610,18 @@ test "the line typed above the title is short enough to be typed on one line on 
     assert(len(textes.textes(l).hero_sur) <= 30 "the line in {l}")
   }
   assert_eq(textes.textes("es").hero_sur, "El IDE de nueva generación")
+end
+
+test "offline, every page of every language is kept, with the offline page of each language"
+  garde = site_pages.a_garder
+  assert_eq(len(garde), 3 * (len(contenu.ordre) + 2))
+  ["/" "/offline" "/en/" "/en/offline" "/es/faq" "/es/offline" "/features"].each { |c| assert(garde.contains(c) c) }
+  assert_eq(len(garde.fold([]) { |acc c| if acc.contains(c) then acc else acc + [c] }), len(garde))
+end
+
+test "offline, the text says what the service worker keeps, in every language"
+  ["fr" "en" "es"].each { |l|
+    t = textes.textes(l)
+    assert(not t.hors_ligne_texte.contains("visit") "not only the pages visited in {l}")
+  }
 end
