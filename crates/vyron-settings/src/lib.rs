@@ -17,5 +17,5 @@ pub use settings::{
     Appearance, ComfortSettings, EditorSettings, ExplorerSettings, FileNesting, FileSettings,
     LayoutSettings, Loaded, Paths, Settings,
 };
-pub use state::State;
+pub use state::{OpenFile, Session, State};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};
