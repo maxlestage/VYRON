@@ -108,6 +108,7 @@ const TOPICS: &[Topic] = &[
             C::GoForward,
             C::FindReferences,
             C::RenameSymbol,
+            C::CodeAction,
             C::NextProblem,
             C::PreviousProblem,
             C::ShowProblems,

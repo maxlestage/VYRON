@@ -78,6 +78,8 @@ pub enum Mode {
     Tasks,
     /// The symbols of the document (Go to Symbol).
     Symbols,
+    /// What the language server offers to do at the caret.
+    Actions,
 }
 
 /// The state of the palette while it is open.

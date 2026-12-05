@@ -143,6 +143,24 @@ enum Pending {
         doc: u64,
         version: u64,
     },
+    /// The actions at the caret.
+    Actions {
+        doc: u64,
+    },
+    /// The changes of an action chosen.
+    Resolve,
+    /// A command run on the server: its answer says nothing to show.
+    Command,
+}
+
+/// What the server offers to do at the caret, for the palette.
+pub(crate) struct Actions {
+    /// The document.
+    pub doc: u64,
+    /// The server asked.
+    pub server: usize,
+    /// None while the server looks for them.
+    pub list: Option<Vec<proto::CodeAction>>,
 }
 
 /// The symbols of a document, for the palette.
@@ -235,6 +253,8 @@ pub(crate) struct LspState {
     pub places: Option<Places>,
     /// The symbols of a document, for Go to Symbol.
     pub symbols: Option<Symbols>,
+    /// The code actions at the caret.
+    pub actions: Option<Actions>,
     /// The documents waiting for their formatting before being saved, and
     /// until when.
     pub format_saves: HashMap<u64, std::time::Instant>,
@@ -583,8 +603,17 @@ impl Workbench {
                         Err(e) => {
                             tracing::debug!("{}: {e}", self.lsp.servers[s].spec.name);
                             // Formatting failed: the save goes on all the same.
-                            if let Pending::FormatThenSave { doc, .. } = p {
-                                self.lsp_save_formatted(doc);
+                            match p {
+                                Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
+                                // The palette stops waiting: nothing to offer.
+                                Pending::Actions { doc } => {
+                                    if let Some(actions) = &mut self.lsp.actions
+                                        && actions.doc == doc
+                                    {
+                                        actions.list = Some(Vec::new());
+                                    }
+                                }
+                                _ => {}
                             }
                         }
                     }
@@ -796,6 +825,20 @@ impl Workbench {
                 self.lsp_save_formatted(doc);
                 ctx.request_repaint();
             }
+            Pending::Actions { doc } => {
+                if let Some(actions) = &mut self.lsp.actions
+                    && actions.doc == doc
+                {
+                    actions.list = Some(proto::code_actions(&v));
+                    ctx.request_repaint();
+                }
+            }
+            Pending::Resolve => {
+                if let Some(action) = proto::code_actions(&v).into_iter().next() {
+                    self.lsp_do_action(s, action, false);
+                }
+            }
+            Pending::Command => {}
             Pending::Symbols { doc } => {
                 if let Some(symbols) = &mut self.lsp.symbols
                     && symbols.doc == doc
@@ -1185,6 +1228,97 @@ impl Workbench {
     }
 
     /// Puts the caret on a symbol of the list.
+    /// Lists in the palette what the server offers to do at the caret, or
+    /// for the selection: the fixes of the problems there first.
+    pub(crate) fn lsp_code_actions(&mut self) {
+        use crate::palette::Mode;
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Actions)
+        {
+            self.palette = None;
+            return;
+        }
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.code_actions {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_act, &[&name]));
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let id = doc.id;
+        let path = doc.path.clone().unwrap_or_default();
+        let r = doc.buffer.selection().range();
+        let range = proto::Range {
+            start: to_lsp(doc, r.start, enc),
+            end: to_lsp(doc, r.end, enc),
+        };
+        // The problems on the lines of the selection.
+        let problems: Vec<Value> = self
+            .lsp
+            .diagnostics
+            .get(&path)
+            .into_iter()
+            .flatten()
+            .filter(|d| {
+                d.range.start.line <= range.end.line && d.range.end.line >= range.start.line
+            })
+            .map(|d| d.raw.clone())
+            .collect();
+        let params = proto::code_action(&path, range, &problems);
+        self.lsp.actions = Some(Actions {
+            doc: id,
+            server: s,
+            list: None,
+        });
+        self.lsp_request(
+            s,
+            "textDocument/codeAction",
+            params,
+            Pending::Actions { doc: id },
+        );
+        self.open_palette(Mode::Actions);
+    }
+
+    /// Does an action of the list: its changes, then its command.
+    pub(crate) fn lsp_run_action(&mut self, i: usize) {
+        let Some(actions) = &self.lsp.actions else {
+            return;
+        };
+        let s = actions.server;
+        let Some(action) = actions.list.as_ref().and_then(|l| l.get(i)).cloned() else {
+            return;
+        };
+        if s < self.lsp.servers.len() {
+            self.lsp_do_action(s, action, true);
+        }
+    }
+
+    /// Applies the changes of an action and runs its command; asks the
+    /// server for its changes first when they are not there yet.
+    fn lsp_do_action(&mut self, s: usize, action: proto::CodeAction, may_resolve: bool) {
+        let enc = self.lsp.servers[s].encoding();
+        if action.edit.is_none() && may_resolve && self.lsp.servers[s].caps.resolve_actions {
+            self.lsp_request(s, "codeAction/resolve", action.raw, Pending::Resolve);
+            return;
+        }
+        if let Some(edit) = &action.edit {
+            let edits = proto::workspace_edit(edit);
+            self.lsp_apply_workspace(&edits, enc);
+            let t = self.strings();
+            self.say(Level::Info, fill(t.action_done, &[&action.title]));
+        }
+        if let Some((command, arguments)) = &action.command {
+            let params = proto::execute_command(command, arguments);
+            self.lsp_request(s, "workspace/executeCommand", params, Pending::Command);
+        }
+    }
+
     pub(crate) fn lsp_go_to_symbol(&mut self, i: usize) {
         let Some(symbols) = &self.lsp.symbols else {
             return;

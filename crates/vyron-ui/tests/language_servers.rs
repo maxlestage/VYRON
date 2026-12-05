@@ -122,3 +122,108 @@ fn format_on_save_with_clangd() {
     until(&mut h, "the formatted file", formatted);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn code_actions_fix_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-actions-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.c");
+    std::fs::write(&file, "int main() {\n  int x = 1\n  return x;\n}\n").unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the missing semicolon", |wb| {
+        wb.problem_counts().0 > 0
+    });
+    let d = h.state_mut().active_document_mut().unwrap();
+    // On `return`, where clangd sees the problem.
+    let at = d.buffer.position_at(2, 4);
+    d.buffer.set_caret(at, false);
+    h.run();
+
+    // The fix of the problem, among the actions: "insert ';'".
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("insert".into()));
+    let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
+    let start = Instant::now();
+    while !text(h.state()).contains("int x = 1;") {
+        assert!(start.elapsed() < Duration::from_secs(60), "no fix");
+        h.state_mut().wait_until_idle();
+        h.run();
+        if h.state().palette_is_open() {
+            h.key_press(Key::Enter);
+        }
+        h.run();
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs rust-analyzer"]
+fn code_actions_import_with_rust_analyzer() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-import-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let file = dir.join("src/main.rs");
+    std::fs::write(
+        &file,
+        "fn main() {\n    let m: HashMap<u8, u8> = HashMap::new();\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(1, 13);
+    d.buffer.set_caret(at, false);
+    h.run();
+
+    // The import comes from `codeAction/resolve`: its changes are asked
+    // for once it is chosen.
+    let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
+    let start = Instant::now();
+    while !text(h.state()).contains("use std::collections::HashMap;") {
+        assert!(start.elapsed() < Duration::from_secs(120), "no import");
+        if !h.state().palette_is_open() {
+            h.state_mut().run(CommandId::CodeAction);
+            h.run();
+            h.event(Event::Text("import".into()));
+        }
+        std::thread::sleep(Duration::from_millis(300));
+        h.state_mut().wait_until_idle();
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        // Still indexing, nothing offered yet: close, and ask again.
+        if h.state().palette_is_open() {
+            h.key_press(Key::Escape);
+            h.run();
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

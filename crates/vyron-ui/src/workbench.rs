@@ -378,6 +378,11 @@ impl Workbench {
         &self.problems
     }
 
+    /// The errors and warnings the language servers found, in every file.
+    pub fn problem_counts(&self) -> (usize, usize) {
+        self.lsp.counts()
+    }
+
     /// The open documents, in the order of their tabs.
     pub fn documents(&self) -> &[Document] {
         &self.docs
@@ -1153,6 +1158,7 @@ impl Workbench {
             CommandId::GoToDefinition => self.lsp_definition(None),
             CommandId::FindReferences => self.lsp_references(),
             CommandId::RenameSymbol => self.lsp_start_rename(),
+            CommandId::CodeAction => self.lsp_code_actions(),
             CommandId::FormatDocument => self.lsp_format(),
             CommandId::ShowHover => self.lsp_hover_at_caret(),
             CommandId::NextProblem => self.lsp_next_problem(true),

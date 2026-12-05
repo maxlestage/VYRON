@@ -172,6 +172,8 @@ pub enum CommandId {
     FindReferences,
     /// Renames the name at the caret everywhere it is used.
     RenameSymbol,
+    /// Lists what the language server offers to do at the caret: fixes, refactorings.
+    CodeAction,
     /// Formats the document with its language server.
     FormatDocument,
     /// Shows the help of the name at the caret.
@@ -200,7 +202,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 93] = [
+    pub const ALL: [CommandId; 94] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -282,6 +284,7 @@ impl CommandId {
         CommandId::GoToDefinition,
         CommandId::FindReferences,
         CommandId::RenameSymbol,
+        CommandId::CodeAction,
         CommandId::FormatDocument,
         CommandId::ShowHover,
         CommandId::NextProblem,
@@ -380,6 +383,7 @@ impl CommandId {
             CommandId::GoToDefinition => "editor.definition",
             CommandId::FindReferences => "editor.references",
             CommandId::RenameSymbol => "editor.rename",
+            CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",
             CommandId::ShowHover => "editor.hover",
             CommandId::NextProblem => "editor.next_problem",
@@ -457,6 +461,7 @@ impl CommandId {
             CommandId::GoToDefinition => "F12",
             CommandId::FindReferences => "Shift+F12",
             CommandId::RenameSymbol => "F2",
+            CommandId::CodeAction => "Mod+Period",
             CommandId::FormatDocument => "Shift+Alt+F",
             CommandId::ShowHover => "Mod+I",
             CommandId::NextProblem => "F8",

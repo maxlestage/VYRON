@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 93],
+    pub commands: [&'static str; 94],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -341,6 +341,18 @@ pub struct Strings {
     pub symbols_loading: &'static str,
     /// The file has no symbol.
     pub symbols_none: &'static str,
+    /// The server offers no code actions ({} its name).
+    pub lsp_cannot_act: &'static str,
+    /// The field of the palette, listing the code actions.
+    pub actions_hint: &'static str,
+    /// While the server looks for actions.
+    pub actions_loading: &'static str,
+    /// No action at the caret.
+    pub actions_none: &'static str,
+    /// The kinds of actions: a fix, a refactoring, the whole file, other.
+    pub action_kinds: [&'static str; 4],
+    /// An action was done ({} its title).
+    pub action_done: &'static str,
     /// The names of the kinds of symbols, from 1 (file) to 26 (type parameter).
     pub symbol_kinds: [&'static str; 26],
     /// Hint under a card opened with the keyboard.
@@ -879,6 +891,7 @@ pub static FR: Strings = Strings {
         "Aller à la définition",
         "Trouver toutes les utilisations",
         "Renommer le symbole",
+        "Actions de code…",
         "Mettre en forme le document",
         "Afficher l'aide du symbole",
         "Problème suivant",
@@ -1042,6 +1055,12 @@ pub static FR: Strings = Strings {
     symbols_hint: "Nom d'une fonction, d'un type… du fichier",
     symbols_loading: "Lecture des symboles du fichier…",
     symbols_none: "Aucun symbole dans ce fichier.",
+    lsp_cannot_act: "{} ne propose pas d'actions sur le code.",
+    actions_hint: "Que faire ici ? Corrections, refactorisations…",
+    actions_loading: "Le serveur cherche ce qu'il peut faire ici…",
+    actions_none: "Rien à proposer ici. Placez le curseur sur une erreur, un nom, ou sélectionnez du code.",
+    action_kinds: ["Correction", "Refactoriser", "Fichier", "Action"],
+    action_done: "Fait : {}",
     symbol_kinds: [
         "Fichier",
         "Module",
@@ -1431,6 +1450,7 @@ pub static EN: Strings = Strings {
         "Go to Definition",
         "Find All References",
         "Rename Symbol",
+        "Code Actions…",
         "Format Document",
         "Show Symbol Help",
         "Next Problem",
@@ -1594,6 +1614,12 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     symbols_hint: "Name of a function, a type… of the file",
     symbols_loading: "Reading the symbols of the file…",
     symbols_none: "No symbol in this file.",
+    lsp_cannot_act: "{} offers no code actions.",
+    actions_hint: "What to do here? Fixes, refactorings…",
+    actions_loading: "The server is looking for what it can do here…",
+    actions_none: "Nothing to offer here. Put the caret on an error, a name, or select some code.",
+    action_kinds: ["Fix", "Refactor", "File", "Action"],
+    action_done: "Done: {}",
     symbol_kinds: [
         "File",
         "Module",
@@ -1983,6 +2009,7 @@ pub static ES: Strings = Strings {
         "Ir a la definición",
         "Buscar todos los usos",
         "Renombrar el símbolo",
+        "Acciones de código…",
         "Formatear el documento",
         "Mostrar la ayuda del símbolo",
         "Problema siguiente",
@@ -2146,6 +2173,12 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     symbols_hint: "Nombre de una función, un tipo… del archivo",
     symbols_loading: "Leyendo los símbolos del archivo…",
     symbols_none: "Ningún símbolo en este archivo.",
+    lsp_cannot_act: "{} no ofrece acciones sobre el código.",
+    actions_hint: "¿Qué hacer aquí? Correcciones, refactorizaciones…",
+    actions_loading: "El servidor busca lo que puede hacer aquí…",
+    actions_none: "Nada que proponer aquí. Pon el cursor sobre un error, un nombre, o selecciona código.",
+    action_kinds: ["Corrección", "Refactorizar", "Archivo", "Acción"],
+    action_done: "Hecho: {}",
     symbol_kinds: [
         "Archivo",
         "Módulo",
