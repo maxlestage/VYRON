@@ -75,7 +75,7 @@ fn pager(lang chemin) = do
       nav({class: "pager"}, [_voisin(lang avant c.precedent "prev") _voisin(lang apres c.suivant "next")])
       ul({class: "pager-dots"} contenu.ordre.map { |o|
         q = contenu.page_info(lang o)
-        li([a({href: textes.lien(lang o) "aria-label": q.nom "aria-current": (if o == chemin then "page" else ()) style: {"--h": q.teinte}}, [])])
+        li([a({href: textes.lien(lang o) "aria-label": q.nom title: q.nom "aria-current": (if o == chemin then "page" else ()) style: {"--h": q.teinte}}, [])])
       })
     ])
   ])
