@@ -78,8 +78,8 @@ fr = {
   ]
   faq_recherche: {placeholder: "Rechercher une question…" aucune: "Aucune question ne correspond." label: "Rechercher dans la FAQ" sur: "questions"}
   faq_plus: "Une autre question ? Posez-la sur GitHub."
-  dl_etat_titre: "Pas encore de version à télécharger."
-  dl_etat_texte: "VYRON est en phase 1 sur 10 : les fondations. Les installateurs natifs et les mises à jour arriveront en phase 10, la mise en production."
+  dl_etat_titre: "Pas encore de version officielle."
+  dl_etat_texte: "VYRON est en phase 1 sur 10 : les fondations. Les installateurs natifs, signés, et les mises à jour arriveront en phase 10. En attendant, chaque modification produit une version de test, juste en dessous."
   dl_etapes_titre: "En attendant"
   dl_etapes: [
     ["Suivez le dépôt" "Mettez une étoile et activez les notifications sur GitHub pour voir chaque phase avancer."]
@@ -88,6 +88,26 @@ fr = {
   ]
   dl_prevu_titre: "Ce qui est prévu"
   dl_prevu: ["Installateurs natifs pour chaque système" "Mises à jour intégrées (vyron-update)" "Tests sur les trois familles de systèmes" "Aucun compte, fonctionnement hors ligne"]
+  vt_eyebrow: "Déjà essayable"
+  vt_titre: "Une version de test à chaque modification."
+  vt_lead: "À chaque envoi sur le dépôt, la CI vérifie VYRON (formatage, Clippy, tests qui pilotent la fenêtre), puis le compile pour quatre systèmes. Ces versions ne s'installent pas : on les décompresse et on les lance."
+  vt_compiler_titre: "Ou compilez-le vous-même"
+  vt_compiler_texte: "Il suffit de Rust et de rustup : la version 1.100.1 indiquée dans le dépôt s'installe toute seule au premier lancement."
+  vt_compiler: ["git clone https://github.com/maxlestage/VYRON.git" "cd VYRON" "cargo run --release -p vyron-app"]
+  vt_compiler_note: "Marche aussi sur une distribution Linux plus ancienne."
+  installer: {
+    label: "Installer une version de test"
+    choisir: "Votre système"
+    ouvrir: "Ouvrir les versions de test sur GitHub"
+    url: "https://github.com/maxlestage/VYRON/actions/workflows/ci.yml?query=is%3Asuccess"
+    general: "Un compte GitHub est nécessaire pour télécharger, et chaque version reste disponible 30 jours. VYRON suit la langue du système, ou celle choisie dans les Préférences (Ctrl+,)."
+    systemes: [
+      {nom: "Linux" detail: "x86_64" fichier: "vyron-linux-x86_64.zip" poids: "11,6 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-linux-x86_64." "Décompressez et lancez :"] commandes: ["unzip vyron-linux-x86_64.zip -d vyron" "./vyron/vyron"] note: "Demande la glibc 2.43 ou plus récente (ldd --version l'affiche). Sur une distribution plus ancienne, compilez VYRON : c'est expliqué à côté."}
+      {nom: "Windows" detail: "x86_64" fichier: "vyron-windows-x86_64.zip" poids: "10,4 Mo" invite: "PS>" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-windows-x86_64." "Décompressez et lancez :"] commandes: ["Expand-Archive vyron-windows-x86_64.zip vyron" ".\\vyron\\vyron.exe"] note: "Pas encore signé : si SmartScreen s'affiche, choisissez « Informations complémentaires », puis « Exécuter quand même »."}
+      {nom: "macOS" detail: "Apple Silicon" fichier: "vyron-macos-arm64.zip" poids: "8,8 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-macos-arm64." "Décompressez et lancez :"] commandes: ["unzip vyron-macos-arm64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Pas encore signé par Apple : xattr -cr retire la mise en quarantaine que macOS pose sur un téléchargement, sans quoi il refuse de l'ouvrir."}
+      {nom: "macOS" detail: "Intel" fichier: "vyron-macos-x86_64.zip" poids: "9,2 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-macos-x86_64." "Décompressez et lancez :"] commandes: ["unzip vyron-macos-x86_64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Pas encore signé par Apple : xattr -cr retire la mise en quarantaine que macOS pose sur un téléchargement, sans quoi il refuse de l'ouvrir."}
+    ]
+  }
   projet_titre: "Le projet"
   projet_texte: [
     "VYRON est né d'une idée simple : un IDE professionnel ne devrait pas être un habillage. Il devrait avoir son propre moteur, sa propre architecture et sa propre identité technique."
@@ -334,8 +354,8 @@ en = {
   ]
   faq_recherche: {placeholder: "Search a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
   faq_plus: "Another question? Ask it on GitHub."
-  dl_etat_titre: "No release to download yet."
-  dl_etat_texte: "VYRON is in phase 1 of 10: the foundations. Native installers and updates will come in phase 10, production."
+  dl_etat_titre: "No official release yet."
+  dl_etat_texte: "VYRON is in phase 1 of 10: the foundations. Native, signed installers and updates will come in phase 10. Meanwhile, every change makes a test build, just below."
   dl_etapes_titre: "Meanwhile"
   dl_etapes: [
     ["Follow the repository" "Star it and turn on notifications on GitHub to see every phase move forward."]
@@ -344,6 +364,26 @@ en = {
   ]
   dl_prevu_titre: "What is planned"
   dl_prevu: ["Native installers for every system" "Built-in updates (vyron-update)" "Tests on the three families of systems" "No account, offline use"]
+  vt_eyebrow: "Already there to try"
+  vt_titre: "A test build for every change."
+  vt_lead: "On every push to the repository, the CI checks VYRON (formatting, Clippy, tests that drive the window), then builds it for four systems. These builds are not installed: you unzip them and run them."
+  vt_compiler_titre: "Or build it yourself"
+  vt_compiler_texte: "All you need is Rust and rustup: version 1.100.1, the one the repository names, installs itself on the first run."
+  vt_compiler: ["git clone https://github.com/maxlestage/VYRON.git" "cd VYRON" "cargo run --release -p vyron-app"]
+  vt_compiler_note: "Works on older Linux distributions too."
+  installer: {
+    label: "Install a test build"
+    choisir: "Your system"
+    ouvrir: "Open the test builds on GitHub"
+    url: "https://github.com/maxlestage/VYRON/actions/workflows/ci.yml?query=is%3Asuccess"
+    general: "Downloading needs a GitHub account, and each build stays available for 30 days. VYRON follows the language of the system, or the one chosen in Preferences (Ctrl+,)."
+    systemes: [
+      {nom: "Linux" detail: "x86_64" fichier: "vyron-linux-x86_64.zip" poids: "11.6 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-linux-x86_64." "Unzip it and run it:"] commandes: ["unzip vyron-linux-x86_64.zip -d vyron" "./vyron/vyron"] note: "Needs glibc 2.43 or newer (ldd --version shows it). On an older distribution, build VYRON: it is explained next to this."}
+      {nom: "Windows" detail: "x86_64" fichier: "vyron-windows-x86_64.zip" poids: "10.4 MB" invite: "PS>" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-windows-x86_64." "Unzip it and run it:"] commandes: ["Expand-Archive vyron-windows-x86_64.zip vyron" ".\\vyron\\vyron.exe"] note: "Not signed yet: if SmartScreen shows up, choose “More info”, then “Run anyway”."}
+      {nom: "macOS" detail: "Apple silicon" fichier: "vyron-macos-arm64.zip" poids: "8.8 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-macos-arm64." "Unzip it and run it:"] commandes: ["unzip vyron-macos-arm64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Not signed by Apple yet: xattr -cr removes the quarantine macOS puts on a download, without which it refuses to open it."}
+      {nom: "macOS" detail: "Intel" fichier: "vyron-macos-x86_64.zip" poids: "9.2 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-macos-x86_64." "Unzip it and run it:"] commandes: ["unzip vyron-macos-x86_64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Not signed by Apple yet: xattr -cr removes the quarantine macOS puts on a download, without which it refuses to open it."}
+    ]
+  }
   projet_titre: "The project"
   projet_texte: [
     "VYRON was born from a simple idea: a professional IDE should not be a skin. It should have its own engine, its own architecture and its own technical identity."
@@ -590,8 +630,8 @@ es = {
   ]
   faq_recherche: {placeholder: "Buscar una pregunta…" aucune: "Ninguna pregunta coincide." label: "Buscar en la FAQ" sur: "preguntas"}
   faq_plus: "¿Otra pregunta? Hazla en GitHub."
-  dl_etat_titre: "Todavía no hay versión para descargar."
-  dl_etat_texte: "VYRON está en la fase 1 de 10: los cimientos. Los instaladores nativos y las actualizaciones llegarán en la fase 10, la puesta en producción."
+  dl_etat_titre: "Todavía no hay versión oficial."
+  dl_etat_texte: "VYRON está en la fase 1 de 10: los cimientos. Los instaladores nativos, firmados, y las actualizaciones llegarán en la fase 10. Mientras tanto, cada cambio produce una versión de prueba, justo debajo."
   dl_etapes_titre: "Mientras tanto"
   dl_etapes: [
     ["Sigue el repositorio" "Dale una estrella y activa las notificaciones en GitHub para ver avanzar cada fase."]
@@ -600,6 +640,26 @@ es = {
   ]
   dl_prevu_titre: "Lo previsto"
   dl_prevu: ["Instaladores nativos para cada sistema" "Actualizaciones integradas (vyron-update)" "Pruebas en las tres familias de sistemas" "Sin cuenta, uso sin conexión"]
+  vt_eyebrow: "Ya se puede probar"
+  vt_titre: "Una versión de prueba con cada cambio."
+  vt_lead: "Con cada envío al repositorio, la CI comprueba VYRON (formato, Clippy, pruebas que manejan la ventana) y después lo compila para cuatro sistemas. Estas versiones no se instalan: se descomprimen y se ejecutan."
+  vt_compiler_titre: "O compílalo tú mismo"
+  vt_compiler_texte: "Solo necesitas Rust y rustup: la versión 1.100.1, la que indica el repositorio, se instala sola la primera vez."
+  vt_compiler: ["git clone https://github.com/maxlestage/VYRON.git" "cd VYRON" "cargo run --release -p vyron-app"]
+  vt_compiler_note: "Funciona también en distribuciones Linux más antiguas."
+  installer: {
+    label: "Instalar una versión de prueba"
+    choisir: "Tu sistema"
+    ouvrir: "Abrir las versiones de prueba en GitHub"
+    url: "https://github.com/maxlestage/VYRON/actions/workflows/ci.yml?query=is%3Asuccess"
+    general: "Para descargar necesitas una cuenta de GitHub, y cada versión queda disponible 30 días. VYRON sigue el idioma del sistema, o el elegido en Preferencias (Ctrl+,)."
+    systemes: [
+      {nom: "Linux" detail: "x86_64" fichier: "vyron-linux-x86_64.zip" poids: "11,6 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-linux-x86_64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-linux-x86_64.zip -d vyron" "./vyron/vyron"] note: "Necesita glibc 2.43 o más reciente (ldd --version la muestra). En una distribución más antigua, compila VYRON: se explica al lado."}
+      {nom: "Windows" detail: "x86_64" fichier: "vyron-windows-x86_64.zip" poids: "10,4 MB" invite: "PS>" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-windows-x86_64." "Descomprime y ejecuta:"] commandes: ["Expand-Archive vyron-windows-x86_64.zip vyron" ".\\vyron\\vyron.exe"] note: "Aún sin firmar: si aparece SmartScreen, elige «Más información» y luego «Ejecutar de todas formas»."}
+      {nom: "macOS" detail: "Apple Silicon" fichier: "vyron-macos-arm64.zip" poids: "8,8 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-macos-arm64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-macos-arm64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Aún sin firma de Apple: xattr -cr quita la cuarentena que macOS pone a lo descargado; sin ello, se niega a abrirlo."}
+      {nom: "macOS" detail: "Intel" fichier: "vyron-macos-x86_64.zip" poids: "9,2 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-macos-x86_64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-macos-x86_64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Aún sin firma de Apple: xattr -cr quita la cuarentena que macOS pone a lo descargado; sin ello, se niega a abrirlo."}
+    ]
+  }
   projet_titre: "El proyecto"
   projet_texte: [
     "VYRON nació de una idea sencilla: un IDE profesional no debería ser un disfraz. Debería tener su propio motor, su propia arquitectura y su propia identidad técnica."
