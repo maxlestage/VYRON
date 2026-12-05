@@ -154,6 +154,8 @@ fn document(lang actuel reglages corps) = do
   }, [
     icones.defs
     a({class: "skip" href: "#contenu"}, [t.aller_au_contenu])
+    # The intro plays once per visit: back on the home page, it is not shown again.
+    if reglages.intro then raw("<script>try\{if(sessionStorage.getItem(\"vyron-intro\"))document.documentElement.classList.add(\"sans-intro\");else sessionStorage.setItem(\"vyron-intro\",\"1\")}catch(e)\{}</script>") else span([])
     if reglages.intro then div({class: "intro" "aria-hidden": "true"}, [icones.logo]) else span([])
     div({class: "shell" style: {"--h": reglages.teinte}}, [
       div({class: "bg-grid" "aria-hidden": "true"}, [])
