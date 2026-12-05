@@ -4,6 +4,7 @@
 //! older one.
 
 use crate::exclude::Exclude;
+use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -134,7 +135,17 @@ pub fn search_text(text: &str, query: &Query, budget: usize) -> Vec<LineMatch> {
 }
 
 /// Searches every file of `files` (relative to `root`).
-pub fn search(root: &Path, files: &[PathBuf], query: &Query, cancel: &AtomicBool) -> Found {
+///
+/// `open` gives the text of the files that are open with changes not yet
+/// saved, by their path relative to `root`: they are searched as they are
+/// in the editor, not as they are on the disk.
+pub fn search(
+    root: &Path,
+    files: &[PathBuf],
+    query: &Query,
+    open: &HashMap<PathBuf, String>,
+    cancel: &AtomicBool,
+) -> Found {
     let mut found = Found::default();
     if query.is_empty() {
         return found;
@@ -143,21 +154,26 @@ pub fn search(root: &Path, files: &[PathBuf], query: &Query, cancel: &AtomicBool
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let path = root.join(rel);
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
+        let text = match open.get(rel) {
+            Some(text) => std::borrow::Cow::Borrowed(text.as_str()),
+            None => {
+                let path = root.join(rel);
+                let Ok(meta) = std::fs::metadata(&path) else {
+                    continue;
+                };
+                if meta.len() > MAX_FILE_SIZE {
+                    continue;
+                }
+                let Ok(bytes) = std::fs::read(&path) else {
+                    continue;
+                };
+                // A file with a zero byte near its start is not text.
+                if bytes.iter().take(8192).any(|b| *b == 0) {
+                    continue;
+                }
+                std::borrow::Cow::Owned(String::from_utf8_lossy(&bytes).into_owned())
+            }
         };
-        if meta.len() > MAX_FILE_SIZE {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        // A file with a zero byte near its start is not text.
-        if bytes.iter().take(8192).any(|b| *b == 0) {
-            continue;
-        }
-        let text = String::from_utf8_lossy(&bytes);
         let lines = search_text(&text, query, MAX_RESULTS - found.lines);
         if !lines.is_empty() {
             found.lines += lines.len();
@@ -172,6 +188,64 @@ pub fn search(root: &Path, files: &[PathBuf], query: &Query, cancel: &AtomicBool
         }
     }
     found
+}
+
+/// What a replacement in the files did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Replaced {
+    /// How many files were changed.
+    pub files: usize,
+    /// How many matches were replaced.
+    pub matches: usize,
+    /// The files left as they were, and why.
+    pub failed: Vec<(PathBuf, String)>,
+}
+
+/// Replaces every match of `query` in the files, line by line as the search
+/// finds them, and writes them back atomically in their own encoding and
+/// line endings. A file that could not be read without loss is left alone.
+pub fn replace(
+    root: &Path,
+    files: &[PathBuf],
+    query: &Query,
+    with: &str,
+    cancel: &AtomicBool,
+) -> Replaced {
+    let mut done = Replaced::default();
+    if query.is_empty() || query.error().is_some() {
+        return done;
+    }
+    for rel in files {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        let path = root.join(rel);
+        let decoded = match crate::io::read_text(&path, MAX_FILE_SIZE) {
+            Ok(d) if d.lossy => {
+                done.failed.push((rel.clone(), "not valid text".into()));
+                continue;
+            }
+            Ok(d) => d,
+            Err(e) => {
+                done.failed.push((rel.clone(), e.to_string()));
+                continue;
+            }
+        };
+        let edits = query.replacements_by_line(&decoded.text, with);
+        if edits.is_empty() {
+            continue;
+        }
+        let text = vyron_core::search::apply(&decoded.text, &edits);
+        let bytes = crate::text::encode(&text, decoded.encoding, decoded.line_ending);
+        match crate::io::write_atomic(&path, &bytes) {
+            Ok(()) => {
+                done.files += 1;
+                done.matches += edits.len();
+            }
+            Err(e) => done.failed.push((rel.clone(), e.to_string())),
+        }
+    }
+    done
 }
 
 /// A job on its own thread: its answer comes once, unless it is stopped.
@@ -252,7 +326,7 @@ mod tests {
                 PathBuf::from("src/main.rs")
             ]
         );
-        let found = search(&dir, &files, &Query::new("hello"), &stop);
+        let found = search(&dir, &files, &Query::new("hello"), &HashMap::new(), &stop);
         assert_eq!(found.lines, 3, "{found:?}");
         assert_eq!(found.files[0].path, PathBuf::from("src/deep/lib.rs"));
         assert_eq!(found.files[0].lines[1].text, "// Hello");
@@ -263,6 +337,10 @@ mod tests {
         );
         assert_eq!(found.files[1].lines[0].ranges, vec![0..5]);
         assert_eq!(found.files[1].lines[0].column, 4);
+        // An open file is searched as it is in the editor.
+        let open = HashMap::from([(PathBuf::from("src/main.rs"), "fn main() {}\n".to_owned())]);
+        let found = search(&dir, &files, &Query::new("hello"), &open, &stop);
+        assert_eq!(found.lines, 2, "{found:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -274,6 +352,39 @@ mod tests {
         assert_eq!(found[0].ranges, vec![17..23]);
         assert!(found[0].text.starts_with("…aaa"));
         assert!(found[0].text.chars().count() <= MAX_LINE + 1);
+    }
+
+    #[test]
+    fn matches_are_replaced_on_disk() {
+        let dir = std::env::temp_dir().join(format!("vyron-replace-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.rs"), "fn old() {}\r\nold();\r\n").unwrap();
+        std::fs::write(dir.join("b.txt"), "nothing\n").unwrap();
+        let files = [
+            PathBuf::from("a.rs"),
+            PathBuf::from("b.txt"),
+            PathBuf::from("gone"),
+        ];
+        let query = Query {
+            text: r"\bold\b".into(),
+            regex: true,
+            ..Query::default()
+        };
+        let stop = AtomicBool::new(false);
+        let done = replace(&dir, &files, &query, "new", &stop);
+        assert_eq!((done.files, done.matches), (1, 2));
+        assert_eq!(done.failed.len(), 1, "the missing file");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.rs")).unwrap(),
+            "fn new() {}\r\nnew();\r\n",
+            "the line endings are kept"
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("b.txt")).unwrap(),
+            "nothing\n"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

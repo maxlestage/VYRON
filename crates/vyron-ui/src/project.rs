@@ -10,13 +10,14 @@ use egui::{
     Align2, FontId, Id, Margin, Rect, RichText, ScrollArea, Sense, TextEdit, TextFormat, Ui, pos2,
     vec2,
 };
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_core::search::Query;
-use vyron_filesystem::project::{Found, Job, list_files, search};
+use vyron_filesystem::project::{Found, Job, Replaced, list_files, replace, search};
 
 const CASE: &str = "\u{EAB1}";
 const WORD: &str = "\u{EB7E}";
@@ -49,6 +50,23 @@ pub struct ProjectSearch {
     job: Option<Job<Found>>,
     /// The files whose lines are hidden.
     folded: HashSet<PathBuf>,
+    /// The field of the replacement is shown.
+    pub replacing: bool,
+    /// What the matches become.
+    pub replace: String,
+    /// The question before replacing in every file is asked.
+    confirm: bool,
+    /// The files that are not open, being written.
+    replace_job: Option<Job<Replaced>>,
+    /// What was replaced in the open files, while the others are written.
+    replaced_open: (usize, usize),
+}
+
+impl ProjectSearch {
+    /// Whether a search or a replacement runs.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.job.is_some() || self.replace_job.is_some()
+    }
 }
 
 fn names_of(files: Vec<PathBuf>) -> Vec<String> {
@@ -140,6 +158,76 @@ impl Workbench {
             self.search.results = Some(Arc::new(found));
             self.search.job = None;
         }
+        if let Some(done) = self.search.replace_job.as_ref().and_then(Job::answer) {
+            self.search.replace_job = None;
+            self.finish_replace(done);
+        }
+    }
+
+    /// Replaces the matches of the search: in every file of the results, or
+    /// in one of them. Open files change in the editor, as one step to undo;
+    /// the others are written on a thread.
+    pub(crate) fn replace_in_project(&mut self, only: Option<PathBuf>) {
+        let (Some(found), Some((root, query))) =
+            (self.search.results.clone(), self.search.searched.clone())
+        else {
+            return;
+        };
+        if query.error().is_some() || self.search.replace_job.is_some() {
+            return;
+        }
+        self.search.confirm = false;
+        let with = self.search.replace.clone();
+        let mut closed = Vec::new();
+        let (mut files, mut matches) = (0, 0);
+        for f in &found.files {
+            if only.as_ref().is_some_and(|o| *o != f.path) {
+                continue;
+            }
+            let path = root.join(&f.path);
+            match self.docs.iter().position(|d| d.is_file(&path)) {
+                Some(i) => {
+                    let d = &mut self.docs[i];
+                    let edits = query.replacements_by_line(&d.buffer.text(), &with);
+                    if !edits.is_empty() {
+                        d.buffer.apply_edits(&edits);
+                        files += 1;
+                        matches += edits.len();
+                    }
+                }
+                None => closed.push(f.path.clone()),
+            }
+        }
+        self.search.replaced_open = (files, matches);
+        if closed.is_empty() {
+            self.finish_replace(Replaced::default());
+            return;
+        }
+        let wake = self.waker();
+        self.search.replace_job = Some(Job::start(
+            move |stop| replace(&root, &closed, &query, &with, stop),
+            wake,
+        ));
+    }
+
+    /// Says what the replacement did, and searches again.
+    fn finish_replace(&mut self, done: Replaced) {
+        let (files, matches) = std::mem::take(&mut self.search.replaced_open);
+        let t = self.strings();
+        let mut text = fill(
+            t.replaced_in_files,
+            &[&(matches + done.matches), &(files + done.files)],
+        );
+        let level = match done.failed.first() {
+            Some((path, why)) => {
+                text.push_str(" · ");
+                text.push_str(&fill(t.replace_failed, &[&path.display(), why]));
+                Level::Warn
+            }
+            None => Level::Info,
+        };
+        self.say(level, text);
+        self.search.searched = None;
     }
 
     /// Starts the search again if what is looked for changed.
@@ -158,17 +246,28 @@ impl Workbench {
             return;
         }
         self.search.searched = wanted;
+        self.search.confirm = false;
         if query.text.chars().count() < 2 || query.error().is_some() {
             self.search.job = None;
             self.search.results = None;
             return;
         }
+        // The files open with changes are searched as they are in the editor.
+        let open: HashMap<PathBuf, String> = self
+            .docs
+            .iter()
+            .filter(|d| d.is_dirty())
+            .filter_map(|d| {
+                let rel = d.path.as_ref()?.strip_prefix(&root).ok()?.to_path_buf();
+                Some((rel, d.buffer.text()))
+            })
+            .collect();
         let exclude = self.exclude.clone();
         let wake = self.waker();
         self.search.job = Some(Job::start(
             move |stop| {
                 let files = list_files(&root, &exclude, stop).0;
-                search(&root, &files, &query, stop)
+                search(&root, &files, &query, &open, stop)
             },
             wake,
         ));
@@ -211,6 +310,19 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
+        let chevron = if wb.search.replacing {
+            crate::icons::CHEVRON_DOWN
+        } else {
+            crate::icons::CHEVRON_RIGHT
+        };
+        let open = wb.search.replacing;
+        if icon_button(ui, chevron, t.replace_toggle, 20.0, open, colors)
+            .on_hover_text(t.replace_toggle)
+            .clicked()
+        {
+            wb.search.replacing ^= true;
+            wb.search.confirm = false;
+        }
         let id = Id::unique("vyron-project-search");
         let r = ui.add(
             TextEdit::singleline(&mut wb.search.query)
@@ -245,6 +357,9 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             wb.search.regex ^= true;
         }
     });
+    if wb.search.replacing {
+        replace_row(wb, ui, t, colors);
+    }
     wb.search_if_changed();
     ui.add_space(8.0);
     let status = if wb.search.query.chars().count() < 2 {
@@ -287,6 +402,19 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let Some(found) = wb.search.results.clone() else {
         return;
     };
+    if wb.search.confirm {
+        confirm_card(wb, ui, &found, t, colors);
+    }
+    let preview = wb.search.replacing.then(|| {
+        let query = wb
+            .search
+            .searched
+            .as_ref()
+            .map(|(_, q)| q.clone())
+            .unwrap_or_default();
+        (query, wb.search.replace.clone())
+    });
+    let mut replace_file = None;
     let root = wb.files_root();
     let mut open: Option<(PathBuf, usize, usize)> = None;
     ScrollArea::vertical()
@@ -341,6 +469,29 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 );
                 painter.rect_filled(pill, 8.5, mix(colors.surface, colors.text, 0.08));
                 painter.galley(pill.center() - badge.size() / 2.0, badge, colors.text_muted);
+                let mut pill = pill;
+                if preview.is_some() && (r.hovered() || r.has_focus()) {
+                    let spot = Rect::from_center_size(
+                        pos2(pill.left() - 14.0, rect.center().y),
+                        vec2(22.0, 22.0),
+                    );
+                    let mut b = ui.new_child(egui::UiBuilder::new().max_rect(spot));
+                    if icon_button(
+                        &mut b,
+                        crate::find::REPLACE_ALL,
+                        t.replace_in_file,
+                        20.0,
+                        false,
+                        colors,
+                    )
+                    .on_hover_text(t.replace_in_file)
+                    .clicked()
+                    {
+                        replace_file = Some(file.path.clone());
+                    }
+                    pill = pill.union(spot);
+                }
+                let painter = ui.painter();
                 let clip = Rect::from_min_max(
                     pos2(rect.left(), rect.top()),
                     pos2(pill.left() - 6.0, rect.bottom()),
@@ -366,6 +517,13 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 for m in &file.lines {
                     let (rect, r) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
+                    let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if r.clicked() {
+                        open = Some((root.join(&file.path), m.line, m.column));
+                    }
+                    if !ui.is_rect_visible(rect) {
+                        continue;
+                    }
                     let painter = ui.painter();
                     if r.hovered() {
                         painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.05));
@@ -377,13 +535,43 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                         background: mix(colors.surface, colors.warning, 0.3),
                         ..TextFormat::simple(FontId::monospace(11.5), colors.text)
                     };
+                    let old = TextFormat {
+                        color: colors.text_muted,
+                        background: mix(colors.surface, colors.error, 0.22),
+                        strikethrough: egui::Stroke::new(1.0, colors.text_muted),
+                        ..TextFormat::simple(FontId::monospace(11.5), colors.text)
+                    };
+                    let new = TextFormat {
+                        color: colors.text,
+                        background: mix(colors.surface, colors.success, 0.25),
+                        ..TextFormat::simple(FontId::monospace(11.5), colors.text)
+                    };
+                    // What each match becomes, when the replacement is shown.
+                    let becomes: Option<HashMap<usize, String>> =
+                        preview.as_ref().map(|(query, with)| {
+                            if query.regex {
+                                query
+                                    .replacements(&m.text, with)
+                                    .into_iter()
+                                    .map(|(r, s)| (r.start, s))
+                                    .collect()
+                            } else {
+                                m.ranges.iter().map(|r| (r.start, with.clone())).collect()
+                            }
+                        });
                     let chars: Vec<char> = m.text.chars().collect();
                     let mut at = 0;
                     for range in &m.ranges {
                         let before: String = chars[at..range.start].iter().collect();
                         job.append(&before, 0.0, plain.clone());
                         let hit: String = chars[range.clone()].iter().collect();
-                        job.append(&hit, 0.0, lit.clone());
+                        match becomes.as_ref().and_then(|b| b.get(&range.start)) {
+                            Some(with) => {
+                                job.append(&hit, 0.0, old.clone());
+                                job.append(with, 0.0, new.clone());
+                            }
+                            None => job.append(&hit, 0.0, lit.clone()),
+                        }
                         at = range.end;
                     }
                     let rest: String = chars[at..].iter().collect();
@@ -408,16 +596,113 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                         galley,
                         colors.text,
                     );
-                    let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
-                    if r.clicked() {
-                        open = Some((root.join(&file.path), m.line, m.column));
-                    }
                 }
             }
         });
     if let Some((path, line, column)) = open {
         wb.open_at(path, line, column);
     }
+    if let Some(file) = replace_file {
+        wb.replace_in_project(Some(file));
+    }
+}
+
+/// The field of the replacement, and the button that replaces everywhere.
+fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        // Under the field of the search, its right edge on the same line.
+        ui.add_space(20.0);
+        let r = ui.add(
+            TextEdit::singleline(&mut wb.search.replace)
+                .hint_text(t.replace_hint)
+                .font(FontId::proportional(13.5))
+                .desired_width(ui.available_width() - 3.0 * 28.0)
+                .margin(Margin::symmetric(6, 5))
+                .id(Id::unique("vyron-project-replace")),
+        );
+        if r.changed() {
+            wb.search.confirm = false;
+        }
+        let found = wb.search.results.clone();
+        let can = wb.search.replace_job.is_none()
+            && wb.search.job.is_none()
+            && found.as_ref().is_some_and(|f| f.lines > 0 && !f.truncated);
+        let hint = if found.as_ref().is_some_and(|f| f.truncated) {
+            t.replace_too_many
+        } else {
+            t.replace_all
+        };
+        let b = ui.add_enabled_ui(can, |ui| {
+            icon_button(
+                ui,
+                crate::find::REPLACE_ALL,
+                t.replace_all,
+                24.0,
+                false,
+                colors,
+            )
+        });
+        if b.inner
+            .on_hover_text(hint)
+            .on_disabled_hover_text(hint)
+            .clicked()
+        {
+            wb.search.confirm = true;
+        }
+    });
+    if wb.search.replace_job.is_some() {
+        ui.label(
+            RichText::new(t.replace_running)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+    }
+}
+
+/// The question before replacing in every file.
+fn confirm_card(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    found: &Found,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let matches: usize = found
+        .files
+        .iter()
+        .flat_map(|f| &f.lines)
+        .map(|l| l.ranges.len())
+        .sum();
+    crate::chrome::card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.label(
+            RichText::new(fill(
+                t.replace_confirm,
+                &[&matches, &found.files.len(), &wb.search.replace],
+            ))
+            .size(13.0)
+            .color(colors.text),
+        );
+        ui.label(
+            RichText::new(t.replace_confirm_note)
+                .size(11.5)
+                .color(colors.text_muted),
+        );
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let go = egui::Button::new(RichText::new(t.replace_one).color(colors.accent_text))
+                .fill(colors.accent);
+            if ui.add(go).clicked() {
+                wb.replace_in_project(None);
+            }
+            if ui.button(t.cancel).clicked() {
+                wb.search.confirm = false;
+            }
+        });
+    });
+    ui.add_space(6.0);
 }
 
 impl Workbench {
