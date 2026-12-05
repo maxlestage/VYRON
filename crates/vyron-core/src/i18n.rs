@@ -321,6 +321,8 @@ pub struct Strings {
     pub lsp_renamed_one: &'static str,
     /// Setting: problems at the end of the line.
     pub l_inline_problems: &'static str,
+    /// The setting of the author of the line at its end.
+    pub l_inline_blame: &'static str,
     /// Setting: open again the folder and the files of last time.
     pub l_restore_session: &'static str,
     /// Setting: format before saving.
@@ -331,6 +333,13 @@ pub struct Strings {
     pub d_restore_session: &'static str,
     /// Its description.
     pub d_inline_problems: &'static str,
+    /// What the author of the line at its end does.
+    pub d_inline_blame: &'static str,
+    /// A line not committed yet, at its end.
+    pub blame_uncommitted: &'static str,
+    /// How long ago: now, {} minutes, {} hours, yesterday, {} days, a month,
+    /// {} months, a year, {} years.
+    pub ago: [&'static str; 9],
     /// {} server cannot format.
     pub lsp_cannot_format: &'static str,
     /// "{} cannot list the symbols of this file."
@@ -1104,11 +1113,15 @@ pub static FR: Strings = Strings {
     tip_guide: "F1 ouvre le guide : chaque fonction expliquée, et tous les raccourcis.",
     lsp_renamed_one: "Renommé : {} changements dans ce fichier. Ctrl+Z annule.",
     l_inline_problems: "Problèmes en fin de ligne",
+    l_inline_blame: "Auteur de la ligne",
     l_restore_session: "Reprendre là où vous en étiez",
     l_format_on_save: "Mettre en forme à l'enregistrement",
     d_format_on_save: "Avant d'enregistrer, le serveur de langage met le fichier en forme (rustfmt, gofmt, Prettier…). Sans serveur prêt, ou s'il ne répond pas dans les deux secondes, le fichier est enregistré tel quel.",
     d_restore_session: "Au lancement, rouvre le dernier dossier et ses fichiers, avec le curseur là où il était. Chaque dossier récent retrouve aussi ses onglets.",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
+    d_inline_blame: "À la fin de la ligne du curseur : qui l'a changée en dernier, quand, et le message du commit (Git). Le survol donne le détail.",
+    blame_uncommitted: "Vous, pas encore validé",
+    ago: ["à l'instant", "il y a {} min", "il y a {} h", "hier", "il y a {} jours", "il y a un mois", "il y a {} mois", "il y a un an", "il y a {} ans"],
     lsp_cannot_format: "{} ne sait pas mettre en forme ce fichier.",
     lsp_cannot_list_symbols: "{} ne sait pas lister les symboles de ce fichier.",
     symbols_hint: "Nom d'une fonction, d'un type… du fichier",
@@ -1696,11 +1709,15 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     tip_guide: "F1 opens the guide: every feature explained, and every shortcut.",
     lsp_renamed_one: "Renamed: {} changes in this file. Ctrl+Z undoes.",
     l_inline_problems: "Problems at the end of the line",
+    l_inline_blame: "Author of the line",
     l_restore_session: "Pick up where you left off",
     l_format_on_save: "Format on save",
     d_format_on_save: "Before saving, the language server formats the file (rustfmt, gofmt, Prettier…). With no server ready, or if it does not answer within two seconds, the file is saved as it is.",
     d_restore_session: "At launch, opens the last folder and its files again, with the caret where it was. Each recent folder also finds its tabs again.",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
+    d_inline_blame: "At the end of the line of the caret: who changed it last, when, and the message of the commit (Git). Hover it for the details.",
+    blame_uncommitted: "You, not committed yet",
+    ago: ["just now", "{} min ago", "{} h ago", "yesterday", "{} days ago", "a month ago", "{} months ago", "a year ago", "{} years ago"],
     lsp_cannot_format: "{} cannot format this file.",
     lsp_cannot_list_symbols: "{} cannot list the symbols of this file.",
     symbols_hint: "Name of a function, a type… of the file",
@@ -2288,11 +2305,15 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     tip_guide: "F1 abre la guía: cada función explicada, y todos los atajos.",
     lsp_renamed_one: "Renombrado: {} cambios en este archivo. Ctrl+Z deshace.",
     l_inline_problems: "Problemas al final de la línea",
+    l_inline_blame: "Autor de la línea",
     l_restore_session: "Continuar donde lo dejaste",
     l_format_on_save: "Formatear al guardar",
     d_format_on_save: "Antes de guardar, el servidor de lenguaje formatea el archivo (rustfmt, gofmt, Prettier…). Sin servidor listo, o si no responde en dos segundos, el archivo se guarda tal cual.",
     d_restore_session: "Al iniciar, vuelve a abrir la última carpeta y sus archivos, con el cursor donde estaba. Cada carpeta reciente recupera también sus pestañas.",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",
+    d_inline_blame: "Al final de la línea del cursor: quién la cambió por última vez, cuándo, y el mensaje del commit (Git). Pasa el ratón para ver el detalle.",
+    blame_uncommitted: "Tú, aún sin confirmar",
+    ago: ["ahora mismo", "hace {} min", "hace {} h", "ayer", "hace {} días", "hace un mes", "hace {} meses", "hace un año", "hace {} años"],
     lsp_cannot_format: "{} no sabe formatear este archivo.",
     lsp_cannot_list_symbols: "{} no sabe listar los símbolos de este archivo.",
     symbols_hint: "Nombre de una función, un tipo… del archivo",
