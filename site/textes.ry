@@ -19,7 +19,7 @@ fr = {
   github: "Voir sur GitHub"
   badge: "Phase 1"
   badge_texte: "Fondations en cours de construction"
-  hero_sur: "Next-generation development environment"
+  hero_sur: "L'IDE de nouvelle génération"
   hero_lead: "Un IDE professionnel écrit <strong>exclusivement en Rust</strong>. Son propre moteur d'édition, ses propres extensions, son terminal, Git, un débogueur et une intelligence artificielle intégrée — rapide, stable, hors ligne, et capable d'ouvrir des dépôts de plusieurs millions de lignes."
   decouvrir: "Découvrir VYRON"
   hero_puces: [["100" "%" "Rust, de l'interface au débogueur"] ["2" "s" "pour ouvrir l'interface (objectif)"] ["500" "ms" "pour une recherche globale (objectif)"] ["0" "" "compte obligatoire"]]
@@ -470,7 +470,7 @@ en = {
   github: "View on GitHub"
   badge: "Phase 1"
   badge_texte: "Foundations under construction"
-  hero_sur: "Next-generation development environment"
+  hero_sur: "The next-generation IDE"
   hero_lead: "A professional IDE written <strong>exclusively in Rust</strong>. Its own editing engine, its own extensions, a terminal, Git, a debugger and built-in artificial intelligence — fast, stable, offline, and able to open repositories of several million lines."
   decouvrir: "Discover VYRON"
   hero_puces: [["100" "%" "Rust, from the interface to the debugger"] ["2" "s" "to open the interface (target)"] ["500" "ms" "for a global search (target)"] ["0" "" "account required"]]
@@ -921,7 +921,7 @@ es = {
   github: "Ver en GitHub"
   badge: "Fase 1"
   badge_texte: "Cimientos en construcción"
-  hero_sur: "Next-generation development environment"
+  hero_sur: "El IDE de nueva generación"
   hero_lead: "Un IDE profesional escrito <strong>exclusivamente en Rust</strong>. Su propio motor de edición, sus propias extensiones, un terminal, Git, un depurador e inteligencia artificial integrada — rápido, estable, sin conexión y capaz de abrir repositorios de varios millones de líneas."
   decouvrir: "Descubrir VYRON"
   hero_puces: [["100" "%" "Rust, de la interfaz al depurador"] ["2" "s" "para abrir la interfaz (objetivo)"] ["500" "ms" "para una búsqueda global (objetivo)"] ["0" "" "cuenta obligatoria"]]
