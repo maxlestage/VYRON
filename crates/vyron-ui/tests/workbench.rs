@@ -665,3 +665,62 @@ fn files_changed_elsewhere_are_followed() {
     assert!(said(&h).contains("was deleted on the disk"), "{}", said(&h));
     assert_eq!(h.state().documents().len(), 1);
 }
+
+#[test]
+fn the_explorer_creates_renames_and_trashes_files() {
+    let dir = project();
+    let src = std::fs::canonicalize(dir.join("src")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+
+    // A new file, from the menu of a folder.
+    h.get_by_label("▸ src").click_secondary();
+    h.run();
+    // The button of the header has the same name: the menu comes last.
+    h.get_all_by_label("New File…").last().unwrap().click();
+    h.run();
+    h.get_by_label("New file in src");
+    // A name that cannot be: said, and the button waits.
+    h.event(Event::Text("a?.rs".into()));
+    h.run();
+    h.get_by_label("The character “?” is not allowed in a file name.");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("lib.rs".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert!(src.join("lib.rs").is_file());
+    let shown = h.state().active_document().unwrap().path.clone();
+    assert_eq!(shown, Some(src.join("lib.rs")), "opened");
+
+    // Renamed: the name without its extension is selected, typed over;
+    // the open document follows.
+    h.get_by_role_and_label(Role::Button, "lib.rs")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Rename…").click();
+    h.run();
+    h.event(Event::Text("core".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert!(src.join("core.rs").is_file());
+    assert!(!src.join("lib.rs").exists());
+    let shown = h.state().active_document().unwrap().path.clone();
+    assert_eq!(shown, Some(src.join("core.rs")));
+    h.get_by_role_and_label(Role::Button, "core.rs");
+
+    // To the trash, once confirmed: its document closes.
+    h.get_by_role_and_label(Role::Button, "core.rs")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Move to Trash").click();
+    h.run();
+    h.get_by_label("Move “src/core.rs” to the trash?");
+    h.get_by_label("Move to Trash").click();
+    settle(&mut h);
+    assert!(!src.join("core.rs").exists());
+    assert!(h.state().documents().is_empty());
+    assert!(h.query_by_label("core.rs").is_none());
+}

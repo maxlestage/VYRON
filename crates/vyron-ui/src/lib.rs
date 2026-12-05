@@ -9,6 +9,7 @@ pub(crate) mod chrome;
 pub(crate) mod disk;
 pub mod document;
 pub mod editor;
+pub(crate) mod files;
 pub mod find;
 pub mod git;
 pub mod guide;

@@ -1,0 +1,396 @@
+//! What the explorer does to files: new file, new folder, rename, trash,
+//! copy the path, show in the file manager, open a terminal there. A small
+//! window asks for the name, and says what is wrong with it.
+
+use crate::workbench::Workbench;
+use egui::{Id, Key, RichText, TextEdit};
+use std::path::{Path, PathBuf};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_filesystem::ops::{self, NameProblem};
+
+/// What a name is asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Naming {
+    /// A new file in a folder.
+    File(PathBuf),
+    /// A new folder in a folder.
+    Folder(PathBuf),
+    /// Another name for a file or a folder.
+    Rename(PathBuf),
+}
+
+/// The window that asks for a name.
+pub(crate) struct NameBox {
+    pub what: Naming,
+    pub text: String,
+    /// Select the name without its extension at the first frame.
+    select: bool,
+}
+
+/// An action of the explorer on a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum FileAction {
+    NewFile(PathBuf),
+    NewFolder(PathBuf),
+    Rename(PathBuf),
+    Trash(PathBuf),
+    CopyPath(PathBuf),
+    CopyRelativePath(PathBuf),
+    Reveal(PathBuf),
+    Terminal(PathBuf),
+}
+
+/// The menu of a row of the explorer: `path` is the file or the folder,
+/// `dir` the folder where new things go.
+pub(crate) fn menu(
+    ui: &mut egui::Ui,
+    t: &Strings,
+    path: &Path,
+    dir: &Path,
+    is_root: bool,
+) -> Option<FileAction> {
+    let mut chosen = None;
+    let mut item = |ui: &mut egui::Ui, label: &str, action: FileAction| {
+        if ui.button(label).clicked() {
+            chosen = Some(action);
+            ui.close();
+        }
+    };
+    item(ui, t.ex_new_file, FileAction::NewFile(dir.to_path_buf()));
+    item(
+        ui,
+        t.ex_new_folder,
+        FileAction::NewFolder(dir.to_path_buf()),
+    );
+    ui.separator();
+    item(ui, t.ex_terminal, FileAction::Terminal(dir.to_path_buf()));
+    item(ui, t.ex_reveal, FileAction::Reveal(path.to_path_buf()));
+    ui.separator();
+    item(ui, t.ex_copy_path, FileAction::CopyPath(path.to_path_buf()));
+    item(
+        ui,
+        t.ex_copy_relative,
+        FileAction::CopyRelativePath(path.to_path_buf()),
+    );
+    if !is_root {
+        ui.separator();
+        item(ui, t.ex_rename, FileAction::Rename(path.to_path_buf()));
+        item(ui, t.ex_trash, FileAction::Trash(path.to_path_buf()));
+    }
+    chosen
+}
+
+/// What is wrong with a name, in words.
+fn problem_text(t: &Strings, problem: &NameProblem, root: Option<&Path>) -> String {
+    match problem {
+        NameProblem::Empty => t.ex_name_empty.to_owned(),
+        NameProblem::Separator => t.ex_name_separator.to_owned(),
+        NameProblem::Outside => t.ex_name_outside.to_owned(),
+        NameProblem::Character(c) => fill(t.ex_name_character, &[c]),
+        NameProblem::Exists(p) => fill(t.ex_name_exists, &[&shown(p, root)]),
+    }
+}
+
+/// A path as the user knows it: from the folder of the project.
+fn shown(path: &Path, root: Option<&Path>) -> String {
+    root.and_then(|r| path.strip_prefix(r).ok())
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(path)
+        .display()
+        .to_string()
+}
+
+impl Workbench {
+    fn root(&self) -> Option<PathBuf> {
+        self.tree.as_ref().map(|t| t.root().to_path_buf())
+    }
+
+    /// Does what the menu of the explorer asked.
+    pub(crate) fn file_action(&mut self, action: FileAction, ctx: &egui::Context) {
+        let root = self.root();
+        match action {
+            FileAction::NewFile(dir) => self.ask_name(Naming::File(dir)),
+            FileAction::NewFolder(dir) => self.ask_name(Naming::Folder(dir)),
+            FileAction::Rename(path) => self.ask_name(Naming::Rename(path)),
+            FileAction::Trash(path) => self.trashing = Some(path),
+            FileAction::CopyPath(path) => ctx.copy_text(path.display().to_string()),
+            FileAction::CopyRelativePath(path) => {
+                ctx.copy_text(shown(&path, root.as_deref()).replace('\\', "/"))
+            }
+            FileAction::Reveal(path) => {
+                let dir = if path.is_dir() {
+                    path
+                } else {
+                    path.parent().map(Path::to_path_buf).unwrap_or(path)
+                };
+                ctx.open_url(egui::OpenUrl::new_tab(vyron_lsp::proto::uri(&dir)));
+            }
+            FileAction::Terminal(dir) => self.terminal_new_in(dir),
+        }
+    }
+
+    /// Opens the window that asks for a name.
+    pub(crate) fn ask_name(&mut self, what: Naming) {
+        let text = match &what {
+            Naming::Rename(path) => path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        self.naming = Some(NameBox {
+            what,
+            text,
+            select: true,
+        });
+    }
+
+    /// What the name typed would give, or what is wrong with it.
+    fn name_target(&self, b: &NameBox) -> Result<PathBuf, NameProblem> {
+        match &b.what {
+            Naming::File(dir) | Naming::Folder(dir) => ops::new_path(dir, &b.text),
+            Naming::Rename(path) => {
+                let to = ops::renamed_path(path, &b.text)?;
+                if &to == path {
+                    return Err(NameProblem::Empty);
+                }
+                Ok(to)
+            }
+        }
+    }
+
+    /// Does what the name was asked for.
+    fn finish_naming(&mut self, b: NameBox, to: PathBuf) {
+        let t = self.strings();
+        let root = self.root();
+        let result = match &b.what {
+            Naming::File(_) => ops::create_file(&to),
+            Naming::Folder(_) => ops::create_folder(&to),
+            Naming::Rename(from) => ops::rename(from, &to),
+        };
+        if let Err(e) = result {
+            let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
+            self.say(Level::Error, text);
+            return;
+        }
+        match &b.what {
+            Naming::File(_) => {
+                self.explorer_changed(&to);
+                self.open_path(to);
+            }
+            Naming::Folder(_) => {
+                self.explorer_changed(&to);
+                if let Some(tree) = &mut self.tree
+                    && !tree.is_open(&to)
+                {
+                    let read = tree.toggle(&to);
+                    self.read_dirs(read.into_iter().collect());
+                }
+            }
+            Naming::Rename(from) => {
+                // The documents of the file, or of the files in the folder,
+                // follow it.
+                for d in &mut self.docs {
+                    if let Some(p) = d.path.as_ref().and_then(|p| ops::moved(p, from, &to)) {
+                        d.set_path(p);
+                    }
+                }
+                self.explorer_changed(from);
+                self.explorer_changed(&to);
+                self.git_refresh();
+            }
+        }
+    }
+
+    /// Reads again the folder where something appeared or went away, and
+    /// shows it.
+    fn explorer_changed(&mut self, path: &Path) {
+        let Some(tree) = &mut self.tree else {
+            return;
+        };
+        let mut read: Vec<PathBuf> = path
+            .parent()
+            .and_then(|dir| tree.reload(dir))
+            .into_iter()
+            .collect();
+        read.extend(tree.reveal(path));
+        self.read_dirs(read);
+    }
+
+    /// Puts a file or a folder in the trash; the documents of it without
+    /// changes close, the others stay.
+    pub(crate) fn trash(&mut self, path: PathBuf) {
+        let t = self.strings();
+        let name = shown(&path, self.root().as_deref());
+        if let Err(e) = ops::to_trash(&path) {
+            self.say(Level::Error, fill(t.ex_failed, &[&name, &e]));
+            return;
+        }
+        let mut i = 0;
+        while i < self.docs.len() {
+            let d = &self.docs[i];
+            let inside = d.path.as_ref().is_some_and(|p| p.starts_with(&path));
+            if inside && !d.is_dirty() {
+                self.close(i);
+            } else {
+                i += 1;
+            }
+        }
+        self.explorer_changed(&path);
+        self.git_refresh();
+        self.say(Level::Info, fill(t.ex_trashed, &[&name]));
+    }
+}
+
+/// The window that asks for a name, and the question before the trash.
+pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+    name_window(wb, ctx, t);
+    trash_window(wb, ctx, t);
+}
+
+fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+    let Some(mut b) = wb.naming.take() else {
+        return;
+    };
+    let root = wb.root();
+    let (title, action) = match &b.what {
+        Naming::File(dir) => (
+            fill(t.ex_new_file_in, &[&shown_dir(dir, root.as_deref())]),
+            t.ex_create,
+        ),
+        Naming::Folder(dir) => (
+            fill(t.ex_new_folder_in, &[&shown_dir(dir, root.as_deref())]),
+            t.ex_create,
+        ),
+        Naming::Rename(path) => (
+            fill(t.ex_rename_title, &[&shown(path, root.as_deref())]),
+            t.ex_rename_button,
+        ),
+    };
+    let target = wb.name_target(&b);
+    let typed = !b.text.trim().is_empty();
+    let mut done = None;
+    let mut keep = true;
+    let modal = egui::Modal::new(Id::unique("vyron-name")).show(ctx, |ui| {
+        ui.set_width(400.0);
+        ui.heading(&title);
+        ui.add_space(8.0);
+        let id = Id::unique("vyron-name-field");
+        let mut field = TextEdit::singleline(&mut b.text)
+            .id(id)
+            .desired_width(f32::INFINITY)
+            // Read out by screen readers too; for a rename, hidden by the name.
+            .hint_text(match b.what {
+                Naming::Rename(_) => title.as_str(),
+                _ => t.ex_name_hint,
+            })
+            .show(ui);
+        if b.select {
+            b.select = false;
+            field.response.request_focus();
+            // The name without its extension, ready to be typed over.
+            let end = match (&b.what, b.text.rfind('.')) {
+                (Naming::Rename(_), Some(dot)) if dot > 0 => b.text[..dot].chars().count(),
+                _ => b.text.chars().count(),
+            };
+            field
+                .state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::two(
+                    egui::text::CCursor::new(0),
+                    egui::text::CCursor::new(end),
+                )));
+            field.state.store(ui.ctx(), id);
+        }
+        ui.add_space(4.0);
+        match &target {
+            Err(p) if typed => {
+                ui.label(
+                    RichText::new(problem_text(t, p, root.as_deref()))
+                        .color(ui.visuals().error_fg_color),
+                );
+            }
+            _ => {
+                ui.label("");
+            }
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let ok = ui.add_enabled(
+                target.is_ok(),
+                egui::Button::new(RichText::new(action).strong()),
+            );
+            if ok.clicked() {
+                done = target.clone().ok();
+            }
+            if ui.button(t.cancel).clicked() {
+                keep = false;
+            }
+        });
+        if ui.input(|i| i.key_pressed(Key::Enter))
+            && let Ok(to) = &target
+        {
+            done = Some(to.clone());
+        }
+    });
+    if modal.should_close() {
+        keep = false;
+    }
+    if let Some(to) = done {
+        wb.finish_naming(b, to);
+    } else if keep {
+        wb.naming = Some(b);
+    }
+}
+
+/// A folder as the user knows it; the project itself by its name.
+fn shown_dir(dir: &Path, root: Option<&Path>) -> String {
+    if root == Some(dir) {
+        dir.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    } else {
+        shown(dir, root)
+    }
+}
+
+fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+    let Some(path) = wb.trashing.clone() else {
+        return;
+    };
+    let name = shown(&path, wb.root().as_deref());
+    let mut answer = None;
+    let modal = egui::Modal::new(Id::unique("vyron-trash")).show(ctx, |ui| {
+        ui.set_max_width(400.0);
+        ui.heading(fill(t.ex_trash_question, &[&name]));
+        ui.add_space(6.0);
+        ui.label(if path.is_dir() {
+            t.ex_trash_folder
+        } else {
+            t.ex_trash_file
+        });
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            if ui.button(RichText::new(t.ex_trash).strong()).clicked() {
+                answer = Some(true);
+            }
+            if ui.button(t.cancel).clicked() {
+                answer = Some(false);
+            }
+        });
+        if ui.input(|i| i.key_pressed(Key::Enter)) {
+            answer = Some(true);
+        }
+    });
+    if modal.should_close() && answer.is_none() {
+        answer = Some(false);
+    }
+    if let Some(yes) = answer {
+        wb.trashing = None;
+        if yes {
+            wb.trash(path);
+        }
+    }
+}
