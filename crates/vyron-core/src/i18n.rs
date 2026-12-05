@@ -625,6 +625,10 @@ pub struct Strings {
     pub match_case: &'static str,
     /// The option: whole words only.
     pub whole_word: &'static str,
+    /// The option: a regular expression.
+    pub use_regex: &'static str,
+    /// The regular expression cannot be read; its fault follows on hover.
+    pub bad_regex: &'static str,
     /// The button to the previous match.
     pub previous_match: &'static str,
     /// The button to the next match.
@@ -1221,6 +1225,8 @@ Alt+Maj+glisser : sélection en colonne
     replace_hint: "Remplacer par",
     match_case: "Respecter la casse",
     whole_word: "Mot entier",
+    use_regex: "Expression régulière ($1 dans le remplacement)",
+    bad_regex: "Expression invalide",
     previous_match: "Occurrence précédente (Maj+Entrée)",
     next_match: "Occurrence suivante (Entrée)",
     replace_one: "Remplacer",
@@ -1771,6 +1777,8 @@ Escape: back to one caret",
     replace_hint: "Replace with",
     match_case: "Match case",
     whole_word: "Whole word",
+    use_regex: "Regular expression ($1 in the replacement)",
+    bad_regex: "Invalid expression",
     previous_match: "Previous match (Shift+Enter)",
     next_match: "Next match (Enter)",
     replace_one: "Replace",
@@ -2321,6 +2329,8 @@ Esc: volver a un solo cursor",
     replace_hint: "Reemplazar por",
     match_case: "Distinguir mayúsculas",
     whole_word: "Palabra completa",
+    use_regex: "Expresión regular ($1 en el reemplazo)",
+    bad_regex: "Expresión no válida",
     previous_match: "Coincidencia anterior (Mayús+Intro)",
     next_match: "Siguiente coincidencia (Intro)",
     replace_one: "Reemplazar",
