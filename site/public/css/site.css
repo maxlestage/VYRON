@@ -1927,10 +1927,6 @@ body { font-size: 17px; }
   .page-card:first-child { grid-column: span 2; }
   .page-card:first-child .pc-title { font-size: 1.8rem; max-width: 22ch; }
   .about { grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: 60px; }
-  .pb-label { position: static; width: auto; height: auto; clip: auto; display: block; margin-top: 22px; font: 600 .7rem var(--mono); color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pb-seg { height: auto; min-height: 12px; overflow: visible; background: none; }
-  .pb-seg .pb-fill { height: 12px; bottom: auto; background-color: rgba(255,255,255,.07); }
-  .pb-seg.now .pb-label { color: var(--green); }
 }
 
 /* ── Reduced motion: everything still, everything visible ──────────── */
@@ -2034,4 +2030,18 @@ body { font-size: 17px; }
 @media (min-width: 1200px) {
   .footer-top { grid-template-columns: 1.5fr repeat(5, minmax(0, 1fr)); }
   .footer-brand { grid-column: auto; }
+}
+
+/* The names of the ten phases under the bar, once each segment is wide enough
+   for the longest word ("Fonctionnalités"): a name goes to the next line rather
+   than being cut. The track of each phase stays drawn, motion or not. */
+@media (min-width: 1200px) {
+  .pb-seg { height: auto; min-height: 12px; overflow: visible; background: none; }
+  .pb-seg::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 12px; border-radius: 6px; background: rgba(255,255,255,.07); }
+  .pb-seg .pb-fill { height: 12px; bottom: auto; }
+  .pb-label { position: static; width: auto; height: auto; clip: auto; display: block; margin-top: 22px; font: 600 .68rem/1.35 var(--mono); color: var(--dim); overflow-wrap: break-word; }
+  .pb-seg.now .pb-label { color: var(--green); }
+  .pb-num { display: block; margin-bottom: 2px; font-size: .78rem; color: var(--muted); }
+  .pb-seg.now .pb-num { color: var(--green); }
+  .pb-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }

@@ -625,3 +625,13 @@ test "offline, the text says what the service worker keeps, in every language"
     assert(not t.hors_ligne_texte.contains("visit") "not only the pages visited in {l}")
   }
 end
+
+test "the names of the ten phases fit under their segment on a desktop: no word longer than 15 letters"
+  ["fr" "en" "es"].each { |l|
+    phases = textes.textes(l).phases
+    assert_eq(len(phases), 10)
+    phases.each { |[titre _]|
+      assert(titre.split(" ").all { |m| len(m) <= 15 } "{titre} in {l}")
+    }
+  }
+end
