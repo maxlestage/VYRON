@@ -1,0 +1,49 @@
+# Opening bigger and bigger files: choose a size, and see the time VYRON
+# took to show the text and the memory it used, as measured on the current
+# build. Past its limit, VYRON says so instead of freezing.
+
+type Message = Choisir(k) | Touche(nom)
+
+fn init(props) = {t: props.textes choisi: 2}
+
+fn _n(etat) = len(etat.t.tailles)
+
+fn update(etat message) = match message
+  Choisir(k) -> {..etat choisi: k}
+  Touche("ArrowRight") -> {..etat choisi: min(etat.choisi + 1 _n(etat) - 1)}
+  Touche("ArrowDown") -> {..etat choisi: min(etat.choisi + 1 _n(etat) - 1)}
+  Touche("ArrowLeft") -> {..etat choisi: max(etat.choisi - 1 0)}
+  Touche("ArrowUp") -> {..etat choisi: max(etat.choisi - 1 0)}
+  Touche(_) -> etat
+end
+
+# The width of a bar, in percent of its scale, never past 100.
+fn largeur(valeur echelle) = min(valeur * 100 / echelle 100)
+
+fn _barre(classe nom valeur unite part) = div({class: "tl-row"}, [
+  span({class: "tl-name"}, [nom])
+  span({class: "tl-track"}, [span({class: "tl-fill " + classe style: {"--w": "{part}%"}}, [])])
+  strong({class: "tl-val"}, [valeur span({class: "tl-unit"}, [" " unite])])
+])
+
+fn view(etat) = do
+  t = etat.t
+  match get(t.tailles etat.choisi)
+    Some(x) -> div({class: "taille" role: "group" "aria-label": t.label}, [
+      div({class: "tl-sizes" role: "group" "aria-label": t.choisir}, t.tailles.enumerate.map { |[k s]|
+        actif = k == etat.choisi
+        button({type: "button" class: (if actif then "tl-size on" else "tl-size") "aria-pressed": (if actif then "true" else "false") on_click: Choisir(k) on_keydown: Touche}, [strong([s.nom]) span([s.poids])])
+      })
+      div({class: "tl-result" "aria-live": "polite"}, [
+        if x.refus then div({class: "tl-refus"}, [span({class: "tl-ico" "aria-hidden": "true"}, ["⚠"]) span([x.message])])
+        else _barre("time" t.temps text(x.ms) "ms" largeur(x.ms t.echelle_ms))
+        _barre("mem" t.memoire text(x.mo) t.mo largeur(x.mo t.echelle_mo))
+        p({class: "tl-note"}, [x.note])
+      ])
+      p({class: "tl-ref"}, [t.reference])
+    ])
+    None -> div([])
+  end
+end
+
+component = {name: "taille" init update view}

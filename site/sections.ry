@@ -12,6 +12,7 @@ use client/comprendre
 use client/curseurs
 use client/assistant
 use client/themes
+use client/taille
 
 ## The languages VYRON speaks, with the color of their dot.
 langages = [
@@ -308,6 +309,13 @@ fn mesures(t) = bloc("mesures" "section-measures" [
       span({class: "m-detail"}, [m.detail])
     ] + (if m.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{m.part} % " + t.mesure_objectif style: {"--p": "{m.part}%"}}, [span({class: "m-fill"}, [])])] else []))
   })
+  div({class: "split split-taille"}, [
+    div([
+      h3({class: "sub-title reveal"}, [t.taille_titre])
+      p({class: "reveal muted" style: {"--i": 1}}, [t.taille_lead])
+    ])
+    div({class: "reveal" style: {"--i": 2}}, [island(taille.component {textes: t.taille})])
+  ])
   p({class: "note center reveal"}, [t.mesure_note])
 ])
 
