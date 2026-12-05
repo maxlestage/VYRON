@@ -916,6 +916,27 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 @keyframes m-fill { from { transform: scaleX(0); } }
 @supports (animation-timeline: view()) { .m-fill { animation: m-fill linear both; animation-timeline: view(); animation-range: entry 20% cover 45%; } }
 
+/* Screenshots of VYRON */
+.gal-wrap { max-width: 1100px; margin: 0 auto; }
+.galerie { display: grid; gap: 14px; }
+.gal-tabs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.gal-tab { min-height: 38px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); color: var(--muted); font: 600 .84rem var(--sans); cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
+.gal-tab:hover { color: var(--text); background: rgba(139,92,255,.16); }
+.gal-tab.on { color: var(--text); border-color: var(--violet); background: rgba(139,92,255,.26); }
+.gal-tab:focus-visible, .gal-arrow:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.gal-figure { margin: 0; }
+.gal-frame { position: relative; border-radius: var(--radius); border: 1px solid var(--line-2); background: #0b0d16; overflow: hidden; box-shadow: 0 30px 80px -40px rgba(124,248,255,.35); }
+.gal-frame img { display: block; width: 100%; height: auto; animation: gal-in .45s var(--ease); }
+@keyframes gal-in { from { opacity: .3; transform: scale(.985); } }
+.gal-arrow { position: absolute; top: 50%; width: 44px; height: 44px; margin-top: -22px; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(8,10,19,.78); color: var(--text); font: 600 1.6rem/1 var(--sans); cursor: pointer; backdrop-filter: blur(6px); transition: background .2s, transform .2s var(--spring); }
+.gal-arrow:hover { background: rgba(139,92,255,.5); transform: scale(1.06); }
+.gal-arrow.prev { left: 10px; }
+.gal-arrow.next { right: 10px; }
+.gal-caption { display: grid; gap: 4px; padding: 14px 4px 0; text-align: center; color: var(--muted); font-size: .92rem; line-height: 1.55; }
+.gal-caption strong { color: var(--text); font-size: 1.02rem; }
+.gal-count { font: 600 .74rem var(--mono); letter-spacing: .08em; color: var(--cyan); }
+@media (max-width: 520px) { .gal-arrow { width: 36px; height: 36px; margin-top: -18px; font-size: 1.3rem; } }
+
 /* ── Projects, builds, tests ───────────────────────────────────────── */
 
 .col-viz { display: flex; gap: 6px; height: 44px; margin: 16px 0 6px; align-items: flex-end; }

@@ -204,6 +204,22 @@ fr = {
   apercu_alt: "Capture d'écran de VYRON : l'explorateur du projet factures à gauche, le fichier main.rs dans l'éditeur. Après « lignes. », la liste des suggestions de rust-analyzer est ouverte (len, last, leak…) avec la documentation de len à côté ; une erreur est soulignée d'une ondulation rouge et son message s'affiche en fin de ligne ; la marge montre en vert les lignes ajoutées depuis le dernier commit."
   apercu_legende: "VYRON 0.1 sous Linux, thème VYRON Dark, police JetBrains Mono, rust-analyzer en marche."
   apercu_points: ["Ouvrir un dossier ou des fichiers, aussi par glisser-déposer" "36 sortes de couleurs pour 23 langages, minimap avec le nom des sections, guides d'indentation" "Éditer, annuler, rétablir ; paires qui se ferment seules, parenthèses assorties, occurrences du mot sous le curseur" "Aller au fichier (Ctrl+P), aller à la ligne, rechercher et remplacer, rechercher dans tout le projet" "Commenter, dupliquer, monter, descendre et supprimer des lignes" "Enregistrer sans jamais laisser un fichier à moitié écrit, chaque fichier garde son encodage et ses fins de ligne" "Mode concentration, pauses proposées et repos des yeux" "Palette de commandes, préférences avec recherche, 35 thèmes, trois langues" "Plusieurs curseurs : Ctrl+D ajoute l'occurrence suivante, Alt+clic pose un curseur" "Git dans l'éditeur : lignes modifiées dans la marge, statut des fichiers, différences" "Terminal intégré" "Serveurs de langage : erreurs en direct, suggestions, aller à la définition, renommer partout" "De l'aide partout : guide F1, tous les raccourcis, astuces" "Testé à chaque envoi, compilé pour Linux, Windows et macOS"]
+  galerie_eyebrow: "En images"
+  galerie_titre: "Ce que VYRON fait déjà."
+  galerie_lead: "Quatre vraies captures de la version actuelle, sur un petit projet Rust de factures. L'interface y est en anglais ; VYRON parle aussi français et espagnol."
+  galerie: {
+    label: "Captures d'écran de VYRON"
+    carrousel: "carrousel"
+    choisir: "Choisir une capture"
+    precedente: "Capture précédente"
+    suivante: "Capture suivante"
+    images: [
+      {titre: "Git dans la marge" legende: "Barre verte : lignes ajoutées, bleue : lignes changées, triangle rouge : ligne retirée. Un clic sur une marque montre ce qu'il y avait au dernier commit, et peut l'annuler. À gauche, la vue Git et son commit." alt: "Capture d'écran de VYRON : la vue Git à gauche avec le fichier main.rs modifié et le bouton Commit ; dans l'éditeur, des barres vertes et bleues et un triangle rouge dans la marge, et une fenêtre ouverte sur une ligne modifiée, qui montre son contenu au dernier commit avec les boutons pour annuler ce changement ou voir tous ceux du fichier." src: "/static/img/galerie-git-1280.webp" srcset: "/static/img/galerie-git-720.webp 720w, /static/img/galerie-git-1280.webp 1280w"}
+      {titre: "Terminal intégré" legende: "Ctrl+` ouvre le shell dans le dossier du projet : cargo run compile et lance le programme sans quitter l'éditeur." alt: "Capture d'écran de VYRON : le fichier main.rs en haut et, en bas, le terminal intégré où la commande cargo run a compilé le projet factures puis affiché « À payer : 522 € »." src: "/static/img/galerie-terminal-1280.webp" srcset: "/static/img/galerie-terminal-720.webp 720w, /static/img/galerie-terminal-1280.webp 1280w"}
+      {titre: "Quatre curseurs" legende: "Ctrl+D quatre fois sur le mot Ligne, puis « Article » tapé une seule fois : il s'écrit sur les quatre lignes. La barre d'état compte les curseurs." alt: "Capture d'écran de VYRON : quatre lignes consécutives où le même mot Article vient d'être écrit à quatre curseurs à la fois ; la barre d'état indique « 4 carets »." src: "/static/img/galerie-curseurs-1280.webp" srcset: "/static/img/galerie-curseurs-720.webp 720w, /static/img/galerie-curseurs-1280.webp 1280w"}
+      {titre: "Le guide F1" legende: "Huit rubriques, chaque action avec son raccourci et un bouton « Try it » pour l'essayer tout de suite." alt: "Capture d'écran de VYRON : la fenêtre du guide ouverte par F1, avec la liste des rubriques à gauche et, pour la rubrique First steps, une explication puis six actions avec leur raccourci et un bouton Try it." src: "/static/img/galerie-guide-1280.webp" srcset: "/static/img/galerie-guide-720.webp 720w, /static/img/galerie-guide-1280.webp 1280w"}
+    ]
+  }
   confort_eyebrow: "Confort · Concentration · Couleurs"
   confort_titre: "Une interface faite pour vos longues journées."
   confort_lead: "On passe des heures devant l'écran : VYRON est pensé pour que ces heures fatiguent moins. Un éditeur indépendant, qui ne dépend d'aucun autre logiciel."
@@ -443,6 +459,22 @@ en = {
   apercu_alt: "Screenshot of VYRON: the explorer of the project factures on the left, the file main.rs in the editor. After “lignes.”, rust-analyzer's list of suggestions is open (len, last, leak…) with the documentation of len beside it; an error is underlined with a red squiggle and its message is shown at the end of the line; the gutter shows in green the lines added since the last commit."
   apercu_legende: "VYRON 0.1 on Linux, VYRON Dark theme, JetBrains Mono font, rust-analyzer running."
   apercu_points: ["Open a folder or files, also by drag and drop" "36 kinds of colors for 23 languages, a minimap with the names of sections, indentation guides" "Edit, undo, redo; pairs that close by themselves, matching brackets, occurrences of the word under the caret" "Go to File (Ctrl+P), Go to Line, find and replace, find in the whole project" "Comment, duplicate, move up, move down and delete lines" "Save without ever leaving a half-written file; each file keeps its encoding and line endings" "Focus mode, suggested breaks and eye rest" "Command palette, searchable preferences, 35 themes, three languages" "Multiple cursors: Ctrl+D adds the next occurrence, Alt+click places a cursor" "Git in the editor: changed lines in the gutter, file status, diffs" "Built-in terminal" "Language servers: live errors, suggestions, go to definition, rename everywhere" "Help everywhere: F1 guide, every shortcut, tips" "Tested on every push, built for Linux, Windows and macOS"]
+  galerie_eyebrow: "In pictures"
+  galerie_titre: "What VYRON already does."
+  galerie_lead: "Four real screenshots of the current version, on a small Rust invoicing project."
+  galerie: {
+    label: "Screenshots of VYRON"
+    carrousel: "carousel"
+    choisir: "Choose a screenshot"
+    precedente: "Previous screenshot"
+    suivante: "Next screenshot"
+    images: [
+      {titre: "Git in the margin" legende: "Green bar: added lines, blue: changed lines, red triangle: a removed line. A click on a mark shows what was there at the last commit, and can undo it. On the left, the Git view and its commit." alt: "Screenshot of VYRON: the Git view on the left with the changed file main.rs and the Commit button; in the editor, green and blue bars and a red triangle in the margin, and a window open on a changed line, showing its content at the last commit with buttons to revert this change or see all the changes of the file." src: "/static/img/galerie-git-1280.webp" srcset: "/static/img/galerie-git-720.webp 720w, /static/img/galerie-git-1280.webp 1280w"}
+      {titre: "Built-in terminal" legende: "Ctrl+` opens the shell in the project folder: cargo run builds and runs the program without leaving the editor." alt: "Screenshot of VYRON: the file main.rs at the top and, at the bottom, the built-in terminal where cargo run has built the invoicing project and printed “À payer : 522 €”." src: "/static/img/galerie-terminal-1280.webp" srcset: "/static/img/galerie-terminal-720.webp 720w, /static/img/galerie-terminal-1280.webp 1280w"}
+      {titre: "Four carets" legende: "Ctrl+D four times on the word Ligne, then “Article” typed only once: it is written on the four lines. The status bar counts the carets." alt: "Screenshot of VYRON: four lines in a row where the same word Article has just been written by four carets at once; the status bar says “4 carets”." src: "/static/img/galerie-curseurs-1280.webp" srcset: "/static/img/galerie-curseurs-720.webp 720w, /static/img/galerie-curseurs-1280.webp 1280w"}
+      {titre: "The F1 guide" legende: "Eight topics, every action with its shortcut and a “Try it” button to try it right away." alt: "Screenshot of VYRON: the guide window opened by F1, with the list of topics on the left and, for the topic First steps, an explanation then six actions with their shortcut and a Try it button." src: "/static/img/galerie-guide-1280.webp" srcset: "/static/img/galerie-guide-720.webp 720w, /static/img/galerie-guide-1280.webp 1280w"}
+    ]
+  }
   confort_eyebrow: "Comfort · Focus · Colors"
   confort_titre: "An interface made for your long days."
   confort_lead: "We spend hours in front of the screen: VYRON is designed so that those hours tire you less. An independent editor, which depends on no other program."
@@ -682,6 +714,22 @@ es = {
   apercu_alt: "Captura de pantalla de VYRON: el explorador del proyecto factures a la izquierda, el archivo main.rs en el editor. Tras «lignes.», la lista de sugerencias de rust-analyzer está abierta (len, last, leak…) con la documentación de len al lado; un error está subrayado con una ondulación roja y su mensaje aparece al final de la línea; el margen muestra en verde las líneas añadidas desde el último commit."
   apercu_legende: "VYRON 0.1 en Linux, tema VYRON Dark, fuente JetBrains Mono, rust-analyzer en marcha."
   apercu_points: ["Abrir una carpeta o archivos, también arrastrando" "36 tipos de colores para 23 lenguajes, minimapa con el nombre de las secciones, guías de sangría" "Editar, deshacer, rehacer; pares que se cierran solos, paréntesis emparejados, apariciones de la palabra bajo el cursor" "Ir al archivo (Ctrl+P), ir a la línea, buscar y reemplazar, buscar en todo el proyecto" "Comentar, duplicar, subir, bajar y eliminar líneas" "Guardar sin dejar nunca un archivo a medio escribir; cada archivo conserva su codificación y sus finales de línea" "Modo concentración, pausas sugeridas y descanso de la vista" "Paleta de comandos, preferencias con búsqueda, 35 temas, tres idiomas" "Varios cursores: Ctrl+D añade la siguiente aparición, Alt+clic coloca un cursor" "Git en el editor: líneas modificadas en el margen, estado de los archivos, diferencias" "Terminal integrada" "Servidores de lenguaje: errores en directo, sugerencias, ir a la definición, renombrar en todas partes" "Ayuda en todas partes: guía F1, todos los atajos, consejos" "Probado en cada envío, compilado para Linux, Windows y macOS"]
+  galerie_eyebrow: "En imágenes"
+  galerie_titre: "Lo que VYRON ya hace."
+  galerie_lead: "Cuatro capturas reales de la versión actual, sobre un pequeño proyecto Rust de facturas. La interfaz aparece en inglés; VYRON también habla español y francés."
+  galerie: {
+    label: "Capturas de pantalla de VYRON"
+    carrousel: "carrusel"
+    choisir: "Elegir una captura"
+    precedente: "Captura anterior"
+    suivante: "Captura siguiente"
+    images: [
+      {titre: "Git en el margen" legende: "Barra verde: líneas añadidas, azul: líneas cambiadas, triángulo rojo: una línea eliminada. Un clic en una marca muestra lo que había en el último commit, y puede deshacerlo. A la izquierda, la vista Git y su commit." alt: "Captura de pantalla de VYRON: la vista Git a la izquierda con el archivo main.rs modificado y el botón Commit; en el editor, barras verdes y azules y un triángulo rojo en el margen, y una ventana abierta sobre una línea modificada, que muestra su contenido en el último commit con botones para deshacer ese cambio o ver todos los del archivo." src: "/static/img/galerie-git-1280.webp" srcset: "/static/img/galerie-git-720.webp 720w, /static/img/galerie-git-1280.webp 1280w"}
+      {titre: "Terminal integrada" legende: "Ctrl+` abre el shell en la carpeta del proyecto: cargo run compila y ejecuta el programa sin salir del editor." alt: "Captura de pantalla de VYRON: el archivo main.rs arriba y, abajo, la terminal integrada donde cargo run ha compilado el proyecto de facturas y mostrado «À payer : 522 €»." src: "/static/img/galerie-terminal-1280.webp" srcset: "/static/img/galerie-terminal-720.webp 720w, /static/img/galerie-terminal-1280.webp 1280w"}
+      {titre: "Cuatro cursores" legende: "Ctrl+D cuatro veces sobre la palabra Ligne, luego «Article» escrito una sola vez: se escribe en las cuatro líneas. La barra de estado cuenta los cursores." alt: "Captura de pantalla de VYRON: cuatro líneas seguidas donde la misma palabra Article acaba de escribirse con cuatro cursores a la vez; la barra de estado indica «4 carets»." src: "/static/img/galerie-curseurs-1280.webp" srcset: "/static/img/galerie-curseurs-720.webp 720w, /static/img/galerie-curseurs-1280.webp 1280w"}
+      {titre: "La guía F1" legende: "Ocho temas, cada acción con su atajo y un botón «Try it» para probarla enseguida." alt: "Captura de pantalla de VYRON: la ventana de la guía abierta con F1, con la lista de temas a la izquierda y, para el tema First steps, una explicación y seis acciones con su atajo y un botón Try it." src: "/static/img/galerie-guide-1280.webp" srcset: "/static/img/galerie-guide-720.webp 720w, /static/img/galerie-guide-1280.webp 1280w"}
+    ]
+  }
   confort_eyebrow: "Confort · Concentración · Colores"
   confort_titre: "Una interfaz hecha para sus jornadas largas."
   confort_lead: "Pasamos horas frente a la pantalla: VYRON está pensado para que esas horas cansen menos. Un editor independiente, que no depende de ningún otro programa."

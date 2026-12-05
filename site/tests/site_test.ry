@@ -6,6 +6,7 @@ use ../client/comprendre
 use ../client/curseurs
 use ../client/guide
 use ../client/marge
+use ../client/galerie
 
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
@@ -397,4 +398,28 @@ test "the Spanish pages speak to the reader with tú"
     page = client.get(c).body
     ["Pulse F1" "Toque una" "Toque un nombre" "Escriba:" "Pruebe «" "mientras escribe." "en su navegador"].each { |m| assert(not page.contains(m) "{c}: {m}") }
   }
+end
+
+test "the roadmap shows four real screenshots of VYRON, in three languages"
+  fr = client.get("/roadmap").body
+  assert(fr.contains("data-component=\"galerie\"") "the gallery")
+  assert(fr.contains("Ce que VYRON fait déjà.") "its title in French")
+  assert(fr.contains("/static/img/galerie-git-1280.webp") "the first screenshot")
+  assert(client.get("/en/roadmap").body.contains("What VYRON already does.") "in English")
+  assert(client.get("/es/roadmap").body.contains("Lo que VYRON ya hace.") "in Spanish")
+  ["git" "terminal" "curseurs" "guide"].each { |n|
+    assert_eq(client.get("/static/img/galerie-{n}-1280.webp").status 200)
+    assert_eq(client.get("/static/img/galerie-{n}-720.webp").status 200)
+  }
+end
+
+test "the gallery goes from one screenshot to the next, and around"
+  t = {images: [{titre: "a"} {titre: "b"} {titre: "c"}]}
+  e = galerie.init({textes: t})
+  assert_eq(galerie.update(e galerie.Suivante).i 1)
+  assert_eq(galerie.update(e galerie.Precedente).i 2)
+  assert_eq(galerie.update(galerie.update(e galerie.Voir(2)) galerie.Suivante).i 0)
+  assert_eq(galerie.update(e galerie.Touche("End")).i 2)
+  assert_eq(galerie.update(galerie.update(e galerie.Voir(2)) galerie.Touche("Home")).i 0)
+  assert_eq(galerie.update(e galerie.Touche("ArrowRight")).i 1)
 end
