@@ -859,4 +859,111 @@ fn back_and_forward_follow_the_jumps() {
     h.state_mut().run(CommandId::GoBack);
     h.run();
     assert_eq!(caret(&h), ("a.txt".into(), 41));
+    // The side buttons of the mouse.
+    let tab = h.get_by_role_and_label(Role::Tab, "a.txt");
+    tab.click_button(egui::PointerButton::Extra2);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 4));
+    let tab = h.get_by_role_and_label(Role::Tab, "a.txt");
+    tab.click_button(egui::PointerButton::Extra1);
+    h.run();
+    assert_eq!(caret(&h), ("a.txt".into(), 41));
+}
+
+#[test]
+fn tabs_close_by_the_handful() {
+    let dir = temp("tabs");
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        std::fs::write(dir.join(name), name).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt", "d.txt"]);
+
+    // The menu of a tab: the tabs to its right.
+    h.get_by_role_and_label(Role::Tab, "c.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Close Tabs to the Right").click();
+    h.run();
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt"]);
+
+    // The others, from the menu of b.txt, which has changes of its own.
+    h.state_mut().activate(1);
+    h.run();
+    h.event(Event::Text("!".into()));
+    h.run();
+    h.get_by_role_and_label(Role::Tab, "b.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Close Other Tabs").click();
+    h.run();
+    assert_eq!(titles(&h), ["b.txt"]);
+    assert!(h.state().confirm().is_none());
+
+    // Closing them all asks about each change in turn; Cancel stops there.
+    h.state_mut().run(CommandId::NewFile);
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.state_mut().run(CommandId::CloseSavedTabs);
+    h.run();
+    assert_eq!(
+        titles(&h),
+        ["b.txt", "Untitled-1"],
+        "the empty one had no changes"
+    );
+    h.state_mut().run(CommandId::CloseAllTabs);
+    h.run();
+    assert!(h.state().confirm().is_some());
+    h.state_mut().answer(Answer::DontSave);
+    h.run();
+    assert_eq!(titles(&h), ["Untitled-1"]);
+    assert!(h.state().confirm().is_some(), "the next one is asked about");
+    h.state_mut().answer(Answer::Cancel);
+    h.run();
+    assert_eq!(titles(&h), ["Untitled-1"]);
+    assert!(h.state().confirm().is_none());
+}
+
+#[test]
+fn closed_tabs_come_back() {
+    let dir = temp("reopen");
+    let long: String = (1..=20).map(|i| format!("{i}\n")).collect();
+    std::fs::write(dir.join("a.txt"), &long).unwrap();
+    std::fs::write(dir.join("b.txt"), "b").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt"] {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    h.state_mut().activate(0);
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(12, 1);
+    d.buffer.set_caret(at, false);
+    h.run();
+    h.state_mut().run(CommandId::CloseTab);
+    h.run();
+    h.state_mut().run(CommandId::CloseTab);
+    h.run();
+    assert!(h.state().documents().is_empty());
+
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::T);
+    settle(&mut h);
+    assert_eq!(h.state().active_document().unwrap().title(), "b.txt");
+    h.state_mut().run(CommandId::ReopenClosedTab);
+    settle(&mut h);
+    let d = h.state().active_document().unwrap();
+    assert_eq!(d.title(), "a.txt");
+    assert_eq!(d.buffer.caret_position(), (12, 1), "the caret where it was");
+    h.state_mut().run(CommandId::ReopenClosedTab);
+    settle(&mut h);
+    assert_eq!(h.state().documents().len(), 2, "nothing more to open");
 }
