@@ -19,6 +19,7 @@ pub mod keys;
 pub mod logo;
 pub mod look;
 pub mod lsp;
+pub mod markdown;
 pub mod matching;
 pub(crate) mod nav;
 pub mod palette;

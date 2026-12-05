@@ -4,7 +4,7 @@
 use crate::chrome::{self, card, icon_button, section_title};
 use crate::editor;
 use crate::icons;
-use crate::look::{Palette, mix, strong};
+use crate::look::{Palette, icon, mix, strong};
 use crate::palette::{Mode, PaletteState, filter};
 use crate::workbench::{Answer, BottomView, Confirm, LeftView, RightView, Workbench};
 use egui::{
@@ -369,7 +369,11 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         ui.separator();
-        for c in [CommandId::ToggleFocus, CommandId::TakeBreak] {
+        for c in [
+            CommandId::ToggleFocus,
+            CommandId::MarkdownPreview,
+            CommandId::TakeBreak,
+        ] {
             item(ui, wb, t, c);
         }
         ui.separator();
@@ -1818,14 +1822,129 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     wb.light_matches();
     let rect = ui.available_rect_before_wrap();
+    // The preview of Markdown takes the right half, when there is room.
+    let preview =
+        wb.preview.open && wb.docs[index].language == Language::Markdown && rect.width() > 520.0;
+    let editor_rect = if preview {
+        Rect::from_min_max(rect.min, pos2(rect.center().x.round(), rect.max.y))
+    } else {
+        rect
+    };
+    let mut left = ui.new_child(egui::UiBuilder::new().max_rect(editor_rect));
     let doc = &mut wb.docs[index];
     crate::git::update_hunks(doc);
-    crate::lsp::before_editor(wb, ui, index);
+    crate::lsp::before_editor(wb, &mut left, index);
     let doc = &mut wb.docs[index];
     let label = doc.title();
-    let out = editor::show(ui, doc, options, colors, &label);
-    crate::lsp::after_editor(wb, ui, index, &out);
-    crate::find::bar(wb, ui, rect, options.minimap, t, colors);
+    let out = editor::show(&mut left, doc, options, colors, &label);
+    crate::lsp::after_editor(wb, &mut left, index, &out);
+    crate::find::bar(wb, &mut left, editor_rect, options.minimap, t, colors);
+    if preview {
+        let right = Rect::from_min_max(pos2(editor_rect.max.x, rect.min.y), rect.max);
+        markdown_preview(wb, ui, index, right, t, colors);
+    }
+    ui.advance_cursor_after_rect(rect);
+}
+
+/// The preview of the Markdown document, beside its text.
+fn markdown_preview(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    index: usize,
+    rect: Rect,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let doc = &wb.docs[index];
+    let (id, version) = (doc.id, doc.buffer.version());
+    let blocks = wb
+        .preview
+        .blocks(id, version, || doc.buffer.rope().to_string());
+    let (line, _) = doc.buffer.caret_position();
+    wb.preview.follow(id, line, &blocks);
+    // A line between the text and its preview, and a title with a close button.
+    ui.painter().vline(
+        rect.left(),
+        rect.y_range(),
+        Stroke::new(1.0, mix(colors.background, colors.border, 0.8)),
+    );
+    let head = Rect::from_min_max(rect.min, pos2(rect.max.x, rect.min.y + 30.0));
+    let painter = ui.painter_at(head);
+    painter.text(
+        pos2(head.left() + 16.0, head.center().y),
+        Align2::LEFT_CENTER,
+        icons::PREVIEW,
+        icon(13.0),
+        colors.text_muted,
+    );
+    painter.text(
+        pos2(head.left() + 36.0, head.center().y),
+        Align2::LEFT_CENTER,
+        t.preview,
+        strong(12.0),
+        colors.text_muted,
+    );
+    let title = ui.interact(
+        Rect::from_min_max(head.min, pos2(head.left() + 120.0, head.max.y)),
+        Id::unique("vyron-preview-title"),
+        Sense::hover(),
+    );
+    title.on_hover_text(t.preview_help);
+    let spot = Rect::from_center_size(pos2(head.right() - 18.0, head.center().y), vec2(22.0, 22.0));
+    let mut b = ui.new_child(egui::UiBuilder::new().max_rect(spot));
+    let close = format!("{} {}", t.close, t.preview);
+    if icon_button(&mut b, icons::CLOSE, &close, 20.0, false, colors)
+        .on_hover_text(t.command(CommandId::MarkdownPreview))
+        .clicked()
+    {
+        wb.preview.open = false;
+    }
+    let body = Rect::from_min_max(pos2(rect.min.x + 1.0, head.max.y), rect.max);
+    match crate::markdown::show(ui, body, &mut wb.preview, &blocks, colors, t) {
+        Some(crate::markdown::Action::Line(line)) => {
+            let d = &mut wb.docs[index];
+            let at = d.buffer.position_at(line, 0);
+            d.buffer.set_caret(at, false);
+            d.view.scroll_to_caret = true;
+            wb.focus_editor = true;
+        }
+        Some(crate::markdown::Action::Link(link)) => follow_link(wb, ui, index, &link, &blocks),
+        None => {}
+    }
+}
+
+/// Follows a link of the preview: a web page, a title of the document, a file.
+fn follow_link(
+    wb: &mut Workbench,
+    ui: &Ui,
+    index: usize,
+    link: &str,
+    blocks: &[crate::markdown::Placed],
+) {
+    let t = wb.strings();
+    if let Some(anchor) = link.strip_prefix('#') {
+        if !wb.preview.go_to_anchor(anchor, blocks) {
+            wb.say(Level::Warn, fill(t.preview_no_link, &[&link]));
+        }
+        return;
+    }
+    if link.contains("://") || link.starts_with("mailto:") {
+        ui.ctx().open_url(egui::OpenUrl::new_tab(link));
+        return;
+    }
+    let file = link
+        .split('#')
+        .next()
+        .unwrap_or_default()
+        .replace("%20", " ");
+    let base = wb.docs[index]
+        .path
+        .as_ref()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    match base.map(|b| b.join(&file)) {
+        Some(path) if !file.is_empty() && path.exists() => wb.open_path(path),
+        _ => wb.say(Level::Warn, fill(t.preview_no_link, &[&link])),
+    }
 }
 
 fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
@@ -2065,7 +2184,7 @@ fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>) -> Option<TabAction> 
 }
 
 /// Where the active document is: project › folders › file.
-fn breadcrumbs(wb: &Workbench, ui: &mut Ui, colors: &Palette) {
+fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let Some(doc) = wb.active_document() else {
         return;
     };
@@ -2124,6 +2243,24 @@ fn breadcrumbs(wb: &Workbench, ui: &mut Ui, colors: &Palette) {
                 mix(colors.text_muted, colors.background, 0.3),
             );
             x += 16.0;
+        }
+    }
+    // The preview of Markdown, one click away.
+    if doc.language == Language::Markdown {
+        let t = wb.strings();
+        let open = wb.preview.open;
+        let name = t.command(CommandId::MarkdownPreview);
+        let label = match wb.keymap.label(CommandId::MarkdownPreview) {
+            Some(keys) => format!("{name}  ({keys})"),
+            None => name.to_owned(),
+        };
+        let spot = Rect::from_center_size(pos2(rect.right() - 20.0, y), vec2(22.0, 22.0));
+        let mut b = ui.new_child(egui::UiBuilder::new().max_rect(spot));
+        if icon_button(&mut b, icons::PREVIEW, &label, 22.0, open, colors)
+            .on_hover_text(&label)
+            .clicked()
+        {
+            wb.queue.push(CommandId::MarkdownPreview);
         }
     }
 }

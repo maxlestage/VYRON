@@ -200,6 +200,8 @@ pub enum CommandId {
     RestartLanguageServer,
     /// Show only the code: no panels, no bars.
     ToggleFocus,
+    /// Shows the Markdown document beside its text, laid out as it will read.
+    MarkdownPreview,
     /// Take a break now.
     TakeBreak,
     /// Opens the guide: every feature explained, and every shortcut.
@@ -212,7 +214,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 99] = [
+    pub const ALL: [CommandId; 100] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -308,6 +310,7 @@ impl CommandId {
         CommandId::LanguageServerInfo,
         CommandId::RestartLanguageServer,
         CommandId::ToggleFocus,
+        CommandId::MarkdownPreview,
         CommandId::TakeBreak,
         CommandId::ShowGuide,
         CommandId::ShowShortcuts,
@@ -412,6 +415,7 @@ impl CommandId {
             CommandId::LanguageServerInfo => "lsp.info",
             CommandId::RestartLanguageServer => "lsp.restart",
             CommandId::ToggleFocus => "view.focus",
+            CommandId::MarkdownPreview => "view.markdown_preview",
             CommandId::TakeBreak => "comfort.break",
             CommandId::ShowGuide => "help.guide",
             CommandId::ShowShortcuts => "help.shortcuts",
@@ -468,6 +472,7 @@ impl CommandId {
             CommandId::OpenSettings => "Mod+Comma",
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",
+            CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SelectAllOccurrences => "Mod+Shift+L",
             CommandId::AddCaretAbove => "Mod+Alt+Up",
             CommandId::AddCaretBelow => "Mod+Alt+Down",

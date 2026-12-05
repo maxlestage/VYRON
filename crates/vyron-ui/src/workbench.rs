@@ -241,6 +241,8 @@ pub struct Workbench {
     /// The files open, as last seen on the disk.
     pub(crate) disk: crate::disk::DiskState,
     pub(crate) nav: crate::nav::NavState,
+    /// The preview of Markdown, beside the text.
+    pub(crate) preview: crate::markdown::Preview,
     /// The window that asks for the name of a new file, a new folder, a rename.
     pub(crate) naming: Option<crate::files::NameBox>,
     /// What is about to go to the trash, once confirmed.
@@ -339,6 +341,7 @@ impl Workbench {
             auto_save: Default::default(),
             disk: Default::default(),
             nav: Default::default(),
+            preview: Default::default(),
             naming: None,
             trashing: None,
             tasks: Default::default(),
@@ -1325,6 +1328,17 @@ impl Workbench {
             }
             CommandId::RefreshExplorer => self.refresh_explorer(),
             CommandId::ToggleFocus => self.focus = !self.focus,
+            CommandId::MarkdownPreview => {
+                let markdown = self
+                    .active_document()
+                    .is_some_and(|d| d.language == vyron_core::Language::Markdown);
+                if self.preview.open || markdown {
+                    self.preview.open = !self.preview.open;
+                } else {
+                    let t = self.strings();
+                    self.say(Level::Info, t.preview_markdown_only.to_owned());
+                }
+            }
             CommandId::TakeBreak => self.start_break(),
             CommandId::About => self.about = true,
             CommandId::ShowGuide => {
