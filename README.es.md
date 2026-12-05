@@ -75,6 +75,20 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **`Ctrl+clic`** en `src/main.rs:12:5` en la salida de un compilador abre el archivo en esa línea; en una dirección, el navegador.
 - *Ejecutar la selección en el terminal* envía las líneas elegidas en el editor. Cuando el shell termina, `Intro` inicia otro. El botón `?` lo resume todo.
 
+### Las tareas
+
+- **Lo que el proyecto sabe hacer**, leído de sus archivos: `Cargo.toml` (build, check, test, run, clippy, fmt), los scripts de `package.json` (ejecutados con npm, pnpm, yarn o bun, según el archivo de bloqueo), los objetivos de un `Makefile`, las recetas de un `justfile`, `go.mod`.
+- `Ctrl+Mayús+B` compila; *Ejecutar las pruebas* lanza las pruebas; *Ejecutar una tarea…* las lista todas, para elegir escribiendo unas letras; *Repetir la última tarea* vuelve a ejecutar la última.
+- Cada tarea se ejecuta en su propia pestaña de terminal, con su nombre, en la carpeta del proyecto; volver a ejecutarla reemplaza esa pestaña en lugar de acumular otras. `Ctrl+clic` en `archivo:línea` en su salida abre ese punto.
+- Tus propias tareas se escriben en `.vyron/tasks.toml`, antes que las demás; una tarea del grupo `build` o `test` pasa a ser la de `Ctrl+Mayús+B` o la de las pruebas:
+
+```toml
+[[task]]
+name = "serve"
+command = "cargo run -- --port 8080"
+group = "run"   # build, test, run u other
+```
+
 ### Los servidores de lenguaje
 
 Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por proyecto en cuanto abre un archivo: rust-analyzer para Rust, Pyright para Python, clangd para C y C++, gopls para Go, typescript-language-server para JavaScript y TypeScript, y una veintena más (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).

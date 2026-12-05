@@ -124,6 +124,14 @@ pub enum CommandId {
     ClearTerminal,
     /// Sends the selected text, or the line of the caret, to the terminal and runs it.
     RunSelectionInTerminal,
+    /// Lists the tasks of the project (build, test, run…) to run one in the terminal.
+    RunTask,
+    /// Runs the build task of the project.
+    RunBuildTask,
+    /// Runs the test task of the project.
+    RunTestTask,
+    /// Runs the last task again.
+    RerunLastTask,
     /// Shows the suggestions of the language server at the caret.
     TriggerSuggest,
     /// Goes to where the name at the caret is defined.
@@ -160,7 +168,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 73] = [
+    pub const ALL: [CommandId; 77] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -218,6 +226,10 @@ impl CommandId {
         CommandId::KillTerminal,
         CommandId::ClearTerminal,
         CommandId::RunSelectionInTerminal,
+        CommandId::RunTask,
+        CommandId::RunBuildTask,
+        CommandId::RunTestTask,
+        CommandId::RerunLastTask,
         CommandId::TriggerSuggest,
         CommandId::GoToDefinition,
         CommandId::FindReferences,
@@ -296,6 +308,10 @@ impl CommandId {
             CommandId::KillTerminal => "terminal.kill",
             CommandId::ClearTerminal => "terminal.clear",
             CommandId::RunSelectionInTerminal => "terminal.run_selection",
+            CommandId::RunTask => "tasks.run",
+            CommandId::RunBuildTask => "tasks.build",
+            CommandId::RunTestTask => "tasks.test",
+            CommandId::RerunLastTask => "tasks.rerun",
             CommandId::TriggerSuggest => "editor.suggest",
             CommandId::GoToDefinition => "editor.definition",
             CommandId::FindReferences => "editor.references",
@@ -365,6 +381,7 @@ impl CommandId {
             CommandId::ShowGit => "Mod+Shift+G",
             CommandId::ToggleTerminal => "Ctrl+Backtick",
             CommandId::NewTerminal => "Ctrl+Shift+Backtick",
+            CommandId::RunBuildTask => "Mod+Shift+B",
             CommandId::TriggerSuggest => "Ctrl+Space",
             CommandId::GoToDefinition => "F12",
             CommandId::FindReferences => "Shift+F12",

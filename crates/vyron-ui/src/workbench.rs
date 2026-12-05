@@ -230,6 +230,8 @@ pub struct Workbench {
     pub(crate) git: crate::git::GitState,
     /// The terminals of the bottom panel.
     pub(crate) terminal: crate::terminal::TerminalState,
+    /// The tasks of the project.
+    pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
     /// The guide (F1), while it is open.
@@ -316,6 +318,7 @@ impl Workbench {
             now: 0.0,
             git: Default::default(),
             terminal: Default::default(),
+            tasks: Default::default(),
             lsp: Default::default(),
             guide: None,
             tip: 0,
@@ -387,6 +390,12 @@ impl Workbench {
     /// Whether the command palette is open.
     pub fn palette_is_open(&self) -> bool {
         self.palette.is_some()
+    }
+
+    /// The names of the terminals, in their order, and the one shown.
+    pub fn terminals(&self) -> (Vec<String>, usize) {
+        let names = self.terminal.tabs.iter().map(|t| t.name()).collect();
+        (names, self.terminal.active)
     }
 
     /// Whether the window is closing.
@@ -999,6 +1008,10 @@ impl Workbench {
             }
             CommandId::ClearTerminal => self.terminal_clear(),
             CommandId::RunSelectionInTerminal => self.terminal_run_selection(),
+            CommandId::RunTask => self.open_tasks(),
+            CommandId::RunBuildTask => self.run_task_of(vyron_filesystem::tasks::Group::Build),
+            CommandId::RunTestTask => self.run_task_of(vyron_filesystem::tasks::Group::Test),
+            CommandId::RerunLastTask => self.rerun_task(),
             CommandId::TriggerSuggest => {
                 self.lsp.menu = None;
                 self.lsp_complete(None, true);
@@ -1430,6 +1443,10 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::ToggleBottomPanel
             | CommandId::ToggleTerminal
             | CommandId::NewTerminal
+            | CommandId::RunTask
+            | CommandId::RunBuildTask
+            | CommandId::RunTestTask
+            | CommandId::RerunLastTask
             | CommandId::ToggleLeftSidebar
             | CommandId::ToggleRightSidebar
             | CommandId::ShowExplorer

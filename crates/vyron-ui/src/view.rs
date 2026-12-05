@@ -2534,6 +2534,8 @@ fn pause_screen(
     ctx.request_repaint_after(std::time::Duration::from_millis(40));
 }
 
+use vyron_filesystem::tasks::Task;
+
 // ── Command palette ────────────────────────────────────────────────────
 
 /// The menu a command belongs to, shown before its name.
@@ -2545,6 +2547,8 @@ fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
         "explorer" => t.explorer,
         "go" => t.menu_go,
         "search" => t.search,
+        "terminal" => t.terminal,
+        "tasks" => t.tasks,
         _ => vyron_core::NAME,
     }
 }
@@ -2555,6 +2559,7 @@ enum Choice {
     Command(CommandId),
     File(PathBuf),
     Line(usize, usize),
+    Task(usize),
 }
 
 /// A line of the palette.
@@ -2604,6 +2609,21 @@ fn palette_items(
                 choice: Choice::Line(line - 1, column.map_or(0, |c| c - 1)),
             };
             (vec![item], None)
+        }
+        Mode::Tasks => {
+            let list = &wb.tasks.list;
+            let titles: Vec<(usize, String)> = list.iter().map(Task::title).enumerate().collect();
+            let items = filter(&state.query, &titles, |(_, title)| title.as_str())
+                .into_iter()
+                .map(|&(i, _)| Item {
+                    category: format!("{}:", list[i].source.label().unwrap_or(t.tasks_yours)),
+                    name: list[i].name.clone(),
+                    detail: list[i].command.clone(),
+                    keys: None,
+                    choice: Choice::Task(i),
+                })
+                .collect();
+            (items, None)
         }
         Mode::Files => {
             let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
@@ -2673,6 +2693,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Commands => t.palette_hint,
         Mode::Files => t.files_hint,
         Mode::Line => t.command(CommandId::GoToLine),
+        Mode::Tasks => t.tasks_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -2870,6 +2891,11 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                     let at = d.buffer.position_at(line, column);
                     d.buffer.set_caret(at, false);
                     d.view.scroll_to_caret = true;
+                }
+            }
+            Choice::Task(i) => {
+                if let Some(task) = wb.tasks.list.get(i).cloned() {
+                    wb.run_task(task);
                 }
             }
         }

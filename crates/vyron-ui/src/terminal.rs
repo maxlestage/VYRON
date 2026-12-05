@@ -46,6 +46,8 @@ pub(crate) struct Tab {
     pub bell: f64,
     /// Text to run once the shell is there.
     pub pending: Vec<String>,
+    /// The task it runs, as shown: `cargo: build`.
+    pub task: Option<String>,
 }
 
 impl Tab {
@@ -57,11 +59,16 @@ impl Tab {
             directory,
             bell: f64::NEG_INFINITY,
             pending: Vec::new(),
+            task: None,
         }
     }
 
-    /// The name of the tab: the title of the program, or the shell's.
-    fn name(&self) -> String {
+    /// The name of the tab: its task, the title of the program, or the
+    /// shell's.
+    pub(crate) fn name(&self) -> String {
+        if let Some(task) = &self.task {
+            return task.clone();
+        }
         if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
             return t.clone();
         }
@@ -173,6 +180,31 @@ impl Workbench {
         self.terminal.tabs.push(Tab::new(folder));
         self.terminal.active = self.terminal.tabs.len() - 1;
         self.terminal.closed = false;
+        self.bottom = BottomView::Terminal;
+        if !self.settings.layout.bottom_panel {
+            self.change_settings(|s| s.layout.bottom_panel = true);
+        }
+        self.terminal.focus = true;
+    }
+
+    /// Runs a task in a terminal of its own, in the folder of the project:
+    /// the terminal of its last run, if still there, is replaced.
+    pub(crate) fn terminal_task(&mut self, title: String, command: String) {
+        let mut tab = Tab::new(self.terminal_folder());
+        tab.task = Some(title);
+        tab.pending.push(command);
+        let t = &mut self.terminal;
+        match t.tabs.iter().position(|x| x.task == tab.task) {
+            Some(i) => {
+                t.tabs[i] = tab;
+                t.active = i;
+            }
+            None => {
+                t.tabs.push(tab);
+                t.active = t.tabs.len() - 1;
+            }
+        }
+        t.closed = false;
         self.bottom = BottomView::Terminal;
         if !self.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
