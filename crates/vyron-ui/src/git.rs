@@ -14,7 +14,11 @@ use egui::{
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use vyron_core::Strings;
+use vyron_core::{CommandId, Strings};
+
+/// Pull and push, in the header of the view.
+const ARROW_DOWN: &str = "\u{EA9A}";
+const ARROW_UP: &str = "\u{EAA1}";
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::project::Job;
@@ -94,11 +98,18 @@ pub struct GitState {
     pub help: bool,
     /// A file to read again once the running action is done.
     pub reload: Option<PathBuf>,
+    /// The branches, read when the palette lists them.
+    pub branches: Vec<vyron_git::Branch>,
     /// The text at the last commit of the file whose differences are shown.
     diff_head: Option<(PathBuf, Option<String>, String)>,
 }
 
 impl GitState {
+    /// Git is being read, or an action runs.
+    pub fn is_busy(&self) -> bool {
+        self.job.is_some() || self.action.is_some()
+    }
+
     /// The repository and its state, if known.
     pub fn branch_label(&self) -> Option<String> {
         let s = self.status.as_ref()?;
@@ -498,6 +509,106 @@ impl Workbench {
         self.git.amend = false;
     }
 
+    /// Lists the branches in the palette, to check one out.
+    pub(crate) fn git_branches(&mut self) {
+        use crate::palette::Mode;
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Branches)
+        {
+            self.palette = None;
+            return;
+        }
+        let Some(repo) = self.git_repo_or_say() else {
+            return;
+        };
+        match repo.branches() {
+            Ok(list) => self.git.branches = list,
+            Err(e) => {
+                let t = self.strings();
+                self.say(Level::Error, fill(t.git_failed, &[&e]));
+                return;
+            }
+        }
+        self.open_palette(Mode::Branches);
+    }
+
+    /// Asks the name of a new branch, in the palette.
+    pub(crate) fn git_new_branch(&mut self) {
+        if self.git_repo_or_say().is_some() {
+            self.open_palette(crate::palette::Mode::NewBranch);
+        }
+    }
+
+    fn git_repo_or_say(&mut self) -> Option<Repo> {
+        let repo = self.git.repo.clone();
+        if repo.is_none() {
+            let t = self.strings();
+            self.say(Level::Info, t.git_not_repo.to_owned());
+        }
+        repo
+    }
+
+    /// Checks out a branch of the list.
+    pub(crate) fn git_switch(&mut self, index: usize) {
+        let Some(branch) = self.git.branches.get(index).cloned() else {
+            return;
+        };
+        if branch.current {
+            return;
+        }
+        let t = self.strings();
+        // A branch of a remote gives its name to the branch made here.
+        let name = if branch.remote {
+            branch
+                .name
+                .split_once('/')
+                .map_or(branch.name.clone(), |(_, n)| n.to_owned())
+        } else {
+            branch.name.clone()
+        };
+        self.git_action(move |r| r.switch(&branch).map(|_| fill(t.branch_switched, &[&name])));
+    }
+
+    /// Makes a branch and checks it out.
+    pub(crate) fn git_create_branch(&mut self, name: String) {
+        let t = self.strings();
+        if !vyron_git::valid_branch_name(&name) {
+            self.say(Level::Warn, t.branch_bad_name.to_owned());
+            return;
+        }
+        self.git_action(move |r| {
+            r.create_branch(&name)
+                .map(|_| fill(t.branch_created, &[&name]))
+        });
+    }
+
+    /// Fetches, pulls or pushes, on a thread: the network may be slow.
+    pub(crate) fn git_sync(&mut self, command: CommandId) {
+        if self.git_repo_or_say().is_none() {
+            return;
+        }
+        let t = self.strings();
+        let doing = match command {
+            CommandId::GitFetch => t.git_fetching,
+            CommandId::GitPull => t.git_pulling,
+            _ => t.git_pushing,
+        };
+        self.say(Level::Info, doing.to_owned());
+        self.git_action(move |r| {
+            let done = match command {
+                CommandId::GitFetch => r.fetch(),
+                CommandId::GitPull => r.pull(),
+                _ => r.push(),
+            };
+            done.map_err(|e| match e {
+                GitError::Failed(m) if m == "no remote" => GitError::Failed(t.git_no_remote.into()),
+                other => other,
+            })
+        });
+    }
+
     /// Makes the folder a repository.
     pub(crate) fn git_init(&mut self) {
         let Some(folder) = self.git.folder.clone() else {
@@ -722,6 +833,16 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
                 wb.git_refresh();
+            }
+            for (icon, command) in [
+                (ARROW_UP, CommandId::GitPush),
+                (ARROW_DOWN, CommandId::GitPull),
+                (icons::SYNC, CommandId::GitFetch),
+                (icons::BRANCH, CommandId::GitSwitchBranch),
+            ] {
+                if small_button(ui, icon, t.command(command), colors) {
+                    wb.queue.push(command);
+                }
             }
             if icon_button(
                 ui,

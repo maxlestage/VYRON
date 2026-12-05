@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 94],
+    pub commands: [&'static str; 99],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -519,6 +519,30 @@ pub struct Strings {
     pub git_no_upstream: &'static str,
     /// Refresh.
     pub git_refresh: &'static str,
+    /// The field of the palette, listing the branches.
+    pub branches_hint: &'static str,
+    /// The kinds of branches: here, on a remote.
+    pub branch_kinds: [&'static str; 2],
+    /// Beside the branch checked out.
+    pub branch_current: &'static str,
+    /// The field of the palette, naming a new branch.
+    pub branch_new_hint: &'static str,
+    /// The line that makes a branch ({} its name).
+    pub branch_create_named: &'static str,
+    /// What a name of branch cannot hold.
+    pub branch_bad_name: &'static str,
+    /// After checking a branch out ({} its name).
+    pub branch_switched: &'static str,
+    /// After making a branch ({} its name).
+    pub branch_created: &'static str,
+    /// While reading the remotes.
+    pub git_fetching: &'static str,
+    /// While pulling.
+    pub git_pulling: &'static str,
+    /// While pushing.
+    pub git_pushing: &'static str,
+    /// The repository has no remote to push to.
+    pub git_no_remote: &'static str,
     /// The title of the help.
     pub git_help_title: &'static str,
     /// The help of the Git view.
@@ -878,6 +902,11 @@ pub static FR: Strings = Strings {
         "Git : voir les différences du fichier",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
+        "Git : changer de branche…",
+        "Git : créer une branche…",
+        "Git : récupérer (fetch)",
+        "Git : tirer (pull)",
+        "Git : pousser (push)",
         "Afficher ou masquer le terminal",
         "Nouveau terminal",
         "Fermer le terminal",
@@ -1166,7 +1195,7 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     tasks_no_test: "Ce projet n'a pas de tâche de tests : choisissez-en une dans la liste.",
     tasks_file_problem: "{} n'a pas pu être lu : {}",
     term_nothing_to_run: "Ouvrez un fichier et sélectionnez des lignes à lancer.",
-    git_status_help: "La branche Git, et le nombre de fichiers changés : cliquez pour ouvrir la vue Git (Ctrl+Maj+G).",
+    git_status_help: "La branche Git, et le nombre de fichiers changés : cliquez pour changer de branche (la vue Git : Ctrl+Maj+G).",
     git_no_folder: "Ouvrez un dossier pour voir son historique Git ici.",
     git_missing: "Git n'est pas installé sur cet ordinateur.",
     git_missing_help: "Installez-le depuis git-scm.com (ou avec le gestionnaire de paquets du système), puis rouvrez le dossier : VYRON utilise le Git de l'ordinateur, avec votre configuration.",
@@ -1179,6 +1208,18 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     git_upstream: "Suit {} : à envoyer {}, à recevoir {}",
     git_no_upstream: "Cette branche ne suit aucune branche distante.",
     git_refresh: "Actualiser",
+    branches_hint: "Nom d'une branche : la choisir, ou la créer",
+    branch_kinds: ["Branche", "Distante"],
+    branch_current: "actuelle",
+    branch_new_hint: "Nom de la nouvelle branche",
+    branch_create_named: "Créer la branche « {} »",
+    branch_bad_name: "Un nom de branche ne contient ni espace, ni ~ ^ : ? * [ \\, ni « .. ».",
+    branch_switched: "Branche « {} »",
+    branch_created: "Branche « {} » créée",
+    git_fetching: "Lecture des dépôts distants…",
+    git_pulling: "Récupération des commits…",
+    git_pushing: "Envoi des commits…",
+    git_no_remote: "Ce dépôt n'a pas de dépôt distant : git remote add origin <adresse>",
     git_help_title: "Comment ça marche ?",
     git_help: "1. Modifiez vos fichiers : ils apparaissent dans « Changements ».
 2. Choisissez ce qui part dans la prochaine validation avec « + » (indexer). Sans rien choisir, tout part.
@@ -1437,6 +1478,11 @@ pub static EN: Strings = Strings {
         "Git: Show File Changes",
         "Git: Revert Change at Caret",
         "Git: Refresh",
+        "Git: Switch Branch…",
+        "Git: Create Branch…",
+        "Git: Fetch",
+        "Git: Pull",
+        "Git: Push",
         "Toggle Terminal",
         "New Terminal",
         "Close Terminal",
@@ -1725,7 +1771,7 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     tasks_no_test: "This project has no test task: pick one in the list.",
     tasks_file_problem: "{} could not be read: {}",
     term_nothing_to_run: "Open a file and select lines to run.",
-    git_status_help: "The Git branch, and how many files changed: click to open the Git view (Ctrl+Shift+G).",
+    git_status_help: "The Git branch, and how many files changed: click to switch branch (the Git view: Ctrl+Shift+G).",
     git_no_folder: "Open a folder to see its Git history here.",
     git_missing: "Git is not installed on this computer.",
     git_missing_help: "Install it from git-scm.com (or with the system's package manager), then open the folder again: VYRON uses the computer's Git, with your own configuration.",
@@ -1738,6 +1784,18 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     git_upstream: "Tracks {}: to push {}, to pull {}",
     git_no_upstream: "This branch follows no remote branch.",
     git_refresh: "Refresh",
+    branches_hint: "Name of a branch: pick it, or create it",
+    branch_kinds: ["Branch", "Remote"],
+    branch_current: "current",
+    branch_new_hint: "Name of the new branch",
+    branch_create_named: "Create branch “{}”",
+    branch_bad_name: "A branch name holds no space, no ~ ^ : ? * [ \\, no “..”.",
+    branch_switched: "On branch “{}”",
+    branch_created: "Branch “{}” created",
+    git_fetching: "Reading the remotes…",
+    git_pulling: "Bringing the commits…",
+    git_pushing: "Sending the commits…",
+    git_no_remote: "This repository has no remote: git remote add origin <address>",
     git_help_title: "How does it work?",
     git_help: "1. Change your files: they appear under \"Changes\".
 2. Choose what goes into the next commit with \"+\" (stage). If you choose nothing, everything goes.
@@ -1996,6 +2054,11 @@ pub static ES: Strings = Strings {
         "Git: ver las diferencias del archivo",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
+        "Git: cambiar de rama…",
+        "Git: crear una rama…",
+        "Git: traer (fetch)",
+        "Git: integrar (pull)",
+        "Git: enviar (push)",
         "Mostrar u ocultar el terminal",
         "Nuevo terminal",
         "Cerrar el terminal",
@@ -2284,7 +2347,7 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     tasks_no_test: "Este proyecto no tiene tarea de pruebas: elige una en la lista.",
     tasks_file_problem: "No se pudo leer {}: {}",
     term_nothing_to_run: "Abre un archivo y selecciona líneas para ejecutar.",
-    git_status_help: "La rama Git y cuántos archivos cambiaron: haz clic para abrir la vista Git (Ctrl+Mayús+G).",
+    git_status_help: "La rama Git y cuántos archivos cambiaron: haz clic para cambiar de rama (la vista Git: Ctrl+Mayús+G).",
     git_no_folder: "Abre una carpeta para ver aquí su historial Git.",
     git_missing: "Git no está instalado en este ordenador.",
     git_missing_help: "Instálalo desde git-scm.com (o con el gestor de paquetes del sistema) y vuelve a abrir la carpeta: VYRON usa el Git del ordenador, con su propia configuración.",
@@ -2297,6 +2360,18 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     git_upstream: "Sigue a {}: por enviar {}, por recibir {}",
     git_no_upstream: "Esta rama no sigue ninguna rama remota.",
     git_refresh: "Actualizar",
+    branches_hint: "Nombre de una rama: elígela o créala",
+    branch_kinds: ["Rama", "Remota"],
+    branch_current: "actual",
+    branch_new_hint: "Nombre de la nueva rama",
+    branch_create_named: "Crear la rama «{}»",
+    branch_bad_name: "Un nombre de rama no lleva espacios, ni ~ ^ : ? * [ \\, ni «..».",
+    branch_switched: "En la rama «{}»",
+    branch_created: "Rama «{}» creada",
+    git_fetching: "Leyendo los repositorios remotos…",
+    git_pulling: "Trayendo los commits…",
+    git_pushing: "Enviando los commits…",
+    git_no_remote: "Este repositorio no tiene remoto: git remote add origin <dirección>",
     git_help_title: "¿Cómo funciona?",
     git_help: "1. Modifica tus archivos: aparecen en «Cambios».
 2. Elige lo que va en la próxima confirmación con «+» (preparar). Si no eliges nada, va todo.

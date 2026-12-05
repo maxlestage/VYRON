@@ -80,6 +80,10 @@ pub enum Mode {
     Symbols,
     /// What the language server offers to do at the caret.
     Actions,
+    /// The branches of the repository.
+    Branches,
+    /// The name of a new branch.
+    NewBranch,
 }
 
 /// The state of the palette while it is open.

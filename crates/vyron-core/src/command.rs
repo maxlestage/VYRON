@@ -146,6 +146,16 @@ pub enum CommandId {
     RevertChange,
     /// Read the state of the repository again.
     GitRefresh,
+    /// Lists the branches, to check one out.
+    GitSwitchBranch,
+    /// Makes a new branch from the commit checked out.
+    GitCreateBranch,
+    /// Reads what changed on the remotes.
+    GitFetch,
+    /// Brings the commits of the branch followed.
+    GitPull,
+    /// Sends the commits of the branch.
+    GitPush,
     /// Shows the terminal and gives it the keyboard, or hides it.
     ToggleTerminal,
     /// Opens another terminal.
@@ -202,7 +212,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 94] = [
+    pub const ALL: [CommandId; 99] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -271,6 +281,11 @@ impl CommandId {
         CommandId::GitDiff,
         CommandId::RevertChange,
         CommandId::GitRefresh,
+        CommandId::GitSwitchBranch,
+        CommandId::GitCreateBranch,
+        CommandId::GitFetch,
+        CommandId::GitPull,
+        CommandId::GitPush,
         CommandId::ToggleTerminal,
         CommandId::NewTerminal,
         CommandId::KillTerminal,
@@ -370,6 +385,11 @@ impl CommandId {
             CommandId::GitDiff => "git.diff",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
+            CommandId::GitSwitchBranch => "git.switch_branch",
+            CommandId::GitCreateBranch => "git.create_branch",
+            CommandId::GitFetch => "git.fetch",
+            CommandId::GitPull => "git.pull",
+            CommandId::GitPush => "git.push",
             CommandId::ToggleTerminal => "terminal.toggle",
             CommandId::NewTerminal => "terminal.new",
             CommandId::KillTerminal => "terminal.kill",

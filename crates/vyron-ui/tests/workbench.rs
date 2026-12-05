@@ -50,14 +50,17 @@ fn harness(mut options: Options, answers: Vec<Option<PathBuf>>) -> Harness<'stat
     h
 }
 
-/// Lets the files thread finish, then draws until the window is still.
+/// Lets the files thread (and git) finish, then draws until the window is still.
 fn settle(h: &mut Harness<'static, Workbench>) {
-    for _ in 0..20 {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
         h.state_mut().wait_until_idle();
         h.run();
         if !h.state().is_busy() {
             break;
         }
+        // Git runs in processes of its own: give it a moment.
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
 
@@ -1049,4 +1052,66 @@ fn regular_expressions_find_and_replace() {
     h.state_mut().run(CommandId::Undo);
     h.run();
     assert_eq!(text(&h), "a=1, bé=22, c", "one step");
+}
+
+#[test]
+fn branches_are_made_and_switched_from_the_palette() {
+    let dir = temp("branches");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "first"]).unwrap();
+    let head = || git(&["rev-parse", "--abbrev-ref", "HEAD"]).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+
+    // A name that is no branch: the palette offers to make it.
+    h.state_mut().run(CommandId::GitSwitchBranch);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("feature/login".into()));
+    h.run();
+    h.get_by_label("Create branch “feature/login”");
+    h.key_press(Key::Enter);
+    h.run();
+    settle(&mut h);
+    assert_eq!(head(), "feature/login");
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("feature/login"), "{said}");
+
+    // Back on main, chosen in the list; a bad name is refused.
+    h.state_mut().run(CommandId::GitSwitchBranch);
+    h.run();
+    h.event(Event::Text("main".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    settle(&mut h);
+    assert_eq!(head(), "main");
+    h.state_mut().run(CommandId::GitCreateBranch);
+    h.run();
+    h.event(Event::Text("a b".into()));
+    h.run();
+    h.get_by_label("A branch name holds no space, no ~ ^ : ? * [ \\, no “..”.");
 }

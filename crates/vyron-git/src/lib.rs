@@ -304,6 +304,148 @@ impl Repo {
     }
 }
 
+/// A branch, here or on a remote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Branch {
+    /// `main`, or `origin/feature` for a branch of a remote.
+    pub name: String,
+    /// It is the one checked out.
+    pub current: bool,
+    /// It is a branch of a remote.
+    pub remote: bool,
+    /// The branch it follows, for a local one.
+    pub upstream: Option<String>,
+    /// When its last commit was made, in seconds.
+    pub when: i64,
+}
+
+/// Whether git would take `name` as the name of a new branch. Checked here,
+/// without git, as the name is typed.
+pub fn valid_branch_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(['-', '/', '.'])
+        && !name.ends_with(['/', '.'])
+        && !name.ends_with(".lock")
+        && !name.contains("..")
+        && !name.contains("//")
+        && !name.contains("@{")
+        && !name.contains("/.")
+        && name != "@"
+        && !name
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || "~^:?*[\\".contains(c))
+}
+
+/// The last line git wrote, on either stream: what to tell.
+fn last_line(out: &Output) -> String {
+    let err = String::from_utf8_lossy(&out.stderr);
+    let std = String::from_utf8_lossy(&out.stdout);
+    std.lines()
+        .chain(err.lines())
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+impl Repo {
+    /// The branches, the one checked out first, then the others here from
+    /// the most recent; then those of the remotes that have no branch here
+    /// following them.
+    pub fn branches(&self) -> Result<Vec<Branch>, GitError> {
+        let mut c = self.command();
+        c.args([
+            "for-each-ref",
+            "--format=%(refname)%00%(HEAD)%00%(upstream:short)%00%(committerdate:unix)",
+            "refs/heads",
+            "refs/remotes",
+        ]);
+        let out = run(c)?;
+        let mut list: Vec<Branch> = String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .filter_map(|line| {
+                let mut f = line.split('\0');
+                let refname = f.next()?;
+                let current = f.next()? == "*";
+                let upstream = Some(f.next()?.to_owned()).filter(|u| !u.is_empty());
+                let when = f.next()?.parse().unwrap_or(0);
+                let (name, remote) = match refname.strip_prefix("refs/heads/") {
+                    Some(n) => (n, false),
+                    None => (refname.strip_prefix("refs/remotes/")?, true),
+                };
+                // `origin/HEAD` only says which branch of the remote is its main one.
+                if remote && name.ends_with("/HEAD") {
+                    return None;
+                }
+                Some(Branch {
+                    name: name.to_owned(),
+                    current,
+                    remote,
+                    upstream,
+                    when,
+                })
+            })
+            .collect();
+        let followed: Vec<String> = list.iter().filter_map(|b| b.upstream.clone()).collect();
+        list.retain(|b| !b.remote || !followed.contains(&b.name));
+        list.sort_by_key(|b| std::cmp::Reverse((b.current, !b.remote, b.when)));
+        Ok(list)
+    }
+
+    /// Checks a branch out. For a branch of a remote, a branch of the same
+    /// name is made here, following it.
+    pub fn switch(&self, branch: &Branch) -> Result<(), GitError> {
+        let mut c = self.command();
+        if branch.remote {
+            c.args(["switch", "--track", &branch.name]);
+        } else {
+            c.args(["switch", &branch.name]);
+        }
+        run(c).map(|_| ())
+    }
+
+    /// Makes a new branch from the commit checked out, and checks it out.
+    pub fn create_branch(&self, name: &str) -> Result<(), GitError> {
+        let mut c = self.command();
+        c.args(["switch", "-c", name]);
+        run(c).map(|_| ())
+    }
+
+    /// Reads what changed on the remotes, without touching the files.
+    pub fn fetch(&self) -> Result<String, GitError> {
+        let mut c = self.command();
+        c.args(["fetch", "--all", "--prune"]);
+        run(c).map(|o| last_line(&o))
+    }
+
+    /// Brings the commits of the branch followed, as git is set up to
+    /// (merge or rebase).
+    pub fn pull(&self) -> Result<String, GitError> {
+        let mut c = self.command();
+        c.arg("pull");
+        run(c).map(|o| last_line(&o))
+    }
+
+    /// Sends the commits of the branch. A branch that follows nothing yet
+    /// is sent to the first remote, and follows it from then on.
+    pub fn push(&self) -> Result<String, GitError> {
+        let status = self.status()?;
+        let mut c = self.command();
+        c.arg("push");
+        if status.upstream.is_none() {
+            let mut r = self.command();
+            r.arg("remote");
+            let remotes = run(r)?;
+            let remotes = String::from_utf8_lossy(&remotes.stdout);
+            let Some(remote) = remotes.lines().next().filter(|r| !r.is_empty()) else {
+                return Err(GitError::Failed("no remote".into()));
+            };
+            c.args(["--set-upstream", remote, "HEAD"]);
+        }
+        run(c).map(|o| last_line(&o))
+    }
+}
+
 /// Reads `git status --porcelain=v2 --branch -z`.
 fn parse_status(text: &str) -> Status {
     let mut status = Status::default();
@@ -449,5 +591,117 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\n");
         assert!(repo.status().unwrap().files.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn branch_names() {
+        for good in ["main", "feature/login", "fix-12", "v1.2", "été"] {
+            assert!(valid_branch_name(good), "{good}");
+        }
+        for bad in [
+            "", "-x", "/a", "a/", "a..b", "a b", "a~1", "a^", "a:b", "a?", "a*", "a[", "a\\b",
+            "x.lock", "a//b", "a@{1}", "@", ".hidden", "a/.b", "end.",
+        ] {
+            assert!(!valid_branch_name(bad), "{bad}");
+        }
+    }
+
+    /// Runs git in `dir`, as someone with a name.
+    fn git_in(dir: &Path, args: &[&str]) -> String {
+        let mut c = git(dir);
+        c.args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args);
+        last_line(&run(c).unwrap())
+    }
+
+    #[test]
+    fn branches_go_and_come_back() {
+        if !available() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("vyron-git-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        // A remote, and two clones of it.
+        git_in(&base, &["init", "-q", "--bare", "remote.git"]);
+        git_in(&base, &["clone", "-q", "remote.git", "one"]);
+        let one = Repo::discover(&base.join("one")).unwrap();
+        for (k, v) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.com"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git_in(one.root(), &["config", k, v]);
+        }
+        std::fs::write(one.root().join("a.txt"), "a\n").unwrap();
+        one.stage_all().unwrap();
+        one.commit("first", false).unwrap();
+        // Nothing followed yet: the branch goes to the remote, and follows it.
+        one.push().unwrap();
+        assert!(one.status().unwrap().upstream.is_some());
+        let main = one.status().unwrap().branch.unwrap();
+
+        one.create_branch("feature").unwrap();
+        assert_eq!(one.status().unwrap().branch.as_deref(), Some("feature"));
+        assert!(one.create_branch("feature").is_err(), "already there");
+        one.push().unwrap();
+
+        git_in(&base, &["clone", "-q", "remote.git", "two"]);
+        let two = Repo::discover(&base.join("two")).unwrap();
+        let names = |r: &Repo| -> Vec<(String, bool, bool)> {
+            r.branches()
+                .unwrap()
+                .into_iter()
+                .map(|b| (b.name, b.current, b.remote))
+                .collect()
+        };
+        // `origin/main` is followed by `main`: only `origin/feature` is left.
+        assert_eq!(
+            names(&two),
+            [
+                (main.clone(), true, false),
+                ("origin/feature".into(), false, true)
+            ]
+        );
+        let feature = two.branches().unwrap().remove(1);
+        two.switch(&feature).unwrap();
+        assert_eq!(two.status().unwrap().branch.as_deref(), Some("feature"));
+        assert_eq!(names(&two)[0], ("feature".into(), true, false));
+        let back = two
+            .branches()
+            .unwrap()
+            .into_iter()
+            .find(|b| b.name == main)
+            .unwrap();
+        two.switch(&back).unwrap();
+
+        // A commit from one, fetched then pulled into two.
+        one.switch(
+            &one.branches()
+                .unwrap()
+                .into_iter()
+                .find(|b| b.name == main)
+                .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(one.root().join("a.txt"), "a\nb\n").unwrap();
+        one.stage_all().unwrap();
+        one.commit("second", false).unwrap();
+        one.push().unwrap();
+        two.fetch().unwrap();
+        assert_eq!(two.status().unwrap().behind, 1);
+        two.pull().unwrap();
+        assert_eq!(
+            std::fs::read_to_string(two.root().join("a.txt")).unwrap(),
+            "a\nb\n"
+        );
+        assert_eq!(two.status().unwrap().behind, 0);
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
