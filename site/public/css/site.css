@@ -1940,6 +1940,7 @@ body { font-size: 17px; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   .intro { display: none; }
   .typing, .vt-line .ty, .ed-line code { clip-path: none !important; }
+  .grad { animation: none !important; }
   .vt-line.l2, .vt-line.l3 { opacity: 1; }
   .viz-git path { stroke-dashoffset: 0; }
   .ex-spark path { stroke-dashoffset: 0; }
@@ -2049,4 +2050,13 @@ body { font-size: 17px; }
   .pb-num { display: block; margin-bottom: 2px; font-size: .78rem; color: var(--muted); }
   .pb-seg.now .pb-num { color: var(--green); }
   .pb-sep { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+
+/* Forced colors (Windows high contrast): the system picks the colors. Text
+   painted with a gradient must take the color it gives, or it disappears, and
+   so must the shapes drawn with a background: the lines of the menu button,
+   the checks of the roadmap. */
+@media (forced-colors: active) {
+  * { -webkit-text-fill-color: currentColor !important; }
+  .burger i, .fr-check { forced-color-adjust: none; background: CanvasText; }
 }
