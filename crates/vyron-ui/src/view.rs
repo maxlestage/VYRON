@@ -325,6 +325,10 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::GoToFile);
         item(ui, wb, t, CommandId::GoToLine);
+        item(ui, wb, t, CommandId::GoToSymbol);
+        ui.separator();
+        item(ui, wb, t, CommandId::GoBack);
+        item(ui, wb, t, CommandId::GoForward);
     });
     ui.menu_button(t.menu_selection, |ui| {
         item(ui, wb, t, CommandId::SelectAll);
