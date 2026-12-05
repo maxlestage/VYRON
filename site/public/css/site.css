@@ -1254,6 +1254,9 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 @media (min-width: 600px) {
   .wrap { padding: 0 24px; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-3 > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .grid-3 > :last-child:nth-child(odd) .check-list { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
   .hero-chips { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .check-list.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1292,6 +1295,8 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
   .section { padding: 120px 0; }
   .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; }
   .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .grid-3 > :last-child:nth-child(odd) { grid-column: auto; }
+  .grid-3 > :last-child:nth-child(odd) .check-list { grid-template-columns: minmax(0, 1fr); }
   .platforms { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .decisions { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .zones { grid-template-columns: repeat(3, minmax(0, 1fr)); }
