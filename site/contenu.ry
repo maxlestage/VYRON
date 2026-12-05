@@ -197,9 +197,11 @@ fr = {
   }
   nouv_eyebrow: "Nouveau dans VYRON"
   nouv_titre: "Tout juste livré, à essayer ici."
-  nouv_lead: "Les dernières fonctions de VYRON, chacune avec une démonstration qui tourne dans votre navigateur."
+  nouv_lead: "Les dernières fonctions de VYRON, chacune à essayer : une démonstration dans votre navigateur, ou VYRON lui-même."
   nouv_essayer: "Essayer"
   nouveautes: [
+    {icone: "telecharger" titre: "Version de test" texte: "Linux, Windows et macOS, compilée à chaque modification." chemin: "/download" ancre: "essayer"}
+    {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en 468 ms, et une limite claire." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Serveurs de langage" texte: "Erreurs en direct, aide au survol, F12 et F2." chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Plusieurs curseurs" texte: "Ctrl+D, Alt+clic : écrire à dix endroits à la fois." chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Git dans la marge" texte: "Chaque changement marqué, l'avant et l'après, annuler." chemin: "/tools" ancre: "git-marge"}
@@ -473,9 +475,11 @@ en = {
   }
   nouv_eyebrow: "New in VYRON"
   nouv_titre: "Just shipped, to try right here."
-  nouv_lead: "The latest features of VYRON, each with a demo that runs in your browser."
+  nouv_lead: "The latest features of VYRON, each one to try: a demo in your browser, or VYRON itself."
   nouv_essayer: "Try it"
   nouveautes: [
+    {icone: "telecharger" titre: "Test build" texte: "Linux, Windows and macOS, built on every change." chemin: "/download" ancre: "essayer"}
+    {icone: "eclair" titre: "Huge files" texte: "A million lines in 468 ms, and a clear limit." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Language servers" texte: "Live errors, help on hover, F12 and F2." chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Several carets" texte: "Ctrl+D, Alt+click: write in ten places at once." chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Git in the margin" texte: "Every change marked, before and after, undo." chemin: "/tools" ancre: "git-marge"}
@@ -749,9 +753,11 @@ es = {
   }
   nouv_eyebrow: "Novedades de VYRON"
   nouv_titre: "Recién llegado, para probar aquí."
-  nouv_lead: "Las últimas funciones de VYRON, cada una con una demostración que funciona en tu navegador."
+  nouv_lead: "Las últimas funciones de VYRON, cada una para probar: una demostración en tu navegador, o el propio VYRON."
   nouv_essayer: "Probar"
   nouveautes: [
+    {icone: "telecharger" titre: "Versión de prueba" texte: "Linux, Windows y macOS, compilada con cada cambio." chemin: "/download" ancre: "essayer"}
+    {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en 468 ms, y un límite claro." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Varios cursores" texte: "Ctrl+D, Alt+clic: escribir en diez sitios a la vez." chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Git en el margen" texte: "Cada cambio marcado, el antes y el después, deshacer." chemin: "/tools" ancre: "git-marge"}
