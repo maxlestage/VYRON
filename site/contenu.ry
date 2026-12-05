@@ -332,7 +332,7 @@ fr = {
     tient: "La frappe tient dans l'image."
     deborde: "La frappe déborde de l'image."
     marge: "marge"
-    perdues: "image(s) perdue(s)"
+    perdues: "images perdues :"
     taper: "Taper une touche"
     note: "Ordres de grandeur illustratifs, pour montrer le principe : ce sont des objectifs, pas des mesures."
   }
@@ -661,7 +661,7 @@ en = {
     tient: "The keystroke fits in the frame."
     deborde: "The keystroke overflows the frame."
     marge: "headroom"
-    perdues: "dropped frame(s)"
+    perdues: "dropped frames:"
     taper: "Press a key"
     note: "Illustrative orders of magnitude, to show the principle: these are targets, not measurements."
   }
@@ -990,7 +990,7 @@ es = {
     tient: "La pulsación cabe en el fotograma."
     deborde: "La pulsación se sale del fotograma."
     marge: "margen"
-    perdues: "fotograma(s) perdido(s)"
+    perdues: "fotogramas perdidos:"
     taper: "Pulsar una tecla"
     note: "Órdenes de magnitud ilustrativos, para mostrar el principio: son objetivos, no mediciones."
   }

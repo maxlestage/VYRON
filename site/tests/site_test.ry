@@ -548,3 +548,10 @@ test "the guide speaks like VYRON: English command names without French articles
   assert(es.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }.contains("Seleccionar la siguiente aparición") "aparición")
   assert(not es.any { |r| r.intro.contains("Haga ") or r.intro.contains("Abra ") or r.intro.contains(" su código") } "tú in the topics")
 end
+
+test "numbers are written without “(s)”, as in VYRON"
+  ["fr" "en" "es"].each { |l|
+    assert(not contenu.contenu(l).budget.perdues.contains("(") "the dropped frames in {l}")
+    assert(not textes.textes(l).chercher.faits.contains("(") "the replacements in {l}")
+  }
+end
