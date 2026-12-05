@@ -790,6 +790,17 @@ impl Workbench {
         self.close_next();
     }
 
+    /// Puts a tab at another place; the tab shown stays shown.
+    pub fn move_tab(&mut self, from: usize, to: usize) {
+        if from >= self.docs.len() || to >= self.docs.len() || from == to {
+            return;
+        }
+        let active = self.active.map(|a| self.docs[a].id);
+        let doc = self.docs.remove(from);
+        self.docs.insert(to, doc);
+        self.active = active.and_then(|id| self.index_of(id));
+    }
+
     /// Opens again the last file closed that is not open, and still there.
     pub fn reopen_closed(&mut self) {
         while let Some((path, line, column)) = self.closed.pop() {

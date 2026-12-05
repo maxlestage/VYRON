@@ -1862,6 +1862,8 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut close = None;
     let mut close_many = None;
     let mut file_action = None;
+    let mut rects = Vec::with_capacity(wb.docs.len());
+    let mut dragged = None;
     let height = 42.0;
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
     let mut child = ui.new_child(
@@ -1895,7 +1897,20 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                         },
                     );
                     let width = galley.size().x + 66.0;
-                    let (rect, r) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+                    let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+                    // Its own id: the drag follows the tab when it moves.
+                    let r = ui.interact(
+                        rect,
+                        Id::unique(("vyron-tab", doc.id)),
+                        Sense::click_and_drag(),
+                    );
+                    rects.push(rect);
+                    if r.drag_started() {
+                        activate = Some(i);
+                    }
+                    if r.dragged() {
+                        dragged = r.interact_pointer_pos().map(|p| (i, p.x));
+                    }
                     r.widget_info(|| WidgetInfo::selected(Role::Tab, true, selected, &title));
                     let pill = rect.shrink2(vec2(0.0, 6.0));
                     let painter = ui.painter();
@@ -1976,6 +1991,20 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         });
     if let Some(i) = activate {
         wb.activate(i);
+    }
+    // A tab dragged past the middle of another takes its place.
+    if let Some((from, x)) = dragged {
+        let to = rects.iter().enumerate().find_map(|(j, r)| {
+            let past = if j > from {
+                x > r.center().x
+            } else {
+                x < r.center().x
+            };
+            (j != from && r.x_range().contains(x) && past).then_some(j)
+        });
+        if let Some(to) = to {
+            wb.move_tab(from, to);
+        }
     }
     if let Some(i) = close {
         wb.close(i);

@@ -967,3 +967,46 @@ fn closed_tabs_come_back() {
     settle(&mut h);
     assert_eq!(h.state().documents().len(), 2, "nothing more to open");
 }
+
+#[test]
+fn tabs_are_dragged_into_place() {
+    let dir = temp("drag");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.join(name), name).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    let from = h.get_by_role_and_label(Role::Tab, "a.txt").rect();
+    let to = h.get_by_role_and_label(Role::Tab, "c.txt").rect();
+    let y = from.center().y;
+    let button = |x: f32, pressed| Event::PointerButton {
+        pos: egui::pos2(x, y),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    let mut x = from.center().x;
+    h.event(Event::PointerMoved(egui::pos2(x, y)));
+    h.event(button(x, true));
+    h.run();
+    // Across b.txt, then past the middle of c.txt, a little at a time.
+    while x < to.center().x + 10.0 {
+        x += 8.0;
+        h.event(Event::PointerMoved(egui::pos2(x, y)));
+        h.run();
+    }
+    h.event(button(x, false));
+    h.run();
+    assert_eq!(titles(&h), ["b.txt", "c.txt", "a.txt"]);
+    assert_eq!(
+        h.state().active_document().unwrap().title(),
+        "a.txt",
+        "the tab dragged is shown"
+    );
+}
