@@ -59,6 +59,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **Buscar y reemplazar** (`Ctrl+F`, `Ctrl+Alt+F`): una barra sobre el código, cada coincidencia resaltada, un contador («3 de 17»), mayúsculas y palabras completas como opciones, `Intro` y `Mayús+Intro` para pasar de una a otra, `F3` y `Mayús+F3` desde el código. *Reemplazar todo* se deshace de una vez.
 - **Buscar en el proyecto** (`Ctrl+Mayús+F`): cada archivo se lee en un hilo aparte (hasta 5000 líneas encontradas, sin los archivos binarios, los de más de 4 MB ni las carpetas excluidas). Los resultados se agrupan por archivo, y un clic abre el archivo en la línea correcta.
 - **Las líneas**: comentar o descomentar (`Ctrl+/`, en el lenguaje del archivo), duplicar (`Ctrl+Mayús+D`), subir o bajar (`Alt+↑`, `Alt+↓`), eliminar (`Ctrl+Mayús+K`).
+- **Transformar** (menú Edición o paleta): ordenar líneas de la A a la Z o de la Z a la A, quitar líneas repetidas, unir líneas, pasar a mayúsculas o minúsculas, quitar espacios al final de línea. Sin selección, el orden se aplica a todo el archivo y el cambio de mayúsculas a la palabra del cursor; cada cursor cuenta, y deshaces todo de una vez.
 - **Varios cursores**: `Ctrl+D` selecciona la palabra y luego añade un cursor en cada una de sus siguientes apariciones; `Ctrl+Mayús+L` las toma todas. `Alt+clic` añade o quita un cursor, `Ctrl+Alt+↑` y `Ctrl+Alt+↓` añaden uno arriba o abajo, `Alt+Mayús+arrastrar` selecciona una columna, `Esc` vuelve a uno solo. Todo lo que se escribe, borra, pega (una línea por cursor cuando el número coincide), comenta o sangra se hace en cada cursor y se deshace de una vez. El menú *Selección* lo reúne todo.
 
 ### Git en el editor
@@ -95,7 +96,7 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 - **Errores en directo**: una onda bajo el texto, el mensaje al final de la línea, el recuento en la barra de estado. El panel *Problemas* (`Ctrl+Mayús+M`) los ordena por archivo; un clic lleva allí. `F8` va al siguiente.
 - **Sugerencias** mientras escribe (o `Ctrl+Espacio`), con la documentación al lado; `Intro` o `Tab` inserta, y el primer parámetro queda seleccionado para reemplazarlo. La firma de la llamada aparece con `(`.
-- **Ir a la definición**: `F12` o `Ctrl+clic`. **Todos los usos**: `Mayús+F12`. **Renombrar en todas partes**: `F2`. **Formatear**: `Mayús+Alt+F`. **Ayuda de un símbolo**: deja el ratón sobre un nombre, o `Ctrl+I`.
+- **Ir a la definición**: `F12` o `Ctrl+clic`. **Todos los usos**: `Mayús+F12`. **Renombrar en todas partes**: `F2`. **Formatear**: `Mayús+Alt+F`, o en cada guardado (*Formatear al guardar* en las preferencias; sin servidor listo, el archivo se guarda tal cual). **Ayuda de un símbolo**: deja el ratón sobre un nombre, o `Ctrl+I`.
 - **Ir al símbolo** (`Ctrl+R`): las funciones, tipos, campos… del archivo, en su orden y con sangría; escribe unas letras, `Intro` te lleva allí.
 - Si el servidor de un lenguaje no está instalado, la barra de estado lo dice; un clic muestra qué instalar, con el comando para copiar o ejecutar directamente en el terminal.
 

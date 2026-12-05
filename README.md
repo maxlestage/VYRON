@@ -76,6 +76,7 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Find and replace** (`Ctrl+F`, `Ctrl+Alt+F`): a bar over the code, every match lit, a counter ("3 of 17"), match case and whole words as options, `Enter` and `Shift+Enter` to go from one to the next, `F3` and `Shift+F3` from the code. *Replace all* is undone in one step.
 - **Find in Project** (`Ctrl+Shift+F`): every file is read on a thread of its own (up to 5,000 matching lines, without binary files, files over 4 MB or excluded folders). The results are grouped by file, and a click opens the file at the right line.
 - **Lines**: comment or uncomment (`Ctrl+/`, in the language of the file), duplicate (`Ctrl+Shift+D`), move up or down (`Alt+↑`, `Alt+↓`), delete (`Ctrl+Shift+K`).
+- **Transform** (Edit menu or palette): sort lines A → Z or Z → A, remove duplicate lines, join lines, uppercase or lowercase, trim trailing whitespace. With nothing selected, sorting works on the whole file and case changes on the word at the caret; every caret counts, and one undo cancels it all.
 - **Several carets**: `Ctrl+D` selects the word, then adds a caret at each of its next occurrences; `Ctrl+Shift+L` takes them all. `Alt+click` adds or removes a caret, `Ctrl+Alt+↑` and `Ctrl+Alt+↓` add one above or below, `Alt+Shift+drag` selects a column, `Escape` goes back to one. Whatever you type, delete, paste (one line per caret when the counts match), comment or indent happens at every caret, and is undone in one step. The *Selection* menu gathers all of it.
 
 ### Git in the editor
@@ -112,7 +113,7 @@ A language server reads your code like the compiler does. VYRON starts one for e
 
 - **Live errors**: a wave under the text, the message at the end of the line, the count in the status bar. The *Problems* panel (`Ctrl+Shift+M`) sorts them by file; a click goes there. `F8` goes to the next one.
 - **Suggestions** as you type (or `Ctrl+Space`), with the documentation beside them; `Enter` or `Tab` inserts, and the first parameter is selected, ready to be replaced. The signature of the call shows on `(`.
-- **Go to the definition**: `F12` or `Ctrl+click`. **Every use**: `Shift+F12`. **Rename everywhere**: `F2`. **Format**: `Shift+Alt+F`. **Help on a symbol**: rest the mouse on a name, or `Ctrl+I`.
+- **Go to the definition**: `F12` or `Ctrl+click`. **Every use**: `Shift+F12`. **Rename everywhere**: `F2`. **Format**: `Shift+Alt+F`, or at each save (*Format on save* in the preferences; with no server ready, the file is saved as it is). **Help on a symbol**: rest the mouse on a name, or `Ctrl+I`.
 - **Go to Symbol** (`Ctrl+R`): the functions, types, fields… of the file, in its order and indented; type a few letters, `Enter` goes there.
 - When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
 

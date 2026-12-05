@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 80],
+    pub commands: [&'static str; 87],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -228,6 +228,8 @@ pub struct Strings {
     pub auto_save_on: &'static str,
     /// Auto save turned off.
     pub auto_save_off: &'static str,
+    /// How many line ends lost their spaces ({}).
+    pub trimmed_lines: &'static str,
     /// "Some characters of {} were not valid: they were replaced."
     pub file_lossy: &'static str,
     pub settings_reloaded: &'static str,
@@ -319,6 +321,10 @@ pub struct Strings {
     pub l_inline_problems: &'static str,
     /// Setting: open again the folder and the files of last time.
     pub l_restore_session: &'static str,
+    /// Setting: format before saving.
+    pub l_format_on_save: &'static str,
+    /// What it does.
+    pub d_format_on_save: &'static str,
     /// What it does.
     pub d_restore_session: &'static str,
     /// Its description.
@@ -601,6 +607,8 @@ pub struct Strings {
     pub gutter_help: &'static str,
     /// The Selection menu.
     pub menu_selection: &'static str,
+    /// The Edit submenu that sorts, joins and changes the case of text.
+    pub menu_transform: &'static str,
     /// How to add carets with the mouse.
     pub carets_mouse_help: &'static str,
     /// "{} carets", in the status bar.
@@ -818,6 +826,13 @@ pub static FR: Strings = Strings {
         "Monter la ligne",
         "Descendre la ligne",
         "Supprimer la ligne",
+        "Trier les lignes (A → Z)",
+        "Trier les lignes (Z → A)",
+        "Supprimer les lignes en double",
+        "Joindre les lignes",
+        "Mettre en majuscules",
+        "Mettre en minuscules",
+        "Retirer les espaces de fin de ligne",
         "Palette de commandes",
         "Barre latérale gauche",
         "Barre latérale droite",
@@ -952,6 +967,7 @@ pub static FR: Strings = Strings {
     auto_save_modes: ["Non", "Après un délai", "En changeant d'onglet ou de fenêtre"],
     l_auto_save_delay: "Délai de l'enregistrement automatique",
     d_auto_save_delay: "Le temps sans modification avant d'enregistrer, avec « Après un délai ». Les espaces en fin de ligne restent alors en place pendant la frappe.",
+    trimmed_lines: "Espaces de fin retirés sur {} ligne(s).",
     auto_save_on: "Enregistrement automatique activé : {} après la dernière modification.",
     auto_save_off: "Enregistrement automatique désactivé.",
     file_lossy: "Certains caractères de {} n'étaient pas valides : ils ont été remplacés.",
@@ -1004,6 +1020,8 @@ pub static FR: Strings = Strings {
     lsp_renamed_one: "Renommé : {} changements dans ce fichier. Ctrl+Z annule.",
     l_inline_problems: "Problèmes en fin de ligne",
     l_restore_session: "Reprendre là où vous en étiez",
+    l_format_on_save: "Mettre en forme à l'enregistrement",
+    d_format_on_save: "Avant d'enregistrer, le serveur de langage met le fichier en forme (rustfmt, gofmt, Prettier…). Sans serveur prêt, ou s'il ne répond pas dans les deux secondes, le fichier est enregistré tel quel.",
     d_restore_session: "Au lancement, rouvre le dernier dossier et ses fichiers, avec le curseur là où il était. Chaque dossier récent retrouve aussi ses onglets.",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
     lsp_cannot_format: "{} ne sait pas mettre en forme ce fichier.",
@@ -1184,6 +1202,7 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
     menu_selection: "Sélection",
+    menu_transform: "Transformer",
     carets_mouse_help: "Alt+clic : ajouter ou retirer un curseur
 Alt+Maj+glisser : sélection en colonne
 Échap : revenir à un seul curseur",
@@ -1350,6 +1369,13 @@ pub static EN: Strings = Strings {
         "Move Line Up",
         "Move Line Down",
         "Delete Line",
+        "Sort Lines Ascending",
+        "Sort Lines Descending",
+        "Remove Duplicate Lines",
+        "Join Lines",
+        "Uppercase",
+        "Lowercase",
+        "Trim Trailing Whitespace",
         "Command Palette",
         "Left Sidebar",
         "Right Sidebar",
@@ -1484,6 +1510,7 @@ pub static EN: Strings = Strings {
     auto_save_modes: ["Off", "After a delay", "On tab or window change"],
     l_auto_save_delay: "Auto save delay",
     d_auto_save_delay: "The time without a change before saving, with “After a delay”. Spaces at the end of lines then stay in place while typing.",
+    trimmed_lines: "Trailing whitespace removed from {} line(s).",
     auto_save_on: "Auto save on: {} after the last change.",
     auto_save_off: "Auto save off.",
     file_lossy: "Some characters of {} were not valid: they were replaced.",
@@ -1536,6 +1563,8 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     lsp_renamed_one: "Renamed: {} changes in this file. Ctrl+Z undoes.",
     l_inline_problems: "Problems at the end of the line",
     l_restore_session: "Pick up where you left off",
+    l_format_on_save: "Format on save",
+    d_format_on_save: "Before saving, the language server formats the file (rustfmt, gofmt, Prettier…). With no server ready, or if it does not answer within two seconds, the file is saved as it is.",
     d_restore_session: "At launch, opens the last folder and its files again, with the caret where it was. Each recent folder also finds its tabs again.",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
     lsp_cannot_format: "{} cannot format this file.",
@@ -1716,6 +1745,7 @@ A click on a file shows its differences; a double click opens it. In the editor,
     hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
     gutter_help: "Changed since the last commit: click to see and revert",
     menu_selection: "Selection",
+    menu_transform: "Transform",
     carets_mouse_help: "Alt+click: add or remove a caret
 Alt+Shift+drag: column selection
 Escape: back to one caret",
@@ -1882,6 +1912,13 @@ pub static ES: Strings = Strings {
         "Subir la línea",
         "Bajar la línea",
         "Eliminar la línea",
+        "Ordenar líneas (A → Z)",
+        "Ordenar líneas (Z → A)",
+        "Quitar líneas repetidas",
+        "Unir líneas",
+        "Pasar a mayúsculas",
+        "Pasar a minúsculas",
+        "Quitar espacios al final de línea",
         "Paleta de comandos",
         "Barra lateral izquierda",
         "Barra lateral derecha",
@@ -2016,6 +2053,7 @@ pub static ES: Strings = Strings {
     auto_save_modes: ["No", "Tras un retraso", "Al cambiar de pestaña o de ventana"],
     l_auto_save_delay: "Retraso del guardado automático",
     d_auto_save_delay: "El tiempo sin cambios antes de guardar, con «Tras un retraso». Los espacios al final de las líneas se quedan entonces en su sitio mientras escribes.",
+    trimmed_lines: "Espacios finales quitados en {} línea(s).",
     auto_save_on: "Guardado automático activado: {} después del último cambio.",
     auto_save_off: "Guardado automático desactivado.",
     file_lossy: "Algunos caracteres de {} no eran válidos: se reemplazaron.",
@@ -2068,6 +2106,8 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     lsp_renamed_one: "Renombrado: {} cambios en este archivo. Ctrl+Z deshace.",
     l_inline_problems: "Problemas al final de la línea",
     l_restore_session: "Continuar donde lo dejaste",
+    l_format_on_save: "Formatear al guardar",
+    d_format_on_save: "Antes de guardar, el servidor de lenguaje formatea el archivo (rustfmt, gofmt, Prettier…). Sin servidor listo, o si no responde en dos segundos, el archivo se guarda tal cual.",
     d_restore_session: "Al iniciar, vuelve a abrir la última carpeta y sus archivos, con el cursor donde estaba. Cada carpeta reciente recupera también sus pestañas.",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",
     lsp_cannot_format: "{} no sabe formatear este archivo.",
@@ -2248,6 +2288,7 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",
     menu_selection: "Selección",
+    menu_transform: "Transformar",
     carets_mouse_help: "Alt+clic: añadir o quitar un cursor
 Alt+Mayús+arrastrar: selección en columna
 Esc: volver a un solo cursor",

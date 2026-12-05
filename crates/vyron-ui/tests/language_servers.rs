@@ -78,3 +78,47 @@ fn go_to_symbol_with_pyright() {
     assert_eq!(caret, (7, 8), "on the name of `add`");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn format_on_save_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-format-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.c");
+    std::fs::write(&file, "int main(){return 0;}\n").unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| {
+        s.appearance.locale = Some(Locale::En);
+        s.editor.format_on_save = true;
+    });
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    // Once the server is ready (Go to Symbol answers), a save formats.
+    let start = Instant::now();
+    while !h.state().palette_is_open() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "the server did not start"
+        );
+        h.state_mut().run(CommandId::GoToSymbol);
+        h.run();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    h.key_press(Key::Escape);
+    h.run();
+    h.event(Event::Text("int x;".into()));
+    h.state_mut().run(CommandId::Save);
+    let formatted = |_: &Workbench| {
+        std::fs::read_to_string(&file).is_ok_and(|t| t.contains("int main() { return 0; }"))
+    };
+    until(&mut h, "the formatted file", formatted);
+    let _ = std::fs::remove_dir_all(dir);
+}

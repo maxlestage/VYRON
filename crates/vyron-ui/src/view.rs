@@ -307,6 +307,21 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ] {
             item(ui, wb, t, c);
         }
+        ui.menu_button(t.menu_transform, |ui| {
+            for c in [
+                CommandId::SortLinesAscending,
+                CommandId::SortLinesDescending,
+                CommandId::UniqueLines,
+                CommandId::JoinLines,
+            ] {
+                item(ui, wb, t, c);
+            }
+            ui.separator();
+            item(ui, wb, t, CommandId::Uppercase);
+            item(ui, wb, t, CommandId::Lowercase);
+            ui.separator();
+            item(ui, wb, t, CommandId::TrimTrailingWhitespace);
+        });
         ui.separator();
         item(ui, wb, t, CommandId::GoToFile);
         item(ui, wb, t, CommandId::GoToLine);
@@ -3425,6 +3440,14 @@ fn settings_rows(
         t.d_inline_problems,
         "editor.inline_problems",
         |ui| toggle(ui, &mut d.editor.inline_problems, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_format_on_save,
+        t.d_format_on_save,
+        "editor.format_on_save",
+        |ui| toggle(ui, &mut d.editor.format_on_save, colors),
     );
     // Files.
     rows.row(

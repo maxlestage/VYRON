@@ -59,6 +59,7 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Rechercher et remplacer** (`Ctrl+F`, `Ctrl+Alt+F`) : une barre au-dessus du code, chaque occurrence éclairée, un compteur (« 3 sur 17 »), la casse et les mots entiers en option, `Entrée` et `Maj+Entrée` pour passer de l'une à l'autre, `F3` et `Maj+F3` depuis le code. *Tout remplacer* s'annule en une fois.
 - **Rechercher dans le projet** (`Ctrl+Maj+F`) : chaque fichier est lu sur un fil à part (jusqu'à 5 000 lignes trouvées, sans les fichiers binaires, ceux de plus de 4 Mo ni les dossiers exclus). Les résultats sont groupés par fichier, et un clic ouvre le fichier à la bonne ligne.
 - **Les lignes** : commenter ou décommenter (`Ctrl+/`, dans le langage du fichier), dupliquer (`Ctrl+Maj+D`), monter ou descendre (`Alt+↑`, `Alt+↓`), supprimer (`Ctrl+Maj+K`).
+- **Transformer** (menu Édition ou palette) : trier les lignes de A à Z ou de Z à A, supprimer les lignes en double, joindre les lignes, passer en majuscules ou en minuscules, retirer les espaces de fin de ligne. Sans sélection, le tri porte sur tout le fichier et la casse sur le mot du curseur ; chaque curseur compte, et une seule annulation défait le tout.
 - **Plusieurs curseurs** : `Ctrl+D` sélectionne le mot, puis ajoute un curseur à chacune de ses occurrences suivantes ; `Ctrl+Maj+L` les prend toutes. `Alt+clic` ajoute ou retire un curseur, `Ctrl+Alt+↑` et `Ctrl+Alt+↓` en ajoutent au-dessus ou en dessous, `Alt+Maj+glisser` sélectionne une colonne, `Échap` revient à un seul. Tout ce qu'on tape, efface, colle (une ligne par curseur quand le nombre correspond), commente ou indente se fait à chaque curseur, et s'annule en une fois. Le menu *Sélection* rassemble tout cela.
 
 ### Git dans l'éditeur
@@ -95,7 +96,7 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 - **Erreurs en direct** : une vague sous le texte, le message au bout de la ligne, le compte dans la barre d'état. Le panneau *Problèmes* (`Ctrl+Maj+M`) les classe par fichier ; un clic y mène. `F8` va au problème suivant.
 - **Suggestions** pendant que vous tapez (ou `Ctrl+Espace`), avec la documentation à côté ; `Entrée` ou `Tab` insère, et le premier paramètre est sélectionné pour être remplacé. La signature de l'appel s'affiche sur `(`.
-- **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`. **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
+- **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`, ou à chaque enregistrement (*Mettre en forme à l'enregistrement* dans les préférences ; sans serveur prêt, le fichier est enregistré tel quel). **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
 - **Aller au symbole** (`Ctrl+R`) : les fonctions, types, champs… du fichier, dans son ordre et en retrait ; tapez quelques lettres, `Entrée` y va.
 - Si le serveur d'un langage n'est pas installé, la barre d'état le dit ; un clic montre quoi installer, avec la commande à copier ou à lancer directement dans le terminal.
 

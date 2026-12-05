@@ -78,6 +78,20 @@ pub enum CommandId {
     MoveLineDown,
     /// Delete the selected lines.
     DeleteLine,
+    /// Sort the selected lines, or every line, from A to Z.
+    SortLinesAscending,
+    /// Sort the selected lines, or every line, from Z to A.
+    SortLinesDescending,
+    /// Remove the lines already seen above them.
+    UniqueLines,
+    /// Join the selected lines, or the line of the caret with the next.
+    JoinLines,
+    /// Put the selection, or the word of the caret, in capitals.
+    Uppercase,
+    /// Put the selection, or the word of the caret, in small letters.
+    Lowercase,
+    /// Remove the spaces and tabs at the end of every line.
+    TrimTrailingWhitespace,
     /// Show the commands, to search and run one.
     CommandPalette,
     /// Show or hide the left sidebar.
@@ -174,7 +188,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 80] = [
+    pub const ALL: [CommandId; 87] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -209,6 +223,13 @@ impl CommandId {
         CommandId::MoveLineUp,
         CommandId::MoveLineDown,
         CommandId::DeleteLine,
+        CommandId::SortLinesAscending,
+        CommandId::SortLinesDescending,
+        CommandId::UniqueLines,
+        CommandId::JoinLines,
+        CommandId::Uppercase,
+        CommandId::Lowercase,
+        CommandId::TrimTrailingWhitespace,
         CommandId::CommandPalette,
         CommandId::ToggleLeftSidebar,
         CommandId::ToggleRightSidebar,
@@ -294,6 +315,13 @@ impl CommandId {
             CommandId::MoveLineUp => "edit.move_line_up",
             CommandId::MoveLineDown => "edit.move_line_down",
             CommandId::DeleteLine => "edit.delete_line",
+            CommandId::SortLinesAscending => "edit.sort_lines",
+            CommandId::SortLinesDescending => "edit.sort_lines_descending",
+            CommandId::UniqueLines => "edit.unique_lines",
+            CommandId::JoinLines => "edit.join_lines",
+            CommandId::Uppercase => "edit.uppercase",
+            CommandId::Lowercase => "edit.lowercase",
+            CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
             CommandId::CommandPalette => "view.command_palette",
             CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
             CommandId::ToggleRightSidebar => "view.toggle_right_sidebar",

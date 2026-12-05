@@ -716,6 +716,125 @@ impl Buffer {
         self.rewrite_lines(first, last, &out, (a.0 + n, a.1), (h.0 + n, h.1));
     }
 
+    /// The lines an edit of lines works on: those of the selection, or the
+    /// whole text for a single caret with nothing selected.
+    fn lines_to_rework(&self) -> (usize, usize) {
+        if self.selection.is_empty() && self.batch.is_none() {
+            (0, self.rope.len_lines() - 1)
+        } else {
+            self.selected_lines()
+        }
+    }
+
+    /// Writes lines in place of `first..=last`, and selects them.
+    fn rewrite_and_select(&mut self, first: usize, last: usize, out: &[String]) {
+        let end = (
+            first + out.len().max(1) - 1,
+            out.last().map_or(0, |l| l.chars().count()),
+        );
+        self.rewrite_lines(first, last, out, (first, 0), end);
+    }
+
+    /// Sorts lines, case and accents aside first, then as written.
+    fn sort_lines_one(&mut self, descending: bool) {
+        let (first, last) = self.lines_to_rework();
+        let mut out: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        out.sort_by(|a, b| {
+            let order = a
+                .to_lowercase()
+                .cmp(&b.to_lowercase())
+                .then_with(|| a.cmp(b));
+            if descending { order.reverse() } else { order }
+        });
+        self.rewrite_and_select(first, last, &out);
+    }
+
+    /// Removes the lines already seen above, keeping the order.
+    fn unique_lines_one(&mut self) {
+        let (first, last) = self.lines_to_rework();
+        let mut seen = std::collections::HashSet::new();
+        let out: Vec<String> = (first..=last)
+            .map(|l| self.rope.line(l))
+            .filter(|l| seen.insert(l.clone()))
+            .collect();
+        self.rewrite_and_select(first, last, &out);
+    }
+
+    /// Joins the selected lines, or the line of the caret with the next one,
+    /// with one space; the caret goes where the last two met.
+    fn join_lines_one(&mut self) {
+        let (first, mut last) = self.selected_lines();
+        if first == last {
+            if last + 1 >= self.rope.len_lines() {
+                return;
+            }
+            last += 1;
+        }
+        let mut joined = self.rope.line(first).trim_end().to_owned();
+        let mut at = joined.chars().count();
+        for l in first + 1..=last {
+            let next = self.rope.line(l);
+            let next = next.trim();
+            at = joined.chars().count();
+            if !next.is_empty() && !joined.is_empty() {
+                joined.push(' ');
+            }
+            joined.push_str(next);
+        }
+        self.rewrite_lines(first, last, &[joined], (first, at), (first, at));
+    }
+
+    /// Puts the selection, or the word of the caret, in capitals or not;
+    /// what was changed stays selected.
+    fn change_case_one(&mut self, upper: bool) {
+        if self.selection.is_empty() {
+            let head = self.selection.head;
+            let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+            // A caret just after a word takes that word.
+            let at = if !word(self.rope.char_at(head))
+                && head > 0
+                && word(self.rope.char_at(head - 1))
+            {
+                head - 1
+            } else {
+                head
+            };
+            let extra = std::mem::take(&mut self.extra);
+            self.select_word_at(at);
+            self.extra = extra;
+            if self.selection.is_empty() {
+                return;
+            }
+        }
+        let r = self.selection.range();
+        let text = self.rope.slice(r.start, r.end);
+        let new = if upper {
+            text.to_uppercase()
+        } else {
+            text.to_lowercase()
+        };
+        if new == text {
+            return;
+        }
+        self.remember(Kind::Other);
+        self.rope.remove(r.start, r.end);
+        self.rope.insert(r.start, &new);
+        let end = r.start + new.chars().count();
+        let backwards = self.selection.head < self.selection.anchor;
+        self.selection = if backwards {
+            Selection {
+                anchor: end,
+                head: r.start,
+            }
+        } else {
+            Selection {
+                anchor: r.start,
+                head: end,
+            }
+        };
+        self.preferred_column = None;
+    }
+
     /// Moves the selected lines one line up or down. Returns whether they moved.
     pub fn move_lines(&mut self, up: bool) -> bool {
         self.extra.clear();
@@ -1387,6 +1506,44 @@ impl Buffer {
         self.each(true, |b, _| b.delete_lines_one());
     }
 
+    /// Sorts the selected lines, or every line when nothing is selected.
+    pub fn sort_lines(&mut self, descending: bool) {
+        self.each(true, |b, _| b.sort_lines_one(descending));
+    }
+
+    /// Removes the lines seen above them, in the selection or everywhere.
+    pub fn unique_lines(&mut self) {
+        self.each(true, |b, _| b.unique_lines_one());
+    }
+
+    /// Joins the selected lines, or the line of each caret with the next.
+    pub fn join_lines(&mut self) {
+        self.each(true, |b, _| b.join_lines_one());
+    }
+
+    /// Capitals (or small letters) for the selections, or the words of the
+    /// carets.
+    pub fn change_case(&mut self, upper: bool) {
+        self.each(false, |b, _| b.change_case_one(upper));
+    }
+
+    /// Removes the spaces and tabs at the end of every line; the caret stays
+    /// with its text. Returns how many lines changed.
+    pub fn trim_trailing_whitespace(&mut self) -> usize {
+        let mut edits = Vec::new();
+        for l in 0..self.rope.len_lines() {
+            let line = self.rope.line(l);
+            let kept = line.trim_end_matches([' ', '\t']).chars().count();
+            let len = line.chars().count();
+            if kept < len {
+                let start = self.rope.line_to_char(l);
+                edits.push((start + kept..start + len, String::new()));
+            }
+        }
+        self.apply_edits(&edits);
+        edits.len()
+    }
+
     /// The text to copy: the selections, one per line, or the whole lines
     /// of the carets when nothing is selected.
     pub fn copy(&self) -> String {
@@ -1711,6 +1868,71 @@ mod tests {
         assert_eq!(show(&b), "b|c");
         b.undo();
         assert_eq!(b.text(), "a\nbc");
+    }
+
+    #[test]
+    fn sorts_and_cleans_lines() {
+        // Nothing selected: every line.
+        let mut b = with_caret("pear\nApple|\nbanana\napple");
+        b.sort_lines(false);
+        assert_eq!(b.text(), "Apple\napple\nbanana\npear");
+        b.sort_lines(true);
+        assert_eq!(b.text(), "pear\nbanana\napple\nApple");
+        b.undo();
+        assert_eq!(b.text(), "Apple\napple\nbanana\npear");
+        // Only the selected lines.
+        let mut b = Buffer::new("z\nc\nb\na");
+        b.select(2, 7);
+        b.sort_lines(false);
+        assert_eq!(show(&b), "z\n[a\nb\nc]");
+        let mut b = with_caret("a|\nb\na\nc\nb");
+        b.unique_lines();
+        assert_eq!(b.text(), "a\nb\nc");
+    }
+
+    #[test]
+    fn joins_lines() {
+        let mut b = with_caret("let a =|\n    1 +\n    2;\nnext");
+        b.join_lines();
+        assert_eq!(show(&b), "let a =| 1 +\n    2;\nnext");
+        let mut b = Buffer::new("a\n  b\n\n  c\nd");
+        b.select(0, 9);
+        b.join_lines();
+        assert_eq!(show(&b), "a b| c\nd");
+        let mut b = with_caret("last|");
+        b.join_lines();
+        assert_eq!(b.text(), "last", "nothing below");
+    }
+
+    #[test]
+    fn changes_case() {
+        let mut b = with_caret("let hel|lo = 1;");
+        b.change_case(true);
+        assert_eq!(show(&b), "let [HELLO] = 1;", "the word of the caret");
+        b.change_case(false);
+        assert_eq!(show(&b), "let [hello] = 1;");
+        let mut b = Buffer::new("straße");
+        b.select_all();
+        b.change_case(true);
+        assert_eq!(
+            show(&b),
+            "[STRASSE]",
+            "the selection follows the new length"
+        );
+        // Every caret.
+        let mut b = with_carets("ab| c|d e");
+        b.change_case(true);
+        assert_eq!(b.text(), "AB CD e");
+        b.undo();
+        assert_eq!(b.text(), "ab cd e", "one step for every caret");
+    }
+
+    #[test]
+    fn trims_the_ends_of_lines() {
+        let mut b = with_caret("a  \n\tb|\t\nc");
+        assert_eq!(b.trim_trailing_whitespace(), 2);
+        assert_eq!(show(&b), "a\n\tb|\nc");
+        assert_eq!(Buffer::new("x\ny").trim_trailing_whitespace(), 0);
     }
 
     #[test]
