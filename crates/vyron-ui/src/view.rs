@@ -265,6 +265,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SaveAs,
             CommandId::SaveAll,
             CommandId::ToggleAutoSave,
+            CommandId::RevertFile,
         ] {
             item(ui, wb, t, c);
         }

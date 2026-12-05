@@ -1,0 +1,168 @@
+//! The files open, watched on the disk: another program (Git, a formatter,
+//! another editor) may change or delete them. A document without unsaved
+//! changes follows its file; one with changes is warned about.
+
+use crate::workbench::Workbench;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::time::SystemTime;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+
+/// How often the files are looked at, in seconds.
+const EVERY: f64 = 2.0;
+
+/// What the disk said of a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Stamp {
+    modified: Option<SystemTime>,
+    len: u64,
+}
+
+impl Stamp {
+    /// The stamp of a file; none if it is not there.
+    pub(crate) fn of(path: &Path) -> Option<Stamp> {
+        let m = std::fs::metadata(path).ok()?;
+        m.is_file().then(|| Stamp {
+            modified: m.modified().ok(),
+            len: m.len(),
+        })
+    }
+}
+
+/// The files as last seen.
+#[derive(Default)]
+pub(crate) struct DiskState {
+    /// The stamp of the file of each document, when it was read or saved.
+    pub stamps: HashMap<u64, Stamp>,
+    /// The documents whose file was said to be gone.
+    gone: HashSet<u64>,
+    /// When the files were last looked at.
+    checked: f64,
+    /// Whether the window had the focus at the last frame.
+    focused: bool,
+}
+
+impl Workbench {
+    /// Notes how the file of a document is on the disk now.
+    pub(crate) fn stamp(&mut self, id: u64, path: &Path) {
+        match Stamp::of(path) {
+            Some(s) => {
+                self.disk.stamps.insert(id, s);
+                self.disk.gone.remove(&id);
+            }
+            None => {
+                self.disk.stamps.remove(&id);
+            }
+        }
+    }
+
+    /// Every few seconds, and when the window comes back: what changed.
+    pub(crate) fn check_disk(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
+        let back = focused && !self.disk.focused;
+        self.disk.focused = focused;
+        // No frame of its own: those of the window are enough, and coming
+        // back to it is when files changed elsewhere.
+        if !back && now - self.disk.checked < EVERY {
+            return;
+        }
+        self.disk.checked = now;
+        self.disk
+            .stamps
+            .retain(|id, _| self.docs.iter().any(|d| d.id == *id));
+        let t = self.strings();
+        for i in 0..self.docs.len() {
+            let d = &self.docs[i];
+            let (id, dirty) = (d.id, d.is_dirty());
+            let Some(path) = d.path.clone().filter(|_| d.saving.is_none()) else {
+                continue;
+            };
+            let now_on_disk = Stamp::of(&path);
+            let before = self.disk.stamps.get(&id).copied();
+            match (before, now_on_disk) {
+                (_, None) => {
+                    if self.disk.gone.insert(id) {
+                        let name = self.docs[i].title();
+                        self.say(Level::Warn, fill(t.disk_deleted, &[&name]));
+                    }
+                }
+                (None, Some(s)) => {
+                    // Not known yet, or back after being gone.
+                    self.disk.stamps.insert(id, s);
+                    if self.disk.gone.remove(&id) && !dirty {
+                        self.reload_and_say(i);
+                    }
+                }
+                (Some(old), Some(new)) if old != new => {
+                    self.disk.stamps.insert(id, new);
+                    if dirty {
+                        let name = self.docs[i].title();
+                        self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));
+                    } else {
+                        self.reload_and_say(i);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Reloads a document that follows its file, and says so if its text
+    /// changed.
+    fn reload_and_say(&mut self, index: usize) {
+        if self.reload_document(index) == Some(true) {
+            let t = self.strings();
+            let name = self.docs[index].title();
+            self.say(Level::Info, fill(t.disk_reloaded, &[&name]));
+        }
+    }
+
+    /// Reads the file of a document again, the caret staying on its line,
+    /// even with unsaved changes (Undo brings them back). Whether its text
+    /// changed; none if the file could not be read (and that is said).
+    pub(crate) fn reload_document(&mut self, index: usize) -> Option<bool> {
+        let limit = self.settings.files.large_file_mb * 1024 * 1024;
+        let t = self.strings();
+        let d = self.docs.get_mut(index)?;
+        let path = d.path.clone()?;
+        match vyron_filesystem::read_text(&path, limit) {
+            Ok(decoded) => {
+                let changed = decoded.text != d.buffer.text();
+                if changed {
+                    let (line, column) = d.buffer.caret_position();
+                    d.buffer.set_text(&decoded.text);
+                    let at = d.buffer.position_at(line, column);
+                    d.buffer.set_caret(at, false);
+                }
+                d.buffer.mark_saved();
+                d.encoding = decoded.encoding;
+                d.line_ending = decoded.line_ending;
+                let id = d.id;
+                self.stamp(id, &path);
+                if changed {
+                    self.git_refresh();
+                }
+                Some(changed)
+            }
+            Err(e) => {
+                let text = fill(t.file_error, &[&path.display(), &e]);
+                self.say(Level::Error, text);
+                None
+            }
+        }
+    }
+
+    /// The command: the shown document as its file is on the disk.
+    pub(crate) fn revert_document(&mut self) {
+        if let Some(i) = self.active
+            && self.docs[i].path.is_some()
+            && self.reload_document(i).is_some()
+        {
+            let t = self.strings();
+            let name = self.docs[i].title();
+            self.say(Level::Info, fill(t.disk_reverted, &[&name]));
+        }
+    }
+}

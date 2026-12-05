@@ -234,6 +234,8 @@ pub struct Workbench {
     pub(crate) terminal: crate::terminal::TerminalState,
     /// Saving without being asked.
     pub(crate) auto_save: crate::autosave::AutoSaveState,
+    /// The files open, as last seen on the disk.
+    pub(crate) disk: crate::disk::DiskState,
     /// The tasks of the project.
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
@@ -324,6 +326,7 @@ impl Workbench {
             git: Default::default(),
             terminal: Default::default(),
             auto_save: Default::default(),
+            disk: Default::default(),
             tasks: Default::default(),
             lsp: Default::default(),
             guide: None,
@@ -869,6 +872,7 @@ impl Workbench {
                         let mut doc = Document::from_file(id, path.clone(), decoded);
                         doc.buffer.indent = self.indent();
                         self.docs.push(doc);
+                        self.stamp(id, &path);
                         self.activate(self.docs.len() - 1);
                         self.restored(Some(&path));
                         self.apply_goto();
@@ -903,6 +907,7 @@ impl Workbench {
                         if self.docs[i].buffer.version() == version {
                             self.docs[i].buffer.mark_saved();
                         }
+                        self.stamp(document, &path);
                         if !self.auto_save.quiet.remove(&document) {
                             let title = self.docs[i].title();
                             self.say(Level::Info, fill(t.saved, &[&title]));
@@ -940,17 +945,12 @@ impl Workbench {
     /// Reads a file again into its open document, if it has no unsaved
     /// changes (after Git put back its content).
     pub(crate) fn reload_from_disk(&mut self, path: &Path) {
-        let limit = self.settings.files.large_file_mb * 1024 * 1024;
-        let Some(d) = self
+        if let Some(i) = self
             .docs
-            .iter_mut()
-            .find(|d| d.path.as_deref() == Some(path) && !d.buffer.is_dirty())
-        else {
-            return;
-        };
-        if let Ok(decoded) = vyron_filesystem::read_text(path, limit) {
-            d.buffer.set_text(&decoded.text);
-            d.buffer.mark_saved();
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path) && !d.buffer.is_dirty())
+        {
+            self.reload_document(i);
         }
     }
 
@@ -1125,6 +1125,7 @@ impl Workbench {
             }
             CommandId::FindInProject => self.open_project_search(),
             CommandId::ToggleAutoSave => self.toggle_auto_save(),
+            CommandId::RevertFile => self.revert_document(),
             CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::ToggleLeftSidebar => self.change_settings(|s| s.layout.left_sidebar ^= true),
@@ -1338,6 +1339,7 @@ impl Workbench {
             }
         }
         self.auto_save(&ctx);
+        self.check_disk(&ctx);
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
             self.close_sent = true;

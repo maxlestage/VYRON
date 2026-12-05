@@ -606,3 +606,62 @@ fn files_save_themselves_when_asked_to() {
     h.run();
     assert_eq!(h.state().settings().files.auto_save, AutoSave::Off);
 }
+
+#[test]
+fn files_changed_elsewhere_are_followed() {
+    let dir = project();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    let said = |h: &Harness<'static, Workbench>| {
+        h.state()
+            .message()
+            .map(|m| m.text.clone())
+            .unwrap_or_default()
+    };
+
+    // Without changes in VYRON, the document follows its file.
+    std::fs::write(&main, "fn main() {}\n").unwrap();
+    h.run_steps(10);
+    assert_eq!(text(&h), "fn main() {}\n");
+    assert!(!h.state().active_document().unwrap().is_dirty());
+    assert!(
+        said(&h).contains("changed on the disk: read again"),
+        "{}",
+        said(&h)
+    );
+
+    // With changes, they stay, and VYRON says what to do.
+    h.event(Event::Text("// mine ".into()));
+    std::fs::write(&main, "fn main() { theirs(); }\n").unwrap();
+    h.run_steps(10);
+    assert_eq!(text(&h), "// mine fn main() {}\n");
+    assert!(
+        said(&h).contains("your changes are not saved"),
+        "{}",
+        said(&h)
+    );
+
+    // Reload from Disk takes theirs; Undo brings mine back.
+    h.state_mut().run(CommandId::RevertFile);
+    h.run();
+    assert_eq!(text(&h), "fn main() { theirs(); }\n");
+    assert!(!h.state().active_document().unwrap().is_dirty());
+    assert!(
+        said(&h).contains("read again from the disk"),
+        "{}",
+        said(&h)
+    );
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "// mine fn main() {}\n");
+
+    // Deleted: it stays open, and VYRON says so once.
+    std::fs::remove_file(&main).unwrap();
+    h.run_steps(10);
+    assert!(said(&h).contains("was deleted on the disk"), "{}", said(&h));
+    assert_eq!(h.state().documents().len(), 1);
+}
