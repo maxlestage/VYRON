@@ -7,6 +7,8 @@ use ../client/curseurs
 use ../client/guide
 use ../client/marge
 use ../client/galerie
+use ../client/taille
+use ../textes
 
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
@@ -429,4 +431,32 @@ test "the gallery goes from one screenshot to the next, and around"
   assert_eq(galerie.update(e galerie.Touche("End")).i 2)
   assert_eq(galerie.update(galerie.update(e galerie.Voir(2)) galerie.Touche("Home")).i 0)
   assert_eq(galerie.update(e galerie.Touche("ArrowRight")).i 1)
+end
+
+test "the performance page shows the opening time by file size, in three languages"
+  fr = client.get("/performance").body
+  assert(fr.contains("data-component=\"taille\"") "the island")
+  assert(fr.contains("Et quand le fichier grossit ?") "its title in French")
+  assert(fr.contains("1 million de lignes") "the sizes")
+  assert(client.get("/en/performance").body.contains("And when the file grows?") "in English")
+  assert(client.get("/es/performance").body.contains("¿Y cuando el archivo crece?") "in Spanish")
+  ["fr" "en" "es"].each { |l|
+    t = textes.textes(l).taille
+    assert_eq(len(t.tailles) 4)
+    assert(t.tailles[3].refus "the biggest file is refused")
+    assert(t.tailles[3].message.contains("64") "with the real limit")
+  }
+end
+
+test "the size island chooses a size, with the arrows too, and keeps its bars in their scale"
+  t = {tailles: [{nom: "a"} {nom: "b"} {nom: "c"} {nom: "d"}]}
+  e = taille.init({textes: t})
+  assert_eq(e.choisi 2)
+  assert_eq(taille.update(e taille.Choisir(0)).choisi 0)
+  assert_eq(taille.update(e taille.Touche("ArrowRight")).choisi 3)
+  assert_eq(taille.update(taille.update(e taille.Touche("ArrowRight")) taille.Touche("ArrowRight")).choisi 3)
+  assert_eq(taille.update(taille.update(e taille.Choisir(0)) taille.Touche("ArrowLeft")).choisi 0)
+  assert_eq(taille.update(e taille.Touche("ArrowUp")).choisi 1)
+  assert_eq(taille.largeur(250 500) 50)
+  assert_eq(taille.largeur(900 500) 100)
 end

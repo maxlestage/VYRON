@@ -353,11 +353,29 @@ fr = {
   mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, processeur Xeon à 4 cœurs virtuels, sans carte graphique (rendu logiciel). Mesuré le 5 décembre 2026 ; les chiffres seront remesurés à chaque phase."
   mesures: [
     {valeur: "155" unite: "ms" nom: "Interface dessinée" detail: "Objectif : moins de 2 s, atteint 13 fois plus vite." part: 8}
-    {valeur: "520" unite: "ms" nom: "Un fichier d'un million de lignes" detail: "65 Mo, ouvert et coloré, lancement de VYRON compris." part: 0}
+    {valeur: "470" unite: "ms" nom: "Un fichier d'un million de lignes" detail: "62 Mo, ouvert et coloré, lancement de VYRON compris." part: 0}
     {valeur: "158" unite: "Mo" nom: "Mémoire, fenêtre ouverte" detail: "Rendu sans carte graphique, le cas le moins favorable." part: 0}
-    {valeur: "327" unite: "Mo" nom: "Mémoire, avec ce million de lignes" detail: "Le texte entier reste en mémoire, prêt à être édité." part: 0}
+    {valeur: "325" unite: "Mo" nom: "Mémoire, avec ce million de lignes" detail: "Le texte entier reste en mémoire, prêt à être édité." part: 0}
     {valeur: "25,6" unite: "Mo" nom: "Le programme entier" detail: "Un seul exécutable, sans moteur de navigateur." part: 0}
   ]
+  taille_titre: "Et quand le fichier grossit ?"
+  taille_lead: "Choisissez une taille : le temps qu'a mis VYRON pour afficher le texte, lancement compris, puis la mémoire utilisée. Même machine, même méthode."
+  taille: {
+    label: "Ouverture d'un fichier selon sa taille"
+    choisir: "Taille du fichier"
+    temps: "Texte affiché"
+    memoire: "Mémoire"
+    mo: "Mo"
+    echelle_ms: 500
+    echelle_mo: 400
+    reference: "Médiane de cinq lancements de VYRON 0.1 (commit 512c57d). Tailles comptées comme VYRON les compte : 1 Mo = 1 048 576 octets."
+    tailles: [
+      {nom: "10 000 lignes" poids: "0,57 Mo" refus: false ms: 211 mo: 162 message: "" note: "À peine plus que la fenêtre vide, qui occupe 158 Mo."}
+      {nom: "100 000 lignes" poids: "6 Mo" refus: false ms: 263 mo: 174 message: "" note: "Dix fois plus de lignes, une cinquantaine de millisecondes de plus."}
+      {nom: "1 million de lignes" poids: "62 Mo" refus: false ms: 468 mo: 325 message: "" note: "Le texte entier reste en mémoire, coloré et prêt à être édité."}
+      {nom: "3 millions de lignes" poids: "194 Mo" refus: true ms: 0 mo: 155 message: "« l3m.rs est trop volumineux (193.6 Mo, la limite est de 64 Mo). » VYRON l'écrit dans la barre d'état au lieu de se figer." note: "Rien n'est chargé et l'interface reste réactive. La limite se règle dans les paramètres, de 1 à 4096 Mo : Taille maximale d'un fichier."}
+    ]
+  }
   perf_note: "Ce sont des objectifs à mesurer, pas des performances garanties dès la première version."
   sec_eyebrow: "Sécurité et confidentialité"
   sec_titre: "Vos données restent chez vous."
@@ -786,11 +804,29 @@ en = {
   mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, Xeon processor with 4 virtual cores, no graphics card (software rendering). Measured on December 5, 2026; the numbers will be measured again at every phase."
   mesures: [
     {valeur: "155" unite: "ms" nom: "Interface drawn" detail: "Target: under 2 s, met 13 times faster." part: 8}
-    {valeur: "520" unite: "ms" nom: "A file of a million lines" detail: "65 MB, opened and highlighted, VYRON's launch included." part: 0}
+    {valeur: "470" unite: "ms" nom: "A file of a million lines" detail: "62 MB, opened and highlighted, VYRON's launch included." part: 0}
     {valeur: "158" unite: "MB" nom: "Memory, window open" detail: "Drawn without a graphics card, the least favorable case." part: 0}
-    {valeur: "327" unite: "MB" nom: "Memory, with that million lines" detail: "The whole text stays in memory, ready to edit." part: 0}
+    {valeur: "325" unite: "MB" nom: "Memory, with that million lines" detail: "The whole text stays in memory, ready to edit." part: 0}
     {valeur: "25.6" unite: "MB" nom: "The whole program" detail: "A single executable, no browser engine." part: 0}
   ]
+  taille_titre: "And when the file grows?"
+  taille_lead: "Pick a size: the time VYRON took to show the text, launch included, then the memory it used. Same machine, same method."
+  taille: {
+    label: "Opening a file, by size"
+    choisir: "File size"
+    temps: "Text on screen"
+    memoire: "Memory"
+    mo: "MB"
+    echelle_ms: 500
+    echelle_mo: 400
+    reference: "Median of five launches of VYRON 0.1 (commit 512c57d). Sizes counted the way VYRON counts them: 1 MB = 1,048,576 bytes."
+    tailles: [
+      {nom: "10,000 lines" poids: "0.57 MB" refus: false ms: 211 mo: 162 message: "" note: "Barely more than the empty window, which takes 158 MB."}
+      {nom: "100,000 lines" poids: "6 MB" refus: false ms: 263 mo: 174 message: "" note: "Ten times more lines, about fifty milliseconds more."}
+      {nom: "1 million lines" poids: "62 MB" refus: false ms: 468 mo: 325 message: "" note: "The whole text stays in memory, highlighted and ready to edit."}
+      {nom: "3 million lines" poids: "194 MB" refus: true ms: 0 mo: 155 message: "“l3m.rs is too large (193.6 MB, the limit is 64 MB).” VYRON says so in the status bar instead of freezing." note: "Nothing is loaded and the interface stays responsive. The limit can be set in the settings, from 1 to 4096 MB: Largest file to open."}
+    ]
+  }
   perf_note: "These are targets to measure, not performance guaranteed from the first version."
   sec_eyebrow: "Security and privacy"
   sec_titre: "Your data stays with you."
@@ -1219,11 +1255,29 @@ es = {
   mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, procesador Xeon con 4 núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el 5 de diciembre de 2026; las cifras se volverán a medir en cada fase."
   mesures: [
     {valeur: "155" unite: "ms" nom: "Interfaz dibujada" detail: "Objetivo: menos de 2 s, alcanzado 13 veces más rápido." part: 8}
-    {valeur: "520" unite: "ms" nom: "Un archivo de un millón de líneas" detail: "65 MB, abierto y coloreado, arranque de VYRON incluido." part: 0}
+    {valeur: "470" unite: "ms" nom: "Un archivo de un millón de líneas" detail: "62 MB, abierto y coloreado, arranque de VYRON incluido." part: 0}
     {valeur: "158" unite: "MB" nom: "Memoria, ventana abierta" detail: "Dibujado sin tarjeta gráfica, el caso menos favorable." part: 0}
-    {valeur: "327" unite: "MB" nom: "Memoria, con ese millón de líneas" detail: "Todo el texto queda en memoria, listo para editar." part: 0}
+    {valeur: "325" unite: "MB" nom: "Memoria, con ese millón de líneas" detail: "Todo el texto queda en memoria, listo para editar." part: 0}
     {valeur: "25,6" unite: "MB" nom: "El programa entero" detail: "Un solo ejecutable, sin motor de navegador." part: 0}
   ]
+  taille_titre: "¿Y cuando el archivo crece?"
+  taille_lead: "Elige un tamaño: el tiempo que tardó VYRON en mostrar el texto, arranque incluido, y después la memoria usada. Misma máquina, mismo método."
+  taille: {
+    label: "Abrir un archivo según su tamaño"
+    choisir: "Tamaño del archivo"
+    temps: "Texto en pantalla"
+    memoire: "Memoria"
+    mo: "MB"
+    echelle_ms: 500
+    echelle_mo: 400
+    reference: "Mediana de cinco arranques de VYRON 0.1 (commit 512c57d). Tamaños contados como los cuenta VYRON: 1 MB = 1 048 576 bytes."
+    tailles: [
+      {nom: "10 000 líneas" poids: "0,57 MB" refus: false ms: 211 mo: 162 message: "" note: "Apenas más que la ventana vacía, que ocupa 158 MB."}
+      {nom: "100 000 líneas" poids: "6 MB" refus: false ms: 263 mo: 174 message: "" note: "Diez veces más líneas, unos cincuenta milisegundos más."}
+      {nom: "1 millón de líneas" poids: "62 MB" refus: false ms: 468 mo: 325 message: "" note: "Todo el texto queda en memoria, coloreado y listo para editar."}
+      {nom: "3 millones de líneas" poids: "194 MB" refus: true ms: 0 mo: 155 message: "«l3m.rs es demasiado grande (193.6 MB, el límite es 64 MB).» VYRON lo dice en la barra de estado en lugar de congelarse." note: "No se carga nada y la interfaz sigue respondiendo. El límite se ajusta en la configuración, de 1 a 4096 MB: Tamaño máximo de un archivo."}
+    ]
+  }
   perf_note: "Son objetivos que medir, no un rendimiento garantizado desde la primera versión."
   sec_eyebrow: "Seguridad y privacidad"
   sec_titre: "Tus datos se quedan contigo."
