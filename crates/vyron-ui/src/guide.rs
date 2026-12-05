@@ -416,27 +416,17 @@ mod tests {
 
     #[test]
     fn search_by_name_id_or_keys() {
-        assert!(matches(
-            "ren",
-            "Rename the Symbol",
-            "editor.rename",
-            Some("F2")
-        ));
-        assert!(matches(
-            "f2",
-            "Rename the Symbol",
-            "editor.rename",
-            Some("F2")
-        ));
+        assert!(matches("ren", "Rename Symbol", "editor.rename", Some("F2")));
+        assert!(matches("f2", "Rename Symbol", "editor.rename", Some("F2")));
         assert!(matches(
             "symbol rename",
-            "Rename the Symbol",
+            "Rename Symbol",
             "editor.rename",
             None
         ));
         assert!(!matches(
             "git",
-            "Rename the Symbol",
+            "Rename Symbol",
             "editor.rename",
             Some("F2")
         ));
@@ -445,8 +435,8 @@ mod tests {
 
     #[test]
     fn best_first() {
-        assert!(rank("ren", "Rename the Symbol", Some("F2")) < rank("ren", "Preferences", None));
-        assert_eq!(rank("f2", "Rename the Symbol", Some("F2")), 0);
+        assert!(rank("ren", "Rename Symbol", Some("F2")) < rank("ren", "Preferences", None));
+        assert_eq!(rank("f2", "Rename Symbol", Some("F2")), 0);
     }
 
     #[test]

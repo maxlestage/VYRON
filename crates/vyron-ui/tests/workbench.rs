@@ -397,11 +397,11 @@ fn the_guide_explains_each_topic_and_every_shortcut() {
     h.get_by_label("VYRON guide");
     h.get_by_label_contains("Understanding the code").click();
     h.run();
-    h.get_by_label("Rename the Symbol");
+    h.get_by_label("Rename Symbol");
     h.get_by_label("F2");
     h.get_by_label_contains("Every shortcut").click();
     h.run();
-    h.get_by_label("Open the Guide");
+    h.get_by_label("Open Guide");
     // F1 again closes it.
     h.state_mut().run(CommandId::ShowGuide);
     h.run();
