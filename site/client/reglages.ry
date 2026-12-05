@@ -1,0 +1,149 @@
+# The preferences of VYRON (Ctrl+,): the real settings, by part, with a
+# search; each one can be changed here, and the file that VYRON keeps,
+# config.toml, is written beside them. As in VYRON, it only holds what
+# differs from the defaults: a setting put back disappears from it.
+
+type Message = Cherche(texte) | Rubrique(k) | Moins(i) | Plus(i) | Basculer(i) | Choix(i) | Retablir(i) | Tout | Touche(nom)
+
+fn _defauts(t) = t.reglages.map { |r| r.defaut }
+
+fn init(props) = {t: props.textes q: "" rubrique: 0 valeurs: _defauts(props.textes)}
+
+fn _changer(etat i f) = {..etat valeurs: etat.valeurs.enumerate.map { |[j v]| if j == i then f(v) else v }}
+
+fn _reglage(etat i) = etat.t.reglages[i]
+
+fn update(etat message) = match message
+  Cherche(texte) -> {..etat q: texte}
+  Rubrique(k) -> {..etat rubrique: k q: ""}
+  Moins(i) -> do
+    r = _reglage(etat i)
+    _changer(etat i) { |v| max(v - r.pas r.min) }
+  end
+  Plus(i) -> do
+    r = _reglage(etat i)
+    _changer(etat i) { |v| min(v + r.pas r.max) }
+  end
+  Basculer(i) -> _changer(etat i) { |v| 1 - v }
+  Choix(i) -> do
+    r = _reglage(etat i)
+    _changer(etat i) { |v| if v >= r.max then r.min else v + 1 }
+  end
+  Retablir(i) -> _changer(etat i) { |_| _reglage(etat i).defaut }
+  Tout -> {..etat valeurs: _defauts(etat.t)}
+  Touche("Escape") -> {..etat q: ""}
+  Touche(_) -> etat
+end
+
+# Whether a setting matches what is looked for: every word somewhere in its
+# name, its help or its key.
+fn _correspond(q r) = do
+  meule = lower(r.titre + " " + r.aide + " " + r.cle)
+  lower(q).split(" ").filter { |m| m != "" }.all { |m| meule.contains(m) }
+end
+
+# The places of the settings shown: those found, or those of the part chosen
+# (the first part holds the settings changed the most).
+fn visibles(etat) = do
+  q = trim(etat.q)
+  etat.t.reglages.enumerate.filter { |[_ r]|
+    if q != "" then _correspond(q r)
+    else if etat.rubrique == 0 then r.courant
+    else r.rubrique == etat.rubrique
+  }.map { |[i _]| i }
+end
+
+# The places of the settings that differ from their default.
+fn changes(etat) = etat.valeurs.enumerate.filter { |[i v]| v != _reglage(etat i).defaut }.map { |[i _]| i }
+
+# A value as the TOML file writes it.
+fn valeur_toml(etat r v) = match r.sorte
+  "bool" -> if v == 1 then "true" else "false"
+  "choix" -> "\"" + etat.t.langues[v] + "\""
+  _ -> if r.flottant then text(v / r.div) else text(v)
+end
+
+# The lines of config.toml: a table for each part, with what differs only.
+fn fichier(etat) = changes(etat).fold({table: "" lignes: []}) { |acc i|
+  r = _reglage(etat i)
+  morceaux = r.cle.split(".")
+  n = len(morceaux)
+  table = morceaux.take(n - 1).fold("") { |a m| if a == "" then m else a + "." + m }
+  ligne = morceaux[n - 1] + " = " + valeur_toml(etat r etat.valeurs[i])
+  entete = if table == acc.table then [] else (if len(acc.lignes) == 0 then [] else [""]) + ["[" + table + "]"]
+  {table: table lignes: acc.lignes + entete + [ligne]}
+}.lignes
+
+# ── Drawing ─────────────────────────────────────────────────────────────
+
+fn _montrer(etat r v) = match r.sorte
+  "choix" -> etat.t.noms_langues[v]
+  _ -> if r.flottant then text(v / r.div) else text(v)
+end
+
+fn _controle(etat i r v) = match r.sorte
+  "bool" -> button({type: "button" class: (if v == 1 then "rg-switch on" else "rg-switch") role: "switch" "aria-checked": (if v == 1 then "true" else "false") "aria-label": r.titre on_click: Basculer(i)}, [span({class: "rg-knob"}, [])])
+  "nombre" -> div({class: "rg-num" role: "group" "aria-label": r.titre}, [
+    button({type: "button" class: "rg-step" "aria-label": etat.t.moins title: etat.t.moins disabled: v <= r.min on_click: Moins(i)}, ["−"])
+    h("output" {class: "rg-val"}, [_montrer(etat r v)])
+    button({type: "button" class: "rg-step" "aria-label": etat.t.plus title: etat.t.plus disabled: v >= r.max on_click: Plus(i)}, ["+"])
+  ])
+  "choix" -> button({type: "button" class: "rg-choice" "aria-label": r.titre + " : " + _montrer(etat r v) on_click: Choix(i)}, [_montrer(etat r v) span({class: "rg-caret" "aria-hidden": "true"}, ["▾"])])
+  _ -> h("code" {class: "rg-fixed"}, [r.fixe])
+end
+
+fn _ligne(etat i) = do
+  r = _reglage(etat i)
+  v = etat.valeurs[i]
+  change = v != r.defaut
+  li({class: (if change then "rg-row changed" else "rg-row")}, [
+    div({class: "rg-text"}, [
+      strong([r.titre])
+      span({class: "rg-help"}, [r.aide])
+      h("code" {class: "rg-key"}, [r.cle])
+    ])
+    div({class: "rg-ctl"}, [_controle(etat i r v)] + (if change then [button({type: "button" class: "rg-reset" title: etat.t.retablir "aria-label": etat.t.retablir + " : " + r.titre on_click: Retablir(i)}, ["↺"])] else []))
+  ])
+end
+
+fn _contenu(t n lignes) =
+  if n == 0 then [span({class: "rg-comment"}, [t.vide])]
+  else lignes.map { |l| if slice(l 0 1) == "[" then span({class: "rg-table"}, [l]) else span({class: "rg-line"}, [l]) }
+
+fn view(etat) = do
+  t = etat.t
+  q = trim(etat.q)
+  vus = visibles(etat)
+  lignes = fichier(etat)
+  n = len(changes(etat))
+  div({class: "chercher reglages" role: "region" "aria-label": t.label}, [
+    div({class: "gd-head"}, [
+      h("kbd", ["Ctrl"]) h("kbd", [","])
+      strong([t.titre])
+    ])
+    div({class: "ch-bar"}, [
+      div({class: "ch-row"}, [
+        h("input" {type: "search" class: "ch-field" value: etat.q placeholder: t.recherche "aria-label": t.recherche autocomplete: "off" spellcheck: "false" on_input: Cherche on_keydown: Touche})
+      ])
+      div({class: "gd-tabs"}, t.rubriques.enumerate.map { |[k nom]|
+        actif = q == "" and etat.rubrique == k
+        button({type: "button" class: (if actif then "gd-tab on" else "gd-tab") "aria-pressed": (if actif then "true" else "false") on_click: Rubrique(k)}, [nom])
+      })
+    ])
+    div({class: "rg-body"}, [
+      if len(vus) == 0 then p({class: "gd-count" role: "status"}, [t.aucun])
+      else h("ul" {class: "rg-list"}, vus.map { |i| _ligne(etat i) })
+    ])
+    div({class: "rg-file"}, [
+      div({class: "rg-file-head"}, [
+        h("code", [t.fichier])
+        span({class: "rg-count" role: "status"}, [if n == 0 then t.aucun_change else if n == 1 then t.un_change else t.n_changes |> replace("\{n}" text(n))])
+        if n > 0 then button({type: "button" class: "ch-reset" on_click: Tout}, [t.tout]) else span([])
+      ])
+      h("pre" {class: "rg-toml" "aria-label": t.fichier}, [h("code", _contenu(t n lignes))])
+      p({class: "rg-where"}, [t.ou])
+    ])
+  ])
+end
+
+component = {name: "reglages" init update view}

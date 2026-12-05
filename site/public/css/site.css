@@ -917,6 +917,44 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 @keyframes m-fill { from { transform: scaleX(0); } }
 @supports (animation-timeline: view()) { .m-fill { animation: m-fill linear both; animation-timeline: view(); animation-range: entry 20% cover 45%; } }
 
+/* The preferences island */
+.rg-body { max-height: 430px; overflow-y: auto; overscroll-behavior: contain; }
+.rg-list { margin: 0; padding: 0; list-style: none; }
+.rg-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 14px; align-items: center; padding: 12px 14px; border-top: 1px solid var(--line); }
+.rg-row:first-child { border-top: 0; }
+.rg-row.changed { box-shadow: inset 3px 0 0 var(--cyan); background: rgba(124,248,255,.04); }
+.rg-text { display: grid; gap: 3px; min-width: 0; }
+.rg-text strong { font-size: .92rem; color: var(--text); }
+.rg-help { font-size: .82rem; line-height: 1.45; color: var(--muted); }
+.rg-key { font: .74rem var(--mono); color: var(--dim); overflow-wrap: anywhere; }
+.rg-ctl { display: flex; align-items: center; gap: 6px; justify-self: end; }
+.rg-switch { position: relative; flex: none; width: 42px; height: 24px; padding: 0; border-radius: 99px; border: 1px solid var(--line-2); background: rgba(255,255,255,.08); cursor: pointer; transition: background .2s, border-color .2s; }
+.rg-knob { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform .2s var(--ease), background .2s; }
+.rg-switch.on { background: rgba(124,248,255,.28); border-color: var(--cyan); }
+.rg-switch.on .rg-knob { transform: translateX(18px); background: var(--cyan); }
+.rg-num { display: flex; align-items: center; border: 1px solid var(--line-2); border-radius: 10px; overflow: hidden; }
+.rg-step { width: 32px; height: 32px; border: 0; background: rgba(255,255,255,.04); color: var(--text); font: 600 1rem var(--sans); cursor: pointer; }
+.rg-step:hover:not(:disabled) { background: rgba(124,248,255,.14); }
+.rg-step:disabled { color: var(--dim); cursor: default; opacity: .5; }
+.rg-val { min-width: 3.4em; text-align: center; font: 600 .84rem var(--mono); color: var(--text); font-variant-numeric: tabular-nums; }
+.rg-choice { display: inline-flex; gap: 8px; align-items: center; min-height: 32px; padding: 4px 10px; border-radius: 10px; border: 1px solid var(--line-2); background: rgba(255,255,255,.04); color: var(--text); font: 500 .84rem var(--sans); cursor: pointer; }
+.rg-caret { color: var(--muted); font-size: .7rem; }
+.rg-fixed { max-width: 12em; font: .74rem var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-reset { width: 28px; height: 28px; border-radius: 8px; border: 1px solid var(--line-2); background: none; color: var(--cyan); cursor: pointer; }
+.rg-switch:focus-visible, .rg-step:focus-visible, .rg-choice:focus-visible, .rg-reset:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.rg-file { display: grid; gap: 8px; padding: 12px 14px 14px; border-top: 1px solid var(--line); background: rgba(0,0,0,.18); }
+.rg-file-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+.rg-file-head code { font: 600 .84rem var(--mono); color: var(--cyan); }
+.rg-count { flex: 1; color: var(--muted); font-size: .8rem; }
+.rg-toml { margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #0a0b12; overflow-x: auto; }
+.rg-toml code { display: grid; font: .8rem/1.6 var(--mono); }
+.rg-line, .rg-table, .rg-comment { display: block; min-height: 1.6em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rg-line { color: var(--text); }
+.rg-table { color: var(--violet); font-weight: 700; }
+.rg-comment { color: var(--dim); }
+.rg-where { margin: 0; color: var(--dim); font-size: .76rem; line-height: 1.5; overflow-wrap: anywhere; }
+@media (max-width: 420px) { .rg-row { grid-template-columns: minmax(0, 1fr); } .rg-ctl { justify-self: start; } }
+
 /* Test builds of VYRON */
 .tryout { display: grid; gap: 20px; align-items: start; }
 .tryout > * { min-width: 0; }

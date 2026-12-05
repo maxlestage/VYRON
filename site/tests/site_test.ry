@@ -9,6 +9,7 @@ use ../client/marge
 use ../client/galerie
 use ../client/taille
 use ../client/installer
+use ../client/reglages
 use ../contenu
 use ../textes
 
@@ -171,7 +172,7 @@ test "the features show the comfort of VYRON and its 36 colors, in three languag
   assert(fr.contains("#7cf8ff") "with their colors")
   assert(not fr.contains("Neovim") and not fr.contains("VS Code") "no other editor is proposed")
   assert(client.get("/en/features").body.contains("An interface made for your long days.") "in English")
-  assert(client.get("/es/features").body.contains("Una interfaz hecha para sus jornadas largas.") "in Spanish")
+  assert(client.get("/es/features").body.contains("Una interfaz hecha para tus jornadas largas.") "in Spanish")
   assert_eq(client.get("/static/img/vyron-confort-720.webp").status 200)
 end
 
@@ -498,4 +499,42 @@ test "the install island goes from one system to the next, and around"
   assert_eq(installer.update(installer.update(e installer.Choisir(3)) installer.Touche("ArrowRight")).os 0)
   assert_eq(installer.update(e installer.Touche("End")).os 3)
   assert_eq(installer.update(installer.update(e installer.Choisir(2)) installer.Touche("Home")).os 0)
+end
+
+test "the preferences of VYRON can be tried on the features, in three languages"
+  fr = client.get("/features").body
+  assert(fr.contains("data-component=\"reglages\"") "the island")
+  assert(fr.contains("Chaque réglage expliqué, et un fichier lisible.") "its title in French")
+  assert(client.get("/en/features").body.contains("Every setting explained, and a file you can read.") "in English")
+  assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
+  ["fr" "en" "es"].each { |l|
+    t = contenu.contenu(l).reglages
+    assert_eq(len(t.reglages) 25)
+    assert_eq(len(t.rubriques) 6)
+    assert(t.reglages.any { |r| r.cle == "files.large_file_mb" and r.defaut == 64 and r.max == 4096 } "the limit of the size of a file")
+  }
+end
+
+test "the preferences island writes only what differs from the defaults, by table"
+  t = {
+    langues: ["" "fr" "en" "es"]
+    reglages: [
+      {cle: "appearance.locale" rubrique: 1 sorte: "choix" defaut: 0 min: 0 max: 3 pas: 1 div: 1 flottant: false courant: true titre: "Langue" aide: "" fixe: ""}
+      {cle: "appearance.ui_scale" rubrique: 1 sorte: "nombre" defaut: 100 min: 50 max: 300 pas: 5 div: 100 flottant: true courant: true titre: "Taille" aide: "" fixe: ""}
+      {cle: "editor.tab_size" rubrique: 2 sorte: "nombre" defaut: 4 min: 1 max: 16 pas: 1 div: 1 flottant: false courant: true titre: "Tabulations" aide: "" fixe: ""}
+      {cle: "editor.minimap" rubrique: 2 sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false courant: false titre: "Minimap" aide: "" fixe: ""}
+      {cle: "explorer.file_nesting.enabled" rubrique: 4 sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false courant: false titre: "Imbrication" aide: "" fixe: ""}
+    ]
+  }
+  e = reglages.init({textes: t})
+  assert_eq(reglages.fichier(e), [])
+  e2 = reglages.update(reglages.update(reglages.update(reglages.update(e reglages.Plus(1)) reglages.Basculer(3)) reglages.Choix(0)) reglages.Basculer(4))
+  assert_eq(reglages.fichier(e2), ["[appearance]" "locale = \"fr\"" "ui_scale = 1.05" "" "[editor]" "minimap = false" "" "[explorer.file_nesting]" "enabled = false"])
+  assert_eq(reglages.fichier(reglages.update(e2 reglages.Retablir(1))).take(2), ["[appearance]" "locale = \"fr\""])
+  assert_eq(reglages.fichier(reglages.update(e2 reglages.Tout)), [])
+  assert_eq(reglages.update(reglages.update(e reglages.Moins(2)) reglages.Moins(2)).valeurs[2] 2)
+  assert_eq(reglages.update(e reglages.Plus(2)).valeurs[2] 5)
+  assert_eq(reglages.visibles(e), [0 1 2])
+  assert_eq(reglages.visibles(reglages.update(e reglages.Rubrique(2))), [2 3])
+  assert_eq(reglages.visibles(reglages.update(e reglages.Cherche("map"))), [3])
 end

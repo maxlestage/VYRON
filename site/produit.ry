@@ -22,6 +22,7 @@ use client/guide as guide
 use client/marge as marge
 use client/galerie as galerie
 use client/installer as installer
+use client/reglages as reglages
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
@@ -212,6 +213,21 @@ fn galerie_phase1(lang) = do
   ])
 end
 
+## The preferences of VYRON, to search and change, with the file they write.
+fn preferences(lang) = do
+  c = contenu.contenu(lang)
+  t = textes.textes(lang)
+  sections.bloc("preferences" "section-prefs" [
+    div({class: "split split-prefs"}, [
+      div([
+        sections.intro(t "preferences" c.reglages_eyebrow c.reglages_titre c.reglages_lead false)
+        ul({class: "check-list"} c.reglages_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 4}}, [icones.coche p]) })
+      ])
+      div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(reglages.component {textes: c.reglages})])])
+    ])
+  ])
+end
+
 ## Git in the margin of the editor, to try.
 fn git_marge(lang) = do
   c = contenu.contenu(lang)
@@ -344,7 +360,7 @@ fn _sujet(lang chemin) = do
   t = textes.textes(lang)
   seul = {..t sans_intro: true}
   match chemin
-    "/features" -> [sections.interface(t) confort(lang) sections.moteur(t) sections.comprendre_code(t) sections.recherche(t) sections.projets(t)]
+    "/features" -> [sections.interface(t) confort(lang) preferences(lang) sections.moteur(t) sections.comprendre_code(t) sections.recherche(t) sections.projets(t)]
     "/languages" -> [
       sections.langues(seul)
       sections.bloc("demo" "section-demo" [

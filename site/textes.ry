@@ -718,10 +718,10 @@ en = {
     nouveau_nom: "New name"
     partout: "Rename everywhere"
     annuler: "Cancel"
-    renomme: "Renamed everywhere (changes: \{n}), undone in one step"
+    renomme: "Renamed everywhere (changes: \{n}), undoable in one step"
     invalide: "This name is not valid: letters, digits and _."
     existe: "This name is already taken in this file."
-    corrige_note: "Error fixed: no problem left."
+    corrige_note: "Error fixed: no problems left."
     astuce: "Touch a name (total, price, sum…) to read its help, or the text underlined in red to understand the error."
     aide: "As in VYRON: hover, F12, F2"
     rendre: "Reset the code"
@@ -740,7 +740,7 @@ en = {
     tous: "Replace all"
     aucun: "No results"
     sur: "\{a} of \{b}"
-    faits: "\{n} replaced, undone in one step"
+    faits: "\{n} replaced, undoable in one step"
     aide: "Enter: next match"
     rendre: "Reset the code"
     code_label: "The code being searched"
@@ -799,7 +799,7 @@ en = {
   perf_extra: [["Indexing" "Incremental"] ["Network" "Optional"] ["Offline" "Yes"]]
   mesure_eyebrow: "Measured today"
   mesure_titre: "Numbers, not just promises."
-  mesure_lead: "The targets above, put against the current version of VYRON. Each value is the median of five launches of the release build, timed until the picture is on screen."
+  mesure_lead: "The targets above, set against the current version of VYRON. Each value is the median of five launches of the release build, timed until the picture is on screen."
   mesure_objectif: "of the target"
   mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, Xeon processor with 4 virtual cores, no graphics card (software rendering). Measured on December 5, 2026; the numbers will be measured again at every phase."
   mesures: [
@@ -902,7 +902,7 @@ en = {
   ]
   vie_privee_lead: "What this site keeps about you: nothing."
   vie_privee_texte: [
-    ["No trackers" "This site uses no advertising cookie, no analytics tool, and no font or script loaded from another site."]
+    ["No trackers" "This site uses no advertising cookies, no analytics tools, and no fonts or scripts loaded from another site."]
     ["Local storage" "The theme you try may be kept in your browser (localStorage). The service worker keeps a copy of the pages so that they work offline. None of it leaves your device."]
     ["Technical logs" "The host may keep technical logs (IP address, date, requested page) for the security of the service, for a limited time."]
   ]
@@ -1021,10 +1021,10 @@ es = {
   lsp_eyebrow: "Servidores de lenguaje"
   lsp_titre: "El código explicado mientras escribes."
   lsp_lead: "VYRON arranca el servidor de lenguaje de cada proyecto: rust-analyzer, Pyright, clangd, gopls, TypeScript y una veintena más. Los errores se subrayan antes incluso de compilar, cada nombre tiene su ayuda y un renombrado cambia todo el proyecto sin romper nada. Si falta un servidor, VYRON dice cuál instalar, y cómo."
-  lsp_points: ["Errores en directo, mensaje al final de la línea" "Sugerencias con su documentación" "Firma de la llamada en curso" "Ayuda al pasar sobre un nombre" "Ir a la definición (F12, Ctrl+clic)" "Todos los usos (Mayús+F12)" "Renombrar en todas partes (F2)" "Formato del documento" "Panel de problemas, F8 para el siguiente" "Una guía completa con F1"]
+  lsp_points: ["Errores en directo, mensaje al final de la línea" "Sugerencias con su documentación" "Firma de la llamada en curso" "Ayuda al pasar el ratón sobre un nombre" "Ir a la definición (F12, Ctrl+clic)" "Todos los usos (Mayús+F12)" "Renombrar en todas partes (F2)" "Formato del documento" "Panel de problemas, F8 para el siguiente" "Una guía completa con F1"]
   guide_eyebrow: "Ayuda en todas partes"
   guide_titre: "¿Te pierdes? Pulsa F1."
-  guide_lead: "VYRON explica lo que sabe hacer, donde lo necesita: una guía en ocho temas con F1, todos los atajos con un buscador, consejos en la pantalla de inicio, burbujas de ayuda en los botones. Aquí está la misma guía, con los atajos reales de VYRON."
+  guide_lead: "VYRON explica lo que sabe hacer, donde lo necesitas: una guía en ocho temas con F1, todos los atajos con un buscador, consejos en la pantalla de inicio, burbujas de ayuda en los botones. Aquí está la misma guía, con los atajos reales de VYRON."
   guide_points: ["Guía en ocho temas, con F1" "Cada atajo, buscado por nombre o por tecla" "Un botón «Probar» en cada acción" "Consejos en la pantalla de inicio" "Burbujas de ayuda en los botones" "Todos los atajos se pueden cambiar"]
   curseurs: {
     label: "Varios cursores, como en VYRON"
@@ -1172,7 +1172,7 @@ es = {
     renomme: "Renombrado en todas partes (cambios: \{n}), se deshace en un solo paso"
     invalide: "Este nombre no es válido: letras, cifras y _."
     existe: "Este nombre ya existe en este archivo."
-    corrige_note: "Error corregido: ningún problema."
+    corrige_note: "Error corregido: ya no queda ningún problema."
     astuce: "Toca un nombre (total, precio, suma…) para leer su ayuda, o el texto subrayado en rojo para entender el error."
     aide: "Como en VYRON: pasar el ratón, F12, F2"
     rendre: "Restaurar el código"
@@ -1212,11 +1212,11 @@ es = {
     placeholder: "Escribe un comando…"
     aucune: "Ningún comando coincide."
     executee: "Comando ejecutado:"
-    aide: "Prueba: git, test, tema, ia…"
+    aide: "Prueba: git, pruebas, tema, ia…"
     commandes: [
       ["Archivo: Abrir carpeta" "Ctrl O"] ["Archivo: Proyectos recientes" "Ctrl R"] ["Búsqueda: En todos los archivos" "Ctrl Mayús F"] ["Búsqueda: Ir al símbolo" "Ctrl T"]
       ["Git: Confirmar (commit)" "Ctrl Intro"] ["Git: Cambiar de rama" ""] ["Git: Resolver conflictos" ""] ["Terminal: Nuevo terminal" "Ctrl `"]
-      ["Depurador: Iniciar" "F5"] ["Depurador: Punto de interrupción" "F9"] ["Tests: Ejecutar todo" ""] ["Compilación: Perfil Release" ""]
+      ["Depurador: Iniciar" "F5"] ["Depurador: Punto de interrupción" "F9"] ["Pruebas: Ejecutar todas" ""] ["Compilación: Perfil Release" ""]
       ["IA: Explicar la selección" ""] ["IA: Generar pruebas" ""] ["Tema: Cambiar de tema" ""] ["Extensiones: Explorar el catálogo" ""]
       ["Project Graph: Abrir" ""] ["Code Timeline: Este archivo" ""]
       ["Ir: Ir al archivo" "Ctrl P"] ["Ir: Ir a la línea" "Ctrl G"] ["Edición: Comentar la línea" "Ctrl /"]
@@ -1255,7 +1255,7 @@ es = {
   mesure_note: "VYRON 0.1 (commit 512c57d), Linux x86_64, procesador Xeon con 4 núcleos virtuales, sin tarjeta gráfica (renderizado por software). Medido el 5 de diciembre de 2026; las cifras se volverán a medir en cada fase."
   mesures: [
     {valeur: "155" unite: "ms" nom: "Interfaz dibujada" detail: "Objetivo: menos de 2 s, alcanzado 13 veces más rápido." part: 8}
-    {valeur: "470" unite: "ms" nom: "Un archivo de un millón de líneas" detail: "62 MB, abierto y coloreado, arranque de VYRON incluido." part: 0}
+    {valeur: "470" unite: "ms" nom: "Un archivo de un millón de líneas" detail: "62 MB, abierto y resaltado, arranque de VYRON incluido." part: 0}
     {valeur: "158" unite: "MB" nom: "Memoria, ventana abierta" detail: "Dibujado sin tarjeta gráfica, el caso menos favorable." part: 0}
     {valeur: "325" unite: "MB" nom: "Memoria, con ese millón de líneas" detail: "Todo el texto queda en memoria, listo para editar." part: 0}
     {valeur: "25,6" unite: "MB" nom: "El programa entero" detail: "Un solo ejecutable, sin motor de navegador." part: 0}
@@ -1274,7 +1274,7 @@ es = {
     tailles: [
       {nom: "10 000 líneas" poids: "0,57 MB" refus: false ms: 211 mo: 162 message: "" note: "Apenas más que la ventana vacía, que ocupa 158 MB."}
       {nom: "100 000 líneas" poids: "6 MB" refus: false ms: 263 mo: 174 message: "" note: "Diez veces más líneas, unos cincuenta milisegundos más."}
-      {nom: "1 millón de líneas" poids: "62 MB" refus: false ms: 468 mo: 325 message: "" note: "Todo el texto queda en memoria, coloreado y listo para editar."}
+      {nom: "1 millón de líneas" poids: "62 MB" refus: false ms: 468 mo: 325 message: "" note: "Todo el texto queda en memoria, resaltado y listo para editar."}
       {nom: "3 millones de líneas" poids: "194 MB" refus: true ms: 0 mo: 155 message: "«l3m.rs es demasiado grande (193.6 MB, el límite es 64 MB).» VYRON lo dice en la barra de estado en lugar de congelarse." note: "No se carga nada y la interfaz sigue respondiendo. El límite se ajusta en la configuración, de 1 a 4096 MB: Tamaño máximo de un archivo."}
     ]
   }
@@ -1310,7 +1310,7 @@ es = {
   criteres_titre: "Listo para una primera versión profesional cuando:"
   criteres: ["El editor es plenamente funcional" "Los proyectos se abren y se modifican" "Varios lenguajes son utilizables" "El autocompletado y los diagnósticos funcionan" "El terminal está operativo" "Git está integrado" "La compilación y la ejecución son posibles" "El depurador es utilizable" "Las extensiones se instalan" "macOS, Windows y Linux son compatibles" "La estabilidad y el rendimiento están validados" "La auditoría Rust confirma la arquitectura"]
   dec_eyebrow: "Decisiones técnicas"
-  dec_titre: "Las elecciones están fijadas."
+  dec_titre: "Las decisiones están tomadas."
   dec_lead: "Cinco decisiones, tomadas antes de la primera línea del editor y mantenidas desde entonces: un motor independiente, una arquitectura modular, lo local primero."
   retenu: "Elegida"
   decisions: [
