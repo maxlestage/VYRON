@@ -473,6 +473,8 @@ pub fn show(
         let mut caret_rect = None;
         let mut other_carets = Vec::new();
         let marks = doc.view.marks.clone();
+        let blame = doc.view.blame.clone();
+        let mut blame_hover = None;
         for line in first..last {
             let y = origin.y + line as f32 * row;
             let text = rope.line(line);
@@ -647,10 +649,34 @@ pub fn show(
                 }
             }
 
+            // Who last changed the line of the caret, unless a problem is
+            // written there.
+            if !told
+                && let Some((at, said, details)) = &blame
+                && *at == line
+            {
+                let galley = painter.layout_no_wrap(
+                    said.clone(),
+                    FontId::proportional(options.font_size * 0.8),
+                    mix(colors.background, colors.text_muted, 0.6),
+                );
+                let pos = pos2(
+                    origin.x + laid.galley.size().x + char_w * 4.0,
+                    y + (row - galley.size().y) / 2.0,
+                );
+                blame_hover = Some((Rect::from_min_size(pos, galley.size()), details.clone()));
+                painter.galley(pos, galley, colors.text_muted);
+            }
+
             if line == caret_line {
                 let x = origin.x + laid.x_of(caret_col);
                 caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
             }
+        }
+
+        if let Some((area, details)) = blame_hover {
+            ui.interact(area, id.with("blame"), Sense::hover())
+                .on_hover_text(details);
         }
 
         // Gutter, over the text when it is scrolled to the side.

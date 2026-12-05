@@ -37,6 +37,9 @@ pub struct View {
     pub marks_len: usize,
     /// See `marks_len`.
     pub marks_caret: usize,
+    /// Who last changed the line of the caret: the line, what is written at
+    /// its end, and the details on hover.
+    pub blame: Option<(usize, String, String)>,
 }
 
 /// What a drag of the mouse does.

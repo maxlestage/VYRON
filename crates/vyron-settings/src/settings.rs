@@ -98,6 +98,9 @@ pub struct EditorSettings {
     /// The errors and warnings of the language server are written at the
     /// end of their line.
     pub inline_problems: bool,
+    /// Who last changed the line of the caret, and when, is written at its
+    /// end (from Git).
+    pub inline_blame: bool,
     /// Formats the document with its language server before saving it.
     pub format_on_save: bool,
 }
@@ -117,6 +120,7 @@ impl Default for EditorSettings {
             highlight_occurrences: true,
             auto_close: true,
             inline_problems: true,
+            inline_blame: true,
             format_on_save: false,
         }
     }

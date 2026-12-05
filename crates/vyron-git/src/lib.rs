@@ -5,8 +5,10 @@
 //! reimplemented that could disagree with it. Every call here waits for
 //! git; the interface makes them on a thread of their own.
 
+pub mod blame;
 pub mod diff;
 
+pub use blame::{Blame, Commit};
 pub use diff::{DiffLine, Hunk, HunkKind, diff_lines, unified};
 
 use std::path::{Path, PathBuf};
@@ -293,6 +295,16 @@ impl Repo {
             .next()
             .unwrap_or_default()
             .to_owned())
+    }
+
+    /// Who wrote each line of a file at the last commit; `None` for a file
+    /// that is not in it.
+    pub fn blame(&self, path: &Path) -> Option<Blame> {
+        let rel = self.relative(path)?;
+        let mut c = self.command();
+        c.args(["blame", "--porcelain", "HEAD", "--", &slash(&rel)]);
+        let out = run(c).ok()?;
+        Some(blame::parse(&String::from_utf8_lossy(&out.stdout)))
     }
 
     /// The message of the last commit, to amend it.
@@ -584,6 +596,12 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         run(c).unwrap();
         assert_eq!(repo.head_text(&file).as_deref(), Some("one\ntwo\n"));
         assert_eq!(repo.last_message().as_deref(), Some("first"));
+        let blame = repo.blame(&file).unwrap();
+        assert_eq!(blame.lines, [0, 0]);
+        assert_eq!(blame.commits[0].author, "Test");
+        assert_eq!(blame.commits[0].email, "test@example.com");
+        assert_eq!(blame.commits[0].summary, "first");
+        assert!(repo.blame(&repo.root().join("nowhere.txt")).is_none());
         std::fs::write(&file, "one\n2\n").unwrap();
         let s = repo.status().unwrap();
         assert_eq!(s.files[0].unstaged, Some(Change::Modified));

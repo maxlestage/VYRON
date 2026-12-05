@@ -48,6 +48,8 @@ pub struct DocGit {
     pub commit: Option<String>,
     /// The blocks of lines that changed.
     pub hunks: Arc<Vec<Hunk>>,
+    /// Who wrote each line of the last commit.
+    pub blame: Option<Arc<vyron_git::Blame>>,
     /// The version of the text the blocks were found for.
     version: Option<u64>,
     /// The block whose card is open, from a click in the margin.
@@ -61,7 +63,7 @@ struct Refreshed {
     repo: Option<Repo>,
     status: Result<Status, GitError>,
     /// The text at the last commit of the files asked for.
-    heads: Vec<(PathBuf, Option<String>)>,
+    heads: Vec<(PathBuf, Option<String>, Option<vyron_git::Blame>)>,
 }
 
 /// The Git side of the workbench.
@@ -206,6 +208,68 @@ pub fn update_hunks(doc: &mut Document) {
     }
 }
 
+/// Writes who last changed the line of the caret, for the editor to show.
+pub fn update_blame(doc: &mut Document, enabled: bool, t: &Strings) {
+    doc.view.blame = None;
+    if !enabled || !doc.buffer.selection().is_empty() {
+        return;
+    }
+    let (line, _) = doc.buffer.caret_position();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let commit = match (&doc.git.base, &doc.git.blame) {
+        (Base::New, _) => None,
+        (Base::Head(_), Some(blame)) => match blame.commit_of(&doc.git.hunks, line) {
+            Some(c) => Some(c.clone()),
+            None if vyron_git::blame::old_line(&doc.git.hunks, line).is_none() => None,
+            // A line past the end of what blame read: say nothing.
+            None => return,
+        },
+        _ => return,
+    };
+    let said = match &commit {
+        None => t.blame_uncommitted.to_owned(),
+        Some(c) => {
+            let mut summary: String = c.summary.chars().take(60).collect();
+            if c.summary.chars().count() > 60 {
+                summary.push('…');
+            }
+            format!("{}, {} · {summary}", c.author, ago(t, now - c.time))
+        }
+    };
+    let details = match &commit {
+        None => t.blame_uncommitted.to_owned(),
+        Some(c) => format!(
+            "{}  {} <{}>\n{}\n\n{}",
+            c.short(),
+            c.author,
+            c.email,
+            c.local_time(),
+            c.summary
+        ),
+    };
+    doc.view.blame = Some((line, said, details));
+}
+
+/// How long ago, in words.
+pub fn ago(t: &Strings, secs: i64) -> String {
+    let [now, min, hours, yesterday, days, month, months, year, years] = t.ago;
+    let minutes = secs / 60;
+    let d = secs / 86_400;
+    match () {
+        _ if secs < 60 => now.to_owned(),
+        _ if minutes < 60 => fill(min, &[&minutes]),
+        _ if minutes < 24 * 60 => fill(hours, &[&(minutes / 60)]),
+        _ if d < 2 => yesterday.to_owned(),
+        _ if d < 30 => fill(days, &[&d]),
+        _ if d < 60 => month.to_owned(),
+        _ if d < 365 => fill(months, &[&(d / 30)]),
+        _ if d < 730 => year.to_owned(),
+        _ => fill(years, &[&(d / 365)]),
+    }
+}
+
 /// Puts back the lines of the last commit in place of a block, as one step
 /// of the history.
 pub fn revert_hunk(doc: &mut Document, index: usize) {
@@ -317,7 +381,8 @@ impl Workbench {
                     .filter(|(p, c)| p.starts_with(repo.root()) && (c.is_none() || *c != commit))
                     .map(|(p, _)| {
                         let text = repo.head_text(&p);
-                        (p, text)
+                        let blame = text.as_ref().and_then(|_| repo.blame(&p));
+                        (p, text, blame)
                     })
                     .collect();
                 Refreshed {
@@ -393,7 +458,7 @@ impl Workbench {
                     }
                 }
                 // The texts of the last commit of the open files.
-                for (path, text) in r.heads {
+                for (path, text, blame) in r.heads {
                     let untracked = self.git.mark(&path).is_some_and(|(c, dir)| {
                         !dir && matches!(c, Change::Untracked | Change::Added)
                     });
@@ -408,6 +473,7 @@ impl Workbench {
                             None => Base::Unknown,
                         };
                         d.git.commit = commit.clone();
+                        d.git.blame = blame.map(Arc::new);
                         d.git.version = None;
                     }
                 }
@@ -1414,6 +1480,51 @@ mod tests {
             d.buffer.undo();
             assert_eq!(d.buffer.text(), now, "undone in one step");
         }
+    }
+
+    #[test]
+    fn the_author_of_the_line_follows_the_changes() {
+        let t = vyron_core::Locale::En.strings();
+        assert_eq!(ago(t, 30), "just now");
+        assert_eq!(ago(t, 3 * 3600), "3 h ago");
+        assert_eq!(ago(t, 30 * 3600), "yesterday");
+        assert_eq!(ago(t, 9 * 86_400), "9 days ago");
+        assert_eq!(ago(t, 400 * 86_400), "a year ago");
+        let mut d = doc("a\nb\nc\n", "a\nB\nnew\nc\n");
+        let commit = vyron_git::Commit {
+            hash: "0123456789abcdef".into(),
+            author: "Ada".into(),
+            email: "ada@example.com".into(),
+            time: 0,
+            zone: "+0000".into(),
+            summary: "First lines".into(),
+        };
+        d.git.blame = Some(Arc::new(vyron_git::Blame {
+            commits: vec![commit],
+            lines: vec![0, 0, 0],
+        }));
+        let said = |d: &mut Document, line: usize| {
+            let at = d.buffer.position_at(line, 0);
+            d.buffer.set_caret(at, false);
+            update_blame(d, true, t);
+            d.view.blame.clone().map(|(l, said, _)| (l, said))
+        };
+        let (l, text) = said(&mut d, 3).unwrap();
+        assert_eq!(l, 3);
+        assert!(
+            text.starts_with("Ada, ") && text.ends_with(" · First lines"),
+            "{text}"
+        );
+        assert_eq!(said(&mut d, 1).unwrap().1, "You, not committed yet");
+        assert_eq!(said(&mut d, 2).unwrap().1, "You, not committed yet");
+        assert!(d.view.blame.as_ref().unwrap().2.contains("not committed"));
+        let (_, _, details) = {
+            said(&mut d, 0);
+            d.view.blame.clone().unwrap()
+        };
+        assert!(details.starts_with("01234567  Ada <ada@example.com>\n1970-01-01 00:00 +0000"));
+        update_blame(&mut d, false, t);
+        assert_eq!(d.view.blame, None, "off in the settings");
     }
 
     #[test]

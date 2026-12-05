@@ -1832,8 +1832,10 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         rect
     };
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(editor_rect));
+    let blame = wb.settings.editor.inline_blame;
     let doc = &mut wb.docs[index];
     crate::git::update_hunks(doc);
+    crate::git::update_blame(doc, blame, t);
     crate::lsp::before_editor(wb, &mut left, index);
     let doc = &mut wb.docs[index];
     let label = doc.title();
@@ -3773,6 +3775,14 @@ fn settings_rows(
         t.d_inline_problems,
         "editor.inline_problems",
         |ui| toggle(ui, &mut d.editor.inline_problems, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_inline_blame,
+        t.d_inline_blame,
+        "editor.inline_blame",
+        |ui| toggle(ui, &mut d.editor.inline_blame, colors),
     );
     rows.row(
         ui,
