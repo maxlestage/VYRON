@@ -50,7 +50,8 @@ fn _perdu(l) = {
 ## language, the address typed carried after the #; that page puts it back in
 ## the address bar, so the page suggested is found from it. Never for an
 ## address that is already a 404 page: no loop.
-aiguillage = raw("<script>var p=location.pathname,m=p.match(/^([/][^/]+)?[/](en|es)[/]/);if(m&&!/404[.]html$/.test(p))location.replace(m[0]+\"404.html#\"+p+location.search)</script>")
+fn _aiguillage(page fin) = raw("<script>var p=location.pathname,m=p.match(/^([/][^/]+)?[/](en|es)[/]/);if(m&&!/" + fin + "$/.test(p))location.replace(m[0]+\"" + page + "#\"+p+location.search)</script>")
+aiguillage = _aiguillage("404.html" "404[.]html")
 retour = raw("<script>if(location.hash.slice(0,2)==\"#/\")history.replaceState(null,\"\",location.hash.slice(1))</script>")
 
 fn introuvable(lang) = do
@@ -74,16 +75,29 @@ fn introuvable(lang) = do
 end
 
 ## What the service worker shows when there is no network and the page was never visited.
+## What the service worker keeps from the start, in every language: each page
+## and the offline one, so that the pages it lists as available really are.
+a_garder = textes.langues.flat_map { |l| ["/" ..contenu.ordre "/offline"].map { |c| textes.lien(l c) } }
+
+## Offline, the service worker shows the French page whatever the address: for
+## an address in English or Spanish, it goes to the offline page of that
+## language, which puts the address back, so that “Try again” loads it again.
+hors_ligne_aiguillage = _aiguillage("offline" "offline")
+
 fn hors_ligne(lang) = do
   t = textes.textes(lang)
   autres = textes.langues.filter { |l| l != lang }.map { |l| textes.textes(l) }
   mise_en_page.document(lang "/offline" mise_en_page.reglages({title: Some("{t.hors_ligne_titre} · VYRON")}) [
     section({class: "section not-found offline"}, [
+      if lang == "fr" then hors_ligne_aiguillage else retour
       div({class: "wrap narrow center"}, [
         div({class: "off-orb" "aria-hidden": "true"}, [span({class: "off-wave w1"}, []) span({class: "off-wave w2"}, []) span({class: "off-wave w3"}, []) span({class: "off-core"}, [icones.logo])])
         h1({class: "section-title"}, [t.hors_ligne_titre])
         p({class: "section-lead"}, [t.hors_ligne_texte])
-        p([a({class: "btn btn-primary btn-shine" href: textes.lien(lang "/")}, [t.hors_ligne_bouton])])
+        div({class: "off-actions"}, [
+          a({class: "btn btn-primary btn-shine" href: ""}, [t.hors_ligne_bouton])
+          a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " t.accueil])
+        ])
         div({class: "off-autres"} autres.map { |x| p([strong([x.hors_ligne_titre]) " " x.hors_ligne_texte]) })
         h2({class: "nf-title"}, [t.hors_ligne_dispo])
         _puces(lang)

@@ -1771,6 +1771,7 @@ body { font-size: 17px; }
 .off-wave.w2 { animation-delay: 1s; }
 .off-wave.w3 { animation-delay: 2s; }
 @keyframes off-wave { 0% { transform: scale(.35); opacity: .9; } 70% { opacity: .15; } 100% { transform: scale(1); opacity: 0; } }
+.off-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 .off-autres { display: grid; gap: 6px; max-width: 560px; margin: 26px auto 0; color: var(--dim); font-size: .85rem; }
 .off-autres strong { color: var(--muted); }
 
