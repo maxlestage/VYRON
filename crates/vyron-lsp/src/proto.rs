@@ -196,6 +196,18 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "references": {},
                 "rename": { "prepareSupport": false },
                 "formatting": {},
+                "codeAction": {
+                    "codeActionLiteralSupport": {
+                        "codeActionKind": { "valueSet": [
+                            "", "quickfix", "refactor", "refactor.extract", "refactor.inline",
+                            "refactor.rewrite", "source", "source.organizeImports",
+                        ] },
+                    },
+                    "isPreferredSupport": true,
+                    "disabledSupport": true,
+                    "dataSupport": true,
+                    "resolveSupport": { "properties": ["edit"] },
+                },
                 "documentSymbol": {
                     "hierarchicalDocumentSymbolSupport": true,
                     "symbolKind": { "valueSet": (1..=26).collect::<Vec<u8>>() },
@@ -260,6 +272,25 @@ pub fn rename(path: &Path, p: Position, name: &str) -> Value {
     v
 }
 
+/// The actions a server offers for a range, with the problems found in it
+/// (as the server sent them).
+pub fn code_action(path: &Path, range: Range, diagnostics: &[Value]) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path) },
+        "range": { "start": position_json(range.start), "end": position_json(range.end) },
+        "context": { "diagnostics": diagnostics, "triggerKind": 1 },
+    })
+}
+
+/// A command of the server, run on the server.
+pub fn execute_command(command: &str, arguments: &Value) -> Value {
+    let mut v = json!({ "command": command });
+    if !arguments.is_null() {
+        v["arguments"] = arguments.clone();
+    }
+    v
+}
+
 /// Formatting a whole document.
 pub fn formatting(path: &Path, tab_size: usize, spaces: bool) -> Value {
     json!({
@@ -295,6 +326,10 @@ pub struct Capabilities {
     pub signature: bool,
     /// It lists the symbols of a document.
     pub symbols: bool,
+    /// It offers actions: fixes, refactorings.
+    pub code_actions: bool,
+    /// It works out the changes of an action once it is chosen.
+    pub resolve_actions: bool,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -342,6 +377,9 @@ pub fn capabilities(result: &Value) -> Capabilities {
         formatting: offered(c, "documentFormattingProvider"),
         signature: offered(c, "signatureHelpProvider"),
         symbols: offered(c, "documentSymbolProvider"),
+        code_actions: offered(c, "codeActionProvider"),
+        resolve_actions: c.pointer("/codeActionProvider/resolveProvider")
+            == Some(&Value::Bool(true)),
         server,
     }
 }
@@ -372,6 +410,8 @@ pub struct Diagnostic {
     pub source: Option<String>,
     /// Its code (`E0308`).
     pub code: Option<String>,
+    /// As the server sent it: given back when asking for its fixes.
+    pub raw: Value,
 }
 
 /// The problems of a file: its path, and them.
@@ -397,6 +437,7 @@ pub fn diagnostics(params: &Value) -> Option<(PathBuf, Vec<Diagnostic>)> {
                     Some(Value::Number(n)) => Some(n.to_string()),
                     _ => None,
                 },
+                raw: d.clone(),
             })
         })
         .collect();
@@ -801,6 +842,72 @@ pub fn locations(result: &Value) -> Vec<Location> {
     }
 }
 
+/// Something a server offers to do at a place: a fix, a refactoring.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodeAction {
+    /// What it does, in the words of the server.
+    pub title: String,
+    /// `quickfix`, `refactor.extract`, `source.organizeImports`…
+    pub kind: String,
+    /// The fix most likely wanted.
+    pub preferred: bool,
+    /// The changes, a `WorkspaceEdit`, when the server already gave them.
+    pub edit: Option<Value>,
+    /// A command to run on the server afterwards: its name and arguments.
+    pub command: Option<(String, Value)>,
+    /// The action as it came, to ask the server for its changes.
+    pub raw: Value,
+}
+
+/// The actions of an answer to `textDocument/codeAction` (or a single one,
+/// resolved), the preferred fixes first; those the server says cannot be
+/// done here are left out.
+pub fn code_actions(result: &Value) -> Vec<CodeAction> {
+    let list = match result {
+        Value::Array(list) => list.as_slice(),
+        Value::Object(_) => std::slice::from_ref(result),
+        _ => &[],
+    };
+    let command = |c: &Value| -> Option<(String, Value)> {
+        Some((
+            c.get("command")?.as_str()?.to_owned(),
+            c.get("arguments").cloned().unwrap_or(Value::Null),
+        ))
+    };
+    let mut out: Vec<CodeAction> = list
+        .iter()
+        .filter(|a| a.get("disabled").is_none())
+        .filter_map(|a| {
+            let title = a.get("title")?.as_str()?.to_owned();
+            // A bare `Command`: its `command` is a name.
+            if a.get("command").is_some_and(Value::is_string) {
+                return Some(CodeAction {
+                    title,
+                    kind: String::new(),
+                    preferred: false,
+                    edit: None,
+                    command: command(a),
+                    raw: a.clone(),
+                });
+            }
+            Some(CodeAction {
+                title,
+                kind: a
+                    .get("kind")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned(),
+                preferred: a.get("isPreferred").and_then(Value::as_bool) == Some(true),
+                edit: a.get("edit").filter(|e| !e.is_null()).cloned(),
+                command: a.get("command").and_then(command),
+                raw: a.clone(),
+            })
+        })
+        .collect();
+    out.sort_by_key(|a| !a.preferred);
+    out
+}
+
 /// The changes of a `WorkspaceEdit`, file by file.
 pub fn workspace_edit(v: &Value) -> Vec<(PathBuf, Vec<TextEdit>)> {
     let mut out: Vec<(PathBuf, Vec<TextEdit>)> = Vec::new();
@@ -981,6 +1088,46 @@ fn plain(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_code_actions() {
+        let v = json!([
+            { "title": "Extract into variable", "kind": "refactor.extract", "data": { "id": 1 } },
+            { "title": "Import `HashMap`", "kind": "quickfix", "isPreferred": true,
+              "edit": { "changes": { "file:///a.rs": [] } } },
+            { "title": "Inline", "kind": "refactor.inline", "disabled": { "reason": "no" } },
+            { "title": "Run test", "command": "rust-analyzer.runSingle", "arguments": [1] },
+            { "title": "Organize", "kind": "source", "command": { "title": "x", "command": "do" } },
+        ]);
+        let list = code_actions(&v);
+        let titles: Vec<_> = list.iter().map(|a| a.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Import `HashMap`",
+                "Extract into variable",
+                "Run test",
+                "Organize"
+            ]
+        );
+        assert!(list[0].preferred && list[0].edit.is_some());
+        assert_eq!(list[1].edit, None, "to resolve");
+        assert_eq!(list[1].raw["data"]["id"], 1);
+        assert_eq!(
+            list[2].command,
+            Some(("rust-analyzer.runSingle".into(), json!([1])))
+        );
+        assert_eq!(list[3].command, Some(("do".into(), Value::Null)));
+        assert_eq!(list[3].kind, "source");
+        // A resolved action comes alone.
+        let one = code_actions(&json!({ "title": "x", "edit": { "changes": {} } }));
+        assert_eq!(one.len(), 1);
+        assert!(code_actions(&Value::Null).is_empty());
+        assert_eq!(
+            execute_command("do", &Value::Null),
+            json!({ "command": "do" })
+        );
+    }
+
     #[test]
     fn symbols_of_a_tree_and_of_a_list() {
         let tree = json!([{

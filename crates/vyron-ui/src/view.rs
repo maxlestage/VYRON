@@ -2711,6 +2711,7 @@ enum Choice {
     Line(usize, usize),
     Task(usize),
     Symbol(usize),
+    Action(usize),
 }
 
 /// A line of the palette.
@@ -2822,6 +2823,43 @@ fn palette_items(
                 .collect();
             (items, None)
         }
+        Mode::Actions => {
+            let doc = wb.active_document().map(|d| d.id);
+            let Some(actions) = wb.lsp.actions.as_ref().filter(|a| Some(a.doc) == doc) else {
+                return (Vec::new(), None);
+            };
+            let Some(list) = &actions.list else {
+                return (Vec::new(), Some(t.actions_loading.to_owned()));
+            };
+            if list.is_empty() {
+                return (Vec::new(), Some(t.actions_none.to_owned()));
+            }
+            let indexed: Vec<_> = list.iter().enumerate().collect();
+            let items = filter(&state.query, &indexed, |(_, a)| a.title.as_str())
+                .into_iter()
+                .map(|&(i, a)| {
+                    let family = a.kind.split('.').next().unwrap_or_default();
+                    let kind = match family {
+                        "quickfix" => t.action_kinds[0],
+                        "refactor" => t.action_kinds[1],
+                        "source" => t.action_kinds[2],
+                        _ => t.action_kinds[3],
+                    };
+                    Item {
+                        category: format!("{kind}:"),
+                        name: a.title.clone(),
+                        detail: if a.preferred {
+                            "★".into()
+                        } else {
+                            String::new()
+                        },
+                        keys: None,
+                        choice: Choice::Action(i),
+                    }
+                })
+                .collect();
+            (items, None)
+        }
         Mode::Files => {
             let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
                 return (Vec::new(), Some(t.files_no_folder.to_owned()));
@@ -2892,6 +2930,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Line => t.command(CommandId::GoToLine),
         Mode::Tasks => t.tasks_hint,
         Mode::Symbols => t.symbols_hint,
+        Mode::Actions => t.actions_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -3092,6 +3131,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                 }
             }
             Choice::Symbol(i) => wb.lsp_go_to_symbol(i),
+            Choice::Action(i) => wb.lsp_run_action(i),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {
                     wb.run_task(task);
@@ -3945,6 +3985,57 @@ mod tests {
         assert_eq!(human_size(12), "12 B");
         assert_eq!(human_size(2048), "2.0 KB");
         assert_eq!(human_size(5 * 1024 * 1024 + 1), "5.0 MB");
+    }
+
+    #[test]
+    fn code_actions_are_listed_by_kind() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let t = wb.strings();
+        wb.new_document();
+        let doc = wb.docs[0].id;
+        let mut state = PaletteState {
+            mode: Mode::Actions,
+            ..PaletteState::default()
+        };
+        wb.lsp.actions = Some(crate::lsp::Actions {
+            doc,
+            server: 0,
+            list: None,
+        });
+        assert_eq!(
+            palette_items(&mut wb, &mut state, t).1.as_deref(),
+            Some(t.actions_loading)
+        );
+        let list = vyron_lsp::proto::code_actions(&vyron_lsp::json!([
+            { "title": "Extract into function", "kind": "refactor.extract" },
+            { "title": "Add missing `;`", "kind": "quickfix", "isPreferred": true },
+            { "title": "Organize imports", "kind": "source.organizeImports" },
+            { "title": "Run", "command": "run" },
+        ]));
+        wb.lsp.actions.as_mut().unwrap().list = Some(list);
+        let (items, _) = palette_items(&mut wb, &mut state, t);
+        let shown: Vec<_> = items
+            .iter()
+            .map(|i| (i.category.as_str(), i.name.as_str(), i.detail.as_str()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                ("Fix:", "Add missing `;`", "★"),
+                ("Refactor:", "Extract into function", ""),
+                ("File:", "Organize imports", ""),
+                ("Action:", "Run", ""),
+            ]
+        );
+        state.query = "extract".into();
+        let (items, _) = palette_items(&mut wb, &mut state, t);
+        assert_eq!(items[0].choice, Choice::Action(1));
+        wb.lsp.actions.as_mut().unwrap().list = Some(Vec::new());
+        assert_eq!(
+            palette_items(&mut wb, &mut state, t).1.as_deref(),
+            Some(t.actions_none)
+        );
     }
 
     #[test]

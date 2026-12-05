@@ -98,6 +98,7 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 - **Suggestions** pendant que vous tapez (ou `Ctrl+Espace`), avec la documentation à côté ; `Entrée` ou `Tab` insère, et le premier paramètre est sélectionné pour être remplacé. La signature de l'appel s'affiche sur `(`.
 - **Aller à la définition** : `F12` ou `Ctrl+clic`. **Toutes les utilisations** : `Maj+F12`. **Renommer partout** : `F2`. **Mettre en forme** : `Maj+Alt+F`, ou à chaque enregistrement (*Mettre en forme à l'enregistrement* dans les préférences ; sans serveur prêt, le fichier est enregistré tel quel). **Aide du symbole** : laisser la souris sur un nom, ou `Ctrl+I`.
 - **Aller au symbole** (`Ctrl+R`) : les fonctions, types, champs… du fichier, dans son ordre et en retrait ; tapez quelques lettres, `Entrée` y va.
+- **Actions de code** (`Ctrl+.`) : ce que le serveur propose au curseur ou pour la sélection, les corrections des problèmes d'abord : importer un nom, ajouter un `;` manquant, extraire une fonction, organiser les imports… Ses modifications sont appliquées, en une étape à annuler dans chaque fichier.
 - **Revenir en arrière, aller en avant** (`Alt+←`, `Alt+→` ; `Ctrl+-`, `Ctrl+Maj+-` sur macOS ; ou les boutons latéraux de la souris) : après une définition, un symbole, une ligne, un autre fichier, un clic plus bas, retour là où était le curseur. Taper du texte n'est pas un saut.
 - Si le serveur d'un langage n'est pas installé, la barre d'état le dit ; un clic montre quoi installer, avec la commande à copier ou à lancer directement dans le terminal.
 

@@ -569,7 +569,8 @@ fn files_save_themselves_when_asked_to() {
 
     // After a delay: written once the typing stops, the spaces kept, no message.
     h.state_mut().run(CommandId::ToggleAutoSave);
-    h.run();
+    // One frame only: a longer run could reach the delay before the typing.
+    h.run_steps(1);
     assert_eq!(h.state().settings().files.auto_save, AutoSave::AfterDelay);
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("1 s after the last change"), "{said}");
