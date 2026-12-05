@@ -82,7 +82,8 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 ### Git in the editor
 
 - **In the margin**: a green bar for added lines, a blue one for changed lines, a red triangle where lines were removed. Hover it for a hint; a click opens a card with the old lines, a button to put them back, and the full differences. `Alt+F5` and `Alt+Shift+F5` jump from one change to the next.
-- **The Git view** (`Ctrl+Shift+G`, or a click on the branch in the status bar): the branch with what is ahead (↑) and behind (↓), the staged files and the others. `+` stages, `−` unstages, the arrow discards (after a question). A click shows the differences, a double click opens the file. Write the message, `Ctrl+Enter` commits (everything, when nothing is staged); *Amend the last commit* is one tick away. The `?` button explains each step.
+- **The Git view** (`Ctrl+Shift+G`): the branch with what is ahead (↑) and behind (↓), the staged files and the others. `+` stages, `−` unstages, the arrow discards (after a question). A click shows the differences, a double click opens the file. Write the message, `Ctrl+Enter` commits (everything, when nothing is staged); *Amend the last commit* is one tick away. The `?` button explains each step.
+- **Branches**: a click on the branch in the status bar lists them, here and on the remotes; type a name that is no branch yet, and it is made. **Sync**: fetch, pull and push from the head of the Git view or the palette, on a thread of their own; a branch that follows nothing yet is pushed to the remote, and follows it from then on. Git keeps your credentials, as in a terminal.
 - **In the explorer**: each file has its letter (M changed, A added, U new, D deleted) and its color; a folder shows a dot when something inside changed.
 - Nothing to install: VYRON uses the `git` already on the computer, and offers to create a repository when the folder has none.
 

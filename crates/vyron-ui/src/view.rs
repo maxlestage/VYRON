@@ -596,7 +596,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                             .add(Button::new(small(text, colors.text_muted)).frame(false))
                             .on_hover_text(t.git_status_help);
                         if r.clicked() {
-                            wb.queue.push(CommandId::ShowGit);
+                            wb.queue.push(CommandId::GitSwitchBranch);
                         }
                     }
                     None => {
@@ -2712,6 +2712,8 @@ enum Choice {
     Task(usize),
     Symbol(usize),
     Action(usize),
+    Branch(usize),
+    NewBranch(String),
 }
 
 /// A line of the palette.
@@ -2860,6 +2862,53 @@ fn palette_items(
                 .collect();
             (items, None)
         }
+        Mode::Branches => {
+            let list = &wb.git.branches;
+            let indexed: Vec<_> = list.iter().enumerate().collect();
+            let mut items: Vec<Item> = filter(&state.query, &indexed, |(_, b)| b.name.as_str())
+                .into_iter()
+                .map(|&(i, b)| Item {
+                    category: format!("{}:", t.branch_kinds[usize::from(b.remote)]),
+                    name: b.name.clone(),
+                    detail: if b.current {
+                        t.branch_current.to_owned()
+                    } else {
+                        b.upstream.clone().unwrap_or_default()
+                    },
+                    keys: None,
+                    choice: Choice::Branch(i),
+                })
+                .collect();
+            // A name that is no branch yet: it can be made.
+            let name = state.query.trim();
+            if vyron_git::valid_branch_name(name) && !list.iter().any(|b| b.name == name) {
+                items.push(Item {
+                    category: "+".into(),
+                    name: fill(t.branch_create_named, &[&name]),
+                    detail: String::new(),
+                    keys: None,
+                    choice: Choice::NewBranch(name.to_owned()),
+                });
+            }
+            (items, None)
+        }
+        Mode::NewBranch => {
+            let name = state.query.trim();
+            if name.is_empty() {
+                return (Vec::new(), None);
+            }
+            if !vyron_git::valid_branch_name(name) {
+                return (Vec::new(), Some(t.branch_bad_name.to_owned()));
+            }
+            let item = Item {
+                category: "+".into(),
+                name: fill(t.branch_create_named, &[&name]),
+                detail: String::new(),
+                keys: None,
+                choice: Choice::NewBranch(name.to_owned()),
+            };
+            (vec![item], None)
+        }
         Mode::Files => {
             let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
                 return (Vec::new(), Some(t.files_no_folder.to_owned()));
@@ -2931,6 +2980,8 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Tasks => t.tasks_hint,
         Mode::Symbols => t.symbols_hint,
         Mode::Actions => t.actions_hint,
+        Mode::Branches => t.branches_hint,
+        Mode::NewBranch => t.branch_new_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -3132,6 +3183,8 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             }
             Choice::Symbol(i) => wb.lsp_go_to_symbol(i),
             Choice::Action(i) => wb.lsp_run_action(i),
+            Choice::Branch(i) => wb.git_switch(i),
+            Choice::NewBranch(name) => wb.git_create_branch(name),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {
                     wb.run_task(task);
@@ -3985,6 +4038,58 @@ mod tests {
         assert_eq!(human_size(12), "12 B");
         assert_eq!(human_size(2048), "2.0 KB");
         assert_eq!(human_size(5 * 1024 * 1024 + 1), "5.0 MB");
+    }
+
+    #[test]
+    fn branches_are_listed_and_made() {
+        use vyron_git::Branch;
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let t = wb.strings();
+        let branch = |name: &str, current, remote, upstream: Option<&str>| Branch {
+            name: name.into(),
+            current,
+            remote,
+            upstream: upstream.map(str::to_owned),
+            when: 0,
+        };
+        wb.git.branches = vec![
+            branch("main", true, false, Some("origin/main")),
+            branch("fix", false, false, None),
+            branch("origin/feature", false, true, None),
+        ];
+        let mut state = PaletteState {
+            mode: Mode::Branches,
+            ..PaletteState::default()
+        };
+        let shown = |items: &[Item]| -> Vec<(String, String, String)> {
+            items
+                .iter()
+                .map(|i| (i.category.clone(), i.name.clone(), i.detail.clone()))
+                .collect()
+        };
+        let (items, _) = palette_items(&mut wb, &mut state, t);
+        assert_eq!(
+            shown(&items),
+            [
+                ("Branch:".into(), "main".into(), "current".into()),
+                ("Branch:".into(), "fix".into(), String::new()),
+                ("Remote:".into(), "origin/feature".into(), String::new()),
+            ]
+        );
+        state.query = "feat".into();
+        let (items, _) = palette_items(&mut wb, &mut state, t);
+        assert_eq!(items[0].choice, Choice::Branch(2));
+        assert_eq!(items[1].choice, Choice::NewBranch("feat".into()), "or made");
+        state.query = "fix".into();
+        let (items, _) = palette_items(&mut wb, &mut state, t);
+        assert_eq!(items.len(), 1, "already there: nothing to make");
+        state.mode = Mode::NewBranch;
+        state.query = "a..b".into();
+        assert_eq!(
+            palette_items(&mut wb, &mut state, t).1.as_deref(),
+            Some(t.branch_bad_name)
+        );
     }
 
     #[test]

@@ -127,6 +127,10 @@ const TOPICS: &[Topic] = &[
             C::RevertChange,
             C::GitStageAll,
             C::GitCommit,
+            C::GitSwitchBranch,
+            C::GitCreateBranch,
+            C::GitPull,
+            C::GitPush,
         ],
     },
     Topic {

@@ -436,6 +436,11 @@ impl Workbench {
 
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
+        self.files_busy() || self.git.is_busy()
+    }
+
+    /// Files being read or written by the files thread.
+    fn files_busy(&self) -> bool {
         !self.opening.is_empty()
             || self.docs.iter().any(|d| d.saving.is_some())
             || self.tree.as_ref().is_some_and(|t| t.is_loading())
@@ -933,7 +938,7 @@ impl Workbench {
 
     /// Waits for the files thread to finish what it was asked (tests, scripts).
     pub fn wait_until_idle(&mut self) {
-        while self.is_busy() {
+        while self.files_busy() {
             match self.worker.wait() {
                 Some(response) => self.on_response(response),
                 None => break,
@@ -1139,6 +1144,9 @@ impl Workbench {
             CommandId::GitCommit => self.git_commit(),
             CommandId::GitStageAll => self.git_stage_all(),
             CommandId::GitRefresh => self.git_refresh(),
+            CommandId::GitSwitchBranch => self.git_branches(),
+            CommandId::GitCreateBranch => self.git_new_branch(),
+            CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),
             CommandId::NewTerminal => self.terminal_new(),
             CommandId::KillTerminal => {
