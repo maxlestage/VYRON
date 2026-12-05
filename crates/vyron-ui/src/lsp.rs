@@ -138,6 +138,11 @@ enum Pending {
     Symbols {
         doc: u64,
     },
+    /// The outline of a document, at a version.
+    Outline {
+        doc: u64,
+        version: u64,
+    },
     /// Formatting before a save: the save follows the answer.
     FormatThenSave {
         doc: u64,
@@ -253,6 +258,8 @@ pub(crate) struct LspState {
     pub places: Option<Places>,
     /// The symbols of a document, for Go to Symbol.
     pub symbols: Option<Symbols>,
+    /// The outline of the active document.
+    pub outline: Option<crate::outline::Outline>,
     /// The code actions at the caret.
     pub actions: Option<Actions>,
     /// The documents waiting for their formatting before being saved, and
@@ -288,7 +295,7 @@ impl LspState {
 
 // ── Positions ──────────────────────────────────────────────────────────
 
-fn to_lsp(doc: &Document, at: usize, enc: Encoding) -> Position {
+pub(crate) fn to_lsp(doc: &Document, at: usize, enc: Encoding) -> Position {
     let rope = doc.buffer.rope();
     let at = at.min(rope.len_chars());
     let line = rope.char_to_line(at);
@@ -299,7 +306,7 @@ fn to_lsp(doc: &Document, at: usize, enc: Encoding) -> Position {
     }
 }
 
-fn from_lsp(doc: &Document, p: Position, enc: Encoding) -> usize {
+pub(crate) fn from_lsp(doc: &Document, p: Position, enc: Encoding) -> usize {
     let rope = doc.buffer.rope();
     if p.line >= rope.len_lines() {
         return rope.len_chars();
@@ -605,6 +612,14 @@ impl Workbench {
                             // Formatting failed: the save goes on all the same.
                             match p {
                                 Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
+                                // Asked again at the next pause.
+                                Pending::Outline { doc, .. } => {
+                                    if let Some(o) = &mut self.lsp.outline
+                                        && o.doc == doc
+                                    {
+                                        o.pending = false;
+                                    }
+                                }
                                 // The palette stops waiting: nothing to offer.
                                 Pending::Actions { doc } => {
                                     if let Some(actions) = &mut self.lsp.actions
@@ -844,6 +859,16 @@ impl Workbench {
                     && symbols.doc == doc
                 {
                     symbols.list = Some(proto::symbols(&v));
+                    ctx.request_repaint();
+                }
+            }
+            Pending::Outline { doc, version } => {
+                if let Some(o) = &mut self.lsp.outline
+                    && o.doc == doc
+                    && o.version == version
+                {
+                    o.list = Some(Arc::new(proto::symbols(&v)));
+                    o.pending = false;
                     ctx.request_repaint();
                 }
             }
@@ -1225,6 +1250,26 @@ impl Workbench {
             Pending::Symbols { doc: id },
         );
         self.open_palette(Mode::Symbols);
+    }
+
+    /// Asks the symbols of a document for its outline, quietly; the way its
+    /// server counts columns, or `None` if no server can answer now.
+    pub(crate) fn lsp_outline_request(&mut self, index: usize) -> Option<Encoding> {
+        if self.active != Some(index) {
+            return None;
+        }
+        let (index, s) = self.lsp_active(false)?;
+        if !self.lsp.servers[s].caps.symbols {
+            return None;
+        }
+        let doc = &self.docs[index];
+        let pending = Pending::Outline {
+            doc: doc.id,
+            version: doc.buffer.version(),
+        };
+        let params = proto::document(&doc.path.clone().unwrap_or_default());
+        self.lsp_request(s, "textDocument/documentSymbol", params, pending);
+        Some(self.lsp.servers[s].encoding())
     }
 
     /// Puts the caret on a symbol of the list.

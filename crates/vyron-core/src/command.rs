@@ -134,6 +134,8 @@ pub enum CommandId {
     ReloadSettings,
     /// Show the Explorer in the left sidebar.
     ShowExplorer,
+    /// Shows the outline of the document: its functions, types, fields.
+    ShowOutline,
     /// Refresh the tree of the project.
     RefreshExplorer,
     /// Show the Git view in the left sidebar.
@@ -216,7 +218,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 101] = [
+    pub const ALL: [CommandId; 102] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -279,6 +281,7 @@ impl CommandId {
         CommandId::OpenSettingsFile,
         CommandId::ReloadSettings,
         CommandId::ShowExplorer,
+        CommandId::ShowOutline,
         CommandId::RefreshExplorer,
         CommandId::ShowGit,
         CommandId::GitCommit,
@@ -385,6 +388,7 @@ impl CommandId {
             CommandId::OpenSettingsFile => "app.settings_file",
             CommandId::ReloadSettings => "app.reload_settings",
             CommandId::ShowExplorer => "view.explorer",
+            CommandId::ShowOutline => "view.outline",
             CommandId::RefreshExplorer => "explorer.refresh",
             CommandId::ShowGit => "git.show",
             CommandId::GitCommit => "git.commit",

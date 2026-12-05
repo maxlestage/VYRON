@@ -514,6 +514,8 @@ pub struct Symbol {
     pub depth: usize,
     /// Where its name is.
     pub at: Position,
+    /// All of it: from its first line to its last.
+    pub span: Range,
 }
 
 /// The symbols of a document, in the order of the text: from a list of
@@ -525,19 +527,22 @@ pub fn symbols(result: &Value) -> Vec<Symbol> {
                 continue;
             };
             let kind = v.get("kind").and_then(Value::as_u64).unwrap_or(0);
-            let (at, children) = match v.get("selectionRange").or_else(|| v.get("range")) {
-                Some(r) => (range(r).map(|r| r.start), v.get("children")),
-                // `SymbolInformation`: its place, and the name of its container.
-                None => (
-                    v.pointer("/location/range")
-                        .and_then(range)
-                        .map(|r| r.start),
-                    None,
+            let (at, span, children) = match v.get("selectionRange").or_else(|| v.get("range")) {
+                Some(r) => (
+                    range(r).map(|r| r.start),
+                    v.get("range").and_then(range),
+                    v.get("children"),
                 ),
+                // `SymbolInformation`: its place, and the name of its container.
+                None => {
+                    let r = v.pointer("/location/range").and_then(range);
+                    (r.map(|r| r.start), r, None)
+                }
             };
             let Some(at) = at else {
                 continue;
             };
+            let span = span.unwrap_or(Range { start: at, end: at });
             let mut outer = container.to_vec();
             if let Some(c) = v.get("containerName").and_then(Value::as_str)
                 && !c.is_empty()
@@ -550,6 +555,7 @@ pub fn symbols(result: &Value) -> Vec<Symbol> {
                 container: outer.join(" › "),
                 depth: container.len(),
                 at,
+                span,
             });
             if let Some(children) = children.and_then(Value::as_array) {
                 let mut inner = container.to_vec();
@@ -1152,6 +1158,7 @@ mod tests {
             "in the order of the text"
         );
         assert_eq!(found[2].container, "Workbench");
+        assert_eq!((found[1].span.start.line, found[1].span.end.line), (3, 9));
         assert_eq!(found[2].depth, 1);
         assert_eq!(
             found[2].at,

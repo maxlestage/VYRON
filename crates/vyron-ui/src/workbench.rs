@@ -87,6 +87,8 @@ pub enum LeftView {
 /// The views of the right sidebar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RightView {
+    /// The outline of the document.
+    Outline,
     /// The assistant.
     Ai,
     /// Documentation.
@@ -308,7 +310,7 @@ impl Workbench {
             untitled: 0,
             opening: HashSet::new(),
             left: LeftView::Explorer,
-            right: RightView::Inspector,
+            right: RightView::Outline,
             bottom: BottomView::Output,
             palette: None,
             find: None,
@@ -1330,6 +1332,12 @@ impl Workbench {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }
             }
+            CommandId::ShowOutline => {
+                self.right = RightView::Outline;
+                if !self.settings.layout.right_sidebar {
+                    self.change_settings(|s| s.layout.right_sidebar = true);
+                }
+            }
             CommandId::RefreshExplorer => self.refresh_explorer(),
             CommandId::ToggleFocus => self.focus = !self.focus,
             CommandId::MarkdownPreview => {
@@ -1497,6 +1505,7 @@ impl Workbench {
         self.auto_save(&ctx);
         self.check_disk(&ctx);
         self.lsp_format_timeouts(&ctx);
+        self.outline_tick(&ctx);
         self.track_navigation();
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
