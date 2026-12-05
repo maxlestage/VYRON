@@ -484,8 +484,8 @@ test "the download page shows how to try a test build and how to build VYRON, in
   assert(client.get("/es/download").body.contains("Una versión de prueba con cada cambio.") "in Spanish")
   ["fr" "en" "es"].each { |l|
     t = contenu.contenu(l).installer
-    assert_eq(t.systemes.map { |s| s.fichier }, ["vyron-linux-x86_64.zip" "vyron-windows-x86_64.zip" "vyron-macos-arm64.zip" "vyron-macos-x86_64.zip"])
-    assert(t.systemes[0].note.contains("glibc 2.43") "the C library the Linux build needs")
+    assert_eq(t.systemes.map { |s| s.fichier }, ["vyron-linux-x86_64.zip" "vyron-linux-arm64.zip" "vyron-windows-x86_64.zip" "vyron-macos-arm64.zip" "vyron-macos-x86_64.zip"])
+    assert(t.systemes[0].note.contains("glibc 2.39") "the C library the Linux build needs")
     assert(t.url.starts_with("https://github.com/maxlestage/VYRON/actions/workflows/ci.yml") "the runs of the CI")
   }
 end

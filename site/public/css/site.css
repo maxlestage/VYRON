@@ -960,8 +960,7 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 .tryout > * { min-width: 0; }
 @media (min-width: 960px) { .tryout { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 28px; } }
 .installer { display: grid; gap: 16px; padding: 18px; border-radius: var(--radius); border: 1px solid var(--line-2); background: rgba(255,255,255,.025); }
-.in-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@media (min-width: 560px) { .in-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.in-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); gap: 8px; }
 .in-tab { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 52px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); color: var(--muted); font: 500 .78rem var(--sans); text-align: left; cursor: pointer; transition: background .2s, color .2s, border-color .2s; }
 .in-tab strong { color: var(--text); font-size: .9rem; }
 .in-tab:hover { background: rgba(124,248,255,.08); }
