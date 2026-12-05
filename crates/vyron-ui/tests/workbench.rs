@@ -546,3 +546,63 @@ fn the_session_comes_back_at_the_next_launch() {
     settle(&mut h);
     assert!(h.state().documents().is_empty());
 }
+
+#[test]
+fn files_save_themselves_when_asked_to() {
+    use vyron_settings::AutoSave;
+    let dir = project();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.state_mut()
+        .change_settings(|s| s.files.trim_trailing_whitespace = true);
+
+    // Off: nothing is written.
+    h.event(Event::Text("// a  ".into()));
+    h.run_steps(12);
+    settle(&mut h);
+    assert!(h.state().active_document().unwrap().is_dirty());
+
+    // After a delay: written once the typing stops, the spaces kept, no message.
+    h.state_mut().run(CommandId::ToggleAutoSave);
+    h.run();
+    assert_eq!(h.state().settings().files.auto_save, AutoSave::AfterDelay);
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("1 s after the last change"), "{said}");
+    h.event(Event::Text("b  ".into()));
+    assert!(h.state().active_document().unwrap().is_dirty(), "not yet");
+    h.run_steps(8);
+    settle(&mut h);
+    assert!(!h.state().active_document().unwrap().is_dirty());
+    let text = std::fs::read_to_string(&main).unwrap();
+    assert!(text.starts_with("// a  b  fn main()"), "{text:?}");
+    assert!(!h.state().message().unwrap().text.contains("saved"));
+
+    // On focus change: written, tidied, when another tab is shown.
+    h.state_mut()
+        .change_settings(|s| s.files.auto_save = AutoSave::OnFocusChange);
+    h.event(Event::Text("c  ".into()));
+    h.key_press(Key::Enter);
+    h.run_steps(12);
+    settle(&mut h);
+    assert!(
+        h.state().active_document().unwrap().is_dirty(),
+        "still here"
+    );
+    h.state_mut().open_path(lib);
+    settle(&mut h);
+    h.run();
+    settle(&mut h);
+    let text = std::fs::read_to_string(&main).unwrap();
+    assert!(text.starts_with("// a  b  c\r\nfn main()"), "{text:?}");
+    assert!(h.state().documents().iter().all(|d| !d.is_dirty()));
+
+    // Off again.
+    h.state_mut().run(CommandId::ToggleAutoSave);
+    h.run();
+    assert_eq!(h.state().settings().files.auto_save, AutoSave::Off);
+}

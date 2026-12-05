@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 78],
+    pub commands: [&'static str; 79],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -158,6 +158,20 @@ pub struct Strings {
     pub save_error: &'static str,
     /// "{} saved."
     pub saved: &'static str,
+    /// Setting: save without being asked.
+    pub l_auto_save: &'static str,
+    /// What it does.
+    pub d_auto_save: &'static str,
+    /// The choices of the setting: off, after a delay, on focus change.
+    pub auto_save_modes: [&'static str; 3],
+    /// Setting: the delay.
+    pub l_auto_save_delay: &'static str,
+    /// What it does.
+    pub d_auto_save_delay: &'static str,
+    /// "Auto save on: {} after the last change." ({} is the delay).
+    pub auto_save_on: &'static str,
+    /// Auto save turned off.
+    pub auto_save_off: &'static str,
     /// "Some characters of {} were not valid: they were replaced."
     pub file_lossy: &'static str,
     pub settings_reloaded: &'static str,
@@ -720,6 +734,7 @@ pub static FR: Strings = Strings {
         "Enregistrer",
         "Enregistrer sous…",
         "Tout enregistrer",
+        "Enregistrement automatique",
         "Fermer l'onglet",
         "Fermer le dossier",
         "Quitter",
@@ -847,6 +862,13 @@ pub static FR: Strings = Strings {
     file_error: "Impossible de lire {} : {}",
     save_error: "Impossible d'enregistrer {} : {}",
     saved: "{} enregistré.",
+    l_auto_save: "Enregistrement automatique",
+    d_auto_save: "Enregistre les fichiers sans le demander : un moment après la dernière modification, ou en passant à un autre onglet ou à une autre fenêtre. Les nouveaux fichiers sans nom attendent toujours qu'on les enregistre.",
+    auto_save_modes: ["Non", "Après un délai", "En changeant d'onglet ou de fenêtre"],
+    l_auto_save_delay: "Délai de l'enregistrement automatique",
+    d_auto_save_delay: "Le temps sans modification avant d'enregistrer, avec « Après un délai ». Les espaces en fin de ligne restent alors en place pendant la frappe.",
+    auto_save_on: "Enregistrement automatique activé : {} après la dernière modification.",
+    auto_save_off: "Enregistrement automatique désactivé.",
     file_lossy: "Certains caractères de {} n'étaient pas valides : ils ont été remplacés.",
     settings_reloaded: "Configuration rechargée.",
     settings_problem: "La configuration a un problème : {}",
@@ -1215,6 +1237,7 @@ pub static EN: Strings = Strings {
         "Save",
         "Save As…",
         "Save All",
+        "Auto Save",
         "Close Tab",
         "Close Folder",
         "Quit",
@@ -1342,6 +1365,13 @@ pub static EN: Strings = Strings {
     file_error: "Could not read {}: {}",
     save_error: "Could not save {}: {}",
     saved: "{} saved.",
+    l_auto_save: "Auto save",
+    d_auto_save: "Saves the files without being asked: a moment after the last change, or when another tab or another window is chosen. New files without a name still wait to be saved.",
+    auto_save_modes: ["Off", "After a delay", "On tab or window change"],
+    l_auto_save_delay: "Auto save delay",
+    d_auto_save_delay: "The time without a change before saving, with “After a delay”. Spaces at the end of lines then stay in place while typing.",
+    auto_save_on: "Auto save on: {} after the last change.",
+    auto_save_off: "Auto save off.",
     file_lossy: "Some characters of {} were not valid: they were replaced.",
     settings_reloaded: "Settings reloaded.",
     settings_problem: "The settings have a problem: {}",
@@ -1710,6 +1740,7 @@ pub static ES: Strings = Strings {
         "Guardar",
         "Guardar como…",
         "Guardar todo",
+        "Guardado automático",
         "Cerrar pestaña",
         "Cerrar carpeta",
         "Salir",
@@ -1837,6 +1868,13 @@ pub static ES: Strings = Strings {
     file_error: "No se pudo leer {}: {}",
     save_error: "No se pudo guardar {}: {}",
     saved: "{} guardado.",
+    l_auto_save: "Guardado automático",
+    d_auto_save: "Guarda los archivos sin pedirlo: un momento después del último cambio, o al pasar a otra pestaña o a otra ventana. Los archivos nuevos sin nombre siguen esperando a que los guardes.",
+    auto_save_modes: ["No", "Tras un retraso", "Al cambiar de pestaña o de ventana"],
+    l_auto_save_delay: "Retraso del guardado automático",
+    d_auto_save_delay: "El tiempo sin cambios antes de guardar, con «Tras un retraso». Los espacios al final de las líneas se quedan entonces en su sitio mientras escribes.",
+    auto_save_on: "Guardado automático activado: {} después del último cambio.",
+    auto_save_off: "Guardado automático desactivado.",
     file_lossy: "Algunos caracteres de {} no eran válidos: se reemplazaron.",
     settings_reloaded: "Configuración recargada.",
     settings_problem: "La configuración tiene un problema: {}",

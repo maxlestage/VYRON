@@ -232,6 +232,8 @@ pub struct Workbench {
     pub(crate) git: crate::git::GitState,
     /// The terminals of the bottom panel.
     pub(crate) terminal: crate::terminal::TerminalState,
+    /// Saving without being asked.
+    pub(crate) auto_save: crate::autosave::AutoSaveState,
     /// The tasks of the project.
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
@@ -321,6 +323,7 @@ impl Workbench {
             now: 0.0,
             git: Default::default(),
             terminal: Default::default(),
+            auto_save: Default::default(),
             tasks: Default::default(),
             lsp: Default::default(),
             guide: None,
@@ -677,8 +680,21 @@ impl Workbench {
         if self.docs[index].path.is_none() {
             return self.save_as(index);
         }
+        self.auto_save.quiet.remove(&self.docs[index].id);
+        self.write(index, true)
+    }
+
+    /// Writes a document that has a file; `tidy` trims it first as the
+    /// settings ask.
+    pub(crate) fn write(&mut self, index: usize, tidy: bool) -> bool {
+        if self.docs.get(index).is_none_or(|d| d.path.is_none()) {
+            return false;
+        }
         let files = &self.settings.files;
-        let (trim, final_newline) = (files.trim_trailing_whitespace, files.insert_final_newline);
+        let (trim, final_newline) = (
+            tidy && files.trim_trailing_whitespace,
+            tidy && files.insert_final_newline,
+        );
         let doc = &mut self.docs[index];
         let text = doc.buffer.text();
         let tidy = vyron_filesystem::text::tidy(&text, trim, final_newline);
@@ -887,8 +903,10 @@ impl Workbench {
                         if self.docs[i].buffer.version() == version {
                             self.docs[i].buffer.mark_saved();
                         }
-                        let title = self.docs[i].title();
-                        self.say(Level::Info, fill(t.saved, &[&title]));
+                        if !self.auto_save.quiet.remove(&document) {
+                            let title = self.docs[i].title();
+                            self.say(Level::Info, fill(t.saved, &[&title]));
+                        }
                         if self.paths.as_ref().is_some_and(|p| p.settings == path)
                             || path.ends_with(".vyron/settings.toml")
                             || self
@@ -1106,6 +1124,7 @@ impl Workbench {
                 }
             }
             CommandId::FindInProject => self.open_project_search(),
+            CommandId::ToggleAutoSave => self.toggle_auto_save(),
             CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::ToggleLeftSidebar => self.change_settings(|s| s.layout.left_sidebar ^= true),
@@ -1318,6 +1337,7 @@ impl Workbench {
                 ctx.request_repaint_after(std::time::Duration::from_secs(1));
             }
         }
+        self.auto_save(&ctx);
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
             self.close_sent = true;

@@ -260,7 +260,12 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             }
         });
         ui.separator();
-        for c in [CommandId::Save, CommandId::SaveAs, CommandId::SaveAll] {
+        for c in [
+            CommandId::Save,
+            CommandId::SaveAs,
+            CommandId::SaveAll,
+            CommandId::ToggleAutoSave,
+        ] {
             item(ui, wb, t, c);
         }
         ui.separator();
@@ -3415,6 +3420,41 @@ fn settings_rows(
         t.d_final_newline,
         "files.insert_final_newline",
         |ui| toggle(ui, &mut d.files.insert_final_newline, colors),
+    );
+    rows.row(
+        ui,
+        C::Files,
+        t.l_auto_save,
+        t.d_auto_save,
+        "files.auto_save",
+        |ui| {
+            use vyron_settings::AutoSave;
+            let modes = [AutoSave::Off, AutoSave::AfterDelay, AutoSave::OnFocusChange];
+            let name =
+                |m: AutoSave| t.auto_save_modes[modes.iter().position(|x| *x == m).unwrap_or(0)];
+            egui::ComboBox::from_id_salt("vyron-auto-save")
+                .selected_text(name(d.files.auto_save))
+                .show_ui(ui, |ui| {
+                    for m in modes {
+                        ui.selectable_value(&mut d.files.auto_save, m, name(m));
+                    }
+                });
+        },
+    );
+    rows.row(
+        ui,
+        C::Files,
+        t.l_auto_save_delay,
+        t.d_auto_save_delay,
+        "files.auto_save_delay_ms",
+        |ui| {
+            ui.add(
+                egui::DragValue::new(&mut d.files.auto_save_delay_ms)
+                    .range(100..=60_000)
+                    .speed(50)
+                    .suffix(" ms"),
+            );
+        },
     );
     rows.row(
         ui,

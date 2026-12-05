@@ -50,6 +50,7 @@ const TOPICS: &[Topic] = &[
         commands: &[
             C::Save,
             C::SaveAll,
+            C::ToggleAutoSave,
             C::Undo,
             C::Redo,
             C::ToggleComment,
