@@ -24,6 +24,7 @@ flux = _svg("<rect x='3' y='3' width='6' height='5' rx='1'/><rect x='15' y='9.5'
 cerveau = _svg("<path d='M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a3 3 0 0 0-3-1z'/><path d='M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1'/>")
 pipeline = _svg("<circle cx='5' cy='12' r='2'/><circle cx='12' cy='12' r='2'/><circle cx='19' cy='12' r='2'/><path d='M7 12h3M14 12h3'/><path d='M5 6h14M5 18h14' opacity='.5'/>")
 regex = _svg("<path d='M17 3v10M12.7 5.5l8.6 5M12.7 10.5l8.6-5'/><rect x='3' y='15' width='6' height='6' rx='1'/>")
+boussole = _svg("<circle cx='12' cy='12' r='9'/><path d='m15.5 8.5-2 5-5 2 2-5z'/>")
 apple = _svg("<path d='M16.5 13.5c0-2.4 2-3.5 2-3.5-1.1-1.6-2.8-1.8-3.4-1.8-1.4-.1-2.8.9-3.5.9s-1.8-.9-3-.8C6.8 8.3 5 9.4 5 12.6c0 2 .8 4.1 1.7 5.4.8 1.1 1.5 2 2.5 2s1.4-.6 2.6-.6 1.5.6 2.6.6 1.7-1 2.4-2c.8-1.1 1.1-2.2 1.1-2.2s-1.4-.6-1.4-2.3zM14.3 6.3c.6-.7 1-1.6.9-2.6-.8 0-1.8.6-2.4 1.3-.5.6-1 1.6-.9 2.5.9.1 1.8-.5 2.4-1.2z'/>")
 fenetres = _svg("<path d='M3 5.5 10.5 4.5v7H3zM12.5 4.2 21 3v8.5h-8.5zM3 12.5h7.5v7L3 18.5zM12.5 12.5H21V21l-8.5-1.2z'/>")
 pingouin = _svg("<path d='M12 3c-2.5 0-4 2-4 4.5 0 2-1.5 3.5-2.5 5.5S4 18 6 19.5c1.5 1 3.5 1.5 6 1.5s4.5-.5 6-1.5c2-1.5 1.5-4.5.5-6.5S16 9.5 16 7.5C16 5 14.5 3 12 3z'/><path d='M10 8h.01M14 8h.01M11 10.5h2l-1 1z'/>")
@@ -72,6 +73,7 @@ fn icone(nom) = match nom
   "cerveau" -> cerveau
   "pipeline" -> pipeline
   "regex" -> regex
+  "boussole" -> boussole
   "apple" -> apple
   "fenetres" -> fenetres
   "pingouin" -> pingouin

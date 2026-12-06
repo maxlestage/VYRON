@@ -49,6 +49,7 @@ pub(crate) mod split;
 pub(crate) mod tasks;
 pub mod terminal;
 pub mod timeline;
+pub mod tours;
 pub mod view;
 pub mod workbench;
 

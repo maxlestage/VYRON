@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 138],
+    pub commands: [&'static str; 140],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1460,12 +1460,72 @@ pub struct Strings {
     pub hc_cut: &'static str,
     /// A body that is not text.
     pub hc_binary: &'static str,
+    /// The title of Code Tours.
+    pub ct_title: &'static str,
+    /// How many tours.
+    pub ct_summary: &'static str,
+    /// One tour.
+    pub ct_summary_one: &'static str,
+    /// The placeholder of the title of a new tour.
+    pub ct_new_hint: &'static str,
+    /// Creates a tour.
+    pub ct_new: &'static str,
+    /// No tour yet.
+    pub ct_empty: &'static str,
+    /// How many steps.
+    pub ct_steps: &'static str,
+    /// One step.
+    pub ct_step_one: &'static str,
+    /// The tour to take first.
+    pub ct_primary: &'static str,
+    /// The tour steps are added to.
+    pub ct_recording: &'static str,
+    /// A tour that cannot be read.
+    pub ct_unreadable: &'static str,
+    /// Takes a tour.
+    pub ct_start: &'static str,
+    /// Adds steps to a tour.
+    pub ct_record: &'static str,
+    /// What recording does.
+    pub ct_record_hint: &'static str,
+    /// The title of the form of a step.
+    pub ct_step_title: &'static str,
+    /// The placeholder of the title of a step.
+    pub ct_title_hint: &'static str,
+    /// The placeholder of the description of a step.
+    pub ct_description_hint: &'static str,
+    /// Saves the step.
+    pub ct_save: &'static str,
+    /// Removes the step.
+    pub ct_delete_step: &'static str,
+    /// The description is Markdown.
+    pub ct_markdown: &'static str,
+    /// Where the tour is.
+    pub ct_progress: &'static str,
+    /// Leaves the tour.
+    pub ct_end: &'static str,
+    /// The step before.
+    pub ct_previous: &'static str,
+    /// The step after.
+    pub ct_next: &'static str,
+    /// Ends the tour at its last step.
+    pub ct_finish: &'static str,
+    /// Changes the step.
+    pub ct_edit: &'static str,
+    /// What is recorded.
+    pub ct_recording_tour: &'static str,
+    /// Adds the caret as a step.
+    pub ct_add_here: &'static str,
+    /// Stops recording.
+    pub ct_stop: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
     pub gi_regex: &'static str,
     /// The guide on the HTTP client.
     pub gi_http: &'static str,
+    /// The guide on Code Tours.
+    pub gi_tours: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1835,6 +1895,8 @@ pub static FR: Strings = Strings {
         "Visual Pipeline : la CI du projet en graphe",
         "Regex Lab : essayer et comprendre une expression régulière",
         "Envoyer la requête HTTP du curseur",
+        "Code Tours : visites guidées du code",
+        "Ajouter le curseur comme étape de la visite",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2668,9 +2730,39 @@ Alt+Maj+glisser : sélection en colonne
     hc_open: "Ouvrir dans un onglet",
     hc_cut: "Réponse coupée à 16 Mio.",
     hc_binary: "Corps binaire, {}",
+    ct_title: "Code Tours",
+    ct_summary: "{} visites · dans .tours/",
+    ct_summary_one: "1 visite · dans .tours/",
+    ct_new_hint: "Titre d'une nouvelle visite : « Premiers pas », « Le chemin d'une requête »…",
+    ct_new: "Créer et enregistrer",
+    ct_empty: "Aucune visite pour l'instant. Donnez un titre à une nouvelle visite, puis ajoutez ses étapes depuis l'éditeur (Ctrl+Alt+J) : chaque étape est une ligne du code et ce qu'il faut en savoir. Les visites de CodeTour (.tours/, .vscode/tours/) s'ouvrent aussi.",
+    ct_steps: "{} étapes",
+    ct_step_one: "1 étape",
+    ct_primary: "à suivre en premier",
+    ct_recording: "en enregistrement",
+    ct_unreadable: "illisible",
+    ct_start: "Commencer",
+    ct_record: "Enregistrer",
+    ct_record_hint: "Les étapes ajoutées depuis l'éditeur (Ctrl+Alt+J) vont à la fin de cette visite.",
+    ct_step_title: "Étape de la visite",
+    ct_title_hint: "Titre de l'étape (facultatif)",
+    ct_description_hint: "Ce qu'il faut savoir ici : pourquoi ce code existe, ce qu'il faut regarder, où aller ensuite…",
+    ct_save: "Enregistrer l'étape",
+    ct_delete_step: "Supprimer l'étape",
+    ct_markdown: "Markdown accepté : **gras**, `code`, listes, liens.",
+    ct_progress: "{} / {}",
+    ct_end: "Quitter la visite",
+    ct_previous: "Précédente",
+    ct_next: "Suivante",
+    ct_finish: "Terminer",
+    ct_edit: "Modifier",
+    ct_recording_tour: "Enregistrement de « {} » · {}",
+    ct_add_here: "Ajouter le curseur",
+    ct_stop: "Arrêter",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
+    gi_tours: "Code Tours fait visiter le code d'un projet étape par étape : chaque étape ouvre son fichier, sélectionne sa ligne et explique, en Markdown, ce qu'il faut y voir. Pour en créer une, donnez-lui un titre, puis placez le curseur sur une ligne et ajoutez-la (Ctrl+Alt+J). Les visites sont écrites dans .tours/, au format de CodeTour, pour être partagées par Git ; une étape retrouve sa ligne quand le code a bougé.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2901,6 +2993,8 @@ pub static EN: Strings = Strings {
         "Visual Pipeline: CI of the Project as a Graph",
         "Regex Lab: Try and Understand a Regular Expression",
         "Send HTTP Request at Caret",
+        "Code Tours: Guided Walks Through the Code",
+        "Add the Caret as a Step of the Tour",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3734,9 +3828,39 @@ Escape: back to one caret",
     hc_open: "Open in a Tab",
     hc_cut: "Response cut at 16 MiB.",
     hc_binary: "Binary body, {}",
+    ct_title: "Code Tours",
+    ct_summary: "{} tours · in .tours/",
+    ct_summary_one: "1 tour · in .tours/",
+    ct_new_hint: "Title of a new tour: “Getting started”, “The path of a request”…",
+    ct_new: "Create and Record",
+    ct_empty: "No tour yet. Give a new tour a title, then add its steps from the editor (Ctrl+Alt+J): each step is a line of code and what to know about it. The tours of CodeTour (.tours/, .vscode/tours/) open too.",
+    ct_steps: "{} steps",
+    ct_step_one: "1 step",
+    ct_primary: "take first",
+    ct_recording: "recording",
+    ct_unreadable: "unreadable",
+    ct_start: "Start",
+    ct_record: "Record",
+    ct_record_hint: "Steps added from the editor (Ctrl+Alt+J) go at the end of this tour.",
+    ct_step_title: "Tour Step",
+    ct_title_hint: "Title of the step (optional)",
+    ct_description_hint: "What to know here: why this code exists, what to look at, where to go next…",
+    ct_save: "Save Step",
+    ct_delete_step: "Delete Step",
+    ct_markdown: "Markdown welcome: **bold**, `code`, lists, links.",
+    ct_progress: "{} / {}",
+    ct_end: "Leave the Tour",
+    ct_previous: "Previous",
+    ct_next: "Next",
+    ct_finish: "Finish",
+    ct_edit: "Edit",
+    ct_recording_tour: "Recording “{}” · {}",
+    ct_add_here: "Add the Caret",
+    ct_stop: "Stop",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
+    gi_tours: "Code Tours walks through the code of a project step by step: each step opens its file, selects its line and explains, in Markdown, what to see there. To make one, give it a title, then put the caret on a line and add it (Ctrl+Alt+J). Tours are written in .tours/, in the format of CodeTour, to be shared by Git; a step finds its line again when the code moved.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -3967,6 +4091,8 @@ pub static ES: Strings = Strings {
         "Visual Pipeline: la CI del proyecto como grafo",
         "Regex Lab: probar y entender una expresión regular",
         "Enviar la petición HTTP del cursor",
+        "Code Tours: recorridos guiados por el código",
+        "Añadir el cursor como paso del recorrido",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -4800,9 +4926,39 @@ Esc: volver a un solo cursor",
     hc_open: "Abrir en una pestaña",
     hc_cut: "Respuesta cortada a 16 MiB.",
     hc_binary: "Cuerpo binario, {}",
+    ct_title: "Code Tours",
+    ct_summary: "{} recorridos · en .tours/",
+    ct_summary_one: "1 recorrido · en .tours/",
+    ct_new_hint: "Título de un nuevo recorrido: «Primeros pasos», «El camino de una petición»…",
+    ct_new: "Crear y grabar",
+    ct_empty: "Aún no hay recorridos. Dale un título a un nuevo recorrido y añade sus pasos desde el editor (Ctrl+Alt+J): cada paso es una línea del código y lo que hay que saber de ella. Los recorridos de CodeTour (.tours/, .vscode/tours/) también se abren.",
+    ct_steps: "{} pasos",
+    ct_step_one: "1 paso",
+    ct_primary: "el primero",
+    ct_recording: "grabando",
+    ct_unreadable: "ilegible",
+    ct_start: "Empezar",
+    ct_record: "Grabar",
+    ct_record_hint: "Los pasos añadidos desde el editor (Ctrl+Alt+J) van al final de este recorrido.",
+    ct_step_title: "Paso del recorrido",
+    ct_title_hint: "Título del paso (opcional)",
+    ct_description_hint: "Lo que hay que saber aquí: por qué existe este código, qué mirar, adónde ir después…",
+    ct_save: "Guardar el paso",
+    ct_delete_step: "Eliminar el paso",
+    ct_markdown: "Se admite Markdown: **negrita**, `código`, listas, enlaces.",
+    ct_progress: "{} / {}",
+    ct_end: "Salir del recorrido",
+    ct_previous: "Anterior",
+    ct_next: "Siguiente",
+    ct_finish: "Terminar",
+    ct_edit: "Editar",
+    ct_recording_tour: "Grabando «{}» · {}",
+    ct_add_here: "Añadir el cursor",
+    ct_stop: "Detener",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
+    gi_tours: "Code Tours recorre el código de un proyecto paso a paso: cada paso abre su archivo, selecciona su línea y explica, en Markdown, qué hay que ver ahí. Para crear uno, dale un título, pon el cursor en una línea y añádela (Ctrl+Alt+J). Los recorridos se escriben en .tours/, en el formato de CodeTour, para compartirlos con Git; un paso encuentra su línea aunque el código se haya movido.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

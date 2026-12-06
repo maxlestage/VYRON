@@ -173,6 +173,10 @@ Les fichiers `.http` et `.rest` — le format de REST Client et des IDE de JetBr
 
 Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnements de `http-client.env.json` (avec `http-client.private.env.json` par-dessus, pour les secrets à garder hors de Git ; `$shared` dans chacun), `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt 1 100}}`, `{{$processEnv NOM}}`, et un corps lu dans un fichier (`< ./corps.json`, ou `<@` pour remplacer ses variables). Une requête peut utiliser la réponse d'une autre, nommée par `# @name login` : `{{login.response.body.$.token}}`, `{{login.response.headers.Location}}`. Si elle n'a pas encore été envoyée, elle part d'abord.
 
+### Code Tours
+
+`Ctrl+Alt+O` (ou *Affichage › Code Tours*) liste les visites guidées du projet : des parcours de son code, étape par étape, pour accueillir quelqu'un de nouveau ou expliquer comment marche une fonctionnalité. Suivre une visite ouvre le fichier de chaque étape, sélectionne sa ligne et montre dans une carte au-dessus de l'éditeur ce qu'il faut en savoir (en Markdown), avec la progression, *Précédente* et *Suivante*. Pour en écrire une, donnez-lui un titre, puis placez le curseur sur une ligne et ajoutez-la (`Ctrl+Alt+J`), avec un titre et une description ; une étape se modifie ou se supprime pendant la visite. Les visites sont écrites dans `.tours/`, au format de CodeTour (celles de `.vscode/tours/` s'ouvrent aussi), pour être partagées par Git ; chaque étape garde le texte de sa ligne, et la retrouve quand le code a bougé au-dessus.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

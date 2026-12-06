@@ -3081,3 +3081,88 @@ fn http_client_sends_the_request_it_depends_on_first() {
     assert_eq!(doc.language, vyron_core::Language::Json);
     assert!(doc.buffer.text().starts_with("{\n  \"name\": \"Ada\""));
 }
+
+#[test]
+fn code_tours_walk_through_the_code_and_record_new_steps() {
+    let dir = temp("code-tours");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join(".tours")).unwrap();
+    std::fs::write(
+        dir.join(".tours/intro.tour"),
+        r#"{"title": "Intro", "steps": [
+            {"file": "src/main.rs", "line": 2, "title": "The engine", "description": "The **engine** starts.", "pattern": "^\\s*start\\(\\);"},
+            {"directory": "src", "title": "All the code", "description": "Here."},
+            {"file": "src/main.rs", "line": 2, "title": "The loop", "description": "Then it runs."}
+        ]}"#,
+    )
+    .unwrap();
+    // A line came above the first step since the tour was written.
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "// The program.\nfn main() {\n    start();\n    run();\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowTours);
+    h.run();
+    h.get_by_value("1 tour · in .tours/");
+    h.get_by_value("3 steps");
+    h.get_by_label("\u{EB2C}  Start").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    let selected = |h: &Harness<'static, Workbench>| {
+        h.state()
+            .active_document()
+            .map(|d| d.buffer.selected_text())
+            .unwrap_or_default()
+    };
+    // Found again by its text.
+    assert_eq!(selected(&h), "    start();");
+    h.get_by_value("The engine");
+    h.get_by_value("1 / 3");
+    h.get_by_label("Next  →").click();
+    h.run();
+    h.get_by_value("All the code");
+    h.get_by_label("Next  →").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_value("3 / 3");
+    // No pattern: where it was.
+    assert_eq!(selected(&h), "fn main() {");
+    h.get_by_label("Finish").click();
+    h.run();
+    assert!(h.state().tours.playing.is_none());
+
+    // A new tour, recorded from the editor.
+    h.state_mut().run(CommandId::ShowTours);
+    h.run();
+    h.state_mut().tours.new_title = "Getting started".into();
+    h.run();
+    h.get_by_label("\u{EA60}  Create and Record").click();
+    h.run();
+    assert!(dir.join(".tours/getting-started.tour").is_file());
+    h.get_by_value("Recording “Getting started” · 0 steps");
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.rope().line_to_char(3);
+        doc.buffer.set_caret(at + 4, false);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::J);
+    h.run();
+    h.run();
+    h.get_by_value("Getting started · src/main.rs:4");
+    h.event(Event::Text("The loop".into()));
+    h.run();
+    h.get_by_label("Save Step").click();
+    h.run();
+    let text = std::fs::read_to_string(dir.join(".tours/getting-started.tour")).unwrap();
+    assert!(text.contains("\"title\": \"The loop\""), "{text}");
+    assert!(text.contains("\"file\": \"src/main.rs\""), "{text}");
+    assert!(text.contains("\"line\": 4"), "{text}");
+    assert!(text.contains(r#""pattern": "^\\s*run\\(\\);""#), "{text}");
+    h.get_by_value("Recording “Getting started” · 1 step");
+}

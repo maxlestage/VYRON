@@ -225,6 +225,11 @@ pub enum CommandId {
     /// Send the request of a .http (or .rest) file at the caret, and show its response
     /// in the bottom panel.
     SendHttpRequest,
+    /// Code Tours: the guided walks of the project through its code (.tours/*.tour, the
+    /// format of CodeTour).
+    ShowTours,
+    /// Add the line of the caret as a step of the tour being recorded.
+    AddTourStep,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -309,7 +314,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 138] = [
+    pub const ALL: [CommandId; 140] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -410,6 +415,8 @@ impl CommandId {
         CommandId::ShowPipeline,
         CommandId::ShowRegexLab,
         CommandId::SendHttpRequest,
+        CommandId::ShowTours,
+        CommandId::AddTourStep,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -553,6 +560,8 @@ impl CommandId {
             CommandId::ShowPipeline => "project.pipeline",
             CommandId::ShowRegexLab => "tools.regex_lab",
             CommandId::SendHttpRequest => "http.send",
+            CommandId::ShowTours => "tours.show",
+            CommandId::AddTourStep => "tours.add_step",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -649,6 +658,8 @@ impl CommandId {
             CommandId::ShowDependencies => "Mod+Alt+G",
             CommandId::ShowRadar => "Mod+Alt+R",
             CommandId::SendHttpRequest => "Mod+Alt+Enter",
+            CommandId::ShowTours => "Mod+Alt+O",
+            CommandId::AddTourStep => "Mod+Alt+J",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

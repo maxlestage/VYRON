@@ -115,6 +115,10 @@ pub const TRASH: &str = "\u{EA81}";
 pub const SEND: &str = "\u{EC0F}";
 /// Play: send, run.
 pub const PLAY: &str = "\u{EB2C}";
+/// A compass: Code Tours.
+pub const TOUR: &str = "\u{EBD5}";
+/// A dot: recording.
+pub const RECORD: &str = "\u{EBA7}";
 pub const INSERT: &str = "\u{EC11}";
 pub const COPY: &str = "\u{EBCC}";
 pub const STOP: &str = "\u{EAD7}";

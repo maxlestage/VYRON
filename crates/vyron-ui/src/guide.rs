@@ -216,6 +216,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::SendHttpRequest],
     },
     Topic {
+        icon: icons::TOUR,
+        title: |t| t.ct_title,
+        intro: |t| t.gi_tours,
+        commands: &[C::ShowTours, C::AddTourStep],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

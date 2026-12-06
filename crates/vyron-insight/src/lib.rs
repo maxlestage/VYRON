@@ -17,6 +17,7 @@ pub mod pipeline;
 pub mod radar;
 pub mod runs;
 pub mod secrets;
+pub mod tours;
 
 use std::path::{Path, PathBuf};
 

@@ -234,6 +234,8 @@ pub struct Workbench {
     pub regex_lab: crate::regex_lab::RegexLabState,
     /// The HTTP client.
     pub http: crate::http::HttpState,
+    /// Code Tours.
+    pub tours: crate::tours::ToursState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -372,6 +374,7 @@ impl Workbench {
             pipeline: Default::default(),
             regex_lab: Default::default(),
             http: Default::default(),
+            tours: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1298,6 +1301,8 @@ impl Workbench {
             CommandId::ShowPipeline => self.show_pipeline(),
             CommandId::ShowRegexLab => self.show_regex_lab(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
+            CommandId::ShowTours => self.show_tours(),
+            CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {
