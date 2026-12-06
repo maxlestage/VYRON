@@ -27,6 +27,7 @@ vyron-extensions = { path = "crates/vyron-extensions" }
 vyron-nvim = { path = "crates/vyron-nvim" }
 vyron-deps = { path = "crates/vyron-deps" }
 vyron-insight = { path = "crates/vyron-insight" }
+vyron-db = { path = "crates/vyron-db" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"
@@ -44,6 +45,8 @@ arboard = { version = "3.7.0", default-features = false }
 rfd = "0.18.0"
 proptest = "1.12.0"
 regex = "1.13.2"
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+postgres = "0.19.15"
 regex-syntax = "0.8.12"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 yaml-rust2 = { version = "0.13.2", default-features = false }

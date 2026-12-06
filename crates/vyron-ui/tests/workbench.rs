@@ -4321,12 +4321,13 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     settle(&mut h);
     h.state_mut().run(CommandId::ShowPortMonitor);
     let start = std::time::Instant::now();
-    h.run();
+    // The scan repaints until it is read: step rather than run.
+    h.step();
     while !h.state().port_monitor.read && start.elapsed() < std::time::Duration::from_secs(20) {
-        h.run();
+        h.step();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    h.run();
+    h.run_steps(4);
     let state = &h.state().port_monitor;
     assert!(state.open && state.read);
     assert_eq!(state.wanted.len(), 2);
@@ -4364,7 +4365,7 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
             usual: None,
             answer: None,
         });
-    h.run();
+    h.run_steps(6);
     h.get_by_label(&format!(
         "Port {taken} asked for by .env:2 is already taken by postgres (pid 4000000)."
     ));
@@ -4372,15 +4373,178 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     assert_eq!(h.state().port_monitor.clashes().len(), 1);
     // Stopping asks first.
     h.state_mut().port_monitor.find = "postgres".into();
-    h.run();
+    h.run_steps(6);
     h.get_by_label("Stop").click();
-    h.run();
+    h.run_steps(6);
     h.get_by_label("Stop postgres?");
     // The line that asks for the port.
     h.get_by_role_and_label(Role::Button, ".env:2").click();
-    h.run();
+    h.run_steps(6);
     assert!(!h.state().port_monitor.open);
     let doc = h.state().active_document().expect("the .env opened");
     assert!(doc.path.as_ref().unwrap().ends_with(".env"));
     assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 1);
+}
+
+/// Steps until the database has answered everything asked.
+fn database_answers(h: &mut Harness<'static, Workbench>) {
+    let start = std::time::Instant::now();
+    h.step();
+    while h.state().database.busy > 0 && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(4);
+}
+
+#[test]
+fn database_studio_reads_changes_and_guards_a_database() {
+    use vyron_db::{Conn, Source};
+    let dir = temp("database-studio");
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let file = dir.join("data/shop.db");
+    {
+        let mut c = Conn::open(&Source::Sqlite(file.clone()), false).unwrap();
+        let (_, error) = c.run(
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);
+             CREATE TABLE orders (id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customers(id), total REAL);
+             CREATE INDEX orders_customer ON orders(customer);
+             INSERT INTO customers (name, city) VALUES ('Nora', 'Lyon'), ('Lino', 'Nantes'), ('Ada', 'Lyon');
+             INSERT INTO orders (customer, total) VALUES (1, 12.5), (1, 40), (3, 7);
+             CREATE VIEW big AS SELECT * FROM orders WHERE total > 10;",
+            10,
+        );
+        assert_eq!(error, None);
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    h.run_steps(4);
+    // The file of the project is found and proposed.
+    assert_eq!(h.state().database.found.len(), 1);
+    h.get_by_label("Databases found in the project");
+    h.get_by_role_and_label(Role::Button, "shop.db").click();
+    database_answers(&mut h);
+    {
+        let state = &h.state().database;
+        assert_eq!(state.error, None);
+        let names: Vec<&str> = state.tables.iter().map(|t| t.name.as_str()).collect();
+        // The tables first, then the views.
+        assert_eq!(names, ["customers", "orders", "big"]);
+        assert!(state.tables[2].view);
+        let orders = &state.tables[1];
+        assert_eq!(orders.rows, Some(3));
+        assert_eq!(
+            orders.columns[1].refers,
+            Some(("customers".to_owned(), "id".to_owned()))
+        );
+        assert_eq!(orders.indexes.len(), 1);
+    }
+    h.get_by_label("shop.db · 3 tables");
+    // Read only to start with: the rows cannot be changed.
+    h.state_mut().database.pick("customers");
+    database_answers(&mut h);
+    assert_eq!(h.state().database.page.as_ref().unwrap().rows.len(), 3);
+    assert!(!h.state().database.editable());
+    h.get_by_label("rows 1–3 of 3");
+    h.state_mut().database.sql = "UPDATE customers SET city = 'Paris' WHERE id = 1".into();
+    h.get_by_label("SQL").click();
+    h.run_steps(4);
+    h.get_by_label("changes data");
+    h.get_by_label_contains("Run").click();
+    h.run_steps(4);
+    assert!(
+        h.state()
+            .database
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("open read only")
+    );
+    // Open it again to change it.
+    h.state_mut().database.read_only = false;
+    h.get_by_label("Open").click();
+    database_answers(&mut h);
+    h.state_mut().database.pick("customers");
+    database_answers(&mut h);
+    assert!(h.state().database.editable());
+    // A cell changed and a row deleted, applied in one transaction.
+    {
+        let state = &mut h.state_mut().database;
+        let page = state.page.as_ref().unwrap();
+        let city = page.columns.iter().position(|c| c == "city").unwrap();
+        let lino = page
+            .rows
+            .iter()
+            .position(|r| r[1] == vyron_db::Value::Text("Lino".into()))
+            .unwrap();
+        state.edits.insert((0, city), "Marseille".into());
+        state.deletes.insert(lino);
+        let changes = state.changes();
+        assert_eq!(changes.len(), 2);
+        assert!(changes[0].starts_with("UPDATE \"customers\" SET \"city\" = 'Marseille'"));
+    }
+    h.get_by_label("Data").click();
+    h.run_steps(4);
+    h.get_by_label("2 changes waiting");
+    h.get_by_label("Apply (in one transaction)").click();
+    database_answers(&mut h);
+    database_answers(&mut h);
+    {
+        let state = &h.state().database;
+        assert_eq!(state.error, None);
+        let page = state.page.as_ref().unwrap();
+        assert_eq!(page.rows.len(), 2);
+        assert!(page.rows[0].contains(&vyron_db::Value::Text("Marseille".into())));
+        assert!(state.edits.is_empty() && state.deletes.is_empty());
+    }
+    // SQL: a query, then one that would empty a table asks first.
+    h.get_by_label("SQL").click();
+    h.state_mut().database.sql =
+        "SELECT name, count(o.id) AS n FROM customers c LEFT JOIN orders o ON o.customer = c.id GROUP BY name ORDER BY n DESC".into();
+    h.run_steps(4);
+    h.get_by_label_contains("Run").click();
+    database_answers(&mut h);
+    {
+        let state = &h.state().database;
+        assert_eq!(state.results.len(), 1);
+        assert_eq!(state.results[0].columns, ["name", "n"]);
+        assert_eq!(
+            state.results[0].rows[0][0],
+            vyron_db::Value::Text("Nora".into())
+        );
+        assert_eq!(state.history.len(), 1);
+    }
+    h.get_by_label_contains("2 rows ·");
+    h.get_by_label("Query plan").click();
+    database_answers(&mut h);
+    assert!(!h.state().database.plan.as_ref().unwrap().is_empty());
+    h.state_mut().database.sql = "DELETE FROM orders".into();
+    h.run_steps(4);
+    h.get_by_label("DELETE without WHERE: every row");
+    h.get_by_label_contains("Run").click();
+    h.run_steps(4);
+    assert!(h.state().database.confirm.is_some());
+    h.get_by_label("This statement touches every row or deletes data for good.");
+    h.get_by_label("Cancel").click();
+    h.run_steps(4);
+    assert!(h.state().database.confirm.is_none());
+    assert_eq!(
+        h.state().database.table().map(|t| t.name.as_str()),
+        Some("customers")
+    );
+    let orders = h
+        .state()
+        .database
+        .tables
+        .iter()
+        .find(|t| t.name == "orders")
+        .unwrap();
+    assert_eq!(orders.rows, Some(3));
+    // The relations are drawn: one box a table.
+    h.get_by_label("Relations").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "orders");
+    h.get_by_role_and_label(Role::Button, "customers");
 }

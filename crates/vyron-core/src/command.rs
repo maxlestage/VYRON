@@ -262,6 +262,9 @@ pub enum CommandId {
     /// Shows the ports listening on this computer, the process behind each,
     /// and the ports the project asks for that something else holds (Port Monitor).
     ShowPortMonitor,
+    /// Opens Database Studio: the SQLite files and PostgreSQL servers of the
+    /// project, their tables, SQL and its plan.
+    ShowDatabaseStudio,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -346,7 +349,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 155] = [
+    pub const ALL: [CommandId; 156] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -464,6 +467,7 @@ impl CommandId {
         CommandId::ShowChangelogWriter,
         CommandId::ShowRepoWeight,
         CommandId::ShowPortMonitor,
+        CommandId::ShowDatabaseStudio,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -624,6 +628,7 @@ impl CommandId {
             CommandId::ShowChangelogWriter => "tools.changelog_writer",
             CommandId::ShowRepoWeight => "tools.repo_weight",
             CommandId::ShowPortMonitor => "tools.port_monitor",
+            CommandId::ShowDatabaseStudio => "tools.database_studio",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

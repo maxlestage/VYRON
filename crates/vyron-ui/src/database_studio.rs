@@ -1,0 +1,1687 @@
+//! Database Studio: a SQLite file or a PostgreSQL server of the project
+//! opened in VYRON — its tables browsed and edited, SQL run, the plan of a
+//! query read, the relations drawn, and the model asked to write or
+//! explain SQL (`vyron-db`).
+
+use crate::ai_job::AiJob;
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{
+    Align2, Color32, FontId, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_db::{Conn, Engine, Risk, Rows, Source, Step, Table, Value};
+
+/// How many rows a page of a table has.
+pub const PAGE: usize = 200;
+/// How many rows a statement of the SQL tab keeps.
+const KEPT: usize = 5000;
+/// The height of a row of the grid.
+const ROW: f32 = 22.0;
+
+/// The tabs of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// The rows of the table picked.
+    #[default]
+    Data,
+    /// Its columns, keys and indexes.
+    Structure,
+    /// SQL, its results and its plan.
+    Sql,
+    /// The tables and the keys between them, drawn.
+    Relations,
+}
+
+/// What the model is asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    /// Write SQL from a sentence.
+    Write,
+    /// Explain the SQL of the editor.
+    Explain,
+    /// Explain the plan and what would make it faster.
+    Plan,
+}
+
+/// What the worker is asked.
+enum Job {
+    Tables,
+    Page(String),
+    Run(String),
+    Plan(String),
+    Apply(Vec<String>),
+}
+
+/// What the worker answers.
+enum Reply {
+    Opened(Result<(), String>),
+    Tables(Result<Vec<Table>, String>),
+    Page(Result<Rows, String>),
+    Ran(Vec<Rows>, Option<String>),
+    Plan(Result<Vec<Step>, String>),
+    Applied(Result<u64, String>),
+}
+
+/// The thread that holds the connection.
+struct Worker {
+    jobs: Sender<Job>,
+    replies: Receiver<Reply>,
+}
+
+/// The Database Studio window.
+pub struct DatabaseStudioState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The project.
+    pub root: Option<PathBuf>,
+    /// The databases found in the project, and the file each was found in.
+    pub found: Vec<(Source, PathBuf)>,
+    /// A file or an address typed.
+    pub address: String,
+    /// Whether nothing may be changed.
+    pub read_only: bool,
+    /// The database open.
+    pub source: Option<Source>,
+    /// Its tables and views.
+    pub tables: Vec<Table>,
+    /// The table picked.
+    pub selected: Option<String>,
+    /// The tab shown.
+    pub tab: Tab,
+    /// Only the tables holding this.
+    pub table_find: String,
+    /// The `WHERE` of the data tab.
+    pub filter: String,
+    /// The column the data is sorted by, and whether up.
+    pub order: Option<(String, bool)>,
+    /// The first row of the page.
+    pub offset: usize,
+    /// The page of rows shown.
+    pub page: Option<Rows>,
+    /// Cells changed and not yet applied: (row, column) → text.
+    pub edits: BTreeMap<(usize, usize), String>,
+    /// Rows to delete, not yet applied.
+    pub deletes: BTreeSet<usize>,
+    /// The cell being typed in.
+    pub editing: Option<(usize, usize, String)>,
+    /// The SQL of the editor.
+    pub sql: String,
+    /// What it gave.
+    pub results: Vec<Rows>,
+    /// The plan of the query.
+    pub plan: Option<Vec<Step>>,
+    /// What went wrong last.
+    pub error: Option<String>,
+    /// The statements run, the last first.
+    pub history: Vec<String>,
+    /// SQL that loses data, waiting for a second click.
+    pub confirm: Option<String>,
+    /// A sentence for the model.
+    pub ask: String,
+    /// What the model is asked, and its answer.
+    pub ai: Option<(Purpose, AiJob)>,
+    /// Whether the database is being read or written.
+    pub busy: usize,
+    worker: Option<Worker>,
+}
+
+impl Default for DatabaseStudioState {
+    fn default() -> Self {
+        DatabaseStudioState {
+            open: false,
+            root: None,
+            found: Vec::new(),
+            address: String::new(),
+            read_only: true,
+            source: None,
+            tables: Vec::new(),
+            selected: None,
+            tab: Tab::Data,
+            table_find: String::new(),
+            filter: String::new(),
+            order: None,
+            offset: 0,
+            page: None,
+            edits: BTreeMap::new(),
+            deletes: BTreeSet::new(),
+            editing: None,
+            sql: String::new(),
+            results: Vec::new(),
+            plan: None,
+            error: None,
+            history: Vec::new(),
+            confirm: None,
+            ask: String::new(),
+            ai: None,
+            busy: 0,
+            worker: None,
+        }
+    }
+}
+
+impl DatabaseStudioState {
+    /// The table picked.
+    pub fn table(&self) -> Option<&Table> {
+        let name = self.selected.as_deref()?;
+        self.tables.iter().find(|t| t.name == name)
+    }
+
+    /// Which database is open.
+    pub fn engine(&self) -> Engine {
+        self.source.as_ref().map_or(Engine::Sqlite, Source::engine)
+    }
+
+    /// Whether the rows shown can be changed.
+    pub fn editable(&self) -> bool {
+        !self.read_only && self.table().is_some_and(|t| !t.view && !t.key().is_empty())
+    }
+
+    /// The statements that apply the changes waiting.
+    pub fn changes(&self) -> Vec<String> {
+        let (Some(table), Some(page)) = (self.table(), &self.page) else {
+            return Vec::new();
+        };
+        let engine = self.engine();
+        let key_of = |r: usize| -> Vec<(String, Value)> {
+            table
+                .key()
+                .iter()
+                .filter_map(|k| {
+                    let i = page.columns.iter().position(|c| c == &k.name)?;
+                    Some((k.name.clone(), page.rows.get(r)?.get(i)?.clone()))
+                })
+                .collect()
+        };
+        let mut out = Vec::new();
+        let mut by_row: BTreeMap<usize, Vec<(String, Value)>> = BTreeMap::new();
+        for ((r, c), text) in &self.edits {
+            if self.deletes.contains(r) {
+                continue;
+            }
+            let name = &page.columns[*c];
+            let ty = table
+                .columns
+                .iter()
+                .find(|col| &col.name == name)
+                .map_or("", |col| col.ty.as_str());
+            by_row
+                .entry(*r)
+                .or_default()
+                .push((name.clone(), Value::typed(text, ty)));
+        }
+        for (r, set) in by_row {
+            out.push(vyron_db::update_sql(engine, &table.name, &set, &key_of(r)));
+        }
+        for r in &self.deletes {
+            out.push(vyron_db::delete_sql(engine, &table.name, &key_of(*r)));
+        }
+        out
+    }
+
+    fn send(&mut self, job: Job) {
+        if let Some(w) = &self.worker
+            && w.jobs.send(job).is_ok()
+        {
+            self.busy += 1;
+        }
+    }
+
+    /// Reads the page of the table picked again.
+    fn read_page(&mut self) {
+        let Some(table) = self.selected.clone() else {
+            return;
+        };
+        self.edits.clear();
+        self.deletes.clear();
+        self.editing = None;
+        let order = self.order.as_ref().map(|(c, up)| (c.as_str(), *up));
+        let sql = vyron_db::page_sql(&table, &self.filter, order, self.offset, PAGE);
+        self.send(Job::Page(sql));
+    }
+
+    /// Picks a table and reads its first page.
+    pub fn pick(&mut self, name: &str) {
+        if self.selected.as_deref() != Some(name) {
+            self.selected = Some(name.to_owned());
+            self.filter.clear();
+            self.order = None;
+            self.offset = 0;
+            self.page = None;
+        }
+        self.read_page();
+    }
+}
+
+impl Workbench {
+    /// Opens Database Studio and looks for the project's databases.
+    pub(crate) fn show_database_studio(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let state = &mut self.database;
+        if root != state.root {
+            state.found = root.as_deref().map(vyron_db::find).unwrap_or_default();
+            state.root = root;
+        }
+        state.open = true;
+        if state.source.is_none()
+            && state.address.is_empty()
+            && let Some((first, _)) = state.found.first()
+        {
+            state.address = match first {
+                Source::Sqlite(p) => p.display().to_string(),
+                Source::Postgres(url) => url.clone(),
+            };
+        }
+    }
+
+    /// Opens a database: a file of the project or a server.
+    pub(crate) fn connect_database(&mut self, source: Source) {
+        let source = match source {
+            Source::Sqlite(p) if p.is_relative() => Source::Sqlite(
+                self.database
+                    .root
+                    .as_ref()
+                    .map_or(p.clone(), |r| r.join(&p)),
+            ),
+            s => s,
+        };
+        let read_only = self.database.read_only;
+        let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
+        let (outbox, replies) = std::sync::mpsc::channel::<Reply>();
+        let repaint = self.repaint.clone();
+        let opened = source.clone();
+        std::thread::Builder::new()
+            .name("vyron-database".into())
+            .spawn(move || {
+                let tell = |r: Reply| {
+                    let _ = outbox.send(r);
+                    if let Some(ctx) = repaint.get() {
+                        ctx.request_repaint();
+                    }
+                };
+                let mut conn = match Conn::open(&opened, read_only) {
+                    Ok(c) => {
+                        tell(Reply::Opened(Ok(())));
+                        c
+                    }
+                    Err(e) => {
+                        tell(Reply::Opened(Err(e)));
+                        return;
+                    }
+                };
+                for job in inbox {
+                    let reply = match job {
+                        Job::Tables => Reply::Tables(conn.tables()),
+                        Job::Page(sql) => {
+                            let (mut rows, error) = conn.run(&sql, PAGE);
+                            Reply::Page(match error {
+                                Some(e) => Err(e),
+                                None => Ok(rows.pop().unwrap_or_default()),
+                            })
+                        }
+                        Job::Run(sql) => {
+                            let (rows, error) = conn.run(&sql, KEPT);
+                            Reply::Ran(rows, error)
+                        }
+                        Job::Plan(sql) => Reply::Plan(conn.plan(&sql)),
+                        Job::Apply(list) => Reply::Applied(conn.apply(&list)),
+                    };
+                    tell(reply);
+                }
+            })
+            .ok();
+        let state = &mut self.database;
+        state.worker = Some(Worker { jobs, replies });
+        state.busy = 1;
+        state.source = Some(source);
+        state.tables.clear();
+        state.selected = None;
+        state.page = None;
+        state.results.clear();
+        state.plan = None;
+        state.error = None;
+        state.confirm = None;
+    }
+
+    /// Takes what the database answered, and the answer of the model.
+    pub(crate) fn database_poll(&mut self) {
+        let t = self.strings();
+        let mut replies = Vec::new();
+        if let Some(w) = &self.database.worker {
+            while let Ok(r) = w.replies.try_recv() {
+                replies.push(r);
+            }
+        }
+        for reply in replies {
+            let state = &mut self.database;
+            state.busy = state.busy.saturating_sub(1);
+            match reply {
+                Reply::Opened(Ok(())) => {
+                    state.send(Job::Tables);
+                }
+                Reply::Opened(Err(e)) => {
+                    state.worker = None;
+                    state.busy = 0;
+                    state.error = Some(e);
+                }
+                Reply::Tables(Ok(tables)) => {
+                    state.tables = tables;
+                    let keep = state
+                        .selected
+                        .clone()
+                        .filter(|s| state.tables.iter().any(|t| &t.name == s));
+                    match keep.or_else(|| state.tables.first().map(|t| t.name.clone())) {
+                        Some(name) => {
+                            state.selected = None;
+                            state.pick(&name);
+                        }
+                        None => state.selected = None,
+                    }
+                }
+                Reply::Tables(Err(e)) | Reply::Page(Err(e)) | Reply::Plan(Err(e)) => {
+                    state.error = Some(e);
+                }
+                Reply::Page(Ok(rows)) => {
+                    state.error = None;
+                    state.page = Some(rows);
+                }
+                Reply::Ran(rows, error) => {
+                    let changed = rows.iter().any(|r| r.affected.is_some())
+                        || rows.iter().any(|r| vyron_db::risk(&r.sql).is_some());
+                    state.results = rows;
+                    state.error = error;
+                    if changed {
+                        state.send(Job::Tables);
+                    }
+                }
+                Reply::Plan(Ok(steps)) => {
+                    state.error = None;
+                    state.plan = Some(steps);
+                }
+                Reply::Applied(Ok(n)) => {
+                    self.say(Level::Info, fill(t.db_applied, &[&n]));
+                    let state = &mut self.database;
+                    state.send(Job::Tables);
+                }
+                Reply::Applied(Err(e)) => {
+                    state.error = Some(e);
+                }
+            }
+        }
+        let mut done = None;
+        if let Some((purpose, job)) = &mut self.database.ai
+            && job.poll()
+            && job.done
+        {
+            done = Some(*purpose);
+        }
+        if done == Some(Purpose::Write)
+            && let Some((_, job)) = &self.database.ai
+            && job.error.is_none()
+        {
+            let sql = job.code();
+            if !sql.is_empty() {
+                self.database.sql = sql;
+                self.database.tab = Tab::Sql;
+            }
+        }
+    }
+
+    /// Runs the SQL of the editor, asking first when it would lose data.
+    fn run_sql(&mut self, confirmed: bool) {
+        let t = self.strings();
+        let state = &mut self.database;
+        let sql = state.sql.trim().to_owned();
+        if sql.is_empty() {
+            return;
+        }
+        let risks: Vec<Risk> = vyron_db::statements(&sql)
+            .iter()
+            .filter_map(|s| vyron_db::risk(s))
+            .collect();
+        if state.read_only && !risks.is_empty() {
+            state.error = Some(t.db_read_only_blocks.to_owned());
+            return;
+        }
+        let dangerous = risks
+            .iter()
+            .any(|r| matches!(r, Risk::Everything(_) | Risk::Destroys(_)));
+        if dangerous && !confirmed {
+            state.confirm = Some(sql);
+            return;
+        }
+        state.confirm = None;
+        state.history.retain(|h| h != &sql);
+        state.history.insert(0, sql.clone());
+        state.history.truncate(50);
+        state.plan = None;
+        state.send(Job::Run(sql));
+    }
+
+    /// Asks the model to write, explain or speed up SQL.
+    fn ask_database_ai(&mut self, purpose: Purpose) {
+        let t = self.strings();
+        let state = &self.database;
+        let engine = match state.engine() {
+            Engine::Sqlite => "SQLite",
+            Engine::Postgres => "PostgreSQL",
+        };
+        let schema = vyron_db::schema_text(&state.tables);
+        let (system, question) = match purpose {
+            Purpose::Write => (
+                fill(t.db_ai_write_system, &[&engine]),
+                format!("{schema}\n\n{}", state.ask.trim()),
+            ),
+            Purpose::Explain => (
+                fill(t.db_ai_explain_system, &[&engine]),
+                format!("{schema}\n\n```sql\n{}\n```", state.sql.trim()),
+            ),
+            Purpose::Plan => {
+                let plan: Vec<String> = state
+                    .plan
+                    .iter()
+                    .flatten()
+                    .map(|s| format!("{}{}", "  ".repeat(s.depth), s.detail))
+                    .collect();
+                (
+                    fill(t.db_ai_plan_system, &[&engine]),
+                    format!(
+                        "{schema}\n\n```sql\n{}\n```\n\n{}",
+                        state.sql.trim(),
+                        plan.join("\n")
+                    ),
+                )
+            }
+        };
+        let job = self.ask_ai(&system, question);
+        self.database.ai = Some((purpose, job));
+    }
+}
+
+/// The window of Database Studio.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.database.open {
+        return;
+    }
+    let mut asked = Asked::default();
+    // Mod+Enter runs the SQL, from anywhere in the window.
+    if wb.database.tab == Tab::Sql
+        && wb.database.worker.is_some()
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
+    {
+        asked.run = Some(false);
+    }
+    let subtitle = match &wb.database.source {
+        Some(s) => {
+            let n = wb.database.tables.len();
+            fill(t.db_summary, &[&s.label(), &n])
+        }
+        None => String::new(),
+    };
+    let state = &mut wb.database;
+    let header = modal::show(
+        ctx,
+        "vyron-database-studio",
+        t,
+        colors,
+        (crate::icons::DATABASE, t.db_title, &subtitle),
+        (1280.0, 820.0),
+        state.source.as_ref().map(|_| t.pw_refresh),
+        |ui| {
+            connection(ui, state, t, colors, &mut asked);
+            if let Some(e) = &state.error {
+                Frame::new()
+                    .fill(mix(colors.surface, colors.error, 0.14))
+                    .corner_radius(6)
+                    .inner_margin(Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(e).color(colors.error));
+                    });
+            }
+            if state.source.is_none() || state.worker.is_none() {
+                found(ui, state, t, colors, &mut asked);
+                return;
+            }
+            ui.add_space(4.0);
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(230.0);
+                    tables(ui, state, t, colors, &mut asked);
+                });
+                ui.separator();
+                ui.vertical(|ui| {
+                    tabs(ui, state, t, colors);
+                    match state.tab {
+                        Tab::Data => data_tab(ui, state, t, colors, &mut asked),
+                        Tab::Structure => structure_tab(ui, state, t, colors),
+                        Tab::Sql => sql_tab(ui, state, t, colors, &mut asked),
+                        Tab::Relations => relations_tab(ui, state, t, colors, &mut asked),
+                    }
+                });
+            });
+        },
+    );
+    if header.refresh {
+        wb.database.send(Job::Tables);
+    }
+    if let Some(source) = asked.connect {
+        wb.connect_database(source);
+    }
+    if let Some(name) = asked.pick {
+        wb.database.pick(&name);
+    }
+    if asked.page {
+        wb.database.read_page();
+    }
+    if let Some(confirmed) = asked.run {
+        wb.run_sql(confirmed);
+    }
+    if asked.plan {
+        let sql = wb.database.sql.clone();
+        wb.database.send(Job::Plan(sql));
+    }
+    if asked.apply {
+        let list = wb.database.changes();
+        if !list.is_empty() {
+            wb.database.send(Job::Apply(list));
+        }
+    }
+    if let Some(purpose) = asked.ai {
+        wb.ask_database_ai(purpose);
+    }
+    if let Some(text) = asked.copy {
+        ctx.copy_text(text);
+        wb.say(Level::Info, t.db_copied.to_owned());
+    }
+    if header.close {
+        let state = &mut wb.database;
+        state.open = false;
+        if let Some((_, job)) = &mut state.ai {
+            job.stop();
+        }
+        wb.focus_editor = true;
+    }
+}
+
+/// What the window asks the workbench to do.
+#[derive(Default)]
+struct Asked {
+    connect: Option<Source>,
+    pick: Option<String>,
+    page: bool,
+    run: Option<bool>,
+    plan: bool,
+    apply: bool,
+    ai: Option<Purpose>,
+    copy: Option<String>,
+}
+
+/// The address, read only, open.
+fn connection(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        let label = ui.label(RichText::new(t.db_address).color(colors.text_muted));
+        let field = ui
+            .add(
+                egui::TextEdit::singleline(&mut state.address)
+                    .hint_text(t.db_address_hint)
+                    .desired_width(520.0)
+                    .font(egui::TextStyle::Monospace),
+            )
+            .labelled_by(label.id);
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (ui.button(t.db_open).clicked() || enter)
+            && let Some(source) = Source::parse(&state.address)
+        {
+            asked.connect = Some(source);
+        }
+        ui.checkbox(&mut state.read_only, t.db_read_only)
+            .on_hover_text(t.db_read_only_why);
+        if state.busy > 0 {
+            ui.spinner();
+        }
+    });
+}
+
+/// The databases found in the project.
+fn found(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.add_space(10.0);
+    ui.label(
+        RichText::new(t.db_intro)
+            .size(12.5)
+            .color(colors.text_muted),
+    );
+    ui.add_space(8.0);
+    if state.found.is_empty() {
+        ui.label(RichText::new(t.db_none_found).color(colors.text_muted));
+        return;
+    }
+    ui.label(RichText::new(t.db_found).strong());
+    for (i, (source, from)) in state.found.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let kind = match source.engine() {
+                Engine::Sqlite => "SQLite",
+                Engine::Postgres => "PostgreSQL",
+            };
+            chip(ui, kind, colors.accent, colors);
+            ui.push_id(("found", i), |ui| {
+                if ui.button(source.label()).clicked() {
+                    state.address = match source {
+                        Source::Sqlite(p) => p.display().to_string(),
+                        Source::Postgres(u) => u.clone(),
+                    };
+                    asked.connect = Some(source.clone());
+                }
+            });
+            ui.label(
+                RichText::new(from.display().to_string())
+                    .monospace()
+                    .size(11.5)
+                    .color(colors.text_muted),
+            );
+        });
+    }
+}
+
+/// The tables and views, with their rows.
+fn tables(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.add(
+        egui::TextEdit::singleline(&mut state.table_find)
+            .hint_text(t.db_find_table)
+            .desired_width(220.0),
+    );
+    let find = state.table_find.to_lowercase();
+    ScrollArea::vertical()
+        .id_salt("vyron-db-tables")
+        .max_height(ui.available_height() - 4.0)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for table in &state.tables {
+                if !find.is_empty() && !table.name.to_lowercase().contains(&find) {
+                    continue;
+                }
+                let picked = state.selected.as_deref() == Some(table.name.as_str());
+                let icon = if table.view {
+                    crate::icons::EYE
+                } else {
+                    crate::icons::TABLE
+                };
+                let count = table.rows.map(|n| n.to_string()).unwrap_or_default();
+                let response = ui.horizontal(|ui| {
+                    let r = ui.selectable_label(
+                        picked,
+                        RichText::new(format!("{icon}  {}", table.name)).size(12.5),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(
+                            RichText::new(count)
+                                .monospace()
+                                .size(11.0)
+                                .color(colors.text_muted),
+                        );
+                    });
+                    r
+                });
+                if response.inner.clicked() {
+                    asked.pick = Some(table.name.clone());
+                    if state.tab == Tab::Relations {
+                        state.tab = Tab::Data;
+                    }
+                }
+            }
+            if state.tables.is_empty() && state.busy == 0 {
+                ui.label(RichText::new(t.db_no_tables).color(colors.text_muted));
+            }
+        });
+}
+
+fn tabs(ui: &mut Ui, state: &mut DatabaseStudioState, t: &Strings, colors: &Palette) {
+    ui.horizontal(|ui| {
+        for (tab, label) in [
+            (Tab::Data, t.db_data),
+            (Tab::Structure, t.db_structure),
+            (Tab::Sql, t.db_sql),
+            (Tab::Relations, t.db_relations),
+        ] {
+            if ui.selectable_label(state.tab == tab, label).clicked() {
+                state.tab = tab;
+            }
+        }
+        if let Some(table) = state.table() {
+            ui.add_space(12.0);
+            ui.separator();
+            let icon = if table.view {
+                crate::icons::EYE
+            } else {
+                crate::icons::TABLE
+            };
+            ui.label(RichText::new(icon).color(colors.text_muted));
+            ui.label(
+                RichText::new(&table.name)
+                    .monospace()
+                    .strong()
+                    .color(colors.accent),
+            );
+            if table.view {
+                chip(ui, t.db_view, colors.info, colors);
+            }
+        }
+    });
+    ui.separator();
+}
+
+/// The rows of the table picked, a page at a time, editable.
+fn data_tab(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let Some(table) = state.table().cloned() else {
+        ui.label(RichText::new(t.db_pick_table).color(colors.text_muted));
+        return;
+    };
+    ui.horizontal(|ui| {
+        let label = ui.label(RichText::new("WHERE").monospace().color(colors.text_muted));
+        let field = ui
+            .add(
+                egui::TextEdit::singleline(&mut state.filter)
+                    .hint_text(t.db_filter_hint)
+                    .desired_width(380.0)
+                    .font(egui::TextStyle::Monospace),
+            )
+            .labelled_by(label.id);
+        if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            state.offset = 0;
+            asked.page = true;
+        }
+        let shown = state.page.as_ref().map_or(0, |p| p.rows.len());
+        let total = table.rows.map_or(String::from("?"), |n| n.to_string());
+        if ui
+            .add_enabled(state.offset > 0, egui::Button::new("◀"))
+            .clicked()
+        {
+            state.offset = state.offset.saturating_sub(PAGE);
+            asked.page = true;
+        }
+        ui.label(
+            RichText::new(fill(
+                t.db_rows_of,
+                &[
+                    &(if shown == 0 { 0 } else { state.offset + 1 }),
+                    &(state.offset + shown),
+                    &total,
+                ],
+            ))
+            .size(12.0)
+            .color(colors.text_muted),
+        );
+        let more = state
+            .page
+            .as_ref()
+            .is_some_and(|p| p.more || p.rows.len() == PAGE);
+        if ui.add_enabled(more, egui::Button::new("▶")).clicked() {
+            state.offset += PAGE;
+            asked.page = true;
+        }
+        if !state.editable() {
+            let why = if state.read_only {
+                t.db_read_only
+            } else {
+                t.db_no_key
+            };
+            chip(ui, why, colors.text_muted, colors);
+        }
+    });
+    let pending = state.edits.len() + state.deletes.len();
+    if pending > 0 {
+        let changes = state.changes();
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new(fill(t.db_pending, &[&pending]))
+                    .color(colors.warning)
+                    .strong(),
+            );
+            if ui
+                .button(t.db_apply)
+                .on_hover_text(changes.join(";\n"))
+                .clicked()
+            {
+                asked.apply = true;
+            }
+            if ui.button(t.db_discard).clicked() {
+                state.edits.clear();
+                state.deletes.clear();
+                state.editing = None;
+            }
+            if ui.button(t.db_copy_sql).clicked() {
+                asked.copy = Some(format!("{};\n", changes.join(";\n")));
+            }
+        });
+    }
+    let Some(page) = state.page.clone() else {
+        ui.spinner();
+        return;
+    };
+    let editable = state.editable();
+    let height = ui.available_height() - 4.0;
+    let event = grid(
+        ui,
+        "data",
+        &page,
+        height,
+        Some(&mut *state),
+        editable,
+        colors,
+    );
+    match event {
+        Some(GridEvent::Sort(c)) => {
+            let name = page.columns[c].clone();
+            state.order = match &state.order {
+                Some((n, true)) if n == &name => Some((name, false)),
+                Some((n, false)) if n == &name => None,
+                _ => Some((name, true)),
+            };
+            state.offset = 0;
+            asked.page = true;
+        }
+        Some(GridEvent::Copy(text)) => asked.copy = Some(text),
+        None => {}
+    }
+}
+
+/// What happened in a grid.
+enum GridEvent {
+    Sort(usize),
+    Copy(String),
+}
+
+/// The widths of the columns, from what they hold.
+fn widths(rows: &Rows) -> Vec<f32> {
+    rows.columns
+        .iter()
+        .enumerate()
+        .map(|(c, name)| {
+            let longest = rows
+                .rows
+                .iter()
+                .take(60)
+                .map(|r| r.get(c).map_or(0, |v| v.shown().chars().count().min(60)))
+                .max()
+                .unwrap_or(0)
+                .max(name.chars().count() + 2);
+            (longest as f32 * 7.4 + 22.0).clamp(60.0, 340.0)
+        })
+        .collect()
+}
+
+/// A grid of rows; with `state`, its cells can be changed (double click)
+/// and its rows deleted.
+fn grid(
+    ui: &mut Ui,
+    salt: &str,
+    rows: &Rows,
+    height: f32,
+    mut state: Option<&mut DatabaseStudioState>,
+    editable: bool,
+    colors: &Palette,
+) -> Option<GridEvent> {
+    const NUMBERS: f32 = 52.0;
+    let widths = widths(rows);
+    let total = NUMBERS + widths.iter().sum::<f32>();
+    let mut event = None;
+    let font = FontId::monospace(12.0);
+    let order = state.as_ref().and_then(|s| s.order.clone());
+    ScrollArea::horizontal()
+        .id_salt(("vyron-db-grid-h", salt))
+        .max_height(height.max(120.0))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            ui.set_min_width(total);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let (head, _) = ui.allocate_exact_size(vec2(total, ROW + 4.0), Sense::hover());
+            ui.painter()
+                .rect_filled(head, 4.0, mix(colors.surface, colors.background, 0.6));
+            let mut x = head.left() + NUMBERS;
+            for (c, w) in widths.iter().enumerate() {
+                let r = Rect::from_min_size(pos2(x, head.top()), vec2(*w, head.height()));
+                let response = ui
+                    .interact(r, ui.scope_id().with((salt, "col", c)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, rows.columns[c].clone())
+                });
+                if response.hovered() {
+                    ui.painter()
+                        .rect_filled(r, 2.0, mix(colors.surface, colors.accent, 0.14));
+                }
+                let arrow = match &order {
+                    Some((n, true)) if n == &rows.columns[c] => " ▲",
+                    Some((n, false)) if n == &rows.columns[c] => " ▼",
+                    _ => "",
+                };
+                ui.painter().with_clip_rect(r.shrink2(vec2(4.0, 0.0))).text(
+                    pos2(r.left() + 8.0, r.center().y),
+                    Align2::LEFT_CENTER,
+                    format!("{}{arrow}", rows.columns[c]),
+                    FontId::proportional(12.5),
+                    colors.text,
+                );
+                if response.clicked() {
+                    event = Some(GridEvent::Sort(c));
+                }
+                x += w;
+            }
+            ScrollArea::vertical()
+                .id_salt(("vyron-db-grid-v", salt))
+                .max_height((height - ROW - 4.0).max(80.0))
+                .auto_shrink([true, false])
+                .show_rows(ui, ROW, rows.rows.len(), |ui, range| {
+                    for r in range {
+                        let (rect, response) =
+                            ui.allocate_exact_size(vec2(total, ROW), Sense::click());
+                        let deleted = state.as_ref().is_some_and(|s| s.deletes.contains(&r));
+                        let painter = ui.painter().clone();
+                        if r % 2 == 1 {
+                            painter.rect_filled(
+                                rect,
+                                0.0,
+                                mix(Color32::TRANSPARENT, colors.text, 0.025),
+                            );
+                        }
+                        if deleted {
+                            painter.rect_filled(rect, 0.0, mix(colors.surface, colors.error, 0.22));
+                        }
+                        // The number of the row; with editing, a click there
+                        // deletes the row (or takes the deletion back).
+                        let number = Rect::from_min_size(rect.min, vec2(NUMBERS, ROW));
+                        let first = state.as_ref().map_or(0, |s| s.offset);
+                        painter.text(
+                            pos2(number.right() - 8.0, number.center().y),
+                            Align2::RIGHT_CENTER,
+                            if editable && response.hovered() {
+                                crate::icons::TRASH.to_owned()
+                            } else {
+                                (first + r + 1).to_string()
+                            },
+                            if editable && response.hovered() {
+                                FontId::proportional(12.0)
+                            } else {
+                                FontId::monospace(11.0)
+                            },
+                            if deleted {
+                                colors.error
+                            } else {
+                                colors.text_muted
+                            },
+                        );
+                        let pointer = response.interact_pointer_pos();
+                        if editable
+                            && response.clicked()
+                            && pointer.is_some_and(|p| number.contains(p))
+                            && let Some(s) = state.as_deref_mut()
+                            && !s.deletes.remove(&r)
+                        {
+                            s.deletes.insert(r);
+                        }
+                        let mut x = rect.left() + NUMBERS;
+                        for (c, w) in widths.iter().enumerate() {
+                            let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(*w, ROW));
+                            let value = &rows.rows[r][c];
+                            let edited = state.as_ref().and_then(|s| s.edits.get(&(r, c)).cloned());
+                            let typing = state
+                                .as_ref()
+                                .and_then(|s| s.editing.as_ref())
+                                .is_some_and(|(er, ec, _)| *er == r && *ec == c);
+                            if typing {
+                                if let Some(s) = state.as_deref_mut()
+                                    && let Some((_, _, text)) = s.editing.as_mut()
+                                {
+                                    let field = ui.put(
+                                        cell.shrink(1.0),
+                                        egui::TextEdit::singleline(text)
+                                            .font(egui::TextStyle::Monospace)
+                                            .margin(vec2(4.0, 2.0)),
+                                    );
+                                    field.request_focus();
+                                    let done = ui.input(|i| i.key_pressed(egui::Key::Enter));
+                                    let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                                    if done || (field.lost_focus() && !cancel) {
+                                        let text = text.clone();
+                                        if text != value.shown() {
+                                            s.edits.insert((r, c), text);
+                                        }
+                                        s.editing = None;
+                                    } else if cancel {
+                                        s.editing = None;
+                                    }
+                                }
+                            } else {
+                                let (shown, colour) = match (&edited, value) {
+                                    (Some(text), _) => (text.clone(), colors.warning),
+                                    (None, Value::Null) => ("NULL".to_owned(), colors.text_muted),
+                                    (None, v) if v.numeric() => (v.shown(), colors.info),
+                                    (None, v) => (v.shown(), colors.text),
+                                };
+                                let shown: String = shown
+                                    .chars()
+                                    .take(200)
+                                    .map(|ch| if ch == '\n' { '⏎' } else { ch })
+                                    .collect();
+                                let right = edited.is_none() && value.numeric();
+                                if edited.is_some() {
+                                    painter.rect_filled(
+                                        cell,
+                                        0.0,
+                                        mix(colors.surface, colors.warning, 0.18),
+                                    );
+                                }
+                                let colour = if deleted { colors.text_muted } else { colour };
+                                painter.with_clip_rect(cell.shrink2(vec2(6.0, 0.0))).text(
+                                    if right {
+                                        pos2(cell.right() - 8.0, cell.center().y)
+                                    } else {
+                                        pos2(cell.left() + 8.0, cell.center().y)
+                                    },
+                                    if right {
+                                        Align2::RIGHT_CENTER
+                                    } else {
+                                        Align2::LEFT_CENTER
+                                    },
+                                    shown,
+                                    font.clone(),
+                                    colour,
+                                );
+                            }
+                            painter.vline(
+                                cell.right(),
+                                cell.y_range(),
+                                egui::Stroke::new(
+                                    1.0,
+                                    mix(colors.surface, colors.text_muted, 0.12),
+                                ),
+                            );
+                            let here = pointer.is_some_and(|p| cell.contains(p));
+                            if response.double_clicked() && here && editable {
+                                if let Some(s) = state.as_deref_mut() {
+                                    let start = edited.clone().unwrap_or_else(|| value.shown());
+                                    s.editing = Some((r, c, start));
+                                }
+                            } else if response.secondary_clicked() && here {
+                                event = Some(GridEvent::Copy(value.shown()));
+                            }
+                            x += w;
+                        }
+                        if deleted {
+                            // Struck through until it is applied.
+                            painter.hline(
+                                (rect.left() + NUMBERS)..=x,
+                                rect.center().y,
+                                egui::Stroke::new(1.0, colors.error),
+                            );
+                        }
+                    }
+                });
+        });
+    event
+}
+
+/// The columns, keys and indexes of the table picked.
+fn structure_tab(ui: &mut Ui, state: &DatabaseStudioState, t: &Strings, colors: &Palette) {
+    let Some(table) = state.table() else {
+        ui.label(RichText::new(t.db_pick_table).color(colors.text_muted));
+        return;
+    };
+    ScrollArea::vertical()
+        .id_salt("vyron-db-structure")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            egui::Grid::new("vyron-db-columns")
+                .striped(true)
+                .spacing(vec2(18.0, 6.0))
+                .show(ui, |ui| {
+                    for head in [t.db_column, t.db_type, t.db_null, t.db_default, t.db_refers] {
+                        ui.label(RichText::new(head).strong().color(colors.text_muted));
+                    }
+                    ui.end_row();
+                    for c in &table.columns {
+                        ui.horizontal(|ui| {
+                            if c.primary {
+                                ui.label(RichText::new(crate::icons::KEY).color(colors.warning))
+                                    .on_hover_text(t.db_primary);
+                            }
+                            ui.label(RichText::new(&c.name).monospace().strong());
+                        });
+                        ui.label(RichText::new(&c.ty).monospace().color(colors.info));
+                        // A primary key never holds NULL, whatever the database says.
+                        if c.nullable && !c.primary {
+                            ui.label(RichText::new(crate::icons::CHECK).color(colors.text_muted));
+                        } else {
+                            ui.label("");
+                        }
+                        ui.label(
+                            RichText::new(c.default.clone().unwrap_or_default())
+                                .monospace()
+                                .color(colors.text_muted),
+                        );
+                        match &c.refers {
+                            Some((rt, rc)) => {
+                                ui.label(
+                                    RichText::new(format!("→ {rt}.{rc}"))
+                                        .monospace()
+                                        .color(colors.accent),
+                                );
+                            }
+                            None => {
+                                ui.label("");
+                            }
+                        }
+                        ui.end_row();
+                    }
+                });
+            ui.add_space(12.0);
+            ui.label(RichText::new(t.db_indexes).strong());
+            if table.indexes.is_empty() {
+                ui.label(RichText::new(t.db_no_indexes).color(colors.text_muted));
+            }
+            for i in &table.indexes {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&i.name).monospace());
+                    ui.label(
+                        RichText::new(format!("({})", i.columns.join(", ")))
+                            .monospace()
+                            .color(colors.info),
+                    );
+                    if i.unique {
+                        chip(ui, t.db_unique, colors.accent, colors);
+                    }
+                });
+            }
+        });
+}
+
+/// The SQL editor, its results, its plan, and the model.
+fn sql_tab(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    // Ask in words.
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(crate::icons::SPARKLE).color(colors.accent));
+        let field = ui.add(
+            egui::TextEdit::singleline(&mut state.ask)
+                .hint_text(t.db_ask_hint)
+                .desired_width(ui.available_width() - 150.0),
+        );
+        let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let busy = state.ai.as_ref().is_some_and(|(_, j)| !j.done);
+        if ui
+            .add_enabled(
+                !busy && !state.ask.trim().is_empty(),
+                egui::Button::new(t.db_ask),
+            )
+            .clicked()
+            || (enter && !busy && !state.ask.trim().is_empty())
+        {
+            asked.ai = Some(Purpose::Write);
+        }
+    });
+    let editor_height = 150.0;
+    ScrollArea::vertical()
+        .id_salt("vyron-db-sql")
+        .max_height(editor_height)
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut state.sql)
+                    .code_editor()
+                    .hint_text(t.db_sql_hint)
+                    .desired_rows(7)
+                    .desired_width(f32::INFINITY),
+            );
+        });
+    ui.horizontal(|ui| {
+        let empty = state.sql.trim().is_empty();
+        if ui
+            .add_enabled(
+                !empty,
+                egui::Button::new(format!("{}  {}", crate::icons::PLAY, t.db_run)),
+            )
+            .on_hover_text("Ctrl+Enter")
+            .clicked()
+        {
+            asked.run = Some(false);
+        }
+        if ui
+            .add_enabled(!empty, egui::Button::new(t.db_plan))
+            .clicked()
+        {
+            asked.plan = true;
+        }
+        if ui
+            .add_enabled(!empty, egui::Button::new(t.db_explain))
+            .clicked()
+        {
+            asked.ai = Some(Purpose::Explain);
+        }
+        if !state.history.is_empty() {
+            egui::ComboBox::from_id_salt("vyron-db-history")
+                .selected_text(t.db_history)
+                .width(120.0)
+                .show_ui(ui, |ui| {
+                    for h in state.history.clone() {
+                        let one: String = h.split_whitespace().collect::<Vec<_>>().join(" ");
+                        let one: String = one.chars().take(80).collect();
+                        if ui.selectable_label(false, one).clicked() {
+                            state.sql = h;
+                        }
+                    }
+                });
+        }
+        if let Some(r) = vyron_db::statements(&state.sql)
+            .first()
+            .and_then(|s| vyron_db::risk(s))
+        {
+            let (text, colour) = match r {
+                Risk::Writes => (t.db_risk_writes.to_owned(), colors.warning),
+                Risk::Everything(v) => (fill(t.db_risk_everything, &[&v]), colors.error),
+                Risk::Destroys(v) => (fill(t.db_risk_destroys, &[&v]), colors.error),
+            };
+            chip(ui, &text, colour, colors);
+        }
+    });
+    if let Some(sql) = state.confirm.clone() {
+        Frame::new()
+            .fill(mix(colors.surface, colors.error, 0.14))
+            .corner_radius(6)
+            .inner_margin(Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(t.db_confirm).color(colors.error).strong());
+                    if ui.button(t.db_run_anyway).clicked() && sql == state.sql.trim() {
+                        asked.run = Some(true);
+                    }
+                    if ui.button(t.db_cancel).clicked() {
+                        state.confirm = None;
+                    }
+                });
+            });
+    }
+    // The answer of the model.
+    if let Some((purpose, job)) = &state.ai
+        && (*purpose != Purpose::Write || job.error.is_some() || !job.done)
+    {
+        Frame::new()
+            .fill(mix(colors.surface, colors.accent, 0.07))
+            .corner_radius(6)
+            .inner_margin(Margin::same(8))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ScrollArea::vertical()
+                    .id_salt("vyron-db-ai")
+                    .max_height(170.0)
+                    .show(ui, |ui| {
+                        if let Some(e) = &job.error {
+                            ui.label(RichText::new(e).color(colors.error));
+                        } else if job.answer.is_empty() {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new(t.db_thinking).color(colors.text_muted));
+                            });
+                        } else {
+                            ui.label(RichText::new(&job.answer).size(12.5));
+                        }
+                    });
+            });
+    }
+    if let Some(plan) = &state.plan {
+        plan_view(ui, plan, t, colors, asked);
+    }
+    results(ui, state, t, colors, asked);
+}
+
+/// The plan of the query, its full scans pointed out.
+fn plan_view(ui: &mut Ui, plan: &[Step], t: &Strings, colors: &Palette, asked: &mut Asked) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(6)
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(t.db_plan).strong());
+                if ui.small_button(t.db_plan_ai).clicked() {
+                    asked.ai = Some(Purpose::Plan);
+                }
+            });
+            for s in plan {
+                ui.horizontal(|ui| {
+                    ui.add_space(s.depth as f32 * 18.0);
+                    let colour = if s.full_scan {
+                        colors.warning
+                    } else {
+                        colors.text
+                    };
+                    ui.label(
+                        RichText::new(&s.detail)
+                            .monospace()
+                            .size(12.0)
+                            .color(colour),
+                    );
+                    if let Some(table) = &s.table {
+                        chip(ui, &fill(t.db_full_scan, &[table]), colors.warning, colors);
+                    }
+                });
+            }
+        });
+}
+
+/// What the statements gave.
+fn results(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let results = state.results.clone();
+    let engine = state.engine();
+    let table = state
+        .selected
+        .clone()
+        .unwrap_or_else(|| "result".to_owned());
+    for (i, r) in results.iter().enumerate() {
+        ui.horizontal(|ui| {
+            let took = crate::code_playground::took(t, r.took);
+            match r.affected {
+                Some(n) if r.columns.is_empty() => {
+                    ui.label(
+                        RichText::new(fill(t.db_affected, &[&n, &took])).color(colors.success),
+                    );
+                }
+                _ => {
+                    let more = if r.more { "+" } else { "" };
+                    ui.label(
+                        RichText::new(fill(
+                            t.db_returned,
+                            &[&format!("{}{more}", r.rows.len()), &took],
+                        ))
+                        .color(colors.text_muted),
+                    );
+                    ui.push_id(("export", i), |ui| {
+                        if ui.small_button("CSV").clicked() {
+                            asked.copy = Some(vyron_db::csv(r));
+                        }
+                        if ui.small_button("JSON").clicked() {
+                            asked.copy = Some(vyron_db::json(r));
+                        }
+                        if ui.small_button("INSERT").clicked() {
+                            asked.copy = Some(vyron_db::inserts(r, &table, engine));
+                        }
+                    });
+                }
+            }
+        });
+        if !r.columns.is_empty() {
+            let height =
+                (ui.available_height() - 8.0).min(ROW * (r.rows.len() as f32 + 2.0) + 10.0);
+            if let Some(GridEvent::Copy(text)) = grid(
+                ui,
+                &format!("result-{i}"),
+                r,
+                height.max(90.0),
+                None,
+                false,
+                colors,
+            ) {
+                asked.copy = Some(text);
+            }
+        }
+    }
+}
+
+/// The tables as boxes, and their foreign keys as lines.
+fn relations_tab(
+    ui: &mut Ui,
+    state: &mut DatabaseStudioState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    if state.tables.is_empty() {
+        ui.label(RichText::new(t.db_no_tables).color(colors.text_muted));
+        return;
+    }
+    const W: f32 = 210.0;
+    const LINE: f32 = 17.0;
+    const SHOWN: usize = 10;
+    let n = state.tables.len();
+    let per_row = (n as f32).sqrt().ceil().max(1.0) as usize;
+    let height_of = |t: &Table| (t.columns.len().min(SHOWN) as f32 + 1.6) * LINE + 10.0;
+    ScrollArea::both()
+        .id_salt("vyron-db-relations")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let origin = ui.cursor().min + vec2(10.0, 10.0);
+            // Where each box goes: a grid, each row as tall as its tallest.
+            let mut boxes: Vec<Rect> = Vec::new();
+            let mut y = origin.y;
+            for chunk in state.tables.chunks(per_row) {
+                let tallest = chunk.iter().map(height_of).fold(0.0, f32::max);
+                for (k, table) in chunk.iter().enumerate() {
+                    let x = origin.x + k as f32 * (W + 70.0);
+                    boxes.push(Rect::from_min_size(pos2(x, y), vec2(W, height_of(table))));
+                }
+                y += tallest + 50.0;
+            }
+            let full = boxes
+                .iter()
+                .fold(Rect::NOTHING, |a, b| a.union(*b))
+                .expand(10.0);
+            ui.allocate_rect(full, Sense::hover());
+            let painter = ui.painter();
+            // The keys first, under the boxes.
+            for (i, table) in state.tables.iter().enumerate() {
+                for (k, c) in table.columns.iter().enumerate().take(SHOWN) {
+                    let Some((rt, _)) = &c.refers else { continue };
+                    let Some(j) = state.tables.iter().position(|t| &t.name == rt) else {
+                        continue;
+                    };
+                    let from = boxes[i];
+                    let to = boxes[j];
+                    let start_y = from.top() + (k as f32 + 1.6) * LINE + 4.0;
+                    let (start, end) = if to.center().x >= from.center().x {
+                        (
+                            pos2(from.right(), start_y),
+                            pos2(to.left(), to.top() + LINE * 0.8),
+                        )
+                    } else {
+                        (
+                            pos2(from.left(), start_y),
+                            pos2(to.right(), to.top() + LINE * 0.8),
+                        )
+                    };
+                    let bend = (end.x - start.x).abs().max(60.0) * 0.5;
+                    let dir = if end.x >= start.x { 1.0 } else { -1.0 };
+                    let curve = egui::epaint::CubicBezierShape::from_points_stroke(
+                        [
+                            start,
+                            pos2(start.x + bend * dir, start.y),
+                            pos2(end.x - bend * dir, end.y),
+                            end,
+                        ],
+                        false,
+                        Color32::TRANSPARENT,
+                        egui::Stroke::new(1.5, mix(colors.surface, colors.accent, 0.7)),
+                    );
+                    painter.add(curve);
+                    painter.circle_filled(end, 3.5, colors.accent);
+                }
+            }
+            for (i, table) in state.tables.iter().enumerate() {
+                let r = boxes[i];
+                let picked = state.selected.as_deref() == Some(table.name.as_str());
+                painter.rect_filled(r, 8.0, colors.background);
+                painter.rect_stroke(
+                    r,
+                    8.0,
+                    egui::Stroke::new(
+                        if picked { 2.0 } else { 1.0 },
+                        if picked {
+                            colors.accent
+                        } else {
+                            mix(colors.surface, colors.text_muted, 0.4)
+                        },
+                    ),
+                    egui::StrokeKind::Inside,
+                );
+                let head = Rect::from_min_size(r.min, vec2(W, LINE * 1.4));
+                painter.rect_filled(head, 8.0, mix(colors.background, colors.accent, 0.16));
+                painter.text(
+                    pos2(head.left() + 8.0, head.center().y),
+                    Align2::LEFT_CENTER,
+                    format!(
+                        "{}  {}",
+                        if table.view {
+                            crate::icons::EYE
+                        } else {
+                            crate::icons::TABLE
+                        },
+                        table.name
+                    ),
+                    FontId::proportional(13.0),
+                    colors.text,
+                );
+                for (k, c) in table.columns.iter().enumerate().take(SHOWN) {
+                    let y = r.top() + (k as f32 + 1.6) * LINE + 4.0;
+                    let mark = if c.primary {
+                        "🔑"
+                    } else if c.refers.is_some() {
+                        "→"
+                    } else {
+                        " "
+                    };
+                    painter.text(
+                        pos2(r.left() + 8.0, y),
+                        Align2::LEFT_CENTER,
+                        format!("{mark} {}", c.name),
+                        FontId::monospace(11.5),
+                        if c.primary {
+                            colors.warning
+                        } else {
+                            colors.text
+                        },
+                    );
+                    painter.text(
+                        pos2(r.right() - 8.0, y),
+                        Align2::RIGHT_CENTER,
+                        c.ty.to_lowercase(),
+                        FontId::monospace(10.5),
+                        colors.text_muted,
+                    );
+                }
+                if table.columns.len() > SHOWN {
+                    painter.text(
+                        pos2(r.left() + 8.0, r.bottom() - 8.0),
+                        Align2::LEFT_CENTER,
+                        fill(t.db_more_columns, &[&(table.columns.len() - SHOWN)]),
+                        FontId::proportional(10.5),
+                        colors.text_muted,
+                    );
+                }
+                let response = ui
+                    .interact(r, ui.scope_id().with(("table-box", i)), Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::Role::Button, true, table.name.clone())
+                });
+                if response.clicked() {
+                    asked.pick = Some(table.name.clone());
+                    state.tab = Tab::Data;
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_the_changes_waiting() {
+        let mut s = DatabaseStudioState {
+            read_only: false,
+            selected: Some("users".into()),
+            tables: vec![Table {
+                name: "users".into(),
+                columns: vec![
+                    vyron_db::Column {
+                        name: "id".into(),
+                        ty: "INTEGER".into(),
+                        primary: true,
+                        ..Default::default()
+                    },
+                    vyron_db::Column {
+                        name: "age".into(),
+                        ty: "INTEGER".into(),
+                        nullable: true,
+                        ..Default::default()
+                    },
+                ],
+                ..Default::default()
+            }],
+            page: Some(Rows {
+                columns: vec!["id".into(), "age".into()],
+                rows: vec![
+                    vec![Value::Int(1), Value::Int(30)],
+                    vec![Value::Int(2), Value::Null],
+                ],
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert!(s.editable());
+        s.edits.insert((0, 1), "31".into());
+        s.deletes.insert(1);
+        assert_eq!(
+            s.changes(),
+            vec![
+                "UPDATE \"users\" SET \"age\" = 31 WHERE \"id\" = 1".to_owned(),
+                "DELETE FROM \"users\" WHERE \"id\" = 2".to_owned(),
+            ]
+        );
+        s.read_only = true;
+        assert!(!s.editable());
+        let w = widths(s.page.as_ref().unwrap());
+        assert_eq!(w.len(), 2);
+        assert!(w.iter().all(|w| *w >= 60.0));
+    }
+}

@@ -1,0 +1,1276 @@
+//! Databases in VYRON (Database Studio): a SQLite file or a PostgreSQL
+//! server opened, its tables, views, columns, keys and indexes read, SQL
+//! run and its rows brought back, the plan the database picks for a query,
+//! and the statements that would change or lose data told apart before
+//! they run.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// A value of a cell.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    /// No value.
+    Null,
+    /// A whole number.
+    Int(i64),
+    /// A number with a fraction.
+    Real(f64),
+    /// Text (PostgreSQL gives every value as text).
+    Text(String),
+    /// Bytes.
+    Blob(Vec<u8>),
+}
+
+impl Value {
+    /// The value as shown in a cell.
+    pub fn shown(&self) -> String {
+        match self {
+            Value::Null => "NULL".to_owned(),
+            Value::Int(n) => n.to_string(),
+            Value::Real(x) => x.to_string(),
+            Value::Text(s) => s.clone(),
+            Value::Blob(b) => format!("<{} bytes>", b.len()),
+        }
+    }
+
+    /// Whether it reads as a number (to align it on the right).
+    pub fn numeric(&self) -> bool {
+        match self {
+            Value::Int(_) | Value::Real(_) => true,
+            Value::Text(s) => !s.is_empty() && s.parse::<f64>().is_ok(),
+            _ => false,
+        }
+    }
+
+    /// The value written in SQL.
+    pub fn literal(&self, engine: Engine) -> String {
+        match self {
+            Value::Null => "NULL".to_owned(),
+            Value::Int(n) => n.to_string(),
+            Value::Real(x) => x.to_string(),
+            Value::Text(s) => format!("'{}'", s.replace('\'', "''")),
+            Value::Blob(b) => {
+                let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+                match engine {
+                    Engine::Sqlite => format!("X'{hex}'"),
+                    Engine::Postgres => format!("'\\x{hex}'::bytea"),
+                }
+            }
+        }
+    }
+
+    /// What a person typed in a cell: `NULL`, a number, or text.
+    pub fn typed(text: &str, column_type: &str) -> Value {
+        let ty = column_type.to_ascii_lowercase();
+        if text == "NULL" {
+            return Value::Null;
+        }
+        if ty.contains("int") {
+            if let Ok(n) = text.trim().parse() {
+                return Value::Int(n);
+            }
+        } else if (ty.contains("real") || ty.contains("float") || ty.contains("double"))
+            && let Ok(x) = text.trim().parse()
+        {
+            return Value::Real(x);
+        }
+        Value::Text(text.to_owned())
+    }
+
+    /// The value as JSON.
+    pub fn json(&self) -> serde_json::Value {
+        match self {
+            Value::Null => serde_json::Value::Null,
+            Value::Int(n) => (*n).into(),
+            Value::Real(x) => serde_json::Number::from_f64(*x)
+                .map_or(serde_json::Value::Null, serde_json::Value::Number),
+            Value::Text(s) => s.clone().into(),
+            Value::Blob(b) => b
+                .iter()
+                .map(|x| format!("{x:02x}"))
+                .collect::<String>()
+                .into(),
+        }
+    }
+}
+
+/// Which database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// A SQLite file.
+    Sqlite,
+    /// A PostgreSQL server.
+    Postgres,
+}
+
+/// Where a database is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// A SQLite file.
+    Sqlite(PathBuf),
+    /// A PostgreSQL address: `postgres://user:pass@host:5432/name`.
+    Postgres(String),
+}
+
+impl Source {
+    /// Which database it is.
+    pub fn engine(&self) -> Engine {
+        match self {
+            Source::Sqlite(_) => Engine::Sqlite,
+            Source::Postgres(_) => Engine::Postgres,
+        }
+    }
+
+    /// What it is called, the password hidden.
+    pub fn label(&self) -> String {
+        match self {
+            Source::Sqlite(p) => p.file_name().map_or_else(
+                || p.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            ),
+            Source::Postgres(url) => masked(url),
+        }
+    }
+
+    /// What a person typed: a `postgres://` address or a file.
+    pub fn parse(text: &str) -> Option<Source> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        if text.starts_with("postgres://") || text.starts_with("postgresql://") {
+            return Some(Source::Postgres(text.to_owned()));
+        }
+        let path = text.strip_prefix("sqlite://").unwrap_or(text);
+        Some(Source::Sqlite(PathBuf::from(path)))
+    }
+}
+
+/// An address with its password hidden.
+pub fn masked(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return url.to_owned();
+    };
+    match rest.split_once('@') {
+        Some((who, place)) => match who.split_once(':') {
+            Some((user, _)) => format!("{scheme}://{user}:••••@{place}"),
+            None => url.to_owned(),
+        },
+        None => url.to_owned(),
+    }
+}
+
+/// A column of a table.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Column {
+    /// Its name.
+    pub name: String,
+    /// Its type, as declared.
+    pub ty: String,
+    /// Whether it may be NULL.
+    pub nullable: bool,
+    /// Whether it is (part of) the primary key.
+    pub primary: bool,
+    /// Its default value.
+    pub default: Option<String>,
+    /// The table and column it refers to (foreign key).
+    pub refers: Option<(String, String)>,
+}
+
+/// An index of a table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Index {
+    /// Its name.
+    pub name: String,
+    /// Its columns, in order.
+    pub columns: Vec<String>,
+    /// Whether two rows may not share its values.
+    pub unique: bool,
+}
+
+/// A table or a view.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Table {
+    /// Its name (with its schema when it is not `public`).
+    pub name: String,
+    /// Whether it is a view.
+    pub view: bool,
+    /// How many rows, exactly or as estimated.
+    pub rows: Option<u64>,
+    /// Its columns.
+    pub columns: Vec<Column>,
+    /// Its indexes.
+    pub indexes: Vec<Index>,
+}
+
+impl Table {
+    /// The columns of its primary key.
+    pub fn key(&self) -> Vec<&Column> {
+        self.columns.iter().filter(|c| c.primary).collect()
+    }
+}
+
+/// What a statement gave back.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Rows {
+    /// The statement.
+    pub sql: String,
+    /// The names of the columns.
+    pub columns: Vec<String>,
+    /// The rows.
+    pub rows: Vec<Vec<Value>>,
+    /// How many rows it changed, for a statement that changes them.
+    pub affected: Option<u64>,
+    /// How long it took.
+    pub took: Duration,
+    /// Whether there were more rows than kept.
+    pub more: bool,
+}
+
+/// A step of the plan of a query.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    /// How deep in the plan.
+    pub depth: usize,
+    /// What the database does.
+    pub detail: String,
+    /// Whether it reads a whole table without an index.
+    pub full_scan: bool,
+    /// The table read whole, when it is.
+    pub table: Option<String>,
+}
+
+/// What a statement could do to the data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Risk {
+    /// It changes rows or the schema.
+    Writes,
+    /// `UPDATE` or `DELETE` without `WHERE`: every row.
+    Everything(String),
+    /// `DROP` or `TRUNCATE`: data lost for good.
+    Destroys(String),
+}
+
+/// Splits SQL into its statements, leaving alone the `;` in quotes and
+/// comments.
+pub fn statements(sql: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let mut chars = sql.chars().peekable();
+    let mut quote: Option<char> = None;
+    while let Some(c) = chars.next() {
+        current.push(c);
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None => match c {
+                '\'' | '"' | '`' => quote = Some(c),
+                '-' if chars.peek() == Some(&'-') => {
+                    for c in chars.by_ref() {
+                        current.push(c);
+                        if c == '\n' {
+                            break;
+                        }
+                    }
+                }
+                '/' if chars.peek() == Some(&'*') => {
+                    let mut last = ' ';
+                    for c in chars.by_ref() {
+                        current.push(c);
+                        if last == '*' && c == '/' {
+                            break;
+                        }
+                        last = c;
+                    }
+                }
+                ';' => {
+                    current.pop();
+                    if has_code(&current) {
+                        out.push(current.trim().to_owned());
+                    }
+                    current.clear();
+                }
+                _ => {}
+            },
+        }
+    }
+    if has_code(&current) {
+        out.push(current.trim().to_owned());
+    }
+    out
+}
+
+/// The statement without its comments.
+fn code(sql: &str) -> String {
+    let mut out = String::new();
+    for line in sql.lines() {
+        let line = line.split("--").next().unwrap_or("");
+        out.push_str(line);
+        out.push(' ');
+    }
+    while let (Some(a), Some(b)) = (out.find("/*"), out.find("*/")) {
+        if b < a {
+            break;
+        }
+        out.replace_range(a..b + 2, " ");
+    }
+    out
+}
+
+fn has_code(sql: &str) -> bool {
+    !code(sql).trim().is_empty()
+}
+
+/// The first word of a statement, upper case.
+pub fn verb(sql: &str) -> String {
+    code(sql)
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('(')
+        .to_ascii_uppercase()
+}
+
+/// What a statement could do to the data, if anything.
+pub fn risk(sql: &str) -> Option<Risk> {
+    let text = code(sql).to_ascii_uppercase();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let first = *words.first()?;
+    let has = |w: &str| words.contains(&w);
+    // `WITH … DELETE`: what matters is the statement after the `WITH`.
+    let main = if first == "WITH" {
+        *words
+            .iter()
+            .find(|w| matches!(**w, "UPDATE" | "DELETE" | "INSERT" | "MERGE"))?
+    } else {
+        first
+    };
+    match main {
+        "SELECT" | "EXPLAIN" | "PRAGMA" | "SHOW" | "VALUES" | "TABLE" => None,
+        "DROP" | "TRUNCATE" => Some(Risk::Destroys(main.to_owned())),
+        "DELETE" | "UPDATE" if !has("WHERE") => Some(Risk::Everything(main.to_owned())),
+        _ => Some(Risk::Writes),
+    }
+}
+
+/// A name written so that SQL takes it as is.
+pub fn ident(name: &str) -> String {
+    match name.split_once('.') {
+        // A schema and a table.
+        Some((schema, table)) if !name.contains('"') => {
+            format!("{}.{}", ident(schema), ident(table))
+        }
+        _ => format!("\"{}\"", name.replace('"', "\"\"")),
+    }
+}
+
+/// The query of a page of a table.
+pub fn page_sql(
+    table: &str,
+    filter: &str,
+    order: Option<(&str, bool)>,
+    offset: usize,
+    limit: usize,
+) -> String {
+    let mut sql = format!("SELECT * FROM {}", ident(table));
+    if !filter.trim().is_empty() {
+        sql.push_str(&format!(" WHERE {}", filter.trim()));
+    }
+    if let Some((column, up)) = order {
+        sql.push_str(&format!(
+            " ORDER BY {} {}",
+            ident(column),
+            if up { "ASC" } else { "DESC" }
+        ));
+    }
+    sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
+    sql
+}
+
+/// The statement that sets the cells of one row, the row found by its key.
+pub fn update_sql(
+    engine: Engine,
+    table: &str,
+    set: &[(String, Value)],
+    key: &[(String, Value)],
+) -> String {
+    let set: Vec<String> = set
+        .iter()
+        .map(|(c, v)| format!("{} = {}", ident(c), v.literal(engine)))
+        .collect();
+    let at: Vec<String> = key
+        .iter()
+        .map(|(c, v)| match v {
+            Value::Null => format!("{} IS NULL", ident(c)),
+            v => format!("{} = {}", ident(c), v.literal(engine)),
+        })
+        .collect();
+    format!(
+        "UPDATE {} SET {} WHERE {}",
+        ident(table),
+        set.join(", "),
+        at.join(" AND ")
+    )
+}
+
+/// The statement that deletes one row, found by its key.
+pub fn delete_sql(engine: Engine, table: &str, key: &[(String, Value)]) -> String {
+    let at: Vec<String> = key
+        .iter()
+        .map(|(c, v)| format!("{} = {}", ident(c), v.literal(engine)))
+        .collect();
+    format!("DELETE FROM {} WHERE {}", ident(table), at.join(" AND "))
+}
+
+/// The rows as CSV.
+pub fn csv(rows: &Rows) -> String {
+    let cell = |s: String| {
+        if s.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", s.replace('"', "\"\""))
+        } else {
+            s
+        }
+    };
+    let mut out = rows
+        .columns
+        .iter()
+        .map(|c| cell(c.clone()))
+        .collect::<Vec<_>>()
+        .join(",");
+    out.push('\n');
+    for r in &rows.rows {
+        let line: Vec<String> = r
+            .iter()
+            .map(|v| match v {
+                Value::Null => String::new(),
+                v => cell(v.shown()),
+            })
+            .collect();
+        out.push_str(&line.join(","));
+        out.push('\n');
+    }
+    out
+}
+
+/// The rows as a JSON array of objects.
+pub fn json(rows: &Rows) -> String {
+    let list: Vec<serde_json::Value> = rows
+        .rows
+        .iter()
+        .map(|r| {
+            let map: serde_json::Map<String, serde_json::Value> = rows
+                .columns
+                .iter()
+                .zip(r)
+                .map(|(c, v)| (c.clone(), v.json()))
+                .collect();
+            serde_json::Value::Object(map)
+        })
+        .collect();
+    serde_json::to_string_pretty(&list).unwrap_or_default()
+}
+
+/// The rows as `INSERT` statements into `table`.
+pub fn inserts(rows: &Rows, table: &str, engine: Engine) -> String {
+    let columns: Vec<String> = rows.columns.iter().map(|c| ident(c)).collect();
+    rows.rows
+        .iter()
+        .map(|r| {
+            let values: Vec<String> = r.iter().map(|v| v.literal(engine)).collect();
+            format!(
+                "INSERT INTO {} ({}) VALUES ({});\n",
+                ident(table),
+                columns.join(", "),
+                values.join(", ")
+            )
+        })
+        .collect()
+}
+
+/// The schema as SQL, for a person or a model to read.
+pub fn schema_text(tables: &[Table]) -> String {
+    let mut out = String::new();
+    for t in tables {
+        out.push_str(if t.view { "VIEW " } else { "TABLE " });
+        out.push_str(&t.name);
+        out.push_str(" (\n");
+        for c in &t.columns {
+            out.push_str(&format!("  {} {}", c.name, c.ty));
+            if c.primary {
+                out.push_str(" PRIMARY KEY");
+            }
+            if !c.nullable {
+                out.push_str(" NOT NULL");
+            }
+            if let Some((rt, rc)) = &c.refers {
+                out.push_str(&format!(" REFERENCES {rt}({rc})"));
+            }
+            out.push('\n');
+        }
+        out.push_str(")\n");
+        if let Some(n) = t.rows {
+            out.push_str(&format!("-- about {n} rows\n"));
+        }
+    }
+    out
+}
+
+/// An open database.
+pub enum Conn {
+    /// A SQLite file.
+    Sqlite(rusqlite::Connection),
+    /// A PostgreSQL server.
+    Postgres(Box<postgres::Client>),
+}
+
+impl Conn {
+    /// Opens a database; when `read_only`, nothing can be changed.
+    pub fn open(source: &Source, read_only: bool) -> Result<Conn, String> {
+        match source {
+            Source::Sqlite(path) => {
+                use rusqlite::OpenFlags;
+                let flags = if read_only {
+                    OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                } else {
+                    OpenFlags::SQLITE_OPEN_READ_WRITE
+                        | OpenFlags::SQLITE_OPEN_CREATE
+                        | OpenFlags::SQLITE_OPEN_NO_MUTEX
+                };
+                let c = rusqlite::Connection::open_with_flags(path, flags)
+                    .map_err(|e| e.to_string())?;
+                c.busy_timeout(Duration::from_secs(3))
+                    .map_err(|e| e.to_string())?;
+                let _ = c.execute_batch("PRAGMA foreign_keys = ON");
+                Ok(Conn::Sqlite(c))
+            }
+            Source::Postgres(url) => {
+                let mut config: postgres::Config =
+                    url.parse().map_err(|e: postgres::Error| e.to_string())?;
+                config.connect_timeout(Duration::from_secs(5));
+                config.application_name("VYRON");
+                let mut client = config.connect(postgres::NoTls).map_err(|e| e.to_string())?;
+                if read_only {
+                    client
+                        .batch_execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(Conn::Postgres(Box::new(client)))
+            }
+        }
+    }
+
+    /// Which database it is.
+    pub fn engine(&self) -> Engine {
+        match self {
+            Conn::Sqlite(_) => Engine::Sqlite,
+            Conn::Postgres(_) => Engine::Postgres,
+        }
+    }
+
+    /// Its tables and views, with their columns, keys and indexes.
+    pub fn tables(&mut self) -> Result<Vec<Table>, String> {
+        match self {
+            Conn::Sqlite(c) => sqlite_tables(c).map_err(|e| e.to_string()),
+            Conn::Postgres(c) => postgres_tables(c).map_err(|e| e.to_string()),
+        }
+    }
+
+    /// Runs SQL, statement after statement, keeping at most `limit` rows
+    /// of each. Stops at the first that fails, giving back the error and
+    /// what ran before it.
+    pub fn run(&mut self, sql: &str, limit: usize) -> (Vec<Rows>, Option<String>) {
+        let mut out = Vec::new();
+        for statement in statements(sql) {
+            let start = Instant::now();
+            let result = match self {
+                Conn::Sqlite(c) => sqlite_run(c, &statement, limit),
+                Conn::Postgres(c) => postgres_run(c, &statement, limit),
+            };
+            match result {
+                Ok(mut rows) => {
+                    rows.took = start.elapsed();
+                    rows.sql = statement;
+                    out.push(rows);
+                }
+                Err(e) => return (out, Some(e)),
+            }
+        }
+        (out, None)
+    }
+
+    /// Runs statements all together or not at all; how many rows they
+    /// changed.
+    pub fn apply(&mut self, list: &[String]) -> Result<u64, String> {
+        let (_, error) = self.run("BEGIN", 1);
+        if let Some(e) = error {
+            return Err(e);
+        }
+        let mut changed = 0;
+        for sql in list {
+            let (done, error) = self.run(sql, 1);
+            if let Some(e) = error {
+                let _ = self.run("ROLLBACK", 1);
+                return Err(format!("{sql}: {e}"));
+            }
+            changed += done.iter().filter_map(|r| r.affected).sum::<u64>();
+        }
+        let (_, error) = self.run("COMMIT", 1);
+        match error {
+            Some(e) => {
+                let _ = self.run("ROLLBACK", 1);
+                Err(e)
+            }
+            None => Ok(changed),
+        }
+    }
+
+    /// The plan the database picks for a query.
+    pub fn plan(&mut self, sql: &str) -> Result<Vec<Step>, String> {
+        let sql = statements(sql).into_iter().next().unwrap_or_default();
+        match self {
+            Conn::Sqlite(c) => {
+                let mut st = c
+                    .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+                    .map_err(|e| e.to_string())?;
+                let rows = st
+                    .query_map([], |r| {
+                        Ok((
+                            r.get::<_, i64>(0)?,
+                            r.get::<_, i64>(1)?,
+                            r.get::<_, String>(3)?,
+                        ))
+                    })
+                    .map_err(|e| e.to_string())?;
+                let mut found = Vec::new();
+                for r in rows {
+                    found.push(r.map_err(|e| e.to_string())?);
+                }
+                Ok(sqlite_plan(&found))
+            }
+            Conn::Postgres(c) => {
+                let mut text = String::new();
+                for m in c
+                    .simple_query(&format!("EXPLAIN {sql}"))
+                    .map_err(|e| e.to_string())?
+                {
+                    if let postgres::SimpleQueryMessage::Row(r) = m {
+                        text.push_str(r.get(0).unwrap_or(""));
+                        text.push('\n');
+                    }
+                }
+                Ok(postgres_plan(&text))
+            }
+        }
+    }
+}
+
+/// The steps of a SQLite plan: (id, parent, detail).
+pub fn sqlite_plan(found: &[(i64, i64, String)]) -> Vec<Step> {
+    let depth_of = |mut parent: i64| {
+        let mut depth = 0;
+        while parent != 0 && depth < 64 {
+            depth += 1;
+            parent = found
+                .iter()
+                .find(|(id, ..)| *id == parent)
+                .map_or(0, |(_, p, _)| *p);
+        }
+        depth
+    };
+    found
+        .iter()
+        .map(|(_, parent, detail)| {
+            // "SCAN users" reads every row; "SEARCH users USING INDEX" does not.
+            let full_scan = detail.starts_with("SCAN ")
+                && !detail.contains("USING COVERING INDEX")
+                && !detail.contains("USING INDEX");
+            let table = full_scan.then(|| {
+                detail
+                    .trim_start_matches("SCAN ")
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or("")
+                    .trim_start_matches("TABLE ")
+                    .to_owned()
+            });
+            Step {
+                depth: depth_of(*parent),
+                detail: detail.clone(),
+                full_scan,
+                table: table.filter(|t| !t.is_empty() && t != "TABLE"),
+            }
+        })
+        .collect()
+}
+
+/// The steps of a PostgreSQL plan, read from `EXPLAIN` text.
+pub fn postgres_plan(text: &str) -> Vec<Step> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let detail = line.trim().trim_start_matches("->").trim().to_owned();
+        // Lines that only add a detail to the step above ("Filter: …").
+        let note = !line.contains("->") && indent > 0;
+        let depth = if note { indent / 6 + 1 } else { indent / 6 };
+        let full_scan = detail.starts_with("Seq Scan on ");
+        let table = full_scan.then(|| {
+            detail
+                .trim_start_matches("Seq Scan on ")
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_owned()
+        });
+        out.push(Step {
+            depth,
+            detail,
+            full_scan,
+            table,
+        });
+    }
+    out
+}
+
+fn sqlite_value(v: rusqlite::types::ValueRef<'_>) -> Value {
+    use rusqlite::types::ValueRef;
+    match v {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(n) => Value::Int(n),
+        ValueRef::Real(x) => Value::Real(x),
+        ValueRef::Text(t) => Value::Text(String::from_utf8_lossy(t).into_owned()),
+        ValueRef::Blob(b) => Value::Blob(b.to_vec()),
+    }
+}
+
+fn sqlite_run(c: &rusqlite::Connection, sql: &str, limit: usize) -> Result<Rows, String> {
+    let mut st = c.prepare(sql).map_err(|e| e.to_string())?;
+    let columns: Vec<String> = st.column_names().map(str::to_owned).collect();
+    if columns.is_empty() {
+        let n = st.execute([]).map_err(|e| e.to_string())?;
+        return Ok(Rows {
+            affected: Some(n as u64),
+            ..Rows::default()
+        });
+    }
+    let width = columns.len();
+    let mut rows = Vec::new();
+    let mut more = false;
+    let mut q = st.query([]).map_err(|e| e.to_string())?;
+    while let Some(r) = q.next().map_err(|e| e.to_string())? {
+        if rows.len() >= limit {
+            more = true;
+            break;
+        }
+        let mut row = Vec::with_capacity(width);
+        for i in 0..width {
+            row.push(sqlite_value(r.get_ref(i).map_err(|e| e.to_string())?));
+        }
+        rows.push(row);
+    }
+    Ok(Rows {
+        columns,
+        rows,
+        more,
+        ..Rows::default()
+    })
+}
+
+fn sqlite_tables(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Table>> {
+    let mut st = c.prepare(
+        "SELECT name, type FROM sqlite_master WHERE type IN ('table','view') \
+         AND name NOT LIKE 'sqlite_%' ORDER BY type, name",
+    )?;
+    let names: Vec<(String, String)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut out = Vec::new();
+    for (name, kind) in names {
+        let mut columns: Vec<Column> = c
+            .prepare("SELECT name, type, \"notnull\", dflt_value, pk FROM pragma_table_info(?1)")?
+            .query_map([&name], |r| {
+                Ok(Column {
+                    name: r.get(0)?,
+                    ty: r.get(1)?,
+                    nullable: r.get::<_, i64>(2)? == 0,
+                    default: r.get(3)?,
+                    primary: r.get::<_, i64>(4)? > 0,
+                    refers: None,
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let keys: Vec<(String, String, String)> = c
+            .prepare("SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)")?
+            .query_map([&name], |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        for (from, table, to) in keys {
+            if let Some(col) = columns.iter_mut().find(|c| c.name == from) {
+                let to = if to.is_empty() {
+                    "rowid".to_owned()
+                } else {
+                    to
+                };
+                col.refers = Some((table, to));
+            }
+        }
+        let index_names: Vec<(String, bool)> = c
+            .prepare("SELECT name, \"unique\" FROM pragma_index_list(?1)")?
+            .query_map([&name], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? == 1)))?
+            .collect::<Result<_, _>>()?;
+        let mut indexes = Vec::new();
+        for (index, unique) in index_names {
+            let cols: Vec<String> = c
+                .prepare("SELECT name FROM pragma_index_info(?1) ORDER BY seqno")?
+                .query_map([&index], |r| r.get::<_, Option<String>>(0))?
+                .filter_map(|r| r.ok().flatten())
+                .collect();
+            indexes.push(Index {
+                name: index,
+                columns: cols,
+                unique,
+            });
+        }
+        let rows = c
+            .query_row(&format!("SELECT COUNT(*) FROM {}", ident(&name)), [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .ok()
+            .map(|n| n.max(0) as u64);
+        out.push(Table {
+            name,
+            view: kind == "view",
+            rows,
+            columns,
+            indexes,
+        });
+    }
+    Ok(out)
+}
+
+fn postgres_run(c: &mut postgres::Client, sql: &str, limit: usize) -> Result<Rows, String> {
+    use postgres::SimpleQueryMessage as M;
+    let messages = c.simple_query(sql).map_err(|e| pg_error(&e))?;
+    let mut out = Rows::default();
+    for m in messages {
+        match m {
+            M::RowDescription(cols) => {
+                out.columns = cols.iter().map(|c| c.name().to_owned()).collect();
+            }
+            M::Row(r) => {
+                if out.columns.is_empty() {
+                    out.columns = r.columns().iter().map(|c| c.name().to_owned()).collect();
+                }
+                if out.rows.len() >= limit {
+                    out.more = true;
+                    continue;
+                }
+                let row = (0..r.len())
+                    .map(|i| match r.get(i) {
+                        Some(s) => Value::Text(s.to_owned()),
+                        None => Value::Null,
+                    })
+                    .collect();
+                out.rows.push(row);
+            }
+            M::CommandComplete(n) if out.columns.is_empty() => out.affected = Some(n),
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+/// A PostgreSQL error with what the server said.
+fn pg_error(e: &postgres::Error) -> String {
+    match e.as_db_error() {
+        Some(db) => match db.hint() {
+            Some(hint) => format!("{} ({hint})", db.message()),
+            None => db.message().to_owned(),
+        },
+        None => e.to_string(),
+    }
+}
+
+fn postgres_tables(c: &mut postgres::Client) -> Result<Vec<Table>, postgres::Error> {
+    let shown = |schema: &str, name: &str| {
+        if schema == "public" {
+            name.to_owned()
+        } else {
+            format!("{schema}.{name}")
+        }
+    };
+    let mut out: Vec<Table> = Vec::new();
+    for r in c.query(
+        "SELECT t.table_schema, t.table_name, t.table_type, \
+         COALESCE(cl.reltuples, -1)::float8 \
+         FROM information_schema.tables t \
+         LEFT JOIN pg_namespace n ON n.nspname = t.table_schema \
+         LEFT JOIN pg_class cl ON cl.relname = t.table_name AND cl.relnamespace = n.oid \
+         WHERE t.table_schema NOT IN ('pg_catalog', 'information_schema') \
+         ORDER BY t.table_type, t.table_schema, t.table_name",
+        &[],
+    )? {
+        let schema: String = r.get(0);
+        let name: String = r.get(1);
+        let kind: String = r.get(2);
+        let estimate: f64 = r.get(3);
+        out.push(Table {
+            name: shown(&schema, &name),
+            view: kind == "VIEW",
+            rows: (estimate >= 0.0).then_some(estimate as u64),
+            ..Table::default()
+        });
+    }
+    for r in c.query(
+        "SELECT table_schema, table_name, column_name, data_type, is_nullable, column_default \
+         FROM information_schema.columns \
+         WHERE table_schema NOT IN ('pg_catalog', 'information_schema') \
+         ORDER BY table_schema, table_name, ordinal_position",
+        &[],
+    )? {
+        let table = shown(&r.get::<_, String>(0), &r.get::<_, String>(1));
+        if let Some(t) = out.iter_mut().find(|t| t.name == table) {
+            t.columns.push(Column {
+                name: r.get(2),
+                ty: r.get(3),
+                nullable: r.get::<_, String>(4) == "YES",
+                default: r.get(5),
+                primary: false,
+                refers: None,
+            });
+        }
+    }
+    for r in c.query(
+        "SELECT tc.table_schema, tc.table_name, kcu.column_name, tc.constraint_type, \
+         ccu.table_schema, ccu.table_name, ccu.column_name \
+         FROM information_schema.table_constraints tc \
+         JOIN information_schema.key_column_usage kcu \
+           ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema \
+         LEFT JOIN information_schema.constraint_column_usage ccu \
+           ON tc.constraint_type = 'FOREIGN KEY' AND ccu.constraint_name = tc.constraint_name \
+         WHERE tc.constraint_type IN ('PRIMARY KEY', 'FOREIGN KEY')",
+        &[],
+    )? {
+        let table = shown(&r.get::<_, String>(0), &r.get::<_, String>(1));
+        let column: String = r.get(2);
+        let kind: String = r.get(3);
+        let Some(col) = out
+            .iter_mut()
+            .find(|t| t.name == table)
+            .and_then(|t| t.columns.iter_mut().find(|c| c.name == column))
+        else {
+            continue;
+        };
+        if kind == "PRIMARY KEY" {
+            col.primary = true;
+        } else if let (Some(s), Some(t), Some(c)) = (
+            r.get::<_, Option<String>>(4),
+            r.get::<_, Option<String>>(5),
+            r.get::<_, Option<String>>(6),
+        ) {
+            col.refers = Some((shown(&s, &t), c));
+        }
+    }
+    for r in c.query(
+        "SELECT schemaname, tablename, indexname, indexdef FROM pg_indexes \
+         WHERE schemaname NOT IN ('pg_catalog', 'information_schema')",
+        &[],
+    )? {
+        let table = shown(&r.get::<_, String>(0), &r.get::<_, String>(1));
+        let def: String = r.get(3);
+        if let Some(t) = out.iter_mut().find(|t| t.name == table) {
+            t.indexes.push(Index {
+                name: r.get(2),
+                columns: index_columns(&def),
+                unique: def.starts_with("CREATE UNIQUE"),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The columns of `CREATE INDEX … ON t USING btree (a, b)`.
+pub fn index_columns(def: &str) -> Vec<String> {
+    let Some(start) = def.rfind('(') else {
+        return Vec::new();
+    };
+    def[start + 1..]
+        .trim_end_matches(')')
+        .split(',')
+        .map(|s| s.trim().trim_matches('"').to_owned())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// The databases of a project: its SQLite files and the PostgreSQL
+/// addresses of its `.env` files.
+pub fn find(root: &Path) -> Vec<(Source, PathBuf)> {
+    let mut out = Vec::new();
+    let mut todo = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = todo.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let path = e.path();
+            let Ok(kind) = e.file_type() else { continue };
+            if kind.is_dir() {
+                let skip = name.starts_with('.')
+                    || matches!(
+                        name.as_str(),
+                        "node_modules" | "target" | "dist" | "build" | "vendor" | "venv"
+                    );
+                if !skip && depth < 4 {
+                    todo.push((path, depth + 1));
+                }
+                continue;
+            }
+            let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+            if name == ".env" || name.starts_with(".env.") {
+                if let Ok(text) = std::fs::read_to_string(&path) {
+                    for url in postgres_urls(&text) {
+                        let s = Source::Postgres(url);
+                        if !out.iter().any(|(o, _)| o == &s) {
+                            out.push((s, rel.clone()));
+                        }
+                    }
+                }
+            } else if is_sqlite(&path) {
+                out.push((Source::Sqlite(path), rel));
+            }
+        }
+    }
+    out.sort_by(|a, b| a.1.cmp(&b.1));
+    out
+}
+
+/// The PostgreSQL addresses written in a `.env` file.
+pub fn postgres_urls(text: &str) -> Vec<String> {
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with('#'))
+        .filter_map(|l| {
+            l.split_once('=')
+                .map(|(_, v)| v.trim().trim_matches(['"', '\'']))
+        })
+        .filter(|v| v.starts_with("postgres://") || v.starts_with("postgresql://"))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// Whether a file is a SQLite database (by its first bytes).
+pub fn is_sqlite(path: &Path) -> bool {
+    use std::io::Read;
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let mut head = [0u8; 16];
+    f.read_exact(&mut head).is_ok() && &head == b"SQLite format 3\0"
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_and_judges_statements() {
+        let s = statements("SELECT 1; -- a; comment\nSELECT 'a;b'; /* x; */ UPDATE t SET a = 1;");
+        assert_eq!(s.len(), 3);
+        assert_eq!(s[1], "-- a; comment\nSELECT 'a;b'");
+        assert_eq!(verb(&s[1]), "SELECT");
+        assert_eq!(risk("select * from t"), None);
+        assert_eq!(risk("  -- hi\nSELECT 1"), None);
+        assert_eq!(
+            risk("UPDATE t SET a = 1"),
+            Some(Risk::Everything("UPDATE".into()))
+        );
+        assert_eq!(risk("delete from t where id = 3"), Some(Risk::Writes));
+        assert_eq!(risk("DROP TABLE t"), Some(Risk::Destroys("DROP".into())));
+        assert_eq!(risk("WITH x AS (SELECT 1) SELECT * FROM x"), None);
+        assert_eq!(
+            risk("WITH x AS (SELECT 1) DELETE FROM t"),
+            Some(Risk::Everything("DELETE".into()))
+        );
+        assert!(statements("  ;; -- nothing\n").is_empty());
+    }
+
+    #[test]
+    fn writes_sql() {
+        assert_eq!(ident("we\"ird"), "\"we\"\"ird\"");
+        assert_eq!(ident("sales.orders"), "\"sales\".\"orders\"");
+        assert_eq!(
+            page_sql("users", "age > 3", Some(("name", false)), 200, 100),
+            "SELECT * FROM \"users\" WHERE age > 3 ORDER BY \"name\" DESC LIMIT 100 OFFSET 200"
+        );
+        assert_eq!(
+            update_sql(
+                Engine::Sqlite,
+                "users",
+                &[("name".into(), Value::Text("O'Neil".into()))],
+                &[("id".into(), Value::Int(7))]
+            ),
+            "UPDATE \"users\" SET \"name\" = 'O''Neil' WHERE \"id\" = 7"
+        );
+        assert_eq!(
+            delete_sql(
+                Engine::Postgres,
+                "t",
+                &[("k".into(), Value::Blob(vec![1, 255]))]
+            ),
+            "DELETE FROM \"t\" WHERE \"k\" = '\\x01ff'::bytea"
+        );
+        assert_eq!(Value::typed("42", "INTEGER"), Value::Int(42));
+        assert_eq!(Value::typed("NULL", "text"), Value::Null);
+        assert_eq!(Value::typed("4.5", "REAL"), Value::Real(4.5));
+        assert_eq!(Value::typed("x", "INTEGER"), Value::Text("x".into()));
+        assert_eq!(
+            masked("postgres://ana:s3cret@db:5432/shop"),
+            "postgres://ana:••••@db:5432/shop"
+        );
+        assert_eq!(masked("postgres://db/shop"), "postgres://db/shop");
+        assert_eq!(
+            index_columns("CREATE UNIQUE INDEX a ON public.t USING btree (email, \"Name\")"),
+            vec!["email", "Name"]
+        );
+        assert_eq!(
+            postgres_urls(
+                "# DATABASE_URL=postgres://old\nDATABASE_URL=\"postgres://a:b@h/db\"\nX=1\n"
+            ),
+            vec!["postgres://a:b@h/db"]
+        );
+        assert_eq!(
+            Source::parse("postgresql://h/db").map(|s| s.engine()),
+            Some(Engine::Postgres)
+        );
+        assert_eq!(
+            Source::parse("data/app.db"),
+            Some(Source::Sqlite("data/app.db".into()))
+        );
+    }
+
+    #[test]
+    fn reads_plans() {
+        let steps = sqlite_plan(&[
+            (2, 0, "SCAN orders".into()),
+            (
+                5,
+                2,
+                "SEARCH users USING INTEGER PRIMARY KEY (rowid=?)".into(),
+            ),
+        ]);
+        assert!(steps[0].full_scan);
+        assert_eq!(steps[0].table.as_deref(), Some("orders"));
+        assert_eq!(steps[1].depth, 1);
+        assert!(!steps[1].full_scan);
+        let pg = postgres_plan(
+            "Hash Join  (cost=1.09..2.20 rows=4 width=72)\n  Hash Cond: (o.user_id = u.id)\n  ->  Seq Scan on orders o  (cost=0.00..1.04 rows=4 width=40)\n  ->  Hash  (cost=1.04..1.04 rows=4 width=36)\n        ->  Seq Scan on users u  (cost=0.00..1.04 rows=4 width=36)\n",
+        );
+        assert_eq!(pg.len(), 5);
+        assert!(pg[2].full_scan);
+        assert_eq!(pg[2].table.as_deref(), Some("orders"));
+        assert!(pg[4].depth > pg[3].depth);
+    }
+
+    #[test]
+    fn works_on_a_real_sqlite_file() {
+        let dir = std::env::temp_dir().join(format!("vyron-db-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("shop.db");
+        let source = Source::Sqlite(file.clone());
+        let mut db = Conn::open(&source, false).unwrap();
+        let (done, error) = db.run(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT);
+             CREATE TABLE orders (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id), total REAL);
+             INSERT INTO users (email, name) VALUES ('ana@example.com', 'Ana'), ('bo@example.com', NULL);
+             INSERT INTO orders (user_id, total) VALUES (1, 9.5), (1, 20), (2, 3.25);",
+            100,
+        );
+        assert_eq!(error, None);
+        assert_eq!(done.len(), 4);
+        assert_eq!(done[3].affected, Some(3));
+        let tables = db.tables().unwrap();
+        assert_eq!(tables.len(), 2);
+        let orders = tables.iter().find(|t| t.name == "orders").unwrap();
+        assert_eq!(orders.rows, Some(3));
+        assert_eq!(
+            orders.columns[1].refers,
+            Some(("users".to_owned(), "id".to_owned()))
+        );
+        let users = tables.iter().find(|t| t.name == "users").unwrap();
+        assert_eq!(users.key()[0].name, "id");
+        assert!(
+            users
+                .indexes
+                .iter()
+                .any(|i| i.unique && i.columns == ["email"])
+        );
+        let (rows, _) = db.run(&page_sql("users", "", Some(("id", true)), 0, 1), 100);
+        assert_eq!(
+            rows[0].rows,
+            vec![vec![
+                Value::Int(1),
+                Value::Text("ana@example.com".into()),
+                Value::Text("Ana".into())
+            ]]
+        );
+        let (rows, _) = db.run("SELECT * FROM orders ORDER BY id", 2);
+        assert!(rows[0].more);
+        assert_eq!(rows[0].rows.len(), 2);
+        assert!(csv(&rows[0]).starts_with("id,user_id,total\n1,1,9.5\n"));
+        assert!(json(&rows[0]).contains("\"total\": 9.5"));
+        assert_eq!(
+            inserts(&rows[0], "orders", Engine::Sqlite).lines().next(),
+            Some("INSERT INTO \"orders\" (\"id\", \"user_id\", \"total\") VALUES (1, 1, 9.5);")
+        );
+        let plan = db.plan("SELECT * FROM orders WHERE total > 5").unwrap();
+        assert!(
+            plan.iter()
+                .any(|s| s.full_scan && s.table.as_deref() == Some("orders"))
+        );
+        let (_, error) = db.run("SELECT nope FROM users", 10);
+        assert!(error.unwrap().contains("nope"));
+        assert!(schema_text(&tables).contains("user_id INTEGER REFERENCES users(id)"));
+        // All the changes, or none.
+        let rename = update_sql(
+            Engine::Sqlite,
+            "users",
+            &[("name".into(), Value::Text("Bo".into()))],
+            &[("id".into(), Value::Int(2))],
+        );
+        assert!(
+            db.apply(&[rename.clone(), "UPDATE nope SET x = 1".into()])
+                .is_err()
+        );
+        let (rows, _) = db.run("SELECT name FROM users WHERE id = 2", 10);
+        assert_eq!(rows[0].rows[0][0], Value::Null);
+        assert_eq!(db.apply(&[rename]), Ok(1));
+        drop(db);
+        // Read only: nothing can be changed.
+        let mut ro = Conn::open(&source, true).unwrap();
+        let (_, error) = ro.run("DELETE FROM orders", 10);
+        assert!(error.is_some());
+        std::fs::write(
+            dir.join(".env"),
+            "DATABASE_URL=postgres://a:b@localhost/shop\n",
+        )
+        .unwrap();
+        let found = find(&dir);
+        assert_eq!(found.len(), 2);
+        assert!(found.iter().any(|(s, _)| s == &source));
+        assert!(
+            found
+                .iter()
+                .any(|(s, f)| s.engine() == Engine::Postgres && f == Path::new(".env"))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

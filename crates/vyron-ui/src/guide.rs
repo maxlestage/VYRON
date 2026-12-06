@@ -312,6 +312,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowPortMonitor],
     },
     Topic {
+        icon: icons::DATABASE,
+        title: |t| t.db_title,
+        intro: |t| t.gi_database_studio,
+        commands: &[C::ShowDatabaseStudio],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

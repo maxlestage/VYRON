@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 155],
+    pub commands: [&'static str; 156],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2490,6 +2490,126 @@ pub struct Strings {
     pub pt_no_pid: &'static str,
     /// Guide: Port Monitor.
     pub gi_port_monitor: &'static str,
+    /// Database Studio: window title.
+    pub db_title: &'static str,
+    /// Database Studio: {} the database, {} its tables.
+    pub db_summary: &'static str,
+    /// Database Studio: label of the address.
+    pub db_address: &'static str,
+    /// Database Studio: hint of the address.
+    pub db_address_hint: &'static str,
+    /// Database Studio: open the database.
+    pub db_open: &'static str,
+    /// Database Studio: nothing may be changed.
+    pub db_read_only: &'static str,
+    /// Database Studio: hover on read only.
+    pub db_read_only_why: &'static str,
+    /// Database Studio: a write was refused.
+    pub db_read_only_blocks: &'static str,
+    /// Database Studio: what it does.
+    pub db_intro: &'static str,
+    /// Database Studio: nothing found in the project.
+    pub db_none_found: &'static str,
+    /// Database Studio: the databases found.
+    pub db_found: &'static str,
+    /// Database Studio: hint of the table filter.
+    pub db_find_table: &'static str,
+    /// Database Studio: the database has no table.
+    pub db_no_tables: &'static str,
+    /// Database Studio: tab.
+    pub db_data: &'static str,
+    /// Database Studio: tab.
+    pub db_structure: &'static str,
+    /// Database Studio: tab.
+    pub db_sql: &'static str,
+    /// Database Studio: tab.
+    pub db_relations: &'static str,
+    /// Database Studio: chip on a view.
+    pub db_view: &'static str,
+    /// Database Studio: no table picked.
+    pub db_pick_table: &'static str,
+    /// Database Studio: hint of the WHERE filter.
+    pub db_filter_hint: &'static str,
+    /// Database Studio: {} first, {} last, {} total.
+    pub db_rows_of: &'static str,
+    /// Database Studio: the table cannot be edited.
+    pub db_no_key: &'static str,
+    /// Database Studio: {} changes waiting.
+    pub db_pending: &'static str,
+    /// Database Studio: apply the changes.
+    pub db_apply: &'static str,
+    /// Database Studio: discard the changes.
+    pub db_discard: &'static str,
+    /// Database Studio: copy the SQL of the changes.
+    pub db_copy_sql: &'static str,
+    /// Database Studio: {} rows changed.
+    pub db_applied: &'static str,
+    /// Database Studio: column header.
+    pub db_column: &'static str,
+    /// Database Studio: column header.
+    pub db_type: &'static str,
+    /// Database Studio: column header.
+    pub db_null: &'static str,
+    /// Database Studio: column header.
+    pub db_default: &'static str,
+    /// Database Studio: column header, foreign key.
+    pub db_refers: &'static str,
+    /// Database Studio: hover on the key.
+    pub db_primary: &'static str,
+    /// Database Studio: section.
+    pub db_indexes: &'static str,
+    /// Database Studio: no index.
+    pub db_no_indexes: &'static str,
+    /// Database Studio: chip.
+    pub db_unique: &'static str,
+    /// Database Studio: hint of the sentence for the model.
+    pub db_ask_hint: &'static str,
+    /// Database Studio: ask the model to write SQL.
+    pub db_ask: &'static str,
+    /// Database Studio: hint of the SQL editor.
+    pub db_sql_hint: &'static str,
+    /// Database Studio: run the SQL.
+    pub db_run: &'static str,
+    /// Database Studio: show the plan.
+    pub db_plan: &'static str,
+    /// Database Studio: the model explains the SQL.
+    pub db_explain: &'static str,
+    /// Database Studio: the statements run.
+    pub db_history: &'static str,
+    /// Database Studio: chip, the statement changes data.
+    pub db_risk_writes: &'static str,
+    /// Database Studio: {} UPDATE or DELETE.
+    pub db_risk_everything: &'static str,
+    /// Database Studio: {} DROP or TRUNCATE.
+    pub db_risk_destroys: &'static str,
+    /// Database Studio: asks before losing data.
+    pub db_confirm: &'static str,
+    /// Database Studio: run after the warning.
+    pub db_run_anyway: &'static str,
+    /// Database Studio: cancel.
+    pub db_cancel: &'static str,
+    /// Database Studio: the model is answering.
+    pub db_thinking: &'static str,
+    /// Database Studio: the model explains the plan.
+    pub db_plan_ai: &'static str,
+    /// Database Studio: {} is read whole.
+    pub db_full_scan: &'static str,
+    /// Database Studio: {} rows, {} time.
+    pub db_affected: &'static str,
+    /// Database Studio: {} rows, {} time.
+    pub db_returned: &'static str,
+    /// Database Studio: {} more columns.
+    pub db_more_columns: &'static str,
+    /// Database Studio: copied.
+    pub db_copied: &'static str,
+    /// Database Studio: system prompt to write SQL; {} is the engine.
+    pub db_ai_write_system: &'static str,
+    /// Database Studio: system prompt to explain SQL; {} is the engine.
+    pub db_ai_explain_system: &'static str,
+    /// Database Studio: system prompt to explain a plan; {} is the engine.
+    pub db_ai_plan_system: &'static str,
+    /// Guide: Database Studio.
+    pub gi_database_studio: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -2954,6 +3074,7 @@ pub static FR: Strings = Strings {
         "Changelog Writer : écrire le journal de la prochaine version",
         "Repo Weight : ce qui alourdit le dépôt Git",
         "Port Monitor : les ports ouverts et leurs processus",
+        "Database Studio : bases de données SQLite et PostgreSQL",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4302,6 +4423,66 @@ Alt+Maj+glisser : sélection en colonne
     pt_none_shown: "Aucun port ne correspond.",
     pt_no_pid: "processus inconnu (autre utilisateur)",
     gi_port_monitor: "Port Monitor liste les ports TCP qui écoutent sur cet ordinateur, avec le processus derrière chacun (nom, pid, commande, dossier, mémoire, depuis quand) et ce qui y répond en HTTP (statut, serveur, titre de la page : Vite, Next.js, nginx…). Les ports du projet — lancés dans son dossier ou depuis VYRON — viennent en premier ; ceux ouverts au réseau sont signalés. Les ports que les fichiers du projet demandent (.env, docker-compose, package.json, vite.config, application.properties…) sont comparés à ceux déjà pris : un conflit dit qui tient le port, ouvre la ligne qui le demande, et propose un port libre. Ouvrez un port dans le navigateur, copiez son adresse, arrêtez son processus (après confirmation). En direct, la liste se met à jour toute seule.",
+    db_title: "Database Studio",
+    db_summary: "{} · {} tables",
+    db_address: "Base",
+    db_address_hint: "fichier .db / .sqlite, ou postgres://utilisateur:mot-de-passe@hôte:5432/base",
+    db_open: "Ouvrir",
+    db_read_only: "Lecture seule",
+    db_read_only_why: "Rien ne peut être modifié tant que la case est cochée : idéal pour regarder une base de production sans risque. Décochez-la, puis rouvrez la base, pour modifier.",
+    db_read_only_blocks: "La base est ouverte en lecture seule : cette requête modifierait des données. Décochez « Lecture seule » et rouvrez la base pour l'exécuter.",
+    db_intro: "Ouvrez un fichier SQLite ou un serveur PostgreSQL : tables et vues, lignes modifiables par page, structure (clés, index), éditeur SQL avec historique, plan d'exécution expliqué, schéma des relations, et l'IA qui écrit le SQL à partir d'une phrase. La lecture seule est cochée par défaut.",
+    db_none_found: "Aucune base trouvée dans le projet : saisissez un fichier ou une adresse ci-dessus.",
+    db_found: "Bases trouvées dans le projet",
+    db_find_table: "Filtrer les tables",
+    db_no_tables: "Aucune table.",
+    db_data: "Données",
+    db_structure: "Structure",
+    db_sql: "SQL",
+    db_relations: "Relations",
+    db_view: "vue",
+    db_pick_table: "Choisissez une table à gauche.",
+    db_filter_hint: "condition, ex. age > 30 AND ville = 'Lyon' (Entrée)",
+    db_rows_of: "lignes {}–{} sur {}",
+    db_no_key: "sans clé primaire : non modifiable",
+    db_pending: "{} modifications en attente",
+    db_apply: "Appliquer (en une transaction)",
+    db_discard: "Annuler",
+    db_copy_sql: "Copier le SQL",
+    db_applied: "{} lignes modifiées.",
+    db_column: "Colonne",
+    db_type: "Type",
+    db_null: "NULL",
+    db_default: "Par défaut",
+    db_refers: "Référence",
+    db_primary: "Clé primaire",
+    db_indexes: "Index",
+    db_no_indexes: "Aucun index.",
+    db_unique: "unique",
+    db_ask_hint: "Demandez en français : « les 10 clients qui ont le plus commandé en 2026 »",
+    db_ask: "Écrire le SQL",
+    db_sql_hint: "SELECT … (Ctrl+Entrée pour exécuter ; plusieurs requêtes séparées par ;)",
+    db_run: "Exécuter",
+    db_plan: "Plan d'exécution",
+    db_explain: "Expliquer (IA)",
+    db_history: "Historique",
+    db_risk_writes: "modifie des données",
+    db_risk_everything: "{} sans WHERE : toutes les lignes",
+    db_risk_destroys: "{} : perdu pour de bon",
+    db_confirm: "Cette requête touche toutes les lignes ou supprime des données pour de bon.",
+    db_run_anyway: "Exécuter quand même",
+    db_cancel: "Annuler",
+    db_thinking: "L'IA réfléchit…",
+    db_plan_ai: "Pourquoi est-ce lent ? (IA)",
+    db_full_scan: "lit toute la table {}",
+    db_affected: "{} lignes modifiées · {}",
+    db_returned: "{} lignes · {}",
+    db_more_columns: "+ {} colonnes",
+    db_copied: "Copié.",
+    db_ai_write_system: "Tu écris du SQL pour {}. Tu reçois le schéma de la base puis une demande. Réponds uniquement par un bloc ```sql contenant une seule requête correcte pour ce schéma, sans explication. Préfère une requête en lecture (SELECT) si la demande le permet, et n'écris jamais de DROP ni de DELETE sans WHERE.",
+    db_ai_explain_system: "Tu expliques des requêtes {} en français, simplement : ce que fait la requête, étape par étape, ce qu'elle renvoie, et ses pièges éventuels (performances, NULL, doublons, injection si elle est construite par concaténation). Sois bref.",
+    db_ai_plan_system: "Tu lis des plans d'exécution {}. Explique en français pourquoi la requête peut être lente et propose les index à créer (instructions CREATE INDEX exactes) ou la réécriture qui l'accélérerait. Sois bref et concret.",
+    gi_database_studio: "Database Studio ouvre les bases de données du projet sans quitter l'éditeur : les fichiers SQLite qu'il trouve dans le projet et les adresses postgres:// de ses fichiers .env, ou toute base que vous saisissez. À gauche, les tables et les vues avec leur nombre de lignes. Données : les lignes par pages de 200, filtrées par une condition WHERE, triées en cliquant une colonne ; double-cliquez une cellule pour la modifier, cliquez le numéro d'une ligne pour la supprimer, puis appliquez le tout en une seule transaction (le SQL est affiché avant). Structure : colonnes, types, clés primaires et étrangères, index. SQL : un éditeur avec historique (Ctrl+Entrée), les résultats exportables en CSV, JSON ou INSERT, le plan d'exécution avec les tables lues en entier signalées. Relations : le schéma des tables et de leurs clés étrangères. L'IA écrit le SQL à partir d'une phrase, explique une requête et dit pourquoi elle est lente. La lecture seule est cochée par défaut, et une requête qui toucherait toutes les lignes (UPDATE ou DELETE sans WHERE) ou détruirait des données (DROP, TRUNCATE) demande une confirmation.",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -4588,6 +4769,7 @@ pub static EN: Strings = Strings {
         "Changelog Writer: Write the Notes of the Next Release",
         "Repo Weight: What Makes the Git Repository Heavy",
         "Port Monitor: Open Ports and Their Processes",
+        "Database Studio: SQLite and PostgreSQL Databases",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -5936,6 +6118,66 @@ Escape: back to one caret",
     pt_none_shown: "No port matches.",
     pt_no_pid: "unknown process (another user)",
     gi_port_monitor: "Port Monitor lists the TCP ports listening on this computer, with the process behind each (name, pid, command, folder, memory, since when) and what answers HTTP on it (status, server, page title: Vite, Next.js, nginx…). The project's ports — started in its folder or from VYRON — come first; those open to the network are flagged. The ports the project's files ask for (.env, docker-compose, package.json, vite.config, application.properties…) are checked against those already taken: a clash says who holds the port, opens the line asking for it, and offers a free port. Open a port in the browser, copy its address, stop its process (after confirming). When live, the list updates by itself.",
+    db_title: "Database Studio",
+    db_summary: "{} · {} tables",
+    db_address: "Database",
+    db_address_hint: "a .db / .sqlite file, or postgres://user:password@host:5432/name",
+    db_open: "Open",
+    db_read_only: "Read only",
+    db_read_only_why: "Nothing can be changed while it is ticked: the safe way to look at a production database. Untick it, then open the database again, to change it.",
+    db_read_only_blocks: "The database is open read only: this statement would change data. Untick “Read only” and open the database again to run it.",
+    db_intro: "Open a SQLite file or a PostgreSQL server: tables and views, rows edited a page at a time, structure (keys, indexes), a SQL editor with history, the plan of a query explained, the relations drawn, and AI writing the SQL from a sentence. Read only is ticked to start with.",
+    db_none_found: "No database found in the project: type a file or an address above.",
+    db_found: "Databases found in the project",
+    db_find_table: "Filter the tables",
+    db_no_tables: "No table.",
+    db_data: "Data",
+    db_structure: "Structure",
+    db_sql: "SQL",
+    db_relations: "Relations",
+    db_view: "view",
+    db_pick_table: "Pick a table on the left.",
+    db_filter_hint: "condition, e.g. age > 30 AND city = 'Lyon' (Enter)",
+    db_rows_of: "rows {}–{} of {}",
+    db_no_key: "no primary key: not editable",
+    db_pending: "{} changes waiting",
+    db_apply: "Apply (in one transaction)",
+    db_discard: "Discard",
+    db_copy_sql: "Copy the SQL",
+    db_applied: "{} rows changed.",
+    db_column: "Column",
+    db_type: "Type",
+    db_null: "NULL",
+    db_default: "Default",
+    db_refers: "References",
+    db_primary: "Primary key",
+    db_indexes: "Indexes",
+    db_no_indexes: "No index.",
+    db_unique: "unique",
+    db_ask_hint: "Ask in words: “the 10 customers who ordered the most in 2026”",
+    db_ask: "Write the SQL",
+    db_sql_hint: "SELECT … (Ctrl+Enter to run; several statements separated by ;)",
+    db_run: "Run",
+    db_plan: "Query plan",
+    db_explain: "Explain (AI)",
+    db_history: "History",
+    db_risk_writes: "changes data",
+    db_risk_everything: "{} without WHERE: every row",
+    db_risk_destroys: "{}: lost for good",
+    db_confirm: "This statement touches every row or deletes data for good.",
+    db_run_anyway: "Run anyway",
+    db_cancel: "Cancel",
+    db_thinking: "The AI is thinking…",
+    db_plan_ai: "Why is it slow? (AI)",
+    db_full_scan: "reads all of {}",
+    db_affected: "{} rows changed · {}",
+    db_returned: "{} rows · {}",
+    db_more_columns: "+ {} columns",
+    db_copied: "Copied.",
+    db_ai_write_system: "You write SQL for {}. You get the schema of the database, then a request. Answer only with one ```sql block holding one statement correct for this schema, with no explanation. Prefer a read (SELECT) when the request allows it, and never write DROP or a DELETE without WHERE.",
+    db_ai_explain_system: "You explain {} statements in English, simply: what the statement does, step by step, what it returns, and its possible traps (speed, NULL, duplicates, injection when it is built by concatenation). Be brief.",
+    db_ai_plan_system: "You read {} query plans. Explain in English why the query may be slow and suggest the indexes to create (exact CREATE INDEX statements) or the rewrite that would speed it up. Be brief and concrete.",
+    gi_database_studio: "Database Studio opens the project's databases without leaving the editor: the SQLite files it finds in the project and the postgres:// addresses of its .env files, or any database you type. On the left, the tables and views with their number of rows. Data: the rows by pages of 200, filtered by a WHERE condition, sorted by clicking a column; double-click a cell to change it, click the number of a row to delete it, then apply it all in one transaction (the SQL is shown first). Structure: columns, types, primary and foreign keys, indexes. SQL: an editor with history (Ctrl+Enter), results exported as CSV, JSON or INSERT, the query plan with the tables read whole pointed out. Relations: the tables and their foreign keys drawn. AI writes the SQL from a sentence, explains a query and says why it is slow. Read only is ticked to start with, and a statement that would touch every row (UPDATE or DELETE without WHERE) or destroy data (DROP, TRUNCATE) asks for confirmation.",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -6222,6 +6464,7 @@ pub static ES: Strings = Strings {
         "Changelog Writer: escribir las notas de la próxima versión",
         "Repo Weight: lo que hace pesado el repositorio Git",
         "Port Monitor: los puertos abiertos y sus procesos",
+        "Database Studio: bases de datos SQLite y PostgreSQL",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -7570,6 +7813,66 @@ Esc: volver a un solo cursor",
     pt_none_shown: "Ningún puerto coincide.",
     pt_no_pid: "proceso desconocido (otro usuario)",
     gi_port_monitor: "Port Monitor lista los puertos TCP que escuchan en este ordenador, con el proceso detrás de cada uno (nombre, pid, comando, carpeta, memoria, desde cuándo) y lo que responde por HTTP (estado, servidor, título de la página: Vite, Next.js, nginx…). Los puertos del proyecto (lanzados en su carpeta o desde VYRON) van primero; los abiertos a la red se señalan. Los puertos que piden los archivos del proyecto (.env, docker-compose, package.json, vite.config, application.properties…) se comparan con los ya ocupados: un conflicto dice quién ocupa el puerto, abre la línea que lo pide y propone un puerto libre. Abre un puerto en el navegador, copia su dirección, detén su proceso (tras confirmar). En directo, la lista se actualiza sola.",
+    db_title: "Database Studio",
+    db_summary: "{} · {} tablas",
+    db_address: "Base",
+    db_address_hint: "archivo .db / .sqlite, o postgres://usuario:contraseña@host:5432/base",
+    db_open: "Abrir",
+    db_read_only: "Solo lectura",
+    db_read_only_why: "Nada se puede cambiar mientras esté marcada: la forma segura de mirar una base de producción. Desmárcala y vuelve a abrir la base para cambiarla.",
+    db_read_only_blocks: "La base está abierta en solo lectura: esta sentencia cambiaría datos. Desmarca «Solo lectura» y vuelve a abrir la base para ejecutarla.",
+    db_intro: "Abre un archivo SQLite o un servidor PostgreSQL: tablas y vistas, filas editables por página, estructura (claves, índices), editor SQL con historial, plan de ejecución explicado, relaciones dibujadas, y la IA que escribe el SQL a partir de una frase. Solo lectura está marcada al empezar.",
+    db_none_found: "No se encontró ninguna base en el proyecto: escribe un archivo o una dirección arriba.",
+    db_found: "Bases encontradas en el proyecto",
+    db_find_table: "Filtrar las tablas",
+    db_no_tables: "Ninguna tabla.",
+    db_data: "Datos",
+    db_structure: "Estructura",
+    db_sql: "SQL",
+    db_relations: "Relaciones",
+    db_view: "vista",
+    db_pick_table: "Elige una tabla a la izquierda.",
+    db_filter_hint: "condición, p. ej. edad > 30 AND ciudad = 'Lyon' (Intro)",
+    db_rows_of: "filas {}–{} de {}",
+    db_no_key: "sin clave primaria: no editable",
+    db_pending: "{} cambios pendientes",
+    db_apply: "Aplicar (en una transacción)",
+    db_discard: "Descartar",
+    db_copy_sql: "Copiar el SQL",
+    db_applied: "{} filas cambiadas.",
+    db_column: "Columna",
+    db_type: "Tipo",
+    db_null: "NULL",
+    db_default: "Por defecto",
+    db_refers: "Referencia",
+    db_primary: "Clave primaria",
+    db_indexes: "Índices",
+    db_no_indexes: "Ningún índice.",
+    db_unique: "único",
+    db_ask_hint: "Pregunta con palabras: «los 10 clientes que más pidieron en 2026»",
+    db_ask: "Escribir el SQL",
+    db_sql_hint: "SELECT … (Ctrl+Intro para ejecutar; varias sentencias separadas por ;)",
+    db_run: "Ejecutar",
+    db_plan: "Plan de ejecución",
+    db_explain: "Explicar (IA)",
+    db_history: "Historial",
+    db_risk_writes: "cambia datos",
+    db_risk_everything: "{} sin WHERE: todas las filas",
+    db_risk_destroys: "{}: perdido para siempre",
+    db_confirm: "Esta sentencia toca todas las filas o borra datos para siempre.",
+    db_run_anyway: "Ejecutar de todos modos",
+    db_cancel: "Cancelar",
+    db_thinking: "La IA está pensando…",
+    db_plan_ai: "¿Por qué es lento? (IA)",
+    db_full_scan: "lee toda la tabla {}",
+    db_affected: "{} filas cambiadas · {}",
+    db_returned: "{} filas · {}",
+    db_more_columns: "+ {} columnas",
+    db_copied: "Copiado.",
+    db_ai_write_system: "Escribes SQL para {}. Recibes el esquema de la base y luego una petición. Responde solo con un bloque ```sql que contenga una única sentencia correcta para ese esquema, sin explicación. Prefiere una lectura (SELECT) si la petición lo permite, y nunca escribas DROP ni DELETE sin WHERE.",
+    db_ai_explain_system: "Explicas sentencias {} en español, con sencillez: qué hace la sentencia, paso a paso, qué devuelve y sus posibles trampas (rendimiento, NULL, duplicados, inyección si se construye concatenando). Sé breve.",
+    db_ai_plan_system: "Lees planes de ejecución de {}. Explica en español por qué la consulta puede ser lenta y propone los índices que crear (sentencias CREATE INDEX exactas) o la reescritura que la aceleraría. Sé breve y concreto.",
+    gi_database_studio: "Database Studio abre las bases de datos del proyecto sin salir del editor: los archivos SQLite que encuentra en el proyecto y las direcciones postgres:// de sus archivos .env, o cualquier base que escribas. A la izquierda, las tablas y vistas con su número de filas. Datos: las filas en páginas de 200, filtradas con una condición WHERE, ordenadas haciendo clic en una columna; doble clic en una celda para cambiarla, clic en el número de una fila para borrarla, y luego aplícalo todo en una sola transacción (el SQL se muestra antes). Estructura: columnas, tipos, claves primarias y foráneas, índices. SQL: un editor con historial (Ctrl+Intro), resultados exportables en CSV, JSON o INSERT, el plan de ejecución con las tablas leídas enteras señaladas. Relaciones: las tablas y sus claves foráneas dibujadas. La IA escribe el SQL a partir de una frase, explica una consulta y dice por qué es lenta. Solo lectura está marcada al empezar, y una sentencia que tocaría todas las filas (UPDATE o DELETE sin WHERE) o destruiría datos (DROP, TRUNCATE) pide confirmación.",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",
