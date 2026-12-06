@@ -1,0 +1,147 @@
+//! The local history of files: a copy of each version saved, kept on this
+//! computer, for the Code Timeline. Nothing leaves the machine.
+//!
+//! Each file has a folder, named after its path, that holds the path itself
+//! (`path`) and one `<milliseconds>.txt` per version.
+
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Versions kept for each file; the oldest go first.
+pub const KEPT: usize = 60;
+/// Larger texts are not kept.
+pub const LARGEST: usize = 2 * 1024 * 1024;
+
+/// A version of a file, in its local history.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Version {
+    /// When it was saved, in milliseconds since 1970.
+    pub time: i64,
+    /// Where its text is.
+    pub file: PathBuf,
+}
+
+impl Version {
+    /// Its text.
+    pub fn text(&self) -> Option<String> {
+        std::fs::read_to_string(&self.file).ok()
+    }
+}
+
+/// The folder of a file's history under `root`: a hash of its path, so that
+/// any path makes a valid name.
+pub fn folder(root: &Path, path: &Path) -> PathBuf {
+    // FNV-1a, 64 bits: stable from one version of Rust to the next.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in path.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    root.join(format!("{hash:016x}"))
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// The versions of a file, the oldest first.
+pub fn versions(root: &Path, path: &Path) -> Vec<Version> {
+    let dir = folder(root, path);
+    // Another path with the same hash: not this file's history.
+    if std::fs::read_to_string(dir.join("path")).is_ok_and(|p| Path::new(&p) != path) {
+        return Vec::new();
+    }
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut list: Vec<Version> = entries
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name();
+            let time = name.to_str()?.strip_suffix(".txt")?.parse().ok()?;
+            Some(Version {
+                time,
+                file: e.path(),
+            })
+        })
+        .collect();
+    list.sort_by_key(|v| v.time);
+    list
+}
+
+/// Keeps a version of a file, unless it is the same as the last one kept
+/// or too large. Returns whether a version was added.
+pub fn record(root: &Path, path: &Path, text: &str) -> std::io::Result<bool> {
+    record_at(root, path, text, now_ms())
+}
+
+/// [`record`], at a given time (for the tests).
+pub fn record_at(root: &Path, path: &Path, text: &str, time: i64) -> std::io::Result<bool> {
+    if text.len() > LARGEST {
+        return Ok(false);
+    }
+    let dir = folder(root, path);
+    if std::fs::read_to_string(dir.join("path")).is_ok_and(|p| Path::new(&p) != path) {
+        // The folder of another path with the same hash: leave it.
+        return Ok(false);
+    }
+    let list = versions(root, path);
+    if list.last().and_then(Version::text).as_deref() == Some(text) {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("path"), path.to_string_lossy().as_bytes())?;
+    let time = list.last().map_or(time, |last| time.max(last.time + 1));
+    crate::io::write_atomic(&dir.join(format!("{time}.txt")), text.as_bytes())?;
+    let extra = (list.len() + 1).saturating_sub(KEPT);
+    for old in list.iter().take(extra) {
+        let _ = std::fs::remove_file(&old.file);
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vyron-history-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    #[test]
+    fn keeps_each_new_version_and_forgets_the_oldest() {
+        let root = temp("keep");
+        let file = Path::new("/projects/app/src/main.rs");
+        assert!(versions(&root, file).is_empty());
+        assert!(record_at(&root, file, "one", 1000).unwrap());
+        assert!(
+            !record_at(&root, file, "one", 2000).unwrap(),
+            "the same text"
+        );
+        assert!(record_at(&root, file, "two", 3000).unwrap());
+        // A clock that went back still makes a later version.
+        assert!(record_at(&root, file, "three", 10).unwrap());
+        let list = versions(&root, file);
+        let texts: Vec<String> = list.iter().filter_map(Version::text).collect();
+        assert_eq!(texts, ["one", "two", "three"]);
+        assert_eq!(list[2].time, 3001);
+        // Another file has its own history.
+        let other = Path::new("/projects/app/src/lib.rs");
+        assert!(versions(&root, other).is_empty());
+        for i in 0..KEPT + 5 {
+            record_at(&root, file, &format!("v{i}"), 5000 + i as i64).unwrap();
+        }
+        let list = versions(&root, file);
+        assert_eq!(list.len(), KEPT);
+        assert_eq!(
+            list.last().unwrap().text().unwrap(),
+            format!("v{}", KEPT + 4)
+        );
+        assert!(!record_at(&root, file, &"x".repeat(LARGEST + 1), 9_999_999).unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

@@ -20,6 +20,8 @@ pub struct Paths {
     pub keys: PathBuf,
     /// The extensions installed, one folder each.
     pub extensions: PathBuf,
+    /// The local history of the files saved, for the Code Timeline.
+    pub history: PathBuf,
 }
 
 impl Paths {
@@ -40,6 +42,7 @@ impl Paths {
             logs: data.join("logs"),
             keys: config.join("keys.toml"),
             extensions: data.join("extensions"),
+            history: data.join("history"),
         }
     }
 }
@@ -167,6 +170,9 @@ pub struct FileSettings {
     pub auto_save: AutoSave,
     /// How long after the last change, with `after_delay`, in milliseconds.
     pub auto_save_delay_ms: u64,
+    /// Keeps a copy of each version saved, on this computer, for the Code
+    /// Timeline.
+    pub local_history: bool,
 }
 
 impl Default for FileSettings {
@@ -188,6 +194,7 @@ impl Default for FileSettings {
             restore_session: true,
             auto_save: AutoSave::Off,
             auto_save_delay_ms: 1000,
+            local_history: true,
         }
     }
 }

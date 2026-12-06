@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 128],
+    pub commands: [&'static str; 129],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -309,6 +309,10 @@ pub struct Strings {
     pub gi_lsp: &'static str,
     /// Intro.
     pub gi_git: &'static str,
+    /// Guide: the title of the Code Timeline.
+    pub gt_timeline: &'static str,
+    /// Guide: the Code Timeline.
+    pub gi_timeline: &'static str,
     /// The guide: what extensions are.
     pub gi_extensions: &'static str,
     /// The guide: what the Neovim mode is.
@@ -1004,6 +1008,38 @@ pub struct Strings {
     pub l_nvim_appname: &'static str,
     /// Preferences: what it does.
     pub d_nvim_appname: &'static str,
+    /// Title of the timeline: {} is the file.
+    pub tl_title: &'static str,
+    /// The versions are read.
+    pub tl_loading: &'static str,
+    /// No version yet.
+    pub tl_empty: &'static str,
+    /// No file to show.
+    pub tl_no_file: &'static str,
+    /// The text now.
+    pub tl_now: &'static str,
+    /// A local save.
+    pub tl_saved: &'static str,
+    /// A commit.
+    pub tl_commit: &'static str,
+    /// Compare with the text now.
+    pub tl_compare_now: &'static str,
+    /// Compare with the previous version.
+    pub tl_compare_previous: &'static str,
+    /// Put this version back.
+    pub tl_restore: &'static str,
+    /// Restored: {} is the version.
+    pub tl_restored: &'static str,
+    /// How to move.
+    pub tl_help: &'static str,
+    /// Lines of a version: {}.
+    pub tl_lines: &'static str,
+    /// The two texts compared are the same.
+    pub tl_same: &'static str,
+    /// Label: local history.
+    pub l_local_history: &'static str,
+    /// Description: local history.
+    pub d_local_history: &'static str,
     /// Label: a Neovim already running.
     pub l_nvim_server: &'static str,
     /// Description: a Neovim already running.
@@ -1356,6 +1392,7 @@ pub static FR: Strings = Strings {
         "Git : valider",
         "Git : tout indexer",
         "Git : voir les différences du fichier",
+        "Code Timeline : l'historique du fichier",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
         "Git : changer de branche…",
@@ -1528,6 +1565,8 @@ pub static FR: Strings = Strings {
     gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi).",
     gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation.",
+    gt_timeline: "Code Timeline",
+    gi_timeline: "Chaque fichier a son histoire : les commits Git qui l'ont changé (même quand il a été renommé) et chaque enregistrement, gardé sur cet ordinateur. Code Timeline les aligne sur une frise, avec la taille de chaque version au-dessus. Choisissez-en une avec la souris ou ← → : vous voyez ce qui a changé depuis, ou depuis la version précédente, et « Remettre cette version » la replace dans l'éditeur (annuler la retire).",
     gi_extensions: "Des commandes en plus, écrites par d'autres : chaque extension tourne isolée dans un bac à sable WebAssembly, avec les seules permissions que vous lui accordez. Celles du catalogue s'installent sans réseau ; une fois installées, leurs commandes sont dans la palette.",
     gi_neovim: "Facultatif : éditez avec votre propre Neovim, sa configuration et tous ses plugins (lazy.nvim, Telescope, LSP, Treesitter…), partagés avec Neovide. Chaque fenêtre défile en douceur, le curseur glisse avec sa traînée, les fenêtres flottantes ont une ombre, et les réglages g:neovide_* de votre configuration s'appliquent. Les plugins ont le presse-papiers sans xclip ni pbcopy.",
     gi_terminal: "Le terminal ouvre le shell de votre ordinateur dans le dossier du projet, en bas de la fenêtre. Ctrl+clic sur fichier:ligne dans la sortie d'un compilateur ouvre l'endroit. Le bouton « ? » du terminal en dit plus.",
@@ -1960,6 +1999,22 @@ Alt+Maj+glisser : sélection en colonne
     d_neovide: "Définit g:neovide : les réglages Neovide de votre configuration s'appliquent (guifont, animations, effets du curseur, ombres, marges…).",
     l_nvim_appname: "Configuration (NVIM_APPNAME)",
     d_nvim_appname: "Vide : ~/.config/nvim. Un nom choisit une autre configuration, comme NVIM_APPNAME.",
+    tl_title: "Code Timeline · {}",
+    tl_loading: "Lecture des versions…",
+    tl_empty: "Aucune version encore : ni commit Git, ni enregistrement gardé. Chaque enregistrement en ajoutera une.",
+    tl_no_file: "Ouvrez un fichier enregistré pour voir son historique.",
+    tl_now: "Maintenant",
+    tl_saved: "Enregistré",
+    tl_commit: "Commit",
+    tl_compare_now: "Comparer avec maintenant",
+    tl_compare_previous: "Comparer avec la précédente",
+    tl_restore: "Remettre cette version",
+    tl_restored: "Version du {} remise dans l'éditeur : Ctrl+Z l'annule, il reste à enregistrer.",
+    tl_help: "← → pour changer de version · Échap pour fermer",
+    tl_lines: "{} lignes",
+    tl_same: "Les deux textes sont identiques.",
+    l_local_history: "Historique local",
+    d_local_history: "Garde sur cet ordinateur une copie de chaque version enregistrée (les 60 dernières par fichier), pour Code Timeline.",
     l_nvim_server: "Neovim déjà lancé (--server)",
     d_nvim_server: "Vide : VYRON lance le sien. Sinon l'adresse d'un Neovim lancé avec --listen : un chemin de socket ou hôte:port, sur cette machine ou une autre.",
     l_nvim_wsl: "Neovim dans WSL",
@@ -2177,6 +2232,7 @@ pub static EN: Strings = Strings {
         "Git: Commit",
         "Git: Stage All Changes",
         "Git: Show File Changes",
+        "Code Timeline: File History",
         "Git: Revert Change at Caret",
         "Git: Refresh",
         "Git: Switch Branch…",
@@ -2349,6 +2405,8 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too).",
     gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install.",
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit.",
+    gt_timeline: "Code Timeline",
+    gi_timeline: "Every file has a story: the Git commits that changed it (even after a rename) and every save, kept on this computer. The Code Timeline lines them up, with the size of each version above it. Pick one with the mouse or ← →: you see what changed since, or since the version before, and “Put this version back” brings it into the editor (undo takes it out).",
     gi_extensions: "Extra commands written by others: each extension runs isolated in a WebAssembly sandbox, with only the permissions you grant it. Those of the catalog install without a network; once installed, their commands are in the palette.",
     gi_neovim: "Optional: edit with your own Neovim, its configuration and all its plugins (lazy.nvim, Telescope, LSP, Treesitter…), shared with Neovide. Each window scrolls smoothly, the cursor glides with its trail, floating windows have a shadow, and the g:neovide_* settings of your configuration apply. Plugins get the clipboard without xclip or pbcopy.",
     gi_terminal: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more.",
@@ -2781,6 +2839,22 @@ Escape: back to one caret",
     d_neovide: "Sets g:neovide: the Neovide settings of your configuration apply (guifont, animations, cursor effects, shadows, padding…).",
     l_nvim_appname: "Configuration (NVIM_APPNAME)",
     d_nvim_appname: "Empty: ~/.config/nvim. A name picks another configuration, as NVIM_APPNAME does.",
+    tl_title: "Code Timeline · {}",
+    tl_loading: "Reading the versions…",
+    tl_empty: "No version yet: no Git commit, no save kept. Each save will add one.",
+    tl_no_file: "Open a saved file to see its history.",
+    tl_now: "Now",
+    tl_saved: "Saved",
+    tl_commit: "Commit",
+    tl_compare_now: "Compare with now",
+    tl_compare_previous: "Compare with the previous one",
+    tl_restore: "Put this version back",
+    tl_restored: "The version of {} is back in the editor: Ctrl+Z undoes it; it is not saved yet.",
+    tl_help: "← → to change version · Esc to close",
+    tl_lines: "{} lines",
+    tl_same: "Both texts are the same.",
+    l_local_history: "Local history",
+    d_local_history: "Keeps on this computer a copy of each version saved (the last 60 of each file), for the Code Timeline.",
     l_nvim_server: "Neovim already running (--server)",
     d_nvim_server: "Empty: VYRON starts its own. Otherwise the address of a Neovim started with --listen: a socket path or host:port, on this machine or another one.",
     l_nvim_wsl: "Neovim in WSL",
@@ -2998,6 +3072,7 @@ pub static ES: Strings = Strings {
         "Git: confirmar",
         "Git: preparar todos los cambios",
         "Git: ver las diferencias del archivo",
+        "Code Timeline: historial del archivo",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
         "Git: cambiar de rama…",
@@ -3170,6 +3245,8 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     gi_search: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona).",
     gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación.",
+    gt_timeline: "Code Timeline",
+    gi_timeline: "Cada archivo tiene su historia: los commits de Git que lo cambiaron (incluso tras renombrarlo) y cada guardado, conservado en este ordenador. Code Timeline los alinea, con el tamaño de cada versión encima. Elige una con el ratón o ← →: ves lo que cambió desde entonces, o desde la versión anterior, y «Restaurar esta versión» la devuelve al editor (deshacer la quita).",
     gi_extensions: "Comandos extra escritos por otros: cada extensión se ejecuta aislada en un entorno WebAssembly, solo con los permisos que le das. Las del catálogo se instalan sin red; una vez instaladas, sus comandos están en la paleta.",
     gi_neovim: "Opcional: edita con tu propio Neovim, su configuración y todos sus plugins (lazy.nvim, Telescope, LSP, Treesitter…), compartidos con Neovide. Cada ventana se desplaza con suavidad, el cursor se desliza con su estela, las ventanas flotantes tienen sombra y se aplican los ajustes g:neovide_* de tu configuración. Los plugins tienen el portapapeles sin xclip ni pbcopy.",
     gi_terminal: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre ese punto del archivo. El botón «?» del terminal explica más.",
@@ -3602,6 +3679,22 @@ Esc: volver a un solo cursor",
     d_neovide: "Define g:neovide: se aplican los ajustes Neovide de tu configuración (guifont, animaciones, efectos del cursor, sombras, márgenes…).",
     l_nvim_appname: "Configuración (NVIM_APPNAME)",
     d_nvim_appname: "Vacío: ~/.config/nvim. Un nombre elige otra configuración, como NVIM_APPNAME.",
+    tl_title: "Code Timeline · {}",
+    tl_loading: "Leyendo las versiones…",
+    tl_empty: "Aún no hay versiones: ni commit de Git ni guardado conservado. Cada guardado añadirá una.",
+    tl_no_file: "Abre un archivo guardado para ver su historial.",
+    tl_now: "Ahora",
+    tl_saved: "Guardado",
+    tl_commit: "Commit",
+    tl_compare_now: "Comparar con ahora",
+    tl_compare_previous: "Comparar con la anterior",
+    tl_restore: "Restaurar esta versión",
+    tl_restored: "La versión del {} está de vuelta en el editor: Ctrl+Z la deshace; aún no está guardada.",
+    tl_help: "← → para cambiar de versión · Esc para cerrar",
+    tl_lines: "{} líneas",
+    tl_same: "Los dos textos son idénticos.",
+    l_local_history: "Historial local",
+    d_local_history: "Guarda en este ordenador una copia de cada versión guardada (las 60 últimas de cada archivo), para Code Timeline.",
     l_nvim_server: "Neovim ya en marcha (--server)",
     d_nvim_server: "Vacío: VYRON lanza el suyo. Si no, la dirección de un Neovim lanzado con --listen: una ruta de socket o host:puerto, en esta máquina o en otra.",
     l_nvim_wsl: "Neovim en WSL",

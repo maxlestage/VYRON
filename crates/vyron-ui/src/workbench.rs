@@ -214,6 +214,8 @@ pub struct Workbench {
     pub(crate) extensions: crate::extensions::Extensions,
     /// Neovim as the editor, when the user asks for it.
     pub(crate) nvim: crate::nvim::NvimState,
+    /// Code Timeline: the versions of a file.
+    pub timeline: crate::timeline::TimelineState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -343,6 +345,7 @@ impl Workbench {
             inline: None,
             extensions,
             nvim: Default::default(),
+            timeline: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -478,7 +481,7 @@ impl Workbench {
 
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
-        self.files_busy() || self.git.is_busy() || self.search.is_busy()
+        self.files_busy() || self.git.is_busy() || self.search.is_busy() || self.timeline.loading()
     }
 
     /// Files being read or written by the files thread.
@@ -776,6 +779,11 @@ impl Workbench {
             tidy && files.trim_trailing_whitespace,
             tidy && files.insert_final_newline,
         );
+        let history = self
+            .paths
+            .as_ref()
+            .filter(|_| self.settings.files.local_history)
+            .map(|p| p.history.clone());
         let doc = &mut self.docs[index];
         let text = doc.buffer.text();
         let tidy = vyron_filesystem::text::tidy(&text, trim, final_newline);
@@ -791,6 +799,7 @@ impl Workbench {
             encoding: doc.encoding,
             line_ending: doc.line_ending,
             version,
+            history,
         });
         true
     }
@@ -1244,6 +1253,7 @@ impl Workbench {
                     self.show_diff(path);
                 }
             }
+            CommandId::ShowTimeline => self.show_timeline(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {
@@ -1563,6 +1573,7 @@ impl Workbench {
         let _ = self.repaint.set(ctx.clone());
         self.poll();
         self.nvim_poll();
+        self.timeline_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);

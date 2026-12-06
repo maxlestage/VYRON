@@ -13,6 +13,7 @@
 //!   which never waits for the disk.
 
 pub mod exclude;
+pub mod history;
 pub mod io;
 pub mod nesting;
 pub mod ops;

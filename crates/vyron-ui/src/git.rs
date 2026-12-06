@@ -172,7 +172,7 @@ pub fn change_name(change: Change, t: &Strings) -> &'static str {
 }
 
 /// The lines of a text, as the editor counts them.
-fn split_lines(text: &str) -> Vec<String> {
+pub(crate) fn split_lines(text: &str) -> Vec<String> {
     text.split('\n')
         .map(|l| l.strip_suffix('\r').unwrap_or(l).to_owned())
         .collect()
@@ -1229,85 +1229,15 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
                         });
                         return;
                     }
-                    let font = FontId::monospace(13.0);
-                    let row = 19.0;
-                    ScrollArea::vertical()
-                        .id_salt("vyron-diff-lines")
-                        .auto_shrink([false, false])
-                        .show_rows(ui, row, lines.len(), |ui, range| {
-                            for line in &lines[range] {
-                                let (bg, sign, a, b, text, color) = match line {
-                                    DiffLine::Same(i, j) => (
-                                        Color32::TRANSPARENT,
-                                        " ",
-                                        Some(*i),
-                                        Some(*j),
-                                        new_lines.get(*j).cloned().unwrap_or_default(),
-                                        colors.text,
-                                    ),
-                                    DiffLine::Removed(i) => (
-                                        mix(colors.background, colors.error, 0.16),
-                                        "−",
-                                        Some(*i),
-                                        None,
-                                        old_lines.get(*i).cloned().unwrap_or_default(),
-                                        colors.text,
-                                    ),
-                                    DiffLine::Added(j) => (
-                                        mix(colors.background, colors.success, 0.16),
-                                        "+",
-                                        None,
-                                        Some(*j),
-                                        new_lines.get(*j).cloned().unwrap_or_default(),
-                                        colors.text,
-                                    ),
-                                    DiffLine::Skipped(n) => (
-                                        mix(colors.background, colors.text_muted, 0.08),
-                                        "",
-                                        None,
-                                        None,
-                                        fill(t.diff_skipped, &[n]),
-                                        colors.text_muted,
-                                    ),
-                                };
-                                let width = ui.available_width();
-                                let (rect, _) =
-                                    ui.allocate_exact_size(vec2(width, row), Sense::hover());
-                                let p = ui.painter();
-                                p.rect_filled(rect, 0.0, bg);
-                                let num = |n: Option<usize>| {
-                                    n.map(|n| (n + 1).to_string()).unwrap_or_default()
-                                };
-                                p.text(
-                                    rect.left_center() + vec2(34.0, 0.0),
-                                    Align2::RIGHT_CENTER,
-                                    num(a),
-                                    font.clone(),
-                                    colors.gutter,
-                                );
-                                p.text(
-                                    rect.left_center() + vec2(74.0, 0.0),
-                                    Align2::RIGHT_CENTER,
-                                    num(b),
-                                    font.clone(),
-                                    colors.gutter,
-                                );
-                                p.text(
-                                    rect.left_center() + vec2(86.0, 0.0),
-                                    Align2::LEFT_CENTER,
-                                    sign,
-                                    font.clone(),
-                                    color,
-                                );
-                                p.text(
-                                    rect.left_center() + vec2(102.0, 0.0),
-                                    Align2::LEFT_CENTER,
-                                    text.replace('\t', "    "),
-                                    font.clone(),
-                                    color,
-                                );
-                            }
-                        });
+                    diff_rows(
+                        ui,
+                        "vyron-diff-lines",
+                        &old_lines,
+                        &new_lines,
+                        &lines,
+                        t,
+                        colors,
+                    );
                 });
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -1319,6 +1249,95 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
     } else if !open {
         wb.git.diff = None;
     }
+}
+
+/// The lines of differences, numbered on both sides: what was removed in
+/// red, what was added in green, what did not change between them.
+pub(crate) fn diff_rows(
+    ui: &mut Ui,
+    salt: &str,
+    old_lines: &[String],
+    new_lines: &[String],
+    lines: &[DiffLine],
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let font = FontId::monospace(13.0);
+    let row = 19.0;
+    ScrollArea::vertical()
+        .id_salt(salt)
+        .auto_shrink([false, false])
+        .show_rows(ui, row, lines.len(), |ui, range| {
+            for line in &lines[range] {
+                let (bg, sign, a, b, text, color) = match line {
+                    DiffLine::Same(i, j) => (
+                        Color32::TRANSPARENT,
+                        " ",
+                        Some(*i),
+                        Some(*j),
+                        new_lines.get(*j).cloned().unwrap_or_default(),
+                        colors.text,
+                    ),
+                    DiffLine::Removed(i) => (
+                        mix(colors.background, colors.error, 0.16),
+                        "−",
+                        Some(*i),
+                        None,
+                        old_lines.get(*i).cloned().unwrap_or_default(),
+                        colors.text,
+                    ),
+                    DiffLine::Added(j) => (
+                        mix(colors.background, colors.success, 0.16),
+                        "+",
+                        None,
+                        Some(*j),
+                        new_lines.get(*j).cloned().unwrap_or_default(),
+                        colors.text,
+                    ),
+                    DiffLine::Skipped(n) => (
+                        mix(colors.background, colors.text_muted, 0.08),
+                        "",
+                        None,
+                        None,
+                        fill(t.diff_skipped, &[n]),
+                        colors.text_muted,
+                    ),
+                };
+                let width = ui.available_width();
+                let (rect, _) = ui.allocate_exact_size(vec2(width, row), Sense::hover());
+                let p = ui.painter();
+                p.rect_filled(rect, 0.0, bg);
+                let num = |n: Option<usize>| n.map(|n| (n + 1).to_string()).unwrap_or_default();
+                p.text(
+                    rect.left_center() + vec2(34.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    num(a),
+                    font.clone(),
+                    colors.gutter,
+                );
+                p.text(
+                    rect.left_center() + vec2(74.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    num(b),
+                    font.clone(),
+                    colors.gutter,
+                );
+                p.text(
+                    rect.left_center() + vec2(86.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    sign,
+                    font.clone(),
+                    color,
+                );
+                p.text(
+                    rect.left_center() + vec2(102.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    text.replace('\t', "    "),
+                    font.clone(),
+                    color,
+                );
+            }
+        });
 }
 
 // ── The card of a changed block, from the margin ───────────────────────

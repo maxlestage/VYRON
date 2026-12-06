@@ -40,6 +40,7 @@ pub(crate) enum FileAction {
     CopyRelativePath(PathBuf),
     Reveal(PathBuf),
     Terminal(PathBuf),
+    Timeline(PathBuf),
 }
 
 /// The menu of a row of the explorer: `path` is the file or the folder,
@@ -67,6 +68,13 @@ pub(crate) fn menu(
     ui.separator();
     item(ui, t.ex_terminal, FileAction::Terminal(dir.to_path_buf()));
     item(ui, t.ex_reveal, FileAction::Reveal(path.to_path_buf()));
+    if !path.is_dir() {
+        item(
+            ui,
+            t.command(vyron_core::CommandId::ShowTimeline),
+            FileAction::Timeline(path.to_path_buf()),
+        );
+    }
     ui.separator();
     item(ui, t.ex_copy_path, FileAction::CopyPath(path.to_path_buf()));
     item(
@@ -128,6 +136,7 @@ impl Workbench {
                 ctx.open_url(egui::OpenUrl::new_tab(vyron_lsp::proto::uri(&dir)));
             }
             FileAction::Terminal(dir) => self.terminal_new_in(dir),
+            FileAction::Timeline(path) => self.show_timeline_of(path),
         }
     }
 

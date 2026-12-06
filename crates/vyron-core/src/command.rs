@@ -200,6 +200,9 @@ pub enum CommandId {
     GitStageAll,
     /// Show the differences of the document with its last commit.
     GitDiff,
+    /// Code Timeline: every version of the file (commits and saves), on a
+    /// line, compared with the text now; any of them can be put back.
+    ShowTimeline,
     /// Put back the lines of the last commit in place of the block at the caret.
     RevertChange,
     /// Read the state of the repository again.
@@ -281,7 +284,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 128] = [
+    pub const ALL: [CommandId; 129] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -373,6 +376,7 @@ impl CommandId {
         CommandId::GitCommit,
         CommandId::GitStageAll,
         CommandId::GitDiff,
+        CommandId::ShowTimeline,
         CommandId::RevertChange,
         CommandId::GitRefresh,
         CommandId::GitSwitchBranch,
@@ -506,6 +510,7 @@ impl CommandId {
             CommandId::GitCommit => "git.commit",
             CommandId::GitStageAll => "git.stage_all",
             CommandId::GitDiff => "git.diff",
+            CommandId::ShowTimeline => "file.timeline",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
             CommandId::GitSwitchBranch => "git.switch_branch",
@@ -597,6 +602,7 @@ impl CommandId {
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",
             CommandId::ToggleNeovim => "Mod+Alt+N",
+            CommandId::ShowTimeline => "Mod+Alt+T",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             // Alt+\ writes a character on a Mac.

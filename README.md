@@ -150,6 +150,10 @@ A language server reads your code like the compiler does. VYRON starts one for e
 - **Its commands are in the palette**, on the selection, or on the word at the caret.
 - **Install from a folder**: an `extension.toml` and its `.wasm`. The official Rust SDK (`crates/vyron-extension-sdk`, no dependency) and the extensions of the catalog (`extensions/`) are examples; `scripts/build-extensions.sh` builds them.
 
+### Code Timeline (phase 9, the first exclusive)
+
+`Ctrl+Alt+T` (or a right click on a tab or a file of the explorer) opens the story of the file: the Git commits that changed it, even through its renames, and every save, kept on this computer (the last 60 of each file; *Preferences › Files › Local history* to go without). Everything is lined up, with the size of each version above it. Pick a version with the mouse or ← → to see what changed since, or since the one before; “Put this version back” brings it into the editor, as one step that Undo takes back.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

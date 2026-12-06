@@ -307,6 +307,38 @@ impl Repo {
         Some(blame::parse(&String::from_utf8_lossy(&out.stdout)))
     }
 
+    /// The commits that changed a file, the newest first, following it
+    /// through its renames: at most `limit`.
+    pub fn file_log(&self, path: &Path, limit: usize) -> Vec<FileCommit> {
+        let Some(rel) = self.relative(path) else {
+            return Vec::new();
+        };
+        let mut c = self.command();
+        c.args([
+            "log",
+            "--follow",
+            "--no-color",
+            "--date=format:%z",
+            "--format=%x1e%H%x1f%an%x1f%ae%x1f%at%x1f%ad%x1f%s",
+            "--name-only",
+            &format!("-n{limit}"),
+            "--",
+            &slash(&rel),
+        ]);
+        match run(c) {
+            Ok(out) => parse_file_log(&String::from_utf8_lossy(&out.stdout)),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// The text of a file at a commit (its path as that commit has it).
+    pub fn text_at(&self, hash: &str, path: &str) -> Option<String> {
+        let mut c = self.command();
+        c.args(["show", &format!("{hash}:{path}")]);
+        let out = run(c).ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
     /// The message of the last commit, to amend it.
     pub fn last_message(&self) -> Option<String> {
         let mut c = self.command();
@@ -314,6 +346,41 @@ impl Repo {
         let out = run(c).ok()?;
         Some(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
     }
+}
+
+/// A commit that changed a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileCommit {
+    /// The commit.
+    pub commit: Commit,
+    /// The path of the file in that commit, relative to the root, with `/`.
+    pub path: String,
+}
+
+/// Reads `git log --name-only` in the format of [`Repo::file_log`].
+fn parse_file_log(text: &str) -> Vec<FileCommit> {
+    text.split('\x1e')
+        .filter_map(|record| {
+            let mut lines = record.lines();
+            let head = lines.next()?;
+            let f: Vec<&str> = head.split('\x1f').collect();
+            if f.len() < 6 {
+                return None;
+            }
+            let path = lines.map(str::trim).find(|l| !l.is_empty())?.to_owned();
+            Some(FileCommit {
+                commit: Commit {
+                    hash: f[0].to_owned(),
+                    author: f[1].to_owned(),
+                    email: f[2].to_owned(),
+                    time: f[3].parse().unwrap_or(0),
+                    zone: f[4].to_owned(),
+                    summary: f[5..].join("\x1f"),
+                },
+                path,
+            })
+        })
+        .collect()
 }
 
 /// A branch, here or on a remote.
@@ -608,7 +675,58 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         repo.discard(&[PathBuf::from("a.txt")]).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\n");
         assert!(repo.status().unwrap().files.is_empty());
+        // The history of a file, through a rename.
+        let commit = |message: &str| {
+            let mut c = repo.command();
+            c.args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-a",
+                "-m",
+                message,
+            ]);
+            run(c).unwrap();
+        };
+        std::fs::write(&file, "one\ntwo\nthree\n").unwrap();
+        commit("second");
+        let mut c = repo.command();
+        c.args(["mv", "a.txt", "b.txt"]);
+        run(c).unwrap();
+        commit("renamed");
+        let moved = repo.root().join("b.txt");
+        let log = repo.file_log(&moved, 50);
+        let summaries: Vec<&str> = log.iter().map(|c| c.commit.summary.as_str()).collect();
+        assert_eq!(summaries, ["renamed", "second", "first"]);
+        assert_eq!(log[0].path, "b.txt");
+        assert_eq!(log[2].path, "a.txt");
+        assert_eq!(log[2].commit.author, "Test");
+        assert_eq!(log[2].commit.zone.len(), 5);
+        assert_eq!(
+            repo.text_at(&log[2].commit.hash, &log[2].path).as_deref(),
+            Some("one\ntwo\n")
+        );
+        assert_eq!(repo.file_log(&moved, 1).len(), 1);
+        assert!(repo.file_log(&repo.root().join("nowhere"), 9).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reads_the_log_of_a_file() {
+        let text = "\x1eabc\x1fAda\x1fada@example.com\x1f1700000000\x1f+0100\x1fFix: a\x1fb\n\nsrc/new.rs\n\
+                    \x1edef\x1fBob\x1fbob@example.com\x1f1600000000\x1f-0500\x1fStart\n\nsrc/old.rs\n";
+        let log = parse_file_log(text);
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].commit.summary, "Fix: a\x1fb");
+        assert_eq!(log[0].path, "src/new.rs");
+        assert_eq!(log[1].commit.time, 1_600_000_000);
+        assert_eq!(log[1].commit.zone, "-0500");
+        assert_eq!(log[1].path, "src/old.rs");
     }
 
     #[test]

@@ -162,6 +162,12 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
+        icon: icons::HISTORY,
+        title: |t| t.gt_timeline,
+        intro: |t| t.gi_timeline,
+        commands: &[C::ShowTimeline],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

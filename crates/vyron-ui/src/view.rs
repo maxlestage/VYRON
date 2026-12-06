@@ -203,6 +203,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     confirm(wb, &ctx, t);
     crate::files::windows(wb, &ctx, t);
     crate::git::diff_window(wb, &ctx, t, &colors);
+    crate::timeline::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -283,6 +284,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SaveAll,
             CommandId::ToggleAutoSave,
             CommandId::RevertFile,
+            CommandId::ShowTimeline,
         ] {
             item(ui, wb, t, c);
         }
@@ -2393,7 +2395,16 @@ fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>) -> Option<TabAction> 
             t.ex_copy_relative,
             TabAction::File(FileAction::CopyRelativePath(path.clone())),
         );
-        item(ui, t.ex_reveal, TabAction::File(FileAction::Reveal(path)));
+        item(
+            ui,
+            t.ex_reveal,
+            TabAction::File(FileAction::Reveal(path.clone())),
+        );
+        item(
+            ui,
+            t.command(CommandId::ShowTimeline),
+            TabAction::File(FileAction::Timeline(path)),
+        );
     }
     chosen
 }
@@ -4219,6 +4230,14 @@ fn settings_rows(
                     .suffix(" ms"),
             );
         },
+    );
+    rows.row(
+        ui,
+        C::Files,
+        t.l_local_history,
+        t.d_local_history,
+        "files.local_history",
+        |ui| toggle(ui, &mut d.files.local_history, colors, t.l_local_history),
     );
     rows.row(
         ui,

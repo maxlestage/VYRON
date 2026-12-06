@@ -657,3 +657,10 @@ test "the site says where VYRON stands"
   assert(client.get("/es/download").body.contains("7/10") "the download page knows it too")
   assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
 end
+
+test "the Code Timeline is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("histoire de chaque fichier sur une frise") "French")
+  assert(client.get("/en/").body.contains("The story of each file on one line") "English")
+  assert(client.get("/es/roadmap").body.contains("Code Timeline: cada versión de un archivo") "Spanish")
+  assert(client.get("/en/roadmap").body.contains("Code Timeline: every version of a file") "English, on the roadmap")
+end

@@ -45,6 +45,8 @@ pub enum Request {
         line_ending: LineEnding,
         /// The version of the document that is saved.
         version: u64,
+        /// The folder of the local history, to keep this version in it.
+        history: Option<PathBuf>,
     },
 }
 
@@ -156,9 +158,16 @@ fn handle(request: Request) -> Response {
             encoding,
             line_ending,
             version,
+            history,
         } => {
             let bytes = text::encode(&text, encoding, line_ending);
             let result = write_atomic(&path, &bytes).map_err(|e| e.to_string());
+            if result.is_ok()
+                && let Some(root) = history
+                && let Err(e) = crate::history::record(&root, &path, &text)
+            {
+                tracing::warn!("local history of {}: {e}", path.display());
+            }
             match &result {
                 Ok(()) => tracing::info!("saved {} ({} bytes)", path.display(), bytes.len()),
                 Err(e) => tracing::error!("could not save {}: {e}", path.display()),
@@ -196,6 +205,9 @@ mod tests {
             encoding: Encoding::Utf8,
             line_ending: LineEnding::Crlf,
             version: 3,
+            history: Some(
+                std::env::temp_dir().join(format!("vyron-worker-history-{}", std::process::id())),
+            ),
         });
         let Some(Response::Saved {
             document: 7,
@@ -206,6 +218,15 @@ mod tests {
         else {
             panic!("saved");
         };
+        // The version is kept in the local history, as it was typed.
+        let history =
+            std::env::temp_dir().join(format!("vyron-worker-history-{}", std::process::id()));
+        let kept: Vec<String> = crate::history::versions(&history, &file)
+            .iter()
+            .filter_map(crate::history::Version::text)
+            .collect();
+        let _ = std::fs::remove_dir_all(&history);
+        assert_eq!(kept, ["pub fn a() {}\n"]);
         worker.send(Request::Open {
             path: file.clone(),
             limit: 1 << 20,

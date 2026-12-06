@@ -2314,3 +2314,89 @@ fn neovim_mode_edits_with_a_real_neovim() {
         "nothing saved"
     );
 }
+
+#[test]
+fn the_code_timeline_shows_each_version_and_puts_one_back() {
+    let dir = temp("timeline");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "one\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "First notes"]).unwrap();
+    std::fs::write(&file, "one\ntwo\n").unwrap();
+    git(&["commit", "-q", "-a", "-m", "Second line"]).unwrap();
+    let file = std::fs::canonicalize(&file).unwrap();
+    let config = temp("timeline-config");
+    let mut h = harness(
+        Options {
+            paths: Some(Paths::under(&config, &config)),
+            ..Options::default()
+        },
+        vec![Some(dir.clone())],
+    );
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    // A save: kept in the local history.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("three".into()));
+    h.run();
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree");
+
+    // The timeline: two commits, the save, and now.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::T);
+    h.run();
+    settle(&mut h);
+    let versions = &h.state().timeline.versions;
+    assert_eq!(versions.len(), 3, "{versions:?}");
+    // The last version that differs from the text now: the save is the
+    // same, so the commit before it.
+    assert_eq!(h.state().timeline.selected, 1);
+    h.get_by_value("Code Timeline · notes.txt");
+    h.get_by_value("Second line");
+    h.key_press(Key::ArrowRight);
+    h.run();
+    h.get_by_value("Saved");
+    h.get_by_value("Both texts are the same.");
+    // The arrows go back in time, the editor behind does not move.
+    for _ in 0..2 {
+        h.key_press(Key::ArrowLeft);
+        h.run();
+    }
+    assert_eq!(h.state().timeline.selected, 0);
+    h.get_by_label("First notes");
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "one\ntwo\nthree"
+    );
+    // Compared with now: two lines were added since.
+    h.get_by_value("+2");
+    // Put back: in the editor, not yet saved, undone by undo.
+    h.get_by_label("Put this version back").click();
+    h.run();
+    h.run();
+    assert!(h.state().timeline.path.is_none(), "closed");
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), "one\n");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "one\ntwo\nthree"
+    );
+}
