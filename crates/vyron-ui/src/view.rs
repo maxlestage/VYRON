@@ -330,6 +330,16 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::TrimTrailingWhitespace);
         });
+        ui.menu_button(t.folding, |ui| {
+            for c in [
+                CommandId::Fold,
+                CommandId::Unfold,
+                CommandId::FoldAll,
+                CommandId::UnfoldAll,
+            ] {
+                item(ui, wb, t, c);
+            }
+        });
         ui.separator();
         item(ui, wb, t, CommandId::GoToFile);
         item(ui, wb, t, CommandId::GoToLine);

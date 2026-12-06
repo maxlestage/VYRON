@@ -1258,6 +1258,9 @@ impl Workbench {
                     self.say(Level::Info, text);
                 }
             }
+            CommandId::Fold | CommandId::Unfold | CommandId::FoldAll | CommandId::UnfoldAll => {
+                self.fold_command(command)
+            }
             CommandId::GoBack => self.navigate(true),
             CommandId::GoForward => self.navigate(false),
             CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
@@ -1609,11 +1612,12 @@ impl Workbench {
             }
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
                 self.queue.push(command);
-            } else if shortcut.logical_key == egui::Key::Backtick
+            } else if by_place(shortcut.logical_key)
                 && ctx.input_mut(|i| consume_physical(i, &shortcut))
             {
-                // The key under Escape has no backtick on every keyboard
-                // (AZERTY): its place is enough.
+                // A sign changes with Shift (`[` becomes `{`) and is not on
+                // the same key on every keyboard (AZERTY): its place is
+                // enough.
                 self.queue.push(command);
             }
         }
@@ -1692,6 +1696,25 @@ fn window_command(command: CommandId) -> bool {
 }
 
 /// A shortcut matched by the place of its key rather than by its letter.
+/// The keys of a shortcut that can be found by their place on the keyboard.
+fn by_place(key: egui::Key) -> bool {
+    use egui::Key as K;
+    matches!(
+        key,
+        K::Backtick
+            | K::OpenBracket
+            | K::CloseBracket
+            | K::Minus
+            | K::Equals
+            | K::Backslash
+            | K::Slash
+            | K::Semicolon
+            | K::Quote
+            | K::Comma
+            | K::Period
+    )
+}
+
 fn consume_physical(i: &mut egui::InputState, shortcut: &egui::KeyboardShortcut) -> bool {
     let mut found = false;
     i.events.retain(|e| {

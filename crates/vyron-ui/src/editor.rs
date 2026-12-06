@@ -5,6 +5,7 @@
 //! buffer; this widget turns input into buffer operations, and paints.
 
 use crate::document::{Document, Drag};
+use crate::fold::{self, Folds};
 use crate::highlight::{self, Kind, Span};
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::matching;
@@ -60,6 +61,8 @@ pub struct Output {
     /// Control+click (Command+click on a Mac): go to the definition of
     /// what is at this character.
     pub go_to: Option<usize>,
+    /// A block was folded or opened.
+    pub folded: bool,
 }
 
 /// One line, laid out: tabs are drawn as spaces up to the next tab stop.
@@ -158,20 +161,6 @@ fn lay_out(
     Line { galley, columns }
 }
 
-/// The columns of indentation at the start of a line; `None` if it is blank.
-fn indentation(text: &str, tab_size: usize) -> Option<usize> {
-    let mut col = 0;
-    for c in text.chars() {
-        match c {
-            ' ' => col += 1,
-            '\t' => col += tab_size - col % tab_size.max(1),
-            '\n' | '\r' => return None,
-            _ => return Some(col),
-        }
-    }
-    None
-}
-
 /// The width of the minimap.
 pub const MINIMAP: f32 = 92.0;
 
@@ -188,15 +177,22 @@ pub fn show(
     let row = (row * 1.12).ceil();
     let lines = doc.buffer.rope().len_lines();
     let digits = lines.to_string().len().max(3);
+    // The column of the folds, between the numbers and the text.
+    let fold_w = (char_w * 1.8).round();
     let gutter = if options.line_numbers {
-        (digits as f32 + 3.0) * char_w
+        (digits as f32 + 3.0) * char_w + fold_w
     } else {
-        char_w * 1.5
+        char_w * 1.5 + fold_w
     };
     let tab = doc.buffer.indent.tab_size.max(1);
     let id = Id::unique(("vyron-editor", doc.id));
     let language = doc.language;
     let mut output = Output::default();
+
+    // The folds follow the text; a caret never stays in a hidden line.
+    reveal_carets(doc, tab);
+    let mut folds = doc.view.folds.clone();
+    let rows = folds.rows(lines);
 
     let full = ui.available_rect_before_wrap();
     ui.painter().rect_filled(full, 0.0, colors.background);
@@ -222,7 +218,7 @@ pub fn show(
     let scrolled = area.show_viewport(&mut child, |ui, viewport| {
         let size = vec2(
             (gutter + doc.view.max_width + char_w * 8.0).max(viewport.width()),
-            lines as f32 * row + (viewport.height() - row * 2.0).max(0.0),
+            rows as f32 * row + (viewport.height() - row * 2.0).max(0.0),
         );
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let response = ui
@@ -232,7 +228,8 @@ pub fn show(
         let origin = pos2(rect.min.x + gutter, rect.min.y);
 
         // ── Pointer ───────────────────────────────────────────────
-        let line_at = |y: f32| (((y - origin.y) / row).floor().max(0.0) as usize).min(lines - 1);
+        let row_at = |y: f32| (((y - origin.y) / row).floor().max(0.0) as usize).min(rows - 1);
+        let line_at = |y: f32| folds.line_of(row_at(y));
         let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
             let line = line_at(pos.y);
             let text = doc.buffer.rope().line(line);
@@ -249,7 +246,7 @@ pub fn show(
                 return None;
             }
             let line = line_at(pos.y);
-            let y_in = (pos.y - origin.y) / row - line as f32;
+            let y_in = (pos.y - origin.y) / row - row_at(pos.y) as f32;
             hunks.iter().position(|h| {
                 h.new.contains(&line)
                     || h.new.is_empty()
@@ -272,6 +269,7 @@ pub fn show(
             }
         }
         let mut on_mark = false;
+        let visible_left_of = |rect: Rect, viewport: Rect| rect.min.x + viewport.min.x;
         if let Some(pos) = response.interact_pointer_pos()
             && ui.input(|i| i.pointer.primary_pressed())
             && let Some(i) = hunk_at(pos)
@@ -283,9 +281,25 @@ pub fn show(
                 Some(i)
             };
             let h = &hunks[i];
-            let bottom = origin.y + h.new.end.max(h.new.start + 1) as f32 * row;
+            let bottom =
+                origin.y + (folds.row_of(h.new.end.max(h.new.start + 1) - 1) + 1) as f32 * row;
             let screen = ui.clip_rect();
             doc.git.card_at = pos2(marks_x + 14.0, bottom.min(screen.max.y - 40.0) + 4.0);
+        }
+        // The column of the folds: a click folds or opens the block of the line.
+        let fold_x = visible_left_of(rect, viewport) + gutter - char_w * 0.5 - fold_w;
+        let on_folds = |pos: Pos2| pos.x >= fold_x && pos.x < fold_x + fold_w;
+        let mut fold_click = None;
+        if let Some(pos) = response.interact_pointer_pos()
+            && !on_mark
+            && on_folds(pos)
+            && ui.input(|i| i.pointer.primary_pressed())
+        {
+            let line = line_at(pos.y);
+            if folds.folded_at(line).is_some() || fold::foldable(doc.buffer.rope(), line, tab) {
+                on_mark = true;
+                fold_click = Some(line);
+            }
         }
         // The column under the pointer, even past the end of the line.
         let column_at = |pos: Pos2| ((pos.x - origin.x) / char_w).round().max(0.0) as usize;
@@ -337,7 +351,7 @@ pub fn show(
         }
         if let Some(pos) = response.hover_pos()
             && pos.x >= origin.x
-            && pos.y < origin.y + lines as f32 * row
+            && pos.y < origin.y + rows as f32 * row
         {
             let at = position_at(ui, doc, pos);
             let line = line_at(pos.y);
@@ -379,9 +393,26 @@ pub fn show(
                 if let Event::Text(t) = &event {
                     output.typed = t.chars().last();
                 }
-                handle(ui, doc, &event, page, options.auto_close);
+                handle(ui, doc, &event, page, options.auto_close, &folds);
             }
             output.changed = doc.buffer.version() != before;
+            if output.changed {
+                // An edit opens the block it reaches into.
+                reveal_carets(doc, tab);
+                folds = doc.view.folds.clone();
+            } else if let Some((first, last)) = folds.hidden_range(doc.buffer.caret_position().0) {
+                // A move into a folded block steps over it.
+                let rope = doc.buffer.rope();
+                let at = if doc.buffer.selection().head >= caret_before.head
+                    && last + 1 < rope.len_lines()
+                {
+                    rope.line_to_char(last + 1)
+                } else {
+                    rope.line_to_char(first - 1) + rope.line_len(first - 1)
+                };
+                let extend = !doc.buffer.selection().is_empty();
+                doc.buffer.set_caret(at, extend);
+            }
             if !output.changed {
                 output.typed = None;
             }
@@ -402,8 +433,10 @@ pub fn show(
 
         // ── Painting ──────────────────────────────────────────────
         let painter = ui.painter_at(viewport.translate(rect.min.to_vec2()));
-        let first = (viewport.min.y / row).floor().max(0.0) as usize;
-        let last = ((viewport.max.y / row).ceil() as usize + 1).min(lines);
+        let first_row = (viewport.min.y / row).floor().max(0.0) as usize;
+        let last_row = ((viewport.max.y / row).ceil() as usize + 1).min(rows);
+        let first = folds.line_of(first_row.min(rows - 1));
+        let last = folds.line_of(last_row.saturating_sub(1)) + 1;
         let selection = doc.buffer.selection();
         let range = selection.range();
         let (caret_line, caret_col) = doc.buffer.caret_position();
@@ -421,7 +454,7 @@ pub fn show(
 
         if options.highlight_current_line {
             for &l in caret_lines.iter().filter(|l| (first..last).contains(*l)) {
-                let y = origin.y + l as f32 * row;
+                let y = origin.y + folds.row_of(l) as f32 * row;
                 painter.rect_filled(
                     Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
                     0.0,
@@ -475,8 +508,20 @@ pub fn show(
         let marks = doc.view.marks.clone();
         let blame = doc.view.blame.clone();
         let mut blame_hover = None;
-        for line in first..last {
-            let y = origin.y + line as f32 * row;
+        let mut fold_pills = Vec::new();
+        let mut expected = first;
+        for r in first_row..last_row {
+            let line = folds.line_of(r);
+            if line != expected {
+                // After a folded block: the colors from its next line.
+                state = doc
+                    .view
+                    .highlight
+                    .start_of(line, language, |i| rope.line(i));
+            }
+            let folded_to = folds.folded_at(line);
+            expected = folded_to.unwrap_or(line) + 1;
+            let y = origin.y + r as f32 * row;
             let text = rope.line(line);
             let (spans, next) = highlight::spans(&text, language, state);
             doc.view.highlight.note(line + 1, next);
@@ -486,7 +531,7 @@ pub fn show(
 
             // Indentation guides.
             if options.indent_guides {
-                if let Some(cols) = indentation(&text, tab) {
+                if let Some(cols) = fold::indentation(&text, tab) {
                     indent = cols;
                 }
                 for level in 0..indent.div_ceil(tab) {
@@ -586,6 +631,35 @@ pub fn show(
                 colors.text,
             );
 
+            // A folded block: what it hides, in a pill; a click opens it.
+            let mut tail = laid.galley.size().x;
+            if let Some(end) = folded_to {
+                let closer = rope.line(end);
+                let closer = closer.trim();
+                let shown = if closer.starts_with(['}', ']', ')']) {
+                    format!("⋯ {closer}")
+                } else {
+                    "⋯".to_owned()
+                };
+                let galley = painter.layout_no_wrap(
+                    shown,
+                    FontId::monospace(options.font_size * 0.92),
+                    colors.text_muted,
+                );
+                let pill = Rect::from_min_size(
+                    pos2(origin.x + tail + char_w * 0.6, y + 2.0),
+                    vec2(galley.size().x + char_w * 1.4, row - 4.0),
+                );
+                painter.rect_filled(pill, 4.0, mix(colors.background, colors.accent, 0.14));
+                painter.galley(
+                    pill.center() - galley.size() / 2.0,
+                    galley,
+                    colors.text_muted,
+                );
+                tail += pill.width() + char_w * 0.6;
+                fold_pills.push((line, pill));
+            }
+
             // The problems of the language server: a wave under their text,
             // and the first one written at the end of the line.
             let line_start = rope.line_to_char(line);
@@ -637,10 +711,7 @@ pub fn show(
                         shown.push('…');
                     }
                     painter.text(
-                        pos2(
-                            origin.x + laid.galley.size().x + char_w * 3.0,
-                            y + row / 2.0,
-                        ),
+                        pos2(origin.x + tail + char_w * 3.0, y + row / 2.0),
                         Align2::LEFT_CENTER,
                         shown,
                         FontId::proportional(options.font_size * 0.82),
@@ -661,7 +732,7 @@ pub fn show(
                     mix(colors.background, colors.text_muted, 0.6),
                 );
                 let pos = pos2(
-                    origin.x + laid.galley.size().x + char_w * 4.0,
+                    origin.x + tail + char_w * 4.0,
                     y + (row - galley.size().y) / 2.0,
                 );
                 blame_hover = Some((Rect::from_min_size(pos, galley.size()), details.clone()));
@@ -678,6 +749,14 @@ pub fn show(
             ui.interact(area, id.with("blame"), Sense::hover())
                 .on_hover_text(details);
         }
+        for (line, pill) in fold_pills {
+            let r = ui
+                .interact(pill, id.with(("fold-pill", line)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if r.clicked() {
+                fold_click = Some(line);
+            }
+        }
 
         // Gutter, over the text when it is scrolled to the side.
         let gutter_rect = Rect::from_min_max(
@@ -688,23 +767,56 @@ pub fn show(
             ),
         );
         painter.rect_filled(gutter_rect, 0.0, colors.background);
-        if options.line_numbers {
-            let gutter_font = FontId::monospace(options.font_size * 0.86);
-            for line in first..last {
-                let y = origin.y + line as f32 * row + row / 2.0;
+        let in_gutter = response
+            .hover_pos()
+            .is_some_and(|pos| pos.x < visible_left + gutter);
+        let gutter_font = FontId::monospace(options.font_size * 0.86);
+        for r in first_row..last_row {
+            let line = folds.line_of(r);
+            let y = origin.y + r as f32 * row + row / 2.0;
+            if options.line_numbers {
                 let color = if caret_lines.contains(&line) {
                     colors.gutter_active
                 } else {
                     colors.gutter
                 };
                 painter.text(
-                    pos2(visible_left + gutter - char_w * 1.6, y),
+                    pos2(visible_left + gutter - char_w * 1.6 - fold_w, y),
                     Align2::RIGHT_CENTER,
                     (line + 1).to_string(),
                     gutter_font.clone(),
                     color,
                 );
             }
+            // The arrows of the folds: always on a folded block, on the
+            // others while the pointer is in the margin.
+            let folded = folds.folded_at(line).is_some();
+            if folded || in_gutter && fold::foldable(rope, line, tab) {
+                let hot = response
+                    .hover_pos()
+                    .is_some_and(|pos| on_folds(pos) && (pos.y - y).abs() <= row / 2.0);
+                let color = if hot {
+                    colors.text
+                } else if folded {
+                    colors.accent
+                } else {
+                    colors.text_muted
+                };
+                painter.text(
+                    pos2(fold_x + fold_w / 2.0, y),
+                    Align2::CENTER_CENTER,
+                    if folded {
+                        crate::icons::CHEVRON_RIGHT
+                    } else {
+                        crate::icons::CHEVRON_DOWN
+                    },
+                    FontId::proportional(options.font_size * 0.9),
+                    color,
+                );
+            }
+        }
+        if response.hover_pos().is_some_and(on_folds) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
 
         // The lines changed since the last commit: a bar for added (green)
@@ -713,6 +825,7 @@ pub fn show(
             if h.new.end.max(h.new.start + 1) < first || h.new.start > last {
                 continue;
             }
+            let top = |line: usize| origin.y + folds.row_of(line) as f32 * row;
             let open = doc.git.open == Some(i);
             let x = marks_x + 3.0;
             let width = if open { 4.0 } else { 3.0 };
@@ -723,8 +836,8 @@ pub fn show(
                     } else {
                         colors.info
                     };
-                    let y0 = origin.y + h.new.start as f32 * row + 1.0;
-                    let y1 = origin.y + h.new.end as f32 * row - 1.0;
+                    let y0 = top(h.new.start) + 1.0;
+                    let y1 = top(h.new.end.max(h.new.start + 1) - 1) + row - 1.0;
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x, y0), pos2(x + width, y1)),
                         1.5,
@@ -732,7 +845,7 @@ pub fn show(
                     );
                 }
                 vyron_git::HunkKind::Deleted => {
-                    let y = origin.y + h.new.start as f32 * row;
+                    let y = top(h.new.start);
                     let s = if open { 5.0 } else { 4.0 };
                     painter.add(egui::Shape::convex_polygon(
                         vec![pos2(x, y - s), pos2(x + s + 1.0, y), pos2(x, y + s)],
@@ -794,9 +907,15 @@ pub fn show(
                 });
             }
         } else if doc.view.scroll_to_caret {
-            let y = origin.y + caret_line as f32 * row;
+            let y = origin.y + folds.row_of(caret_line) as f32 * row;
             ui.scroll_to_rect(Rect::from_min_size(pos2(origin.x, y), vec2(1.0, row)), None);
             doc.view.scroll_to_caret = false;
+        }
+
+        if let Some(line) = fold_click {
+            toggle_fold(doc, tab, line);
+            output.folded = true;
+            ui.ctx().request_repaint();
         }
 
         response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
@@ -832,6 +951,7 @@ pub fn show(
                 view: scrolled.inner_rect.height(),
                 content: scrolled.content_size.y,
                 row,
+                folds: &folds,
             },
             colors,
         );
@@ -859,16 +979,18 @@ pub struct Minimap {
 }
 
 /// Where the editor is scrolled to.
-struct Scroll {
+struct Scroll<'a> {
     offset: f32,
     view: f32,
     content: f32,
     row: f32,
+    /// The folds: the minimap shows every line, folded or not.
+    folds: &'a Folds,
 }
 
 /// The whole file in small: the code as strokes in its colors, the names
 /// of its sections, and the part on screen. A click or a drag scrolls there.
-fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll, colors: &Palette) {
+fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll<'_>, colors: &Palette) {
     const LINE: f32 = 2.0;
     const CHAR: f32 = 1.1;
     let lines = doc.buffer.rope().len_lines();
@@ -974,8 +1096,10 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll, colors: &
         .collect();
 
     // The part on screen.
-    let top_line = scroll.offset / scroll.row;
-    let shown_lines = scroll.view / scroll.row;
+    let top_row = scroll.offset / scroll.row;
+    let top_line = scroll.folds.line_of(top_row as usize) as f32 + top_row.fract();
+    let bottom_row = ((scroll.offset + scroll.view) / scroll.row) as usize;
+    let shown_lines = (scroll.folds.line_of(bottom_row) as f32 - top_line).max(1.0);
     let slider = Rect::from_min_size(
         pos2(
             map.left() + 1.0,
@@ -1015,7 +1139,10 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll, colors: &
         && (r.clicked() || r.dragged())
     {
         let line = first as f32 + (pos.y - map.top()) / LINE;
-        let offset = ((line - shown_lines / 2.0) * scroll.row).clamp(0.0, max_offset);
+        let line = (line.max(0.0) as usize).min(lines.saturating_sub(1));
+        let row = scroll.folds.row_of(line) as f32;
+        let half = scroll.view / scroll.row / 2.0;
+        let offset = ((row - half) * scroll.row).clamp(0.0, max_offset);
         doc.view.scroll_to = Some(offset);
         ui.ctx().request_repaint();
     }
@@ -1023,7 +1150,14 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll, colors: &
 }
 
 /// One input event, while the editor has the keyboard.
-fn handle(ui: &Ui, doc: &mut Document, event: &Event, page: usize, auto_close: bool) {
+fn handle(
+    ui: &Ui,
+    doc: &mut Document,
+    event: &Event,
+    page: usize,
+    auto_close: bool,
+    folds: &Folds,
+) {
     let b = &mut doc.buffer;
     match event {
         Event::Text(text) => {
@@ -1059,12 +1193,12 @@ fn handle(ui: &Ui, doc: &mut Document, event: &Event, page: usize, auto_close: b
             pressed: true,
             modifiers,
             ..
-        } => key_pressed(b, *key, *modifiers, page),
+        } => key_pressed(b, *key, *modifiers, page, folds),
         _ => {}
     }
 }
 
-fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize) {
+fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize, folds: &Folds) {
     let extend = m.shift;
     // Words: Alt on macOS, Control elsewhere. Lines: Command on macOS.
     let word = if cfg!(target_os = "macos") {
@@ -1080,10 +1214,10 @@ fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize
         Key::ArrowDown if mac_line => b.move_doc_end(extend),
         Key::ArrowLeft => b.move_left(extend, word),
         Key::ArrowRight => b.move_right(extend, word),
-        Key::ArrowUp => b.move_up(extend, 1),
-        Key::ArrowDown => b.move_down(extend, 1),
-        Key::PageUp => b.move_up(extend, page),
-        Key::PageDown => b.move_down(extend, page),
+        Key::ArrowUp => move_rows(b, folds, extend, -1),
+        Key::ArrowDown => move_rows(b, folds, extend, 1),
+        Key::PageUp => move_rows(b, folds, extend, -(page as isize)),
+        Key::PageDown => move_rows(b, folds, extend, page as isize),
         Key::Home if m.command => b.move_doc_start(extend),
         Key::End if m.command => b.move_doc_end(extend),
         Key::Home => b.move_line_start(extend),
@@ -1102,4 +1236,74 @@ fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize
         }
         _ => {}
     }
+}
+
+/// Moves up or down by rows: the lines of a folded block are stepped over.
+fn move_rows(b: &mut vyron_editor::Buffer, folds: &Folds, extend: bool, by: isize) {
+    if folds.is_empty() {
+        if by < 0 {
+            b.move_up(extend, by.unsigned_abs());
+        } else {
+            b.move_down(extend, by.unsigned_abs());
+        }
+        return;
+    }
+    let lines = b.rope().len_lines();
+    let line = b.caret_position().0;
+    let row = folds.row_of(line);
+    let last_row = folds.rows(lines) - 1;
+    if by < 0 {
+        let target = folds.line_of(row.saturating_sub(by.unsigned_abs()));
+        b.move_up(extend, (line - target).max(1));
+    } else if row == last_row {
+        b.move_line_end(extend);
+    } else {
+        let target = folds.line_of((row + by as usize).min(last_row));
+        b.move_down(extend, target - line);
+    }
+}
+
+/// Opens the folds that hide a caret, once the folds followed the text.
+pub(crate) fn reveal_carets(doc: &mut Document, tab: usize) {
+    let version = doc.buffer.version();
+    let rope = doc.buffer.rope().clone();
+    doc.view.folds.follow(&rope, version, tab);
+    if doc.view.folds.is_empty() {
+        return;
+    }
+    for s in doc.buffer.selections() {
+        let line = rope.char_to_line(s.head);
+        doc.view.folds.reveal(&rope, version, tab, line);
+    }
+}
+
+/// Folds or opens the block a line starts.
+pub(crate) fn toggle_fold(doc: &mut Document, tab: usize, line: usize) {
+    let version = doc.buffer.version();
+    let rope = doc.buffer.rope().clone();
+    doc.view.folds.toggle(&rope, version, tab, line);
+    carets_out_of_folds(doc);
+}
+
+/// The carets a fold now hides come out: one caret, on the first line of
+/// the block, at its end.
+pub(crate) fn carets_out_of_folds(doc: &mut Document) {
+    let folds = &doc.view.folds;
+    let rope = doc.buffer.rope();
+    let hidden = |at: usize| folds.hidden_range(rope.char_to_line(at));
+    if !doc
+        .buffer
+        .selections()
+        .iter()
+        .any(|s| hidden(s.head).is_some())
+    {
+        return;
+    }
+    let main = doc.buffer.selection().head;
+    let at = match hidden(main) {
+        Some((first, _)) => rope.line_to_char(first - 1) + rope.line_len(first - 1),
+        None => main,
+    };
+    doc.buffer.set_caret(at, false);
+    doc.view.scroll_to_caret = true;
 }

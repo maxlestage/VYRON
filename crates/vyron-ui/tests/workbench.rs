@@ -1224,3 +1224,69 @@ fn text_is_replaced_in_every_file_of_the_project() {
         "fn old() {}\n"
     );
 }
+
+#[test]
+fn blocks_fold_and_the_caret_steps_over_them() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste(
+        "fn main() {\n    a();\n    b();\n}\n\nfn other() {\n    c();\n}\n".into(),
+    ));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    h.run();
+    let caret = |h: &Harness<'static, Workbench>| {
+        h.state().active_document().unwrap().buffer.caret_position()
+    };
+
+    // From the menu: Edit, Folding, Fold All.
+    h.get_by_label("Edit").click();
+    h.run();
+    h.get_by_label("Folding").click();
+    h.run();
+    h.get_by_label("Fold All").click();
+    h.run();
+    // The closing braces fold with their blocks: only the first lines stay.
+    for expected in [4, 5, 8] {
+        h.key_press(Key::ArrowDown);
+        h.run();
+        assert_eq!(caret(&h).0, expected);
+    }
+    h.key_press(Key::ArrowUp);
+    h.run();
+    assert_eq!(caret(&h), (5, 0));
+
+    // Typing on the first line of a folded block keeps it folded.
+    h.event(Event::Text("pub ".into()));
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(caret(&h).0, 8, "still folded");
+
+    // Going to a hidden line opens its block.
+    h.state_mut().run(CommandId::GoToLine);
+    h.run();
+    h.event(Event::Text("3".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(caret(&h).0, 2);
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(caret(&h).0, 3, "the block is open");
+
+    // Folding the block of the caret brings the caret to its first line.
+    h.state_mut().run(CommandId::UnfoldAll);
+    h.state_mut().run(CommandId::Fold);
+    h.run();
+    assert_eq!(caret(&h), (0, 11));
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(caret(&h).0, 4);
+    h.key_press(Key::ArrowUp);
+    h.run();
+    h.state_mut().run(CommandId::Unfold);
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(caret(&h).0, 1, "open again");
+}

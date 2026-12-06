@@ -40,6 +40,8 @@ pub struct View {
     /// Who last changed the line of the caret: the line, what is written at
     /// its end, and the details on hover.
     pub blame: Option<(usize, String, String)>,
+    /// The blocks folded.
+    pub folds: crate::fold::Folds,
 }
 
 /// What a drag of the mouse does.

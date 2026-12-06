@@ -106,6 +106,14 @@ pub enum CommandId {
     Lowercase,
     /// Remove the spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
+    /// Fold the block around the caret.
+    Fold,
+    /// Open the folded block of the caret.
+    Unfold,
+    /// Fold every block of the document.
+    FoldAll,
+    /// Open every folded block.
+    UnfoldAll,
     /// Show the commands, to search and run one.
     CommandPalette,
     /// Show or hide the left sidebar.
@@ -218,7 +226,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 102] = [
+    pub const ALL: [CommandId; 106] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -267,6 +275,10 @@ impl CommandId {
         CommandId::Uppercase,
         CommandId::Lowercase,
         CommandId::TrimTrailingWhitespace,
+        CommandId::Fold,
+        CommandId::Unfold,
+        CommandId::FoldAll,
+        CommandId::UnfoldAll,
         CommandId::CommandPalette,
         CommandId::ToggleLeftSidebar,
         CommandId::ToggleRightSidebar,
@@ -374,6 +386,10 @@ impl CommandId {
             CommandId::Uppercase => "edit.uppercase",
             CommandId::Lowercase => "edit.lowercase",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
+            CommandId::Fold => "editor.fold",
+            CommandId::Unfold => "editor.unfold",
+            CommandId::FoldAll => "editor.fold_all",
+            CommandId::UnfoldAll => "editor.unfold_all",
             CommandId::CommandPalette => "view.command_palette",
             CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
             CommandId::ToggleRightSidebar => "view.toggle_right_sidebar",
@@ -482,6 +498,10 @@ impl CommandId {
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",
             CommandId::MarkdownPreview => "Mod+Shift+V",
+            CommandId::Fold if cfg!(target_os = "macos") => "Mod+Alt+OpenBracket",
+            CommandId::Fold => "Mod+Shift+OpenBracket",
+            CommandId::Unfold if cfg!(target_os = "macos") => "Mod+Alt+CloseBracket",
+            CommandId::Unfold => "Mod+Shift+CloseBracket",
             CommandId::SelectAllOccurrences => "Mod+Shift+L",
             CommandId::AddCaretAbove => "Mod+Alt+Up",
             CommandId::AddCaretBelow => "Mod+Alt+Down",

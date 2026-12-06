@@ -462,6 +462,91 @@ impl Rope {
     pub fn depth(&self) -> u32 {
         self.root.height()
     }
+
+    /// How many characters this text and another have in common at their
+    /// start. The pieces both share (an edit keeps every piece it does not
+    /// touch) are skipped whole, so it costs little after a small edit.
+    pub fn common_prefix(&self, other: &Rope) -> usize {
+        common(&self.root, &other.root, false)
+    }
+
+    /// How many characters this text and another have in common at their end.
+    pub fn common_suffix(&self, other: &Rope) -> usize {
+        common(&self.root, &other.root, true)
+    }
+}
+
+/// The characters two trees have in common at their start (or their end,
+/// `back`): two walks over their leaves, side by side.
+fn common(a: &Arc<Node>, b: &Arc<Node>, back: bool) -> usize {
+    let (mut sa, mut sb) = (vec![a], vec![b]);
+    // In the leaf each walk is in, the characters already compared.
+    let (mut oa, mut ob) = (0, 0);
+    let mut count = 0;
+    let open = |stack: &mut Vec<&Arc<Node>>| {
+        if let Some(node) = stack.pop()
+            && let Node::Branch { left, right, .. } = &**node
+        {
+            if back {
+                stack.extend([left, right]);
+            } else {
+                stack.extend([right, left]);
+            }
+        }
+    };
+    loop {
+        let (Some(&x), Some(&y)) = (sa.last(), sb.last()) else {
+            return count;
+        };
+        if oa == 0 && ob == 0 && Arc::ptr_eq(x, y) {
+            count += x.chars();
+            sa.pop();
+            sb.pop();
+            continue;
+        }
+        match (&**x, &**y) {
+            (Node::Branch { .. }, Node::Leaf { .. }) => open(&mut sa),
+            (Node::Leaf { .. }, Node::Branch { .. }) => open(&mut sb),
+            (Node::Branch { .. }, Node::Branch { .. }) => {
+                if x.chars() >= y.chars() {
+                    open(&mut sa);
+                } else {
+                    open(&mut sb);
+                }
+            }
+            (Node::Leaf { text: tx, info: ix }, Node::Leaf { text: ty, info: iy }) => {
+                let same = if back {
+                    tx.chars()
+                        .rev()
+                        .skip(oa)
+                        .zip(ty.chars().rev().skip(ob))
+                        .take_while(|(p, q)| p == q)
+                        .count()
+                } else {
+                    tx.chars()
+                        .skip(oa)
+                        .zip(ty.chars().skip(ob))
+                        .take_while(|(p, q)| p == q)
+                        .count()
+                };
+                count += same;
+                oa += same;
+                ob += same;
+                let (ends_a, ends_b) = (oa == ix.chars, ob == iy.chars);
+                if !ends_a && !ends_b {
+                    return count;
+                }
+                if ends_a {
+                    sa.pop();
+                    oa = 0;
+                }
+                if ends_b {
+                    sb.pop();
+                    ob = 0;
+                }
+            }
+        }
+    }
 }
 
 impl Default for Rope {
@@ -536,6 +621,34 @@ mod tests {
             .collect()
     }
 
+    fn naive_common(a: &str, b: &str, back: bool) -> usize {
+        if back {
+            a.chars()
+                .rev()
+                .zip(b.chars().rev())
+                .take_while(|(p, q)| p == q)
+                .count()
+        } else {
+            a.chars().zip(b.chars()).take_while(|(p, q)| p == q).count()
+        }
+    }
+
+    #[test]
+    fn what_two_texts_have_in_common() {
+        let big: String = (0..3000).map(|i| format!("line {i}\n")).collect();
+        let a = Rope::from(big.as_str());
+        let mut b = a.clone();
+        assert_eq!(a.common_prefix(&b), a.len_chars());
+        b.insert(20_000, "é!");
+        assert_eq!(a.common_prefix(&b), 20_000);
+        assert_eq!(a.common_suffix(&b), a.len_chars() - 20_000);
+        b.remove(5, 7);
+        assert_eq!(a.common_prefix(&b), 5);
+        let c = Rope::from("");
+        assert_eq!(a.common_prefix(&c), 0);
+        assert_eq!(c.common_suffix(&a), 0);
+    }
+
     #[test]
     fn empty_text_has_one_line() {
         let r = Rope::new();
@@ -588,7 +701,28 @@ mod tests {
     }
 
     proptest! {
+
         #![proptest_config(ProptestConfig::with_cases(200))]
+
+    #[test]
+    fn common_parts_match_a_plain_comparison(
+        text in "[ab\né]{0,3000}",
+        at in 0usize..3000,
+        cut in 0usize..40,
+        put in "[ab\n]{0,8}",
+    ) {
+        let a = Rope::from(text.as_str());
+        let mut b = a.clone();
+        let at = at.min(a.len_chars());
+        b.remove(at, at + cut);
+        b.insert(at, &put);
+        let bs = b.to_string();
+        prop_assert_eq!(a.common_prefix(&b), naive_common(&text, &bs, false));
+        prop_assert_eq!(a.common_suffix(&b), naive_common(&text, &bs, true));
+        let fresh = Rope::from(bs.as_str());
+        prop_assert_eq!(a.common_prefix(&fresh), naive_common(&text, &bs, false));
+        prop_assert_eq!(fresh.common_suffix(&a), naive_common(&bs, &text, true));
+    }
 
         #[test]
         fn behaves_like_a_string(start in "[a-z\né😀]{0,3000}", ops in prop::collection::vec(op(), 1..80)) {

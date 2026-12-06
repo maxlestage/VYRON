@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 102],
+    pub commands: [&'static str; 106],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -672,6 +672,8 @@ pub struct Strings {
     pub menu_selection: &'static str,
     /// The Edit submenu that sorts, joins and changes the case of text.
     pub menu_transform: &'static str,
+    /// The submenu of folding.
+    pub folding: &'static str,
     /// How to add carets with the mouse.
     pub carets_mouse_help: &'static str,
     /// "{} carets", in the status bar.
@@ -923,6 +925,10 @@ pub static FR: Strings = Strings {
         "Mettre en majuscules",
         "Mettre en minuscules",
         "Retirer les espaces de fin de ligne",
+        "Replier",
+        "Déplier",
+        "Tout replier",
+        "Tout déplier",
         "Palette de commandes",
         "Barre latérale gauche",
         "Barre latérale droite",
@@ -1332,6 +1338,7 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
     menu_selection: "Sélection",
     menu_transform: "Transformer",
+    folding: "Repliage",
     carets_mouse_help: "Alt+clic : ajouter ou retirer un curseur
 Alt+Maj+glisser : sélection en colonne
 Échap : revenir à un seul curseur",
@@ -1522,6 +1529,10 @@ pub static EN: Strings = Strings {
         "Uppercase",
         "Lowercase",
         "Trim Trailing Whitespace",
+        "Fold",
+        "Unfold",
+        "Fold All",
+        "Unfold All",
         "Command Palette",
         "Left Sidebar",
         "Right Sidebar",
@@ -1931,6 +1942,7 @@ A click on a file shows its differences; a double click opens it. In the editor,
     gutter_help: "Changed since the last commit: click to see and revert",
     menu_selection: "Selection",
     menu_transform: "Transform",
+    folding: "Folding",
     carets_mouse_help: "Alt+click: add or remove a caret
 Alt+Shift+drag: column selection
 Escape: back to one caret",
@@ -2121,6 +2133,10 @@ pub static ES: Strings = Strings {
         "Pasar a mayúsculas",
         "Pasar a minúsculas",
         "Quitar espacios al final de línea",
+        "Plegar",
+        "Desplegar",
+        "Plegar todo",
+        "Desplegar todo",
         "Paleta de comandos",
         "Barra lateral izquierda",
         "Barra lateral derecha",
@@ -2530,6 +2546,7 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",
     menu_selection: "Selección",
     menu_transform: "Transformar",
+    folding: "Plegado",
     carets_mouse_help: "Alt+clic: añadir o quitar un cursor
 Alt+Mayús+arrastrar: selección en columna
 Esc: volver a un solo cursor",
