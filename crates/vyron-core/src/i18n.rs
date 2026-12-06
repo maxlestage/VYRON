@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 120],
+    pub commands: [&'static str; 121],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -918,6 +918,26 @@ pub struct Strings {
     pub ai_key_testing: &'static str,
     /// The provider answered: the number of its models.
     pub ai_key_ok: &'static str,
+    /// The hint of the instruction to rewrite lines.
+    pub ai_edit_hint: &'static str,
+    /// The hint of the instruction to write code at the caret.
+    pub ai_edit_write_hint: &'static str,
+    /// Said to the model: the lines to rewrite, from, to.
+    pub ai_edit_lines: &'static str,
+    /// Said to the model: where to write code.
+    pub ai_edit_insert: &'static str,
+    /// Said to the model: before the instruction of the person.
+    pub ai_edit_instruction: &'static str,
+    /// The instructions of the model for an edit.
+    pub ai_edit_system: &'static str,
+    /// Applies the change of the assistant.
+    pub ai_accept: &'static str,
+    /// Drops the change of the assistant.
+    pub ai_reject: &'static str,
+    /// The file changed while the assistant wrote.
+    pub ai_edit_changed: &'static str,
+    /// The assistant changed nothing.
+    pub ai_edit_same: &'static str,
     /// The heading of how much the model thinks.
     pub ai_level: &'static str,
     /// Said to the model with the file: where the caret is.
@@ -1098,6 +1118,7 @@ pub static FR: Strings = Strings {
         "Explorateur",
         "Afficher le plan",
         "Demander à l'assistant",
+        "Modifier avec l'assistant",
         "Lancer ou continuer le débogage",
         "Arrêter le débogage",
         "Relancer le débogage",
@@ -1671,6 +1692,16 @@ Alt+Maj+glisser : sélection en colonne
     ai_key_forget: "Oublier",
     ai_key_testing: "Test en cours…",
     ai_key_ok: "Ça marche : {} modèles disponibles.",
+    ai_edit_hint: "Décrivez la modification… (Entrée)",
+    ai_edit_write_hint: "Décrivez le code à écrire ici… (Entrée)",
+    ai_edit_lines: "Les lignes {} à {} à réécrire",
+    ai_edit_insert: "Le code à écrire à la ligne {}",
+    ai_edit_instruction: "Consigne",
+    ai_edit_system: "Tu es l'assistant de programmation de VYRON, un éditeur de code. Tu réécris du code selon une consigne. Réponds uniquement avec le nouveau code, en entier, dans un seul bloc délimité par ```, sans explication. Garde l'indentation et le style du code d'origine.",
+    ai_accept: "Accepter",
+    ai_reject: "Refuser",
+    ai_edit_changed: "Le fichier a changé entre-temps : demandez à nouveau.",
+    ai_edit_same: "Aucun changement proposé.",
     ai_level: "Réflexion",
     ai_thinking: "Réfléchit…",
     ai_reasoning: "Raisonnement",
@@ -1792,6 +1823,7 @@ pub static EN: Strings = Strings {
         "Explorer",
         "Show Outline",
         "Ask the Assistant",
+        "Edit with the Assistant",
         "Start or Continue Debugging",
         "Stop Debugging",
         "Restart Debugging",
@@ -2365,6 +2397,16 @@ Escape: back to one caret",
     ai_key_forget: "Forget",
     ai_key_testing: "Testing…",
     ai_key_ok: "It works: {} models available.",
+    ai_edit_hint: "Describe the change… (Enter)",
+    ai_edit_write_hint: "Describe the code to write here… (Enter)",
+    ai_edit_lines: "Lines {} to {}, to rewrite",
+    ai_edit_insert: "The code to write at line {}",
+    ai_edit_instruction: "Instruction",
+    ai_edit_system: "You are the programming assistant of VYRON, a code editor. You rewrite code as asked. Answer only with the new code, whole, in a single block fenced by ```, without explanation. Keep the indentation and the style of the original code.",
+    ai_accept: "Accept",
+    ai_reject: "Reject",
+    ai_edit_changed: "The file changed meanwhile: ask again.",
+    ai_edit_same: "No change proposed.",
     ai_level: "Thinking",
     ai_thinking: "Thinking…",
     ai_reasoning: "Reasoning",
@@ -2486,6 +2528,7 @@ pub static ES: Strings = Strings {
         "Explorador",
         "Mostrar el esquema",
         "Preguntar al asistente",
+        "Editar con el asistente",
         "Iniciar o continuar la depuración",
         "Detener la depuración",
         "Reiniciar la depuración",
@@ -3059,6 +3102,16 @@ Esc: volver a un solo cursor",
     ai_key_forget: "Olvidar",
     ai_key_testing: "Probando…",
     ai_key_ok: "Funciona: {} modelos disponibles.",
+    ai_edit_hint: "Describe el cambio… (Intro)",
+    ai_edit_write_hint: "Describe el código que escribir aquí… (Intro)",
+    ai_edit_lines: "Las líneas {} a {}, que reescribir",
+    ai_edit_insert: "El código que escribir en la línea {}",
+    ai_edit_instruction: "Indicación",
+    ai_edit_system: "Eres el asistente de programación de VYRON, un editor de código. Reescribes código según una indicación. Responde solo con el código nuevo, completo, en un único bloque delimitado por ```, sin explicación. Conserva la sangría y el estilo del código original.",
+    ai_accept: "Aceptar",
+    ai_reject: "Rechazar",
+    ai_edit_changed: "El archivo cambió entretanto: vuelve a pedirlo.",
+    ai_edit_same: "Ningún cambio propuesto.",
     ai_level: "Reflexión",
     ai_thinking: "Pensando…",
     ai_reasoning: "Razonamiento",

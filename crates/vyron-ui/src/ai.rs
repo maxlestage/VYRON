@@ -189,7 +189,7 @@ impl Assistant {
 
 /// Leaves out the oldest messages of a conversation longer than `limit`
 /// characters (0: no limit), the instructions and the last question kept.
-fn fit(messages: &mut Vec<Message>, limit: usize) {
+pub(crate) fn fit(messages: &mut Vec<Message>, limit: usize) {
     if limit == 0 {
         return;
     }
@@ -274,7 +274,7 @@ impl Workbench {
 
     /// The most text of a file that goes with a question, for the
     /// provider: some take only short conversations.
-    fn context_limit(&self) -> usize {
+    pub(crate) fn context_limit(&self) -> usize {
         match vyron_ai::find(&self.settings.ai.provider).prompt_limit {
             0 => FILE_LIMIT,
             limit => FILE_LIMIT.min(limit * 6 / 10),

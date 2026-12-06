@@ -205,6 +205,8 @@ pub struct Workbench {
     pub(crate) palette: Option<PaletteState>,
     /// The search bar, while it is open.
     pub(crate) find: Option<crate::find::FindState>,
+    /// A change asked of the assistant, in the editor.
+    pub(crate) ai_edit: Option<crate::ai_edit::AiEdit>,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -327,6 +329,7 @@ impl Workbench {
             left: LeftView::Explorer,
             right: RightView::Outline,
             assistant: Default::default(),
+            ai_edit: None,
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -958,6 +961,7 @@ impl Workbench {
         self.poll_project();
         self.git_poll();
         self.assistant_poll();
+        self.ai_edit_poll();
         self.debug_poll();
         for response in self.worker.answers() {
             self.on_response(response);
@@ -1363,6 +1367,7 @@ impl Workbench {
                 }
             }
             CommandId::AskAssistant => self.ask_assistant(),
+            CommandId::EditWithAssistant => self.edit_with_assistant(),
             CommandId::StartDebugging
             | CommandId::StopDebugging
             | CommandId::RestartDebugging

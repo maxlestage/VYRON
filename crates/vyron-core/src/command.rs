@@ -153,6 +153,9 @@ pub enum CommandId {
     /// Opens the assistant and puts the keyboard in its question; the
     /// selection, or the active file, goes with it.
     AskAssistant,
+    /// Has the assistant rewrite the selected lines (or write code at the
+    /// caret) as asked, its change shown line by line to accept or reject.
+    EditWithAssistant,
     /// Starts debugging the active file (built first when it must be), or lets the program go on when it is stopped.
     StartDebugging,
     /// Stops the program debugged.
@@ -255,7 +258,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 120] = [
+    pub const ALL: [CommandId; 121] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -327,6 +330,7 @@ impl CommandId {
         CommandId::ShowExplorer,
         CommandId::ShowOutline,
         CommandId::AskAssistant,
+        CommandId::EditWithAssistant,
         CommandId::StartDebugging,
         CommandId::StopDebugging,
         CommandId::RestartDebugging,
@@ -452,6 +456,7 @@ impl CommandId {
             CommandId::ShowExplorer => "view.explorer",
             CommandId::ShowOutline => "view.outline",
             CommandId::AskAssistant => "assistant.ask",
+            CommandId::EditWithAssistant => "assistant.edit",
             CommandId::StartDebugging => "debug.start",
             CommandId::StopDebugging => "debug.stop",
             CommandId::RestartDebugging => "debug.restart",
@@ -557,6 +562,7 @@ impl CommandId {
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             CommandId::AskAssistant => "Mod+L",
+            CommandId::EditWithAssistant => "Mod+Shift+I",
             CommandId::StartDebugging => "F5",
             CommandId::StopDebugging => "Shift+F5",
             CommandId::RestartDebugging => "Mod+Shift+F5",
