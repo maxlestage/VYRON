@@ -12,10 +12,12 @@
 mod catalog;
 mod level;
 mod parse;
+mod prices;
 
 pub use catalog::{CATALOG, CUSTOM, Entry, Kind, Listing, find};
 pub use level::{Level, reasoning};
 pub use parse::{Delta, ThinkSplitter, error_from_body, error_message};
+pub use prices::{Price, price};
 
 use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader};
@@ -104,6 +106,8 @@ pub enum Event {
     Text(String),
     /// The next piece of the reasoning of the model.
     Thinking(String),
+    /// The tokens the provider counted for the answer: sent, received.
+    Usage(u64, u64),
     /// The answer is complete.
     Done,
     /// It went wrong: why, in a sentence.
@@ -111,7 +115,7 @@ pub enum Event {
 }
 
 /// A model a provider offers.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Model {
     /// Its name.
     pub id: String,
@@ -119,6 +123,8 @@ pub struct Model {
     pub free: bool,
     /// More about it: its size, its context, what it is.
     pub detail: Option<String>,
+    /// What it costs, when it is known.
+    pub price: Option<Price>,
 }
 
 /// The usual models of a provider, when they cannot be listed.
@@ -130,6 +136,7 @@ pub fn usual_models(entry: &Entry) -> Vec<Model> {
             id: (*id).to_owned(),
             free: entry.free,
             detail: None,
+            price: price(entry.id, id),
         })
         .collect()
 }
@@ -214,6 +221,12 @@ pub fn request_body(provider: &Provider, messages: &[Message], think: bool) -> V
                 "messages": all(),
                 "stream": true,
             });
+            if ["openai", "deepseek", "together", "xai"].contains(&entry.id) {
+                body["stream_options"] = json!({ "include_usage": true });
+            }
+            if entry.id == "openrouter" {
+                body["usage"] = json!({ "include": true });
+            }
             if entry.id == "pollinations" {
                 // A new seed, or a question asked again gets the same answer
                 // from its cache; and the conversation stays out of its
@@ -404,6 +417,16 @@ pub fn stream(
         return;
     }
     let mut splitter = ThinkSplitter::default();
+    let mut usage: Option<(u64, u64)> = None;
+    let mut count = |delta: &Delta| {
+        if let Some((i, o)) = delta.usage {
+            let (ti, to) = usage.get_or_insert((0, 0));
+            // OpenAI-like counts come once, whole; the Messages protocol
+            // sends what was sent, then what was received.
+            *ti = (*ti).max(i);
+            *to = (*to).max(o);
+        }
+    };
     let emit = |delta: Delta, on_event: &mut dyn FnMut(Event)| {
         if !delta.thinking.is_empty() {
             on_event(Event::Thinking(delta.thinking));
@@ -426,9 +449,13 @@ pub fn stream(
             on_event(Event::Error(error));
             return;
         }
+        count(&delta);
         let delta = splitter.feed(delta);
         emit(delta, &mut on_event);
         emit(splitter.flush(), &mut on_event);
+        if let Some((i, o)) = usage {
+            on_event(Event::Usage(i, o));
+        }
         on_event(Event::Done);
         return;
     }
@@ -447,6 +474,7 @@ pub fn stream(
                     return;
                 }
                 let done = delta.done;
+                count(&delta);
                 emit(splitter.feed(delta), &mut on_event);
                 if done {
                     break;
@@ -458,7 +486,11 @@ pub fn stream(
             }
         }
     }
+    // A count that comes after the end (OpenAI sends it last).
     emit(splitter.flush(), &mut on_event);
+    if let Some((i, o)) = usage {
+        on_event(Event::Usage(i, o));
+    }
     on_event(Event::Done);
 }
 
@@ -544,7 +576,25 @@ pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
                     .and_then(Value::as_u64)
                     .map(|n| format!("{}k tokens", n / 1000)),
             };
-            Some(Model { id, free, detail })
+            // OpenRouter gives its prices per token.
+            let per_token = |k: &str| {
+                m.get("pricing")?
+                    .get(k)?
+                    .as_str()?
+                    .parse::<f64>()
+                    .ok()
+                    .map(|v| v * 1e6)
+            };
+            let price = match (per_token("prompt"), per_token("completion")) {
+                (Some(input), Some(output)) => Some(Price { input, output }),
+                _ => price(entry.id, &id),
+            };
+            Some(Model {
+                id,
+                free,
+                detail,
+                price,
+            })
         })
         .collect();
     // On this machine, the order of Ollama: the last used first.
@@ -553,6 +603,79 @@ pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
     }
     out.dedup_by(|a, b| a.id == b.id);
     Ok(out)
+}
+
+/// Downloads a model into Ollama, handing its progress to `on_progress`:
+/// what it does, and how much is done (from 0 to 1, when it is known).
+/// Blocks: run it on a thread of its own.
+pub fn ollama_pull(
+    provider: &Provider,
+    model: &str,
+    cancel: &AtomicBool,
+    mut on_progress: impl FnMut(&str, Option<f32>),
+) -> Result<(), String> {
+    let address = url(&provider.endpoint, "api/pull");
+    let mut request = agent(&address, Duration::from_secs(60), None).post(&address);
+    for (name, value) in headers(provider) {
+        request = request.header(name, value);
+    }
+    let mut response = request
+        .header("Content-Type", "application/json")
+        .send(json!({ "model": model, "stream": true }).to_string())
+        .map_err(|e| unreachable(&provider.endpoint, &e))?;
+    let status = response.status();
+    if !status.is_success() {
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        return Err(format!("{} — {}", status.as_u16(), error_from_body(&text)));
+    }
+    let reader = BufReader::new(response.body_mut().as_reader());
+    for line in reader.lines() {
+        if cancel.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        let line = line.map_err(|e| e.to_string())?;
+        let Ok(value) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if let Some(error) = value.get("error") {
+            return Err(error
+                .as_str()
+                .map_or_else(|| error.to_string(), str::to_owned));
+        }
+        let n = |k: &str| value.get(k).and_then(Value::as_f64);
+        let done = match (n("completed"), n("total")) {
+            (Some(c), Some(t)) if t > 0.0 => Some((c / t) as f32),
+            _ => None,
+        };
+        let what = value
+            .get("status")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        on_progress(what, done);
+    }
+    Ok(())
+}
+
+/// Removes a model from Ollama.
+pub fn ollama_delete(provider: &Provider, model: &str) -> Result<(), String> {
+    let address = url(&provider.endpoint, "api/delete");
+    let time = Duration::from_secs(30);
+    let mut request = agent(&address, time, Some(time)).delete(&address);
+    for (name, value) in headers(provider) {
+        request = request.header(name, value);
+    }
+    let mut response = request
+        .header("Content-Type", "application/json")
+        .force_send_body()
+        .send(json!({ "model": model }).to_string())
+        .map_err(|e| unreachable(&provider.endpoint, &e))?;
+    let status = response.status();
+    if status.is_success() {
+        Ok(())
+    } else {
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        Err(format!("{} — {}", status.as_u16(), error_from_body(&text)))
+    }
 }
 
 #[cfg(test)]
@@ -801,6 +924,51 @@ mod tests {
 
         let listless = provider("codestral", "", "");
         assert_eq!(models(&listless).unwrap()[0].id, "codestral-latest");
+    }
+
+    #[test]
+    fn ollama_downloads_and_removes_models() {
+        let lines = "{\"status\":\"pulling manifest\"}\n\
+                     {\"status\":\"pulling 6a0746a1ec1a\",\"total\":400,\"completed\":100}\n\
+                     {\"status\":\"success\"}\n";
+        let (endpoint, server) = serve(vec![
+            http("200 OK", "application/x-ndjson", lines),
+            http("200 OK", "application/json", ""),
+        ]);
+        let p = provider("ollama", endpoint.trim_end_matches("/v1"), "");
+        let mut seen = Vec::new();
+        ollama_pull(&p, "qwen3:8b", &AtomicBool::new(false), |what, done| {
+            seen.push((what.to_owned(), done))
+        })
+        .unwrap();
+        assert_eq!(
+            seen,
+            [
+                ("pulling manifest".to_owned(), None),
+                ("pulling 6a0746a1ec1a".to_owned(), Some(0.25)),
+                ("success".to_owned(), None)
+            ]
+        );
+        ollama_delete(&p, "qwen3:8b").unwrap();
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("POST /api/pull"));
+        assert!(requests[0].contains("\"model\":\"qwen3:8b\""));
+        assert!(requests[1].starts_with("DELETE /api/delete"));
+        assert!(requests[1].contains("qwen3:8b"));
+    }
+
+    #[test]
+    fn the_tokens_of_an_answer() {
+        let events = "data: {\"choices\":[{\"delta\":{\"content\":\"Hi\"}}]}\n\n\
+                      data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3}}\n\n\
+                      data: [DONE]\n\n";
+        let (endpoint, server) = serve(vec![http("200 OK", "text/event-stream", events)]);
+        let p = provider("openai", &endpoint, "gpt-4.1");
+        assert_eq!(
+            run(&p),
+            [Event::Text("Hi".into()), Event::Usage(12, 3), Event::Done]
+        );
+        assert!(server.join().unwrap()[0].contains("\"include_usage\":true"));
     }
 
     #[test]

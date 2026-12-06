@@ -1513,6 +1513,11 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
         h.query(egui_kittest::kittest::by().label_contains("Here is a greeting"))
             .is_some()
     );
+    // The server did not count the tokens: they are estimated.
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("tiny · ≈ "))
+            .is_some()
+    );
     // The question went with the file, to the first model of the server.
     let chat = seen
         .lock()
@@ -1705,4 +1710,149 @@ fn the_assistant_rewrites_the_selected_lines_once_accepted() {
         h.query(egui_kittest::kittest::by().label_contains("Describe the"))
             .is_none()
     );
+}
+
+/// An Ollama on this machine: two models, one more downloaded on demand,
+/// and the requests it received.
+fn ollama_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        let mut models = vec!["small:1b".to_owned(), "big:70b".to_owned()];
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = socket.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            let body = if text.starts_with("GET /api/tags") {
+                let list: Vec<String> = models
+                    .iter()
+                    .map(|m| format!("{{\"name\":\"{m}\",\"size\":1000000}}"))
+                    .collect();
+                format!("{{\"models\":[{}]}}", list.join(","))
+            } else if text.starts_with("POST /api/pull") {
+                models.push("qwen3:8b".into());
+                [
+                    r#"{"status":"pulling manifest"}"#,
+                    r#"{"status":"pulling 1234","total":100,"completed":40}"#,
+                    r#"{"status":"pulling 1234","total":100,"completed":100}"#,
+                    r#"{"status":"success"}"#,
+                ]
+                .join("\n")
+                    + "\n"
+            } else if text.starts_with("DELETE /api/delete") {
+                models.retain(|m| !text.contains(&format!("\"{m}\"")));
+                String::new()
+            } else {
+                "{}".to_owned()
+            };
+            log.lock().unwrap().push(text);
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (endpoint, seen)
+}
+
+/// Runs the frames until a label shows, for ten seconds at most.
+fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str) {
+    let start = std::time::Instant::now();
+    while h
+        .query(egui_kittest::kittest::by().label_contains(label))
+        .is_none()
+    {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{label} never showed"
+        );
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn ollama_models_are_downloaded_and_removed_from_the_panel() {
+    let (endpoint, seen) = ollama_server();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "ollama".into();
+        s.ai.addresses.insert("ollama".into(), endpoint);
+    });
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    wait_for(&mut h, "small:1b");
+
+    // A model offered is downloaded, then chosen.
+    h.get(egui_kittest::kittest::by().label_contains("small:1b"))
+        .click();
+    h.run();
+    h.get(egui_kittest::kittest::by().label("qwen3:8b")).click();
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Download")).click();
+    h.run();
+    wait_for(&mut h, "qwen3:8b is ready.");
+    assert_eq!(h.state().settings().ai.model(), "qwen3:8b");
+    assert!(
+        seen.lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.starts_with("POST /api/pull") && r.contains("qwen3:8b"))
+    );
+
+    // A model is removed once confirmed.
+    wait_for(&mut h, "qwen3:8b  ");
+    h.get(egui_kittest::kittest::by().label_contains("qwen3:8b  "))
+        .click();
+    h.run();
+    h.get_all(egui_kittest::kittest::by().label("Remove this model from the machine"))
+        .next()
+        .unwrap()
+        .click();
+    h.run();
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label("Remove small:1b?"))
+            .is_some()
+    );
+    h.get(egui_kittest::kittest::by().label("Remove this model from the machine"))
+        .click();
+    let start = std::time::Instant::now();
+    while !seen
+        .lock()
+        .unwrap()
+        .iter()
+        .any(|r| r.starts_with("DELETE /api/delete") && r.contains("small:1b"))
+    {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
 }

@@ -938,6 +938,28 @@ pub struct Strings {
     pub ai_edit_changed: &'static str,
     /// The assistant changed nothing.
     pub ai_edit_same: &'static str,
+    /// The mark between the units and the decimals of a number.
+    pub ai_decimal: &'static str,
+    /// What the price of a model means.
+    pub ai_price_hint: &'static str,
+    /// What the count under an answer means.
+    pub ai_usage_hint: &'static str,
+    /// A count of tokens estimated, not given by the provider.
+    pub ai_estimated: &'static str,
+    /// The tokens and cost of the whole conversation.
+    pub ai_total: &'static str,
+    /// The field of the name of a model to download.
+    pub ai_pull_hint: &'static str,
+    /// Downloads a model into Ollama.
+    pub ai_pull: &'static str,
+    /// While a model downloads.
+    pub ai_pulling: &'static str,
+    /// A model was downloaded.
+    pub ai_pull_done: &'static str,
+    /// Removes a model from Ollama.
+    pub ai_delete_model: &'static str,
+    /// Asks before removing a model.
+    pub ai_delete_confirm: &'static str,
     /// The heading of how much the model thinks.
     pub ai_level: &'static str,
     /// Said to the model with the file: where the caret is.
@@ -1702,6 +1724,17 @@ Alt+Maj+glisser : sélection en colonne
     ai_reject: "Refuser",
     ai_edit_changed: "Le fichier a changé entre-temps : demandez à nouveau.",
     ai_edit_same: "Aucun changement proposé.",
+    ai_decimal: ",",
+    ai_price_hint: "Prix par million de tokens : envoyés → reçus",
+    ai_usage_hint: "Tokens envoyés → reçus, et ce que la réponse a coûté",
+    ai_estimated: "Estimé : ce fournisseur ne compte pas les tokens.",
+    ai_total: "Cette conversation : {} tokens{}",
+    ai_pull_hint: "Modèle à télécharger (qwen3:8b…)",
+    ai_pull: "Télécharger",
+    ai_pulling: "Téléchargement de {}",
+    ai_pull_done: "{} est prêt.",
+    ai_delete_model: "Supprimer ce modèle de la machine",
+    ai_delete_confirm: "Supprimer {} ?",
     ai_level: "Réflexion",
     ai_thinking: "Réfléchit…",
     ai_reasoning: "Raisonnement",
@@ -2407,6 +2440,17 @@ Escape: back to one caret",
     ai_reject: "Reject",
     ai_edit_changed: "The file changed meanwhile: ask again.",
     ai_edit_same: "No change proposed.",
+    ai_decimal: ".",
+    ai_price_hint: "Price per million tokens: sent → received",
+    ai_usage_hint: "Tokens sent → received, and what the answer cost",
+    ai_estimated: "Estimated: this provider does not count tokens.",
+    ai_total: "This conversation: {} tokens{}",
+    ai_pull_hint: "Model to download (qwen3:8b…)",
+    ai_pull: "Download",
+    ai_pulling: "Downloading {}",
+    ai_pull_done: "{} is ready.",
+    ai_delete_model: "Remove this model from the machine",
+    ai_delete_confirm: "Remove {}?",
     ai_level: "Thinking",
     ai_thinking: "Thinking…",
     ai_reasoning: "Reasoning",
@@ -3112,6 +3156,17 @@ Esc: volver a un solo cursor",
     ai_reject: "Rechazar",
     ai_edit_changed: "El archivo cambió entretanto: vuelve a pedirlo.",
     ai_edit_same: "Ningún cambio propuesto.",
+    ai_decimal: ",",
+    ai_price_hint: "Precio por millón de tokens: enviados → recibidos",
+    ai_usage_hint: "Tokens enviados → recibidos, y lo que costó la respuesta",
+    ai_estimated: "Estimado: este proveedor no cuenta los tokens.",
+    ai_total: "Esta conversación: {} tokens{}",
+    ai_pull_hint: "Modelo que descargar (qwen3:8b…)",
+    ai_pull: "Descargar",
+    ai_pulling: "Descargando {}",
+    ai_pull_done: "{} está listo.",
+    ai_delete_model: "Eliminar este modelo del equipo",
+    ai_delete_confirm: "¿Eliminar {}?",
     ai_level: "Reflexión",
     ai_thinking: "Pensando…",
     ai_reasoning: "Razonamiento",

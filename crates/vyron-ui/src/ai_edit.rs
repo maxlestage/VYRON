@@ -294,6 +294,7 @@ impl Workbench {
             match events.try_recv() {
                 Ok(Event::Text(piece)) => edit.answer.push_str(&piece),
                 Ok(Event::Thinking(_)) => *thinking = true,
+                Ok(Event::Usage(..)) => {}
                 Ok(Event::Done) | Err(mpsc::TryRecvError::Disconnected) => {
                     end = Some(Phase::Ready);
                     break;
