@@ -1,6 +1,6 @@
 [package]
 name = "vyron-git"
-description = "Git in VYRON: the state of a repository, the changed lines of a file, and the actions of every day (stage, commit, discard). It asks the git of the system, so the user's own configuration applies."
+description = "Git in VYRON: the state of a repository, the changed lines of a file, and the actions of every day (stage, commit, discard), and worktrees: several branches checked out at once. It asks the git of the system, so the user's own configuration applies."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -54,6 +54,7 @@ pub mod timeline;
 pub mod tours;
 pub mod view;
 pub mod workbench;
+pub mod workspaces;
 
 pub use document::Document;
 pub use workbench::{

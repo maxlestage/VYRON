@@ -202,6 +202,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+U` (or *Tools › Build Flow*) draws a Rust build on a line of time: each crate on its line, analysis light and code generation dark, build scripts in orange, and under it how many crates compiled in parallel (and those ready, but waiting for a free job). The **critical path** — the chain of crates that decides the total time — is outlined in red. Clicking a crate shows what it waited for, what it let start, the chain that leads to it and the time spent waiting for a free job. Hints say how to build faster: the crate to split, code generation that dominates, build scripts that take too long, idle Cargo jobs. Build from the window (debug, release or tests, with `--timings`), or open the last report of `cargo build --timings` of the project or its workspace.
 
+### Parallel Workspaces
+
+`Ctrl+Alt+W` (or *Tools › Parallel Workspaces*) keeps several branches of the project open side by side, each in its own folder (a Git worktree): a feature in progress, an urgent fix, a review. Each workspace keeps **its own tabs**: switching takes you to its folder and brings back the files you had open there, without stashing nor rebuilding everything — each folder keeps its own `target/`. Its card says what it holds: files changed, commits ahead and behind, the last commit. Type a branch name to make a new workspace (a new branch from the one you choose, or an existing one), next to the project as `project-branch`. Files not yet saved? VYRON offers to save them before switching. Removing a workspace deletes its folder; the branch stays.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

@@ -214,6 +214,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tours::window(wb, &ctx, t, &colors);
     crate::observatory::window(wb, &ctx, t, &colors);
     crate::build_flow::window(wb, &ctx, t, &colors);
+    crate::workspaces::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -469,6 +470,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowPipeline,
             CommandId::ShowObservatory,
             CommandId::ShowBuildFlow,
+            CommandId::ShowWorkspaces,
         ] {
             item(ui, wb, t, c);
         }

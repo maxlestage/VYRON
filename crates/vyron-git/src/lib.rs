@@ -7,6 +7,7 @@
 
 pub mod blame;
 pub mod diff;
+pub mod worktree;
 
 pub use blame::{Blame, Commit};
 pub use diff::{DiffLine, Hunk, HunkKind, diff_lines, unified};

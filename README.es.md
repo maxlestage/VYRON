@@ -185,6 +185,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+U` (o *Herramientas › Build Flow*) dibuja una compilación de Rust en una línea de tiempo: cada crate en su línea, el análisis en claro y la generación de código en oscuro, los scripts de compilación en naranja, y debajo cuántos crates se compilaban en paralelo (y los que estaban listos, pero esperaban una tarea libre). La **ruta crítica** — la cadena de crates que decide la duración total — se rodea en rojo. Al hacer clic en un crate se ve qué esperaba, qué permitió empezar, la cadena que lleva a él y el tiempo que esperó una tarea libre. Unas pistas dicen cómo compilar más rápido: el crate que conviene dividir, la generación de código que domina, los scripts de compilación demasiado largos, las tareas de Cargo inactivas. Compila desde la ventana (debug, release o pruebas, con `--timings`), o abre el último informe de `cargo build --timings` del proyecto o de su workspace.
 
+### Parallel Workspaces
+
+`Ctrl+Alt+W` (o *Herramientas › Parallel Workspaces*) mantiene varias ramas del proyecto abiertas en paralelo, cada una en su propia carpeta (un worktree de Git): una función en curso, una corrección urgente, una revisión. Cada espacio de trabajo conserva **sus propias pestañas**: al cambiar de espacio se abre su carpeta y vuelven los archivos que tenías abiertos allí, sin guardar cambios aparte ni recompilarlo todo — cada carpeta conserva su propio `target/`. Su tarjeta dice lo que contiene: archivos modificados, commits por delante y por detrás, último commit. Escribe un nombre de rama para crear un espacio (una rama nueva a partir de la que elijas, o una existente), junto al proyecto con el nombre `proyecto-rama`. ¿Archivos sin guardar? VYRON te propone guardarlos antes de cambiar. Eliminar un espacio borra su carpeta; la rama se queda.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

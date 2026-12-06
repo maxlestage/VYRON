@@ -3305,3 +3305,98 @@ const CPU_USAGE = [];
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&plain).ok();
 }
+
+#[test]
+fn parallel_workspaces_keep_the_tabs_of_each_branch() {
+    let dir = temp("workspaces");
+    let main = dir.join("app");
+    std::fs::create_dir_all(&main).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(&main)
+            .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(main.join("a.txt"), "on main\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-qm", "First"]);
+    let mut h = harness(Options::default(), vec![Some(main.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let main = std::fs::canonicalize(&main).unwrap();
+    h.state_mut().open_path(main.join("a.txt"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::W);
+    h.run();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        while h.state().workspaces.reading() && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    wait(&mut h);
+    h.get_by_value("1 workspace");
+    h.get_by_value("Nothing changed");
+    // A new branch, in its own folder next to the project.
+    h.state_mut().workspaces.branch = "feature/login".into();
+    h.run();
+    let other = dir.canonicalize().unwrap().join("app-feature-login");
+    h.get_by_value(&format!("New branch, checked out in {}", other.display()));
+    h.get_by_label_contains("Create").click();
+    h.run();
+    settle(&mut h);
+    wait(&mut h);
+    let root = |h: &Harness<'static, Workbench>| h.state().tree().map(|t| t.root().to_path_buf());
+    assert_eq!(root(&h).as_deref(), Some(other.as_path()));
+    // The tabs of main are kept for later, not shown here.
+    assert!(h.state().active_document().is_none());
+    h.get_by_value("2 workspaces");
+    h.state_mut().open_path(other.join("a.txt"));
+    settle(&mut h);
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert("changed ");
+    h.run();
+    // Back to main: the change is not saved, it asks.
+    h.get_by_label("Open").click();
+    h.run();
+    h.get_by_value("Files of this workspace with unsaved changes: 1.");
+    h.get_by_label("Save and switch").click();
+    h.run();
+    settle(&mut h);
+    wait(&mut h);
+    assert_eq!(root(&h).as_deref(), Some(main.as_path()));
+    assert_eq!(
+        std::fs::read_to_string(other.join("a.txt")).unwrap(),
+        "changed on main\n"
+    );
+    let doc = h
+        .state()
+        .active_document()
+        .expect("the tab of main is back");
+    assert_eq!(doc.path.as_deref(), Some(main.join("a.txt").as_path()));
+    // The other one shows its change; it is removed only when confirmed.
+    h.get_by_value("Files changed: 1");
+    h.get_by_label("Remove").click();
+    h.run();
+    h.get_by_value(&format!(
+        "{} has uncommitted changes: they will be lost. Remove anyway?",
+        other.display()
+    ));
+    // The button of the question, above the list.
+    h.get_all_by_label("Remove").next().unwrap().click();
+    h.run();
+    wait(&mut h);
+    assert!(!other.exists());
+    h.get_by_value("1 workspace");
+    std::fs::remove_dir_all(&dir).ok();
+}

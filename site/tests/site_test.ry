@@ -734,5 +734,12 @@ test "Build Flow is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("La compilation Rust sur une ligne de temps, crate par crate") "French")
   assert(client.get("/en/roadmap").body.contains("Build Flow: the Rust build crate by crate") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("con su ruta crítica y pistas para acortarla") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Performance Observatory and Build Flow;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Performance Observatory, Build Flow and") "the FAQ knows it")
+end
+
+test "Parallel Workspaces is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Plusieurs branches ouvertes en même temps, chacune dans son dossier") "French")
+  assert(client.get("/en/roadmap").body.contains("Parallel Workspaces: several branches open at once") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("cada una en su carpeta (un worktree de Git)") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Build Flow and Parallel Workspaces;") "the FAQ knows it")
 end
