@@ -197,6 +197,8 @@ pub struct Workbench {
     pub(crate) right: RightView,
     /// The assistant.
     pub(crate) assistant: crate::ai::Assistant,
+    /// The keys of the providers of the assistant.
+    pub(crate) keys: vyron_settings::Keys,
     /// The debugger.
     pub(crate) debug: crate::debug::Debugger,
     pub(crate) bottom: BottomView,
@@ -295,6 +297,11 @@ impl Workbench {
                 s
             })
             .unwrap_or_default();
+        let keys = options
+            .paths
+            .as_ref()
+            .map(|p| vyron_settings::Keys::load(&p.keys))
+            .unwrap_or_default();
         let mut wb = Workbench {
             paths: options.paths,
             dialogs: options.dialogs,
@@ -320,6 +327,7 @@ impl Workbench {
             left: LeftView::Explorer,
             right: RightView::Outline,
             assistant: Default::default(),
+            keys,
             debug: Default::default(),
             bottom: BottomView::Output,
             palette: None,

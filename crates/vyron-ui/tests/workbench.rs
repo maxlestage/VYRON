@@ -1577,3 +1577,43 @@ fn a_provider_that_needs_a_key_says_where_to_put_it() {
             .is_some()
     );
 }
+
+#[test]
+fn a_key_pasted_in_the_settings_is_saved_and_tested() {
+    let (endpoint, seen) = model_server("Hi");
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "groq".into();
+        s.ai.addresses.insert("groq".into(), endpoint);
+    });
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Assistant settings"))
+        .click();
+    h.run();
+    h.run();
+    h.get(egui_kittest::kittest::by().role(egui::Role::PasswordInput))
+        .click();
+    h.run();
+    h.event(Event::Text("gsk_secret".into()));
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Save and test"))
+        .click();
+    let start = std::time::Instant::now();
+    while h
+        .query(egui_kittest::kittest::by().label_contains("It works: 2 models"))
+        .is_none()
+    {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The key went to the provider, and is kept: the field says so.
+    let asked = seen.lock().unwrap().join("\n");
+    assert!(asked.contains("Bearer gsk_secret"), "{asked}");
+    assert!(
+        h.query(egui_kittest::kittest::by().label("Forget"))
+            .is_some()
+    );
+}
