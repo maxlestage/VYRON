@@ -152,11 +152,11 @@ test "the server says it is well"
   assert_eq(client.get("/health").json.status "ok")
 end
 
-test "the roadmap shows a real screenshot of phase 1, in three languages"
+test "the roadmap shows a real screenshot of VYRON, in three languages"
   fr = client.get("/roadmap").body
   assert(client.get("/en/roadmap").body.contains("/static/img/vyron-editor-1280.webp") "the screenshot")
   assert(fr.contains("cran de VYRON : l") "a French description of it")
-  assert(fr.contains("Les fondations tournent déjà.") "its title")
+  assert(fr.contains("VYRON tourne déjà.") "its title")
   assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
   assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
   assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
@@ -634,4 +634,18 @@ test "the names of the ten phases fit under their segment on a desktop: no word 
       assert(titre.split(" ").all { |m| len(m) <= 15 } "{titre} in {l}")
     }
   }
+end
+
+test "the site says where VYRON stands"
+  home = client.get("/").body
+  assert(home.contains("pb-seg done") "the phases done, on the home page")
+  assert(home.contains("pb-seg now") "the phase being built")
+  assert(home.contains("7 / 10") "how many phases are done")
+  assert(home.contains("href=\"/ai#ia\"") "the agent, among what is new")
+  roadmap = client.get("/roadmap").body
+  assert(roadmap.contains("Déjà dans VYRON") "what already works")
+  assert(roadmap.contains("li class=\"reveal todo\"") "the criteria still to meet")
+  assert(client.get("/en/roadmap").body.contains("Autonomous agent") "the agent, in English")
+  assert(client.get("/es/download").body.contains("7/10") "the download page knows it too")
+  assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
 end

@@ -111,7 +111,7 @@ fn telechargement(lang) = do
   c = contenu.contenu(lang)
   sections.bloc("installer" "section-download" [
     div({class: "dl-state reveal"}, [
-      div({class: "dl-ring" "aria-hidden": "true"}, [span({class: "dl-arc"}, []) strong(["1/10"])])
+      div({class: "dl-ring" "aria-hidden": "true"}, [span({class: "dl-arc"}, []) strong(["{textes.terminees}/10"])])
       div([
         h2({id: "titre-installer"}, [c.dl_etat_titre])
         p([c.dl_etat_texte])
@@ -262,7 +262,7 @@ fn parcours_route(lang) = do
   c = contenu.contenu(lang)
   sections.bloc("parcours" "section-try" [
     div({class: "sr-only"}, [h2({id: "titre-parcours"}, [c.feuille.label])])
-    div({class: "fr-wrap reveal"}, [island(parcours.component {textes: c.feuille phases: t.phases criteres: t.criteres})])
+    div({class: "fr-wrap reveal"}, [island(parcours.component {textes: c.feuille phases: t.phases criteres: t.criteres etats: textes.etats atteints: textes.atteints faits: t.faits})])
   ])
 end
 

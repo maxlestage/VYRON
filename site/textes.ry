@@ -4,6 +4,15 @@
 
 langues = ["fr" "en" "es"]
 
+## Where each phase stands: 2 done, 1 in progress, 0 upcoming.
+etats = [2 2 2 2 2 2 0 2 0 1]
+
+## The criteria of a first professional version already met.
+atteints = [true true true true true true true true false false false false]
+
+## How many phases are done.
+terminees = len(etats.filter { |e| e == 2 })
+
 fn lien(lang chemin) = if lang == "fr" then chemin else if chemin == "/" then "/{lang}/" else "/{lang}{chemin}"
 
 fr = {
@@ -17,8 +26,8 @@ fr = {
   fermer: "Fermer le menu"
   langue: "Langue"
   github: "Voir sur GitHub"
-  badge: "Phase 1"
-  badge_texte: "Fondations en cours de construction"
+  badge: "7 / 10"
+  badge_texte: "Sept phases terminées : éditeur, langages, terminal, Git, débogueur, IA"
   hero_sur: "L'IDE de nouvelle génération"
   hero_lead: "Un IDE professionnel écrit <strong>exclusivement en Rust</strong>. Son propre moteur d'édition, ses propres extensions, son terminal, Git, un débogueur et une intelligence artificielle intégrée — rapide, stable, hors ligne, et capable d'ouvrir des dépôts de plusieurs millions de lignes."
   decouvrir: "Découvrir VYRON"
@@ -88,8 +97,8 @@ fr = {
   ]
   ia_eyebrow: "Intelligence artificielle"
   ia_titre: "Une IA puissante. Jamais obligatoire."
-  ia_lead: "Un assistant qui comprend plusieurs fichiers, explique, corrige, teste et documente. Un agent qui propose des modifications : vous les validez avant qu'elles ne s'appliquent."
-  ia_fonctions: ["Assistant de programmation" "Explication du code" "Génération de fonctions" "Correction d'erreurs" "Refactoring assisté" "Génération de tests" "Documentation automatique" "Analyse de projets" "Recherche dans tout le dépôt" "Compréhension multi-fichiers" "Agent de modification" "Validation avant application"]
+  ia_lead: "Un assistant qui lit vos fichiers, explique, corrige et teste. Des modifications par l'IA, à accepter ou refuser. Un agent qui mène une tâche seul : chaque commande attend votre accord, chaque changement se garde ou s'annule."
+  ia_fonctions: ["Assistant de programmation" "Explication du code" "Correction d'erreurs" "Modifier avec l'IA (Ctrl+Maj+I)" "Différences à accepter ou refuser" "Agent autonome" "Commandes soumises à votre accord" "Chaque changement annulable" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON" "Plus de vingt fournisseurs" "Gratuit, sans clé, pour commencer"]
   ia_fournisseurs: "Votre fournisseur, votre modèle"
   ia_confidentialite: "Aucun code n'est envoyé à un fournisseur externe sans votre autorisation explicite."
   assistant: {
@@ -405,6 +414,20 @@ fr = {
   phase: "Phase"
   en_cours: "En cours"
   a_venir: "À venir"
+  terminee: "Terminée"
+  fait_titre: "Déjà dans VYRON"
+  faits: [
+    ["Application native en Rust pour macOS, Windows et Linux" "Explorateur : créer, renommer, mettre à la corbeille" "Réglages complets, session reprise au démarrage" "35 thèmes, palette de commandes, guide F1"]
+    ["Coloration riche, minimap, défilement collant" "Plusieurs curseurs, sélection en colonnes" "Repliage du code, plan du fichier, aller au symbole" "Rechercher et remplacer, expressions régulières, dans tout le projet" "Éditeur divisé, aperçu Markdown, enregistrement automatique"]
+    ["Serveurs de langage : erreurs en direct et suggestions" "Aller à la définition, renommer un symbole" "Actions de code (Ctrl+.)" "Mise en forme à l'enregistrement"]
+    ["Terminal intégré : vrai shell, couleurs, onglets" "Liens vers les fichiers dans la sortie" "Tâches du projet : compiler, tester, lancer en une touche"]
+    ["Marge Git, statut des fichiers, différences" "Valider, changer de branche, récupérer, tirer, pousser" "Auteur de la ligne du curseur (blame)"]
+    ["Protocole DAP : lldb-dap, GDB, debugpy" "Points d'arrêt, pas à pas, pile d'appels" "Valeurs des variables au bout des lignes"]
+    []
+    ["Assistant : plus de vingt fournisseurs, Ollama en local, ou gratuit sans clé" "Modifier avec l'IA (Ctrl+Maj+I) : différences à accepter ou refuser" "Agent autonome : il lit, modifie, lance les tests ; chaque changement se garde ou s'annule" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON"]
+    []
+    ["Versions compilées à chaque modification : macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Tests automatisés, interface comprise"]
+  ]
   criteres_titre: "Prêt pour une première version professionnelle quand :"
   criteres: ["L'éditeur est pleinement fonctionnel" "Les projets s'ouvrent et se modifient" "Plusieurs langages sont utilisables" "L'autocomplétion et les diagnostics fonctionnent" "Le terminal est opérationnel" "Git est intégré" "La compilation et l'exécution sont possibles" "Le débogueur est utilisable" "Les extensions s'installent" "macOS, Windows et Linux sont pris en charge" "La stabilité et les performances sont validées" "L'audit Rust confirme l'architecture"]
   dec_eyebrow: "Décisions techniques"
@@ -428,7 +451,7 @@ fr = {
   liens_eco: [["Rythme" "le langage"] ["Facile" "le framework web"] ["RYFORGE" "le buildpack"]]
   liens_site: [["/legal" "Mentions légales"] ["/privacy" "Confidentialité"] ["/sitemap.xml" "Plan du site"] ["/manifest.webmanifest" "Application (PWA)"]]
   installer: "Installez ce site comme une application : il fonctionne aussi hors ligne."
-  statut: "En construction · Phase 1 sur 10"
+  statut: "En construction · 7 phases sur 10"
   fait_avec: "Site écrit en Rythme avec Facile"
   droits: "Tous droits réservés."
   haut: "Haut de page"
@@ -468,8 +491,8 @@ en = {
   fermer: "Close the menu"
   langue: "Language"
   github: "View on GitHub"
-  badge: "Phase 1"
-  badge_texte: "Foundations under construction"
+  badge: "7 / 10"
+  badge_texte: "Seven phases done: editor, languages, terminal, Git, debugger, AI"
   hero_sur: "The next-generation IDE"
   hero_lead: "A professional IDE written <strong>exclusively in Rust</strong>. Its own editing engine, its own extensions, a terminal, Git, a debugger and built-in artificial intelligence — fast, stable, offline, and able to open repositories of several million lines."
   decouvrir: "Discover VYRON"
@@ -539,8 +562,8 @@ en = {
   ]
   ia_eyebrow: "Artificial intelligence"
   ia_titre: "Powerful AI. Never mandatory."
-  ia_lead: "An assistant that understands several files, explains, fixes, tests and documents. An agent that proposes changes: you approve them before they are applied."
-  ia_fonctions: ["Programming assistant" "Code explanation" "Function generation" "Error fixing" "Assisted refactoring" "Test generation" "Automatic documentation" "Project analysis" "Search across the repository" "Multi-file understanding" "Editing agent" "Approval before applying"]
+  ia_lead: "An assistant that reads your files, explains, fixes and tests. Edits by the AI, to accept or reject. An agent that carries out a task on its own: every command waits for your approval, every change can be kept or undone."
+  ia_fonctions: ["Programming assistant" "Code explanation" "Error fixing" "Edit with AI (Ctrl+Shift+I)" "Diffs to accept or reject" "Autonomous agent" "Commands wait for your approval" "Every change can be undone" "Tokens and price of every answer" "Ollama models downloaded from VYRON" "More than twenty providers" "Free, with no key, to start"]
   ia_fournisseurs: "Your provider, your model"
   ia_confidentialite: "No code is ever sent to an external provider without your explicit permission."
   assistant: {
@@ -856,6 +879,20 @@ en = {
   phase: "Phase"
   en_cours: "In progress"
   a_venir: "Upcoming"
+  terminee: "Done"
+  fait_titre: "Already in VYRON"
+  faits: [
+    ["A native Rust application for macOS, Windows and Linux" "Explorer: create, rename, move to the trash" "Complete settings, session restored on launch" "35 themes, command palette, F1 guide"]
+    ["Rich highlighting, minimap, sticky scroll" "Multiple cursors, column selection" "Code folding, file outline, go to symbol" "Find and replace, regular expressions, across the project" "Split editor, Markdown preview, auto save"]
+    ["Language servers: live errors and suggestions" "Go to definition, rename a symbol" "Code actions (Ctrl+.)" "Format on save"]
+    ["Built-in terminal: a real shell, colors, tabs" "Links to files in the output" "Project tasks: build, test, run with one key"]
+    ["Git gutter, file status, diffs" "Commit, switch branches, fetch, pull, push" "Author of the cursor line (blame)"]
+    ["DAP protocol: lldb-dap, GDB, debugpy" "Breakpoints, stepping, call stack" "Variable values at the end of lines"]
+    []
+    ["Assistant: more than twenty providers, Ollama locally, or free with no key" "Edit with AI (Ctrl+Shift+I): diffs to accept or reject" "Autonomous agent: it reads, edits, runs the tests; every change can be kept or undone" "Tokens and price of every answer" "Ollama models downloaded from VYRON"]
+    []
+    ["Builds on every change: macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Automated tests, the interface included"]
+  ]
   criteres_titre: "Ready for a first professional release when:"
   criteres: ["The editor is fully functional" "Projects can be opened and edited" "Several languages are usable" "Autocompletion and diagnostics work" "The terminal is operational" "Git is built in" "Building and running are possible" "The debugger is usable" "Extensions can be installed" "macOS, Windows and Linux are supported" "Stability and performance are validated" "The Rust audit confirms the architecture"]
   dec_eyebrow: "Technical decisions"
@@ -879,7 +916,7 @@ en = {
   liens_eco: [["Rythme" "the language"] ["Facile" "the web framework"] ["RYFORGE" "the buildpack"]]
   liens_site: [["/legal" "Legal notice"] ["/privacy" "Privacy"] ["/sitemap.xml" "Sitemap"] ["/manifest.webmanifest" "App (PWA)"]]
   installer: "Install this site as an app: it works offline too."
-  statut: "Under construction · Phase 1 of 10"
+  statut: "Under construction · 7 phases of 10"
   fait_avec: "Site written in Rythme with Facile"
   droits: "All rights reserved."
   haut: "Back to top"
@@ -919,8 +956,8 @@ es = {
   fermer: "Cerrar el menú"
   langue: "Idioma"
   github: "Ver en GitHub"
-  badge: "Fase 1"
-  badge_texte: "Cimientos en construcción"
+  badge: "7 / 10"
+  badge_texte: "Siete fases terminadas: editor, lenguajes, terminal, Git, depurador, IA"
   hero_sur: "El IDE de nueva generación"
   hero_lead: "Un IDE profesional escrito <strong>exclusivamente en Rust</strong>. Su propio motor de edición, sus propias extensiones, un terminal, Git, un depurador e inteligencia artificial integrada — rápido, estable, sin conexión y capaz de abrir repositorios de varios millones de líneas."
   decouvrir: "Descubrir VYRON"
@@ -990,8 +1027,8 @@ es = {
   ]
   ia_eyebrow: "Inteligencia artificial"
   ia_titre: "Una IA potente. Nunca obligatoria."
-  ia_lead: "Un asistente que entiende varios archivos, explica, corrige, prueba y documenta. Un agente que propone cambios: los validas antes de que se apliquen."
-  ia_fonctions: ["Asistente de programación" "Explicación del código" "Generación de funciones" "Corrección de errores" "Refactorización asistida" "Generación de pruebas" "Documentación automática" "Análisis de proyectos" "Búsqueda en todo el repositorio" "Comprensión multiarchivo" "Agente de modificación" "Validación antes de aplicar"]
+  ia_lead: "Un asistente que lee tus archivos, explica, corrige y prueba. Cambios hechos por la IA, para aceptar o rechazar. Un agente que lleva a cabo una tarea solo: cada comando espera tu permiso, cada cambio se conserva o se deshace."
+  ia_fonctions: ["Asistente de programación" "Explicación del código" "Corrección de errores" "Modificar con la IA (Ctrl+Mayús+I)" "Diferencias para aceptar o rechazar" "Agente autónomo" "Comandos con tu permiso" "Cada cambio se puede deshacer" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON" "Más de veinte proveedores" "Gratis, sin clave, para empezar"]
   ia_fournisseurs: "Tu proveedor, tu modelo"
   ia_confidentialite: "Ningún código se envía a un proveedor externo sin tu autorización explícita."
   assistant: {
@@ -1307,6 +1344,20 @@ es = {
   phase: "Fase"
   en_cours: "En curso"
   a_venir: "Próximamente"
+  terminee: "Terminada"
+  fait_titre: "Ya en VYRON"
+  faits: [
+    ["Una aplicación nativa en Rust para macOS, Windows y Linux" "Explorador: crear, renombrar, mover a la papelera" "Ajustes completos, sesión recuperada al arrancar" "35 temas, paleta de comandos, guía F1"]
+    ["Resaltado rico, minimapa, desplazamiento fijo" "Varios cursores, selección en columnas" "Plegado de código, esquema del archivo, ir al símbolo" "Buscar y reemplazar, expresiones regulares, en todo el proyecto" "Editor dividido, vista previa de Markdown, guardado automático"]
+    ["Servidores de lenguaje: errores en directo y sugerencias" "Ir a la definición, renombrar un símbolo" "Acciones de código (Ctrl+.)" "Formato al guardar"]
+    ["Terminal integrado: un shell real, colores, pestañas" "Enlaces a los archivos en la salida" "Tareas del proyecto: compilar, probar, ejecutar con una tecla"]
+    ["Margen de Git, estado de los archivos, diferencias" "Confirmar, cambiar de rama, traer, bajar, subir" "Autor de la línea del cursor (blame)"]
+    ["Protocolo DAP: lldb-dap, GDB, debugpy" "Puntos de interrupción, paso a paso, pila de llamadas" "Valores de las variables al final de las líneas"]
+    []
+    ["Asistente: más de veinte proveedores, Ollama en local, o gratis sin clave" "Modificar con la IA (Ctrl+Mayús+I): diferencias para aceptar o rechazar" "Agente autónomo: lee, modifica, ejecuta las pruebas; cada cambio se conserva o se deshace" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON"]
+    []
+    ["Versiones compiladas con cada cambio: macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Pruebas automáticas, la interfaz incluida"]
+  ]
   criteres_titre: "Listo para una primera versión profesional cuando:"
   criteres: ["El editor es plenamente funcional" "Los proyectos se abren y se modifican" "Varios lenguajes son utilizables" "El autocompletado y los diagnósticos funcionan" "El terminal está operativo" "Git está integrado" "La compilación y la ejecución son posibles" "El depurador es utilizable" "Las extensiones se instalan" "macOS, Windows y Linux son compatibles" "La estabilidad y el rendimiento están validados" "La auditoría Rust confirma la arquitectura"]
   dec_eyebrow: "Decisiones técnicas"
@@ -1330,7 +1381,7 @@ es = {
   liens_eco: [["Rythme" "el lenguaje"] ["Facile" "el framework web"] ["RYFORGE" "el buildpack"]]
   liens_site: [["/legal" "Aviso legal"] ["/privacy" "Privacidad"] ["/sitemap.xml" "Mapa del sitio"] ["/manifest.webmanifest" "Aplicación (PWA)"]]
   installer: "Instala este sitio como una aplicación: también funciona sin conexión."
-  statut: "En construcción · Fase 1 de 10"
+  statut: "En construcción · 7 fases de 10"
   fait_avec: "Sitio escrito en Rythme con Facile"
   droits: "Todos los derechos reservados."
   haut: "Volver arriba"
