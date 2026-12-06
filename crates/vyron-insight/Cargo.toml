@@ -1,0 +1,18 @@
+[package]
+name = "vyron-insight"
+description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most (Code Radar, Hotspots)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-filesystem.workspace = true
+vyron-git.workspace = true
+regex.workspace = true
+
+[lints]
+workspace = true

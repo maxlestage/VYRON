@@ -2516,3 +2516,44 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("requirements.txt"));
 }
+
+#[test]
+fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
+    let dir = temp("radar");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    // TODO: read the arguments\n    run(); // FIXME: too slow\n}\n",
+    )
+    .unwrap();
+    // Built here, so that this file holds no real-looking token.
+    let token = format!("ghp_{}", "Zq8Xw2Lm4N".repeat(4));
+    std::fs::write(dir.join("config.toml"), format!("token = \"{token}\"\n")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::R);
+    h.run();
+    settle(&mut h);
+    h.run();
+    let radar = h.state().radar.radar.as_ref().expect("read");
+    assert_eq!(radar.markers.len(), 2);
+    h.get_by_label("Notes (2)");
+    h.get_by_value("src/main.rs");
+    h.get_by_label("read the arguments");
+    h.get_by_label("too slow");
+    // The secrets: only the start of the token is shown.
+    h.get_by_label("Secrets (1)").click();
+    h.run();
+    h.get_by_value("GitHub token");
+    h.get_by_value("ghp_Zq8X…");
+    assert!(h.query_by_value(&token).is_none());
+    h.get_by_value("Out of Git");
+    // A click opens the line.
+    h.get_by_label("config.toml:1").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().radar.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("config.toml"));
+}

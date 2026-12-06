@@ -4419,6 +4419,15 @@ name = "vyron-git"
 version = "0.1.0"
 
 [[package]]
+name = "vyron-insight"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "vyron-filesystem",
+ "vyron-git",
+]
+
+[[package]]
 name = "vyron-lsp"
 version = "0.1.0"
 dependencies = [
@@ -4473,6 +4482,7 @@ dependencies = [
  "vyron-extensions",
  "vyron-filesystem",
  "vyron-git",
+ "vyron-insight",
  "vyron-lsp",
  "vyron-nvim",
  "vyron-settings",

@@ -141,6 +141,10 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 `Ctrl+Alt+G` (ou *Affichage › Dependency Guardian*) lit les manifestes du projet et leurs fichiers de verrouillage — Cargo (espaces de travail compris), npm, Python (`requirements.txt`, `pyproject.toml`, Poetry, uv) et Go — et liste chaque dépendance avec la version vraiment utilisée ; un clic sur son nom ouvre le manifeste à sa ligne. « Vérifier en ligne » demande aux registres (crates.io, npm, PyPI, le proxy Go) leur dernière version et à [OSV.dev](https://osv.dev) les vulnérabilités connues des versions utilisées, avec leur gravité et la version qui les corrige. Seuls les noms et les versions partent, jamais le code. Une mise à jour qui peut casser le code (`1.x` → `2.0`, `0.3` → `0.4`) est en orange.
 
+### Code Radar
+
+`Ctrl+Alt+R` (ou *Affichage › Code Radar*) lit tout le projet et rassemble les notes laissées dans les commentaires — `TODO`, `FIXME`, `HACK`, `XXX`, `BUG` — avec qui les a écrites et quand, d'après `git blame` ; « Les plus anciennes » les trie de la plus oubliée à la plus récente. Le mot doit ouvrir le commentaire (`// TODO: …`, `# FIXME …`) : une citation au milieu d'une phrase ou dans une chaîne ne compte pas. L'onglet **Secrets** cherche les clés et jetons oubliés dans le code (AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, Hugging Face, npm…), les clés privées, les mots de passe dans une adresse ou en clair ; seuls leurs premiers caractères sont affichés, et un secret dans un fichier suivi par Git est signalé : il est dans l'historique, il faut le révoquer.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

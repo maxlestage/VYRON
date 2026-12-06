@@ -18,6 +18,26 @@ pub const INFO: &str = "\u{EA74}";
 pub const SPARKLE: &str = "\u{EC10}";
 /// A shield (`workspace-trusted`): Dependency Guardian.
 pub const SHIELD: &str = "\u{EBC1}";
+/// A radio tower (`radio-tower`): Code Radar.
+pub const RADAR: &str = "\u{EB34}";
+/// A key (`key`): a secret.
+pub const KEY: &str = "\u{EB11}";
+/// A flame (`flame`): Hotspots.
+pub const FLAME: &str = "\u{EAF2}";
+/// A hierarchy (`type-hierarchy`): Project Graph.
+pub const GRAPH: &str = "\u{EBB9}";
+/// A note (`note`): Project Memory.
+pub const NOTE: &str = "\u{EB26}";
+/// A pin (`pinned`): a note on a line.
+pub const PINNED: &str = "\u{EBA0}";
+/// An action (`github-action`): Visual Pipeline.
+pub const PIPELINE: &str = "\u{EAFF}";
+/// A map (`map`): Code Tours.
+pub const MAP: &str = "\u{EC05}";
+/// A pulse (`pulse`): Performance Observatory.
+pub const PULSE: &str = "\u{EB31}";
+/// A regular expression (`regex`): Regex Lab.
+pub const REGEX: &str = "\u{EB38}";
 pub const BOOK: &str = "\u{EAA4}";
 pub const TOOLS: &str = "\u{EB6D}";
 pub const INSPECT: &str = "\u{EBD1}";

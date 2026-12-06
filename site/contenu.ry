@@ -54,7 +54,7 @@ fr = {
     "/tools": ["Outils" "Terminal · Git · Débogueur" "Les outils du quotidien, intégrés pour de vrai." "Un terminal qui orchestre vos shells, un Git complet écrit en Rust et un débogueur professionnel par le Debug Adapter Protocol."]
     "/ai": ["IA" "Intelligence artificielle" "Une IA puissante. Jamais obligatoire." "Un assistant qui comprend tout le dépôt et un agent qui mène une tâche seul. Locale ou distante, elle reste sous votre contrôle."]
     "/extensions": ["Extensions" "Extensions" "Un écosystème à lui, isolé par WebAssembly." "Chaque extension tourne dans un bac à sable Wasmtime, avec les seules permissions que vous accordez, et un SDK Rust officiel pour les créer."]
-    "/exclusives": ["Exclusivités" "Exclusivités" "Huit fonctionnalités que personne d'autre n'a." "Project Graph, Code Timeline, Performance Observatory, Project Memory… ce qui fait de VYRON bien plus qu'un éditeur."]
+    "/exclusives": ["Exclusivités" "Exclusivités" "Des fonctionnalités que personne d'autre n'a." "Project Graph, Code Timeline, Performance Observatory, Project Memory… ce qui fait de VYRON bien plus qu'un éditeur."]
     "/architecture": ["Architecture" "100 % Rust" "Une seule langue, de l'interface au débogueur." "Un monorepo de vingt crates aux responsabilités claires, des dépendances auditées et des choix techniques assumés."]
     "/performance": ["Performances" "Performances" "Rapide, même sur des millions de lignes." "Des objectifs mesurés sur des machines de référence : une interface en moins de deux secondes et une saisie sans latence."]
     "/security": ["Sécurité" "Sécurité et confidentialité" "Vos données restent chez vous." "Sans compte, sans connexion permanente, des extensions isolées et aucun code envoyé sans votre accord."]
@@ -72,7 +72,7 @@ fr = {
     ["Faut-il un compte ou une connexion ?" "Non. VYRON s'utilise sans compte obligatoire et sans connexion permanente. Les fonctions locales marchent hors ligne."]
     ["Quels langages seront pris en charge ?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS et SQL, avec un support avancé, plus RYTHME, intégré nativement. Les serveurs de langage (LSP) sont pilotés par un moteur Rust."]
     ["Comment fonctionnent les extensions ?" "Elles sont compilées en WebAssembly et isolées par Wasmtime. Chacune déclare ses permissions, elles sont signées et vérifiées, et un SDK Rust officiel permet d'en créer."]
-    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline et Dependency Guardian ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
+    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline, Dependency Guardian et Code Radar ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
     ["Quelle est sa licence ?" "Propriétaire : tous droits réservés. Le code source est public pour être lu, mais aucune licence d'utilisation, de copie ou de redistribution n'est accordée sans autorisation écrite."]
     ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
@@ -251,6 +251,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "radar" titre: "Code Radar" texte: "Les TODO et FIXME du projet, datés par Git, et les secrets oubliés dans le code : une clé déjà validée est signalée." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "bouclier" titre: "Dependency Guardian" texte: "Les dépendances du projet, leurs mises à jour et leurs vulnérabilités connues, vérifiées sur OSV : seuls les noms et les versions partent." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "horloge" titre: "Code Timeline" texte: "L'histoire de chaque fichier sur une frise : commits Git et enregistrements locaux, comparés et restaurables." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "eclair" titre: "Neovim, si vous le voulez" texte: "Votre Neovim et tous ses plugins, fluide comme Neovide : défilement, curseur à traînée, ombres, serveur distant, WSL, thème." chemin: "/extensions" ancre: "extensions"}
@@ -390,7 +391,7 @@ en = {
     "/tools": ["Tools" "Terminal · Git · Debugger" "Everyday tools, truly built in." "A terminal that orchestrates your shells, a complete Git written in Rust and a professional debugger through the Debug Adapter Protocol."]
     "/ai": ["AI" "Artificial intelligence" "Powerful AI. Never required." "An assistant that understands the whole repository and an agent that carries out a task on its own. Local or remote, it stays under your control."]
     "/extensions": ["Extensions" "Extensions" "An ecosystem of its own, isolated by WebAssembly." "Every extension runs in a Wasmtime sandbox, with only the permissions you grant, and an official Rust SDK to build them."]
-    "/exclusives": ["Exclusives" "Exclusives" "Eight features no one else has." "Project Graph, Code Timeline, Performance Observatory, Project Memory… what makes VYRON far more than an editor."]
+    "/exclusives": ["Exclusives" "Exclusives" "Features no one else has." "Project Graph, Code Timeline, Performance Observatory, Project Memory… what makes VYRON far more than an editor."]
     "/architecture": ["Architecture" "100% Rust" "One language, from the interface to the debugger." "A monorepo of twenty crates with clear responsibilities, audited dependencies and deliberate technical choices."]
     "/performance": ["Performance" "Performance" "Fast, even on millions of lines." "Goals measured on reference machines: an interface in under two seconds and typing with no lag."]
     "/security": ["Security" "Security and privacy" "Your data stays with you." "No account, no permanent connection, isolated extensions and no code sent without your consent."]
@@ -408,7 +409,7 @@ en = {
     ["Do I need an account or a connection?" "No. VYRON works with no mandatory account and no permanent connection. Local features work offline."]
     ["Which languages will be supported?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS and SQL, with advanced support, plus RYTHME, built in natively. Language servers (LSP) are driven by a Rust engine."]
     ["How do extensions work?" "They are compiled to WebAssembly and isolated by Wasmtime. Each one declares its permissions, they are signed and verified, and an official Rust SDK lets you build them."]
-    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline and Dependency Guardian; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
+    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline, Dependency Guardian and Code Radar; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
     ["What is its license?" "Proprietary: all rights reserved. The source code is public to be read, but no license to use, copy or redistribute it is granted without written permission."]
     ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
   ]
@@ -587,6 +588,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "radar" titre: "Code Radar" texte: "The TODOs and FIXMEs of the project, dated by Git, and the secrets forgotten in the code: a key already committed is flagged." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "bouclier" titre: "Dependency Guardian" texte: "The dependencies of the project, their updates and their known vulnerabilities, checked on OSV: only names and versions leave." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "horloge" titre: "Code Timeline" texte: "The story of each file on one line: Git commits and local saves, compared and restorable." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "eclair" titre: "Neovim, if you want it" texte: "Your Neovim and all its plugins, as smooth as Neovide: scrolling, a trailing cursor, shadows, a remote server, WSL, themes." chemin: "/extensions" ancre: "extensions"}
@@ -726,7 +728,7 @@ es = {
     "/tools": ["Herramientas" "Terminal · Git · Depurador" "Las herramientas de cada día, integradas de verdad." "Un terminal que orquesta tus shells, un Git completo escrito en Rust y un depurador profesional mediante el Debug Adapter Protocol."]
     "/ai": ["IA" "Inteligencia artificial" "Una IA potente. Nunca obligatoria." "Un asistente que entiende todo el repositorio y un agente que lleva a cabo una tarea solo. Local o remota, sigue bajo tu control."]
     "/extensions": ["Extensiones" "Extensiones" "Un ecosistema propio, aislado por WebAssembly." "Cada extensión se ejecuta en un sandbox Wasmtime, con solo los permisos que concedes, y un SDK oficial en Rust para crearlas."]
-    "/exclusives": ["Exclusivas" "Exclusivas" "Ocho funciones que nadie más tiene." "Project Graph, Code Timeline, Performance Observatory, Project Memory… lo que hace de VYRON mucho más que un editor."]
+    "/exclusives": ["Exclusivas" "Exclusivas" "Funciones que nadie más tiene." "Project Graph, Code Timeline, Performance Observatory, Project Memory… lo que hace de VYRON mucho más que un editor."]
     "/architecture": ["Arquitectura" "100 % Rust" "Un solo lenguaje, de la interfaz al depurador." "Un monorepo de veinte crates con responsabilidades claras, dependencias auditadas y decisiones técnicas asumidas."]
     "/performance": ["Rendimiento" "Rendimiento" "Rápido, incluso con millones de líneas." "Objetivos medidos en máquinas de referencia: una interfaz en menos de dos segundos y una escritura sin latencia."]
     "/security": ["Seguridad" "Seguridad y privacidad" "Tus datos se quedan contigo." "Sin cuenta, sin conexión permanente, extensiones aisladas y ningún código enviado sin tu permiso."]
@@ -744,7 +746,7 @@ es = {
     ["¿Hace falta una cuenta o una conexión?" "No. VYRON se usa sin cuenta obligatoria y sin conexión permanente. Las funciones locales funcionan sin conexión."]
     ["¿Qué lenguajes se admitirán?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS y SQL, con soporte avanzado, además de RYTHME, integrado de forma nativa. Los servidores de lenguaje (LSP) los dirige un motor en Rust."]
     ["¿Cómo funcionan las extensiones?" "Se compilan a WebAssembly y las aísla Wasmtime. Cada una declara sus permisos, están firmadas y verificadas, y un SDK oficial en Rust permite crearlas."]
-    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline y Dependency Guardian; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
+    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline, Dependency Guardian y Code Radar; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
     ["¿Cuál es su licencia?" "Propietaria: todos los derechos reservados. El código fuente es público para leerlo, pero no se concede ninguna licencia de uso, copia o redistribución sin permiso por escrito."]
     ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
@@ -923,6 +925,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "radar" titre: "Code Radar" texte: "Los TODO y FIXME del proyecto, fechados por Git, y los secretos olvidados en el código: una clave ya confirmada se señala." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "bouclier" titre: "Dependency Guardian" texte: "Las dependencias del proyecto, sus actualizaciones y sus vulnerabilidades conocidas, comprobadas en OSV: solo salen nombres y versiones." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "horloge" titre: "Code Timeline" texte: "La historia de cada archivo en una línea: commits de Git y guardados locales, comparados y restaurables." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "eclair" titre: "Neovim, si lo quieres" texte: "Tu Neovim y todos sus plugins, fluido como Neovide: desplazamiento, cursor con estela, sombras, servidor remoto, WSL, temas." chemin: "/extensions" ancre: "extensions"}

@@ -218,6 +218,8 @@ pub struct Workbench {
     pub timeline: crate::timeline::TimelineState,
     /// Dependency Guardian.
     pub guardian: crate::guardian::GuardianState,
+    /// Code Radar.
+    pub radar: crate::radar::RadarState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -349,6 +351,7 @@ impl Workbench {
             nvim: Default::default(),
             timeline: Default::default(),
             guardian: Default::default(),
+            radar: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -489,6 +492,7 @@ impl Workbench {
             || self.search.is_busy()
             || self.timeline.loading()
             || self.guardian.checking()
+            || self.radar.scanning()
     }
 
     /// Files being read or written by the files thread.
@@ -1262,6 +1266,7 @@ impl Workbench {
             }
             CommandId::ShowTimeline => self.show_timeline(),
             CommandId::ShowDependencies => self.show_dependencies(),
+            CommandId::ShowRadar => self.show_radar(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {
@@ -1583,6 +1588,7 @@ impl Workbench {
         self.nvim_poll();
         self.timeline_poll();
         self.guardian_poll();
+        self.radar_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);

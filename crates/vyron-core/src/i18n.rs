@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 130],
+    pub commands: [&'static str; 131],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1080,6 +1080,54 @@ pub struct Strings {
     pub dg_checked: &'static str,
     /// Open the manifest at the line.
     pub dg_open: &'static str,
+    /// Code Radar: its title.
+    pub rd_title: &'static str,
+    /// Code Radar: while it reads.
+    pub rd_scanning: &'static str,
+    /// Code Radar: what was read.
+    pub rd_summary: &'static str,
+    /// Code Radar: the project was too big.
+    pub rd_cut: &'static str,
+    /// Code Radar: the tab of the notes.
+    pub rd_notes: &'static str,
+    /// Code Radar: the tab of the secrets.
+    pub rd_secrets: &'static str,
+    /// Code Radar: no notes.
+    pub rd_no_notes: &'static str,
+    /// Code Radar: no secrets.
+    pub rd_no_secrets: &'static str,
+    /// Code Radar: notes grouped by file.
+    pub rd_by_file: &'static str,
+    /// Code Radar: oldest notes first.
+    pub rd_oldest: &'static str,
+    /// Code Radar: a note not committed yet.
+    pub rd_not_committed: &'static str,
+    /// Code Radar: what the secrets tab is.
+    pub rd_secrets_help: &'static str,
+    /// Code Radar: a secret in a file in Git.
+    pub rd_in_git: &'static str,
+    /// Code Radar: why a secret in Git is serious.
+    pub rd_in_git_help: &'static str,
+    /// Code Radar: a secret in a file out of Git.
+    pub rd_local: &'static str,
+    /// Code Radar: a value that may be a secret.
+    pub rd_maybe: &'static str,
+    /// Code Radar: the key of a service.
+    pub rd_key: &'static str,
+    /// Code Radar: a token of a service.
+    pub rd_token: &'static str,
+    /// Code Radar: the address of a webhook.
+    pub rd_webhook: &'static str,
+    /// Code Radar: a private key.
+    pub rd_private_key: &'static str,
+    /// Code Radar: a password in an address.
+    pub rd_password_url: &'static str,
+    /// Code Radar: a password in clear.
+    pub rd_password_clear: &'static str,
+    /// Code Radar: a JSON Web Token.
+    pub rd_jwt: &'static str,
+    /// The guide: Code Radar.
+    pub gi_radar: &'static str,
     /// The two texts compared are the same.
     pub tl_same: &'static str,
     /// Label: local history.
@@ -1440,6 +1488,7 @@ pub static FR: Strings = Strings {
         "Git : voir les différences du fichier",
         "Code Timeline : l'historique du fichier",
         "Dependency Guardian : les dépendances du projet",
+        "Code Radar : les TODO et les secrets du projet",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
         "Git : changer de branche…",
@@ -2082,6 +2131,30 @@ Alt+Maj+glisser : sélection en colonne
     dg_reload: "Relire les manifestes",
     dg_checked: "Vérifié {}",
     dg_open: "Ouvrir le manifeste à cette ligne",
+    rd_title: "Code Radar",
+    rd_scanning: "Lecture du projet…",
+    rd_summary: "{} fichiers lus",
+    rd_cut: "projet trop grand : lu en partie",
+    rd_notes: "Notes ({})",
+    rd_secrets: "Secrets ({})",
+    rd_no_notes: "Aucun TODO, FIXME ni HACK dans le code.",
+    rd_no_secrets: "Aucun secret trouvé dans le code.",
+    rd_by_file: "Par fichier",
+    rd_oldest: "Les plus anciennes",
+    rd_not_committed: "pas encore validée",
+    rd_secrets_help: "Clés, jetons et mots de passe écrits dans le code. Seuls leurs premiers caractères sont affichés.",
+    rd_in_git: "Dans Git : il est dans l'historique, révoquez-le",
+    rd_in_git_help: "Retirer la ligne ne suffit pas : le secret reste dans les commits passés, et chez tous ceux qui ont le dépôt. Révoquez-le auprès du service et créez-en un nouveau, gardé hors du code (variable d'environnement, fichier ignoré par Git).",
+    rd_local: "Hors de Git",
+    rd_maybe: "peut-être",
+    rd_key: "Clé {}",
+    rd_token: "Jeton {}",
+    rd_webhook: "Webhook {}",
+    rd_private_key: "Clé privée",
+    rd_password_url: "Mot de passe dans une adresse",
+    rd_password_clear: "Mot de passe en clair",
+    rd_jwt: "Jeton JWT",
+    gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
     d_local_history: "Garde sur cet ordinateur une copie de chaque version enregistrée (les 60 dernières par fichier), pour Code Timeline.",
@@ -2304,6 +2377,7 @@ pub static EN: Strings = Strings {
         "Git: Show File Changes",
         "Code Timeline: File History",
         "Dependency Guardian: Project Dependencies",
+        "Code Radar: TODOs and Secrets of the Project",
         "Git: Revert Change at Caret",
         "Git: Refresh",
         "Git: Switch Branch…",
@@ -2946,6 +3020,30 @@ Escape: back to one caret",
     dg_reload: "Read the manifests again",
     dg_checked: "Checked {}",
     dg_open: "Open the manifest at this line",
+    rd_title: "Code Radar",
+    rd_scanning: "Reading the project…",
+    rd_summary: "{} files read",
+    rd_cut: "project too big: partly read",
+    rd_notes: "Notes ({})",
+    rd_secrets: "Secrets ({})",
+    rd_no_notes: "No TODO, FIXME or HACK in the code.",
+    rd_no_secrets: "No secret found in the code.",
+    rd_by_file: "By file",
+    rd_oldest: "Oldest first",
+    rd_not_committed: "not committed yet",
+    rd_secrets_help: "Keys, tokens and passwords written in the code. Only their first characters are shown.",
+    rd_in_git: "In Git: it is in the history, revoke it",
+    rd_in_git_help: "Removing the line is not enough: the secret stays in past commits, and with everyone who has the repository. Revoke it with the service and make a new one, kept out of the code (environment variable, file ignored by Git).",
+    rd_local: "Out of Git",
+    rd_maybe: "maybe",
+    rd_key: "{} key",
+    rd_token: "{} token",
+    rd_webhook: "{} webhook",
+    rd_private_key: "Private key",
+    rd_password_url: "Password in an address",
+    rd_password_clear: "Password in clear",
+    rd_jwt: "JSON Web Token",
+    gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
     d_local_history: "Keeps on this computer a copy of each version saved (the last 60 of each file), for the Code Timeline.",
@@ -3168,6 +3266,7 @@ pub static ES: Strings = Strings {
         "Git: ver las diferencias del archivo",
         "Code Timeline: historial del archivo",
         "Dependency Guardian: dependencias del proyecto",
+        "Code Radar: los TODO y los secretos del proyecto",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
         "Git: cambiar de rama…",
@@ -3810,6 +3909,30 @@ Esc: volver a un solo cursor",
     dg_reload: "Volver a leer los manifiestos",
     dg_checked: "Comprobado {}",
     dg_open: "Abrir el manifiesto en esta línea",
+    rd_title: "Code Radar",
+    rd_scanning: "Leyendo el proyecto…",
+    rd_summary: "{} archivos leídos",
+    rd_cut: "proyecto demasiado grande: leído en parte",
+    rd_notes: "Notas ({})",
+    rd_secrets: "Secretos ({})",
+    rd_no_notes: "Ningún TODO, FIXME ni HACK en el código.",
+    rd_no_secrets: "Ningún secreto encontrado en el código.",
+    rd_by_file: "Por archivo",
+    rd_oldest: "Las más antiguas",
+    rd_not_committed: "aún sin confirmar",
+    rd_secrets_help: "Claves, tokens y contraseñas escritos en el código. Solo se muestran sus primeros caracteres.",
+    rd_in_git: "En Git: está en el historial, revócalo",
+    rd_in_git_help: "Quitar la línea no basta: el secreto queda en los commits pasados y en todos los que tienen el repositorio. Revócalo en el servicio y crea uno nuevo, fuera del código (variable de entorno, archivo ignorado por Git).",
+    rd_local: "Fuera de Git",
+    rd_maybe: "quizá",
+    rd_key: "Clave de {}",
+    rd_token: "Token de {}",
+    rd_webhook: "Webhook de {}",
+    rd_private_key: "Clave privada",
+    rd_password_url: "Contraseña en una dirección",
+    rd_password_clear: "Contraseña en claro",
+    rd_jwt: "Token JWT",
+    gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",
     d_local_history: "Guarda en este ordenador una copia de cada versión guardada (las 60 últimas de cada archivo), para Code Timeline.",

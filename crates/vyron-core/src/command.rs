@@ -206,6 +206,9 @@ pub enum CommandId {
     /// Dependency Guardian: the dependencies of the project, and, when
     /// asked, their updates and known vulnerabilities.
     ShowDependencies,
+    /// Code Radar: the TODO and FIXME of the project with their age, and the
+    /// secrets forgotten in the code.
+    ShowRadar,
     /// Put back the lines of the last commit in place of the block at the caret.
     RevertChange,
     /// Read the state of the repository again.
@@ -287,7 +290,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 130] = [
+    pub const ALL: [CommandId; 131] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -381,6 +384,7 @@ impl CommandId {
         CommandId::GitDiff,
         CommandId::ShowTimeline,
         CommandId::ShowDependencies,
+        CommandId::ShowRadar,
         CommandId::RevertChange,
         CommandId::GitRefresh,
         CommandId::GitSwitchBranch,
@@ -516,6 +520,7 @@ impl CommandId {
             CommandId::GitDiff => "git.diff",
             CommandId::ShowTimeline => "file.timeline",
             CommandId::ShowDependencies => "project.dependencies",
+            CommandId::ShowRadar => "project.radar",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
             CommandId::GitSwitchBranch => "git.switch_branch",
@@ -609,6 +614,7 @@ impl CommandId {
             CommandId::ToggleNeovim => "Mod+Alt+N",
             CommandId::ShowTimeline => "Mod+Alt+T",
             CommandId::ShowDependencies => "Mod+Alt+G",
+            CommandId::ShowRadar => "Mod+Alt+R",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             // Alt+\ writes a character on a Mac.

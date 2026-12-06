@@ -174,6 +174,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowDependencies],
     },
     Topic {
+        icon: icons::RADAR,
+        title: |t| t.rd_title,
+        intro: |t| t.gi_radar,
+        commands: &[C::ShowRadar],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

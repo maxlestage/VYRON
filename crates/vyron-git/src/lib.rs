@@ -307,6 +307,56 @@ impl Repo {
         Some(blame::parse(&String::from_utf8_lossy(&out.stdout)))
     }
 
+    /// Who wrote each line of a file as it is on the disk: the lines not
+    /// committed yet have the commit `0000…`. `None` for a file Git does
+    /// not know.
+    pub fn blame_worktree(&self, path: &Path) -> Option<Blame> {
+        let rel = self.relative(path)?;
+        let mut c = self.command();
+        c.args(["blame", "--porcelain", "--", &slash(&rel)]);
+        let out = run(c).ok()?;
+        Some(blame::parse(&String::from_utf8_lossy(&out.stdout)))
+    }
+
+    /// The files in Git, relative to the root.
+    pub fn tracked(&self) -> std::collections::HashSet<PathBuf> {
+        let mut c = self.command();
+        c.args(["ls-files", "-z"]);
+        run(c)
+            .map(|out| {
+                String::from_utf8_lossy(&out.stdout)
+                    .split('\0')
+                    .filter(|p| !p.is_empty())
+                    .map(PathBuf::from)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// How many commits changed each file in the last `days` days (paths
+    /// relative to the root, as they were named then).
+    pub fn churn(&self, days: u32) -> std::collections::HashMap<PathBuf, usize> {
+        let mut c = self.command();
+        c.args([
+            "log",
+            &format!("--since={days}.days"),
+            "--no-renames",
+            "--name-only",
+            "--format=",
+            "-z",
+        ]);
+        let mut map = std::collections::HashMap::new();
+        if let Ok(out) = run(c) {
+            for p in String::from_utf8_lossy(&out.stdout)
+                .split(['\0', '\n'])
+                .filter(|p| !p.is_empty())
+            {
+                *map.entry(PathBuf::from(p)).or_insert(0) += 1;
+            }
+        }
+        map
+    }
+
     /// The commits that changed a file, the newest first, following it
     /// through its renames: at most `limit`.
     pub fn file_log(&self, path: &Path, limit: usize) -> Vec<FileCommit> {
