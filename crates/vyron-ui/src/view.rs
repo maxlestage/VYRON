@@ -226,6 +226,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::color_studio::window(wb, &ctx, t, &colors);
     crate::changelog_writer::window(wb, &ctx, t, &colors);
     crate::repo_weight::window(wb, &ctx, t, &colors);
+    crate::port_monitor::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -493,6 +494,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowColorStudio,
             CommandId::ShowChangelogWriter,
             CommandId::ShowRepoWeight,
+            CommandId::ShowPortMonitor,
         ] {
             item(ui, wb, t, c);
         }

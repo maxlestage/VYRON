@@ -259,6 +259,9 @@ pub enum CommandId {
     /// Shows what makes the Git repository heavy, its whole history counted
     /// (Repo Weight).
     ShowRepoWeight,
+    /// Shows the ports listening on this computer, the process behind each,
+    /// and the ports the project asks for that something else holds (Port Monitor).
+    ShowPortMonitor,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -343,7 +346,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 154] = [
+    pub const ALL: [CommandId; 155] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -460,6 +463,7 @@ impl CommandId {
         CommandId::ShowColorStudio,
         CommandId::ShowChangelogWriter,
         CommandId::ShowRepoWeight,
+        CommandId::ShowPortMonitor,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -619,6 +623,7 @@ impl CommandId {
             CommandId::ShowColorStudio => "tools.color_studio",
             CommandId::ShowChangelogWriter => "tools.changelog_writer",
             CommandId::ShowRepoWeight => "tools.repo_weight",
+            CommandId::ShowPortMonitor => "tools.port_monitor",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

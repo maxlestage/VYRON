@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 154],
+    pub commands: [&'static str; 155],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2422,6 +2422,74 @@ pub struct Strings {
     pub rw_root: &'static str,
     /// Repo Weight: files without extension.
     pub rw_no_ext: &'static str,
+    /// Port Monitor: window title.
+    pub pt_title: &'static str,
+    /// Port Monitor: what the window shows.
+    pub pt_intro: &'static str,
+    /// Port Monitor: subtitle; {} ports, {} of the project.
+    pub pt_summary: &'static str,
+    /// Port Monitor: tile.
+    pub pt_listening: &'static str,
+    /// Port Monitor: tile and filter, the project's ports.
+    pub pt_mine: &'static str,
+    /// Port Monitor: tile, ports other computers can reach.
+    pub pt_network: &'static str,
+    /// Port Monitor: tile, ports asked for but taken.
+    pub pt_clashes: &'static str,
+    /// Port Monitor: {} port, {} file:line, {} process.
+    pub pt_clash: &'static str,
+    /// Port Monitor: a process the system does not name.
+    pub pt_someone: &'static str,
+    /// Port Monitor: chip, only this computer can reach the port.
+    pub pt_local: &'static str,
+    /// Port Monitor: chip, other computers can reach the port.
+    pub pt_open: &'static str,
+    /// Port Monitor: hover on the open chip.
+    pub pt_open_why: &'static str,
+    /// Port Monitor: chip on the project's ports.
+    pub pt_project: &'static str,
+    /// Port Monitor: {} is how long the process has run.
+    pub pt_for: &'static str,
+    /// Port Monitor: open the port in the browser.
+    pub pt_browser: &'static str,
+    /// Port Monitor: copy the address.
+    pub pt_copy_url: &'static str,
+    /// Port Monitor: {} copied.
+    pub pt_copied: &'static str,
+    /// Port Monitor: stop the process.
+    pub pt_stop: &'static str,
+    /// Port Monitor: confirm stopping.
+    pub pt_sure: &'static str,
+    /// Port Monitor: {} name, {} pid.
+    pub pt_stopped: &'static str,
+    /// Port Monitor: {} name, {} error.
+    pub pt_not_stopped: &'static str,
+    /// Port Monitor: refresh by itself.
+    pub pt_live: &'static str,
+    /// Port Monitor: hint of the filter.
+    pub pt_find: &'static str,
+    /// Port Monitor: find a free port.
+    pub pt_free: &'static str,
+    /// Port Monitor: label of the start of the search.
+    pub pt_free_from: &'static str,
+    /// Port Monitor: {} is free (copied).
+    pub pt_is_free: &'static str,
+    /// Port Monitor: section of the ports asked for.
+    pub pt_wanted: &'static str,
+    /// Port Monitor: the port asked for is free.
+    pub pt_wanted_free: &'static str,
+    /// Port Monitor: the port asked for is held by the project.
+    pub pt_wanted_mine: &'static str,
+    /// Port Monitor: {} holds the port.
+    pub pt_wanted_taken: &'static str,
+    /// Port Monitor: nothing listens.
+    pub pt_none: &'static str,
+    /// Port Monitor: the filter hides every port.
+    pub pt_none_shown: &'static str,
+    /// Port Monitor: the system does not say which process.
+    pub pt_no_pid: &'static str,
+    /// Guide: Port Monitor.
+    pub gi_port_monitor: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -2885,6 +2953,7 @@ pub static FR: Strings = Strings {
         "Color Studio : la palette du projet et ses contrastes",
         "Changelog Writer : écrire le journal de la prochaine version",
         "Repo Weight : ce qui alourdit le dépôt Git",
+        "Port Monitor : les ports ouverts et leurs processus",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4199,6 +4268,40 @@ Alt+Maj+glisser : sélection en colonne
     rw_share_files: "{} fichiers",
     rw_root: "(racine)",
     rw_no_ext: "(sans extension)",
+    pt_title: "Port Monitor",
+    pt_intro: "Les ports qui écoutent sur cet ordinateur, le processus derrière chacun et ce qui y répond. Ceux du projet viennent en premier ; les ports que les fichiers du projet demandent (.env, docker-compose, package.json, vite.config…) sont comparés à ceux déjà pris.",
+    pt_summary: "{} ports ouverts · {} du projet",
+    pt_listening: "Ports ouverts",
+    pt_mine: "Du projet",
+    pt_network: "Ouverts au réseau",
+    pt_clashes: "Conflits",
+    pt_clash: "Le port {} demandé par {} est déjà pris par {}.",
+    pt_someone: "un processus d'un autre utilisateur",
+    pt_local: "cet ordinateur seulement",
+    pt_open: "ouvert au réseau",
+    pt_open_why: "Il écoute sur toutes les adresses : les autres appareils du réseau peuvent s'y connecter.",
+    pt_project: "projet",
+    pt_for: "depuis {}",
+    pt_browser: "Ouvrir",
+    pt_copy_url: "Copier l'adresse",
+    pt_copied: "{} copié.",
+    pt_stop: "Arrêter",
+    pt_sure: "Arrêter {} ?",
+    pt_stopped: "{} (pid {}) arrêté.",
+    pt_not_stopped: "Impossible d'arrêter {} : {}",
+    pt_live: "En direct",
+    pt_find: "Port, processus, commande…",
+    pt_free: "Trouver un port libre",
+    pt_free_from: "à partir de",
+    pt_is_free: "{} est libre (copié).",
+    pt_wanted: "Ports demandés par le projet",
+    pt_wanted_free: "libre",
+    pt_wanted_mine: "pris par le projet",
+    pt_wanted_taken: "pris par {}",
+    pt_none: "Aucun port n'écoute.",
+    pt_none_shown: "Aucun port ne correspond.",
+    pt_no_pid: "processus inconnu (autre utilisateur)",
+    gi_port_monitor: "Port Monitor liste les ports TCP qui écoutent sur cet ordinateur, avec le processus derrière chacun (nom, pid, commande, dossier, mémoire, depuis quand) et ce qui y répond en HTTP (statut, serveur, titre de la page : Vite, Next.js, nginx…). Les ports du projet — lancés dans son dossier ou depuis VYRON — viennent en premier ; ceux ouverts au réseau sont signalés. Les ports que les fichiers du projet demandent (.env, docker-compose, package.json, vite.config, application.properties…) sont comparés à ceux déjà pris : un conflit dit qui tient le port, ouvre la ligne qui le demande, et propose un port libre. Ouvrez un port dans le navigateur, copiez son adresse, arrêtez son processus (après confirmation). En direct, la liste se met à jour toute seule.",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -4484,6 +4587,7 @@ pub static EN: Strings = Strings {
         "Color Studio: the Palette of the Project and Its Contrast",
         "Changelog Writer: Write the Notes of the Next Release",
         "Repo Weight: What Makes the Git Repository Heavy",
+        "Port Monitor: Open Ports and Their Processes",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -5798,6 +5902,40 @@ Escape: back to one caret",
     rw_share_files: "{} files",
     rw_root: "(root)",
     rw_no_ext: "(no extension)",
+    pt_title: "Port Monitor",
+    pt_intro: "The ports listening on this computer, the process behind each and what answers on it. The project's come first; the ports the project's files ask for (.env, docker-compose, package.json, vite.config…) are checked against those already taken.",
+    pt_summary: "{} ports open · {} of the project",
+    pt_listening: "Ports open",
+    pt_mine: "The project's",
+    pt_network: "Open to the network",
+    pt_clashes: "Clashes",
+    pt_clash: "Port {} asked for by {} is already taken by {}.",
+    pt_someone: "a process of another user",
+    pt_local: "this computer only",
+    pt_open: "open to the network",
+    pt_open_why: "It listens on every address: other devices on the network can connect to it.",
+    pt_project: "project",
+    pt_for: "for {}",
+    pt_browser: "Open",
+    pt_copy_url: "Copy the address",
+    pt_copied: "{} copied.",
+    pt_stop: "Stop",
+    pt_sure: "Stop {}?",
+    pt_stopped: "{} (pid {}) stopped.",
+    pt_not_stopped: "Could not stop {}: {}",
+    pt_live: "Live",
+    pt_find: "Port, process, command…",
+    pt_free: "Find a free port",
+    pt_free_from: "from",
+    pt_is_free: "{} is free (copied).",
+    pt_wanted: "Ports the project asks for",
+    pt_wanted_free: "free",
+    pt_wanted_mine: "held by the project",
+    pt_wanted_taken: "taken by {}",
+    pt_none: "No port is listening.",
+    pt_none_shown: "No port matches.",
+    pt_no_pid: "unknown process (another user)",
+    gi_port_monitor: "Port Monitor lists the TCP ports listening on this computer, with the process behind each (name, pid, command, folder, memory, since when) and what answers HTTP on it (status, server, page title: Vite, Next.js, nginx…). The project's ports — started in its folder or from VYRON — come first; those open to the network are flagged. The ports the project's files ask for (.env, docker-compose, package.json, vite.config, application.properties…) are checked against those already taken: a clash says who holds the port, opens the line asking for it, and offers a free port. Open a port in the browser, copy its address, stop its process (after confirming). When live, the list updates by itself.",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -6083,6 +6221,7 @@ pub static ES: Strings = Strings {
         "Color Studio: la paleta del proyecto y sus contrastes",
         "Changelog Writer: escribir las notas de la próxima versión",
         "Repo Weight: lo que hace pesado el repositorio Git",
+        "Port Monitor: los puertos abiertos y sus procesos",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -7397,6 +7536,40 @@ Esc: volver a un solo cursor",
     rw_share_files: "{} archivos",
     rw_root: "(raíz)",
     rw_no_ext: "(sin extensión)",
+    pt_title: "Port Monitor",
+    pt_intro: "Los puertos que escuchan en este ordenador, el proceso detrás de cada uno y lo que responde. Los del proyecto van primero; los puertos que piden los archivos del proyecto (.env, docker-compose, package.json, vite.config…) se comparan con los ya ocupados.",
+    pt_summary: "{} puertos abiertos · {} del proyecto",
+    pt_listening: "Puertos abiertos",
+    pt_mine: "Del proyecto",
+    pt_network: "Abiertos a la red",
+    pt_clashes: "Conflictos",
+    pt_clash: "El puerto {} que pide {} ya lo ocupa {}.",
+    pt_someone: "un proceso de otro usuario",
+    pt_local: "solo este ordenador",
+    pt_open: "abierto a la red",
+    pt_open_why: "Escucha en todas las direcciones: otros dispositivos de la red pueden conectarse.",
+    pt_project: "proyecto",
+    pt_for: "desde hace {}",
+    pt_browser: "Abrir",
+    pt_copy_url: "Copiar la dirección",
+    pt_copied: "{} copiado.",
+    pt_stop: "Detener",
+    pt_sure: "¿Detener {}?",
+    pt_stopped: "{} (pid {}) detenido.",
+    pt_not_stopped: "No se pudo detener {}: {}",
+    pt_live: "En directo",
+    pt_find: "Puerto, proceso, comando…",
+    pt_free: "Buscar un puerto libre",
+    pt_free_from: "a partir de",
+    pt_is_free: "{} está libre (copiado).",
+    pt_wanted: "Puertos que pide el proyecto",
+    pt_wanted_free: "libre",
+    pt_wanted_mine: "ocupado por el proyecto",
+    pt_wanted_taken: "ocupado por {}",
+    pt_none: "Ningún puerto escucha.",
+    pt_none_shown: "Ningún puerto coincide.",
+    pt_no_pid: "proceso desconocido (otro usuario)",
+    gi_port_monitor: "Port Monitor lista los puertos TCP que escuchan en este ordenador, con el proceso detrás de cada uno (nombre, pid, comando, carpeta, memoria, desde cuándo) y lo que responde por HTTP (estado, servidor, título de la página: Vite, Next.js, nginx…). Los puertos del proyecto (lanzados en su carpeta o desde VYRON) van primero; los abiertos a la red se señalan. Los puertos que piden los archivos del proyecto (.env, docker-compose, package.json, vite.config, application.properties…) se comparan con los ya ocupados: un conflicto dice quién ocupa el puerto, abre la línea que lo pide y propone un puerto libre. Abre un puerto en el navegador, copia su dirección, detén su proceso (tras confirmar). En directo, la lista se actualiza sola.",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",

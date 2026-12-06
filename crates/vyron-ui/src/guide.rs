@@ -306,6 +306,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowRepoWeight],
     },
     Topic {
+        icon: icons::PLUG,
+        title: |t| t.pt_title,
+        intro: |t| t.gi_port_monitor,
+        commands: &[C::ShowPortMonitor],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

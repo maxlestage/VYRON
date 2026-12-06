@@ -49,6 +49,7 @@ pub(crate) mod ollama;
 pub mod outline;
 pub mod palette;
 pub mod pipeline;
+pub mod port_monitor;
 pub mod project;
 pub mod project_graph;
 pub mod radar;

@@ -818,5 +818,12 @@ test "Repo Weight is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Ce qui alourdit le dépôt Git, tout l") "French")
   assert(client.get("/en/roadmap").body.contains("Repo Weight: what makes the Git repository heavy, history included") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("y los consejos para aligerar el repositorio") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Changelog Writer and Repo Weight;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Changelog Writer, Repo Weight") "the FAQ knows it")
+end
+
+test "Port Monitor is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Les ports ouverts, le processus derrière chacun") "French")
+  assert(client.get("/en/roadmap").body.contains("Port Monitor: the open ports, their processes") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("mientras otro proceso lo ocupa") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Repo Weight and Port Monitor;") "the FAQ knows it")
 end

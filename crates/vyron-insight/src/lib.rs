@@ -34,6 +34,9 @@
 //! - [`colors`]: the colours written in its code, those so close they
 //!   should be one, and the text hard to read on its background (Color
 //!   Studio).
+//! - [`ports`]: the ports listening on this computer, the process behind
+//!   each, those of the project, and the ports its files ask for that
+//!   something else holds (Port Monitor).
 //! - [`repo_weight`]: what makes its Git repository heavy, its whole
 //!   history counted, and what to do about it (Repo Weight).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
@@ -54,6 +57,7 @@ pub mod memory;
 pub mod observatory;
 pub mod pipeline;
 pub mod playground;
+pub mod ports;
 pub mod radar;
 pub mod repo_weight;
 pub mod runs;

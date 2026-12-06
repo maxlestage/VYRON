@@ -264,6 +264,8 @@ pub struct Workbench {
     pub changelog: crate::changelog_writer::ChangelogState,
     /// Repo Weight: what makes the Git repository heavy.
     pub repo_weight: crate::repo_weight::RepoWeightState,
+    /// Port Monitor: the ports listening and their processes.
+    pub port_monitor: crate::port_monitor::PortMonitorState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -420,6 +422,7 @@ impl Workbench {
             color_studio: Default::default(),
             changelog: Default::default(),
             repo_weight: Default::default(),
+            port_monitor: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1098,6 +1101,7 @@ impl Workbench {
         self.color_studio_poll();
         self.changelog_poll();
         self.repo_weight_poll();
+        self.port_monitor_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1383,6 +1387,7 @@ impl Workbench {
             CommandId::ShowColorStudio => self.show_color_studio(),
             CommandId::ShowChangelogWriter => self.show_changelog_writer(),
             CommandId::ShowRepoWeight => self.show_repo_weight(),
+            CommandId::ShowPortMonitor => self.show_port_monitor(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

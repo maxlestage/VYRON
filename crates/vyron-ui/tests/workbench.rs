@@ -4296,3 +4296,91 @@ fn repo_weight_finds_what_makes_the_repository_heavy() {
     h.get_by_label("git filter-repo --invert-paths --path dump.sql.gz");
     h.get_by_label("git rm -r --cached -- node_modules");
 }
+
+#[test]
+fn port_monitor_shows_the_ports_and_who_holds_them() {
+    use std::io::{Read, Write};
+    let dir = temp("port-monitor");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A small web server of the project, on a port of its own.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in server.incoming().flatten() {
+            let mut s = s;
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\nServer: shop-dev\r\n\r\n<title>The Shop</title>");
+        }
+    });
+    let taken = vyron_insight::ports::free_port(45_000).unwrap();
+    std::fs::write(dir.join(".env"), format!("PORT={held}\nDB_PORT={taken}\n")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowPortMonitor);
+    let start = std::time::Instant::now();
+    h.run();
+    while !h.state().port_monitor.read && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    let state = &h.state().port_monitor;
+    assert!(state.open && state.read);
+    assert_eq!(state.wanted.len(), 2);
+    assert_eq!(state.wanted[0].file, std::path::PathBuf::from(".env"));
+    if cfg!(target_os = "linux") {
+        let port = state
+            .ports
+            .iter()
+            .find(|p| p.port == held)
+            .expect("the project's port is seen");
+        assert!(port.mine, "started from VYRON");
+        assert_eq!(
+            port.answer.as_ref().and_then(|a| a.title.as_deref()),
+            Some("The Shop")
+        );
+        h.get_by_label_contains("HTTP 200 · shop-dev · “The Shop”");
+        h.get_by_label("held by the project");
+    }
+    // Something else holds the port the database asks for.
+    h.state_mut().port_monitor.live = false;
+    h.state_mut()
+        .port_monitor
+        .ports
+        .push(vyron_insight::ports::Port {
+            port: taken,
+            addresses: vec!["0.0.0.0".into()],
+            process: Some(vyron_insight::ports::Process {
+                pid: 4_000_000,
+                name: "postgres".into(),
+                command: "postgres -D /var/lib/postgresql".into(),
+                ..Default::default()
+            }),
+            mine: false,
+            open: true,
+            usual: None,
+            answer: None,
+        });
+    h.run();
+    h.get_by_label(&format!(
+        "Port {taken} asked for by .env:2 is already taken by postgres (pid 4000000)."
+    ));
+    h.get_by_label("taken by postgres (pid 4000000)");
+    assert_eq!(h.state().port_monitor.clashes().len(), 1);
+    // Stopping asks first.
+    h.state_mut().port_monitor.find = "postgres".into();
+    h.run();
+    h.get_by_label("Stop").click();
+    h.run();
+    h.get_by_label("Stop postgres?");
+    // The line that asks for the port.
+    h.get_by_role_and_label(Role::Button, ".env:2").click();
+    h.run();
+    assert!(!h.state().port_monitor.open);
+    let doc = h.state().active_document().expect("the .env opened");
+    assert!(doc.path.as_ref().unwrap().ends_with(".env"));
+    assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 1);
+}

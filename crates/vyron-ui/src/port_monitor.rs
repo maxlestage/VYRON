@@ -1,0 +1,686 @@
+//! Port Monitor: the ports listening on this computer, the process behind
+//! each, the project's first, and the ports the project asks for that
+//! something else holds (`vyron-insight`).
+
+use crate::look::Palette;
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_insight::observatory::bytes;
+use vyron_insight::ports::{Answer, Port, Wanted};
+
+/// How often the list is read again when live.
+const EVERY: Duration = Duration::from_millis(2500);
+
+/// A port and its process, to remember what answered on it.
+type Key = (u16, u32);
+
+fn key(p: &Port) -> Key {
+    (p.port, p.process.as_ref().map_or(0, |p| p.pid))
+}
+
+/// What a reading brings back.
+struct Read {
+    ports: Vec<Port>,
+    wanted: Vec<Wanted>,
+    answers: Vec<(Key, Option<Answer>)>,
+}
+
+/// The Port Monitor window.
+pub struct PortMonitorState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The project.
+    pub root: Option<PathBuf>,
+    /// The ports listening, the project's first.
+    pub ports: Vec<Port>,
+    /// The ports the project's files ask for.
+    pub wanted: Vec<Wanted>,
+    /// Whether the list was read at least once.
+    pub read: bool,
+    /// Only the project's ports.
+    pub only_mine: bool,
+    /// Only the ports, processes and commands holding this.
+    pub find: String,
+    /// Whether the list is read again by itself.
+    pub live: bool,
+    /// Where the search for a free port starts.
+    pub free_from: u16,
+    /// What answered on each port, once asked.
+    answers: HashMap<Key, Option<Answer>>,
+    /// The process to stop once the click is confirmed.
+    confirm: Option<u32>,
+    last: Option<Instant>,
+    job: Option<Receiver<Read>>,
+}
+
+impl Default for PortMonitorState {
+    fn default() -> Self {
+        PortMonitorState {
+            open: false,
+            root: None,
+            ports: Vec::new(),
+            wanted: Vec::new(),
+            read: false,
+            only_mine: false,
+            find: String::new(),
+            live: true,
+            free_from: 3000,
+            answers: HashMap::new(),
+            confirm: None,
+            last: None,
+            job: None,
+        }
+    }
+}
+
+impl PortMonitorState {
+    /// Whether the ports are being read.
+    pub fn reading(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// The ports listed.
+    fn shown(&self) -> Vec<&Port> {
+        let find = self.find.trim().to_lowercase();
+        self.ports
+            .iter()
+            .filter(|p| !self.only_mine || p.mine)
+            .filter(|p| {
+                find.is_empty()
+                    || p.port.to_string().contains(&find)
+                    || p.usual.is_some_and(|u| u.to_lowercase().contains(&find))
+                    || p.process.as_ref().is_some_and(|pr| {
+                        pr.name.to_lowercase().contains(&find)
+                            || pr.command.to_lowercase().contains(&find)
+                    })
+            })
+            .collect()
+    }
+
+    /// The ports the project asks for that a process not of the project
+    /// holds.
+    pub fn clashes(&self) -> Vec<(&Wanted, &Port)> {
+        vyron_insight::ports::clashes(&self.wanted, &self.ports)
+    }
+}
+
+/// What the window asks the workbench to do.
+#[derive(Default)]
+struct Asked {
+    copy: Option<String>,
+    browse: Option<String>,
+    stop: Option<(u32, String)>,
+    confirm: Option<Option<u32>>,
+    goto: Option<(PathBuf, usize)>,
+    /// Find a free port from this one.
+    free: Option<u16>,
+}
+
+impl Workbench {
+    /// Opens Port Monitor and reads the ports.
+    pub(crate) fn show_port_monitor(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root != self.port_monitor.root {
+            self.port_monitor.wanted.clear();
+        }
+        self.port_monitor.root = root;
+        self.port_monitor.open = true;
+        self.read_ports();
+    }
+
+    fn read_ports(&mut self) {
+        if self.port_monitor.job.is_some() {
+            return;
+        }
+        let root = self.port_monitor.root.clone();
+        let known: HashSet<Key> = self.port_monitor.answers.keys().copied().collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-ports".into())
+            .spawn(move || {
+                let ports = vyron_insight::ports::scan(root.as_deref());
+                let wanted = root
+                    .as_deref()
+                    .map(vyron_insight::ports::wanted)
+                    .unwrap_or_default();
+                let new: Vec<Key> = ports
+                    .iter()
+                    .map(key)
+                    .filter(|k| !known.contains(k))
+                    .collect();
+                // Each port asked at once: a slow one does not hold the
+                // others up.
+                let answers = std::thread::scope(|s| {
+                    let asks: Vec<_> = new
+                        .iter()
+                        .map(|&k| s.spawn(move || (k, vyron_insight::ports::ask(k.0))))
+                        .collect();
+                    asks.into_iter().filter_map(|h| h.join().ok()).collect()
+                });
+                let _ = tx.send(Read {
+                    ports,
+                    wanted,
+                    answers,
+                });
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        self.port_monitor.job = Some(rx);
+        self.port_monitor.last = Some(Instant::now());
+    }
+
+    /// Takes what the reading found, and reads again when live.
+    pub(crate) fn port_monitor_poll(&mut self) {
+        let state = &mut self.port_monitor;
+        if let Some(rx) = &state.job
+            && let Ok(read) = rx.try_recv()
+        {
+            state.job = None;
+            state.read = true;
+            state.answers.extend(read.answers);
+            let live: HashSet<Key> = read.ports.iter().map(key).collect();
+            state.answers.retain(|k, _| live.contains(k));
+            state.ports = read.ports;
+            for p in &mut state.ports {
+                p.answer = state.answers.get(&key(p)).cloned().flatten();
+            }
+            state.wanted = read.wanted;
+            if let Some(pid) = state.confirm
+                && !state
+                    .ports
+                    .iter()
+                    .any(|p| p.process.as_ref().is_some_and(|pr| pr.pid == pid))
+            {
+                state.confirm = None;
+            }
+        }
+        if state.open
+            && state.live
+            && state.job.is_none()
+            && state.last.is_some_and(|l| l.elapsed() >= EVERY)
+        {
+            self.read_ports();
+        }
+    }
+}
+
+/// How long a process has run: `40 s`, `12 min`, `3 h 05`, `2 d`.
+pub fn uptime(secs: u64) -> String {
+    match secs {
+        0..60 => format!("{secs} s"),
+        60..3600 => format!("{} min", secs / 60),
+        3600..86_400 => format!("{} h {:02}", secs / 3600, secs % 3600 / 60),
+        _ => format!("{} d", secs / 86_400),
+    }
+}
+
+/// What a process is called, for people.
+fn named(p: &Port, t: &Strings) -> String {
+    match &p.process {
+        Some(pr) => format!("{} (pid {})", pr.name, pr.pid),
+        None => t.pt_someone.to_owned(),
+    }
+}
+
+/// The window of Port Monitor.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.port_monitor.open {
+        return;
+    }
+    if wb.port_monitor.live {
+        ctx.request_repaint_after(EVERY);
+    }
+    let mut asked = Asked::default();
+    let subtitle = if wb.port_monitor.read {
+        let mine = wb.port_monitor.ports.iter().filter(|p| p.mine).count();
+        fill(t.pt_summary, &[&wb.port_monitor.ports.len(), &mine])
+    } else {
+        String::new()
+    };
+    let state = &mut wb.port_monitor;
+    let header = modal::show(
+        ctx,
+        "vyron-port-monitor",
+        t,
+        colors,
+        (crate::icons::PLUG, t.pt_title, &subtitle),
+        (1060.0, 740.0),
+        Some(t.pw_refresh),
+        |ui| {
+            ui.label(
+                RichText::new(t.pt_intro)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.add_space(6.0);
+            if !state.read {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
+                });
+                return;
+            }
+            tiles(ui, state, t, colors);
+            ui.add_space(6.0);
+            clashes(ui, state, t, colors, &mut asked);
+            toolbar(ui, state, t, colors, &mut asked);
+            ui.add_space(4.0);
+            list(ui, state, t, colors, &mut asked);
+        },
+    );
+    if header.refresh {
+        wb.port_monitor.last = None;
+        wb.read_ports();
+    }
+    if let Some(c) = asked.confirm {
+        wb.port_monitor.confirm = c;
+    }
+    if let Some(text) = asked.copy {
+        ctx.copy_text(text.clone());
+        wb.say(Level::Info, fill(t.pt_copied, &[&text]));
+    }
+    if let Some(url) = asked.browse {
+        ctx.open_url(egui::OpenUrl::new_tab(url));
+    }
+    if let Some(from) = asked.free {
+        match vyron_insight::ports::free_port(from) {
+            Some(port) => {
+                ctx.copy_text(port.to_string());
+                wb.say(Level::Info, fill(t.pt_is_free, &[&port]));
+            }
+            None => wb.say(Level::Warn, t.pt_none_shown.to_owned()),
+        }
+    }
+    if let Some((pid, name)) = asked.stop {
+        wb.port_monitor.confirm = None;
+        match vyron_insight::ports::stop(pid) {
+            Ok(()) => wb.say(Level::Info, fill(t.pt_stopped, &[&name, &pid])),
+            Err(e) => wb.say(Level::Error, fill(t.pt_not_stopped, &[&name, &e])),
+        }
+        // Give it a moment to let go of its port.
+        wb.port_monitor.last = Instant::now().checked_sub(EVERY - Duration::from_millis(400));
+    }
+    if let Some((rel, line)) = asked.goto
+        && let Some(root) = wb.port_monitor.root.clone()
+    {
+        wb.port_monitor.open = false;
+        wb.open_at(root.join(rel), line, 0);
+        return;
+    }
+    if header.close {
+        wb.port_monitor.open = false;
+        wb.port_monitor.confirm = None;
+        wb.focus_editor = true;
+    }
+}
+
+/// A figure and what it is.
+fn tile(ui: &mut Ui, width: f32, label: &str, value: String, colour: Color32, colors: &Palette) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(width - 20.0);
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(label).size(11.0).color(colors.text_muted))
+                        .truncate(),
+                );
+                ui.label(RichText::new(value).size(18.0).strong().color(colour));
+            });
+        });
+}
+
+/// The counts at a glance.
+fn tiles(ui: &mut Ui, state: &PortMonitorState, t: &Strings, colors: &Palette) {
+    let width = ((ui.available_width() - 3.0 * 8.0) / 4.0).max(120.0);
+    let mine = state.ports.iter().filter(|p| p.mine).count();
+    let open = state.ports.iter().filter(|p| p.open).count();
+    let clashes = state.clashes().len();
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        tile(
+            ui,
+            width,
+            t.pt_listening,
+            state.ports.len().to_string(),
+            colors.text,
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.pt_mine,
+            mine.to_string(),
+            colors.accent,
+            colors,
+        );
+        let shade = if open > 0 {
+            colors.warning
+        } else {
+            colors.text_muted
+        };
+        tile(ui, width, t.pt_network, open.to_string(), shade, colors);
+        let shade = if clashes > 0 {
+            colors.error
+        } else {
+            colors.text_muted
+        };
+        tile(ui, width, t.pt_clashes, clashes.to_string(), shade, colors);
+    });
+}
+
+/// The ports the project asks for that something else holds.
+fn clashes(
+    ui: &mut Ui,
+    state: &PortMonitorState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    for (i, (w, p)) in state.clashes().into_iter().enumerate() {
+        Frame::new()
+            .fill(crate::look::mix(colors.surface, colors.error, 0.12))
+            .corner_radius(8)
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let place = format!("{}:{}", w.file.display(), w.line + 1);
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(fill(t.pt_clash, &[&w.port, &place, &named(p, t)]))
+                                .color(colors.text),
+                        )
+                        .truncate(),
+                    );
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.push_id(("clash", i), |ui| {
+                            if ui.small_button(t.pt_free).clicked() {
+                                asked.free = Some(w.port.saturating_add(1));
+                            }
+                            if ui.small_button(&place).clicked() {
+                                asked.goto = Some((w.file.clone(), w.line));
+                            }
+                        });
+                    });
+                });
+                ui.label(
+                    RichText::new(&w.text)
+                        .monospace()
+                        .size(11.5)
+                        .color(colors.text_muted),
+                );
+            });
+        ui.add_space(4.0);
+    }
+}
+
+/// The filters, the live switch, the search for a free port.
+fn toolbar(
+    ui: &mut Ui,
+    state: &mut PortMonitorState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        if ui.selectable_label(!state.only_mine, t.rw_all).clicked() {
+            state.only_mine = false;
+        }
+        if ui.selectable_label(state.only_mine, t.pt_mine).clicked() {
+            state.only_mine = true;
+        }
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut state.find)
+                .hint_text(t.pt_find)
+                .desired_width(220.0),
+        );
+        ui.checkbox(&mut state.live, t.pt_live);
+        if state.reading() {
+            ui.spinner();
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button(t.pt_free).clicked() {
+                asked.free = Some(state.free_from);
+            }
+            ui.add(
+                egui::DragValue::new(&mut state.free_from)
+                    .range(1024..=65_535)
+                    .speed(1.0),
+            )
+            .labelled_by(
+                ui.label(RichText::new(t.pt_free_from).color(colors.text_muted))
+                    .id,
+            );
+        });
+    });
+}
+
+/// The ports, one row each, then those the project asks for.
+fn list(ui: &mut Ui, state: &PortMonitorState, t: &Strings, colors: &Palette, asked: &mut Asked) {
+    let shown = state.shown();
+    ScrollArea::vertical()
+        .id_salt("vyron-ports-list")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if shown.is_empty() {
+                let none = if state.ports.is_empty() {
+                    t.pt_none
+                } else {
+                    t.pt_none_shown
+                };
+                ui.label(RichText::new(none).color(colors.text_muted));
+            }
+            let now = jiff::Timestamp::now().as_second().max(0) as u64;
+            for p in shown {
+                row(ui, p, now, state.confirm, t, colors, asked);
+                ui.add_space(4.0);
+            }
+            if !state.wanted.is_empty() {
+                ui.add_space(8.0);
+                ui.label(RichText::new(t.pt_wanted).strong().color(colors.text));
+                for (i, w) in state.wanted.iter().enumerate() {
+                    wanted_row(ui, i, w, state, t, colors, asked);
+                }
+            }
+        });
+}
+
+/// One port: its number, who holds it, what answers, what to do.
+fn row(
+    ui: &mut Ui,
+    p: &Port,
+    now: u64,
+    confirm: Option<u32>,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let colour = if p.mine { colors.accent } else { colors.text };
+                ui.add_sized(
+                    [64.0, 22.0],
+                    egui::Label::new(
+                        RichText::new(p.port.to_string())
+                            .monospace()
+                            .size(17.0)
+                            .strong()
+                            .color(colour),
+                    ),
+                );
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        match &p.process {
+                            Some(pr) => {
+                                let mut hover = pr.command.clone();
+                                if let Some(cwd) = &pr.cwd {
+                                    hover.push_str(&format!("\n{}", cwd.display()));
+                                }
+                                ui.label(RichText::new(&pr.name).strong().color(colors.text))
+                                    .on_hover_text(hover);
+                                ui.label(
+                                    RichText::new(format!("pid {}", pr.pid))
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(colors.text_muted),
+                                );
+                            }
+                            None => {
+                                ui.label(RichText::new(t.pt_no_pid).color(colors.text_muted));
+                            }
+                        }
+                        if p.mine {
+                            chip(ui, t.pt_project, colors.accent, colors);
+                        }
+                        if p.open {
+                            chip(ui, t.pt_open, colors.warning, colors)
+                                .on_hover_text(t.pt_open_why);
+                        } else {
+                            chip(ui, t.pt_local, colors.text_muted, colors);
+                        }
+                        if let Some(u) = p.usual {
+                            ui.label(RichText::new(u).size(12.0).color(colors.text_muted));
+                        }
+                    });
+                    let mut said = Vec::new();
+                    if let Some(a) = &p.answer {
+                        said.push(format!("HTTP {}", a.status));
+                        if let Some(s) = &a.server {
+                            said.push(s.clone());
+                        }
+                        if let Some(title) = &a.title {
+                            said.push(format!("“{title}”"));
+                        }
+                    }
+                    if let Some(pr) = &p.process {
+                        if pr.started > 0 && now >= pr.started {
+                            said.push(fill(t.pt_for, &[&uptime(now - pr.started)]));
+                        }
+                        if pr.memory > 0 {
+                            said.push(bytes(pr.memory));
+                        }
+                    }
+                    said.push(p.addresses.join(", "));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(said.join(" · "))
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        )
+                        .truncate(),
+                    );
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.push_id(("port", p.port, p.process.as_ref().map(|p| p.pid)), |ui| {
+                        if let Some(pr) = &p.process {
+                            if confirm == Some(pr.pid) {
+                                let sure = egui::Button::new(
+                                    RichText::new(fill(t.pt_sure, &[&pr.name])).color(colors.error),
+                                );
+                                if ui.add(sure).clicked() {
+                                    asked.stop = Some((pr.pid, pr.name.clone()));
+                                }
+                            } else if ui.button(t.pt_stop).clicked() {
+                                asked.confirm = Some(Some(pr.pid));
+                            }
+                        }
+                        if ui.button(t.pt_copy_url).clicked() {
+                            asked.copy = Some(p.url());
+                        }
+                        if p.answer.is_some() && ui.button(t.pt_browser).clicked() {
+                            asked.browse = Some(p.url());
+                        }
+                    });
+                });
+            });
+        });
+}
+
+/// A port the project asks for, and whether it is free.
+fn wanted_row(
+    ui: &mut Ui,
+    i: usize,
+    w: &Wanted,
+    state: &PortMonitorState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let holder = state.ports.iter().find(|p| p.port == w.port);
+    let (status, colour) = match holder {
+        None => (t.pt_wanted_free.to_owned(), colors.success),
+        Some(p) if p.mine => (t.pt_wanted_mine.to_owned(), colors.accent),
+        Some(p) => (fill(t.pt_wanted_taken, &[&named(p, t)]), colors.error),
+    };
+    ui.horizontal(|ui| {
+        ui.add_sized(
+            [64.0, 18.0],
+            egui::Label::new(
+                RichText::new(w.port.to_string())
+                    .monospace()
+                    .strong()
+                    .color(colors.text),
+            ),
+        );
+        chip(ui, &status, colour, colors);
+        let place = format!("{}:{}", w.file.display(), w.line + 1);
+        ui.push_id(("wanted", i), |ui| {
+            let link = ui
+                .add(
+                    egui::Label::new(
+                        RichText::new(&place)
+                            .monospace()
+                            .size(12.0)
+                            .color(colors.accent),
+                    )
+                    .sense(Sense::click()),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if link.clicked() {
+                asked.goto = Some((w.file.clone(), w.line));
+            }
+        });
+        ui.add(
+            egui::Label::new(
+                RichText::new(&w.text)
+                    .monospace()
+                    .size(12.0)
+                    .color(colors.text_muted),
+            )
+            .truncate(),
+        );
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_how_long() {
+        assert_eq!(uptime(40), "40 s");
+        assert_eq!(uptime(720), "12 min");
+        assert_eq!(uptime(3 * 3600 + 5 * 60), "3 h 05");
+        assert_eq!(uptime(2 * 86_400 + 10), "2 d");
+    }
+}

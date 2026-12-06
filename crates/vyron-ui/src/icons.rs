@@ -120,6 +120,8 @@ pub const SAVE: &str = "\u{EB4B}";
 pub const TAG: &str = "\u{EA66}";
 /// A database (Repo Weight).
 pub const DATABASE: &str = "\u{EACE}";
+/// A plug (Port Monitor).
+pub const PLUG: &str = "\u{EB2D}";
 /// Spaces made visible (`whitespace`): Unicode Guard.
 pub const WHITESPACE: &str = "\u{EB7D}";
 /// Focus mode: the whole screen for the code.
