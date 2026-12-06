@@ -189,6 +189,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+W` (o *Herramientas › Parallel Workspaces*) mantiene varias ramas del proyecto abiertas en paralelo, cada una en su propia carpeta (un worktree de Git): una función en curso, una corrección urgente, una revisión. Cada espacio de trabajo conserva **sus propias pestañas**: al cambiar de espacio se abre su carpeta y vuelven los archivos que tenías abiertos allí, sin guardar cambios aparte ni recompilarlo todo — cada carpeta conserva su propio `target/`. Su tarjeta dice lo que contiene: archivos modificados, commits por delante y por detrás, último commit. Escribe un nombre de rama para crear un espacio (una rama nueva a partir de la que elijas, o una existente), junto al proyecto con el nombre `proyecto-rama`. ¿Archivos sin guardar? VYRON te propone guardarlos antes de cambiar. Eliminar un espacio borra su carpeta; la rama se queda.
 
+### Knowledge Map
+
+`Ctrl+Alt+H` (o *Herramientas › Knowledge Map*) muestra quién conoce qué parte del código, según las líneas que cada persona escribió o cambió en Git — al cabo de un año cuentan la mitad. El proyecto se dibuja como un mapa, cada archivo del color de la persona que mejor lo conoce, pálido cuando ese conocimiento está repartido. Al lado: el **bus factor** (cuántas personas tendrían que irse para que más de la mitad de los archivos no los conozca nadie), los archivos que solo conoce una persona, aquellos cuyo conocimiento se **fue** con personas que no han hecho commits en seis meses (rodeados de rojo), y quién conoce el archivo abierto en el editor: a quién preguntar. Haz clic en una persona para resaltar todo lo que conoce.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

@@ -189,6 +189,10 @@ Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnem
 
 `Ctrl+Alt+W` (ou *Outils › Parallel Workspaces*) garde plusieurs branches du projet ouvertes côte à côte, chacune dans son propre dossier (un worktree de Git) : une fonctionnalité en cours, un correctif urgent, une relecture. Chaque espace de travail garde **ses propres onglets** : changer d'espace ouvre son dossier et rouvre les fichiers que vous y aviez, sans remiser ni tout recompiler — chaque dossier garde son propre `target/`. Sa carte dit ce qu'il contient : fichiers modifiés, commits d'avance et de retard, dernier commit. Tapez un nom de branche pour créer un espace (une nouvelle branche à partir de celle que vous choisissez, ou une branche existante), à côté du projet sous le nom `projet-branche`. Des fichiers pas encore enregistrés ? VYRON propose de les enregistrer avant de changer. Supprimer un espace efface son dossier ; la branche reste.
 
+### Knowledge Map
+
+`Ctrl+Alt+H` (ou *Outils › Knowledge Map*) montre qui connaît quelle partie du code, d'après les lignes que chacun a écrites ou changées dans Git — au bout d'un an, elles comptent moitié moins. Le projet est dessiné en carte, chaque fichier de la couleur de la personne qui le connaît le mieux, pâle quand ce savoir est partagé. À côté : le **bus factor** (combien de personnes devraient partir pour que plus de la moitié des fichiers ne soit plus connue de personne), les fichiers qu'une seule personne connaît, ceux dont le savoir est **parti** avec des personnes qui n'ont rien validé depuis six mois (entourés de rouge), et qui connaît le fichier ouvert dans l'éditeur : à qui demander. Cliquez une personne pour éclairer tout ce qu'elle connaît.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

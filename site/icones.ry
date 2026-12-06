@@ -16,6 +16,7 @@ fiole = _svg("<path d='M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-
 graphe = _svg("<circle cx='5' cy='6' r='2'/><circle cx='19' cy='6' r='2'/><circle cx='12' cy='13' r='2'/><circle cx='6' cy='19' r='2'/><circle cx='18' cy='19' r='2'/><path d='m7 7 3.5 4.5M17 7l-3.5 4.5M11 15l-4 3M13 15l4 3'/>")
 horloge = _svg("<circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/>")
 pouls = _svg("<path d='M22 12h-4l-3 9L9 3l-3 9H2'/>")
+personnes = _svg("<circle cx='9' cy='8' r='3'/><path d='M3 20a6 6 0 0 1 12 0'/><circle cx='17' cy='9' r='2.5'/><path d='M16 14.5a5 5 0 0 1 6 5'/>")
 couches = _svg("<path d='m12 3 9 5-9 5-9-5z'/><path d='m3 13 9 5 9-5'/>")
 flamme = _svg("<path d='M12 22c4 0 7-2.7 7-7 0-3.5-2.2-6-4-8 0 2.5-1.5 4-3 4 0-3-1-6-4-9 0 4-3 6.5-3 11 0 5 3.3 9 7 9z'/>")
 radar = _svg("<circle cx='12' cy='12' r='2'/><path d='M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2'/>")
@@ -66,6 +67,7 @@ fn icone(nom) = match nom
   "horloge" -> horloge
   "pouls" -> pouls
   "couches" -> couches
+  "personnes" -> personnes
   "bouclier" -> bouclier
   "radar" -> radar
   "flamme" -> flamme

@@ -52,6 +52,8 @@ pub const PULSE: &str = "\u{EB31}";
 pub const BUILD_FLOW: &str = "\u{EA86}";
 /// A worktree (`worktree`): Parallel Workspaces.
 pub const WORKTREE: &str = "\u{EC7E}";
+/// People (`organization`): Knowledge Map.
+pub const PEOPLE: &str = "\u{EA7E}";
 /// A regular expression (`regex`): Regex Lab.
 pub const REGEX: &str = "\u{EB38}";
 pub const BOOK: &str = "\u{EAA4}";

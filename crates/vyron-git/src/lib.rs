@@ -5,6 +5,7 @@
 //! reimplemented that could disagree with it. Every call here waits for
 //! git; the interface makes them on a thread of their own.
 
+pub mod authorship;
 pub mod blame;
 pub mod diff;
 pub mod worktree;

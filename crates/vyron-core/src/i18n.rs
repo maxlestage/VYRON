@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 143],
+    pub commands: [&'static str; 144],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1762,6 +1762,60 @@ pub struct Strings {
     pub pw_changed: &'static str,
     /// Commits ahead and behind.
     pub pw_ahead_behind: &'static str,
+    /// Knowledge Map: its title.
+    pub km_title: &'static str,
+    /// Knowledge Map: subtitle: people, files.
+    pub km_summary: &'static str,
+    /// Knowledge Map: what it shows.
+    pub km_intro: &'static str,
+    /// Knowledge Map: the project is not in Git.
+    pub km_no_git: &'static str,
+    /// Knowledge Map: tile: the bus factor.
+    pub km_bus: &'static str,
+    /// Knowledge Map: what the bus factor is.
+    pub km_bus_help: &'static str,
+    /// Knowledge Map: who would leave first: names.
+    pub km_bus_who: &'static str,
+    /// Knowledge Map: tile: people still around, out of all.
+    pub km_active: &'static str,
+    /// Knowledge Map: who counts as still around.
+    pub km_active_help: &'static str,
+    /// Knowledge Map: tile and heading: the files one person alone knows.
+    pub km_islands: &'static str,
+    /// Knowledge Map: what to do with them.
+    pub km_islands_help: &'static str,
+    /// Knowledge Map: tile and heading: the files nobody still around knows.
+    pub km_gone: &'static str,
+    /// Knowledge Map: why they are lost.
+    pub km_gone_help: &'static str,
+    /// Knowledge Map: no file rests on one person.
+    pub km_none_islands: &'static str,
+    /// Knowledge Map: no knowledge lost.
+    pub km_none_gone: &'static str,
+    /// Knowledge Map: heading: the people.
+    pub km_people: &'static str,
+    /// Knowledge Map: how to see what one person knows.
+    pub km_pick: &'static str,
+    /// Knowledge Map: a person: share of the project, files they know best, commits, last commit.
+    pub km_person_tip: &'static str,
+    /// Knowledge Map: chip: a person who has not committed for six months.
+    pub km_left: &'static str,
+    /// Knowledge Map: heading: who knows the file in the editor.
+    pub km_this_file: &'static str,
+    /// Knowledge Map: Git never saw the file.
+    pub km_unknown: &'static str,
+    /// Knowledge Map: a file: its lines, when it last changed.
+    pub km_file_tip: &'static str,
+    /// Knowledge Map: legend: the colour.
+    pub km_legend_owner: &'static str,
+    /// Knowledge Map: legend: pale.
+    pub km_legend_shared: &'static str,
+    /// Knowledge Map: legend: red outline.
+    pub km_legend_gone: &'static str,
+    /// Knowledge Map: legend: grey.
+    pub km_legend_none: &'static str,
+    /// Knowledge Map: more people than colours.
+    pub km_more: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -1776,6 +1830,8 @@ pub struct Strings {
     pub gi_build_flow: &'static str,
     /// Guide: Parallel Workspaces.
     pub gi_workspaces: &'static str,
+    /// Guide: Knowledge Map.
+    pub gi_knowledge: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2150,6 +2206,7 @@ pub static FR: Strings = Strings {
         "Performance Observatory : ce que coûte une commande",
         "Build Flow : la compilation crate par crate",
         "Parallel Workspaces : plusieurs branches ouvertes en parallèle",
+        "Knowledge Map : qui connaît quelle partie du code",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3134,6 +3191,33 @@ Alt+Maj+glisser : sélection en colonne
     pw_clean: "Rien de modifié",
     pw_changed: "Fichiers modifiés : {}",
     pw_ahead_behind: "Sur la branche suivie, commits d'avance : {}, de retard : {}",
+    km_title: "Knowledge Map",
+    km_summary: "Personnes : {} · fichiers : {}",
+    km_intro: "Qui connaît quelle partie du code, d'après les lignes que chacun a écrites ou changées dans Git (au bout d'un an, elles comptent moitié moins). Chaque fichier prend la couleur de la personne qui le connaît le mieux, pâle quand ce savoir est partagé.",
+    km_no_git: "Ce projet n'est pas suivi par Git : impossible de savoir qui a écrit quoi.",
+    km_bus: "Bus factor",
+    km_bus_help: "Combien de personnes devraient partir pour que plus de la moitié des fichiers ne soit plus connue de personne. À 1, tout repose sur une seule personne.",
+    km_bus_who: "Si ces personnes partaient : {}",
+    km_active: "Personnes actives",
+    km_active_help: "Celles qui ont validé un commit ces six derniers mois.",
+    km_islands: "Connus d'une seule personne",
+    km_islands_help: "Une personne en connaît plus de 80 % : faites-les relire, ou travailler à deux dessus.",
+    km_gone: "Savoir parti",
+    km_gone_help: "Ceux qui les connaissaient n'ont rien validé depuis six mois : lisez-les avant d'y toucher, et documentez ce que vous y apprenez.",
+    km_none_islands: "Aucun fichier ne repose sur une seule personne.",
+    km_none_gone: "Aucun savoir perdu.",
+    km_people: "Qui connaît quoi",
+    km_pick: "Cliquez une personne pour éclairer ce qu'elle connaît ; cliquez-la de nouveau pour revenir.",
+    km_person_tip: "Part du projet : {} · fichiers qu'elle connaît le mieux : {} · commits : {} · dernier : {}",
+    km_left: "parti",
+    km_this_file: "Qui connaît {}",
+    km_unknown: "Git n'a jamais vu ce fichier.",
+    km_file_tip: "Lignes : {} · modifié {}",
+    km_legend_owner: "couleur : qui le connaît le mieux",
+    km_legend_shared: "pâle : savoir partagé",
+    km_legend_gone: "contour rouge : savoir parti",
+    km_legend_none: "gris : jamais validé",
+    km_more: "Les autres",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3141,6 +3225,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_observatory: "Performance Observatory lance une commande du projet — une compilation, ses tests — et la mesure avec tous les processus qu'elle démarre : le processeur et la mémoire, dessinés instant par instant, ce qui est lu et écrit sur le disque, et les opérations les plus coûteuses (pour une compilation Rust, chaque crate). Chaque exécution est comparée à la précédente de la même commande : vous voyez tout de suite si elle est devenue plus lente ou plus gourmande. Ouvrez-le avec Ctrl+Alt+E.",
     gi_build_flow: "Build Flow dessine une compilation Rust sur une ligne de temps : chaque crate, quand elle a attendu et quand elle a compilé (l'analyse en clair, la génération du code en foncé), ce qu'elle a permis de lancer, et le nombre de crates en parallèle. Le chemin critique, la chaîne de crates qui décide de la durée totale, est entouré en rouge ; cliquez une crate pour voir ce qu'elle attendait et ce qui l'attendait. Des pistes disent comment compiler plus vite. Compilez depuis la fenêtre (debug, release ou tests), ou ouvrez le dernier rapport de cargo build --timings. Ouvrez-le avec Ctrl+Alt+U.",
     gi_workspaces: "Parallel Workspaces garde plusieurs branches du projet ouvertes en même temps, chacune dans son dossier (un worktree de Git) : une fonctionnalité en cours, un correctif urgent, une revue. Créez un espace pour une branche, nouvelle ou existante ; passer de l'un à l'autre garde les onglets de chacun, et propose d'enregistrer ce qui ne l'est pas. Chaque espace montre ses fichiers modifiés, son avance et son retard, son dernier commit. Ouvrez-le avec Ctrl+Alt+W.",
+    gi_knowledge: "Knowledge Map montre qui connaît quelle partie du code, d'après les lignes que chacun a écrites dans Git, les plus récentes comptant le plus. La carte colore chaque fichier selon la personne qui le connaît le mieux ; à côté, le bus factor du projet, les fichiers qu'une seule personne connaît, ceux dont le savoir est parti avec des personnes qui n'ont plus rien validé depuis six mois, et qui connaît le fichier ouvert : à qui demander. Ouvrez-la avec Ctrl+Alt+H.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3376,6 +3461,7 @@ pub static EN: Strings = Strings {
         "Performance Observatory: What a Command Costs",
         "Build Flow: The Build Crate by Crate",
         "Parallel Workspaces: Branches Side by Side",
+        "Knowledge Map: Who Knows Which Code",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -4360,6 +4446,33 @@ Escape: back to one caret",
     pw_clean: "Nothing changed",
     pw_changed: "Files changed: {}",
     pw_ahead_behind: "On the branch followed, commits ahead: {}, behind: {}",
+    km_title: "Knowledge Map",
+    km_summary: "People: {} · files: {}",
+    km_intro: "Who knows which part of the code, from the lines each person wrote or changed in Git (after a year, they count half as much). Each file takes the colour of the person who knows it best, pale when that knowledge is shared.",
+    km_no_git: "This project is not tracked by Git: there is no telling who wrote what.",
+    km_bus: "Bus factor",
+    km_bus_help: "How many people would have to leave for more than half of the files to be known by nobody. At 1, everything rests on one person.",
+    km_bus_who: "Should these people leave: {}",
+    km_active: "People still around",
+    km_active_help: "Those who committed in the last six months.",
+    km_islands: "Known by one person alone",
+    km_islands_help: "One person knows more than 80 % of them: have them reviewed, or worked on in pairs.",
+    km_gone: "Knowledge gone",
+    km_gone_help: "Those who knew them have not committed for six months: read them before you change them, and write down what you learn.",
+    km_none_islands: "No file rests on one person.",
+    km_none_gone: "No knowledge lost.",
+    km_people: "Who knows what",
+    km_pick: "Click a person to light up what they know; click again to go back.",
+    km_person_tip: "Share of the project: {} · files they know best: {} · commits: {} · last: {}",
+    km_left: "gone",
+    km_this_file: "Who knows {}",
+    km_unknown: "Git never saw this file.",
+    km_file_tip: "Lines: {} · changed {}",
+    km_legend_owner: "colour: who knows it best",
+    km_legend_shared: "pale: shared knowledge",
+    km_legend_gone: "red outline: knowledge gone",
+    km_legend_none: "grey: never committed",
+    km_more: "Everyone else",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -4367,6 +4480,7 @@ Escape: back to one caret",
     gi_observatory: "Performance Observatory runs a command of the project — a build, its tests — and measures it with every process it starts: the processor and the memory, drawn moment by moment, what is read and written on the disk, and the costliest operations (for a Rust build, each crate). Each run is compared with the previous run of the same command: you see at once whether it got slower or hungrier. Open it with Ctrl+Alt+E.",
     gi_build_flow: "Build Flow draws a Rust build on a line of time: each crate, when it waited and when it compiled (analysis light, code generation dark), what it let start, and how many crates ran in parallel. The critical path, the chain of crates that decides the total time, is outlined in red; click a crate to see what it waited for and what waited for it. Hints say how to build faster. Build from the window (debug, release or tests), or open the last report of cargo build --timings. Open it with Ctrl+Alt+U.",
     gi_workspaces: "Parallel Workspaces keeps several branches of the project open at once, each in its own folder (a Git worktree): a feature under way, an urgent fix, a review. Make a workspace for a branch, new or existing; going from one to another keeps the tabs of each, and offers to save what is not. Each workspace shows its changed files, how far ahead and behind it is, its last commit. Open it with Ctrl+Alt+W.",
+    gi_knowledge: "Knowledge Map shows who knows which part of the code, from the lines each person wrote in Git, the most recent counting most. The map colours each file after the person who knows it best; beside it, the bus factor of the project, the files only one person knows, those whose knowledge left with people who have not committed for six months, and who knows the file open: whom to ask. Open it with Ctrl+Alt+H.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -4602,6 +4716,7 @@ pub static ES: Strings = Strings {
         "Performance Observatory: lo que cuesta un comando",
         "Build Flow: la compilación crate a crate",
         "Parallel Workspaces: varias ramas en paralelo",
+        "Knowledge Map: quién conoce qué código",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -5586,6 +5701,33 @@ Esc: volver a un solo cursor",
     pw_clean: "Nada modificado",
     pw_changed: "Archivos modificados: {}",
     pw_ahead_behind: "Respecto a la rama seguida, commits por delante: {}, por detrás: {}",
+    km_title: "Knowledge Map",
+    km_summary: "Personas: {} · archivos: {}",
+    km_intro: "Quién conoce qué parte del código, según las líneas que cada persona escribió o cambió en Git (al cabo de un año, cuentan la mitad). Cada archivo toma el color de la persona que mejor lo conoce, pálido cuando ese conocimiento está repartido.",
+    km_no_git: "Este proyecto no está seguido por Git: no hay forma de saber quién escribió qué.",
+    km_bus: "Bus factor",
+    km_bus_help: "Cuántas personas tendrían que irse para que más de la mitad de los archivos no los conozca nadie. Con 1, todo depende de una sola persona.",
+    km_bus_who: "Si estas personas se fueran: {}",
+    km_active: "Personas activas",
+    km_active_help: "Las que han hecho un commit en los últimos seis meses.",
+    km_islands: "Conocidos por una sola persona",
+    km_islands_help: "Una persona conoce más del 80 % de ellos: haz que otra los revise, o trabajad en pareja.",
+    km_gone: "Conocimiento perdido",
+    km_gone_help: "Quienes los conocían no han hecho ningún commit en seis meses: léelos antes de tocarlos y documenta lo que aprendas.",
+    km_none_islands: "Ningún archivo depende de una sola persona.",
+    km_none_gone: "No se ha perdido conocimiento.",
+    km_people: "Quién conoce qué",
+    km_pick: "Haz clic en una persona para resaltar lo que conoce; vuelve a hacer clic para volver.",
+    km_person_tip: "Parte del proyecto: {} · archivos que mejor conoce: {} · commits: {} · último: {}",
+    km_left: "se fue",
+    km_this_file: "Quién conoce {}",
+    km_unknown: "Git nunca ha visto este archivo.",
+    km_file_tip: "Líneas: {} · modificado {}",
+    km_legend_owner: "color: quién lo conoce mejor",
+    km_legend_shared: "pálido: conocimiento repartido",
+    km_legend_gone: "contorno rojo: conocimiento perdido",
+    km_legend_none: "gris: sin commits",
+    km_more: "Los demás",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -5593,6 +5735,7 @@ Esc: volver a un solo cursor",
     gi_observatory: "Performance Observatory ejecuta un comando del proyecto — una compilación, sus pruebas — y lo mide con todos los procesos que inicia: el procesador y la memoria, dibujados instante a instante, lo que se lee y escribe en el disco, y las operaciones más costosas (en una compilación de Rust, cada crate). Cada ejecución se compara con la anterior del mismo comando: ves enseguida si se volvió más lenta o más exigente. Ábrelo con Ctrl+Alt+E.",
     gi_build_flow: "Build Flow dibuja una compilación de Rust en una línea de tiempo: cada crate, cuándo esperó y cuándo compiló (el análisis en claro, la generación de código en oscuro), lo que permitió empezar, y cuántos crates iban en paralelo. La ruta crítica, la cadena de crates que decide la duración total, se rodea en rojo; haz clic en un crate para ver qué esperaba y qué lo esperaba. Unas pistas dicen cómo compilar más rápido. Compila desde la ventana (debug, release o pruebas), o abre el último informe de cargo build --timings. Ábrelo con Ctrl+Alt+U.",
     gi_workspaces: "Parallel Workspaces mantiene varias ramas del proyecto abiertas a la vez, cada una en su carpeta (un worktree de Git): una función en curso, una corrección urgente, una revisión. Crea un espacio para una rama, nueva o existente; pasar de uno a otro conserva las pestañas de cada uno, y propone guardar lo que no lo está. Cada espacio muestra sus archivos modificados, cuánto va por delante y por detrás, su último commit. Ábrelo con Ctrl+Alt+W.",
+    gi_knowledge: "Knowledge Map muestra quién conoce qué parte del código, según las líneas que cada persona escribió en Git, contando más las recientes. El mapa colorea cada archivo según la persona que mejor lo conoce; al lado, el bus factor del proyecto, los archivos que solo conoce una persona, aquellos cuyo conocimiento se fue con personas que no han hecho commits en seis meses, y quién conoce el archivo abierto: a quién preguntar. Ábrelo con Ctrl+Alt+H.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

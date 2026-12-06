@@ -3400,3 +3400,104 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     h.get_by_value("1 workspace");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn the_knowledge_map_tells_who_knows_what() {
+    let dir = temp("knowledge");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let commit = |who: &str, date: &str, message: &str| {
+        let out = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", &format!("user.name={who}")])
+            .args([
+                "-c",
+                &format!("user.email={}@example.com", who.to_lowercase()),
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(["commit", "-qm", message])
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    let add = || {
+        let out = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["add", "-A"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    let init = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args(["init", "-q", "-b", "main"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    // Bob wrote old.rs long ago, and left.
+    std::fs::write(dir.join("src/old.rs"), "fn old() {}\n".repeat(40)).unwrap();
+    add();
+    commit("Bob", "2020-01-01T10:00:00", "Old");
+    // Ada writes the rest, today.
+    std::fs::write(dir.join("src/core.rs"), "fn core() {}\n".repeat(60)).unwrap();
+    std::fs::write(dir.join("src/ui.rs"), "fn ui() {}\n".repeat(20)).unwrap();
+    add();
+    let now = chrono_now();
+    commit("Ada", &now, "Core");
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    h.state_mut().open_path(root.join("src/core.rs"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::H);
+    h.run();
+    let start = std::time::Instant::now();
+    while h.state().knowledge.reading() && start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    assert!(h.state().knowledge.open);
+    let data = h.state().knowledge.data.clone().unwrap();
+    assert!(data.in_git);
+    let names: Vec<&str> = data.people.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Ada", "Bob"]);
+    // Ada alone knows the most: if she leaves, nobody knows anything.
+    assert_eq!(data.bus_factor().0, 1);
+    h.get_by_label("Who knows core.rs");
+    h.get_by_label("People: 2 · files: 3");
+    // Bob is gone, and with him what he knew of old.rs.
+    assert!(h.get_all_by_label("gone").next().is_some());
+    assert_eq!(h.get_all_by_label("Knowledge gone").count(), 2);
+    assert_eq!(data.gone().len(), 1);
+    assert_eq!(data.islands().len(), 2);
+    assert!(
+        h.get_all_by_label("Known by one person alone")
+            .next()
+            .is_some()
+    );
+    // Lighting up what Bob knows.
+    h.get_all_by_label("Bob").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().knowledge.selected, Some(1));
+    // The lost file opens from the list.
+    h.get_all_by_label("old.rs").last().unwrap().click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().knowledge.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("src/old.rs").as_path())
+    );
+}
+
+/// Now, as Git reads dates.
+fn chrono_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    format!("@{secs} +0000")
+}

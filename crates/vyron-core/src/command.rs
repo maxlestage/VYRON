@@ -236,6 +236,8 @@ pub enum CommandId {
     ShowBuildFlow,
     /// Opens Parallel Workspaces: branches checked out side by side, each with its tabs.
     ShowWorkspaces,
+    /// Opens the Knowledge Map: who knows which part of the code.
+    ShowKnowledgeMap,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -320,7 +322,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 143] = [
+    pub const ALL: [CommandId; 144] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -426,6 +428,7 @@ impl CommandId {
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
         CommandId::ShowWorkspaces,
+        CommandId::ShowKnowledgeMap,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -574,6 +577,7 @@ impl CommandId {
             CommandId::ShowObservatory => "tools.observatory",
             CommandId::ShowBuildFlow => "tools.build_flow",
             CommandId::ShowWorkspaces => "tools.workspaces",
+            CommandId::ShowKnowledgeMap => "tools.knowledge_map",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -675,6 +679,7 @@ impl CommandId {
             CommandId::ShowObservatory => "Mod+Alt+E",
             CommandId::ShowBuildFlow => "Mod+Alt+U",
             CommandId::ShowWorkspaces => "Mod+Alt+W",
+            CommandId::ShowKnowledgeMap => "Mod+Alt+H",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

@@ -27,6 +27,7 @@ pub mod http;
 pub mod icons;
 pub(crate) mod inline;
 pub mod keys;
+pub mod knowledge;
 pub mod logo;
 pub mod look;
 pub mod lsp;

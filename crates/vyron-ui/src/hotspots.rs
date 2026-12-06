@@ -275,7 +275,7 @@ fn folder(file: &std::path::Path, depth: usize) -> String {
 }
 
 /// Puts a file in its group.
-fn push<'a>(key: String, f: &'a FileHeat, out: &mut Vec<(String, Vec<&'a FileHeat>)>) {
+fn push<'a, T>(key: String, f: &'a T, out: &mut Vec<(String, Vec<&'a T>)>) {
     match out.iter_mut().find(|g| g.0 == key) {
         Some(g) => g.1.push(f),
         None => out.push((key, vec![f])),
@@ -286,19 +286,29 @@ fn push<'a>(key: String, f: &'a FileHeat, out: &mut Vec<(String, Vec<&'a FileHea
 /// most of the code (`crates/`, `packages/`, `src/`) is split into its
 /// own folders.
 pub fn groups(files: &[FileHeat]) -> Vec<(String, Vec<&FileHeat>)> {
-    let lines = |g: &[&FileHeat]| g.iter().map(|f| f.lines).sum::<usize>();
-    let total: usize = files.iter().map(|f| f.lines).sum();
-    let mut out: Vec<(String, Vec<&FileHeat>)> = Vec::new();
-    let mut first: Vec<(String, Vec<&FileHeat>)> = Vec::new();
+    group_by(files, |f| &f.file, |f| f.lines)
+}
+
+/// [`groups`], for any kind of file: `path` gives its path, `lines` its
+/// size.
+pub fn group_by<T>(
+    files: &[T],
+    path: impl Fn(&T) -> &std::path::Path,
+    lines: impl Fn(&T) -> usize,
+) -> Vec<(String, Vec<&T>)> {
+    let size = |g: &[&T]| g.iter().map(|f| lines(f)).sum::<usize>();
+    let total: usize = files.iter().map(&lines).sum();
+    let mut out: Vec<(String, Vec<&T>)> = Vec::new();
+    let mut first: Vec<(String, Vec<&T>)> = Vec::new();
     for f in files {
-        push(folder(&f.file, 1), f, &mut first);
+        push(folder(path(f), 1), f, &mut first);
     }
     for (key, group) in first {
         let deeper: std::collections::HashSet<String> =
-            group.iter().map(|f| folder(&f.file, 2)).collect();
-        if key != "/" && lines(&group) * 2 > total && deeper.len() > 1 {
+            group.iter().map(|f| folder(path(f), 2)).collect();
+        if key != "/" && size(&group) * 2 > total && deeper.len() > 1 {
             for f in group {
-                push(folder(&f.file, 2), f, &mut out);
+                push(folder(path(f), 2), f, &mut out);
             }
         } else {
             for f in group {
@@ -306,7 +316,7 @@ pub fn groups(files: &[FileHeat]) -> Vec<(String, Vec<&FileHeat>)> {
             }
         }
     }
-    out.sort_by_key(|a| std::cmp::Reverse(lines(&a.1)));
+    out.sort_by_key(|a| std::cmp::Reverse(size(&a.1)));
     out
 }
 

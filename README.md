@@ -206,6 +206,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+W` (or *Tools › Parallel Workspaces*) keeps several branches of the project open side by side, each in its own folder (a Git worktree): a feature in progress, an urgent fix, a review. Each workspace keeps **its own tabs**: switching takes you to its folder and brings back the files you had open there, without stashing nor rebuilding everything — each folder keeps its own `target/`. Its card says what it holds: files changed, commits ahead and behind, the last commit. Type a branch name to make a new workspace (a new branch from the one you choose, or an existing one), next to the project as `project-branch`. Files not yet saved? VYRON offers to save them before switching. Removing a workspace deletes its folder; the branch stays.
 
+### Knowledge Map
+
+`Ctrl+Alt+H` (or *Tools › Knowledge Map*) shows who knows which part of the code, from the lines each person wrote or changed in Git — after a year they count half as much. The project is drawn as a map, each file in the colour of the person who knows it best, pale when that knowledge is shared. Beside it: the **bus factor** (how many people would have to leave for more than half of the files to be known by nobody), the files only one person knows, the files whose knowledge is **gone** with people who have not committed for six months (outlined in red), and who knows the file open in the editor — whom to ask. Click a person to light up everything they know.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

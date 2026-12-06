@@ -79,6 +79,35 @@ pub fn is_code(path: &Path) -> bool {
         .is_some_and(|e| CODE.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// The files of code among `files` (relative to `root`) and their lines,
+/// the empty, binary and generated ones left out. Blocks.
+pub fn code_files(files: Vec<PathBuf>, root: &Path, cancel: &AtomicBool) -> Vec<(PathBuf, usize)> {
+    let mut out = Vec::new();
+    for rel in files.into_iter().filter(|f| is_code(f)).take(MOST_FILES) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if rel
+            .components()
+            .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()))
+        {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(root.join(&rel)) else {
+            continue;
+        };
+        if bytes.contains(&0) {
+            continue;
+        }
+        let lines = bytes.iter().filter(|&&b| b == b'\n').count()
+            + usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
+        if lines > 0 {
+            out.push((rel, lines));
+        }
+    }
+    out
+}
+
 /// Reads the project in `root`: the lines of each file of code, and, from
 /// Git, how many commits changed it in the last `days` days. Blocks.
 pub fn scan(root: &Path, exclude: &Exclude, days: u32, cancel: &AtomicBool) -> Hotspots {
@@ -99,27 +128,7 @@ pub fn scan(root: &Path, exclude: &Exclude, days: u32, cancel: &AtomicBool) -> H
         }
         None => HashMap::new(),
     };
-    for rel in files.into_iter().filter(|f| is_code(f)).take(MOST_FILES) {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        if rel
-            .components()
-            .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()))
-        {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(root.join(&rel)) else {
-            continue;
-        };
-        if bytes.contains(&0) {
-            continue;
-        }
-        let lines = bytes.iter().filter(|&&b| b == b'\n').count()
-            + usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
-        if lines == 0 {
-            continue;
-        }
+    for (rel, lines) in code_files(files, root, cancel) {
         let commits = churn.get(&rel).copied().unwrap_or(0);
         out.files.push(FileHeat {
             file: rel,

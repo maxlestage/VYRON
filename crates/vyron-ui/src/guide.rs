@@ -240,6 +240,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowWorkspaces],
     },
     Topic {
+        icon: icons::PEOPLE,
+        title: |t| t.km_title,
+        intro: |t| t.gi_knowledge,
+        commands: &[C::ShowKnowledgeMap],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

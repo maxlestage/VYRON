@@ -14,11 +14,15 @@
 //!   critical path (Build Flow).
 //! - [`observatory`]: what one of its commands costs, every process it
 //!   starts measured (Performance Observatory).
+//! - [`knowledge`]: who knows which part of its code, the files only one
+//!   person knows, those nobody still around knows, and its bus factor
+//!   (Knowledge Map).
 
 pub mod build_flow;
 pub mod graph;
 pub mod hotspots;
 pub mod http;
+pub mod knowledge;
 pub mod memory;
 pub mod observatory;
 pub mod pipeline;
