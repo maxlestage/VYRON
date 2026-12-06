@@ -1,6 +1,6 @@
 [package]
 name = "vyron-ai"
-description = "The assistant of VYRON: a conversation with a language model, local (Ollama, LM Studio, llama.cpp) or remote, through the chat completions protocol most providers speak, its answer streamed as it is written."
+description = "The assistant of VYRON: a conversation with a language model, free and without a key, local (Ollama, LM Studio) or at a provider of its catalog, in the protocols of OpenAI, Ollama and Anthropic, its answer and its reasoning streamed as they are written."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

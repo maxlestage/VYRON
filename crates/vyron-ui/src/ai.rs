@@ -1,8 +1,10 @@
 //! The assistant, in the right sidebar: a conversation with the model the
-//! person chose, local or at a provider. The selection, or the active file,
-//! goes with each question when the chip under the question is on; the
-//! answer is written as it comes, and each block of code in it can be
-//! inserted at the caret or copied.
+//! person chose, free and without a key (Pollinations, by default), on
+//! their machine (Ollama, LM Studio), or at a provider of the catalog. The
+//! selection, or the active file, goes with each question when the chip
+//! under the question is on; the answer is written as it comes, the
+//! reasoning of the models that think folded above it, and each block of
+//! code in it can be inserted at the caret or copied.
 //!
 //! The conversation is sent on a thread of its own: the window never waits.
 
@@ -12,11 +14,12 @@ use crate::look::{Palette, icon, mix, strong};
 use crate::markdown::{self, Placed};
 use crate::workbench::{RightView, Workbench};
 use egui::{
-    Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
+    Align, CollapsingHeader, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea,
+    Stroke, TextEdit, Ui,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use vyron_ai::{Event, Message, Provider, Role};
+use vyron_ai::{CATALOG, CUSTOM, Entry, Event, Level, Message, Model, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 
@@ -32,6 +35,8 @@ pub(crate) struct Context {
     pub language: String,
     /// The text.
     pub text: String,
+    /// Where the caret is, said to the model: "The caret is on line 12."
+    pub caret: Option<String>,
 }
 
 /// A message of the conversation.
@@ -40,6 +45,8 @@ pub(crate) struct Turn {
     pub role: Role,
     /// What is said.
     pub text: String,
+    /// What the model thought before it answered.
+    pub thinking: String,
     /// What went with it.
     pub context: Option<Context>,
     /// The text, read as Markdown, for the length it had.
@@ -51,6 +58,7 @@ impl Turn {
         Turn {
             role,
             text,
+            thinking: String::new(),
             context,
             blocks: None,
         }
@@ -60,8 +68,12 @@ impl Turn {
     fn message(&self) -> Message {
         let content = match &self.context {
             Some(c) => format!(
-                "{}:\n```{}\n{}\n```\n\n{}",
-                c.label, c.language, c.text, self.text
+                "{}:\n```{}\n{}\n```\n{}\n{}",
+                c.label,
+                c.language,
+                c.text,
+                c.caret.as_deref().unwrap_or_default(),
+                self.text
             ),
             None => self.text.clone(),
         };
@@ -73,10 +85,10 @@ impl Turn {
 enum Models {
     /// Not asked yet.
     Unknown,
-    /// Asked, at this address.
-    Asking(String, mpsc::Receiver<Result<Vec<String>, String>>),
-    /// Known, for this address.
-    Known(String, Result<Vec<String>, String>),
+    /// Asked, of this provider at this address.
+    Asking(String, mpsc::Receiver<Result<Vec<Model>, String>>),
+    /// Known, for this provider at this address.
+    Known(String, Result<Vec<Model>, String>),
 }
 
 /// An answer being written.
@@ -97,6 +109,8 @@ pub(crate) struct Assistant {
     pub focus: bool,
     /// What went wrong with the last answer.
     pub error: Option<String>,
+    /// The provider whose key is missing, for the link to make one.
+    pub missing_key: Option<&'static Entry>,
     answering: Option<Answering>,
     models: Models,
 }
@@ -109,6 +123,7 @@ impl Default for Assistant {
             attach: true,
             focus: false,
             error: None,
+            missing_key: None,
             answering: None,
             models: Models::Unknown,
         }
@@ -126,11 +141,9 @@ impl Assistant {
         if let Some(a) = self.answering.take() {
             a.cancel.store(true, Ordering::Relaxed);
         }
-        if self
-            .turns
-            .last()
-            .is_some_and(|t| t.role == Role::Assistant && t.text.is_empty())
-        {
+        if self.turns.last().is_some_and(|t| {
+            t.role == Role::Assistant && t.text.is_empty() && t.thinking.is_empty()
+        }) {
             self.turns.pop();
         }
     }
@@ -140,7 +153,20 @@ impl Assistant {
         self.stop();
         self.turns.clear();
         self.error = None;
+        self.missing_key = None;
         self.focus = true;
+    }
+}
+
+/// Leaves out the oldest messages of a conversation longer than `limit`
+/// characters (0: no limit), the instructions and the last question kept.
+fn fit(messages: &mut Vec<Message>, limit: usize) {
+    if limit == 0 {
+        return;
+    }
+    let size = |m: &[Message]| m.iter().map(|m| m.content.chars().count()).sum::<usize>();
+    while size(messages) > limit && messages.len() > 2 {
+        messages.remove(1);
     }
 }
 
@@ -188,11 +214,12 @@ impl Workbench {
             let range = doc.buffer.selection().range();
             let (first, _) = doc.buffer.position_of(range.start);
             let (last, _) = doc.buffer.position_of(range.end);
-            let (_, text) = around(&selected, 0, FILE_LIMIT);
+            let (_, text) = around(&selected, 0, self.context_limit());
             return Some(Context {
                 label: fill(t.ai_lines, &[&name, &(first + 1), &(last + 1)]),
                 language,
                 text,
+                caret: None,
             });
         }
         let rope = doc.buffer.rope();
@@ -200,30 +227,50 @@ impl Workbench {
             return None;
         }
         let caret = doc.buffer.selection().head;
-        let (first, text) = around(&rope.to_string(), caret, FILE_LIMIT);
+        let (first, text) = around(&rope.to_string(), caret, self.context_limit());
         let label = if first == 0 && text.chars().count() == rope.len_chars() {
             name
         } else {
             let lines = text.lines().count();
             fill(t.ai_lines, &[&name, &(first + 1), &(first + lines)])
         };
+        let (line, _) = doc.buffer.position_of(caret);
         Some(Context {
             label,
             language,
             text,
+            caret: Some(fill(t.ai_caret, &[&(line + 1)])),
         })
     }
 
+    /// The most text of a file that goes with a question, for the
+    /// provider: some take only short conversations.
+    fn context_limit(&self) -> usize {
+        match vyron_ai::find(&self.settings.ai.provider).prompt_limit {
+            0 => FILE_LIMIT,
+            limit => FILE_LIMIT.min(limit * 6 / 10),
+        }
+    }
+
     /// Where the model is, as the settings say.
-    fn provider(&self) -> Provider {
+    pub(crate) fn provider(&self) -> Provider {
         let ai = &self.settings.ai;
-        let key = (!ai.key_variable.trim().is_empty())
-            .then(|| std::env::var(ai.key_variable.trim()).ok())
-            .flatten();
+        let entry = vyron_ai::find(&ai.provider);
+        let address = ai.address();
+        let key = (!entry.key_variable.is_empty())
+            .then(|| std::env::var(entry.key_variable).ok())
+            .flatten()
+            .filter(|k| !k.trim().is_empty());
         Provider {
-            endpoint: ai.endpoint.trim().to_owned(),
-            model: ai.model.trim().to_owned(),
+            entry,
+            endpoint: if address.is_empty() {
+                entry.base.to_owned()
+            } else {
+                address.trim_end_matches('/').to_owned()
+            },
+            model: ai.model().to_owned(),
             key,
+            level: Level::parse(&ai.level).unwrap_or_default(),
         }
     }
 
@@ -248,18 +295,29 @@ impl Workbench {
     /// Asks the model to answer the conversation.
     fn ask_model(&mut self) {
         let t = self.strings();
-        let mut messages = vec![Message::new(Role::System, t.ai_system)];
+        let mut provider = self.provider();
+        self.assistant.error = None;
+        self.assistant.missing_key = None;
+        if provider.entry.needs_key && provider.key.is_none() {
+            let entry = provider.entry;
+            self.assistant.error =
+                Some(fill(t.ai_key_missing, &[&entry.name, &entry.key_variable]));
+            self.assistant.missing_key = Some(entry);
+            return;
+        }
+        let mut system = t.ai_system.to_owned();
+        let hint = t.ai_level_hints[provider.level.index()];
+        let mut messages = vec![];
         messages.extend(self.assistant.turns.iter().map(Turn::message));
         self.assistant
             .turns
             .push(Turn::new(Role::Assistant, String::new(), None));
-        self.assistant.error = None;
-        let mut provider = self.provider();
         let (sender, events) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let repaint = self.repaint.clone();
         let no_model = t.ai_no_model;
+        let name = provider_name(provider.entry, t);
         let spawned = std::thread::Builder::new()
             .name("vyron-assistant".into())
             .spawn(move || {
@@ -270,14 +328,25 @@ impl Workbench {
                     }
                 };
                 if provider.model.is_empty() {
-                    match vyron_ai::models(&provider) {
-                        Ok(list) if !list.is_empty() => provider.model = list[0].clone(),
-                        Ok(_) | Err(_) => {
-                            send(Event::Error(fill(no_model, &[&provider.endpoint])));
+                    let first = vyron_ai::models(&provider)
+                        .ok()
+                        .and_then(|list| list.into_iter().next())
+                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                    match first {
+                        Some(m) => provider.model = m.id,
+                        None => {
+                            send(Event::Error(fill(no_model, &[&name])));
                             return;
                         }
                     }
                 }
+                // A model with no setting of its own is told in words.
+                if !hint.is_empty() && !provider.thinks_natively() {
+                    system.push_str("\n\n");
+                    system.push_str(hint);
+                }
+                messages.insert(0, Message::new(Role::System, system));
+                fit(&mut messages, provider.entry.prompt_limit);
                 vyron_ai::stream(&provider, &messages, &stop, send);
             });
         match spawned {
@@ -329,6 +398,11 @@ impl Workbench {
                         turn.text.push_str(&piece);
                     }
                 }
+                Ok(Event::Thinking(piece)) => {
+                    if let Some(turn) = a.turns.last_mut() {
+                        turn.thinking.push_str(&piece);
+                    }
+                }
                 Ok(Event::Done) => {
                     end = Some(None);
                     break;
@@ -346,24 +420,29 @@ impl Workbench {
         }
         if let Some(error) = end {
             a.answering = None;
-            if a.turns
-                .last()
-                .is_some_and(|t| t.role == Role::Assistant && t.text.is_empty())
-            {
+            if a.turns.last().is_some_and(|t| {
+                t.role == Role::Assistant && t.text.is_empty() && t.thinking.is_empty()
+            }) {
                 a.turns.pop();
             }
             a.error = error;
         }
     }
 
-    /// Asks the provider for its models, if the address changed.
+    /// Which provider, at which address: what the models known are of.
+    fn models_key(&self) -> String {
+        let p = self.provider();
+        format!("{}@{}", p.entry.id, p.endpoint)
+    }
+
+    /// Asks the provider for its models, if it changed.
     fn ask_models(&mut self, again: bool) {
-        let endpoint = self.settings.ai.endpoint.trim().to_owned();
+        let key = self.models_key();
         let known = match &self.assistant.models {
             Models::Unknown => None,
-            Models::Asking(e, _) | Models::Known(e, _) => Some(e.clone()),
+            Models::Asking(k, _) | Models::Known(k, _) => Some(k.clone()),
         };
-        if !again && known.as_deref() == Some(endpoint.as_str()) {
+        if !again && known.as_deref() == Some(key.as_str()) {
             return;
         }
         let provider = Provider {
@@ -380,7 +459,7 @@ impl Workbench {
                     ctx.request_repaint();
                 }
             });
-        self.assistant.models = Models::Asking(endpoint, rx);
+        self.assistant.models = Models::Asking(key, rx);
     }
 
     /// Puts code at the caret of the active document.
@@ -421,64 +500,187 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
 }
 
-/// The model, a new conversation, the settings.
+/// The name of a provider, for a person.
+pub(crate) fn provider_name(entry: &Entry, t: &Strings) -> String {
+    if entry.id == CUSTOM {
+        t.ai_custom.to_owned()
+    } else {
+        entry.name.to_owned()
+    }
+}
+
+/// A small badge after a name.
+fn badge(ui: &mut Ui, text: &str, color: egui::Color32, colors: &Palette) {
+    Frame::new()
+        .fill(mix(colors.surface_alt, color, 0.18))
+        .corner_radius(6.0)
+        .inner_margin(Margin::symmetric(5, 0))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(10.5).color(color));
+        });
+}
+
+/// A provider, a model, in a menu: its name and its badges.
+fn menu_row(
+    ui: &mut Ui,
+    selected: bool,
+    name: &str,
+    badges: &[(&str, egui::Color32)],
+    detail: Option<&str>,
+    colors: &Palette,
+) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        let r = ui.selectable_label(selected, name);
+        clicked = r.clicked();
+        if let Some(d) = detail {
+            r.on_hover_text(d);
+        }
+        for (text, color) in badges {
+            badge(ui, text, *color, colors);
+        }
+    });
+    clicked
+}
+
+/// The provider, the model, a new conversation, the settings.
 fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let current = wb.settings.ai.model.clone();
+    let provider = wb.provider();
+    let current = provider.model.clone();
+    let mut chosen_provider = None;
     let mut choice = None;
     let mut refresh = false;
     let mut clear = false;
     let mut settings = false;
+    ui.horizontal(|ui| {
+        let text = RichText::new(format!(
+            "{}  {}",
+            provider_name(provider.entry, t),
+            icons::CHEVRON_DOWN
+        ))
+        .size(12.0)
+        .strong();
+        ui.menu_button(text, |ui| {
+            ui.set_min_width(240.0);
+            for entry in CATALOG {
+                let mut badges = Vec::new();
+                if entry.free {
+                    badges.push((t.ai_free, colors.success));
+                }
+                if entry.local {
+                    badges.push((t.ai_local, colors.accent));
+                }
+                let detail = (!entry.key_variable.is_empty())
+                    .then(|| fill(t.ai_key_from, &[&entry.key_variable]));
+                if menu_row(
+                    ui,
+                    entry.id == provider.entry.id,
+                    &provider_name(entry, t),
+                    &badges,
+                    detail.as_deref(),
+                    colors,
+                ) {
+                    chosen_provider = Some(entry.id);
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .on_hover_text(t.ai_provider);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if icon_button(ui, icons::SETTINGS, t.ai_settings, 22.0, false, colors)
+                .on_hover_text(t.ai_settings)
+                .clicked()
+            {
+                settings = true;
+            }
+            if icon_button(ui, icons::ADD, t.ai_new, 22.0, false, colors)
+                .on_hover_text(t.ai_new)
+                .clicked()
+            {
+                clear = true;
+            }
+            if icon_button(ui, icons::REFRESH, t.ai_refresh, 22.0, false, colors)
+                .on_hover_text(t.ai_refresh)
+                .clicked()
+            {
+                refresh = true;
+            }
+        });
+    });
     ui.horizontal(|ui| {
         ui.label(
             RichText::new(t.ai_model)
                 .color(colors.text_muted)
                 .size(12.0),
         );
+        let (list, error) = match &wb.assistant.models {
+            Models::Known(_, Ok(list)) if !list.is_empty() => (list.clone(), None),
+            Models::Known(_, Ok(_)) => (vyron_ai::usual_models(provider.entry), None),
+            Models::Known(_, Err(e)) => (vyron_ai::usual_models(provider.entry), Some(e.clone())),
+            _ => (Vec::new(), None),
+        };
         let shown = if current.is_empty() {
-            match &wb.assistant.models {
-                Models::Known(_, Ok(list)) if !list.is_empty() => list[0].clone(),
-                _ => "—".to_owned(),
-            }
+            list.first().map_or("—".to_owned(), |m| m.id.clone())
         } else {
             current.clone()
         };
         let text = RichText::new(format!("{shown}  {}", icons::CHEVRON_DOWN)).size(12.0);
-        ui.menu_button(text, |ui| match &wb.assistant.models {
-            Models::Known(_, Ok(list)) => {
-                for name in list {
-                    if ui.selectable_label(*name == current, name).clicked() {
-                        choice = Some(name.clone());
-                    }
+        ui.menu_button(text, |ui| {
+            ui.set_min_width(220.0);
+            if let Some(e) = &error {
+                ui.label(
+                    RichText::new(format!("{}  {e}", icons::WARNING))
+                        .size(11.5)
+                        .color(colors.text_muted),
+                );
+                ui.separator();
+            }
+            if list.is_empty() {
+                if matches!(wb.assistant.models, Models::Asking(..)) {
+                    ui.spinner();
+                } else {
+                    ui.label(fill(t.ai_no_model, &[&provider_name(provider.entry, t)]));
                 }
             }
-            Models::Known(endpoint, Err(_)) => {
-                ui.label(fill(t.ai_no_model, &[endpoint]));
-            }
-            _ => {
-                ui.spinner();
-            }
+            ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                for m in &list {
+                    let badges: &[(&str, egui::Color32)] = if m.free && !provider.entry.local {
+                        &[(t.ai_free, colors.success)]
+                    } else {
+                        &[]
+                    };
+                    if menu_row(
+                        ui,
+                        m.id == shown,
+                        &m.id,
+                        badges,
+                        m.detail.as_deref(),
+                        colors,
+                    ) {
+                        choice = Some(m.id.clone());
+                        ui.close();
+                    }
+                }
+            });
         });
-        if icon_button(ui, icons::REFRESH, t.ai_refresh, 22.0, false, colors)
-            .on_hover_text(t.ai_refresh)
-            .clicked()
+        if let Some(m) = list.iter().find(|m| m.id == shown)
+            && m.free
+            && !provider.entry.local
         {
-            refresh = true;
-        }
-        if icon_button(ui, icons::ADD, t.ai_new, 22.0, false, colors)
-            .on_hover_text(t.ai_new)
-            .clicked()
-        {
-            clear = true;
-        }
-        if icon_button(ui, icons::SETTINGS, t.ai_settings, 22.0, false, colors)
-            .on_hover_text(t.ai_settings)
-            .clicked()
-        {
-            settings = true;
+            badge(ui, t.ai_free, colors.success, colors);
         }
     });
+    if let Some(id) = chosen_provider {
+        wb.change_settings(|s| s.ai.provider = id.to_owned());
+        wb.assistant.missing_key = None;
+        wb.assistant.error = None;
+    }
     if let Some(name) = choice {
-        wb.change_settings(|s| s.ai.model = name);
+        wb.change_settings(|s| {
+            let provider = s.ai.provider.clone();
+            s.ai.models.insert(provider, name);
+        });
     }
     if refresh {
         wb.ask_models(true);
@@ -503,6 +705,7 @@ fn conversation(
     let mut action = None;
     let mut retry = false;
     let answering = wb.assistant.is_answering();
+    let name = provider_name(wb.provider().entry, t);
     let a = &mut wb.assistant;
     ScrollArea::vertical()
         .id_salt("vyron-ai-conversation")
@@ -515,7 +718,7 @@ fn conversation(
                 ui.label(RichText::new(t.ai_empty).color(colors.text));
                 ui.add_space(4.0);
                 ui.label(
-                    RichText::new(t.ai_privacy)
+                    RichText::new(fill(t.ai_privacy, &[&name]))
                         .color(colors.text_muted)
                         .size(12.0),
                 );
@@ -533,9 +736,15 @@ fn conversation(
                 }
             }
             if answering && a.turns.last().is_some_and(|t| t.text.is_empty()) {
+                let thinking = a.turns.last().is_some_and(|t| !t.thinking.is_empty());
                 ui.horizontal(|ui| {
                     ui.spinner();
-                    ui.label(RichText::new(t.ai_writing).color(colors.text_muted));
+                    let what = if thinking {
+                        t.ai_thinking
+                    } else {
+                        t.ai_writing
+                    };
+                    ui.label(RichText::new(what).color(colors.text_muted));
                 });
             }
             if let Some(error) = &a.error {
@@ -548,7 +757,14 @@ fn conversation(
                         ui.label(
                             RichText::new(format!("{}  {error}", icons::ERROR)).color(colors.text),
                         );
-                        if ui
+                        if let Some(entry) = a.missing_key {
+                            if !entry.key_url.is_empty() {
+                                ui.hyperlink_to(
+                                    format!("{}  {}", icons::LINK, t.ai_get_key),
+                                    entry.key_url,
+                                );
+                            }
+                        } else if ui
                             .button(format!("{}  {}", icons::REFRESH, t.ai_retry))
                             .clicked()
                         {
@@ -616,7 +832,7 @@ fn assistant_turn(
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Action> {
-    if turn.text.is_empty() {
+    if turn.text.is_empty() && turn.thinking.is_empty() {
         return None;
     }
     ui.add_space(4.0);
@@ -632,6 +848,35 @@ fn assistant_turn(
                 .color(colors.text_muted),
         );
     });
+    if !turn.thinking.is_empty() {
+        let title = RichText::new(format!("{}  {}", icons::LIGHTBULB, t.ai_reasoning))
+            .size(12.0)
+            .color(colors.text_muted);
+        CollapsingHeader::new(title)
+            .id_salt(("vyron-ai-reasoning", index))
+            .default_open(false)
+            .show(ui, |ui| {
+                Frame::new()
+                    .stroke(Stroke::new(1.0, colors.border))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(turn.thinking.trim())
+                                    .size(12.0)
+                                    .italics()
+                                    .color(colors.text_muted),
+                            )
+                            .wrap(),
+                        );
+                    });
+            });
+    }
+    if turn.text.is_empty() {
+        return None;
+    }
     let len = turn.text.len();
     if turn.blocks.as_ref().is_none_or(|(l, _)| *l != len) {
         turn.blocks = Some((len, markdown::parse(&turn.text)));
@@ -669,6 +914,46 @@ fn assistant_turn(
     action
 }
 
+/// How much the model thinks: the level, and the menu to change it.
+fn level_menu(ui: &mut Ui, current: Level, t: &'static Strings, colors: &Palette) -> Option<Level> {
+    let mut chosen = None;
+    let text = RichText::new(format!(
+        "{}  {}  {}",
+        icons::LIGHTBULB,
+        t.ai_levels[current.index()],
+        icons::CHEVRON_DOWN
+    ))
+    .size(11.5)
+    .color(colors.text_muted);
+    ui.menu_button(text, |ui| {
+        ui.set_min_width(260.0);
+        ui.label(
+            RichText::new(t.ai_level)
+                .font(strong(12.0))
+                .color(colors.text_muted),
+        );
+        for l in Level::ALL {
+            let r = ui.selectable_label(l == current, t.ai_levels[l.index()]);
+            ui.label(
+                RichText::new(t.ai_level_details[l.index()])
+                    .size(11.0)
+                    .color(colors.text_muted),
+            );
+            if r.clicked() {
+                chosen = Some(l);
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text(format!(
+        "{} · {}",
+        t.ai_level,
+        t.ai_level_details[current.index()]
+    ));
+    chosen
+}
+
 /// The question being written, what goes with it, and the button that
 /// sends it or stops the answer.
 fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
@@ -681,6 +966,8 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let mut send = false;
     let mut stop = false;
     let mut toggle = false;
+    let current_level = Level::parse(&wb.settings.ai.level).unwrap_or_default();
+    let mut level = None;
     {
         Frame::new()
             .fill(colors.surface)
@@ -737,8 +1024,16 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                             send = true;
                         }
                     }
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        if let Some(l) = level_menu(ui, current_level, t, colors) {
+                            level = Some(l);
+                        }
+                    });
                 });
             });
+    }
+    if let Some(l) = level {
+        wb.change_settings(|s| s.ai.level = l.id().to_owned());
     }
     if toggle {
         wb.assistant.attach = !wb.assistant.attach;
@@ -755,6 +1050,25 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_conversation_loses_its_oldest_messages() {
+        let m = |role, n: usize| Message::new(role, "x".repeat(n));
+        let mut messages = vec![
+            m(Role::System, 10),
+            m(Role::User, 50),
+            m(Role::Assistant, 50),
+            m(Role::User, 30),
+        ];
+        fit(&mut messages, 0);
+        assert_eq!(messages.len(), 4);
+        fit(&mut messages, 100);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1].role, Role::Assistant);
+        fit(&mut messages, 10);
+        assert_eq!(messages.len(), 2, "the instructions and the question stay");
+        assert_eq!(messages[1].content.len(), 30);
+    }
 
     #[test]
     fn a_long_text_is_cut_around_the_caret_at_lines() {
