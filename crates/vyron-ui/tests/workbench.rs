@@ -1290,3 +1290,39 @@ fn blocks_fold_and_the_caret_steps_over_them() {
     h.run();
     assert_eq!(caret(&h).0, 1, "open again");
 }
+
+#[test]
+fn the_first_lines_of_blocks_stay_at_the_top() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    let mut text = String::from("struct A;\n\nimpl A {\n    fn go(&self) {\n");
+    for i in 0..200 {
+        text.push_str(&format!("        let a{i} = {i};\n"));
+    }
+    text.push_str("    }\n}\n");
+    h.event(Event::Paste(text));
+    h.run();
+    let sticky = |h: &Harness<'static, Workbench>| {
+        h.state()
+            .active_document()
+            .unwrap()
+            .view
+            .sticky
+            .as_ref()
+            .map(|(_, lines)| lines.clone())
+    };
+    // Far into the body of `go`: `impl A {` and `fn go(&self) {` stay.
+    h.state_mut().run(CommandId::GoToLine);
+    h.run();
+    h.event(Event::Text("150".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(sticky(&h), Some(vec![2, 3]));
+    // At the top, nothing stays.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    h.run();
+    h.run();
+    assert_eq!(sticky(&h), None);
+}

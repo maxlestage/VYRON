@@ -43,6 +43,8 @@ pub struct Options {
     pub gutter_help: &'static str,
     /// Write the problems at the end of their line.
     pub inline_problems: bool,
+    /// The first lines of the blocks the top of the view is in stay there.
+    pub sticky_scroll: bool,
 }
 
 /// What happened in the editor during a frame.
@@ -161,6 +163,9 @@ fn lay_out(
     Line { galley, columns }
 }
 
+/// The most lines that stay at the top of the view.
+const STICKY: usize = 5;
+
 /// The width of the minimap.
 pub const MINIMAP: f32 = 92.0;
 
@@ -230,6 +235,39 @@ pub fn show(
         // ── Pointer ───────────────────────────────────────────────
         let row_at = |y: f32| (((y - origin.y) / row).floor().max(0.0) as usize).min(rows - 1);
         let line_at = |y: f32| folds.line_of(row_at(y));
+
+        // ── Sticky scroll: the first lines of the blocks the top of the
+        // view is in stay there, over the text.
+        let top_y = rect.min.y + viewport.min.y;
+        let sticky: Vec<usize> = if options.sticky_scroll && viewport.min.y > 0.5 && rows > 1 {
+            let first_row = (viewport.min.y / row).floor() as usize;
+            let key = (doc.buffer.version(), first_row, rows);
+            match &doc.view.sticky {
+                Some((k, chain)) if *k == key => chain.clone(),
+                _ => {
+                    let rope = doc.buffer.rope();
+                    let mut chain: Vec<usize> = Vec::new();
+                    // The lines that stay cover rows: the blocks are those of
+                    // the first line under them.
+                    for _ in 0..3 {
+                        let under = folds.line_of((first_row + chain.len()).min(rows - 1));
+                        let mut next = fold::enclosing(rope, under, tab);
+                        next.truncate(STICKY);
+                        if next == chain {
+                            break;
+                        }
+                        chain = next;
+                    }
+                    doc.view.sticky = Some((key, chain.clone()));
+                    chain
+                }
+            }
+        } else {
+            doc.view.sticky = None;
+            Vec::new()
+        };
+        let sticky_bottom = top_y + sticky.len() as f32 * row;
+        let in_sticky = |pos: Pos2| pos.y < sticky_bottom;
         let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
             let line = line_at(pos.y);
             let text = doc.buffer.rope().line(line);
@@ -301,6 +339,24 @@ pub fn show(
                 fold_click = Some(line);
             }
         }
+        // A click on a line that stays at the top goes there.
+        if let Some(pos) = response.interact_pointer_pos()
+            && !on_mark
+            && in_sticky(pos)
+            && ui.input(|i| i.pointer.primary_pressed())
+        {
+            on_mark = true;
+            let k = (((pos.y - top_y) / row).floor().max(0.0) as usize).min(sticky.len() - 1);
+            let line = sticky[k];
+            let text = doc.buffer.rope().line(line);
+            let column = text.chars().take_while(|c| c.is_whitespace()).count();
+            let at = doc.buffer.position_at(line, column);
+            doc.buffer.set_caret(at, false);
+            // The line where it was, under the lines around it.
+            doc.view.scroll_to = Some((folds.row_of(line) as f32 - k as f32) * row);
+            response.request_focus();
+            ui.ctx().request_repaint();
+        }
         // The column under the pointer, even past the end of the line.
         let column_at = |pos: Pos2| ((pos.x - origin.x) / char_w).round().max(0.0) as usize;
         let pressed = ui.input(|i| i.pointer.primary_pressed());
@@ -352,6 +408,7 @@ pub fn show(
         if let Some(pos) = response.hover_pos()
             && pos.x >= origin.x
             && pos.y < origin.y + rows as f32 * row
+            && !in_sticky(pos)
         {
             let at = position_at(ui, doc, pos);
             let line = line_at(pos.y);
@@ -893,7 +950,10 @@ pub fn show(
                     .request_repaint_after(std::time::Duration::from_millis(300));
             }
             if doc.view.scroll_to_caret {
-                ui.scroll_to_rect(caret.expand2(vec2(char_w * 4.0 + gutter, row)), None);
+                // Not under the lines that stay at the top.
+                let mut wanted = caret.expand2(vec2(char_w * 4.0 + gutter, row));
+                wanted.min.y -= sticky.len() as f32 * row;
+                ui.scroll_to_rect(wanted, None);
                 doc.view.scroll_to_caret = false;
             }
             if focused {
@@ -907,9 +967,77 @@ pub fn show(
                 });
             }
         } else if doc.view.scroll_to_caret {
+            // Far from the view: the caret comes to its middle.
             let y = origin.y + folds.row_of(caret_line) as f32 * row;
-            ui.scroll_to_rect(Rect::from_min_size(pos2(origin.x, y), vec2(1.0, row)), None);
+            ui.scroll_to_rect(
+                Rect::from_min_size(pos2(origin.x, y), vec2(1.0, row)),
+                Some(egui::Align::Center),
+            );
             doc.view.scroll_to_caret = false;
+        }
+
+        if !sticky.is_empty() {
+            let band = Rect::from_min_max(
+                pos2(visible_left, top_y),
+                pos2(visible_right, sticky_bottom),
+            );
+            painter.rect_filled(band, 0.0, colors.background);
+            let hovered = response
+                .hover_pos()
+                .filter(|p| band.contains(*p))
+                .map(|p| ((p.y - top_y) / row).floor() as usize);
+            let rope = doc.buffer.rope();
+            for (k, &line) in sticky.iter().enumerate() {
+                let y = top_y + k as f32 * row;
+                let cell = Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row));
+                let tint = if hovered == Some(k) { 0.08 } else { 0.035 };
+                painter.rect_filled(cell, 0.0, mix(colors.background, colors.text, tint));
+                let state = doc
+                    .view
+                    .highlight
+                    .start_of(line, language, |i| rope.line(i));
+                let text = rope.line(line);
+                let (spans, _) = highlight::spans(&text, language, state);
+                let laid = lay_out(ui, &text, tab, &font, colors, &spans);
+                painter.galley(
+                    pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),
+                    laid.galley,
+                    colors.text,
+                );
+                // Its number, in the margin.
+                painter.rect_filled(
+                    Rect::from_min_max(
+                        pos2(visible_left, y),
+                        pos2(visible_left + gutter - char_w * 0.5, y + row),
+                    ),
+                    0.0,
+                    mix(colors.background, colors.text, tint),
+                );
+                if options.line_numbers {
+                    painter.text(
+                        pos2(visible_left + gutter - char_w * 1.6 - fold_w, y + row / 2.0),
+                        Align2::RIGHT_CENTER,
+                        (line + 1).to_string(),
+                        FontId::monospace(options.font_size * 0.86),
+                        colors.gutter_active,
+                    );
+                }
+            }
+            // A shade under them.
+            for k in 0..5 {
+                let alpha = ((5 - k) as f32 * 10.0) as u8;
+                painter.rect_filled(
+                    Rect::from_min_size(
+                        pos2(visible_left, sticky_bottom + k as f32),
+                        vec2(visible_right - visible_left, 1.0),
+                    ),
+                    0.0,
+                    Color32::from_black_alpha(alpha),
+                );
+            }
+            if hovered.is_some() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
         }
 
         if let Some(line) = fold_click {

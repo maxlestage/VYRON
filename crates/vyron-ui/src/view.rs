@@ -1847,6 +1847,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         match_brackets: settings.editor.match_brackets,
         highlight_occurrences: settings.editor.highlight_occurrences,
         inline_problems: settings.editor.inline_problems,
+        sticky_scroll: settings.editor.sticky_scroll,
         auto_close: settings.editor.auto_close,
         smooth_caret: settings.editor.smooth_caret,
         gutter_help: wb.strings().gutter_help,
@@ -3879,6 +3880,14 @@ fn settings_rows(
         t.d_inline_blame,
         "editor.inline_blame",
         |ui| toggle(ui, &mut d.editor.inline_blame, colors),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_sticky_scroll,
+        t.d_sticky_scroll,
+        "editor.sticky_scroll",
+        |ui| toggle(ui, &mut d.editor.sticky_scroll, colors),
     );
     rows.row(
         ui,
