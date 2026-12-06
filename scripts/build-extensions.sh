@@ -14,7 +14,11 @@ check=false
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 # The paths of this machine are left out, so that the build is the same
 # everywhere and can be checked.
-RUSTFLAGS="--remap-path-prefix=$root=/vyron --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo" \
+# The sources of the standard library, when they are installed, are named
+# as where they are not.
+sysroot="$(rustc --print sysroot)"
+commit="$(rustc -vV | sed -n 's/^commit-hash: //p')"
+RUSTFLAGS="--remap-path-prefix=$root=/vyron --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$sysroot/lib/rustlib/src/rust=/rustc/$commit" \
   CARGO_TARGET_DIR="$target" cargo build --quiet --release --locked \
   --manifest-path "$root/extensions/Cargo.toml" --target wasm32-unknown-unknown
 
