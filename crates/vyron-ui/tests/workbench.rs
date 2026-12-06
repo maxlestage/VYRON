@@ -2614,3 +2614,72 @@ fn hotspots_draws_the_code_and_ranks_what_changes_most() {
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("busy.rs"));
 }
+
+#[test]
+fn project_graph_links_the_files_and_finds_the_cycles() {
+    let dir = temp("graph");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    for (file, text) in [
+        (
+            "src/app.js",
+            "import { a } from './a.js';\nimport { b } from './b.js';\n",
+        ),
+        (
+            "src/a.js",
+            "import { b } from './b.js';\nexport const a = 1;\n",
+        ),
+        (
+            "src/b.js",
+            "import { a } from './a.js';\nexport const b = 2;\n",
+        ),
+        ("src/lone.js", "export const c = 3;\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::P);
+    h.run();
+    settle(&mut h);
+    h.run();
+    let layout = h.state().graph.layout.as_ref().expect("read");
+    assert_eq!(layout.graph.nodes.len(), 4);
+    assert_eq!(layout.graph.edges.len(), 4);
+    h.get_by_value("4 files · 4 links");
+    // a.js and b.js use each other.
+    h.get_by_value("Cycles (1)");
+    h.get_by_label("a.js");
+    // The search picks a file: what it uses, what uses it.
+    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.run();
+    h.event(Event::Text("app".into()));
+    h.run();
+    h.run();
+    h.get_by_value("src/app.js");
+    h.get_by_value("Uses (2)");
+    h.get_by_value("Used by (0)");
+    // By folder: one folder, no link.
+    h.get_by_label("Folders").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().graph.layout.as_ref().unwrap().graph.nodes.len(),
+        1
+    );
+    h.get_by_label("Files").click();
+    h.run();
+    h.run();
+    // Another search; Open opens the file.
+    h.state_mut().graph.search.clear();
+    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.event(Event::Text("lone".into()));
+    h.run();
+    h.run();
+    h.get_by_label("Open").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().graph.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("lone.js"));
+}

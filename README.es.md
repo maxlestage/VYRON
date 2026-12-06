@@ -149,6 +149,10 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 *Ver › Hotspots* dibuja el proyecto como un mapa de calor: cada archivo de código es tan grande como su número de líneas, y tan rojo como las veces que cambió en Git durante el periodo elegido (30 días, 90 días, un año). Los archivos se agrupan por carpeta (por crate o paquete en un espacio de trabajo). «Mira aquí primero» ordena los que son a la vez grandes y cambian a menudo: donde se esconden los bugs, y el código que hay que simplificar y probar primero. Un clic abre el archivo.
 
+### Project Graph
+
+`Ctrl+Alt+P` (o *Ver › Project Graph*) lee el código — `mod` y `use` en Rust (de un crate del espacio de trabajo a otro también), `import`, `export … from` y `require` en JavaScript y TypeScript, `import` y `from … import` en Python, los paquetes del módulo en Go, `#include "…"` en C y C++ — y dibuja el proyecto como un grafo: cada archivo es un punto, tan grande como sus líneas, coloreado según su carpeta, unido a los archivos que usa. Las fuerzas lo colocan solas; arrastra para moverte, usa la rueda para hacer zoom. Elegir un archivo (clic o búsqueda) muestra lo que usa y quién lo usa; un doble clic lo abre. «Carpetas» agrupa el grafo por carpeta. Los ciclos de imports (en JavaScript, TypeScript, Python, Go y C, donde causan problemas) se listan y se dibujan en rojo.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

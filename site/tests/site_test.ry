@@ -658,6 +658,12 @@ test "the site says where VYRON stands"
   assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
 end
 
+test "Project Graph is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("les cycles d") "French")
+  assert(client.get("/en/roadmap").body.contains("Project Graph: what uses what in the project") "English, on the roadmap")
+  assert(client.get("/es/").body.contains("Cada archivo unido a los que usa") "Spanish")
+end
+
 test "Hotspots is in VYRON, on the news, the roadmap and the exclusives"
   assert(client.get("/").body.contains("aussi rouge qu") "French")
   assert(client.get("/en/roadmap").body.contains("Hotspots: the heat map of the code") "English, on the roadmap")

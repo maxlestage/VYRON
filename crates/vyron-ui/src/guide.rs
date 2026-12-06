@@ -186,6 +186,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowHotspots],
     },
     Topic {
+        icon: icons::GRAPH,
+        title: |t| t.pg_title,
+        intro: |t| t.gi_graph,
+        commands: &[C::ShowGraph],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

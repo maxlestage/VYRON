@@ -23,7 +23,7 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32, colors: &Palette) -> egui::
         .corner_radius(6)
         .inner_margin(Margin::symmetric(6, 1))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).color(color));
+            ui.add(egui::Label::new(RichText::new(text).size(11.0).color(color)).extend());
         })
         .response
 }

@@ -209,6 +209,9 @@ pub enum CommandId {
     /// Code Radar: the TODO and FIXME of the project with their age, and the
     /// secrets forgotten in the code.
     ShowRadar,
+    /// Project Graph: which file of the project uses which, drawn as a graph,
+    /// with the circles of files that use each other.
+    ShowGraph,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -293,7 +296,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 132] = [
+    pub const ALL: [CommandId; 133] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -388,6 +391,7 @@ impl CommandId {
         CommandId::ShowTimeline,
         CommandId::ShowDependencies,
         CommandId::ShowRadar,
+        CommandId::ShowGraph,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -525,6 +529,7 @@ impl CommandId {
             CommandId::ShowTimeline => "file.timeline",
             CommandId::ShowDependencies => "project.dependencies",
             CommandId::ShowRadar => "project.radar",
+            CommandId::ShowGraph => "project.graph",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -620,6 +625,7 @@ impl CommandId {
             CommandId::ShowTimeline => "Mod+Alt+T",
             CommandId::ShowDependencies => "Mod+Alt+G",
             CommandId::ShowRadar => "Mod+Alt+R",
+            CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             // Alt+\ writes a character on a Mac.

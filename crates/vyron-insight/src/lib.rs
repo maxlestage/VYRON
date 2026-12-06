@@ -3,7 +3,9 @@
 //! - [`radar`]: the `TODO`, `FIXME`, `HACK` left in the code, with their
 //!   age, and the secrets forgotten in it (Code Radar).
 //! - [`hotspots`]: the files that are big and change often (Hotspots).
+//! - [`graph`]: which file uses which (Project Graph).
 
+pub mod graph;
 pub mod hotspots;
 pub mod radar;
 pub mod secrets;

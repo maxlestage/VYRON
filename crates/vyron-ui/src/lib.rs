@@ -38,6 +38,7 @@ pub(crate) mod ollama;
 pub mod outline;
 pub mod palette;
 pub mod project;
+pub mod project_graph;
 pub mod radar;
 pub(crate) mod session;
 pub(crate) mod split;

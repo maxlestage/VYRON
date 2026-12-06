@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 132],
+    pub commands: [&'static str; 133],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1150,6 +1150,42 @@ pub struct Strings {
     pub hs_hot: &'static str,
     /// The guide: Hotspots.
     pub gi_hotspots: &'static str,
+    /// Project Graph: its title.
+    pub pg_title: &'static str,
+    /// Project Graph: the size of the graph.
+    pub pg_summary: &'static str,
+    /// Project Graph: the size of the graph by folder.
+    pub pg_summary_folders: &'static str,
+    /// Project Graph: the lines of a file.
+    pub pg_lines: &'static str,
+    /// Project Graph: a node for each file.
+    pub pg_files: &'static str,
+    /// Project Graph: a node for each folder.
+    pub pg_folders: &'static str,
+    /// Project Graph: the search field.
+    pub pg_search: &'static str,
+    /// Project Graph: how to use the canvas.
+    pub pg_help: &'static str,
+    /// Project Graph: what the chosen file uses.
+    pub pg_uses: &'static str,
+    /// Project Graph: what uses the chosen file.
+    pub pg_used_by: &'static str,
+    /// Project Graph: the circles of files.
+    pub pg_cycles: &'static str,
+    /// Project Graph: what a cycle is.
+    pub pg_cycles_help: &'static str,
+    /// Project Graph: no cycle.
+    pub pg_no_cycles: &'static str,
+    /// Project Graph: no code read.
+    pub pg_empty: &'static str,
+    /// Project Graph: when nothing is chosen.
+    pub pg_pick: &'static str,
+    /// Project Graph: the button that centres the graph.
+    pub pg_fit: &'static str,
+    /// Project Graph: open the chosen file.
+    pub pg_open: &'static str,
+    /// The guide: Project Graph.
+    pub gi_graph: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1513,6 +1549,7 @@ pub static FR: Strings = Strings {
         "Code Timeline : l'historique du fichier",
         "Dependency Guardian : les dépendances du projet",
         "Code Radar : les TODO et les secrets du projet",
+        "Project Graph : le graphe du projet",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2191,6 +2228,24 @@ Alt+Maj+glisser : sélection en colonne
     hs_cold: "Stable",
     hs_hot: "Change souvent",
     gi_hotspots: "Hotspots dessine le projet comme une carte : chaque fichier de code y est aussi grand que son nombre de lignes, et aussi rouge qu'il a été changé souvent dans Git pendant la période choisie (30 jours, 90 jours ou un an). Les fichiers à la fois gros et souvent modifiés sont ceux où les bugs se cachent : la liste « À regarder d'abord » les classe. Un clic ouvre le fichier.",
+    pg_title: "Project Graph",
+    pg_summary: "{} fichiers · {} liens",
+    pg_summary_folders: "{} dossiers · {} liens",
+    pg_lines: "{} lignes",
+    pg_files: "Fichiers",
+    pg_folders: "Dossiers",
+    pg_search: "Chercher un fichier…",
+    pg_help: "Glisser : déplacer · molette : zoomer · clic : choisir · double-clic : ouvrir",
+    pg_uses: "Utilise ({})",
+    pg_used_by: "Utilisé par ({})",
+    pg_cycles: "Cycles ({})",
+    pg_cycles_help: "Des fichiers qui s'utilisent en cercle : un changement dans l'un peut casser tous les autres. Couper le cercle rend le code plus simple à tester.",
+    pg_no_cycles: "Aucun cycle : bravo.",
+    pg_empty: "Aucun fichier de code lu (Rust, JavaScript, TypeScript, Python, Go, C, C++).",
+    pg_pick: "Choisissez un fichier pour voir ce qu'il utilise et qui l'utilise.",
+    pg_fit: "Recentrer",
+    pg_open: "Ouvrir",
+    gi_graph: "Project Graph lit le code du projet — mod et use en Rust (d'une crate à l'autre aussi), import et require en JavaScript et TypeScript, import en Python, les paquets du module en Go, #include en C et C++ — et le dessine en graphe : chaque fichier est un point, aussi gros que ses lignes, relié à ceux qu'il utilise. Choisissez-en un pour voir ce qu'il utilise et qui l'utilise ; « Dossiers » regroupe les fichiers par dossier. Les cycles, des fichiers qui s'utilisent en cercle, sont en rouge.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2415,6 +2470,7 @@ pub static EN: Strings = Strings {
         "Code Timeline: File History",
         "Dependency Guardian: Project Dependencies",
         "Code Radar: TODOs and Secrets of the Project",
+        "Project Graph: Graph of the Project",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3093,6 +3149,24 @@ Escape: back to one caret",
     hs_cold: "Stable",
     hs_hot: "Changes often",
     gi_hotspots: "Hotspots draws the project as a map: each code file is as big as its number of lines, and as red as it was changed often in Git during the chosen period (30 days, 90 days or a year). Files both big and often changed are where bugs hide: the “Look here first” list ranks them. A click opens the file.",
+    pg_title: "Project Graph",
+    pg_summary: "{} files · {} links",
+    pg_summary_folders: "{} folders · {} links",
+    pg_lines: "{} lines",
+    pg_files: "Files",
+    pg_folders: "Folders",
+    pg_search: "Find a file…",
+    pg_help: "Drag: move · wheel: zoom · click: pick · double-click: open",
+    pg_uses: "Uses ({})",
+    pg_used_by: "Used by ({})",
+    pg_cycles: "Cycles ({})",
+    pg_cycles_help: "Files that use each other in a circle: a change in one can break all the others. Breaking the circle makes the code easier to test.",
+    pg_no_cycles: "No cycle: well done.",
+    pg_empty: "No code file read (Rust, JavaScript, TypeScript, Python, Go, C, C++).",
+    pg_pick: "Pick a file to see what it uses and what uses it.",
+    pg_fit: "Fit",
+    pg_open: "Open",
+    gi_graph: "Project Graph reads the code of the project — mod and use in Rust (from one crate to another too), import and require in JavaScript and TypeScript, import in Python, the packages of the module in Go, #include in C and C++ — and draws it as a graph: each file is a dot, as big as its lines, linked to those it uses. Pick one to see what it uses and what uses it; “Folders” groups files by folder. Cycles, files that use each other in a circle, are in red.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -3317,6 +3391,7 @@ pub static ES: Strings = Strings {
         "Code Timeline: historial del archivo",
         "Dependency Guardian: dependencias del proyecto",
         "Code Radar: los TODO y los secretos del proyecto",
+        "Project Graph: el grafo del proyecto",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -3995,6 +4070,24 @@ Esc: volver a un solo cursor",
     hs_cold: "Estable",
     hs_hot: "Cambia a menudo",
     gi_hotspots: "Hotspots dibuja el proyecto como un mapa: cada archivo de código es tan grande como su número de líneas, y tan rojo como las veces que cambió en Git durante el periodo elegido (30 días, 90 días o un año). Los archivos grandes y que cambian a menudo son donde se esconden los bugs: la lista «Mira aquí primero» los ordena. Un clic abre el archivo.",
+    pg_title: "Project Graph",
+    pg_summary: "{} archivos · {} enlaces",
+    pg_summary_folders: "{} carpetas · {} enlaces",
+    pg_lines: "{} líneas",
+    pg_files: "Archivos",
+    pg_folders: "Carpetas",
+    pg_search: "Buscar un archivo…",
+    pg_help: "Arrastrar: mover · rueda: zoom · clic: elegir · doble clic: abrir",
+    pg_uses: "Usa ({})",
+    pg_used_by: "Usado por ({})",
+    pg_cycles: "Ciclos ({})",
+    pg_cycles_help: "Archivos que se usan en círculo: un cambio en uno puede romper todos los demás. Romper el círculo hace el código más fácil de probar.",
+    pg_no_cycles: "Ningún ciclo: bien hecho.",
+    pg_empty: "Ningún archivo de código leído (Rust, JavaScript, TypeScript, Python, Go, C, C++).",
+    pg_pick: "Elige un archivo para ver lo que usa y quién lo usa.",
+    pg_fit: "Encuadrar",
+    pg_open: "Abrir",
+    gi_graph: "Project Graph lee el código del proyecto — mod y use en Rust (de un crate a otro también), import y require en JavaScript y TypeScript, import en Python, los paquetes del módulo en Go, #include en C y C++ — y lo dibuja como un grafo: cada archivo es un punto, tan grande como sus líneas, unido a los que usa. Elige uno para ver lo que usa y quién lo usa; «Carpetas» agrupa los archivos por carpeta. Los ciclos, archivos que se usan en círculo, aparecen en rojo.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",
