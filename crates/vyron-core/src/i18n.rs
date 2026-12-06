@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 106],
+    pub commands: [&'static str; 109],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -932,6 +932,9 @@ pub static FR: Strings = Strings {
         "Tout replier",
         "Tout déplier",
         "Palette de commandes",
+        "Diviser l'éditeur",
+        "Choisir le côté gauche",
+        "Choisir le côté droit",
         "Barre latérale gauche",
         "Barre latérale droite",
         "Panneau inférieur",
@@ -1538,6 +1541,9 @@ pub static EN: Strings = Strings {
         "Fold All",
         "Unfold All",
         "Command Palette",
+        "Split Editor",
+        "Focus Left Side",
+        "Focus Right Side",
         "Left Sidebar",
         "Right Sidebar",
         "Bottom Panel",
@@ -2144,6 +2150,9 @@ pub static ES: Strings = Strings {
         "Plegar todo",
         "Desplegar todo",
         "Paleta de comandos",
+        "Dividir el editor",
+        "Elegir el lado izquierdo",
+        "Elegir el lado derecho",
         "Barra lateral izquierda",
         "Barra lateral derecha",
         "Panel inferior",

@@ -245,6 +245,10 @@ pub struct Workbench {
     pub(crate) nav: crate::nav::NavState,
     /// The preview of Markdown, beside the text.
     pub(crate) preview: crate::markdown::Preview,
+    /// The other side of the editor, when it is split in two.
+    pub(crate) split: Option<crate::split::Split>,
+    /// The side chosen: 0 the left one, 1 the right one.
+    pub(crate) pane: usize,
     /// The window that asks for the name of a new file, a new folder, a rename.
     pub(crate) naming: Option<crate::files::NameBox>,
     /// What is about to go to the trash, once confirmed.
@@ -334,6 +338,8 @@ impl Workbench {
             fonts_set: false,
             title: String::new(),
             focus_editor: false,
+            split: None,
+            pane: 0,
             open_editors: true,
             focus: false,
             comfort: Comfort::default(),
@@ -1261,6 +1267,9 @@ impl Workbench {
             CommandId::Fold | CommandId::Unfold | CommandId::FoldAll | CommandId::UnfoldAll => {
                 self.fold_command(command)
             }
+            CommandId::SplitEditor => self.split_editor(),
+            CommandId::FocusLeftSide => self.choose_side(0),
+            CommandId::FocusRightSide => self.choose_side(1),
             CommandId::GoBack => self.navigate(true),
             CommandId::GoForward => self.navigate(false),
             CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
@@ -1577,7 +1586,7 @@ impl Workbench {
         }
         let editor = self
             .active_document()
-            .map(|d| egui::Id::unique(("vyron-editor", d.id)));
+            .map(|d| crate::editor::id(d.id, self.pane));
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
         let in_terminal = focused == Some(crate::terminal::focus_id());

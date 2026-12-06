@@ -45,6 +45,13 @@ pub struct Options {
     pub inline_problems: bool,
     /// The first lines of the blocks the top of the view is in stay there.
     pub sticky_scroll: bool,
+    /// The side of the split editor it is drawn on (0 when not split).
+    pub pane: usize,
+}
+
+/// The id of the editor of a document, on a side of the split editor.
+pub fn id(doc: u64, pane: usize) -> Id {
+    Id::unique(("vyron-editor", doc, pane))
 }
 
 /// What happened in the editor during a frame.
@@ -190,7 +197,7 @@ pub fn show(
         char_w * 1.5 + fold_w
     };
     let tab = doc.buffer.indent.tab_size.max(1);
-    let id = Id::unique(("vyron-editor", doc.id));
+    let id = id(doc.id, options.pane);
     let language = doc.language;
     let mut output = Output::default();
 
@@ -207,7 +214,13 @@ pub fn show(
         0.0
     };
     let editor_rect = Rect::from_min_max(full.min, pos2(full.max.x - minimap_width, full.max.y));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(editor_rect));
+    // An id of its own, whatever is around it: its scroll stays when the
+    // editor is split or joined, or its side changes.
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .scope_id(Id::unique(("vyron-editor-area", doc.id, options.pane)))
+            .max_rect(editor_rect),
+    );
 
     if doc.view.highlight.version != doc.buffer.version() {
         doc.view.highlight.forget_from(0);
@@ -215,7 +228,7 @@ pub fn show(
     }
 
     let mut area = ScrollArea::both()
-        .id_salt(("vyron-editor-scroll", doc.id))
+        .id_salt(("vyron-editor-scroll", doc.id, options.pane))
         .auto_shrink(false);
     if let Some(y) = doc.view.scroll_to.take() {
         area = area.vertical_scroll_offset(y);
@@ -1075,6 +1088,7 @@ pub fn show(
             doc,
             map,
             Scroll {
+                pane: options.pane,
                 offset: offset.y,
                 view: scrolled.inner_rect.height(),
                 content: scrolled.content_size.y,
@@ -1108,6 +1122,7 @@ pub struct Minimap {
 
 /// Where the editor is scrolled to.
 struct Scroll<'a> {
+    pane: usize,
     offset: f32,
     view: f32,
     content: f32,
@@ -1235,7 +1250,7 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll<'_>, color
         ),
         vec2(map.width() - 1.0, shown_lines * LINE),
     );
-    let id = Id::unique(("vyron-minimap", doc.id));
+    let id = Id::unique(("vyron-minimap", doc.id, scroll.pane));
     let r = ui.interact(map, id, Sense::click_and_drag());
     let hot = r.hovered() || r.dragged();
     painter.rect_filled(

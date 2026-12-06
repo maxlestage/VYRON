@@ -27,6 +27,7 @@ pub mod outline;
 pub mod palette;
 pub mod project;
 pub(crate) mod session;
+pub(crate) mod split;
 pub(crate) mod tasks;
 pub mod terminal;
 pub mod view;

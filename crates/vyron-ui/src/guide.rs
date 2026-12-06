@@ -159,6 +159,9 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_comfort,
         commands: &[
             C::ToggleFocus,
+            C::SplitEditor,
+            C::FocusLeftSide,
+            C::FocusRightSide,
             C::MarkdownPreview,
             C::TakeBreak,
             C::ToggleTheme,

@@ -182,6 +182,19 @@ impl Buffer {
         self.tagged().into_iter().map(|(s, _)| s).collect()
     }
 
+    /// Every selection, the main one first: to put them back later.
+    pub fn carets(&self) -> (Selection, Vec<Selection>) {
+        (self.selection, self.extra.clone())
+    }
+
+    /// Puts back selections taken with `carets`, kept within the text.
+    pub fn set_carets(&mut self, main: Selection, extra: Vec<Selection>) {
+        let mut all = vec![(main, true)];
+        all.extend(extra.into_iter().map(|s| (s, false)));
+        self.set_tagged(all);
+        self.preferred_column = None;
+    }
+
     /// How many carets there are.
     pub fn caret_count(&self) -> usize {
         self.extra.len() + 1
