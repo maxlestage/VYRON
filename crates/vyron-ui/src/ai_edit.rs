@@ -63,7 +63,7 @@ pub(crate) struct AiEdit {
 
 /// A line of the change, as shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Row {
+pub(crate) enum Row {
     Same(String),
     Removed(String),
     Added(String),
@@ -98,6 +98,62 @@ pub(crate) fn code_of(answer: &str) -> String {
     body[..end].trim_end_matches('\n').to_owned()
 }
 
+/// The lines of a change: those removed, those added, three around each.
+pub(crate) fn diff_rows(old: &[&str], new: &[&str]) -> Vec<Row> {
+    let hunks = diff_lines(old, new);
+    unified(&hunks, old.len(), new.len(), 3)
+        .into_iter()
+        .map(|l| match l {
+            DiffLine::Same(i, _) => Row::Same(old[i].to_owned()),
+            DiffLine::Removed(i) => Row::Removed(old[i].to_owned()),
+            DiffLine::Added(j) => Row::Added(new[j].to_owned()),
+            DiffLine::Skipped(n) => Row::Skipped(n),
+        })
+        .collect()
+}
+
+/// Paints the lines of a change.
+pub(crate) fn paint_rows(ui: &mut Ui, rows: &[Row], colors: &Palette) {
+    ui.spacing_mut().item_spacing.y = 0.0;
+    let font = FontId::monospace(12.5);
+    for row in rows {
+        let (sign, text, fill, color) = match row {
+            Row::Same(s) => (" ", s.as_str(), None, colors.text_muted),
+            Row::Removed(s) => (
+                "−",
+                s.as_str(),
+                Some(mix(colors.surface, colors.error, 0.16)),
+                colors.text,
+            ),
+            Row::Added(s) => (
+                "+",
+                s.as_str(),
+                Some(mix(colors.surface, colors.success, 0.16)),
+                colors.text,
+            ),
+            Row::Skipped(n) => {
+                ui.label(
+                    RichText::new(format!("  ⋯ {n}"))
+                        .font(font.clone())
+                        .color(colors.text_muted),
+                );
+                continue;
+            }
+        };
+        let frame = Frame::new()
+            .fill(fill.unwrap_or(egui::Color32::TRANSPARENT))
+            .inner_margin(Margin::symmetric(4, 1));
+        frame.show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(format!("{sign} {}", text.replace('\t', "    ")))
+                    .font(font.clone())
+                    .color(color),
+            );
+        });
+    }
+}
+
 impl AiEdit {
     /// The text that would replace the lines.
     fn replacement(&self) -> String {
@@ -124,17 +180,7 @@ impl AiEdit {
             } else {
                 new.lines().collect()
             };
-            let hunks = diff_lines(&old, &new);
-            let rows = unified(&hunks, old.len(), new.len(), 3)
-                .into_iter()
-                .map(|l| match l {
-                    DiffLine::Same(i, _) => Row::Same(old[i].to_owned()),
-                    DiffLine::Removed(i) => Row::Removed(old[i].to_owned()),
-                    DiffLine::Added(j) => Row::Added(new[j].to_owned()),
-                    DiffLine::Skipped(n) => Row::Skipped(n),
-                })
-                .collect();
-            self.diff = Some((len, rows));
+            self.diff = Some((len, diff_rows(&old, &new)));
         }
         &self.diff.as_ref().expect("just made").1
     }
@@ -500,46 +546,7 @@ pub(crate) fn bar(
                 .id_salt("vyron-ai-edit-diff")
                 .max_height((area.height() - 110.0).clamp(80.0, 380.0))
                 .stick_to_bottom(true)
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let font = FontId::monospace(12.5);
-                    for row in &rows {
-                        let (sign, text, fill, color) = match row {
-                            Row::Same(s) => (" ", s.as_str(), None, colors.text_muted),
-                            Row::Removed(s) => (
-                                "−",
-                                s.as_str(),
-                                Some(mix(colors.surface, colors.error, 0.16)),
-                                colors.text,
-                            ),
-                            Row::Added(s) => (
-                                "+",
-                                s.as_str(),
-                                Some(mix(colors.surface, colors.success, 0.16)),
-                                colors.text,
-                            ),
-                            Row::Skipped(n) => {
-                                ui.label(
-                                    RichText::new(format!("  ⋯ {n}"))
-                                        .font(font.clone())
-                                        .color(colors.text_muted),
-                                );
-                                continue;
-                            }
-                        };
-                        let frame = Frame::new()
-                            .fill(fill.unwrap_or(egui::Color32::TRANSPARENT))
-                            .inner_margin(Margin::symmetric(4, 1));
-                        frame.show(ui, |ui| {
-                            ui.set_min_width(ui.available_width());
-                            ui.label(
-                                RichText::new(format!("{sign} {}", text.replace('\t', "    ")))
-                                    .font(font.clone())
-                                    .color(color),
-                            );
-                        });
-                    }
-                });
+                .show(ui, |ui| paint_rows(ui, &rows, colors));
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("+{added}  −{removed}"))

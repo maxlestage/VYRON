@@ -386,6 +386,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowOutline,
             CommandId::AskAssistant,
             CommandId::EditWithAssistant,
+            CommandId::AskAgent,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -3529,6 +3530,13 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         chosen = chosen.or_else(|| found.get(state.selected).map(|i| i.choice.clone()));
         keep = false;
     }
+    // The commands that put the keyboard elsewhere keep it there.
+    let elsewhere = matches!(
+        chosen,
+        Some(Choice::Command(
+            CommandId::AskAssistant | CommandId::AskAgent
+        ))
+    );
     if let Some(choice) = chosen {
         keep = false;
         match choice {
@@ -3555,7 +3563,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
     if keep && wb.palette.is_none() {
         wb.palette = Some(state);
     } else if !keep {
-        wb.focus_editor = wb.active.is_some();
+        wb.focus_editor = wb.active.is_some() && !elsewhere;
     }
 }
 

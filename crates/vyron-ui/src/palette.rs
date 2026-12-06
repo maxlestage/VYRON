@@ -3,9 +3,11 @@
 /// How well a query matches a title, if it does: higher is better.
 ///
 /// The letters of the query must appear in the title in order; a letter at
-/// the start of a word, or right after the previous one, counts more.
-/// Case and accents do not matter.
+/// the start of a word, or right after the previous one, counts more, and
+/// the query found whole in the title, most. Case and accents do not
+/// matter.
 pub fn score(query: &str, title: &str) -> Option<i32> {
+    let whole: Vec<char> = query.trim().chars().map(fold).collect();
     let query: Vec<char> = query
         .chars()
         .filter(|c| !c.is_whitespace())
@@ -35,7 +37,21 @@ pub fn score(query: &str, title: &str) -> Option<i32> {
             q += 1;
         }
     }
-    (q == query.len()).then(|| score * 4 - title.len() as i32 / 4)
+    if q < query.len() {
+        return None;
+    }
+    // The query whole, at the start of a word best.
+    if whole.len() > 1
+        && let Some(at) = title
+            .windows(whole.len())
+            .position(|w| w == whole.as_slice())
+    {
+        score += 30 * whole.len() as i32;
+        if at == 0 || !title[at - 1].is_alphanumeric() {
+            score += 50;
+        }
+    }
+    Some(score * 4 - title.len() as i32 / 4)
 }
 
 /// A letter without its case or accent.
@@ -170,6 +186,18 @@ mod tests {
         assert!(!found.contains(&&"Toggle bottom panel"));
         let found = filter("save all", &["Save", "Save as…", "Save all"], |s| s);
         assert_eq!(found[0], &"Save all");
+        // A word typed whole comes before letters scattered in order.
+        let items = [
+            "Go: Next Change",
+            "Give the Agent a Task",
+            "Reload Configuration",
+        ];
+        assert_eq!(filter("agent", &items, |s| s)[0], &"Give the Agent a Task");
+        let items = ["Aller au changement suivant", "Confier une tâche à l'agent"];
+        assert_eq!(
+            filter("agent", &items, |s| s)[0],
+            &"Confier une tâche à l'agent"
+        );
     }
 
     #[test]

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 121],
+    pub commands: [&'static str; 122],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -960,6 +960,68 @@ pub struct Strings {
     pub ai_delete_model: &'static str,
     /// Asks before removing a model.
     pub ai_delete_confirm: &'static str,
+    /// The toggle of the agent, by the question.
+    pub agent: &'static str,
+    /// What the agent does.
+    pub agent_hint: &'static str,
+    /// The hint of the question, the agent on.
+    pub agent_placeholder: &'static str,
+    /// The agent needs a folder.
+    pub agent_no_folder: &'static str,
+    /// A folder listed: the folder.
+    pub agent_list: &'static str,
+    /// A file read: the file.
+    pub agent_read: &'static str,
+    /// Lines of a file read: the file, the first and last lines.
+    pub agent_read_lines: &'static str,
+    /// A search: the text.
+    pub agent_search: &'static str,
+    /// A file edited: the file.
+    pub agent_edit: &'static str,
+    /// A file made: the file.
+    pub agent_create: &'static str,
+    /// A file written again: the file.
+    pub agent_write: &'static str,
+    /// A file deleted: the file.
+    pub agent_delete: &'static str,
+    /// A command run: the command.
+    pub agent_run: &'static str,
+    /// The step under way: its number, the most steps.
+    pub agent_step: &'static str,
+    /// A command waits for the person.
+    pub agent_approve: &'static str,
+    /// Runs the command.
+    pub agent_allow: &'static str,
+    /// Runs it, and the next ones.
+    pub agent_allow_all: &'static str,
+    /// Does not run it.
+    pub agent_refuse: &'static str,
+    /// The heading of the files changed: how many.
+    pub agent_changes: &'static str,
+    /// Keeps every change.
+    pub agent_keep: &'static str,
+    /// Undoes every change.
+    pub agent_revert_all: &'static str,
+    /// Undoes the change of a file.
+    pub agent_revert: &'static str,
+    /// A change undone.
+    pub agent_reverted: &'static str,
+    /// The changes kept.
+    pub agent_kept: &'static str,
+    /// A file the agent made.
+    pub agent_new: &'static str,
+    /// A file the agent deleted.
+    pub agent_deleted: &'static str,
+    /// Opens a file.
+    pub agent_open: &'static str,
+    /// The agent stopped by the person.
+    pub agent_stopped: &'static str,
+    /// No step left.
+    pub agent_out_of_steps: &'static str,
+    /// The agent failed: why.
+    pub agent_failed: &'static str,
+    /// The language of the person, in English, for the model.
+    pub agent_language: &'static str,
     /// The heading of how much the model thinks.
     pub ai_level: &'static str,
     /// Said to the model with the file: where the caret is.
@@ -1141,6 +1203,7 @@ pub static FR: Strings = Strings {
         "Afficher le plan",
         "Demander à l'assistant",
         "Modifier avec l'assistant",
+        "Confier une tâche à l'agent",
         "Lancer ou continuer le débogage",
         "Arrêter le débogage",
         "Relancer le débogage",
@@ -1735,6 +1798,37 @@ Alt+Maj+glisser : sélection en colonne
     ai_pull_done: "{} est prêt.",
     ai_delete_model: "Supprimer ce modèle de la machine",
     ai_delete_confirm: "Supprimer {} ?",
+    agent: "Agent",
+    agent_hint: "L'agent travaille seul dans le projet : il lit et cherche dans les fichiers, les modifie, lance des commandes avec votre accord. Chaque changement peut être annulé à la fin.",
+    agent_placeholder: "Que doit faire l'agent dans le projet ?",
+    agent_no_folder: "Ouvrez un dossier : l'agent travaille dans un projet.",
+    agent_list: "Parcourt {}",
+    agent_read: "Lit {}",
+    agent_read_lines: "Lit {} (lignes {}–{})",
+    agent_search: "Cherche « {} »",
+    agent_edit: "Modifie {}",
+    agent_create: "Crée {}",
+    agent_write: "Réécrit {}",
+    agent_delete: "Supprime {}",
+    agent_run: "Lance {}",
+    agent_step: "Étape {} sur {}",
+    agent_approve: "L'agent veut lancer cette commande dans le projet :",
+    agent_allow: "Autoriser",
+    agent_allow_all: "Toujours, pour cette tâche",
+    agent_refuse: "Refuser",
+    agent_changes: "Fichiers modifiés : {}",
+    agent_keep: "Tout garder",
+    agent_revert_all: "Tout annuler",
+    agent_revert: "Annuler ce changement",
+    agent_reverted: "annulé",
+    agent_kept: "Changements gardés.",
+    agent_new: "nouveau",
+    agent_deleted: "supprimé",
+    agent_open: "Ouvrir",
+    agent_stopped: "Arrêté.",
+    agent_out_of_steps: "L'agent s'est arrêté : il n'a plus d'étapes. Demandez-lui de continuer, ou montez le niveau de réflexion pour lui en donner plus.",
+    agent_failed: "L'agent a échoué : {}",
+    agent_language: "French",
     ai_level: "Réflexion",
     ai_thinking: "Réfléchit…",
     ai_reasoning: "Raisonnement",
@@ -1857,6 +1951,7 @@ pub static EN: Strings = Strings {
         "Show Outline",
         "Ask the Assistant",
         "Edit with the Assistant",
+        "Give the Agent a Task",
         "Start or Continue Debugging",
         "Stop Debugging",
         "Restart Debugging",
@@ -2451,6 +2546,37 @@ Escape: back to one caret",
     ai_pull_done: "{} is ready.",
     ai_delete_model: "Remove this model from the machine",
     ai_delete_confirm: "Remove {}?",
+    agent: "Agent",
+    agent_hint: "The agent works alone in the project: it reads and searches the files, changes them, runs commands once you allow it. Every change can be undone at the end.",
+    agent_placeholder: "What should the agent do in the project?",
+    agent_no_folder: "Open a folder: the agent works in a project.",
+    agent_list: "Lists {}",
+    agent_read: "Reads {}",
+    agent_read_lines: "Reads {} (lines {}–{})",
+    agent_search: "Searches for “{}”",
+    agent_edit: "Edits {}",
+    agent_create: "Creates {}",
+    agent_write: "Rewrites {}",
+    agent_delete: "Deletes {}",
+    agent_run: "Runs {}",
+    agent_step: "Step {} of {}",
+    agent_approve: "The agent wants to run this command in the project:",
+    agent_allow: "Allow",
+    agent_allow_all: "Always, for this task",
+    agent_refuse: "Refuse",
+    agent_changes: "Files changed: {}",
+    agent_keep: "Keep all",
+    agent_revert_all: "Undo all",
+    agent_revert: "Undo this change",
+    agent_reverted: "undone",
+    agent_kept: "Changes kept.",
+    agent_new: "new",
+    agent_deleted: "deleted",
+    agent_open: "Open",
+    agent_stopped: "Stopped.",
+    agent_out_of_steps: "The agent stopped: no step left. Ask it to go on, or raise the thinking level to give it more.",
+    agent_failed: "The agent failed: {}",
+    agent_language: "English",
     ai_level: "Thinking",
     ai_thinking: "Thinking…",
     ai_reasoning: "Reasoning",
@@ -2573,6 +2699,7 @@ pub static ES: Strings = Strings {
         "Mostrar el esquema",
         "Preguntar al asistente",
         "Editar con el asistente",
+        "Dar una tarea al agente",
         "Iniciar o continuar la depuración",
         "Detener la depuración",
         "Reiniciar la depuración",
@@ -3167,6 +3294,37 @@ Esc: volver a un solo cursor",
     ai_pull_done: "{} está listo.",
     ai_delete_model: "Eliminar este modelo del equipo",
     ai_delete_confirm: "¿Eliminar {}?",
+    agent: "Agente",
+    agent_hint: "El agente trabaja solo en el proyecto: lee y busca en los archivos, los cambia y lanza comandos con tu permiso. Cada cambio se puede deshacer al final.",
+    agent_placeholder: "¿Qué debe hacer el agente en el proyecto?",
+    agent_no_folder: "Abre una carpeta: el agente trabaja en un proyecto.",
+    agent_list: "Recorre {}",
+    agent_read: "Lee {}",
+    agent_read_lines: "Lee {} (líneas {}–{})",
+    agent_search: "Busca «{}»",
+    agent_edit: "Modifica {}",
+    agent_create: "Crea {}",
+    agent_write: "Reescribe {}",
+    agent_delete: "Elimina {}",
+    agent_run: "Ejecuta {}",
+    agent_step: "Paso {} de {}",
+    agent_approve: "El agente quiere ejecutar este comando en el proyecto:",
+    agent_allow: "Permitir",
+    agent_allow_all: "Siempre, para esta tarea",
+    agent_refuse: "Rechazar",
+    agent_changes: "Archivos modificados: {}",
+    agent_keep: "Conservar todo",
+    agent_revert_all: "Deshacer todo",
+    agent_revert: "Deshacer este cambio",
+    agent_reverted: "deshecho",
+    agent_kept: "Cambios conservados.",
+    agent_new: "nuevo",
+    agent_deleted: "eliminado",
+    agent_open: "Abrir",
+    agent_stopped: "Detenido.",
+    agent_out_of_steps: "El agente se detuvo: no le quedan pasos. Pídele que continúe, o sube el nivel de reflexión para darle más.",
+    agent_failed: "El agente falló: {}",
+    agent_language: "Spanish",
     ai_level: "Reflexión",
     ai_thinking: "Pensando…",
     ai_reasoning: "Razonamiento",

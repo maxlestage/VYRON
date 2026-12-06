@@ -1782,7 +1782,7 @@ fn ollama_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     (endpoint, seen)
 }
 
-/// Runs the frames until a label shows, for ten seconds at most.
+/// Draws frames until a label shows, for ten seconds at most.
 fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str) {
     let start = std::time::Instant::now();
     while h
@@ -1793,7 +1793,8 @@ fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str) {
             start.elapsed() < std::time::Duration::from_secs(10),
             "{label} never showed"
         );
-        h.run();
+        // A spinner repaints without end: one frame at a time.
+        h.step();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }
@@ -1855,4 +1856,125 @@ fn ollama_models_are_downloaded_and_removed_from_the_panel() {
         h.run();
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+/// A model that gives each reply in turn, and lists one model.
+fn script_server(replies: Vec<&'static str>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut replies = replies.into_iter();
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = socket.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            let (kind, body) = if text.starts_with("GET") {
+                ("application/json", r#"{"data":[{"id":"tiny"}]}"#.to_owned())
+            } else {
+                let reply = replies.next().unwrap_or("Nothing more.");
+                let content = format!(
+                    "\"{}\"",
+                    reply
+                        .replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace('\n', "\\n")
+                );
+                (
+                    "text/event-stream",
+                    format!(
+                        "data: {{\"choices\":[{{\"delta\":{{\"content\":{content}}}}}]}}\n\ndata: [DONE]\n\n"
+                    ),
+                )
+            };
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    endpoint
+}
+
+#[test]
+fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
+    let dir = temp("agent");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let before = "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n";
+    std::fs::write(dir.join("src/lib.rs"), before).unwrap();
+    let endpoint = script_server(vec![
+        "I read it.\n```json\n{\"tool\":\"read_file\",\"path\":\"src/lib.rs\"}\n```",
+        "It subtracts.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"a - b\",\"new\":\"a + b\"}\n```",
+        "I check.\n```json\n{\"tool\":\"run\",\"command\":\"echo checked\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Fixed **add**.\"}\n```",
+    ]);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/lib.rs"));
+    settle(&mut h);
+
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Fix add".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "The agent wants to run this command");
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Edits src/lib.rs"))
+            .is_some()
+    );
+    // The editor follows the file the agent changed.
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.contains("a + b"), "{text}");
+    h.get(egui_kittest::kittest::by().label_contains("Allow"))
+        .click();
+    wait_for(&mut h, "Fixed");
+    wait_for(&mut h, "Files changed: 1");
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Runs echo checked"))
+            .is_some()
+    );
+
+    // Every change is undone, the editor with it.
+    h.run();
+    h.get(egui_kittest::kittest::by().label_contains("Undo all"))
+        .click();
+    h.run();
+    h.run();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+        before
+    );
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
+    let _ = std::fs::remove_dir_all(dir);
 }

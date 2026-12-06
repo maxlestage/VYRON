@@ -1,0 +1,201 @@
+//! The agent at work, with a model that follows a script.
+
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::mpsc;
+use vyron_agent::{Act, Approval, Outcome, Task, Update, revert, run};
+use vyron_ai::{Level, Provider};
+
+/// A model that gives each reply in turn, streamed, and keeps what it was
+/// sent.
+fn model(replies: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let handle = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for reply in replies {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = socket.read(&mut buf).unwrap();
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let content = serde_json::to_string(reply).unwrap();
+            let body = format!(
+                "data: {{\"choices\":[{{\"delta\":{{\"content\":{content}}}}}]}}\n\n\
+                 data: {{\"choices\":[],\"usage\":{{\"prompt_tokens\":100,\"completion_tokens\":20}}}}\n\n\
+                 data: [DONE]\n\n"
+            );
+            socket
+                .write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            seen.push(String::from_utf8_lossy(&request).to_string());
+        }
+        seen
+    });
+    (endpoint, handle)
+}
+
+fn project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vyron-agent-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n",
+    )
+    .unwrap();
+    dir
+}
+
+fn task(endpoint: &str, root: &Path, request: &str) -> Task {
+    let mut provider = Provider::new(vyron_ai::find("custom"));
+    provider.endpoint = endpoint.to_owned();
+    provider.model = "tiny".into();
+    provider.level = Level::Low;
+    Task {
+        provider,
+        root: root.to_path_buf(),
+        request: request.into(),
+        context: None,
+        language: "English".into(),
+        steps: 10,
+        budget: 40_000,
+        exclude: Vec::new(),
+    }
+}
+
+#[test]
+fn the_agent_reads_fixes_checks_and_says_what_it_did() {
+    let root = project("fix");
+    let (endpoint, server) = model(vec![
+        "Let me see the project.\n```json\n{\"tool\":\"list_files\",\"path\":\".\"}\n```",
+        "I read the function.\n```json\n{\"tool\":\"read_file\",\"path\":\"src/lib.rs\"}\n```",
+        "It subtracts: I fix it.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```",
+        "I add a note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\"}\n```\n```markdown\n# Notes\nadd adds.\n```",
+        "I check it.\n```json\n{\"tool\":\"run\",\"command\":\"grep -c 'a + b' src/lib.rs\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"add now adds; a note says so.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    run(
+        task(&endpoint, &root, "Fix add"),
+        &AtomicBool::new(false),
+        &answers,
+        |u| {
+            if matches!(u, Update::Approve(_)) {
+                answer.send(Approval::Once).unwrap();
+            }
+            updates.push(u);
+        },
+    );
+    let seen = server.join().unwrap();
+
+    assert!(updates.contains(&Update::Said("Let me see the project.".into())));
+    assert!(updates.contains(&Update::Act(Act::Read("src/lib.rs".into(), None))));
+    assert!(updates.contains(&Update::Act(Act::Edit("src/lib.rs".into()))));
+    assert!(updates.contains(&Update::Act(Act::Write("NOTES.md".into(), true))));
+    assert!(updates.contains(&Update::Approve("grep -c 'a + b' src/lib.rs".into())));
+    assert!(updates.contains(&Update::Usage(100, 20)));
+    assert!(
+        updates
+            .iter()
+            .any(|u| matches!(u, Update::Result(true, r) if r.starts_with("Exit code 0")))
+    );
+    let Some(Update::End(outcome, changes)) = updates.last() else {
+        panic!("no end: {updates:?}");
+    };
+    assert_eq!(
+        outcome,
+        &Outcome::Done("add now adds; a note says so.".into())
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/lib.rs")).unwrap(),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("NOTES.md")).unwrap(),
+        "# Notes\nadd adds.\n"
+    );
+
+    // The model saw the project, then the file, numbered.
+    assert!(seen[0].contains("Fix add"), "{}", seen[0]);
+    assert!(seen[0].contains("src/"), "{}", seen[0]);
+    assert!(seen[2].contains("2      a - b"), "{}", seen[2]);
+
+    // Every change is undone.
+    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, ["src/lib.rs", "NOTES.md"]);
+    for c in changes {
+        revert(&root, c).unwrap();
+    }
+    assert!(
+        std::fs::read_to_string(root.join("src/lib.rs"))
+            .unwrap()
+            .contains("a - b")
+    );
+    assert!(!root.join("NOTES.md").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_command_refused_is_not_run_and_a_reply_without_action_ends() {
+    let root = project("refuse");
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"run\",\"command\":\"touch ran\"}\n```",
+        "I could not run it.",
+        "The function subtracts instead of adding.",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    run(
+        task(&endpoint, &root, "Is add right?"),
+        &AtomicBool::new(false),
+        &answers,
+        |u| {
+            if matches!(u, Update::Approve(_)) {
+                answer.send(Approval::Refused).unwrap();
+            }
+            updates.push(u);
+        },
+    );
+    let seen = server.join().unwrap();
+    assert!(!root.join("ran").exists());
+    assert!(seen[1].contains("refused"), "{}", seen[1]);
+    // Asked once more for an action, then the words are the answer.
+    assert!(seen[2].contains("no action"), "{}", seen[2]);
+    assert_eq!(
+        updates.last(),
+        Some(&Update::End(
+            Outcome::Done("The function subtracts instead of adding.".into()),
+            Vec::new()
+        ))
+    );
+    let _ = std::fs::remove_dir_all(root);
+}

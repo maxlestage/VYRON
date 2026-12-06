@@ -1368,6 +1368,10 @@ impl Workbench {
             }
             CommandId::AskAssistant => self.ask_assistant(),
             CommandId::EditWithAssistant => self.edit_with_assistant(),
+            CommandId::AskAgent => {
+                self.assistant.agent = true;
+                self.ask_assistant();
+            }
             CommandId::StartDebugging
             | CommandId::StopDebugging
             | CommandId::RestartDebugging
