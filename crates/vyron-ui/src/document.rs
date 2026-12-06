@@ -42,6 +42,9 @@ pub struct View {
     pub blame: Option<(usize, String, String)>,
     /// The blocks folded.
     pub folds: crate::fold::Folds,
+    /// The lines that stay at the top of the view, and what they were
+    /// found for: (version of the text, first row, rows).
+    pub sticky: Option<((u64, usize, usize), Vec<usize>)>,
 }
 
 /// What a drag of the mouse does.

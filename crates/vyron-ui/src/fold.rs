@@ -78,6 +78,62 @@ pub fn block(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
     end
 }
 
+/// The first lines of the blocks a line is in, from the outside in (the
+/// line itself not included): the lines above it, each less indented than
+/// the one after, and the one a closing bracket closes.
+pub fn enclosing(rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
+    let lines = rope.len_lines();
+    let indent = |l: usize| indentation(&rope.line(l), tab);
+    // A blank line is in the block of the next line that is not.
+    let Some(mut own) = (line..lines.min(line + LOOK_AHEAD))
+        .find_map(indent)
+        .or_else(|| indent(line))
+    else {
+        return Vec::new();
+    };
+    let mut chain = Vec::new();
+    let mut at = line;
+    let text = rope.line(line);
+    if closes(&text)
+        && let Some(above) = (0..line).rev().find(|&l| indent(l).is_some())
+        && indent(above).is_some_and(|c| c > own)
+        && let Some(head) = (0..above)
+            .rev()
+            .find(|&l| indent(l).is_some_and(|c| c <= own))
+        && indent(head) == Some(own)
+        && opens(&rope.line(head))
+    {
+        chain.push(head);
+        at = head;
+    }
+    // The end of a head written on several lines (`) -> Output {`): its
+    // first line (`pub fn show(`).
+    let first_of = |mut head: usize| {
+        while closes(&rope.line(head))
+            && let Some(cols) = indent(head)
+            && let Some(up) = (0..head)
+                .rev()
+                .find(|&l| indent(l).is_some_and(|c| c <= cols))
+            && indent(up) == Some(cols)
+            && opens(&rope.line(up))
+        {
+            head = up;
+        }
+        head
+    };
+    while own > 0 {
+        let Some(head) = (0..at).rev().find(|&l| indent(l).is_some_and(|c| c < own)) else {
+            break;
+        };
+        own = indent(head).unwrap_or(0);
+        let head = first_of(head);
+        chain.push(head);
+        at = head;
+    }
+    chain.reverse();
+    chain
+}
+
 /// The folds of a document.
 #[derive(Debug, Clone, Default)]
 pub struct Folds {
@@ -378,6 +434,20 @@ fn other() {
         assert_eq!(block(&r, 9, 4), Some(11));
         let python = Rope::from("def f():\n    a()\n\n    b()\n\nc()\n");
         assert_eq!(block(&python, 0, 4), Some(3), "not the blank lines after");
+    }
+
+    #[test]
+    fn the_blocks_around_a_line() {
+        let r = rope();
+        assert_eq!(enclosing(&r, 3, 4), [0, 2]);
+        assert_eq!(enclosing(&r, 4, 4), [0, 2], "the brace of the `if`");
+        assert_eq!(enclosing(&r, 5, 4), [0], "a blank line in the block");
+        assert_eq!(enclosing(&r, 7, 4), [0], "the brace of `main`");
+        assert_eq!(enclosing(&r, 0, 4), Vec::<usize>::new());
+        assert_eq!(enclosing(&r, 8, 4), Vec::<usize>::new());
+        assert_eq!(enclosing(&r, 10, 4), [9]);
+        let long = Rope::from("pub fn show(\n    a: u8,\n    b: u8,\n) -> u8 {\n    a\n}\n");
+        assert_eq!(enclosing(&long, 4, 4), [0], "the first line of the head");
     }
 
     #[test]
