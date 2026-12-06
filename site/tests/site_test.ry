@@ -839,5 +839,12 @@ test "Security Scanner is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Les failles du code avec leur CWE") "French")
   assert(client.get("/en/roadmap").body.contains("Security Scanner: the weaknesses of the code by CWE and OWASP Top 10") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("y un arreglo propuesto por la IA, exportable en SARIF") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Database Studio and Security Scanner;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Database Studio, Security Scanner") "the FAQ knows it")
+end
+
+test "Decoder is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("les JWT lus et vérifiés, les empreintes reconnues") "French")
+  assert(client.get("/en/roadmap").body.contains("Decoder: encodings taken off layer by layer, JWTs checked") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("las capas de codificación caen una a una") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Security Scanner and Decoder;") "the FAQ knows it")
 end

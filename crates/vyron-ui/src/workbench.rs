@@ -270,6 +270,8 @@ pub struct Workbench {
     pub database: crate::database_studio::DatabaseStudioState,
     /// Security Scanner: the weaknesses of the project's code.
     pub security: crate::security_scanner::SecurityScannerState,
+    /// The Decoder.
+    pub decoder: crate::decoder::DecoderState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -429,6 +431,7 @@ impl Workbench {
             port_monitor: Default::default(),
             database: Default::default(),
             security: Default::default(),
+            decoder: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1110,6 +1113,7 @@ impl Workbench {
         self.port_monitor_poll();
         self.database_poll();
         self.security_poll();
+        self.decoder_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1398,6 +1402,7 @@ impl Workbench {
             CommandId::ShowPortMonitor => self.show_port_monitor(),
             CommandId::ShowDatabaseStudio => self.show_database_studio(),
             CommandId::ShowSecurityScanner => self.show_security_scanner(),
+            CommandId::ShowDecoder => self.show_decoder(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

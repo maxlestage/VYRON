@@ -4658,3 +4658,57 @@ fn security_scanner_finds_explains_and_fixes_weaknesses() {
     let doc = h.state().active_document().expect("app.py opened");
     assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 7);
 }
+
+#[test]
+fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowDecoder);
+    h.run();
+    assert!(h.state().decoder.open);
+    h.get_by_label("Decoder");
+    // A token without a signature, expired, sent in a URL.
+    // {"alg":"none","typ":"JWT"} and {"sub":"nora","exp":1000000000}.
+    let token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJub3JhIiwiZXhwIjoxMDAwMDAwMDAwfQ.";
+    h.state_mut().decoder.input = format!("Bearer {token}");
+    h.run();
+    h.get_by_label("JSON Web Token");
+    h.get_by_label_contains("No signature (alg none)");
+    h.get_by_label("Expired since 2001-09-09 01:46 (UTC).");
+    h.get_by_label_contains("\u{a0}\u{a0}\"sub\": \"nora\"");
+    // Encoded, then read back layer by layer.
+    h.state_mut().decoder.input = "hello".into();
+    h.run();
+    h.get_by_label("No encoding recognised: the text reads as it is.");
+    h.get_by_label("Base64").click();
+    h.run();
+    h.get_by_label("Encoded as Base64");
+    h.get_by_label("aGVsbG8=");
+    h.get_by_label("Use as input").click();
+    h.run();
+    assert_eq!(h.state().decoder.input, "aGVsbG8=");
+    h.get_by_label("1. Base64");
+    h.get_by_label("1 layers taken off");
+    // The hashes of the input.
+    h.get_by_label("333d6b3a3c1f5db6c9bdda5939b136986d170f4649172a68368d54ecb44c2ff2");
+    // A hash, and a date.
+    h.get_by_label("Clear").click();
+    h.run();
+    assert!(h.state().decoder.input.is_empty());
+    h.state_mut().decoder.input = "5f4dcc3b5aa765d61d8327deb882cf99".into();
+    h.run();
+    h.get_by_label("Looks like a hash:");
+    h.get_by_label("NTLM");
+    h.get_by_label("too fast for passwords: use Argon2id or bcrypt");
+    h.state_mut().decoder.input = "1700000000".into();
+    h.run();
+    h.get_by_label("This number is a date: 2023-11-14 22:13:20 (UTC)");
+    // What the model says about it.
+    h.state_mut().decoder.ai = Some(vyron_ui::ai_job::AiJob::answered(
+        "A Unix time, **not sensitive**.",
+    ));
+    h.run();
+    h.get_by_label_contains("not sensitive");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().decoder.open);
+}

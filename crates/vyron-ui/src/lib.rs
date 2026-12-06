@@ -17,6 +17,7 @@ pub mod color_studio;
 pub mod data_viewer;
 pub mod database_studio;
 pub mod debug;
+pub mod decoder;
 pub(crate) mod disk;
 pub mod document;
 pub mod editor;

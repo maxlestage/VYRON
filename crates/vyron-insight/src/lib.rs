@@ -39,6 +39,8 @@
 //!   something else holds (Port Monitor).
 //! - [`repo_weight`]: what makes its Git repository heavy, its whole
 //!   history counted, and what to do about it (Repo Weight).
+//! - [`decoder`]: what a string holds, layer after layer, the claims of a
+//!   JSON Web Token, the kind of a hash, the hashes of a text (Decoder).
 //! - [`security`]: the weaknesses of its own code, each with its CWE and
 //!   its category of the OWASP Top 10, and a score (Security Scanner).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
@@ -48,6 +50,7 @@ pub mod build_flow;
 pub mod changelog;
 pub mod colors;
 pub mod data;
+pub mod decoder;
 pub mod env;
 pub mod graph;
 pub mod hotspots;

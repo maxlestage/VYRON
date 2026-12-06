@@ -324,6 +324,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowSecurityScanner],
     },
     Topic {
+        icon: icons::KEY,
+        title: |t| t.dc_title,
+        intro: |t| t.gi_decoder,
+        commands: &[C::ShowDecoder],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

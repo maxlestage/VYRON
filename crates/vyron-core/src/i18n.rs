@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 157],
+    pub commands: [&'static str; 158],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2782,6 +2782,74 @@ pub struct Strings {
     pub sc_r_hardcoded_secret: &'static str,
     /// Security Scanner: what the rule hardcoded_secret means and how to fix it.
     pub sc_a_hardcoded_secret: &'static str,
+    /// Decoder: window title.
+    pub dc_title: &'static str,
+    /// Decoder: subtitle, {} layers taken off.
+    pub dc_layers_count: &'static str,
+    /// Decoder: what it does.
+    pub dc_intro: &'static str,
+    /// Decoder: hint of the input.
+    pub dc_input_hint: &'static str,
+    /// Decoder: empties the input.
+    pub dc_clear: &'static str,
+    /// Decoder: label before the encoding buttons.
+    pub dc_encode: &'static str,
+    /// Decoder: title of the encoded text, {} = way.
+    pub dc_encoded: &'static str,
+    /// Decoder: title of the layers.
+    pub dc_layers: &'static str,
+    /// Decoder: nothing decoded.
+    pub dc_no_layer: &'static str,
+    /// Decoder: a layer of bytes, shown in hexadecimal.
+    pub dc_binary: &'static str,
+    /// Decoder: puts a text in the input.
+    pub dc_use: &'static str,
+    /// Decoder: copies a text.
+    pub dc_copy: &'static str,
+    /// Decoder: message after a copy.
+    pub dc_copied: &'static str,
+    /// Decoder: title of the token card.
+    pub dc_jwt: &'static str,
+    /// Decoder: {} = algorithm, {} = bytes of signature.
+    pub dc_jwt_alg: &'static str,
+    /// Decoder: the header of a token.
+    pub dc_jwt_header: &'static str,
+    /// Decoder: the claims of a token.
+    pub dc_jwt_payload: &'static str,
+    /// Decoder: claim exp.
+    pub dc_exp: &'static str,
+    /// Decoder: claim iat.
+    pub dc_iat: &'static str,
+    /// Decoder: claim nbf.
+    pub dc_nbf: &'static str,
+    /// Decoder: nothing wrong in the token.
+    pub dc_jwt_ok: &'static str,
+    /// Decoder: token without a signature.
+    pub dc_w_no_signature: &'static str,
+    /// Decoder: expired token, {} = date.
+    pub dc_w_expired: &'static str,
+    /// Decoder: token valid later, {} = date.
+    pub dc_w_not_yet: &'static str,
+    /// Decoder: token without exp.
+    pub dc_w_no_expiry: &'static str,
+    /// Decoder: token signed with a shared secret, {} = algorithm.
+    pub dc_w_shared_secret: &'static str,
+    /// Decoder: the text looks like a hash of these kinds.
+    pub dc_hash_kind: &'static str,
+    /// Decoder: a hash made for passwords.
+    pub dc_hash_strong: &'static str,
+    /// Decoder: a fast hash, wrong for passwords.
+    pub dc_hash_weak: &'static str,
+    /// Decoder: {} = date behind a number.
+    pub dc_timestamp: &'static str,
+    /// Decoder: title of the hashes of the input.
+    pub dc_hashes: &'static str,
+    /// Decoder: the AI button sends the text.
+    pub dc_ai_hint: &'static str,
+    /// Decoder: instructions given to the model.
+    pub dc_ai_system: &'static str,
+    /// Guide: the Decoder.
+    pub gi_decoder: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -3248,6 +3316,7 @@ pub static FR: Strings = Strings {
         "Port Monitor : les ports ouverts et leurs processus",
         "Database Studio : bases de données SQLite et PostgreSQL",
         "Security Scanner : les failles du code du projet",
+        "Decoder : décoder, lire un JWT, reconnaître une empreinte",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4742,6 +4811,40 @@ Alt+Maj+glisser : sélection en colonne
     sc_a_untrusted_trigger: "pull_request_target s'exécute avec les secrets et l'écriture sur le dépôt, même pour une PR venue d'un fork. N'y récupérez jamais (checkout) ni n'exécutez le code de la PR ; pour construire ou tester ce code, utilisez pull_request.",
     sc_r_hardcoded_secret: "Secret écrit dans le code",
     sc_a_hardcoded_secret: "Une clé dans le code finit dans Git, les copies et les journaux de construction. Révoquez-la chez le service (elle est peut-être déjà dans l'historique), puis lisez-la depuis une variable d'environnement ou un coffre de secrets.",
+    dc_title: "Decoder",
+    dc_layers_count: "{} couches retirées",
+    dc_intro: "Collez un texte : les couches d'encodage sont retirées une à une (URL, Base64, hexadécimal, entités HTML, Unicode), un JWT est lu et vérifié, une empreinte ou une date est reconnue. Tout est calculé sur votre machine.",
+    dc_input_hint: "Un jeton, un cookie, une URL, une valeur encodée, une empreinte…",
+    dc_clear: "Effacer",
+    dc_encode: "Encoder en :",
+    dc_encoded: "Encodé en {}",
+    dc_layers: "Couches",
+    dc_no_layer: "Aucun encodage reconnu : le texte se lit tel quel.",
+    dc_binary: "octets binaires, en hexadécimal",
+    dc_use: "Utiliser comme entrée",
+    dc_copy: "Copier",
+    dc_copied: "Copié dans le presse-papiers.",
+    dc_jwt: "JSON Web Token",
+    dc_jwt_alg: "Algorithme {} · signature de {} octets (non vérifiée ici)",
+    dc_jwt_header: "En-tête",
+    dc_jwt_payload: "Revendications",
+    dc_exp: "Expire",
+    dc_iat: "Émis",
+    dc_nbf: "Pas avant",
+    dc_jwt_ok: "Rien d'anormal dans l'en-tête ni les revendications.",
+    dc_w_no_signature: "Aucune signature (alg none) : n'importe qui peut fabriquer ce jeton. Votre serveur doit le refuser.",
+    dc_w_expired: "Expiré depuis le {} (UTC).",
+    dc_w_not_yet: "Valide seulement à partir du {} (UTC).",
+    dc_w_no_expiry: "Pas de date d'expiration (exp) : s'il fuit, il reste valable pour toujours.",
+    dc_w_shared_secret: "Signé avec un secret partagé ({}) : tout service qui le vérifie peut aussi en fabriquer. Entre services, préférez RS256, ES256 ou EdDSA, et un secret long.",
+    dc_hash_kind: "Ressemble à une empreinte :",
+    dc_hash_strong: "fait pour les mots de passe",
+    dc_hash_weak: "trop rapide pour des mots de passe : utilisez Argon2id ou bcrypt",
+    dc_timestamp: "Ce nombre est une date : {} (UTC)",
+    dc_hashes: "Empreintes du texte",
+    dc_ai_hint: "Le texte est envoyé au modèle choisi dans les réglages de l'IA.",
+    dc_ai_system: "Vous aidez un développeur à comprendre une donnée trouvée dans sa propre application : jeton, cookie, en-tête, URL ou valeur encodée. Dites ce que c'est, ce qu'elle contient, si elle expose une information sensible et comment la protéger côté application (durée de vie, stockage, signature, chiffrement). Restez défensif : n'expliquez jamais comment forger, casser ou contourner quoi que ce soit. Répondez brièvement en Markdown, en français.",
+    gi_decoder: "Decoder retire les couches d'encodage d'un texte collé, une à une : encodage d'URL, Base64 et Base64URL, hexadécimal, entités HTML, échappements Unicode. Chaque couche se copie ou devient la nouvelle entrée. Un JSON Web Token est lu (en-tête, revendications, dates) et ce qui ne va pas est signalé : pas de signature, expiré, pas encore valide, sans expiration, secret partagé. Une empreinte est reconnue (MD5, SHA-1, SHA-256, bcrypt, Argon2…) avec ce qu'elle vaut pour des mots de passe, un nombre est lu comme une date, et les empreintes du texte sont calculées. Le texte s'encode aussi dans chaque format. Tout se calcule sur votre machine ; seul le bouton de l'IA envoie le texte au modèle, pour expliquer ce qu'il contient et comment le protéger.",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -5030,6 +5133,7 @@ pub static EN: Strings = Strings {
         "Port Monitor: Open Ports and Their Processes",
         "Database Studio: SQLite and PostgreSQL Databases",
         "Security Scanner: Weaknesses in the Project's Code",
+        "Decoder: Decode, Read a JWT, Recognise a Hash",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -6524,6 +6628,40 @@ Escape: back to one caret",
     sc_a_untrusted_trigger: "pull_request_target runs with the secrets and write access to the repository, even for a PR from a fork. Never check out or run the PR's code in it; to build or test that code, use pull_request.",
     sc_r_hardcoded_secret: "Secret written in the code",
     sc_a_hardcoded_secret: "A key in the code ends up in Git, in copies and in build logs. Revoke it with the service (it may already be in the history), then read it from an environment variable or a secrets vault.",
+    dc_title: "Decoder",
+    dc_layers_count: "{} layers taken off",
+    dc_intro: "Paste some text: layers of encoding are taken off one by one (URL, Base64, hexadecimal, HTML entities, Unicode), a JWT is read and checked, a hash or a date is recognised. Everything is worked out on your machine.",
+    dc_input_hint: "A token, a cookie, a URL, an encoded value, a hash…",
+    dc_clear: "Clear",
+    dc_encode: "Encode as:",
+    dc_encoded: "Encoded as {}",
+    dc_layers: "Layers",
+    dc_no_layer: "No encoding recognised: the text reads as it is.",
+    dc_binary: "binary bytes, in hexadecimal",
+    dc_use: "Use as input",
+    dc_copy: "Copy",
+    dc_copied: "Copied to the clipboard.",
+    dc_jwt: "JSON Web Token",
+    dc_jwt_alg: "Algorithm {} · signature of {} bytes (not checked here)",
+    dc_jwt_header: "Header",
+    dc_jwt_payload: "Claims",
+    dc_exp: "Expires",
+    dc_iat: "Issued",
+    dc_nbf: "Not before",
+    dc_jwt_ok: "Nothing wrong in the header or the claims.",
+    dc_w_no_signature: "No signature (alg none): anyone can make this token. Your server must refuse it.",
+    dc_w_expired: "Expired since {} (UTC).",
+    dc_w_not_yet: "Valid only from {} (UTC).",
+    dc_w_no_expiry: "No expiry date (exp): if it leaks, it stays valid for ever.",
+    dc_w_shared_secret: "Signed with a shared secret ({}): any service that checks it can also make one. Between services, prefer RS256, ES256 or EdDSA, and a long secret.",
+    dc_hash_kind: "Looks like a hash:",
+    dc_hash_strong: "made for passwords",
+    dc_hash_weak: "too fast for passwords: use Argon2id or bcrypt",
+    dc_timestamp: "This number is a date: {} (UTC)",
+    dc_hashes: "Hashes of the text",
+    dc_ai_hint: "The text is sent to the model chosen in the AI settings.",
+    dc_ai_system: "You help a developer understand a piece of data found in their own application: a token, cookie, header, URL or encoded value. Say what it is, what it holds, whether it exposes something sensitive and how to protect it in the application (lifetime, storage, signature, encryption). Stay defensive: never explain how to forge, break or get around anything. Answer briefly in Markdown, in English.",
+    gi_decoder: "The Decoder takes the layers of encoding off a pasted text, one by one: URL encoding, Base64 and Base64URL, hexadecimal, HTML entities, Unicode escapes. Each layer can be copied or become the new input. A JSON Web Token is read (header, claims, dates) and what is wrong is flagged: no signature, expired, not valid yet, no expiry, shared secret. A hash is recognised (MD5, SHA-1, SHA-256, bcrypt, Argon2…) with what it is worth for passwords, a number is read as a date, and the hashes of the text are worked out. The text can also be encoded in each format. Everything is worked out on your machine; only the AI button sends the text to the model, to explain what it holds and how to protect it.",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -6812,6 +6950,7 @@ pub static ES: Strings = Strings {
         "Port Monitor: los puertos abiertos y sus procesos",
         "Database Studio: bases de datos SQLite y PostgreSQL",
         "Security Scanner: las debilidades del código del proyecto",
+        "Decoder: decodificar, leer un JWT, reconocer un hash",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -8306,6 +8445,40 @@ Esc: volver a un solo cursor",
     sc_a_untrusted_trigger: "pull_request_target se ejecuta con los secretos y permiso de escritura en el repositorio, incluso para una PR de un fork. Nunca obtengas (checkout) ni ejecutes ahí el código de la PR; para construir o probar ese código, usa pull_request.",
     sc_r_hardcoded_secret: "Secreto escrito en el código",
     sc_a_hardcoded_secret: "Una clave en el código acaba en Git, en las copias y en los registros de construcción. Revócala en el servicio (quizá ya esté en el historial) y luego léela de una variable de entorno o de un almacén de secretos.",
+    dc_title: "Decoder",
+    dc_layers_count: "{} capas quitadas",
+    dc_intro: "Pega un texto: las capas de codificación se quitan una a una (URL, Base64, hexadecimal, entidades HTML, Unicode), un JWT se lee y se comprueba, un hash o una fecha se reconoce. Todo se calcula en tu máquina.",
+    dc_input_hint: "Un token, una cookie, una URL, un valor codificado, un hash…",
+    dc_clear: "Borrar",
+    dc_encode: "Codificar en:",
+    dc_encoded: "Codificado en {}",
+    dc_layers: "Capas",
+    dc_no_layer: "No se reconoce ninguna codificación: el texto se lee tal cual.",
+    dc_binary: "bytes binarios, en hexadecimal",
+    dc_use: "Usar como entrada",
+    dc_copy: "Copiar",
+    dc_copied: "Copiado al portapapeles.",
+    dc_jwt: "JSON Web Token",
+    dc_jwt_alg: "Algoritmo {} · firma de {} bytes (no se comprueba aquí)",
+    dc_jwt_header: "Cabecera",
+    dc_jwt_payload: "Claims",
+    dc_exp: "Caduca",
+    dc_iat: "Emitido",
+    dc_nbf: "No antes de",
+    dc_jwt_ok: "Nada anormal en la cabecera ni en los claims.",
+    dc_w_no_signature: "Sin firma (alg none): cualquiera puede fabricar este token. Tu servidor debe rechazarlo.",
+    dc_w_expired: "Caducado desde el {} (UTC).",
+    dc_w_not_yet: "Válido solo a partir del {} (UTC).",
+    dc_w_no_expiry: "Sin fecha de caducidad (exp): si se filtra, sigue siendo válido para siempre.",
+    dc_w_shared_secret: "Firmado con un secreto compartido ({}): cualquier servicio que lo verifique también puede fabricarlo. Entre servicios, prefiere RS256, ES256 o EdDSA, y un secreto largo.",
+    dc_hash_kind: "Parece un hash:",
+    dc_hash_strong: "hecho para contraseñas",
+    dc_hash_weak: "demasiado rápido para contraseñas: usa Argon2id o bcrypt",
+    dc_timestamp: "Este número es una fecha: {} (UTC)",
+    dc_hashes: "Hashes del texto",
+    dc_ai_hint: "El texto se envía al modelo elegido en los ajustes de la IA.",
+    dc_ai_system: "Ayudas a un desarrollador a entender un dato encontrado en su propia aplicación: token, cookie, cabecera, URL o valor codificado. Di qué es, qué contiene, si expone información sensible y cómo protegerlo en la aplicación (duración, almacenamiento, firma, cifrado). Sé defensivo: nunca expliques cómo falsificar, romper o eludir nada. Responde brevemente en Markdown, en español.",
+    gi_decoder: "Decoder quita una a una las capas de codificación de un texto pegado: codificación URL, Base64 y Base64URL, hexadecimal, entidades HTML, escapes Unicode. Cada capa se copia o pasa a ser la nueva entrada. Un JSON Web Token se lee (cabecera, claims, fechas) y se señala lo que falla: sin firma, caducado, aún no válido, sin caducidad, secreto compartido. Se reconoce un hash (MD5, SHA-1, SHA-256, bcrypt, Argon2…) con lo que vale para contraseñas, un número se lee como fecha y se calculan los hashes del texto. El texto también se codifica en cada formato. Todo se calcula en tu máquina; solo el botón de la IA envía el texto al modelo, para explicar qué contiene y cómo protegerlo.",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",

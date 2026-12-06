@@ -268,6 +268,9 @@ pub enum CommandId {
     /// Opens the Security Scanner: the weaknesses of the project's code, with
     /// their CWE, their OWASP category and how to fix them.
     ShowSecurityScanner,
+    /// Opens the Decoder: layers of encoding taken off, JSON Web Tokens read and
+    /// checked, hashes recognised.
+    ShowDecoder,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -352,7 +355,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 157] = [
+    pub const ALL: [CommandId; 158] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -472,6 +475,7 @@ impl CommandId {
         CommandId::ShowPortMonitor,
         CommandId::ShowDatabaseStudio,
         CommandId::ShowSecurityScanner,
+        CommandId::ShowDecoder,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -634,6 +638,7 @@ impl CommandId {
             CommandId::ShowPortMonitor => "tools.port_monitor",
             CommandId::ShowDatabaseStudio => "tools.database_studio",
             CommandId::ShowSecurityScanner => "tools.security_scanner",
+            CommandId::ShowDecoder => "tools.decoder",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
