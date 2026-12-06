@@ -244,6 +244,8 @@ pub enum CommandId {
     ShowDataViewer,
     /// Opens the Env Inspector: the .env files and the variables the code reads.
     ShowEnvInspector,
+    /// Shows the Work Journal: what was done each day.
+    ShowWorkJournal,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -328,7 +330,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 147] = [
+    pub const ALL: [CommandId; 148] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -438,6 +440,7 @@ impl CommandId {
         CommandId::ShowLogLens,
         CommandId::ShowDataViewer,
         CommandId::ShowEnvInspector,
+        CommandId::ShowWorkJournal,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -590,6 +593,7 @@ impl CommandId {
             CommandId::ShowLogLens => "tools.log_lens",
             CommandId::ShowDataViewer => "tools.data_viewer",
             CommandId::ShowEnvInspector => "tools.env_inspector",
+            CommandId::ShowWorkJournal => "tools.work_journal",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -695,6 +699,7 @@ impl CommandId {
             CommandId::ShowLogLens => "Mod+Alt+L",
             CommandId::ShowDataViewer => "Mod+Alt+D",
             CommandId::ShowEnvInspector => "Mod+Alt+V",
+            CommandId::ShowWorkJournal => "Mod+Alt+A",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

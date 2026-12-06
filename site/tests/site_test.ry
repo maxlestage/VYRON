@@ -769,5 +769,12 @@ test "Env Inspector is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Les fichiers .env compar") "French")
   assert(client.get("/en/roadmap").body.contains("Env Inspector: the .env files checked against the code") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("secretos expuestos a Git") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Data Viewer and Env Inspector;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Data Viewer, Env Inspector") "the FAQ knows it")
+end
+
+test "Work Journal is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Le journal de vos journées, gardé sur votre ordinateur") "French")
+  assert(client.get("/en/roadmap").body.contains("Work Journal: the diary of your days kept on your computer") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("y el resumen del día listo para pegar") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Env Inspector and Work Journal;") "the FAQ knows it")
 end

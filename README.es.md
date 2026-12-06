@@ -205,6 +205,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+V` (o *Herramientas › Env Inspector*) pone lado a lado los archivos `.env` del proyecto — `.env`, `.env.local`, `.env.production`, `.env.example`… — y las variables que lee su código (Rust, JavaScript, TypeScript, Python, Go, Ruby, PHP, Java, C#, shell, Docker Compose). Dice lo que falla, lo más grave primero: un `.env` que Git no ignora, claves del ejemplo que faltan en un archivo, variables leídas por el código y definidas en ninguna parte, variables que ya ningún código lee, `${REFERENCIAS}` a nada, claves definidas dos veces, comillas nunca cerradas. Cada hallazgo trae su corrección cuando es segura: añadir el archivo a `.gitignore`, añadir las claves que faltan con los valores del ejemplo, crear un `.env.example` a partir de las claves usadas. Los secretos (claves, tokens, contraseñas) quedan ocultos hasta que pidas verlos; haz clic en una clave para ver cada uno de sus valores y cada línea de código que la lee.
 
+### Work Journal
+
+`Ctrl+Alt+A` (o *Herramientas › Work Journal*) lleva el diario de tus días, anotado mientras trabajas y guardado en tu ordenador — no se envía nada a ninguna parte. Cada minuto dedicado a modificar un archivo, cada guardado, cada tarea lanzada, tus notas y tus commits de Git (los firmados con tu dirección, en todas las ramas). Las cuatro últimas semanas se muestran con una barra por día; haz clic en una para ver su tiempo de edición, su primer y su último minuto, los archivos en los que más tiempo pasaste, sus commits, sus tareas y sus notas, con los días seguidos. El resumen del día se escribe solo — lo que hiciste la última vez, y luego hoy con tus notas — listo para pegar en el canal del equipo; *Copiar la semana* da la semana en Markdown. Desmarca *Anotar mi actividad* para parar, u *Olvidarlo todo* para borrarlo.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

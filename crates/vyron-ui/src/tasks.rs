@@ -80,6 +80,7 @@ impl Workbench {
 
     /// Runs a task in its own terminal.
     pub(crate) fn run_task(&mut self, task: Task) {
+        self.journal_record(vyron_insight::journal::Kind::Task, None, &task.title());
         self.terminal_task(task.title(), task.command.clone());
         self.tasks.last = Some(task);
     }

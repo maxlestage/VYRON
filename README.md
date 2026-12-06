@@ -222,6 +222,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+V` (or *Tools › Env Inspector*) puts the `.env` files of the project side by side — `.env`, `.env.local`, `.env.production`, `.env.example`… — with the variables its code reads (Rust, JavaScript, TypeScript, Python, Go, Ruby, PHP, Java, C#, shell, Docker Compose). It says what is wrong, the worst first: a `.env` that Git does not ignore, keys of the example missing from a file, variables read by the code that no file defines, variables no code reads, `${REFERENCES}` to nothing, keys defined twice, quotes never closed. Each finding comes with its fix where one is safe: add the file to `.gitignore`, add the missing keys with the values of the example, make a `.env.example` from the keys in use. Secrets (keys, tokens, passwords) stay masked until you ask; click a key to see each of its values and every line of code that reads it.
 
+### Work Journal
+
+`Ctrl+Alt+A` (or *Tools › Work Journal*) keeps the diary of your days, written down as you work and kept on your computer — nothing is sent anywhere. Each minute spent changing a file, each save, each task run, your notes, and your Git commits (those signed with your address, across every branch). The last four weeks show as a bar a day; click one to see its time of editing, its first and last minute, the files you spent most time on, its commits, its tasks and its notes, with the days in a row. The stand-up is written for you — what you did last time, then today with your notes — ready to paste in the channel of the team; *Copy the week* gives the week in Markdown. Untick *Record my activity* to stop, or *Forget everything* to erase it.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

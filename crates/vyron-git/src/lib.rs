@@ -195,10 +195,61 @@ pub fn user_name(dir: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The address the person signs their commits with, in `dir`:
+/// `user.email` of the configuration of git. None when it is not set.
+pub fn user_email(dir: &Path) -> Option<String> {
+    let mut c = git(dir);
+    c.args(["config", "user.email"]);
+    let out = run(c).ok()?;
+    let email = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!email.is_empty()).then_some(email)
+}
+
+/// A commit of the person, briefly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MyCommit {
+    /// When it was made: seconds since 1970.
+    pub when: i64,
+    /// Its short hash.
+    pub hash: String,
+    /// The first line of its message.
+    pub subject: String,
+}
+
+/// Reads `git log --format=%at%x1f%h%x1f%s`.
+fn parse_commits(text: &str) -> Vec<MyCommit> {
+    text.lines()
+        .filter_map(|line| {
+            let mut parts = line.splitn(3, '\x1f');
+            let when = parts.next()?.trim().parse().ok()?;
+            let hash = parts.next()?.to_owned();
+            let subject = parts.next().unwrap_or_default().to_owned();
+            Some(MyCommit {
+                when,
+                hash,
+                subject,
+            })
+        })
+        .collect()
+}
+
 /// A repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repo {
     root: PathBuf,
+}
+
+/// `text` with what a basic regular expression of git would read as
+/// special escaped.
+fn regex_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if ".[]*^$\\+?(){}|".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// A path as git writes it: relative, with `/`.
@@ -398,6 +449,26 @@ impl Repo {
         ]);
         match run(c) {
             Ok(out) => parse_file_log(&String::from_utf8_lossy(&out.stdout)),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// The commits of every branch made by `email` since `since` (seconds
+    /// since 1970), the newest first; merges left out.
+    pub fn commits_by(&self, email: &str, since: i64) -> Vec<MyCommit> {
+        let mut c = self.command();
+        c.args([
+            "log",
+            "--all",
+            "--no-merges",
+            "--no-color",
+            "--format=%at%x1f%h%x1f%s",
+            "-n2000",
+        ])
+        .arg(format!("--since=@{since}"))
+        .arg(format!("--author=<{}>", regex_escape(email)));
+        match run(c) {
+            Ok(out) => parse_commits(&String::from_utf8_lossy(&out.stdout)),
             Err(_) => Vec::new(),
         }
     }
@@ -691,6 +762,17 @@ fn parse_status(text: &str) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_commits_briefly() {
+        let text = "1764950400\x1fa1b2c3d\x1fFix the login\n1764864000\x1fe4f5a6b\x1fAdd a | pipe\nnot a commit\n";
+        let commits = parse_commits(text);
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0].when, 1_764_950_400);
+        assert_eq!(commits[0].hash, "a1b2c3d");
+        assert_eq!(commits[1].subject, "Add a | pipe");
+        assert_eq!(regex_escape("a.b+c@x.io"), "a\\.b\\+c@x\\.io");
+    }
 
     #[test]
     fn reads_the_status() {

@@ -23,6 +23,8 @@
 //!   column holds (Data Viewer).
 //! - [`env`]: its `.env` files side by side and the variables its code
 //!   reads (Env Inspector).
+//! - [`journal`]: what was done each day, kept on this computer (Work
+//!   Journal).
 
 pub mod build_flow;
 pub mod data;
@@ -30,6 +32,7 @@ pub mod env;
 pub mod graph;
 pub mod hotspots;
 pub mod http;
+pub mod journal;
 pub mod knowledge;
 pub mod logs;
 pub mod memory;

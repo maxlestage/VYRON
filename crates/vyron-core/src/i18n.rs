@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 147],
+    pub commands: [&'static str; 148],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1978,6 +1978,76 @@ pub struct Strings {
     pub ei_pick: &'static str,
     /// Env Inspector: a file was changed.
     pub ei_written: &'static str,
+    /// The title of the Work Journal.
+    pub jn_title: &'static str,
+    /// Under its title: the editing time of the week, the commits.
+    pub jn_summary: &'static str,
+    /// What the Work Journal shows.
+    pub jn_intro: &'static str,
+    /// When the journal holds nothing yet.
+    pub jn_nothing: &'static str,
+    /// A day with nothing in it.
+    pub jn_empty_day: &'static str,
+    /// A time under an hour.
+    pub jn_minutes: &'static str,
+    /// A time of an hour or more: hours, minutes.
+    pub jn_hours: &'static str,
+    /// The tile of the time spent editing.
+    pub jn_editing: &'static str,
+    /// The tile of when the day began and ended.
+    pub jn_span: &'static str,
+    /// The tile and the list of the commits.
+    pub jn_commits: &'static str,
+    /// The tile of the saves.
+    pub jn_saves: &'static str,
+    /// The list of the tasks run.
+    pub jn_tasks: &'static str,
+    /// The tile of the days in a row.
+    pub jn_streak: &'static str,
+    /// The list of the projects of the day.
+    pub jn_projects: &'static str,
+    /// The list of the files of the day.
+    pub jn_files: &'static str,
+    /// The list of the notes of the day.
+    pub jn_notes: &'static str,
+    /// The field to write a note.
+    pub jn_note_hint: &'static str,
+    /// The button that adds the note.
+    pub jn_add_note: &'static str,
+    /// The title of the stand-up.
+    pub jn_standup: &'static str,
+    /// Under the title of the stand-up.
+    pub jn_standup_intro: &'static str,
+    /// In the stand-up: the last day worked.
+    pub jn_last_time: &'static str,
+    /// In the stand-up: the day chosen.
+    pub jn_that_day: &'static str,
+    /// In the stand-up: the files changed most.
+    pub jn_worked_on: &'static str,
+    /// In the stand-up: the tasks run.
+    pub jn_ran: &'static str,
+    /// The button that copies the stand-up.
+    pub jn_copy: &'static str,
+    /// The button that copies the week.
+    pub jn_copy_week: &'static str,
+    /// The title of the week copied.
+    pub jn_week_of: &'static str,
+    /// Once copied.
+    pub jn_copied: &'static str,
+    /// Whether the activity is written down.
+    pub jn_record: &'static str,
+    /// When the activity is not written down.
+    pub jn_paused: &'static str,
+    /// The button that erases the journal.
+    pub jn_forget: &'static str,
+    /// The button, once clicked: click again.
+    pub jn_forget_sure: &'static str,
+    /// Once the journal is erased.
+    pub jn_forgotten: &'static str,
+    /// The days of the week, from Monday, by commas.
+    pub jn_weekdays: &'static str,
+    /// The day of today.
+    pub jn_today: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -2000,6 +2070,8 @@ pub struct Strings {
     pub gi_data_viewer: &'static str,
     /// Guide: Env Inspector.
     pub gi_env_inspector: &'static str,
+    /// The guide: the Work Journal.
+    pub gi_work_journal: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2378,6 +2450,7 @@ pub static FR: Strings = Strings {
         "Log Lens : des logs lisibles, filtrés et suivis en direct",
         "Data Viewer : les CSV et JSON en tableaux",
         "Env Inspector : les .env comparés au code",
+        "Work Journal : vos journées de travail",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3470,6 +3543,41 @@ Alt+Maj+glisser : sélection en colonne
     ei_never_read: "Aucun code ne la lit.",
     ei_pick: "Cliquez une clé pour voir ses valeurs et où le code la lit.",
     ei_written: "{} mis à jour.",
+    jn_title: "Work Journal",
+    jn_summary: "Cette semaine : {} d'édition · commits : {}",
+    jn_intro: "Ce que vous avez fait chaque jour, noté au fil de l'eau et gardé sur cet ordinateur : le temps passé sur chaque fichier, les commits, les tâches lancées, vos notes ; et le point du jour prêt à copier.",
+    jn_nothing: "Le journal est vide pour l'instant : il se remplit à mesure que vous modifiez des fichiers, lancez des tâches et faites des commits.",
+    jn_empty_day: "Rien de noté ce jour-là.",
+    jn_minutes: "{} min",
+    jn_hours: "{} h {}",
+    jn_editing: "Édition",
+    jn_span: "Début – fin",
+    jn_commits: "Commits",
+    jn_saves: "Enregistrements",
+    jn_tasks: "Tâches lancées",
+    jn_streak: "Jours d'affilée",
+    jn_projects: "Projets",
+    jn_files: "Fichiers modifiés",
+    jn_notes: "Notes",
+    jn_note_hint: "Une note pour aujourd'hui : ce qui bloque, ce qui reste à faire…",
+    jn_add_note: "Ajouter la note",
+    jn_standup: "Point du jour",
+    jn_standup_intro: "Prêt à coller dans le canal de l'équipe.",
+    jn_last_time: "La dernière fois ({})",
+    jn_that_day: "Ce jour-là ({})",
+    jn_worked_on: "Travaillé sur : {}",
+    jn_ran: "Lancé : {}",
+    jn_copy: "Copier",
+    jn_copy_week: "Copier la semaine",
+    jn_week_of: "Semaine du {}",
+    jn_copied: "Copié dans le presse-papiers.",
+    jn_record: "Noter mon activité (elle reste sur cet ordinateur)",
+    jn_paused: "L'activité n'est plus notée ; les commits restent affichés.",
+    jn_forget: "Tout oublier",
+    jn_forget_sure: "Cliquez encore pour tout effacer",
+    jn_forgotten: "Le journal est effacé.",
+    jn_weekdays: "lun.,mar.,mer.,jeu.,ven.,sam.,dim.",
+    jn_today: "Aujourd'hui",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3481,6 +3589,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_log_lens: "Log Lens rend un fichier de log lisible : chaque entrée avec son niveau, son heure et son message, qu'elle soit écrite en texte, en JSON ou en clé=valeur ; les traces de pile restent avec leur entrée. Filtrez par niveau, par texte ou par période (cliquez une barre de l'histogramme), regroupez les messages semblables pour voir ce qui se répète, et suivez le fichier en direct comme tail -f. Une entrée s'ouvre dans l'éditeur à sa ligne. Ouvrez Log Lens avec Ctrl+Alt+L.",
     gi_data_viewer: "Data Viewer montre un fichier CSV, TSV, JSON ou JSON Lines comme un tableau : séparateur et en-tête devinés, colonnes typées (nombres, dates, oui/non, texte). Cliquez le nom d'une colonne pour la trier (les nombres comme des nombres) et voir ce qu'elle contient : cellules remplies, valeurs différentes, étendue, moyenne, répartition et valeurs les plus fréquentes. Filtrez les lignes par texte, cliquez une cellule pour la lire en entier. Le JSON qui n'est pas un tableau s'affiche en arbre, chaque valeur avec son chemin. Ouvrez-le avec Ctrl+Alt+D.",
     gi_env_inspector: "Env Inspector met les fichiers .env du projet côte à côte et les compare au code : chaque clé avec sa valeur dans chaque fichier (les secrets masqués), et où le code la lit — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose et scripts. Il signale les clés de l'exemple qui manquent à un fichier (et les ajoute), celles que le code lit sans qu'aucun fichier ne les définisse, celles qui ne servent plus, les références à des variables inconnues, les lignes illisibles, et surtout un .env que Git validerait (et l'ajoute à .gitignore). Ouvrez-le avec Ctrl+Alt+V.",
+    gi_work_journal: "Work Journal tient le journal de vos journées, sans rien envoyer nulle part : chaque minute passée à modifier un fichier, chaque enregistrement, chaque tâche lancée, vos notes, et vos commits de Git. Il montre les quatre dernières semaines, le détail d'un jour, le nombre de jours d'affilée, et prépare le point du jour (ce qui a été fait la dernière fois, et vos notes) à coller dans le canal de l'équipe. Vous pouvez arrêter de noter, ou tout effacer, quand vous voulez.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3720,6 +3829,7 @@ pub static EN: Strings = Strings {
         "Log Lens: Readable Logs, Filtered and Followed Live",
         "Data Viewer: CSV and JSON as Tables",
         "Env Inspector: .env Files Checked Against the Code",
+        "Work Journal: Your Days of Work",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -4812,6 +4922,41 @@ Escape: back to one caret",
     ei_never_read: "No code reads it.",
     ei_pick: "Click a key to see its values and where the code reads it.",
     ei_written: "{} updated.",
+    jn_title: "Work Journal",
+    jn_summary: "This week: {} of editing · commits: {}",
+    jn_intro: "What you did each day, written down as you go and kept on this computer: the time spent on each file, the commits, the tasks run, your notes; and the stand-up ready to copy.",
+    jn_nothing: "The journal is empty for now: it fills as you change files, run tasks and make commits.",
+    jn_empty_day: "Nothing written down that day.",
+    jn_minutes: "{} min",
+    jn_hours: "{} h {}",
+    jn_editing: "Editing",
+    jn_span: "Start – end",
+    jn_commits: "Commits",
+    jn_saves: "Saves",
+    jn_tasks: "Tasks run",
+    jn_streak: "Days in a row",
+    jn_projects: "Projects",
+    jn_files: "Files changed",
+    jn_notes: "Notes",
+    jn_note_hint: "A note for today: what is blocking, what is left to do…",
+    jn_add_note: "Add the note",
+    jn_standup: "Stand-up",
+    jn_standup_intro: "Ready to paste in the channel of the team.",
+    jn_last_time: "Last time ({})",
+    jn_that_day: "That day ({})",
+    jn_worked_on: "Worked on: {}",
+    jn_ran: "Ran: {}",
+    jn_copy: "Copy",
+    jn_copy_week: "Copy the week",
+    jn_week_of: "Week of {}",
+    jn_copied: "Copied to the clipboard.",
+    jn_record: "Record my activity (it stays on this computer)",
+    jn_paused: "Activity is no longer recorded; commits still show.",
+    jn_forget: "Forget everything",
+    jn_forget_sure: "Click again to erase it all",
+    jn_forgotten: "The journal is erased.",
+    jn_weekdays: "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
+    jn_today: "Today",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -4823,6 +4968,7 @@ Escape: back to one caret",
     gi_log_lens: "Log Lens makes a log file readable: each entry with its level, time and message, whether written as text, JSON or key=value; stack traces stay with their entry. Filter by level, by text or by period (click a bar of the histogram), group similar messages to see what repeats, and follow the file live like tail -f. An entry opens in the editor at its line. Open Log Lens with Ctrl+Alt+L.",
     gi_data_viewer: "Data Viewer shows a CSV, TSV, JSON or JSON Lines file as a table: separator and header guessed, columns typed (numbers, dates, yes/no, text). Click the name of a column to sort it (numbers as numbers) and see what it holds: cells filled, different values, range, mean, spread and most frequent values. Filter the rows by text, click a cell to read it whole. JSON that is not a table shows as a tree, each value with its path. Open it with Ctrl+Alt+D.",
     gi_env_inspector: "Env Inspector puts the .env files of the project side by side and compares them with the code: each key with its value in each file (secrets masked), and where the code reads it — in JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose and scripts. It points out the keys of the example a file lacks (and adds them), those the code reads that no file defines, those no longer used, references to unknown variables, unreadable lines, and above all a .env Git would commit (and adds it to .gitignore). Open it with Ctrl+Alt+V.",
+    gi_work_journal: "The Work Journal keeps the diary of your days, sending nothing anywhere: each minute spent changing a file, each save, each task run, your notes, and your Git commits. It shows the last four weeks, the detail of a day, the days in a row, and makes the stand-up (what was done last time, and your notes) to paste in the channel of the team. You can stop recording, or erase it all, whenever you like.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -5062,6 +5208,7 @@ pub static ES: Strings = Strings {
         "Log Lens: logs legibles, filtrados y seguidos en directo",
         "Data Viewer: CSV y JSON como tablas",
         "Env Inspector: los .env comparados con el código",
+        "Work Journal: tus días de trabajo",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -6154,6 +6301,41 @@ Esc: volver a un solo cursor",
     ei_never_read: "Ningún código la lee.",
     ei_pick: "Haz clic en una clave para ver sus valores y dónde la lee el código.",
     ei_written: "{} actualizado.",
+    jn_title: "Work Journal",
+    jn_summary: "Esta semana: {} de edición · commits: {}",
+    jn_intro: "Lo que hiciste cada día, anotado sobre la marcha y guardado en este ordenador: el tiempo dedicado a cada archivo, los commits, las tareas lanzadas, tus notas; y el resumen del día listo para copiar.",
+    jn_nothing: "El diario está vacío por ahora: se llena a medida que modificas archivos, lanzas tareas y haces commits.",
+    jn_empty_day: "Nada anotado ese día.",
+    jn_minutes: "{} min",
+    jn_hours: "{} h {}",
+    jn_editing: "Edición",
+    jn_span: "Inicio – fin",
+    jn_commits: "Commits",
+    jn_saves: "Guardados",
+    jn_tasks: "Tareas lanzadas",
+    jn_streak: "Días seguidos",
+    jn_projects: "Proyectos",
+    jn_files: "Archivos modificados",
+    jn_notes: "Notas",
+    jn_note_hint: "Una nota para hoy: lo que bloquea, lo que queda por hacer…",
+    jn_add_note: "Añadir la nota",
+    jn_standup: "Resumen del día",
+    jn_standup_intro: "Listo para pegar en el canal del equipo.",
+    jn_last_time: "La última vez ({})",
+    jn_that_day: "Ese día ({})",
+    jn_worked_on: "Trabajé en: {}",
+    jn_ran: "Ejecuté: {}",
+    jn_copy: "Copiar",
+    jn_copy_week: "Copiar la semana",
+    jn_week_of: "Semana del {}",
+    jn_copied: "Copiado al portapapeles.",
+    jn_record: "Anotar mi actividad (se queda en este ordenador)",
+    jn_paused: "La actividad ya no se anota; los commits se siguen mostrando.",
+    jn_forget: "Olvidarlo todo",
+    jn_forget_sure: "Haz clic otra vez para borrarlo todo",
+    jn_forgotten: "El diario está borrado.",
+    jn_weekdays: "lun.,mar.,mié.,jue.,vie.,sáb.,dom.",
+    jn_today: "Hoy",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -6165,6 +6347,7 @@ Esc: volver a un solo cursor",
     gi_log_lens: "Log Lens hace legible un archivo de log: cada entrada con su nivel, su hora y su mensaje, esté escrita en texto, JSON o clave=valor; las trazas de pila se quedan con su entrada. Filtra por nivel, por texto o por periodo (haz clic en una barra del histograma), agrupa los mensajes parecidos para ver lo que se repite y sigue el archivo en directo como tail -f. Una entrada se abre en el editor en su línea. Abre Log Lens con Ctrl+Alt+L.",
     gi_data_viewer: "Data Viewer muestra un archivo CSV, TSV, JSON o JSON Lines como una tabla: separador y cabecera adivinados, columnas con tipo (números, fechas, sí/no, texto). Haz clic en el nombre de una columna para ordenarla (los números como números) y ver lo que contiene: celdas llenas, valores distintos, rango, media, distribución y valores más frecuentes. Filtra las filas por texto, haz clic en una celda para leerla entera. El JSON que no es una tabla se muestra como árbol, cada valor con su ruta. Ábrelo con Ctrl+Alt+D.",
     gi_env_inspector: "Env Inspector pone los archivos .env del proyecto lado a lado y los compara con el código: cada clave con su valor en cada archivo (los secretos ocultos), y dónde la lee el código — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose y scripts. Señala las claves del ejemplo que le faltan a un archivo (y las añade), las que lee el código sin que ningún archivo las defina, las que ya no se usan, las referencias a variables desconocidas, las líneas ilegibles y, sobre todo, un .env que Git confirmaría (y lo añade a .gitignore). Ábrelo con Ctrl+Alt+V.",
+    gi_work_journal: "Work Journal lleva el diario de tus días, sin enviar nada a ninguna parte: cada minuto dedicado a modificar un archivo, cada guardado, cada tarea lanzada, tus notas y tus commits de Git. Muestra las cuatro últimas semanas, el detalle de un día, los días seguidos, y prepara el resumen del día (lo que se hizo la última vez y tus notas) para pegar en el canal del equipo. Puedes dejar de anotar, o borrarlo todo, cuando quieras.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

@@ -264,6 +264,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowEnvInspector],
     },
     Topic {
+        icon: icons::CALENDAR,
+        title: |t| t.jn_title,
+        intro: |t| t.gi_work_journal,
+        commands: &[C::ShowWorkJournal],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,
@@ -453,8 +459,14 @@ pub(crate) fn window(
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
                         ui.set_width(200.0);
-                        ui.spacing_mut().item_spacing.y = 2.0;
-                        topics(ui, &mut state);
+                        // Many topics: the list scrolls when the window is short.
+                        ScrollArea::vertical()
+                            .id_salt("vyron-guide-topics")
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| {
+                                ui.spacing_mut().item_spacing.y = 2.0;
+                                topics(ui, &mut state);
+                            });
                     });
                     ui.separator();
                     ui.vertical(|ui| content(ui, wb, &mut state, t, colors, &mut run));

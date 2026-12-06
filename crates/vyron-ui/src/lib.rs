@@ -57,6 +57,7 @@ pub mod terminal;
 pub mod timeline;
 pub mod tours;
 pub mod view;
+pub mod work_journal;
 pub mod workbench;
 pub mod workspaces;
 

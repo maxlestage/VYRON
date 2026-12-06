@@ -405,7 +405,12 @@ fn the_guide_explains_each_topic_and_every_shortcut() {
     h.run();
     h.get_by_label("Rename Symbol");
     h.get_by_label("F2");
+    // The list of the topics is long: down to its last one.
+    h.get_by_label_contains("Every shortcut").scroll_to_me();
+    h.run();
     h.get_by_label_contains("Every shortcut").click();
+    h.run();
+    h.get_by_label("Open Guide").scroll_to_me();
     h.run();
     h.get_by_label("Open Guide");
     // F1 again closes it.
@@ -3725,4 +3730,97 @@ fn the_env_inspector_compares_env_files_with_the_code() {
             .contains("LOG_LEVEL=info")
     );
     assert!(h.query_by_label_contains("lacks these keys").is_none());
+}
+
+#[test]
+fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
+    let dir = temp("work-journal");
+    let app = dir.join("app");
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&app)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        return;
+    }
+    git(&["config", "user.name", "Dev"]);
+    git(&["config", "user.email", "dev@example.com"]);
+    std::fs::write(app.join("src/app.rs"), "fn main() {}\n").unwrap();
+    git(&["add", "."]);
+    assert!(git(&["commit", "-qm", "Start the app"]));
+    let config = dir.join("config");
+    let paths = Paths::under(&config, &config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(app.clone())],
+    );
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&app).unwrap();
+    h.state_mut().open_path(root.join("src/app.rs"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("// more".into()));
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    settle(&mut h);
+    let journal = config.join("journal");
+    let written: String = std::fs::read_dir(&journal)
+        .unwrap()
+        .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        .collect();
+    assert!(written.contains(r#""kind":"edit""#), "{written}");
+    assert!(written.contains(r#""kind":"save""#), "{written}");
+    assert!(written.contains(r#""file":"src/app.rs""#), "{written}");
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run();
+        while h.state().work_journal.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::A);
+    wait(&mut h);
+    assert!(h.state().work_journal.open);
+    h.get_by_label("Files changed");
+    h.get_by_label("src/app.rs");
+    h.get_by_label("Start the app");
+    h.get_by_label("Stand-up");
+    h.get_by_label_contains("**Today**\n- Start the app\n- Worked on: app.rs (1 min)");
+    // A note for today, in the day and in the stand-up.
+    h.state_mut().work_journal.note = "Ask about the API".into();
+    h.get_by_label("Add the note").click();
+    wait(&mut h);
+    wait(&mut h);
+    h.get_by_label("Ask about the API");
+    h.get_by_label_contains("- Ask about the API\n");
+    // Paused: nothing more is written down.
+    h.get_by_label("Record my activity (it stays on this computer)")
+        .click();
+    h.run();
+    assert!(h.state().remembered().journal_paused);
+    h.get_by_label("Activity is no longer recorded; commits still show.");
+    // Forgotten, after a second click.
+    h.get_by_label("Forget everything").click();
+    h.run();
+    assert!(journal.exists());
+    h.get_by_label("Click again to erase it all").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert!(!journal.exists());
+    h.get_by_label("The journal is erased.");
+    // The commits still show: they come from Git.
+    h.get_by_label("Start the app");
+    assert!(h.query_by_label("src/app.rs").is_none());
 }

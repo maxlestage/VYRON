@@ -19,6 +19,8 @@ pub struct State {
     /// folder holds the files opened alone.
     #[serde(rename = "session")]
     pub sessions: Vec<Session>,
+    /// Whether the Work Journal stopped writing down the activity.
+    pub journal_paused: bool,
 }
 
 /// The tabs of a folder, as they were left.
