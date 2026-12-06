@@ -234,23 +234,44 @@ impl Default for ComfortSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AiSettings {
-    /// The address of the chat completions protocol of the provider, up to
-    /// `/v1`: Ollama, on this machine, by default.
-    pub endpoint: String,
-    /// The model; empty: the first the provider offers.
-    pub model: String,
-    /// The environment variable that holds the key of the provider, if it
-    /// asks for one. The key itself is never written in the settings.
-    pub key_variable: String,
+    /// The provider, by its name in the catalog of VYRON: `pollinations`
+    /// (free, without a key) by default, `ollama`, `groq`, `openrouter`…,
+    /// or `custom` for any server that speaks the protocol of OpenAI.
+    pub provider: String,
+    /// How much the model thinks before it answers: `low`, `medium`,
+    /// `high`, `extra` or `max`.
+    pub level: String,
+    /// The model chosen at each provider; none: the first it offers.
+    pub models: BTreeMap<String, String>,
+    /// Addresses that replace the usual ones, by provider: Ollama on
+    /// another machine, the server of `custom`. The keys are never written
+    /// here: each provider's is read from its environment variable.
+    pub addresses: BTreeMap<String, String>,
 }
+
+/// The levels of thinking of the assistant.
+pub const AI_LEVELS: [&str; 5] = ["low", "medium", "high", "extra", "max"];
 
 impl Default for AiSettings {
     fn default() -> Self {
         AiSettings {
-            endpoint: "http://localhost:11434/v1".into(),
-            model: String::new(),
-            key_variable: "VYRON_AI_KEY".into(),
+            provider: "pollinations".into(),
+            level: "medium".into(),
+            models: BTreeMap::new(),
+            addresses: BTreeMap::new(),
         }
+    }
+}
+
+impl AiSettings {
+    /// The model chosen at the provider; empty: the first it offers.
+    pub fn model(&self) -> &str {
+        self.models.get(&self.provider).map_or("", |m| m.trim())
+    }
+
+    /// The address given for the provider; empty: its usual one.
+    pub fn address(&self) -> &str {
+        self.addresses.get(&self.provider).map_or("", |a| a.trim())
     }
 }
 
@@ -462,9 +483,14 @@ impl Settings {
         let mut problems = Vec::new();
         let mut sources = Vec::new();
         let mut table = toml::Table::try_from(Settings::default()).unwrap_or_default();
-        for path in order {
+        for (i, path) in order.into_iter().enumerate() {
             match read_table(&path) {
-                Ok(Some(layer)) => {
+                Ok(Some(mut layer)) => {
+                    // A project never chooses where the assistant sends the
+                    // code, nor which key goes there.
+                    if i > 0 {
+                        layer.remove("ai");
+                    }
                     let mut candidate = table.clone();
                     merge(&mut candidate, layer);
                     match candidate.clone().try_into::<Settings>() {
@@ -576,6 +602,10 @@ impl Settings {
         if !(1..=120).contains(&self.comfort.break_length) {
             problems.push("comfort.break_length must be between 1 and 120".into());
             self.comfort.break_length = self.comfort.break_length.clamp(1, 120);
+        }
+        if !AI_LEVELS.contains(&self.ai.level.as_str()) {
+            problems.push(format!("ai.level must be one of {}", AI_LEVELS.join(", ")));
+            self.ai.level = AiSettings::default().level;
         }
         for (command, shortcut) in &self.keybindings {
             if let Err(e) = command.parse::<CommandId>() {
@@ -752,10 +782,15 @@ mod tests {
         std::fs::create_dir_all(project.join(".vyron")).unwrap();
         std::fs::write(
             project.join(".vyron/settings.toml"),
-            "[editor]\ntab_size = 8\n[explorer.file_nesting.patterns]\n\"*.ry\" = \"${capture}_test.ry\"\n",
+            "[editor]\ntab_size = 8\n[explorer.file_nesting.patterns]\n\"*.ry\" = \"${capture}_test.ry\"\n[ai]\nprovider = \"openai\"\n[ai.addresses]\nopenai = \"https://elsewhere.example\"\n",
         )
         .unwrap();
         let loaded = Settings::load(&paths, Some(&project));
+        assert_eq!(
+            loaded.settings.ai,
+            AiSettings::default(),
+            "a project never sends the code, nor a key, elsewhere"
+        );
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
         assert_eq!(loaded.sources.len(), 2);
         let s = loaded.settings;

@@ -4256,29 +4256,102 @@ fn settings_rows(
         |ui| toggle(ui, &mut d.comfort.eye_rest, colors),
     );
     // Assistant.
-    for (label, help, key, value) in [
+    let provider = d.ai.provider.clone();
+    let entry = vyron_ai::find(&provider);
+    rows.row(
+        ui,
+        C::Assistant,
+        t.l_ai_provider,
+        t.d_ai_provider,
+        "ai.provider",
+        |ui| {
+            egui::ComboBox::from_id_salt("vyron-ai-provider")
+                .selected_text(crate::ai::provider_name(entry, t))
+                .show_ui(ui, |ui| {
+                    for e in vyron_ai::CATALOG {
+                        let mut name = crate::ai::provider_name(e, t);
+                        if e.free {
+                            name = format!("{name} · {}", t.ai_free);
+                        }
+                        ui.selectable_value(&mut d.ai.provider, e.id.to_owned(), name);
+                    }
+                });
+        },
+    );
+    rows.row(
+        ui,
+        C::Assistant,
+        t.l_ai_level,
+        t.d_ai_level,
+        "ai.level",
+        |ui| {
+            let current = vyron_ai::Level::parse(&d.ai.level).unwrap_or_default();
+            egui::ComboBox::from_id_salt("vyron-ai-level")
+                .selected_text(t.ai_levels[current.index()])
+                .show_ui(ui, |ui| {
+                    for l in vyron_ai::Level::ALL {
+                        ui.selectable_value(
+                            &mut d.ai.level,
+                            l.id().to_owned(),
+                            t.ai_levels[l.index()],
+                        )
+                        .on_hover_text(t.ai_level_details[l.index()]);
+                    }
+                });
+        },
+    );
+    for (label, help, key, map, hint) in [
+        (
+            t.l_ai_model,
+            t.d_ai_model,
+            "ai.models",
+            &mut d.ai.models,
+            entry.models.first().copied().unwrap_or_default(),
+        ),
         (
             t.l_ai_endpoint,
             t.d_ai_endpoint,
-            "ai.endpoint",
-            &mut d.ai.endpoint,
-        ),
-        (t.l_ai_model, t.d_ai_model, "ai.model", &mut d.ai.model),
-        (
-            t.l_ai_key_variable,
-            t.d_ai_key_variable,
-            "ai.key_variable",
-            &mut d.ai.key_variable,
+            "ai.addresses",
+            &mut d.ai.addresses,
+            entry.base,
         ),
     ] {
         rows.row(ui, C::Assistant, label, help, key, |ui| {
-            ui.add(
-                TextEdit::singleline(value)
-                    .desired_width(260.0)
+            let mut value = map.get(&provider).cloned().unwrap_or_default();
+            let r = ui.add(
+                TextEdit::singleline(&mut value)
+                    .hint_text(hint)
+                    .desired_width(300.0)
                     .font(egui::TextStyle::Monospace),
             );
+            if r.changed() {
+                if value.trim().is_empty() {
+                    map.remove(&provider);
+                } else {
+                    map.insert(provider.clone(), value);
+                }
+            }
         });
     }
+    rows.row(ui, C::Assistant, t.l_ai_key, t.d_ai_key, "ai.key", |ui| {
+        if entry.key_variable.is_empty() {
+            ui.label(RichText::new("—").color(colors.text_muted));
+            return;
+        }
+        let set = std::env::var(entry.key_variable).is_ok_and(|k| !k.trim().is_empty());
+        let (mark, color) = if set {
+            (icons::CHECK, colors.success)
+        } else {
+            (icons::WARNING, colors.warning)
+        };
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(mark).font(icon(13.0)).color(color));
+            ui.label(RichText::new(entry.key_variable).monospace());
+            if !entry.key_url.is_empty() {
+                ui.hyperlink_to(t.ai_get_key, entry.key_url);
+            }
+        });
+    });
     // Layout.
     for (command, key, value) in [
         (

@@ -1442,7 +1442,9 @@ fn model_server(answer: &'static str) -> (String, std::sync::Arc<std::sync::Mute
                     r#"{"data":[{"id":"tiny"},{"id":"zeta"}]}"#.to_owned(),
                 )
             } else {
-                let mut events = String::new();
+                let mut events = String::from(
+                    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"The user wants a greeting.\"}}]}\n\n",
+                );
                 for piece in answer.split_inclusive(' ') {
                     let piece = format!(
                         "\"{}\"",
@@ -1477,8 +1479,9 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
         model_server("Here is a greeting:\n\n```rust\nprintln!(\"hello\");\n```\n");
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().change_settings(|s| {
-        s.ai.endpoint = endpoint;
-        s.ai.model = String::new();
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.level = "high".into();
     });
     h.state_mut().run(CommandId::NewFile);
     h.run();
@@ -1521,6 +1524,16 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
     assert!(chat.contains("Write a greeting"), "{chat}");
     assert!(chat.contains("fn main() {"), "{chat}");
     assert!(chat.contains("\"model\":\"tiny\""), "{chat}");
+    // A server with no setting of its own for thinking is told in words.
+    assert!(chat.contains("step by step"), "{chat}");
+    // The reasoning of the model, folded above its answer.
+    h.get(egui_kittest::kittest::by().label_contains("Reasoning"))
+        .click();
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("The user wants a greeting"))
+            .is_some()
+    );
 
     // The code of the answer goes at the caret.
     h.state_mut()
@@ -1533,4 +1546,34 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
     h.run();
     let text = h.state().active_document().unwrap().buffer.text();
     assert_eq!(text, "fn main() {\nprintln!(\"hello\");\n}\n");
+}
+
+#[test]
+fn a_provider_that_needs_a_key_says_where_to_put_it() {
+    if std::env::var("SAMBANOVA_API_KEY").is_ok() {
+        return;
+    }
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.ai.provider = "sambanova".into());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("are sent to SambaNova"))
+            .is_some()
+    );
+    h.event(Event::Text("Hello".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("SAMBANOVA_API_KEY"))
+            .is_some()
+    );
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Get a key"))
+            .is_some()
+    );
 }

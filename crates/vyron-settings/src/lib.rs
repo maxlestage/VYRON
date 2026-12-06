@@ -14,7 +14,7 @@ pub mod state;
 pub mod theme;
 
 pub use settings::{
-    AiSettings, Appearance, AutoSave, ComfortSettings, EditorSettings, ExplorerSettings,
+    AI_LEVELS, AiSettings, Appearance, AutoSave, ComfortSettings, EditorSettings, ExplorerSettings,
     FileNesting, FileSettings, LayoutSettings, Loaded, Paths, Settings,
 };
 pub use state::{OpenFile, Session, State};

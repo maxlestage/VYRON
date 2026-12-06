@@ -1,28 +1,60 @@
 //! The assistant of VYRON: a conversation with a language model.
 //!
-//! The model is wherever the person wants it: on their own machine (Ollama,
-//! LM Studio, llama.cpp…) or at a provider. VYRON speaks to it the way most
-//! of them understand, the *chat completions* protocol: the conversation
-//! goes in a `POST {endpoint}/chat/completions`, and the answer comes back
-//! as it is written, a piece at a time (server-sent events).
+//! The model is wherever the person wants it: free and without a key
+//! (Pollinations), on their own machine (Ollama, LM Studio…), or at one of
+//! the providers of the [catalog](CATALOG). Three protocols are spoken: that
+//! of OpenAI, that most providers speak, that of Ollama, and the Messages
+//! protocol of Anthropic. The answer comes back as it is written, a piece at
+//! a time, with the reasoning of the models that think set apart from it.
 //!
 //! Nothing here runs by itself: a conversation is sent only when asked.
 
-use serde_json::{Value, json};
+mod catalog;
+mod level;
+mod parse;
+
+pub use catalog::{CATALOG, CUSTOM, Entry, Kind, Listing, find};
+pub use level::{Level, reasoning};
+pub use parse::{Delta, ThinkSplitter, error_from_body, error_message};
+
+use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Where the model is, and how to reach it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Provider {
-    /// The address of the protocol, up to `/v1` most of the time:
-    /// `http://localhost:11434/v1` for Ollama.
+    /// The provider, in the catalog.
+    pub entry: &'static Entry,
+    /// Its address, without a final `/`: the usual one, or that the person
+    /// gave.
     pub endpoint: String,
     /// The name of the model, as the provider knows it.
     pub model: String,
     /// The key, if the provider asks for one.
     pub key: Option<String>,
+    /// How much the model thinks.
+    pub level: Level,
+}
+
+impl Provider {
+    /// The provider of this entry, at its usual address.
+    pub fn new(entry: &'static Entry) -> Provider {
+        Provider {
+            entry,
+            endpoint: entry.base.to_owned(),
+            model: String::new(),
+            key: None,
+            level: Level::default(),
+        }
+    }
+
+    /// Whether the model is told how much to think, by a setting of its
+    /// own (else the level only plays on the length of the answer).
+    pub fn thinks_natively(&self) -> bool {
+        !reasoning(self.entry, &self.model, self.level).is_empty()
+    }
 }
 
 /// Who says a message.
@@ -70,62 +102,150 @@ impl Message {
 pub enum Event {
     /// The next piece of the answer.
     Text(String),
+    /// The next piece of the reasoning of the model.
+    Thinking(String),
     /// The answer is complete.
     Done,
     /// It went wrong: why, in a sentence.
     Error(String),
 }
 
-/// The body of the request for a conversation.
-pub fn request_body(model: &str, messages: &[Message]) -> Value {
-    json!({
-        "model": model,
-        "stream": true,
-        "messages": messages
+/// A model a provider offers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Model {
+    /// Its name.
+    pub id: String,
+    /// It costs nothing.
+    pub free: bool,
+    /// More about it: its size, its context, what it is.
+    pub detail: Option<String>,
+}
+
+/// The usual models of a provider, when they cannot be listed.
+pub fn usual_models(entry: &Entry) -> Vec<Model> {
+    entry
+        .models
+        .iter()
+        .map(|id| Model {
+            id: (*id).to_owned(),
+            free: entry.free,
+            detail: None,
+        })
+        .collect()
+}
+
+/// The messages of the Messages protocol: turns that alternate, the first
+/// from the person.
+fn alternate(messages: &[Message]) -> Vec<Value> {
+    let mut out: Vec<(Role, String)> = Vec::new();
+    for m in messages.iter().filter(|m| m.role != Role::System) {
+        if m.content.trim().is_empty() {
+            continue;
+        }
+        match out.last_mut() {
+            Some((role, content)) if *role == m.role => {
+                content.push_str("\n\n");
+                content.push_str(&m.content);
+            }
+            _ => out.push((m.role, m.content.clone())),
+        }
+    }
+    if out.first().is_some_and(|(r, _)| *r != Role::User) {
+        out.insert(0, (Role::User, "…".to_owned()));
+    }
+    out.into_iter()
+        .map(|(role, content)| json!({ "role": role.name(), "content": content }))
+        .collect()
+}
+
+/// A number that changes at each call, for the providers that would answer
+/// the same request from their cache.
+fn seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64 % (1 << 31))
+}
+
+/// The body of the request for a conversation; `think`: with the setting
+/// of how much the model thinks.
+pub fn request_body(provider: &Provider, messages: &[Message], think: bool) -> Value {
+    let entry = provider.entry;
+    let extra = if think {
+        reasoning(entry, &provider.model, provider.level)
+    } else {
+        Map::new()
+    };
+    let all = || -> Vec<Value> {
+        messages
             .iter()
             .map(|m| json!({ "role": m.role.name(), "content": m.content }))
-            .collect::<Vec<_>>(),
-    })
+            .collect()
+    };
+    let mut body = match entry.kind {
+        Kind::Anthropic => {
+            let system: Vec<&str> = messages
+                .iter()
+                .filter(|m| m.role == Role::System)
+                .map(|m| m.content.as_str())
+                .collect();
+            let mut body = json!({
+                "model": provider.model,
+                "max_tokens": if think { provider.level.max_tokens() } else { 8192 },
+                "messages": alternate(messages),
+                "stream": true,
+            });
+            if !system.is_empty() {
+                body["system"] = Value::String(system.join("\n\n"));
+            }
+            if think {
+                // The conversation already sent is read again faster.
+                body["cache_control"] = json!({ "type": "ephemeral" });
+            }
+            body
+        }
+        Kind::Ollama => json!({
+            "model": provider.model,
+            "messages": all(),
+            "stream": true,
+        }),
+        Kind::OpenAi => {
+            let mut body = json!({
+                "model": provider.model,
+                "messages": all(),
+                "stream": true,
+            });
+            if entry.id == "pollinations" {
+                // A new seed, or a question asked again gets the same answer
+                // from its cache; and the conversation stays out of its
+                // public feed.
+                body["seed"] = json!(seed());
+                body["private"] = json!(true);
+            }
+            body
+        }
+    };
+    if let Value::Object(map) = &mut body {
+        map.extend(extra);
+    }
+    body
 }
 
-/// What a line of the stream says, if anything.
-pub fn parse_line(line: &str) -> Option<Event> {
-    let data = line.strip_prefix("data:")?.trim();
-    if data == "[DONE]" {
-        return Some(Event::Done);
-    }
-    let value: Value = serde_json::from_str(data).ok()?;
-    if let Some(message) = error_message(&value) {
-        return Some(Event::Error(message));
-    }
-    let choice = value.get("choices")?.get(0)?;
-    let text = choice
-        .get("delta")
-        .and_then(|d| d.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if !text.is_empty() {
-        return Some(Event::Text(text.to_owned()));
-    }
-    choice
-        .get("finish_reason")
-        .and_then(Value::as_str)
-        .map(|_| Event::Done)
-}
-
-/// The message of an error the provider sent, in its usual shapes.
-pub fn error_message(value: &Value) -> Option<String> {
-    let error = value.get("error")?;
-    let message = error
-        .get("message")
-        .and_then(Value::as_str)
-        .or_else(|| error.as_str())?;
-    Some(message.to_owned())
-}
-
-/// The address of a path of the protocol.
+/// The address of a path of the provider.
 fn url(endpoint: &str, path: &str) -> String {
     format!("{}/{path}", endpoint.trim().trim_end_matches('/'))
+}
+
+/// The address of the conversation.
+fn chat_url(provider: &Provider) -> String {
+    let base = provider.endpoint.trim().trim_end_matches('/');
+    match provider.entry.chat_path {
+        Some(path) => format!("{base}{path}"),
+        None => match provider.entry.kind {
+            Kind::OpenAi => url(base, "chat/completions"),
+            Kind::Ollama => url(base, "api/chat"),
+            Kind::Anthropic => url(base, "messages"),
+        },
+    }
 }
 
 /// Whether an address is on this machine.
@@ -142,7 +262,9 @@ fn is_local(endpoint: &str) -> bool {
     host.eq_ignore_ascii_case("localhost") || host.starts_with("127.") || host == "::1"
 }
 
-fn agent(endpoint: &str, read_timeout: Option<Duration>) -> ureq::Agent {
+/// `response`: how long to wait for the answer to begin; `body`: for all
+/// of it (none for an answer streamed, which takes the time it takes).
+fn agent(endpoint: &str, response: Duration, body: Option<Duration>) -> ureq::Agent {
     let config = ureq::Agent::config_builder();
     // A model on this machine is reached directly, whatever proxy is set.
     let config = if is_local(endpoint) {
@@ -152,10 +274,31 @@ fn agent(endpoint: &str, read_timeout: Option<Duration>) -> ureq::Agent {
     };
     config
         .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_body(read_timeout)
+        .timeout_recv_response(Some(response))
+        .timeout_recv_body(body)
         .http_status_as_error(false)
         .build()
         .into()
+}
+
+/// The headers of a request to the provider.
+fn headers(provider: &Provider) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = provider
+        .entry
+        .headers
+        .iter()
+        .map(|(k, v)| (*k, (*v).to_owned()))
+        .collect();
+    let key = provider.key.as_deref().filter(|k| !k.is_empty());
+    if provider.entry.kind == Kind::Anthropic {
+        out.push(("anthropic-version", "2023-06-01".to_owned()));
+        if let Some(key) = key {
+            out.push(("x-api-key", key.to_owned()));
+        }
+    } else if let Some(key) = key {
+        out.push(("Authorization", format!("Bearer {key}")));
+    }
+    out
 }
 
 /// Why a request could not be sent, in a sentence.
@@ -163,38 +306,130 @@ fn unreachable(endpoint: &str, error: &ureq::Error) -> String {
     format!("{endpoint}: {error}")
 }
 
+/// Statuses after which the request is sent again, a little later.
+const RETRY: [u16; 7] = [408, 429, 500, 502, 503, 504, 529];
+
+/// How long to wait before sending again: what the provider asks, within
+/// reason, or a little more at each attempt.
+fn retry_delay(attempt: u32, retry_after: Option<&str>) -> Duration {
+    match retry_after.and_then(|v| v.trim().parse::<u64>().ok()) {
+        Some(seconds) => Duration::from_secs(seconds.clamp(1, 20)),
+        None => Duration::from_secs(2 * u64::from(attempt)),
+    }
+}
+
+/// Waits, unless cancelled meanwhile: whether to go on.
+fn wait(delay: Duration, cancel: &AtomicBool) -> bool {
+    let end = std::time::Instant::now() + delay;
+    while std::time::Instant::now() < end {
+        if cancel.load(Ordering::Relaxed) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !cancel.load(Ordering::Relaxed)
+}
+
 /// Sends a conversation and hands each piece of the answer to `on_event`
 /// as it comes, until it is complete, fails, or `cancel` is set. Blocks:
 /// run it on a thread of its own.
+///
+/// A provider that refuses the setting of how much to think is asked again
+/// without it; a busy one, a little later, twice at most.
 pub fn stream(
     provider: &Provider,
     messages: &[Message],
     cancel: &AtomicBool,
     mut on_event: impl FnMut(Event),
 ) {
-    let body = request_body(&provider.model, messages).to_string();
-    let mut request = agent(&provider.endpoint, Some(Duration::from_secs(120)))
-        .post(url(&provider.endpoint, "chat/completions"))
-        .header("Content-Type", "application/json")
-        .header("Accept", "text/event-stream");
-    if let Some(key) = provider.key.as_deref().filter(|k| !k.is_empty()) {
-        request = request.header("Authorization", format!("Bearer {key}"));
-    }
-    let mut response = match request.send(body) {
-        Ok(r) => r,
-        Err(e) => {
-            on_event(Event::Error(unreachable(&provider.endpoint, &e)));
-            return;
-        }
+    let kind = provider.entry.kind;
+    // A local model may first have to be loaded.
+    let wait_for = if is_local(&provider.endpoint) {
+        600
+    } else {
+        120
     };
+    let agent = agent(&provider.endpoint, Duration::from_secs(wait_for), None);
+    let send = |think: bool| {
+        let mut request = agent
+            .post(chat_url(provider))
+            .header("Content-Type", "application/json");
+        for (name, value) in headers(provider) {
+            request = request.header(name, value);
+        }
+        request.send(request_body(provider, messages, think).to_string())
+    };
+    let mut think = true;
+    let mut attempt = 0;
+    let mut response = loop {
+        let response = match send(think) {
+            Ok(r) => r,
+            Err(e) => {
+                on_event(Event::Error(unreachable(&provider.endpoint, &e)));
+                return;
+            }
+        };
+        let status = response.status().as_u16();
+        if (status == 400 || status == 422)
+            && think
+            && (kind == Kind::Anthropic || provider.thinks_natively())
+        {
+            think = false;
+            continue;
+        }
+        if RETRY.contains(&status) && attempt < 2 {
+            attempt += 1;
+            let after = response
+                .headers()
+                .get("retry-after")
+                .and_then(|v| v.to_str().ok());
+            if !wait(retry_delay(attempt, after), cancel) {
+                return;
+            }
+            continue;
+        }
+        break response;
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return;
+    }
     let status = response.status();
     if !status.is_success() {
         let text = response.body_mut().read_to_string().unwrap_or_default();
-        let message = serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|v| error_message(&v))
-            .unwrap_or_else(|| text.trim().chars().take(300).collect());
-        on_event(Event::Error(format!("{} — {message}", status.as_u16())));
+        on_event(Event::Error(format!(
+            "{} — {}",
+            status.as_u16(),
+            error_from_body(&text)
+        )));
+        return;
+    }
+    let mut splitter = ThinkSplitter::default();
+    let emit = |delta: Delta, on_event: &mut dyn FnMut(Event)| {
+        if !delta.thinking.is_empty() {
+            on_event(Event::Thinking(delta.thinking));
+        }
+        if !delta.text.is_empty() {
+            on_event(Event::Text(delta.text));
+        }
+    };
+    let whole = kind != Kind::Ollama
+        && response
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("application/json"));
+    // Some servers answer whole, whatever was asked.
+    if whole {
+        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let delta = parse::whole(kind, &text);
+        if let Some(error) = delta.error {
+            on_event(Event::Error(error));
+            return;
+        }
+        let delta = splitter.feed(delta);
+        emit(delta, &mut on_event);
+        emit(splitter.flush(), &mut on_event);
+        on_event(Event::Done);
         return;
     }
     let reader = BufReader::new(response.body_mut().as_reader());
@@ -203,52 +438,121 @@ pub fn stream(
             return;
         }
         match line {
-            Ok(line) => match parse_line(&line) {
-                Some(Event::Done) => {
-                    on_event(Event::Done);
+            Ok(line) => {
+                let Some(delta) = parse::line(kind, &line) else {
+                    continue;
+                };
+                if let Some(error) = delta.error {
+                    on_event(Event::Error(error));
                     return;
                 }
-                Some(event) => on_event(event),
-                None => {}
-            },
+                let done = delta.done;
+                emit(splitter.feed(delta), &mut on_event);
+                if done {
+                    break;
+                }
+            }
             Err(e) => {
                 on_event(Event::Error(e.to_string()));
                 return;
             }
         }
     }
+    emit(splitter.flush(), &mut on_event);
     on_event(Event::Done);
 }
 
-/// The models a provider offers (`GET {endpoint}/models`).
-pub fn models(provider: &Provider) -> Result<Vec<String>, String> {
-    let mut request = agent(&provider.endpoint, Some(Duration::from_secs(15)))
-        .get(url(&provider.endpoint, "models"));
-    if let Some(key) = provider.key.as_deref().filter(|k| !k.is_empty()) {
-        request = request.header("Authorization", format!("Bearer {key}"));
+/// The size of a model on the disk, for a person.
+fn size(bytes: u64) -> String {
+    let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+    if gb >= 1.0 {
+        format!("{gb:.1} GB")
+    } else {
+        format!("{} MB", bytes / (1024 * 1024))
     }
-    let mut response = request
-        .call()
-        .map_err(|e| unreachable(&provider.endpoint, &e))?;
+}
+
+/// The models a provider offers, read from it; the free ones first.
+pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
+    let entry = provider.entry;
+    let address = match entry.listing {
+        Listing::None => return Ok(usual_models(entry)),
+        Listing::OpenAi if entry.kind == Kind::Anthropic => {
+            url(&provider.endpoint, "models?limit=1000")
+        }
+        Listing::OpenAi => url(&provider.endpoint, "models"),
+        Listing::Ollama => url(&provider.endpoint, "api/tags"),
+        Listing::Pollinations => "https://text.pollinations.ai/models".to_owned(),
+        Listing::GitHub => "https://models.github.ai/catalog/models".to_owned(),
+    };
+    let time = Duration::from_secs(15);
+    let mut request = agent(&address, time, Some(time)).get(&address);
+    if entry.listing != Listing::Pollinations {
+        for (name, value) in headers(provider) {
+            request = request.header(name, value);
+        }
+    }
+    let mut response = request.call().map_err(|e| unreachable(&address, &e))?;
+    let status = response.status();
     let text = response
         .body_mut()
         .read_to_string()
         .map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("{} — {}", status.as_u16(), error_from_body(&text)));
+    }
     let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     if let Some(message) = error_message(&value) {
         return Err(message);
     }
-    let mut names: Vec<String> = value
-        .get("data")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .filter_map(|m| m.get("id").and_then(Value::as_str).map(str::to_owned))
-                .collect()
+    let list = match &value {
+        Value::Array(list) => list.as_slice(),
+        _ => value
+            .get("data")
+            .or_else(|| value.get("models"))
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice),
+    };
+    let text_of = |m: &Value, key: &str| m.get(key).and_then(Value::as_str).map(str::to_owned);
+    let mut out: Vec<Model> = list
+        .iter()
+        .filter_map(|m| {
+            let id = match entry.listing {
+                Listing::Ollama | Listing::Pollinations => {
+                    text_of(m, "name").or_else(|| text_of(m, "model"))
+                }
+                _ => text_of(m, "id").or_else(|| text_of(m, "name")),
+            }
+            .or_else(|| m.as_str().map(str::to_owned))?;
+            let id = id.strip_prefix("models/").unwrap_or(&id).to_owned();
+            let priced_nothing = m.get("pricing").is_some_and(|p| {
+                ["prompt", "completion"]
+                    .iter()
+                    .all(|k| p.get(k).and_then(Value::as_str) == Some("0"))
+            });
+            let free = if entry.free_suffix.is_empty() {
+                entry.free
+            } else {
+                id.ends_with(entry.free_suffix) || priced_nothing
+            };
+            let detail = match entry.listing {
+                Listing::Ollama if entry.local => m.get("size").and_then(Value::as_u64).map(size),
+                Listing::Pollinations => text_of(m, "description"),
+                Listing::GitHub => text_of(m, "publisher"),
+                _ => m
+                    .get("context_length")
+                    .and_then(Value::as_u64)
+                    .map(|n| format!("{}k tokens", n / 1000)),
+            };
+            Some(Model { id, free, detail })
         })
-        .unwrap_or_default();
-    names.sort();
-    Ok(names)
+        .collect();
+    // On this machine, the order of Ollama: the last used first.
+    if !entry.local {
+        out.sort_by(|a, b| b.free.cmp(&a.free).then_with(|| a.id.cmp(&b.id)));
+    }
+    out.dedup_by(|a, b| a.id == b.id);
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -257,137 +561,206 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    #[test]
-    fn the_body_holds_the_conversation() {
-        let body = request_body(
-            "qwen",
-            &[
-                Message::new(Role::System, "Be brief."),
-                Message::new(Role::User, "Hi"),
-            ],
-        );
-        assert_eq!(body["model"], "qwen");
-        assert_eq!(body["stream"], true);
-        assert_eq!(body["messages"][0]["role"], "system");
-        assert_eq!(body["messages"][1]["content"], "Hi");
+    fn provider(id: &str, endpoint: &str, model: &str) -> Provider {
+        Provider {
+            endpoint: endpoint.to_owned(),
+            model: model.to_owned(),
+            ..Provider::new(find(id))
+        }
     }
 
     #[test]
-    fn addresses_on_this_machine() {
+    fn the_body_holds_the_conversation() {
+        let messages = [
+            Message::new(Role::System, "Be brief."),
+            Message::new(Role::User, "Hi"),
+        ];
+        let body = request_body(&provider("groq", "", "qwen/qwen3-32b"), &messages, true);
+        assert_eq!(body["model"], "qwen/qwen3-32b");
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][1]["content"], "Hi");
+        assert_eq!(body["reasoning_effort"], "default");
+        let body = request_body(&provider("groq", "", "qwen/qwen3-32b"), &messages, false);
+        assert!(body.get("reasoning_effort").is_none());
+
+        // The Messages protocol: the instructions apart, turns that alternate.
+        let messages = [
+            Message::new(Role::System, "Be brief."),
+            Message::new(Role::Assistant, "Hello."),
+            Message::new(Role::User, "Hi"),
+            Message::new(Role::User, "Again"),
+        ];
+        let body = request_body(&provider("anthropic", "", "x-opus-5"), &messages, true);
+        assert_eq!(body["system"], "Be brief.");
+        let turns = body["messages"].as_array().unwrap();
+        assert_eq!(turns.len(), 3);
+        assert_eq!(turns[0]["role"], "user");
+        assert_eq!(turns[2]["content"], "Hi\n\nAgain");
+        assert_eq!(body["max_tokens"], 8192);
+        assert_eq!(body["output_config"]["effort"], "medium");
+
+        let body = request_body(&provider("pollinations", "", "openai"), &messages, true);
+        assert_eq!(body["private"], true);
+        assert!(body["seed"].is_u64());
+    }
+
+    #[test]
+    fn addresses() {
         assert!(is_local("http://localhost:11434/v1"));
         assert!(is_local("http://127.0.0.1:1234/v1"));
         assert!(is_local("http://[::1]:8080/v1"));
         assert!(!is_local("https://api.example.com/v1"));
         assert!(!is_local("https://localhost.example.com/v1"));
+        let p = Provider::new(find("pollinations"));
+        assert_eq!(chat_url(&p), "https://text.pollinations.ai/openai");
+        let p = Provider::new(find("ollama"));
+        assert_eq!(chat_url(&p), "http://localhost:11434/api/chat");
+        let p = provider("anthropic", "https://api.anthropic.com/v1/", "");
+        assert_eq!(chat_url(&p), "https://api.anthropic.com/v1/messages");
+        assert_eq!(retry_delay(1, Some("0")), Duration::from_secs(1));
+        assert_eq!(retry_delay(2, None), Duration::from_secs(4));
     }
 
     #[test]
-    fn lines_of_the_stream() {
-        let piece = r#"data: {"choices":[{"delta":{"content":"Hel"},"index":0}]}"#;
-        assert_eq!(parse_line(piece), Some(Event::Text("Hel".into())));
-        assert_eq!(parse_line("data: [DONE]"), Some(Event::Done));
-        assert_eq!(parse_line(": keep-alive"), None);
-        assert_eq!(parse_line(""), None);
-        let role = r#"data: {"choices":[{"delta":{"role":"assistant"}}]}"#;
-        assert_eq!(parse_line(role), None);
-        let end = r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#;
-        assert_eq!(parse_line(end), Some(Event::Done));
-        let error = r#"data: {"error":{"message":"model not found"}}"#;
-        assert_eq!(
-            parse_line(error),
-            Some(Event::Error("model not found".into()))
-        );
+    fn keys_go_where_each_protocol_wants_them() {
+        let mut p = provider("anthropic", "", "m");
+        p.key = Some("k".into());
+        let h = headers(&p);
+        assert!(h.contains(&("x-api-key", "k".to_owned())));
+        assert!(h.iter().any(|(n, _)| *n == "anthropic-version"));
+        let mut p = provider("openrouter", "", "m");
+        p.key = Some("k".into());
+        let h = headers(&p);
+        assert!(h.contains(&("Authorization", "Bearer k".to_owned())));
+        assert!(h.iter().any(|(n, _)| *n == "X-Title"));
     }
 
-    /// A server that answers one request with `response`, and gives back
-    /// the request it received.
-    fn serve(response: String) -> (String, std::thread::JoinHandle<String>) {
+    /// A server that answers each request with the next of `responses`,
+    /// and gives back the requests it received.
+    fn serve(responses: Vec<String>) -> (String, std::thread::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/v1", listener.local_addr().unwrap());
         let handle = std::thread::spawn(move || {
-            let (mut socket, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buf = [0u8; 4096];
-            // Read the head, then the body of the length it announces.
-            loop {
-                let n = socket.read(&mut buf).unwrap();
-                request.extend_from_slice(&buf[..n]);
-                let text = String::from_utf8_lossy(&request).to_string();
-                if let Some(end) = text.find("\r\n\r\n") {
-                    let length = text
-                        .lines()
-                        .find_map(|l| {
-                            l.to_lowercase()
-                                .strip_prefix("content-length:")
-                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
-                        })
-                        .unwrap_or(0);
-                    if request.len() >= end + 4 + length {
+            let mut requests = Vec::new();
+            for response in responses {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0u8; 4096];
+                // Read the head, then the body of the length it announces.
+                loop {
+                    let n = socket.read(&mut buf).unwrap();
+                    request.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&request).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text
+                            .lines()
+                            .find_map(|l| {
+                                l.to_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                            })
+                            .unwrap_or(0);
+                        if request.len() >= end + 4 + length {
+                            break;
+                        }
+                    }
+                    if n == 0 {
                         break;
                     }
                 }
-                if n == 0 {
-                    break;
-                }
+                socket.write_all(response.as_bytes()).unwrap();
+                requests.push(String::from_utf8_lossy(&request).to_string());
             }
-            socket.write_all(response.as_bytes()).unwrap();
-            String::from_utf8_lossy(&request).to_string()
+            requests
         });
         (address, handle)
     }
 
-    #[test]
-    fn an_answer_comes_a_piece_at_a_time() {
-        let events = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\n\
-                      data: {\"choices\":[{\"delta\":{\"content\":\", world\"}}]}\n\n\
-                      data: [DONE]\n\n";
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{events}",
-            events.len()
-        );
-        let (endpoint, server) = serve(response);
-        let provider = Provider {
-            endpoint,
-            model: "tiny".into(),
-            key: Some("secret".into()),
-        };
+    fn http(status: &str, kind: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    fn run(provider: &Provider) -> Vec<Event> {
         let mut got = Vec::new();
         stream(
-            &provider,
+            provider,
             &[Message::new(Role::User, "Hi")],
             &AtomicBool::new(false),
             |e| got.push(e),
         );
+        got
+    }
+
+    #[test]
+    fn an_answer_comes_a_piece_at_a_time_its_reasoning_apart() {
+        let events = "data: {\"choices\":[{\"delta\":{\"reasoning\":\"Hm.\"}}]}\n\n\
+                      data: {\"choices\":[{\"delta\":{\"content\":\"<think>So</think>Hello\"}}]}\n\n\
+                      data: {\"choices\":[{\"delta\":{\"content\":\", world\"}}]}\n\n\
+                      data: [DONE]\n\n";
+        let (endpoint, server) = serve(vec![http("200 OK", "text/event-stream", events)]);
+        let mut p = provider("custom", &endpoint, "tiny");
+        p.key = Some("secret".into());
         assert_eq!(
-            got,
+            run(&p),
             [
+                Event::Thinking("Hm.".into()),
+                Event::Thinking("So".into()),
                 Event::Text("Hello".into()),
                 Event::Text(", world".into()),
                 Event::Done
             ]
         );
-        let request = server.join().unwrap();
+        let request = &server.join().unwrap()[0];
         assert!(request.starts_with("POST /v1/chat/completions"));
         assert!(request.contains("Bearer secret"));
         assert!(request.contains("\"model\":\"tiny\""));
     }
 
     #[test]
+    fn ollama_in_its_own_protocol() {
+        let lines = "{\"message\":{\"content\":\"\",\"thinking\":\"Let me\"},\"done\":false}\n\
+                     {\"message\":{\"content\":\"Yes\"},\"done\":false}\n\
+                     {\"message\":{\"content\":\"\"},\"done\":true}\n";
+        let (endpoint, server) = serve(vec![http("200 OK", "application/x-ndjson", lines)]);
+        let p = provider("ollama", endpoint.trim_end_matches("/v1"), "qwen3");
+        assert_eq!(
+            run(&p),
+            [
+                Event::Thinking("Let me".into()),
+                Event::Text("Yes".into()),
+                Event::Done
+            ]
+        );
+        let request = &server.join().unwrap()[0];
+        assert!(request.starts_with("POST /api/chat"));
+        assert!(request.contains("\"think\":true"));
+    }
+
+    #[test]
+    fn the_setting_of_thinking_refused_it_is_asked_again_without() {
+        let refused = r#"{"error":{"message":"reasoning_effort is not supported"}}"#;
+        let answer = r#"{"choices":[{"message":{"content":"Fine"}}]}"#;
+        let (endpoint, server) = serve(vec![
+            http("400 Bad Request", "application/json", refused),
+            http("200 OK", "application/json", answer),
+        ]);
+        let p = provider("openai", &endpoint, "gpt-5");
+        assert_eq!(run(&p), [Event::Text("Fine".into()), Event::Done]);
+        let requests = server.join().unwrap();
+        assert!(requests[0].contains("reasoning_effort"));
+        assert!(!requests[1].contains("reasoning_effort"));
+    }
+
+    #[test]
     fn an_error_of_the_provider_is_told() {
         let body = r#"{"error":{"message":"Invalid API key"}}"#;
-        let response = format!(
-            "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let (endpoint, _server) = serve(response);
-        let provider = Provider {
-            endpoint,
-            model: "m".into(),
-            key: None,
-        };
-        let mut got = Vec::new();
-        stream(&provider, &[], &AtomicBool::new(false), |e| got.push(e));
-        assert_eq!(got, [Event::Error("401 — Invalid API key".into())]);
+        let (endpoint, _server) = serve(vec![http("401 Unauthorized", "application/json", body)]);
+        let p = provider("custom", &endpoint, "m");
+        assert_eq!(run(&p), [Event::Error("401 — Invalid API key".into())]);
     }
 
     #[test]
@@ -398,31 +771,46 @@ mod tests {
             .local_addr()
             .unwrap()
             .port();
-        let provider = Provider {
-            endpoint: format!("http://127.0.0.1:{port}/v1"),
-            model: "m".into(),
-            key: None,
-        };
-        let mut got = Vec::new();
-        stream(&provider, &[], &AtomicBool::new(false), |e| got.push(e));
+        let p = provider("custom", &format!("http://127.0.0.1:{port}/v1"), "m");
+        let got = run(&p);
         assert!(matches!(&got[..], [Event::Error(e)] if e.contains(&port.to_string())));
     }
 
     #[test]
-    fn the_models_of_a_provider() {
-        let body = r#"{"object":"list","data":[{"id":"qwen2.5-coder"},{"id":"llama3.2"}]}"#;
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let (endpoint, _server) = serve(response);
-        let provider = Provider {
-            endpoint,
-            ..Provider::default()
-        };
+    fn the_models_of_a_provider_the_free_ones_first() {
+        let body = r#"{"object":"list","data":[
+            {"id":"z/paid","pricing":{"prompt":"0.000001","completion":"0.000002"}},
+            {"id":"b/model:free","context_length":131072},
+            {"id":"a/zero","pricing":{"prompt":"0","completion":"0"}}]}"#;
+        let (endpoint, _server) = serve(vec![http("200 OK", "application/json", body)]);
+        let got = models(&provider("openrouter", &endpoint, "")).unwrap();
+        let names: Vec<(&str, bool)> = got.iter().map(|m| (m.id.as_str(), m.free)).collect();
         assert_eq!(
-            models(&provider).unwrap(),
-            ["llama3.2".to_owned(), "qwen2.5-coder".to_owned()]
+            names,
+            [("a/zero", true), ("b/model:free", true), ("z/paid", false)]
         );
+        assert_eq!(got[1].detail.as_deref(), Some("131k tokens"));
+
+        let body = r#"{"models":[{"name":"qwen3:8b","size":5200000000},{"name":"llama3.2"}]}"#;
+        let (endpoint, server) = serve(vec![http("200 OK", "application/json", body)]);
+        let got = models(&provider("ollama", endpoint.trim_end_matches("/v1"), "")).unwrap();
+        assert_eq!(got[0].id, "qwen3:8b");
+        assert_eq!(got[0].detail.as_deref(), Some("4.8 GB"));
+        assert!(got.iter().all(|m| m.free));
+        assert!(server.join().unwrap()[0].starts_with("GET /api/tags"));
+
+        let listless = provider("codestral", "", "");
+        assert_eq!(models(&listless).unwrap()[0].id, "codestral-latest");
+    }
+
+    #[test]
+    #[ignore = "asks Pollinations, on the Internet"]
+    fn pollinations_answers_for_free() {
+        let mut p = Provider::new(find("pollinations"));
+        p.model = "openai".into();
+        assert!(!models(&p).unwrap().is_empty());
+        let got = run(&p);
+        assert!(got.iter().any(|e| matches!(e, Event::Text(_))), "{got:?}");
+        assert_eq!(got.last(), Some(&Event::Done));
     }
 }
