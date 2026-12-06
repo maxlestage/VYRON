@@ -57,6 +57,7 @@ pub mod project_graph;
 pub mod radar;
 pub mod regex_lab;
 pub mod repo_weight;
+pub mod security_scanner;
 pub(crate) mod session;
 pub(crate) mod split;
 pub(crate) mod tasks;

@@ -122,6 +122,8 @@ pub const TAG: &str = "\u{EA66}";
 pub const DATABASE: &str = "\u{EACE}";
 /// A plug (Port Monitor).
 pub const PLUG: &str = "\u{EB2D}";
+/// A padlock: Security Scanner.
+pub const LOCK: &str = "\u{EA75}";
 /// Spaces made visible (`whitespace`): Unicode Guard.
 pub const WHITESPACE: &str = "\u{EB7D}";
 /// Focus mode: the whole screen for the code.

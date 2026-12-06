@@ -265,6 +265,9 @@ pub enum CommandId {
     /// Opens Database Studio: the SQLite files and PostgreSQL servers of the
     /// project, their tables, SQL and its plan.
     ShowDatabaseStudio,
+    /// Opens the Security Scanner: the weaknesses of the project's code, with
+    /// their CWE, their OWASP category and how to fix them.
+    ShowSecurityScanner,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -349,7 +352,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 156] = [
+    pub const ALL: [CommandId; 157] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -468,6 +471,7 @@ impl CommandId {
         CommandId::ShowRepoWeight,
         CommandId::ShowPortMonitor,
         CommandId::ShowDatabaseStudio,
+        CommandId::ShowSecurityScanner,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -629,6 +633,7 @@ impl CommandId {
             CommandId::ShowRepoWeight => "tools.repo_weight",
             CommandId::ShowPortMonitor => "tools.port_monitor",
             CommandId::ShowDatabaseStudio => "tools.database_studio",
+            CommandId::ShowSecurityScanner => "tools.security_scanner",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

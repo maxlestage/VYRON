@@ -39,6 +39,8 @@
 //!   something else holds (Port Monitor).
 //! - [`repo_weight`]: what makes its Git repository heavy, its whole
 //!   history counted, and what to do about it (Repo Weight).
+//! - [`security`]: the weaknesses of its own code, each with its CWE and
+//!   its category of the OWASP Top 10, and a score (Security Scanner).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
@@ -62,6 +64,7 @@ pub mod radar;
 pub mod repo_weight;
 pub mod runs;
 pub mod secrets;
+pub mod security;
 pub mod test_radar;
 pub mod tours;
 pub mod unicode;

@@ -318,6 +318,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowDatabaseStudio],
     },
     Topic {
+        icon: icons::LOCK,
+        title: |t| t.sc_title,
+        intro: |t| t.gi_security_scanner,
+        commands: &[C::ShowSecurityScanner],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

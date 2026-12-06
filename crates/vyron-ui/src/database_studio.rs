@@ -1229,7 +1229,7 @@ fn structure_tab(ui: &mut Ui, state: &DatabaseStudioState, t: &Strings, colors: 
 fn sql_tab(
     ui: &mut Ui,
     state: &mut DatabaseStudioState,
-    t: &Strings,
+    t: &'static Strings,
     colors: &Palette,
     asked: &mut Asked,
 ) {
@@ -1357,7 +1357,8 @@ fn sql_tab(
                                 ui.label(RichText::new(t.db_thinking).color(colors.text_muted));
                             });
                         } else {
-                            ui.label(RichText::new(&job.answer).size(12.5));
+                            let blocks = crate::markdown::parse(&job.answer);
+                            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
                         }
                     });
             });

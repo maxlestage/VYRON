@@ -33,6 +33,17 @@ impl AiJob {
         }
     }
 
+    /// A job already answered, with this text (tests, replays).
+    pub fn answered(text: &str) -> AiJob {
+        AiJob {
+            answer: text.to_owned(),
+            error: None,
+            done: true,
+            events: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     /// Takes what came of the answer; true when something changed.
     pub fn poll(&mut self) -> bool {
         let Some(events) = &self.events else {
@@ -96,7 +107,15 @@ pub fn first_code(text: &str) -> String {
         // The language named after the fence.
         let body = after.split_once('\n').map_or("", |(_, b)| b);
         let end = body.find("```").unwrap_or(body.len());
-        return body[..end].trim().to_owned();
+        // Blank lines around go, the indentation of the first line stays.
+        let code = body[..end].trim_end();
+        let first = code
+            .char_indices()
+            .take_while(|(_, c)| c.is_whitespace())
+            .filter(|(_, c)| *c == '\n')
+            .last()
+            .map_or(0, |(i, _)| i + 1);
+        return code[first..].to_owned();
     }
     text.trim().to_owned()
 }
@@ -172,5 +191,6 @@ mod tests {
         );
         assert_eq!(first_code("  SELECT 2  "), "SELECT 2");
         assert_eq!(first_code("```\nx\n"), "x");
+        assert_eq!(first_code("```py\n\n    return x\n\n```"), "    return x");
     }
 }

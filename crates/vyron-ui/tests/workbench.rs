@@ -4548,3 +4548,113 @@ fn database_studio_reads_changes_and_guards_a_database() {
     h.get_by_role_and_label(Role::Button, "orders");
     h.get_by_role_and_label(Role::Button, "customers");
 }
+
+#[test]
+fn security_scanner_finds_explains_and_fixes_weaknesses() {
+    let dir = temp("security-scanner");
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    std::fs::write(
+        dir.join("app.py"),
+        "import sqlite3\n\ndef find(db, name):\n    return db.execute(f\"SELECT * FROM users WHERE name = '{name}'\").fetchall()\n\ndef ping(host):\n    import os\n    os.system(\"ping -c 1 \" + host)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("web.js"),
+        "el.innerHTML = comment.body;\napp.use(cors());\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("tests/test_app.py"), "eval(source)\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowSecurityScanner);
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().security.data.is_none() && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    {
+        let data = h.state().security.data.as_ref().unwrap();
+        let ids: Vec<&str> = data.findings.iter().map(|f| f.rule.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "sql_injection",
+                "command_injection",
+                "xss",
+                "cors_any",
+                "code_eval"
+            ]
+        );
+        assert!(data.findings[4].in_tests);
+    }
+    h.get_by_label("5 findings in 3 files · 3 files read");
+    h.get_by_label("A03 Injection · 4");
+    // Only the misconfigurations.
+    h.get_by_label("A05 Security Misconfiguration · 1").click();
+    h.run();
+    assert_eq!(h.state().security.shown(h.state().strings()).len(), 1);
+    h.get_by_label("A05 Security Misconfiguration · 1").click();
+    h.run();
+    // Tests left out.
+    h.get_by_label("Hide tests and examples").click();
+    h.run();
+    assert_eq!(h.state().security.shown(h.state().strings()).len(), 4);
+    // A finding picked: why and how.
+    h.get_by_label("SQL built from strings").click();
+    h.run();
+    assert_eq!(h.state().security.selected, Some(0));
+    h.get_by_label("CWE-89");
+    h.get_by_label("OWASP A03 Injection");
+    h.get_by_label_contains("Pass values as parameters");
+    // SARIF for code scanning.
+    h.get_by_label("Save as SARIF").click();
+    h.run();
+    let sarif: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("security.sarif")).unwrap())
+            .unwrap();
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 5);
+    assert_eq!(sarif["runs"][0]["results"][0]["ruleId"], "sql_injection");
+    // A fix proposed by the model, read, then applied.
+    let fixed = "def find(db, name):\n    return db.execute(\"SELECT * FROM users WHERE name = ?\", (name,)).fetchall()";
+    {
+        let text = std::fs::read_to_string(dir.join("app.py")).unwrap();
+        let lines: Vec<String> = text.lines().skip(2).take(2).map(str::to_owned).collect();
+        h.state_mut().security.ai = Some(vyron_ui::security_scanner::AiTask {
+            finding: 0,
+            fix: true,
+            excerpt: vyron_ui::security_scanner::Excerpt {
+                file: "app.py".into(),
+                start: 2,
+                lines,
+            },
+            job: vyron_ui::ai_job::AiJob::answered(&format!("Here:\n```python\n{fixed}\n```")),
+        });
+    }
+    h.run();
+    h.get_by_label("Proposed fix (lines 3–4)");
+    h.get_by_label_contains("Apply the fix").click();
+    h.run();
+    let text = std::fs::read_to_string(dir.join("app.py")).unwrap();
+    assert!(text.contains("name = ?\", (name,)"), "{text}");
+    assert!(text.ends_with("+ host)\n"));
+    let start = std::time::Instant::now();
+    while h.state().security.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    let data = h.state().security.data.as_ref().unwrap();
+    assert!(data.findings.iter().all(|f| f.rule.id != "sql_injection"));
+    // The place opens in the editor.
+    h.get_by_label("Command run through a shell").click();
+    h.run();
+    h.get_by_label("app.py:8:5").click();
+    h.run();
+    assert!(!h.state().security.open);
+    let doc = h.state().active_document().expect("app.py opened");
+    assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 7);
+}

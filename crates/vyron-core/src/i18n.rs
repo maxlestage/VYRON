@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 156],
+    pub commands: [&'static str; 157],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2610,6 +2610,178 @@ pub struct Strings {
     pub db_ai_plan_system: &'static str,
     /// Guide: Database Studio.
     pub gi_database_studio: &'static str,
+    /// Security Scanner: window title.
+    pub sc_title: &'static str,
+    /// Security Scanner: {} findings, {} files with findings, {} files read.
+    pub sc_summary: &'static str,
+    /// Security Scanner: what it does.
+    pub sc_intro: &'static str,
+    /// Security Scanner: the score tile.
+    pub sc_score: &'static str,
+    /// Security Scanner: severity.
+    pub sc_high: &'static str,
+    /// Security Scanner: severity.
+    pub sc_medium: &'static str,
+    /// Security Scanner: severity.
+    pub sc_low: &'static str,
+    /// Security Scanner: every finding.
+    pub sc_all: &'static str,
+    /// Security Scanner: the OWASP Top 10 section.
+    pub sc_owasp: &'static str,
+    /// Security Scanner: hint of the filter.
+    pub sc_find: &'static str,
+    /// Security Scanner: leave tests out.
+    pub sc_hide_tests: &'static str,
+    /// Security Scanner: chip on a finding in a test.
+    pub sc_in_tests: &'static str,
+    /// Security Scanner: nothing found.
+    pub sc_none: &'static str,
+    /// Security Scanner: {} lines left out.
+    pub sc_ignored: &'static str,
+    /// Security Scanner: too many files.
+    pub sc_cut: &'static str,
+    /// Security Scanner: nothing picked.
+    pub sc_pick: &'static str,
+    /// Security Scanner: section, why and how.
+    pub sc_how: &'static str,
+    /// Security Scanner: the model explains.
+    pub sc_explain_ai: &'static str,
+    /// Security Scanner: the model proposes a fix.
+    pub sc_fix_ai: &'static str,
+    /// Security Scanner: {} first line, {} last line.
+    pub sc_proposal: &'static str,
+    /// Security Scanner: apply the fix.
+    pub sc_apply: &'static str,
+    /// Security Scanner: {} file, {} line.
+    pub sc_applied: &'static str,
+    /// Security Scanner: the file moved since.
+    pub sc_changed: &'static str,
+    /// Security Scanner: {} has unsaved changes.
+    pub sc_unsaved: &'static str,
+    /// Security Scanner: save the report as SARIF.
+    pub sc_sarif: &'static str,
+    /// Security Scanner: hover on SARIF.
+    pub sc_sarif_hint: &'static str,
+    /// Security Scanner: {} the file written.
+    pub sc_saved: &'static str,
+    /// Security Scanner: copy the report.
+    pub sc_copy_md: &'static str,
+    /// Security Scanner: copied.
+    pub sc_copied: &'static str,
+    /// Security Scanner: hover on a CWE chip.
+    pub sc_cwe_hint: &'static str,
+    /// Security Scanner: the model is answering.
+    pub sc_thinking: &'static str,
+    /// Security Scanner: system prompt to explain a finding.
+    pub sc_ai_explain_system: &'static str,
+    /// Security Scanner: system prompt to fix a finding.
+    pub sc_ai_fix_system: &'static str,
+    /// Guide: Security Scanner.
+    pub gi_security_scanner: &'static str,
+    /// Security Scanner: title of the rule sql_injection.
+    pub sc_r_sql_injection: &'static str,
+    /// Security Scanner: what the rule sql_injection means and how to fix it.
+    pub sc_a_sql_injection: &'static str,
+    /// Security Scanner: title of the rule command_injection.
+    pub sc_r_command_injection: &'static str,
+    /// Security Scanner: what the rule command_injection means and how to fix it.
+    pub sc_a_command_injection: &'static str,
+    /// Security Scanner: title of the rule code_eval.
+    pub sc_r_code_eval: &'static str,
+    /// Security Scanner: what the rule code_eval means and how to fix it.
+    pub sc_a_code_eval: &'static str,
+    /// Security Scanner: title of the rule xss.
+    pub sc_r_xss: &'static str,
+    /// Security Scanner: what the rule xss means and how to fix it.
+    pub sc_a_xss: &'static str,
+    /// Security Scanner: title of the rule deserialization.
+    pub sc_r_deserialization: &'static str,
+    /// Security Scanner: what the rule deserialization means and how to fix it.
+    pub sc_a_deserialization: &'static str,
+    /// Security Scanner: title of the rule weak_hash.
+    pub sc_r_weak_hash: &'static str,
+    /// Security Scanner: what the rule weak_hash means and how to fix it.
+    pub sc_a_weak_hash: &'static str,
+    /// Security Scanner: title of the rule weak_cipher.
+    pub sc_r_weak_cipher: &'static str,
+    /// Security Scanner: what the rule weak_cipher means and how to fix it.
+    pub sc_a_weak_cipher: &'static str,
+    /// Security Scanner: title of the rule insecure_random.
+    pub sc_r_insecure_random: &'static str,
+    /// Security Scanner: what the rule insecure_random means and how to fix it.
+    pub sc_a_insecure_random: &'static str,
+    /// Security Scanner: title of the rule tls_unchecked.
+    pub sc_r_tls_unchecked: &'static str,
+    /// Security Scanner: what the rule tls_unchecked means and how to fix it.
+    pub sc_a_tls_unchecked: &'static str,
+    /// Security Scanner: title of the rule debug_on.
+    pub sc_r_debug_on: &'static str,
+    /// Security Scanner: what the rule debug_on means and how to fix it.
+    pub sc_a_debug_on: &'static str,
+    /// Security Scanner: title of the rule cors_any.
+    pub sc_r_cors_any: &'static str,
+    /// Security Scanner: what the rule cors_any means and how to fix it.
+    pub sc_a_cors_any: &'static str,
+    /// Security Scanner: title of the rule jwt_unchecked.
+    pub sc_r_jwt_unchecked: &'static str,
+    /// Security Scanner: what the rule jwt_unchecked means and how to fix it.
+    pub sc_a_jwt_unchecked: &'static str,
+    /// Security Scanner: title of the rule path_traversal.
+    pub sc_r_path_traversal: &'static str,
+    /// Security Scanner: what the rule path_traversal means and how to fix it.
+    pub sc_a_path_traversal: &'static str,
+    /// Security Scanner: title of the rule ssrf.
+    pub sc_r_ssrf: &'static str,
+    /// Security Scanner: what the rule ssrf means and how to fix it.
+    pub sc_a_ssrf: &'static str,
+    /// Security Scanner: title of the rule open_redirect.
+    pub sc_r_open_redirect: &'static str,
+    /// Security Scanner: what the rule open_redirect means and how to fix it.
+    pub sc_a_open_redirect: &'static str,
+    /// Security Scanner: title of the rule xxe.
+    pub sc_r_xxe: &'static str,
+    /// Security Scanner: what the rule xxe means and how to fix it.
+    pub sc_a_xxe: &'static str,
+    /// Security Scanner: title of the rule cookie_flags.
+    pub sc_r_cookie_flags: &'static str,
+    /// Security Scanner: what the rule cookie_flags means and how to fix it.
+    pub sc_a_cookie_flags: &'static str,
+    /// Security Scanner: title of the rule csrf_off.
+    pub sc_r_csrf_off: &'static str,
+    /// Security Scanner: what the rule csrf_off means and how to fix it.
+    pub sc_a_csrf_off: &'static str,
+    /// Security Scanner: title of the rule secret_logged.
+    pub sc_r_secret_logged: &'static str,
+    /// Security Scanner: what the rule secret_logged means and how to fix it.
+    pub sc_a_secret_logged: &'static str,
+    /// Security Scanner: title of the rule pipe_to_shell.
+    pub sc_r_pipe_to_shell: &'static str,
+    /// Security Scanner: what the rule pipe_to_shell means and how to fix it.
+    pub sc_a_pipe_to_shell: &'static str,
+    /// Security Scanner: title of the rule docker_unpinned.
+    pub sc_r_docker_unpinned: &'static str,
+    /// Security Scanner: what the rule docker_unpinned means and how to fix it.
+    pub sc_a_docker_unpinned: &'static str,
+    /// Security Scanner: title of the rule docker_root.
+    pub sc_r_docker_root: &'static str,
+    /// Security Scanner: what the rule docker_root means and how to fix it.
+    pub sc_a_docker_root: &'static str,
+    /// Security Scanner: title of the rule world_writable.
+    pub sc_r_world_writable: &'static str,
+    /// Security Scanner: what the rule world_writable means and how to fix it.
+    pub sc_a_world_writable: &'static str,
+    /// Security Scanner: title of the rule actions_injection.
+    pub sc_r_actions_injection: &'static str,
+    /// Security Scanner: what the rule actions_injection means and how to fix it.
+    pub sc_a_actions_injection: &'static str,
+    /// Security Scanner: title of the rule untrusted_trigger.
+    pub sc_r_untrusted_trigger: &'static str,
+    /// Security Scanner: what the rule untrusted_trigger means and how to fix it.
+    pub sc_a_untrusted_trigger: &'static str,
+    /// Security Scanner: title of the rule hardcoded_secret.
+    pub sc_r_hardcoded_secret: &'static str,
+    /// Security Scanner: what the rule hardcoded_secret means and how to fix it.
+    pub sc_a_hardcoded_secret: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -3075,6 +3247,7 @@ pub static FR: Strings = Strings {
         "Repo Weight : ce qui alourdit le dépôt Git",
         "Port Monitor : les ports ouverts et leurs processus",
         "Database Studio : bases de données SQLite et PostgreSQL",
+        "Security Scanner : les failles du code du projet",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4483,6 +4656,92 @@ Alt+Maj+glisser : sélection en colonne
     db_ai_explain_system: "Tu expliques des requêtes {} en français, simplement : ce que fait la requête, étape par étape, ce qu'elle renvoie, et ses pièges éventuels (performances, NULL, doublons, injection si elle est construite par concaténation). Sois bref.",
     db_ai_plan_system: "Tu lis des plans d'exécution {}. Explique en français pourquoi la requête peut être lente et propose les index à créer (instructions CREATE INDEX exactes) ou la réécriture qui l'accélérerait. Sois bref et concret.",
     gi_database_studio: "Database Studio ouvre les bases de données du projet sans quitter l'éditeur : les fichiers SQLite qu'il trouve dans le projet et les adresses postgres:// de ses fichiers .env, ou toute base que vous saisissez. À gauche, les tables et les vues avec leur nombre de lignes. Données : les lignes par pages de 200, filtrées par une condition WHERE, triées en cliquant une colonne ; double-cliquez une cellule pour la modifier, cliquez le numéro d'une ligne pour la supprimer, puis appliquez le tout en une seule transaction (le SQL est affiché avant). Structure : colonnes, types, clés primaires et étrangères, index. SQL : un éditeur avec historique (Ctrl+Entrée), les résultats exportables en CSV, JSON ou INSERT, le plan d'exécution avec les tables lues en entier signalées. Relations : le schéma des tables et de leurs clés étrangères. L'IA écrit le SQL à partir d'une phrase, explique une requête et dit pourquoi elle est lente. La lecture seule est cochée par défaut, et une requête qui toucherait toutes les lignes (UPDATE ou DELETE sans WHERE) ou détruirait des données (DROP, TRUNCATE) demande une confirmation.",
+    sc_title: "Security Scanner",
+    sc_summary: "{} problèmes dans {} fichiers · {} fichiers lus",
+    sc_intro: "Analyse statique de votre code : injections SQL et de commandes, eval, XSS, désérialisation, cryptographie faible, certificats non vérifiés, JWT, CORS, cookies, chemins et adresses venus de la requête, Dockerfile, workflows GitHub et secrets. Chaque problème donne sa CWE, sa catégorie OWASP et comment le corriger ; l'IA l'explique ou propose le correctif. Ajoutez nosec en commentaire pour ignorer une ligne.",
+    sc_score: "Score",
+    sc_high: "Élevée",
+    sc_medium: "Moyenne",
+    sc_low: "Faible",
+    sc_all: "Tous",
+    sc_owasp: "OWASP Top 10 (2021)",
+    sc_find: "Filtrer : fichier, règle, CWE…",
+    sc_hide_tests: "Masquer tests et exemples",
+    sc_in_tests: "test",
+    sc_none: "Aucune faiblesse trouvée par les règles. Cela ne prouve pas que le code est sûr : relisez les entrées utilisateur et les autorisations.",
+    sc_ignored: "{} lignes ignorées (nosec, vyron-ignore)",
+    sc_cut: "Projet très grand : seuls les 30 000 premiers fichiers sont lus.",
+    sc_pick: "Choisissez un problème pour voir pourquoi il compte et comment le corriger.",
+    sc_how: "Pourquoi et comment corriger",
+    sc_explain_ai: "Expliquer (IA)",
+    sc_fix_ai: "Corriger avec l'IA",
+    sc_proposal: "Correctif proposé (lignes {}–{})",
+    sc_apply: "Appliquer le correctif",
+    sc_applied: "Correctif appliqué à {}:{}.",
+    sc_changed: "Le fichier a changé depuis la proposition : demandez un nouveau correctif.",
+    sc_unsaved: "{} a des modifications non enregistrées : enregistrez-le d'abord.",
+    sc_sarif: "Enregistrer en SARIF",
+    sc_sarif_hint: "Écrit security.sarif à la racine du projet : le format lu par GitHub Code Scanning, GitLab et Azure DevOps.",
+    sc_saved: "Rapport enregistré : {}",
+    sc_copy_md: "Copier le rapport (Markdown)",
+    sc_copied: "Rapport copié.",
+    sc_cwe_hint: "Ouvrir la fiche CWE sur cwe.mitre.org",
+    sc_thinking: "L'IA réfléchit…",
+    sc_ai_explain_system: "Tu es un expert en sécurité applicative qui aide un développeur à sécuriser son propre code. On te donne une règle (avec sa CWE), un fichier et un extrait numéroté. Explique en français, brièvement : s'il s'agit vraiment d'un problème ici ou d'un faux positif, quel est le risque concret pour l'application, et la correction précise à apporter (avec le code). Ne donne pas de charge d'attaque prête à l'emploi.",
+    sc_ai_fix_system: "Tu corriges une faiblesse de sécurité dans le code d'un développeur. On te donne la règle (avec sa CWE) et un extrait du fichier, ligne par ligne. Réponds uniquement par un bloc de code contenant l'extrait corrigé, mêmes lignes de début et de fin, sans numéros de ligne ni explication. Change le moins possible, garde l'indentation et le comportement voulu.",
+    gi_security_scanner: "Security Scanner lit le code du projet avec des règles pour Python, JavaScript et TypeScript, PHP, Ruby, Go, Rust, Java, Kotlin, C#, les gabarits HTML, les Dockerfile, les fichiers .env et les workflows GitHub Actions. Il trouve les injections (SQL, commandes, eval), le HTML écrit sans échappement, les désérialisations dangereuses, la cryptographie faible, le hasard prévisible, les certificats non vérifiés, les JWT acceptés sans signature, CORS ouvert, les cookies sans protection, CSRF désactivé, les chemins et adresses pris dans la requête, les scripts téléchargés puis exécutés, les conteneurs en root et les secrets écrits dans le code. Chaque problème donne sa CWE (cliquable), sa catégorie de l'OWASP Top 10 et comment le corriger ; un score de A à F résume le projet, les tests et exemples comptant moins. L'IA explique un problème dans son contexte ou propose un correctif, que vous relisez avant de l'appliquer. Le rapport s'enregistre en SARIF pour GitHub Code Scanning ou se copie en Markdown. Un commentaire nosec, NOSONAR ou vyron-ignore ignore une ligne.",
+    sc_r_sql_injection: "SQL construit à partir de chaînes",
+    sc_a_sql_injection: "Une valeur venue de l'extérieur collée dans une requête peut en changer le sens : lire toute la table, contourner une connexion, effacer des données. Passez les valeurs en paramètres (?, $1, %s avec un tuple, :nom) et laissez le pilote les échapper ; n'assemblez jamais le SQL avec +, f-strings, format ou ${}.",
+    sc_r_command_injection: "Commande lancée par un shell",
+    sc_a_command_injection: "Un shell interprète ; & | $( ) et les espaces : une valeur mal contrôlée y ajoute ses propres commandes. Lancez le programme directement avec une liste d'arguments (subprocess.run([...]) sans shell=True, execFile, exec.Command(\"prog\", args...)), et vérifiez les valeurs contre une liste de ce qui est permis.",
+    sc_r_code_eval: "Code exécuté depuis une chaîne",
+    sc_a_code_eval: "eval, exec, new Function ou setTimeout avec une chaîne exécutent n'importe quel code : si une partie vient de l'utilisateur, il exécute le sien. Lisez les données avec un analyseur (JSON.parse, ast.literal_eval, json.loads) ou remplacez le code dynamique par une table de fonctions permises.",
+    sc_r_xss: "HTML écrit sans échappement",
+    sc_a_xss: "Insérer du texte comme HTML (innerHTML, v-html, |safe, {{{ }}}, dangerouslySetInnerHTML) laisse une balise <script> ou un attribut onerror s'exécuter chez vos visiteurs : vol de session, actions en leur nom. Utilisez textContent ou l'échappement par défaut du gabarit ; si du HTML est vraiment voulu, nettoyez-le avec DOMPurify ou bleach.",
+    sc_r_deserialization: "Désérialisation qui peut exécuter du code",
+    sc_a_deserialization: "pickle, yaml.load, unserialize, BinaryFormatter, ObjectInputStream ou Marshal reconstruisent des objets arbitraires : des données piégées exécutent du code à la lecture. Pour des données reçues, préférez JSON ou yaml.safe_load, et ne désérialisez des objets que s'ils viennent de vous et sont signés.",
+    sc_r_weak_hash: "Empreinte faible (MD5, SHA-1)",
+    sc_a_weak_hash: "MD5 et SHA-1 se cassent : on fabrique des collisions, et un mot de passe haché ainsi se retrouve en secondes. Pour l'intégrité, utilisez SHA-256 ou BLAKE3 ; pour les mots de passe, Argon2id, scrypt ou bcrypt, jamais un hachage simple. Si l'usage n'est pas de sécurité (cache, ETag), dites-le (usedforsecurity=False) ou ajoutez nosec.",
+    sc_r_weak_cipher: "Chiffrement faible ou mal employé",
+    sc_a_weak_cipher: "DES, 3DES, RC4 et Blowfish sont dépassés, et le mode ECB chiffre deux blocs identiques de la même façon : le motif des données reste visible. Utilisez AES-GCM ou ChaCha20-Poly1305 avec un nonce unique par message, ou une bibliothèque de haut niveau (libsodium, Fernet, age).",
+    sc_r_insecure_random: "Hasard prévisible pour un secret",
+    sc_a_insecure_random: "Math.random, random.random ou rand se devinent à partir de quelques valeurs : un jeton, un mot de passe ou un code de réinitialisation tirés ainsi peuvent être prédits. Utilisez crypto.randomUUID / crypto.getRandomValues, le module secrets de Python, SecureRandom ou random_bytes.",
+    sc_r_tls_unchecked: "Certificat TLS non vérifié",
+    sc_a_tls_unchecked: "Sans vérification du certificat, n'importe qui sur le chemin réseau (Wi-Fi public, proxy) peut se faire passer pour le serveur et lire ou modifier l'échange, mots de passe compris. Laissez la vérification active ; pour un certificat interne, ajoutez son autorité aux certificats de confiance au lieu de couper le contrôle.",
+    sc_r_debug_on: "Mode débogage activé",
+    sc_a_debug_on: "En production, le mode débogage montre les traces, la configuration et parfois une console qui exécute du code (Werkzeug). Lisez-le depuis une variable d'environnement désactivée par défaut, et vérifiez qu'il est éteint au déploiement.",
+    sc_r_cors_any: "CORS ouvert à tous les sites",
+    sc_a_cors_any: "Access-Control-Allow-Origin: * permet à n'importe quel site de lire les réponses de votre API depuis le navigateur de vos utilisateurs. Listez les origines permises (votre domaine, vos environnements), surtout si l'API sert des données privées ou des cookies.",
+    sc_r_jwt_unchecked: "Jeton JWT non vérifié",
+    sc_a_jwt_unchecked: "Décoder un JWT sans vérifier sa signature, accepter l'algorithme none ou ignorer l'expiration permet à n'importe qui de forger un jeton (par exemple \"role\": \"admin\"). Utilisez jwt.verify / decode avec la clé et une liste fixe d'algorithmes, et gardez la vérification de exp.",
+    sc_r_path_traversal: "Chemin de fichier venu de la requête",
+    sc_a_path_traversal: "Un nom de fichier comme ../../etc/passwd sort du dossier prévu et lit ou efface d'autres fichiers. Gardez seulement le nom (basename), résolvez le chemin puis vérifiez qu'il reste dans le dossier permis, ou associez des identifiants à des fichiers connus.",
+    sc_r_ssrf: "Adresse appelée venue de la requête",
+    sc_a_ssrf: "Si le serveur appelle une adresse fournie par l'utilisateur, on lui fait lire des services internes (http://169.254.169.254 pour les clés du cloud, localhost:6379…). Gardez une liste des hôtes permis, refusez les adresses privées et de bouclage après résolution DNS, et ne suivez pas les redirections.",
+    sc_r_open_redirect: "Redirection vers une adresse de la requête",
+    sc_a_open_redirect: "Une redirection vers ?next=https://site-piège permet d'envoyer vos utilisateurs, depuis un lien de votre domaine, vers une fausse page de connexion. N'acceptez que des chemins relatifs commençant par un seul / ou des domaines d'une liste permise.",
+    sc_r_xxe: "Entités externes XML activées",
+    sc_a_xxe: "Un XML qui déclare une entité externe peut faire lire un fichier du serveur (file:///etc/passwd) ou appeler une adresse interne. Désactivez les DTD et les entités externes de l'analyseur (defusedxml en Python, FEATURE_SECURE_PROCESSING en Java).",
+    sc_r_cookie_flags: "Cookie sans protection",
+    sc_a_cookie_flags: "Sans Secure, le cookie part aussi en HTTP clair ; sans HttpOnly, un script injecté le lit ; avec SameSite=None, il accompagne les requêtes d'autres sites. Pour un cookie de session : Secure, HttpOnly et SameSite=Lax ou Strict.",
+    sc_r_csrf_off: "Protection CSRF désactivée",
+    sc_a_csrf_off: "Sans jeton CSRF, une page d'un autre site peut faire envoyer un formulaire par le navigateur de vos utilisateurs connectés (changer un e-mail, faire un virement). Gardez la protection du framework ; une API à jetons Bearer sans cookies peut s'en passer, dites-le dans un commentaire nosec.",
+    sc_r_secret_logged: "Secret écrit dans les journaux",
+    sc_a_secret_logged: "Les journaux sont copiés, gardés longtemps et lus par beaucoup de monde : un mot de passe ou un jeton qui y passe est exposé. Journalisez l'identifiant ou une version masquée (***), jamais la valeur.",
+    sc_r_pipe_to_shell: "Script téléchargé puis exécuté",
+    sc_a_pipe_to_shell: "curl … | sh exécute ce que le serveur renvoie à cet instant, sans vérification : un serveur compromis ou une réponse coupée suffit. Téléchargez une version précise, vérifiez son empreinte (sha256sum -c) ou sa signature, puis exécutez-la.",
+    sc_r_docker_unpinned: "Image ou fichier Docker non figé",
+    sc_a_docker_unpinned: ":latest ou ADD https://… changent sans prévenir : la construction n'est plus reproductible et peut récupérer une version compromise. Figez la version (node:22.12-alpine, mieux : @sha256:…) et téléchargez avec une empreinte vérifiée.",
+    sc_r_docker_root: "Conteneur lancé en root",
+    sc_a_docker_root: "Un processus root dans le conteneur rend une évasion bien plus grave. Créez un utilisateur (RUN useradd -r app) et terminez par USER app.",
+    sc_r_world_writable: "Fichiers modifiables par tous",
+    sc_a_world_writable: "chmod 777 laisse tout utilisateur de la machine remplacer ces fichiers, scripts compris. Donnez le minimum : 755 pour un dossier ou un programme, 644 pour un fichier, 600 pour un secret.",
+    sc_r_actions_injection: "Texte d'un ticket injecté dans un workflow",
+    sc_a_actions_injection: "${{ github.event.issue.title }} (ou le corps d'une PR, un commentaire, un nom de branche) est recopié tel quel dans le script : un titre comme \"; curl … | sh\" s'exécute avec les secrets du dépôt. Passez la valeur par une variable d'environnement (env: TITLE: ${{ … }}) et utilisez \"$TITLE\" dans le script.",
+    sc_r_untrusted_trigger: "Workflow pull_request_target",
+    sc_a_untrusted_trigger: "pull_request_target s'exécute avec les secrets et l'écriture sur le dépôt, même pour une PR venue d'un fork. N'y récupérez jamais (checkout) ni n'exécutez le code de la PR ; pour construire ou tester ce code, utilisez pull_request.",
+    sc_r_hardcoded_secret: "Secret écrit dans le code",
+    sc_a_hardcoded_secret: "Une clé dans le code finit dans Git, les copies et les journaux de construction. Révoquez-la chez le service (elle est peut-être déjà dans l'historique), puis lisez-la depuis une variable d'environnement ou un coffre de secrets.",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -4770,6 +5029,7 @@ pub static EN: Strings = Strings {
         "Repo Weight: What Makes the Git Repository Heavy",
         "Port Monitor: Open Ports and Their Processes",
         "Database Studio: SQLite and PostgreSQL Databases",
+        "Security Scanner: Weaknesses in the Project's Code",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -6178,6 +6438,92 @@ Escape: back to one caret",
     db_ai_explain_system: "You explain {} statements in English, simply: what the statement does, step by step, what it returns, and its possible traps (speed, NULL, duplicates, injection when it is built by concatenation). Be brief.",
     db_ai_plan_system: "You read {} query plans. Explain in English why the query may be slow and suggest the indexes to create (exact CREATE INDEX statements) or the rewrite that would speed it up. Be brief and concrete.",
     gi_database_studio: "Database Studio opens the project's databases without leaving the editor: the SQLite files it finds in the project and the postgres:// addresses of its .env files, or any database you type. On the left, the tables and views with their number of rows. Data: the rows by pages of 200, filtered by a WHERE condition, sorted by clicking a column; double-click a cell to change it, click the number of a row to delete it, then apply it all in one transaction (the SQL is shown first). Structure: columns, types, primary and foreign keys, indexes. SQL: an editor with history (Ctrl+Enter), results exported as CSV, JSON or INSERT, the query plan with the tables read whole pointed out. Relations: the tables and their foreign keys drawn. AI writes the SQL from a sentence, explains a query and says why it is slow. Read only is ticked to start with, and a statement that would touch every row (UPDATE or DELETE without WHERE) or destroy data (DROP, TRUNCATE) asks for confirmation.",
+    sc_title: "Security Scanner",
+    sc_summary: "{} findings in {} files · {} files read",
+    sc_intro: "Static analysis of your code: SQL and command injection, eval, XSS, deserialization, weak cryptography, unchecked certificates, JWT, CORS, cookies, paths and addresses taken from the request, Dockerfiles, GitHub workflows and secrets. Each finding gives its CWE, its OWASP category and how to fix it; the AI explains it or proposes the fix. Add nosec in a comment to leave a line out.",
+    sc_score: "Score",
+    sc_high: "High",
+    sc_medium: "Medium",
+    sc_low: "Low",
+    sc_all: "All",
+    sc_owasp: "OWASP Top 10 (2021)",
+    sc_find: "Filter: file, rule, CWE…",
+    sc_hide_tests: "Hide tests and examples",
+    sc_in_tests: "test",
+    sc_none: "No weakness found by the rules. That does not prove the code is safe: review user input and permissions.",
+    sc_ignored: "{} lines left out (nosec, vyron-ignore)",
+    sc_cut: "Very large project: only the first 30,000 files are read.",
+    sc_pick: "Pick a finding to see why it matters and how to fix it.",
+    sc_how: "Why, and how to fix it",
+    sc_explain_ai: "Explain (AI)",
+    sc_fix_ai: "Fix with AI",
+    sc_proposal: "Proposed fix (lines {}–{})",
+    sc_apply: "Apply the fix",
+    sc_applied: "Fix applied to {}:{}.",
+    sc_changed: "The file changed since the proposal: ask for a new fix.",
+    sc_unsaved: "{} has unsaved changes: save it first.",
+    sc_sarif: "Save as SARIF",
+    sc_sarif_hint: "Writes security.sarif at the root of the project: the format GitHub Code Scanning, GitLab and Azure DevOps read.",
+    sc_saved: "Report saved: {}",
+    sc_copy_md: "Copy the report (Markdown)",
+    sc_copied: "Report copied.",
+    sc_cwe_hint: "Open the CWE entry on cwe.mitre.org",
+    sc_thinking: "The AI is thinking…",
+    sc_ai_explain_system: "You are an application security expert helping a developer secure their own code. You get a rule (with its CWE), a file and a numbered excerpt. Explain in English, briefly: whether it is really a problem here or a false positive, the concrete risk for the application, and the precise fix (with the code). Do not give a ready-to-use attack payload.",
+    sc_ai_fix_system: "You fix a security weakness in a developer's code. You get the rule (with its CWE) and an excerpt of the file, line by line. Answer only with one code block holding the fixed excerpt, same first and last lines, without line numbers or explanation. Change as little as possible, keep the indentation and the intended behaviour.",
+    gi_security_scanner: "Security Scanner reads the project's code with rules for Python, JavaScript and TypeScript, PHP, Ruby, Go, Rust, Java, Kotlin, C#, HTML templates, Dockerfiles, .env files and GitHub Actions workflows. It finds injections (SQL, commands, eval), HTML written without escaping, dangerous deserialization, weak cryptography, predictable randomness, unchecked certificates, JWTs accepted without a signature, open CORS, cookies without protection, CSRF turned off, paths and addresses taken from the request, scripts downloaded then run, containers running as root and secrets written in the code. Each finding gives its CWE (clickable), its OWASP Top 10 category and how to fix it; a score from A to F sums up the project, tests and examples counting less. The AI explains a finding in its context or proposes a fix, which you read before applying it. The report is saved as SARIF for GitHub Code Scanning or copied as Markdown. A nosec, NOSONAR or vyron-ignore comment leaves a line out.",
+    sc_r_sql_injection: "SQL built from strings",
+    sc_a_sql_injection: "A value from outside pasted into a query can change its meaning: read the whole table, bypass a login, delete data. Pass values as parameters (?, $1, %s with a tuple, :name) and let the driver escape them; never assemble SQL with +, f-strings, format or ${}.",
+    sc_r_command_injection: "Command run through a shell",
+    sc_a_command_injection: "A shell interprets ; & | $( ) and spaces: a value not checked adds its own commands. Run the program directly with a list of arguments (subprocess.run([...]) without shell=True, execFile, exec.Command(\"prog\", args...)), and check values against a list of what is allowed.",
+    sc_r_code_eval: "Code run from a string",
+    sc_a_code_eval: "eval, exec, new Function or setTimeout with a string run any code: if part of it comes from the user, they run theirs. Read data with a parser (JSON.parse, ast.literal_eval, json.loads) or replace dynamic code with a table of allowed functions.",
+    sc_r_xss: "HTML written without escaping",
+    sc_a_xss: "Inserting text as HTML (innerHTML, v-html, |safe, {{{ }}}, dangerouslySetInnerHTML) lets a <script> tag or an onerror attribute run in your visitors' browsers: stolen sessions, actions in their name. Use textContent or the template's default escaping; if HTML is really wanted, clean it with DOMPurify or bleach.",
+    sc_r_deserialization: "Deserialization that can run code",
+    sc_a_deserialization: "pickle, yaml.load, unserialize, BinaryFormatter, ObjectInputStream or Marshal rebuild arbitrary objects: crafted data runs code as it is read. For data you receive, prefer JSON or yaml.safe_load, and deserialize objects only if they come from you and are signed.",
+    sc_r_weak_hash: "Weak hash (MD5, SHA-1)",
+    sc_a_weak_hash: "MD5 and SHA-1 are broken: collisions can be made, and a password hashed with them is found in seconds. For integrity, use SHA-256 or BLAKE3; for passwords, Argon2id, scrypt or bcrypt, never a plain hash. If the use is not about security (cache, ETag), say so (usedforsecurity=False) or add nosec.",
+    sc_r_weak_cipher: "Weak or misused cipher",
+    sc_a_weak_cipher: "DES, 3DES, RC4 and Blowfish are outdated, and ECB mode encrypts two equal blocks the same way: the pattern of the data stays visible. Use AES-GCM or ChaCha20-Poly1305 with a unique nonce per message, or a high-level library (libsodium, Fernet, age).",
+    sc_r_insecure_random: "Predictable randomness for a secret",
+    sc_a_insecure_random: "Math.random, random.random or rand can be guessed from a few values: a token, password or reset code drawn this way can be predicted. Use crypto.randomUUID / crypto.getRandomValues, Python's secrets module, SecureRandom or random_bytes.",
+    sc_r_tls_unchecked: "TLS certificate not checked",
+    sc_a_tls_unchecked: "Without checking the certificate, anyone on the network path (public Wi-Fi, a proxy) can pose as the server and read or change the exchange, passwords included. Keep verification on; for an internal certificate, add its authority to the trusted certificates instead of turning the check off.",
+    sc_r_debug_on: "Debug mode on",
+    sc_a_debug_on: "In production, debug mode shows stack traces, configuration and sometimes a console that runs code (Werkzeug). Read it from an environment variable that is off by default, and check it is off when you deploy.",
+    sc_r_cors_any: "CORS open to every site",
+    sc_a_cors_any: "Access-Control-Allow-Origin: * lets any site read your API's answers from your users' browsers. List the allowed origins (your domain, your environments), above all if the API serves private data or cookies.",
+    sc_r_jwt_unchecked: "JWT not verified",
+    sc_a_jwt_unchecked: "Decoding a JWT without checking its signature, accepting the none algorithm or ignoring expiry lets anyone forge a token (for example \"role\": \"admin\"). Use jwt.verify / decode with the key and a fixed list of algorithms, and keep exp checked.",
+    sc_r_path_traversal: "File path from the request",
+    sc_a_path_traversal: "A file name like ../../etc/passwd leaves the intended folder and reads or deletes other files. Keep only the name (basename), resolve the path and check it stays inside the allowed folder, or map identifiers to known files.",
+    sc_r_ssrf: "Address fetched from the request",
+    sc_a_ssrf: "If the server fetches an address the user gives, it can be made to read internal services (http://169.254.169.254 for cloud keys, localhost:6379…). Keep a list of allowed hosts, refuse private and loopback addresses after DNS resolution, and do not follow redirects.",
+    sc_r_open_redirect: "Redirect to an address from the request",
+    sc_a_open_redirect: "A redirect to ?next=https://trap-site lets someone send your users, from a link on your domain, to a fake login page. Only accept relative paths starting with a single / or domains from an allowed list.",
+    sc_r_xxe: "XML external entities enabled",
+    sc_a_xxe: "XML that declares an external entity can make the server read a file (file:///etc/passwd) or call an internal address. Turn off DTDs and external entities in the parser (defusedxml in Python, FEATURE_SECURE_PROCESSING in Java).",
+    sc_r_cookie_flags: "Cookie without protection",
+    sc_a_cookie_flags: "Without Secure, the cookie also travels over plain HTTP; without HttpOnly, an injected script reads it; with SameSite=None, it goes along with other sites' requests. For a session cookie: Secure, HttpOnly and SameSite=Lax or Strict.",
+    sc_r_csrf_off: "CSRF protection turned off",
+    sc_a_csrf_off: "Without a CSRF token, a page on another site can make your logged-in users' browsers send a form (change an email, make a transfer). Keep the framework's protection; an API using Bearer tokens without cookies can do without it, say so in a nosec comment.",
+    sc_r_secret_logged: "Secret written to the logs",
+    sc_a_secret_logged: "Logs are copied, kept long and read by many people: a password or token that goes through them is exposed. Log the identifier or a masked version (***), never the value.",
+    sc_r_pipe_to_shell: "Script downloaded then run",
+    sc_a_pipe_to_shell: "curl … | sh runs whatever the server sends at that moment, unchecked: a compromised server or a cut-off answer is enough. Download a precise version, check its digest (sha256sum -c) or its signature, then run it.",
+    sc_r_docker_unpinned: "Docker image or file not pinned",
+    sc_a_docker_unpinned: ":latest or ADD https://… change without warning: the build is no longer reproducible and can pull a compromised version. Pin the version (node:22.12-alpine, better: @sha256:…) and download with a checked digest.",
+    sc_r_docker_root: "Container run as root",
+    sc_a_docker_root: "A root process in the container makes an escape far worse. Create a user (RUN useradd -r app) and end with USER app.",
+    sc_r_world_writable: "Files anyone can write",
+    sc_a_world_writable: "chmod 777 lets any user of the machine replace these files, scripts included. Give the least: 755 for a folder or a program, 644 for a file, 600 for a secret.",
+    sc_r_actions_injection: "Issue text injected into a workflow",
+    sc_a_actions_injection: "${{ github.event.issue.title }} (or a PR body, a comment, a branch name) is copied as is into the script: a title like \"; curl … | sh\" runs with the repository's secrets. Pass the value through an environment variable (env: TITLE: ${{ … }}) and use \"$TITLE\" in the script.",
+    sc_r_untrusted_trigger: "pull_request_target workflow",
+    sc_a_untrusted_trigger: "pull_request_target runs with the secrets and write access to the repository, even for a PR from a fork. Never check out or run the PR's code in it; to build or test that code, use pull_request.",
+    sc_r_hardcoded_secret: "Secret written in the code",
+    sc_a_hardcoded_secret: "A key in the code ends up in Git, in copies and in build logs. Revoke it with the service (it may already be in the history), then read it from an environment variable or a secrets vault.",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -6465,6 +6811,7 @@ pub static ES: Strings = Strings {
         "Repo Weight: lo que hace pesado el repositorio Git",
         "Port Monitor: los puertos abiertos y sus procesos",
         "Database Studio: bases de datos SQLite y PostgreSQL",
+        "Security Scanner: las debilidades del código del proyecto",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -7873,6 +8220,92 @@ Esc: volver a un solo cursor",
     db_ai_explain_system: "Explicas sentencias {} en español, con sencillez: qué hace la sentencia, paso a paso, qué devuelve y sus posibles trampas (rendimiento, NULL, duplicados, inyección si se construye concatenando). Sé breve.",
     db_ai_plan_system: "Lees planes de ejecución de {}. Explica en español por qué la consulta puede ser lenta y propone los índices que crear (sentencias CREATE INDEX exactas) o la reescritura que la aceleraría. Sé breve y concreto.",
     gi_database_studio: "Database Studio abre las bases de datos del proyecto sin salir del editor: los archivos SQLite que encuentra en el proyecto y las direcciones postgres:// de sus archivos .env, o cualquier base que escribas. A la izquierda, las tablas y vistas con su número de filas. Datos: las filas en páginas de 200, filtradas con una condición WHERE, ordenadas haciendo clic en una columna; doble clic en una celda para cambiarla, clic en el número de una fila para borrarla, y luego aplícalo todo en una sola transacción (el SQL se muestra antes). Estructura: columnas, tipos, claves primarias y foráneas, índices. SQL: un editor con historial (Ctrl+Intro), resultados exportables en CSV, JSON o INSERT, el plan de ejecución con las tablas leídas enteras señaladas. Relaciones: las tablas y sus claves foráneas dibujadas. La IA escribe el SQL a partir de una frase, explica una consulta y dice por qué es lenta. Solo lectura está marcada al empezar, y una sentencia que tocaría todas las filas (UPDATE o DELETE sin WHERE) o destruiría datos (DROP, TRUNCATE) pide confirmación.",
+    sc_title: "Security Scanner",
+    sc_summary: "{} problemas en {} archivos · {} archivos leídos",
+    sc_intro: "Análisis estático de tu código: inyección SQL y de comandos, eval, XSS, deserialización, criptografía débil, certificados sin verificar, JWT, CORS, cookies, rutas y direcciones tomadas de la petición, Dockerfile, workflows de GitHub y secretos. Cada problema indica su CWE, su categoría OWASP y cómo corregirlo; la IA lo explica o propone el arreglo. Añade nosec en un comentario para ignorar una línea.",
+    sc_score: "Puntuación",
+    sc_high: "Alta",
+    sc_medium: "Media",
+    sc_low: "Baja",
+    sc_all: "Todos",
+    sc_owasp: "OWASP Top 10 (2021)",
+    sc_find: "Filtrar: archivo, regla, CWE…",
+    sc_hide_tests: "Ocultar tests y ejemplos",
+    sc_in_tests: "test",
+    sc_none: "Las reglas no encontraron ninguna debilidad. Eso no demuestra que el código sea seguro: revisa las entradas del usuario y los permisos.",
+    sc_ignored: "{} líneas ignoradas (nosec, vyron-ignore)",
+    sc_cut: "Proyecto muy grande: solo se leen los primeros 30 000 archivos.",
+    sc_pick: "Elige un problema para ver por qué importa y cómo corregirlo.",
+    sc_how: "Por qué, y cómo corregirlo",
+    sc_explain_ai: "Explicar (IA)",
+    sc_fix_ai: "Corregir con IA",
+    sc_proposal: "Arreglo propuesto (líneas {}–{})",
+    sc_apply: "Aplicar el arreglo",
+    sc_applied: "Arreglo aplicado a {}:{}.",
+    sc_changed: "El archivo cambió desde la propuesta: pide un nuevo arreglo.",
+    sc_unsaved: "{} tiene cambios sin guardar: guárdalo primero.",
+    sc_sarif: "Guardar como SARIF",
+    sc_sarif_hint: "Escribe security.sarif en la raíz del proyecto: el formato que leen GitHub Code Scanning, GitLab y Azure DevOps.",
+    sc_saved: "Informe guardado: {}",
+    sc_copy_md: "Copiar el informe (Markdown)",
+    sc_copied: "Informe copiado.",
+    sc_cwe_hint: "Abrir la ficha CWE en cwe.mitre.org",
+    sc_thinking: "La IA está pensando…",
+    sc_ai_explain_system: "Eres un experto en seguridad de aplicaciones que ayuda a un desarrollador a proteger su propio código. Recibes una regla (con su CWE), un archivo y un extracto numerado. Explica en español, brevemente: si de verdad es un problema aquí o un falso positivo, el riesgo concreto para la aplicación y la corrección precisa (con el código). No des una carga de ataque lista para usar.",
+    sc_ai_fix_system: "Corriges una debilidad de seguridad en el código de un desarrollador. Recibes la regla (con su CWE) y un extracto del archivo, línea a línea. Responde solo con un bloque de código que contenga el extracto corregido, mismas líneas de inicio y fin, sin números de línea ni explicación. Cambia lo mínimo, conserva la sangría y el comportamiento deseado.",
+    gi_security_scanner: "Security Scanner lee el código del proyecto con reglas para Python, JavaScript y TypeScript, PHP, Ruby, Go, Rust, Java, Kotlin, C#, plantillas HTML, Dockerfile, archivos .env y workflows de GitHub Actions. Encuentra inyecciones (SQL, comandos, eval), HTML escrito sin escapar, deserializaciones peligrosas, criptografía débil, azar predecible, certificados sin verificar, JWT aceptados sin firma, CORS abierto, cookies sin protección, CSRF desactivado, rutas y direcciones tomadas de la petición, scripts descargados y ejecutados, contenedores como root y secretos escritos en el código. Cada problema indica su CWE (clicable), su categoría del OWASP Top 10 y cómo corregirlo; una puntuación de A a F resume el proyecto, y los tests y ejemplos cuentan menos. La IA explica un problema en su contexto o propone un arreglo, que revisas antes de aplicarlo. El informe se guarda en SARIF para GitHub Code Scanning o se copia en Markdown. Un comentario nosec, NOSONAR o vyron-ignore ignora una línea.",
+    sc_r_sql_injection: "SQL construido a partir de cadenas",
+    sc_a_sql_injection: "Un valor venido de fuera pegado en una consulta puede cambiar su sentido: leer toda la tabla, saltarse un inicio de sesión, borrar datos. Pasa los valores como parámetros (?, $1, %s con una tupla, :nombre) y deja que el driver los escape; nunca montes el SQL con +, f-strings, format o ${}.",
+    sc_r_command_injection: "Comando ejecutado por un shell",
+    sc_a_command_injection: "Un shell interpreta ; & | $( ) y los espacios: un valor sin controlar añade sus propios comandos. Ejecuta el programa directamente con una lista de argumentos (subprocess.run([...]) sin shell=True, execFile, exec.Command(\"prog\", args...)) y comprueba los valores contra una lista de lo permitido.",
+    sc_r_code_eval: "Código ejecutado desde una cadena",
+    sc_a_code_eval: "eval, exec, new Function o setTimeout con una cadena ejecutan cualquier código: si una parte viene del usuario, ejecuta el suyo. Lee los datos con un analizador (JSON.parse, ast.literal_eval, json.loads) o sustituye el código dinámico por una tabla de funciones permitidas.",
+    sc_r_xss: "HTML escrito sin escapar",
+    sc_a_xss: "Insertar texto como HTML (innerHTML, v-html, |safe, {{{ }}}, dangerouslySetInnerHTML) deja que una etiqueta <script> o un atributo onerror se ejecute en el navegador de tus visitantes: sesiones robadas, acciones en su nombre. Usa textContent o el escape por defecto de la plantilla; si de verdad quieres HTML, límpialo con DOMPurify o bleach.",
+    sc_r_deserialization: "Deserialización que puede ejecutar código",
+    sc_a_deserialization: "pickle, yaml.load, unserialize, BinaryFormatter, ObjectInputStream o Marshal reconstruyen objetos arbitrarios: unos datos preparados ejecutan código al leerse. Para datos recibidos, prefiere JSON o yaml.safe_load, y deserializa objetos solo si vienen de ti y están firmados.",
+    sc_r_weak_hash: "Hash débil (MD5, SHA-1)",
+    sc_a_weak_hash: "MD5 y SHA-1 están rotos: se fabrican colisiones, y una contraseña con ese hash se encuentra en segundos. Para la integridad, usa SHA-256 o BLAKE3; para contraseñas, Argon2id, scrypt o bcrypt, nunca un hash simple. Si el uso no es de seguridad (caché, ETag), dilo (usedforsecurity=False) o añade nosec.",
+    sc_r_weak_cipher: "Cifrado débil o mal usado",
+    sc_a_weak_cipher: "DES, 3DES, RC4 y Blowfish están superados, y el modo ECB cifra igual dos bloques idénticos: el patrón de los datos sigue visible. Usa AES-GCM o ChaCha20-Poly1305 con un nonce único por mensaje, o una biblioteca de alto nivel (libsodium, Fernet, age).",
+    sc_r_insecure_random: "Azar predecible para un secreto",
+    sc_a_insecure_random: "Math.random, random.random o rand se adivinan a partir de unos pocos valores: un token, una contraseña o un código de recuperación sacados así se pueden predecir. Usa crypto.randomUUID / crypto.getRandomValues, el módulo secrets de Python, SecureRandom o random_bytes.",
+    sc_r_tls_unchecked: "Certificado TLS sin verificar",
+    sc_a_tls_unchecked: "Sin verificar el certificado, cualquiera en el camino de red (Wi-Fi pública, un proxy) puede hacerse pasar por el servidor y leer o cambiar el intercambio, contraseñas incluidas. Deja la verificación activa; para un certificado interno, añade su autoridad a los certificados de confianza en vez de quitar el control.",
+    sc_r_debug_on: "Modo depuración activado",
+    sc_a_debug_on: "En producción, el modo depuración muestra trazas, configuración y a veces una consola que ejecuta código (Werkzeug). Léelo de una variable de entorno desactivada por defecto y comprueba que está apagado al desplegar.",
+    sc_r_cors_any: "CORS abierto a todos los sitios",
+    sc_a_cors_any: "Access-Control-Allow-Origin: * permite a cualquier sitio leer las respuestas de tu API desde el navegador de tus usuarios. Enumera los orígenes permitidos (tu dominio, tus entornos), sobre todo si la API sirve datos privados o cookies.",
+    sc_r_jwt_unchecked: "JWT sin verificar",
+    sc_a_jwt_unchecked: "Decodificar un JWT sin verificar su firma, aceptar el algoritmo none o ignorar la caducidad permite a cualquiera falsificar un token (por ejemplo \"role\": \"admin\"). Usa jwt.verify / decode con la clave y una lista fija de algoritmos, y mantén la verificación de exp.",
+    sc_r_path_traversal: "Ruta de archivo venida de la petición",
+    sc_a_path_traversal: "Un nombre de archivo como ../../etc/passwd sale de la carpeta prevista y lee o borra otros archivos. Quédate solo con el nombre (basename), resuelve la ruta y comprueba que sigue dentro de la carpeta permitida, o asocia identificadores a archivos conocidos.",
+    sc_r_ssrf: "Dirección llamada desde la petición",
+    sc_a_ssrf: "Si el servidor llama a una dirección que da el usuario, se le puede hacer leer servicios internos (http://169.254.169.254 para las claves de la nube, localhost:6379…). Mantén una lista de hosts permitidos, rechaza direcciones privadas y de bucle tras la resolución DNS y no sigas redirecciones.",
+    sc_r_open_redirect: "Redirección a una dirección de la petición",
+    sc_a_open_redirect: "Una redirección a ?next=https://sitio-trampa permite enviar a tus usuarios, desde un enlace de tu dominio, a una página de acceso falsa. Acepta solo rutas relativas que empiecen por una sola / o dominios de una lista permitida.",
+    sc_r_xxe: "Entidades externas XML activadas",
+    sc_a_xxe: "Un XML que declara una entidad externa puede hacer leer un archivo del servidor (file:///etc/passwd) o llamar a una dirección interna. Desactiva las DTD y las entidades externas del analizador (defusedxml en Python, FEATURE_SECURE_PROCESSING en Java).",
+    sc_r_cookie_flags: "Cookie sin protección",
+    sc_a_cookie_flags: "Sin Secure, la cookie viaja también por HTTP sin cifrar; sin HttpOnly, un script inyectado la lee; con SameSite=None, acompaña a las peticiones de otros sitios. Para una cookie de sesión: Secure, HttpOnly y SameSite=Lax o Strict.",
+    sc_r_csrf_off: "Protección CSRF desactivada",
+    sc_a_csrf_off: "Sin token CSRF, una página de otro sitio puede hacer que el navegador de tus usuarios conectados envíe un formulario (cambiar un e-mail, hacer una transferencia). Mantén la protección del framework; una API con tokens Bearer sin cookies puede prescindir de ella, dilo en un comentario nosec.",
+    sc_r_secret_logged: "Secreto escrito en los registros",
+    sc_a_secret_logged: "Los registros se copian, se guardan mucho tiempo y los lee mucha gente: una contraseña o un token que pasa por ellos queda expuesto. Registra el identificador o una versión enmascarada (***), nunca el valor.",
+    sc_r_pipe_to_shell: "Script descargado y ejecutado",
+    sc_a_pipe_to_shell: "curl … | sh ejecuta lo que el servidor devuelva en ese momento, sin comprobar: basta un servidor comprometido o una respuesta cortada. Descarga una versión concreta, comprueba su huella (sha256sum -c) o su firma y luego ejecútala.",
+    sc_r_docker_unpinned: "Imagen o archivo Docker sin fijar",
+    sc_a_docker_unpinned: ":latest o ADD https://… cambian sin avisar: la construcción deja de ser reproducible y puede traer una versión comprometida. Fija la versión (node:22.12-alpine, mejor: @sha256:…) y descarga con una huella comprobada.",
+    sc_r_docker_root: "Contenedor ejecutado como root",
+    sc_a_docker_root: "Un proceso root en el contenedor hace mucho más grave una fuga. Crea un usuario (RUN useradd -r app) y termina con USER app.",
+    sc_r_world_writable: "Archivos que cualquiera puede escribir",
+    sc_a_world_writable: "chmod 777 deja que cualquier usuario de la máquina sustituya esos archivos, scripts incluidos. Da lo mínimo: 755 para una carpeta o un programa, 644 para un archivo, 600 para un secreto.",
+    sc_r_actions_injection: "Texto de un ticket inyectado en un workflow",
+    sc_a_actions_injection: "${{ github.event.issue.title }} (o el cuerpo de una PR, un comentario, un nombre de rama) se copia tal cual en el script: un título como \"; curl … | sh\" se ejecuta con los secretos del repositorio. Pasa el valor por una variable de entorno (env: TITLE: ${{ … }}) y usa \"$TITLE\" en el script.",
+    sc_r_untrusted_trigger: "Workflow pull_request_target",
+    sc_a_untrusted_trigger: "pull_request_target se ejecuta con los secretos y permiso de escritura en el repositorio, incluso para una PR de un fork. Nunca obtengas (checkout) ni ejecutes ahí el código de la PR; para construir o probar ese código, usa pull_request.",
+    sc_r_hardcoded_secret: "Secreto escrito en el código",
+    sc_a_hardcoded_secret: "Una clave en el código acaba en Git, en las copias y en los registros de construcción. Revócala en el servicio (quizá ya esté en el historial) y luego léela de una variable de entorno o de un almacén de secretos.",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",

@@ -832,5 +832,12 @@ test "Database Studio is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Les bases SQLite et PostgreSQL du projet : tables modifiables") "French")
   assert(client.get("/en/roadmap").body.contains("SQLite and PostgreSQL databases, changed in transactions") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("el SQL escrito por la IA a partir de una frase") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Port Monitor and Database Studio;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Port Monitor, Database Studio") "the FAQ knows it")
+end
+
+test "Security Scanner is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Les failles du code avec leur CWE") "French")
+  assert(client.get("/en/roadmap").body.contains("Security Scanner: the weaknesses of the code by CWE and OWASP Top 10") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("y un arreglo propuesto por la IA, exportable en SARIF") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Database Studio and Security Scanner;") "the FAQ knows it")
 end
