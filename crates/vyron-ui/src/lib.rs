@@ -4,6 +4,7 @@
 //! documents, the panels, the settings. [`Workbench::ui`] draws it with egui
 //! and handles what happened; the application only gives it a window.
 
+pub mod ai;
 pub(crate) mod autosave;
 pub(crate) mod chrome;
 pub(crate) mod disk;

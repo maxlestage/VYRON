@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 109],
+    pub commands: [&'static str; 110],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -852,6 +852,56 @@ pub struct Strings {
     pub sources: &'static str,
     pub enable: &'static str,
     pub disable: &'static str,
+    /// Assistant.
+    pub ai_you: &'static str,
+    /// Assistant.
+    pub ai_assistant: &'static str,
+    /// Assistant.
+    pub ai_placeholder: &'static str,
+    /// Assistant.
+    pub ai_send: &'static str,
+    /// Assistant.
+    pub ai_stop: &'static str,
+    /// Assistant.
+    pub ai_new: &'static str,
+    /// Assistant.
+    pub ai_context: &'static str,
+    /// Assistant.
+    pub ai_lines: &'static str,
+    /// Assistant.
+    pub ai_insert: &'static str,
+    /// Assistant.
+    pub ai_copy: &'static str,
+    /// Assistant.
+    pub ai_model: &'static str,
+    /// Assistant.
+    pub ai_no_model: &'static str,
+    /// Assistant.
+    pub ai_writing: &'static str,
+    /// Assistant.
+    pub ai_empty: &'static str,
+    /// Assistant.
+    pub ai_settings: &'static str,
+    /// Assistant.
+    pub ai_retry: &'static str,
+    /// Assistant.
+    pub ai_refresh: &'static str,
+    /// Assistant.
+    pub ai_system: &'static str,
+    /// Assistant.
+    pub assistant_section: &'static str,
+    /// Assistant.
+    pub l_ai_endpoint: &'static str,
+    /// Assistant.
+    pub d_ai_endpoint: &'static str,
+    /// Assistant.
+    pub l_ai_model: &'static str,
+    /// Assistant.
+    pub d_ai_model: &'static str,
+    /// Assistant.
+    pub l_ai_key_variable: &'static str,
+    /// Assistant.
+    pub d_ai_key_variable: &'static str,
 }
 
 impl Strings {
@@ -949,6 +999,7 @@ pub static FR: Strings = Strings {
         "Recharger la configuration",
         "Explorateur",
         "Afficher le plan",
+        "Demander à l'assistant",
         "Actualiser l'explorateur",
         "Afficher Git",
         "Git : valider",
@@ -1404,7 +1455,7 @@ Alt+Maj+glisser : sélection en colonne
     line_ending: "Fins de ligne",
     language: "Langage",
     no_document: "Aucun document actif.",
-    ai_privacy: "L'IA de VYRON sera hybride — modèles locaux ou fournisseurs externes, au choix — et jamais obligatoire. Aucun code ne sera envoyé sans votre autorisation.",
+    ai_privacy: "L'assistant parle au modèle de votre choix, sur votre machine ou chez un fournisseur. Rien n'est envoyé tant que vous ne posez pas de question.",
     docs_text: "La documentation contextuelle du symbole sous le curseur apparaîtra ici.",
     tools_text: "Les outils du projet (tâches, tests, Build Flow) apparaîtront ici.",
     palette_hint: "Tapez le nom d'une commande…",
@@ -1478,6 +1529,31 @@ Alt+Maj+glisser : sélection en colonne
     sources: "Fichiers lus",
     enable: "Activer",
     disable: "Désactiver",
+    ai_you: "Vous",
+    ai_assistant: "Assistant",
+    ai_placeholder: "Posez une question sur le code…",
+    ai_send: "Envoyer (Entrée) · Maj+Entrée : nouvelle ligne",
+    ai_stop: "Arrêter la réponse",
+    ai_new: "Nouvelle conversation",
+    ai_context: "Joindre la sélection ou le fichier actif à la question ; un clic l'enlève ou le remet.",
+    ai_lines: "{} · lignes {}–{}",
+    ai_insert: "Insérer au curseur",
+    ai_copy: "Copier",
+    ai_model: "Modèle",
+    ai_no_model: "Aucun modèle trouvé à {}. Lancez un serveur local (Ollama, LM Studio, llama.cpp…) ou indiquez un fournisseur dans les réglages de l'assistant.",
+    ai_writing: "Écrit…",
+    ai_empty: "Demandez d'expliquer, de corriger, d'écrire ou de tester du code. La sélection, ou le fichier actif, est jointe à la question.",
+    ai_settings: "Réglages de l'assistant",
+    ai_retry: "Réessayer",
+    ai_refresh: "Actualiser la liste des modèles",
+    ai_system: "Tu es l'assistant de programmation de VYRON, un éditeur de code. Réponds en français, avec concision. Mets le code dans des blocs délimités par ``` avec le nom du langage.",
+    assistant_section: "Assistant",
+    l_ai_endpoint: "Adresse du fournisseur",
+    d_ai_endpoint: "L'adresse du protocole chat completions, jusqu'à /v1 : http://localhost:11434/v1 pour Ollama, http://localhost:1234/v1 pour LM Studio, ou celle d'un fournisseur en ligne.",
+    l_ai_model: "Modèle",
+    d_ai_model: "Le nom du modèle chez le fournisseur. Vide : le premier qu'il propose. Le panneau de l'assistant liste ceux qui sont disponibles.",
+    l_ai_key_variable: "Variable de la clé",
+    d_ai_key_variable: "La variable d'environnement qui contient la clé du fournisseur, s'il en demande une. La clé elle-même n'est jamais écrite dans les réglages.",
 };
 
 /// The texts in English.
@@ -1558,6 +1634,7 @@ pub static EN: Strings = Strings {
         "Reload Settings",
         "Explorer",
         "Show Outline",
+        "Ask the Assistant",
         "Refresh Explorer",
         "Show Git",
         "Git: Commit",
@@ -2013,7 +2090,7 @@ Escape: back to one caret",
     line_ending: "Line endings",
     language: "Language",
     no_document: "No active document.",
-    ai_privacy: "VYRON's AI will be hybrid — local models or external providers, your choice — and never required. No code will be sent without your permission.",
+    ai_privacy: "The assistant talks to the model of your choice, on your machine or at a provider. Nothing is sent until you ask a question.",
     docs_text: "The documentation of the symbol under the cursor will appear here.",
     tools_text: "The tools of the project (tasks, tests, Build Flow) will appear here.",
     palette_hint: "Type the name of a command…",
@@ -2087,6 +2164,31 @@ Escape: back to one caret",
     sources: "Files read",
     enable: "Turn on",
     disable: "Turn off",
+    ai_you: "You",
+    ai_assistant: "Assistant",
+    ai_placeholder: "Ask about the code…",
+    ai_send: "Send (Enter) · Shift+Enter: new line",
+    ai_stop: "Stop the answer",
+    ai_new: "New conversation",
+    ai_context: "Attach the selection or the active file to the question; a click removes or restores it.",
+    ai_lines: "{} · lines {}–{}",
+    ai_insert: "Insert at the caret",
+    ai_copy: "Copy",
+    ai_model: "Model",
+    ai_no_model: "No model found at {}. Start a local server (Ollama, LM Studio, llama.cpp…) or set a provider in the assistant settings.",
+    ai_writing: "Writing…",
+    ai_empty: "Ask to explain, fix, write or test code. The selection, or the active file, goes with the question.",
+    ai_settings: "Assistant settings",
+    ai_retry: "Retry",
+    ai_refresh: "Refresh the list of models",
+    ai_system: "You are the coding assistant of VYRON, a code editor. Answer in English, concisely. Put code in blocks fenced with ``` and the name of the language.",
+    assistant_section: "Assistant",
+    l_ai_endpoint: "Provider address",
+    d_ai_endpoint: "The address of the chat completions protocol, up to /v1: http://localhost:11434/v1 for Ollama, http://localhost:1234/v1 for LM Studio, or that of an online provider.",
+    l_ai_model: "Model",
+    d_ai_model: "The name of the model at the provider. Empty: the first it offers. The assistant panel lists the available ones.",
+    l_ai_key_variable: "Key variable",
+    d_ai_key_variable: "The environment variable that holds the key of the provider, if it asks for one. The key itself is never written in the settings.",
 };
 
 /// Los textos en español.
@@ -2167,6 +2269,7 @@ pub static ES: Strings = Strings {
         "Recargar la configuración",
         "Explorador",
         "Mostrar el esquema",
+        "Preguntar al asistente",
         "Actualizar el explorador",
         "Mostrar Git",
         "Git: confirmar",
@@ -2622,7 +2725,7 @@ Esc: volver a un solo cursor",
     line_ending: "Fin de línea",
     language: "Lenguaje",
     no_document: "Ningún documento activo.",
-    ai_privacy: "La IA de VYRON será híbrida — modelos locales o proveedores externos, a elección — y nunca obligatoria. Ningún código se enviará sin tu permiso.",
+    ai_privacy: "El asistente habla con el modelo que elijas, en tu máquina o en un proveedor. No se envía nada hasta que hagas una pregunta.",
     docs_text: "Aquí aparecerá la documentación del símbolo bajo el cursor.",
     tools_text: "Aquí aparecerán las herramientas del proyecto (tareas, pruebas, Build Flow).",
     palette_hint: "Escribe el nombre de un comando…",
@@ -2696,6 +2799,31 @@ Esc: volver a un solo cursor",
     sources: "Archivos leídos",
     enable: "Activar",
     disable: "Desactivar",
+    ai_you: "Tú",
+    ai_assistant: "Asistente",
+    ai_placeholder: "Pregunta sobre el código…",
+    ai_send: "Enviar (Intro) · Mayús+Intro: nueva línea",
+    ai_stop: "Detener la respuesta",
+    ai_new: "Nueva conversación",
+    ai_context: "Adjuntar la selección o el archivo activo a la pregunta; un clic lo quita o lo vuelve a poner.",
+    ai_lines: "{} · líneas {}–{}",
+    ai_insert: "Insertar en el cursor",
+    ai_copy: "Copiar",
+    ai_model: "Modelo",
+    ai_no_model: "No se encontró ningún modelo en {}. Inicia un servidor local (Ollama, LM Studio, llama.cpp…) o indica un proveedor en los ajustes del asistente.",
+    ai_writing: "Escribiendo…",
+    ai_empty: "Pide explicar, corregir, escribir o probar código. La selección, o el archivo activo, va con la pregunta.",
+    ai_settings: "Ajustes del asistente",
+    ai_retry: "Reintentar",
+    ai_refresh: "Actualizar la lista de modelos",
+    ai_system: "Eres el asistente de programación de VYRON, un editor de código. Responde en español, con concisión. Pon el código en bloques delimitados con ``` y el nombre del lenguaje.",
+    assistant_section: "Asistente",
+    l_ai_endpoint: "Dirección del proveedor",
+    d_ai_endpoint: "La dirección del protocolo chat completions, hasta /v1: http://localhost:11434/v1 para Ollama, http://localhost:1234/v1 para LM Studio, o la de un proveedor en línea.",
+    l_ai_model: "Modelo",
+    d_ai_model: "El nombre del modelo en el proveedor. Vacío: el primero que ofrezca. El panel del asistente lista los disponibles.",
+    l_ai_key_variable: "Variable de la clave",
+    d_ai_key_variable: "La variable de entorno que contiene la clave del proveedor, si pide una. La clave nunca se escribe en los ajustes.",
 };
 
 #[cfg(test)]

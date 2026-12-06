@@ -33,6 +33,8 @@ pub enum Category {
     Explorer,
     /// Breaks and rest for the eyes.
     Comfort,
+    /// The assistant.
+    Assistant,
     /// Which panels are shown.
     Layout,
     /// Shortcuts.
@@ -40,13 +42,14 @@ pub enum Category {
 }
 
 impl Category {
-    const ALL: [Category; 8] = [
+    const ALL: [Category; 9] = [
         Category::Common,
         Category::Appearance,
         Category::Editor,
         Category::Files,
         Category::Explorer,
         Category::Comfort,
+        Category::Assistant,
         Category::Layout,
         Category::Shortcuts,
     ];
@@ -59,6 +62,7 @@ impl Category {
             Category::Files => icons::FILES,
             Category::Explorer => icons::LIST_TREE,
             Category::Comfort => icons::COFFEE,
+            Category::Assistant => icons::SPARKLE,
             Category::Layout => icons::SIDEBAR_LEFT,
             Category::Shortcuts => icons::KEYWORD,
         }
@@ -72,6 +76,7 @@ impl Category {
             Category::Files => t.files_section,
             Category::Explorer => t.explorer,
             Category::Comfort => t.comfort_section,
+            Category::Assistant => t.assistant_section,
             Category::Layout => t.layout_section,
             Category::Shortcuts => t.welcome_shortcuts,
         }
@@ -91,6 +96,11 @@ const COMMON: [&str; 10] = [
     "explorer.file_nesting.enabled",
     "comfort.break_every",
 ];
+
+/// Opens the settings at those of the assistant.
+pub(crate) fn open_assistant_settings(wb: &mut Workbench) {
+    wb.preferences = Some(Preferences::new(&wb.user).on(Category::Assistant));
+}
 
 /// The state of the settings window while it is open.
 #[derive(Debug, Clone)]
@@ -374,6 +384,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         for c in [
             CommandId::ShowExplorer,
             CommandId::ShowOutline,
+            CommandId::AskAssistant,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -1671,10 +1682,7 @@ fn right_sidebar(
             }
             ui.add_space(8.0);
             match wb.right {
-                RightView::Ai => {
-                    ui.label(RichText::new(t.ai_privacy).color(colors.text_muted));
-                    coming(ui, t, 8, colors);
-                }
+                RightView::Ai => crate::ai::view(wb, ui, t, colors),
                 RightView::Docs => {
                     ui.label(RichText::new(t.docs_text).color(colors.text_muted));
                     coming(ui, t, 3, colors);
@@ -4220,6 +4228,30 @@ fn settings_rows(
         "comfort.eye_rest",
         |ui| toggle(ui, &mut d.comfort.eye_rest, colors),
     );
+    // Assistant.
+    for (label, help, key, value) in [
+        (
+            t.l_ai_endpoint,
+            t.d_ai_endpoint,
+            "ai.endpoint",
+            &mut d.ai.endpoint,
+        ),
+        (t.l_ai_model, t.d_ai_model, "ai.model", &mut d.ai.model),
+        (
+            t.l_ai_key_variable,
+            t.d_ai_key_variable,
+            "ai.key_variable",
+            &mut d.ai.key_variable,
+        ),
+    ] {
+        rows.row(ui, C::Assistant, label, help, key, |ui| {
+            ui.add(
+                TextEdit::singleline(value)
+                    .desired_width(260.0)
+                    .font(egui::TextStyle::Monospace),
+            );
+        });
+    }
     // Layout.
     for (command, key, value) in [
         (
