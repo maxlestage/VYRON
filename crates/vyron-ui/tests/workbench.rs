@@ -4712,3 +4712,67 @@ fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
     h.run();
     assert!(!h.state().decoder.open);
 }
+
+#[test]
+fn web_security_check_reads_a_site_and_writes_its_fix() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(2) {
+            let mut s = stream.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf).unwrap();
+            s.write_all(
+                b"HTTP/1.1 200 OK\r\nServer: nginx/1.18.0\r\nX-Content-Type-Options: nosniff\r\nSet-Cookie: session=1; Path=/\r\nContent-Length: 2\r\n\r\nok",
+            )
+            .unwrap();
+        }
+    });
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowWebSecurity);
+    h.run();
+    h.get_by_label("Web Security Check");
+    h.state_mut().web_security.url = format!("http://127.0.0.1:{port}/");
+    h.run();
+    h.get_by_label(&format!("{}  Check", vyron_ui::icons::SHIELD))
+        .click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().web_security.data.is_none()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    {
+        let report = h
+            .state()
+            .web_security
+            .data
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(report.page.status, 200);
+    }
+    h.get_by_label("Content-Security-Policy");
+    h.get_by_label("Cookie “session”");
+    h.get_by_label("without HttpOnly, SameSite");
+    h.get_by_label("gives away Server: nginx/1.18.0");
+    h.get_by_label_contains("add_header X-Frame-Options \"SAMEORIGIN\" always;");
+    // The configuration for another server.
+    h.get_by_label("Caddy").click();
+    h.run();
+    h.get_by_label_contains("X-Frame-Options \"SAMEORIGIN\"\n");
+    h.get_by_label_contains("-Server");
+    // What the model says.
+    h.state_mut().web_security.ai =
+        Some(vyron_ui::ai_job::AiJob::answered("Start with the **CSP**."));
+    h.run();
+    h.get_by_label_contains("Start with the");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().web_security.open);
+}

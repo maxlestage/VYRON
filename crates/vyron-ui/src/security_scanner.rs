@@ -175,7 +175,7 @@ fn severity_name(severity: Severity, t: &Strings) -> &'static str {
 }
 
 /// The colour of a grade.
-fn grade_colour(grade: char, colors: &Palette) -> Color32 {
+pub(crate) fn grade_colour(grade: char, colors: &Palette) -> Color32 {
     match grade {
         'A' => colors.success,
         'B' => mix(colors.success, colors.warning, 0.5),

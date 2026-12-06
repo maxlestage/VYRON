@@ -846,5 +846,12 @@ test "Decoder is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("les JWT lus et vérifiés, les empreintes reconnues") "French")
   assert(client.get("/en/roadmap").body.contains("Decoder: encodings taken off layer by layer, JWTs checked") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("las capas de codificación caen una a una") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Security Scanner and Decoder;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Security Scanner, Decoder") "the FAQ knows it")
+end
+
+test "Web Security Check is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("avec la configuration nginx, Apache ou Caddy qui corrige") "French")
+  assert(client.get("/en/roadmap").body.contains("Web Security Check: the security headers, cookies and CORS of a site graded") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("una puntuación de A a F y la configuración lista para copiar") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Decoder and Web Security Check;") "the FAQ knows it")
 end

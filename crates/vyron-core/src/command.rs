@@ -271,6 +271,9 @@ pub enum CommandId {
     /// Opens the Decoder: layers of encoding taken off, JSON Web Tokens read and
     /// checked, hashes recognised.
     ShowDecoder,
+    /// Opens the Web Security Check: the security headers, cookies and CORS of a
+    /// site of one's own, and the configuration that fixes them.
+    ShowWebSecurity,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -355,7 +358,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 158] = [
+    pub const ALL: [CommandId; 159] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -476,6 +479,7 @@ impl CommandId {
         CommandId::ShowDatabaseStudio,
         CommandId::ShowSecurityScanner,
         CommandId::ShowDecoder,
+        CommandId::ShowWebSecurity,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -639,6 +643,7 @@ impl CommandId {
             CommandId::ShowDatabaseStudio => "tools.database_studio",
             CommandId::ShowSecurityScanner => "tools.security_scanner",
             CommandId::ShowDecoder => "tools.decoder",
+            CommandId::ShowWebSecurity => "tools.web_security",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

@@ -68,6 +68,7 @@ pub mod timeline;
 pub mod tours;
 pub mod unicode_guard;
 pub mod view;
+pub mod web_security;
 pub mod work_journal;
 pub mod workbench;
 pub mod workspaces;

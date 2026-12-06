@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 158],
+    pub commands: [&'static str; 159],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2850,6 +2850,98 @@ pub struct Strings {
     pub dc_ai_system: &'static str,
     /// Guide: the Decoder.
     pub gi_decoder: &'static str,
+    /// Web Security Check: window title.
+    pub ws_title: &'static str,
+    /// Web Security Check: what it does.
+    pub ws_intro: &'static str,
+    /// Web Security Check: hint of the address.
+    pub ws_url_hint: &'static str,
+    /// Web Security Check: the button that checks.
+    pub ws_check: &'static str,
+    /// Web Security Check: while loading.
+    pub ws_checking: &'static str,
+    /// Web Security Check: {} = why the page could not be loaded.
+    pub ws_failed: &'static str,
+    /// Web Security Check: {} problems, {} to improve, {} good.
+    pub ws_summary: &'static str,
+    /// Web Security Check: label of the score.
+    pub ws_score: &'static str,
+    /// Web Security Check: title of the redirects.
+    pub ws_chain: &'static str,
+    /// Web Security Check: title of the configuration.
+    pub ws_fix_title: &'static str,
+    /// Web Security Check: nothing to add to the configuration.
+    pub ws_fix_none: &'static str,
+    /// Web Security Check: copies the configuration.
+    pub ws_copy: &'static str,
+    /// Web Security Check: after the configuration is copied.
+    pub ws_copied: &'static str,
+    /// Web Security Check: the AI button.
+    pub ws_ai: &'static str,
+    /// Web Security Check: instructions given to the model.
+    pub ws_ai_system: &'static str,
+    /// Web Security Check: a header is missing.
+    pub ws_missing: &'static str,
+    /// Web Security Check: {} = the weakness in a header.
+    pub ws_weak: &'static str,
+    /// Web Security Check: CSP only reported.
+    pub ws_report_only: &'static str,
+    /// Web Security Check: {} = the flags a cookie lacks.
+    pub ws_flags: &'static str,
+    /// Web Security Check: {} = what is given away.
+    pub ws_disclosed: &'static str,
+    /// Web Security Check: {} = a cookie's name.
+    pub ws_cookie: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_https: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_https: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_redirect: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_redirect: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_hsts: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_hsts: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_csp: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_csp: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_frame: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_frame: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_nosniff: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_nosniff: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_referrer: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_referrer: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_permissions: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_permissions: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_isolation: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_isolation: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_cors: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_cors: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_cookie: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_cookie: &'static str,
+    /// Web Security Check: check title.
+    pub ws_c_disclosure: &'static str,
+    /// Web Security Check: advice.
+    pub ws_a_disclosure: &'static str,
+    /// Guide: Web Security Check.
+    pub gi_web_security: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -3317,6 +3409,7 @@ pub static FR: Strings = Strings {
         "Database Studio : bases de données SQLite et PostgreSQL",
         "Security Scanner : les failles du code du projet",
         "Decoder : décoder, lire un JWT, reconnaître une empreinte",
+        "Web Security Check : les en-têtes de sécurité d'un site",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4845,6 +4938,52 @@ Alt+Maj+glisser : sélection en colonne
     dc_ai_hint: "Le texte est envoyé au modèle choisi dans les réglages de l'IA.",
     dc_ai_system: "Vous aidez un développeur à comprendre une donnée trouvée dans sa propre application : jeton, cookie, en-tête, URL ou valeur encodée. Dites ce que c'est, ce qu'elle contient, si elle expose une information sensible et comment la protéger côté application (durée de vie, stockage, signature, chiffrement). Restez défensif : n'expliquez jamais comment forger, casser ou contourner quoi que ce soit. Répondez brièvement en Markdown, en français.",
     gi_decoder: "Decoder retire les couches d'encodage d'un texte collé, une à une : encodage d'URL, Base64 et Base64URL, hexadécimal, entités HTML, échappements Unicode. Chaque couche se copie ou devient la nouvelle entrée. Un JSON Web Token est lu (en-tête, revendications, dates) et ce qui ne va pas est signalé : pas de signature, expiré, pas encore valide, sans expiration, secret partagé. Une empreinte est reconnue (MD5, SHA-1, SHA-256, bcrypt, Argon2…) avec ce qu'elle vaut pour des mots de passe, un nombre est lu comme une date, et les empreintes du texte sont calculées. Le texte s'encode aussi dans chaque format. Tout se calcule sur votre machine ; seul le bouton de l'IA envoie le texte au modèle, pour expliquer ce qu'il contient et comment le protéger.",
+    ws_title: "Web Security Check",
+    ws_intro: "L'adresse d'un site à vous est chargée une fois, comme le ferait un navigateur : HTTPS, en-têtes de sécurité, cookies, CORS et versions dévoilées sont vérifiés, avec la configuration qui corrige ce qui manque. Vérifiez seulement des sites que vous gérez ou que vous avez le droit de tester.",
+    ws_url_hint: "https://votre-site.fr ou http://localhost:3000",
+    ws_check: "Vérifier",
+    ws_checking: "Chargement de la page…",
+    ws_failed: "La page n'a pas pu être chargée : {}",
+    ws_summary: "{} problèmes · {} à améliorer · {} bons",
+    ws_score: "Score",
+    ws_chain: "Chemin suivi",
+    ws_fix_title: "Configuration qui corrige",
+    ws_fix_none: "Aucun en-tête à ajouter.",
+    ws_copy: "Copier",
+    ws_copied: "Configuration copiée.",
+    ws_ai: "Expliquer et prioriser (IA)",
+    ws_ai_system: "Vous aidez un développeur à durcir son propre site web d'après le résultat d'une vérification passive de ses en-têtes. Expliquez simplement ce que chaque problème expose pour les visiteurs, classez les corrections de la plus importante à la moins importante, et donnez la configuration à ajouter pour le serveur indiqué, avec les pièges à éviter (par exemple une CSP qui casse des scripts). Restez défensif : ne donnez jamais de façon d'exploiter ces faiblesses. Répondez en Markdown, en français, sans longueur inutile.",
+    ws_missing: "absent",
+    ws_weak: "faible : {}",
+    ws_report_only: "seulement en Report-Only : rien n'est bloqué",
+    ws_flags: "sans {}",
+    ws_disclosed: "dévoile {}",
+    ws_cookie: "Cookie « {} »",
+    ws_c_https: "HTTPS",
+    ws_a_https: "Sans HTTPS, tout ce qui passe (mots de passe, cookies, pages) se lit et se modifie en route. Servez le site en HTTPS, avec un certificat gratuit de Let's Encrypt si besoin.",
+    ws_c_redirect: "Redirection vers HTTPS",
+    ws_a_redirect: "L'adresse en http:// doit renvoyer (301) vers https://, sinon un visiteur qui tape l'adresse sans https reste en clair.",
+    ws_c_hsts: "HSTS (Strict-Transport-Security)",
+    ws_a_hsts: "Dit au navigateur de ne plus jamais venir en HTTP, ce qui bloque le retour forcé en clair. Une durée d'au moins six mois (max-age=15552000), idéalement un an.",
+    ws_c_csp: "Content-Security-Policy",
+    ws_a_csp: "La meilleure défense contre le XSS : seuls les scripts autorisés s'exécutent. Évitez 'unsafe-inline' et 'unsafe-eval' (utilisez des nonces ou des empreintes), et fermez object-src. Commencez en Report-Only pour ne rien casser, puis appliquez-la.",
+    ws_c_frame: "Protection contre l'encadrement",
+    ws_a_frame: "Sans frame-ancestors ni X-Frame-Options, un autre site peut afficher le vôtre dans un cadre invisible et faire cliquer vos visiteurs à leur insu (clickjacking).",
+    ws_c_nosniff: "X-Content-Type-Options",
+    ws_a_nosniff: "nosniff empêche le navigateur de deviner le type d'un fichier, et d'exécuter comme script un fichier envoyé par un utilisateur.",
+    ws_c_referrer: "Referrer-Policy",
+    ws_a_referrer: "Décide ce que les autres sites apprennent de l'adresse d'où vient le visiteur ; strict-origin-when-cross-origin évite de transmettre des chemins ou des jetons dans l'URL.",
+    ws_c_permissions: "Permissions-Policy",
+    ws_a_permissions: "Coupe la caméra, le micro, la géolocalisation et le reste pour les fonctions dont le site n'a pas besoin, y compris dans les cadres tiers.",
+    ws_c_isolation: "Isolation (Cross-Origin-Opener-Policy)",
+    ws_a_isolation: "same-origin sépare la page des fenêtres ouvertes par d'autres sites, ce qui les empêche de la manipuler et limite les fuites entre onglets.",
+    ws_c_cors: "CORS",
+    ws_a_cors: "La page a répondu à une origine inconnue en l'autorisant. Ne renvoyez dans Access-Control-Allow-Origin que des origines d'une liste fixe, et jamais * ou l'origine reçue avec Allow-Credentials.",
+    ws_c_cookie: "Cookies",
+    ws_a_cookie: "Secure garde le cookie hors du HTTP en clair, HttpOnly le cache au JavaScript (donc à un XSS), SameSite=Lax ou Strict le retient sur les requêtes venues d'autres sites (CSRF).",
+    ws_c_disclosure: "Versions dévoilées",
+    ws_a_disclosure: "Annoncer le serveur et sa version aide à trouver les failles connues de cette version. Masquez-les (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) et tenez-les à jour.",
+    gi_web_security: "Web Security Check charge une fois l'adresse d'un site à vous, comme un navigateur, en suivant ses redirections : rien n'est envoyé d'autre qu'une visite ordinaire. Il vérifie HTTPS et la redirection depuis http://, HSTS et sa durée, la Content-Security-Policy et ses faiblesses (unsafe-inline, unsafe-eval, sources trop larges), la protection contre l'encadrement, nosniff, Referrer-Policy, Permissions-Policy, l'isolation entre fenêtres, CORS (une origine inconnue est-elle acceptée ?), les drapeaux Secure, HttpOnly et SameSite de chaque cookie et les versions que le serveur dévoile. Un score de A à F résume le tout, et la configuration qui corrige s'écrit pour nginx, Apache, Caddy, Express (helmet) ou un fichier _headers, prête à copier. L'IA explique ce que chaque problème expose et dans quel ordre corriger. Marche aussi sur localhost pendant le développement.",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -5134,6 +5273,7 @@ pub static EN: Strings = Strings {
         "Database Studio: SQLite and PostgreSQL Databases",
         "Security Scanner: Weaknesses in the Project's Code",
         "Decoder: Decode, Read a JWT, Recognise a Hash",
+        "Web Security Check: a Site's Security Headers",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -6662,6 +6802,52 @@ Escape: back to one caret",
     dc_ai_hint: "The text is sent to the model chosen in the AI settings.",
     dc_ai_system: "You help a developer understand a piece of data found in their own application: a token, cookie, header, URL or encoded value. Say what it is, what it holds, whether it exposes something sensitive and how to protect it in the application (lifetime, storage, signature, encryption). Stay defensive: never explain how to forge, break or get around anything. Answer briefly in Markdown, in English.",
     gi_decoder: "The Decoder takes the layers of encoding off a pasted text, one by one: URL encoding, Base64 and Base64URL, hexadecimal, HTML entities, Unicode escapes. Each layer can be copied or become the new input. A JSON Web Token is read (header, claims, dates) and what is wrong is flagged: no signature, expired, not valid yet, no expiry, shared secret. A hash is recognised (MD5, SHA-1, SHA-256, bcrypt, Argon2…) with what it is worth for passwords, a number is read as a date, and the hashes of the text are worked out. The text can also be encoded in each format. Everything is worked out on your machine; only the AI button sends the text to the model, to explain what it holds and how to protect it.",
+    ws_title: "Web Security Check",
+    ws_intro: "The address of a site of yours is loaded once, as a browser would: HTTPS, security headers, cookies, CORS and versions given away are checked, with the configuration that fixes what is missing. Only check sites you run or are allowed to test.",
+    ws_url_hint: "https://your-site.com or http://localhost:3000",
+    ws_check: "Check",
+    ws_checking: "Loading the page…",
+    ws_failed: "The page could not be loaded: {}",
+    ws_summary: "{} problems · {} to improve · {} good",
+    ws_score: "Score",
+    ws_chain: "Path followed",
+    ws_fix_title: "Configuration that fixes it",
+    ws_fix_none: "No header to add.",
+    ws_copy: "Copy",
+    ws_copied: "Configuration copied.",
+    ws_ai: "Explain and prioritise (AI)",
+    ws_ai_system: "You help a developer harden their own web site from the result of a passive check of its headers. Explain simply what each problem exposes visitors to, rank the fixes from most to least important, and give the configuration to add for the server named, with the traps to avoid (a CSP that breaks scripts, for example). Stay defensive: never give a way to exploit these weaknesses. Answer in Markdown, in English, without needless length.",
+    ws_missing: "missing",
+    ws_weak: "weak: {}",
+    ws_report_only: "Report-Only: nothing is blocked",
+    ws_flags: "without {}",
+    ws_disclosed: "gives away {}",
+    ws_cookie: "Cookie “{}”",
+    ws_c_https: "HTTPS",
+    ws_a_https: "Without HTTPS, everything sent (passwords, cookies, pages) can be read and changed on the way. Serve the site over HTTPS, with a free Let's Encrypt certificate if needed.",
+    ws_c_redirect: "Redirect to HTTPS",
+    ws_a_redirect: "The http:// address must send (301) to https://, or a visitor who types the address without https stays unencrypted.",
+    ws_c_hsts: "HSTS (Strict-Transport-Security)",
+    ws_a_hsts: "Tells the browser never to come over HTTP again, which stops being forced back to plain text. At least six months (max-age=15552000), ideally a year.",
+    ws_c_csp: "Content-Security-Policy",
+    ws_a_csp: "The best defence against XSS: only the scripts allowed run. Avoid 'unsafe-inline' and 'unsafe-eval' (use nonces or hashes), and close object-src. Start in Report-Only to break nothing, then enforce it.",
+    ws_c_frame: "Framing protection",
+    ws_a_frame: "Without frame-ancestors or X-Frame-Options, another site can show yours in an invisible frame and make your visitors click without knowing (clickjacking).",
+    ws_c_nosniff: "X-Content-Type-Options",
+    ws_a_nosniff: "nosniff stops the browser guessing a file's type, and running as a script a file a user uploaded.",
+    ws_c_referrer: "Referrer-Policy",
+    ws_a_referrer: "Decides what other sites learn of the address the visitor comes from; strict-origin-when-cross-origin avoids passing paths or tokens in the URL.",
+    ws_c_permissions: "Permissions-Policy",
+    ws_a_permissions: "Turns off the camera, microphone, geolocation and the rest for the features the site does not need, third-party frames included.",
+    ws_c_isolation: "Isolation (Cross-Origin-Opener-Policy)",
+    ws_a_isolation: "same-origin keeps the page apart from windows opened by other sites, which stops them handling it and limits leaks between tabs.",
+    ws_c_cors: "CORS",
+    ws_a_cors: "The page answered an unknown origin by allowing it. Only send back in Access-Control-Allow-Origin origins from a fixed list, and never * or the origin received with Allow-Credentials.",
+    ws_c_cookie: "Cookies",
+    ws_a_cookie: "Secure keeps the cookie off plain HTTP, HttpOnly hides it from JavaScript (so from an XSS), SameSite=Lax or Strict holds it back on requests from other sites (CSRF).",
+    ws_c_disclosure: "Versions given away",
+    ws_a_disclosure: "Announcing the server and its version helps find the known flaws of that version. Hide them (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) and keep them up to date.",
+    gi_web_security: "Web Security Check loads the address of a site of yours once, as a browser would, following its redirects: nothing more than an ordinary visit is sent. It checks HTTPS and the redirect from http://, HSTS and its lifetime, the Content-Security-Policy and its weaknesses (unsafe-inline, unsafe-eval, sources too wide), framing protection, nosniff, Referrer-Policy, Permissions-Policy, isolation between windows, CORS (is an unknown origin let in?), the Secure, HttpOnly and SameSite flags of each cookie and the versions the server gives away. A score from A to F sums it up, and the configuration that fixes it is written for nginx, Apache, Caddy, Express (helmet) or a _headers file, ready to copy. The AI explains what each problem exposes and in which order to fix them. Works on localhost during development too.",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -6951,6 +7137,7 @@ pub static ES: Strings = Strings {
         "Database Studio: bases de datos SQLite y PostgreSQL",
         "Security Scanner: las debilidades del código del proyecto",
         "Decoder: decodificar, leer un JWT, reconocer un hash",
+        "Web Security Check: las cabeceras de seguridad de un sitio",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -8479,6 +8666,52 @@ Esc: volver a un solo cursor",
     dc_ai_hint: "El texto se envía al modelo elegido en los ajustes de la IA.",
     dc_ai_system: "Ayudas a un desarrollador a entender un dato encontrado en su propia aplicación: token, cookie, cabecera, URL o valor codificado. Di qué es, qué contiene, si expone información sensible y cómo protegerlo en la aplicación (duración, almacenamiento, firma, cifrado). Sé defensivo: nunca expliques cómo falsificar, romper o eludir nada. Responde brevemente en Markdown, en español.",
     gi_decoder: "Decoder quita una a una las capas de codificación de un texto pegado: codificación URL, Base64 y Base64URL, hexadecimal, entidades HTML, escapes Unicode. Cada capa se copia o pasa a ser la nueva entrada. Un JSON Web Token se lee (cabecera, claims, fechas) y se señala lo que falla: sin firma, caducado, aún no válido, sin caducidad, secreto compartido. Se reconoce un hash (MD5, SHA-1, SHA-256, bcrypt, Argon2…) con lo que vale para contraseñas, un número se lee como fecha y se calculan los hashes del texto. El texto también se codifica en cada formato. Todo se calcula en tu máquina; solo el botón de la IA envía el texto al modelo, para explicar qué contiene y cómo protegerlo.",
+    ws_title: "Web Security Check",
+    ws_intro: "La dirección de un sitio tuyo se carga una vez, como lo haría un navegador: se comprueban HTTPS, cabeceras de seguridad, cookies, CORS y versiones reveladas, con la configuración que corrige lo que falta. Comprueba solo sitios que gestionas o que tienes derecho a probar.",
+    ws_url_hint: "https://tu-sitio.es o http://localhost:3000",
+    ws_check: "Comprobar",
+    ws_checking: "Cargando la página…",
+    ws_failed: "No se pudo cargar la página: {}",
+    ws_summary: "{} problemas · {} a mejorar · {} correctos",
+    ws_score: "Puntuación",
+    ws_chain: "Camino seguido",
+    ws_fix_title: "Configuración que lo corrige",
+    ws_fix_none: "Ninguna cabecera que añadir.",
+    ws_copy: "Copiar",
+    ws_copied: "Configuración copiada.",
+    ws_ai: "Explicar y priorizar (IA)",
+    ws_ai_system: "Ayudas a un desarrollador a reforzar su propio sitio web a partir del resultado de una comprobación pasiva de sus cabeceras. Explica con sencillez a qué expone cada problema a los visitantes, ordena los arreglos del más al menos importante y da la configuración que añadir para el servidor indicado, con las trampas que evitar (por ejemplo una CSP que rompe scripts). Sé defensivo: nunca des una forma de explotar estas debilidades. Responde en Markdown, en español, sin extenderte de más.",
+    ws_missing: "ausente",
+    ws_weak: "débil: {}",
+    ws_report_only: "solo en Report-Only: no se bloquea nada",
+    ws_flags: "sin {}",
+    ws_disclosed: "revela {}",
+    ws_cookie: "Cookie «{}»",
+    ws_c_https: "HTTPS",
+    ws_a_https: "Sin HTTPS, todo lo que pasa (contraseñas, cookies, páginas) se puede leer y modificar por el camino. Sirve el sitio en HTTPS, con un certificado gratuito de Let's Encrypt si hace falta.",
+    ws_c_redirect: "Redirección a HTTPS",
+    ws_a_redirect: "La dirección http:// debe redirigir (301) a https://, o un visitante que escribe la dirección sin https se queda sin cifrar.",
+    ws_c_hsts: "HSTS (Strict-Transport-Security)",
+    ws_a_hsts: "Indica al navegador que no vuelva nunca por HTTP, lo que impide forzar la vuelta al texto plano. Al menos seis meses (max-age=15552000), mejor un año.",
+    ws_c_csp: "Content-Security-Policy",
+    ws_a_csp: "La mejor defensa contra el XSS: solo se ejecutan los scripts permitidos. Evita 'unsafe-inline' y 'unsafe-eval' (usa nonces o hashes) y cierra object-src. Empieza en Report-Only para no romper nada y luego aplícala.",
+    ws_c_frame: "Protección contra el enmarcado",
+    ws_a_frame: "Sin frame-ancestors ni X-Frame-Options, otro sitio puede mostrar el tuyo en un marco invisible y hacer que tus visitantes hagan clic sin saberlo (clickjacking).",
+    ws_c_nosniff: "X-Content-Type-Options",
+    ws_a_nosniff: "nosniff impide que el navegador adivine el tipo de un archivo y ejecute como script un archivo subido por un usuario.",
+    ws_c_referrer: "Referrer-Policy",
+    ws_a_referrer: "Decide qué aprenden otros sitios de la dirección de la que viene el visitante; strict-origin-when-cross-origin evita transmitir rutas o tokens de la URL.",
+    ws_c_permissions: "Permissions-Policy",
+    ws_a_permissions: "Desactiva la cámara, el micrófono, la geolocalización y lo demás para las funciones que el sitio no necesita, marcos de terceros incluidos.",
+    ws_c_isolation: "Aislamiento (Cross-Origin-Opener-Policy)",
+    ws_a_isolation: "same-origin separa la página de las ventanas abiertas por otros sitios, lo que les impide manipularla y limita las fugas entre pestañas.",
+    ws_c_cors: "CORS",
+    ws_a_cors: "La página respondió a un origen desconocido autorizándolo. Devuelve en Access-Control-Allow-Origin solo orígenes de una lista fija, y nunca * ni el origen recibido con Allow-Credentials.",
+    ws_c_cookie: "Cookies",
+    ws_a_cookie: "Secure mantiene la cookie fuera del HTTP sin cifrar, HttpOnly la oculta a JavaScript (y por tanto a un XSS), SameSite=Lax o Strict la retiene en las peticiones de otros sitios (CSRF).",
+    ws_c_disclosure: "Versiones reveladas",
+    ws_a_disclosure: "Anunciar el servidor y su versión ayuda a encontrar los fallos conocidos de esa versión. Ocúltalos (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) y mantenlos al día.",
+    gi_web_security: "Web Security Check carga una vez la dirección de un sitio tuyo, como un navegador, siguiendo sus redirecciones: no se envía nada más que una visita normal. Comprueba HTTPS y la redirección desde http://, HSTS y su duración, la Content-Security-Policy y sus debilidades (unsafe-inline, unsafe-eval, fuentes demasiado amplias), la protección contra el enmarcado, nosniff, Referrer-Policy, Permissions-Policy, el aislamiento entre ventanas, CORS (¿se acepta un origen desconocido?), los indicadores Secure, HttpOnly y SameSite de cada cookie y las versiones que revela el servidor. Una puntuación de A a F lo resume, y la configuración que lo corrige se escribe para nginx, Apache, Caddy, Express (helmet) o un archivo _headers, lista para copiar. La IA explica a qué expone cada problema y en qué orden corregirlo. También funciona en localhost durante el desarrollo.",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",

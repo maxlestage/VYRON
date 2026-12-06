@@ -41,6 +41,9 @@
 //!   history counted, and what to do about it (Repo Weight).
 //! - [`decoder`]: what a string holds, layer after layer, the claims of a
 //!   JSON Web Token, the kind of a hash, the hashes of a text (Decoder).
+//! - [`websec`]: what one of its web sites tells browsers about protecting
+//!   its visitors: HTTPS, security headers, cookies, CORS, and the
+//!   configuration that fixes what is missing (Web Security Check).
 //! - [`security`]: the weaknesses of its own code, each with its CWE and
 //!   its category of the OWASP Top 10, and a score (Security Scanner).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
@@ -71,6 +74,7 @@ pub mod security;
 pub mod test_radar;
 pub mod tours;
 pub mod unicode;
+pub mod websec;
 
 use std::path::{Path, PathBuf};
 

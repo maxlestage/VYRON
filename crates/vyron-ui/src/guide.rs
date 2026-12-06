@@ -330,6 +330,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowDecoder],
     },
     Topic {
+        icon: icons::GLOBE,
+        title: |t| t.ws_title,
+        intro: |t| t.gi_web_security,
+        commands: &[C::ShowWebSecurity],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,
