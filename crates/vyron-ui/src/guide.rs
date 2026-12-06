@@ -246,6 +246,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowKnowledgeMap],
     },
     Topic {
+        icon: icons::LOGS,
+        title: |t| t.ll_title,
+        intro: |t| t.gi_log_lens,
+        commands: &[C::ShowLogLens],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

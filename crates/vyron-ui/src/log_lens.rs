@@ -1,0 +1,926 @@
+//! Log Lens: a log file made readable (`vyron-insight`). Its entries with
+//! their level, time and message; filtered by level, text, kind of message
+//! or period; similar messages grouped; the file followed as it grows.
+
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{
+    Align, Color32, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, pos2,
+    vec2,
+};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_insight::logs::{Entry, Level, Log, Tail};
+
+/// How often a followed file is read again.
+const FOLLOW_EVERY: Duration = Duration::from_millis(500);
+/// The height of a row of the list.
+const ROW: f32 = 20.0;
+
+/// What reading a file gives.
+type Loaded = (PathBuf, Result<(Tail, Log), String>);
+
+/// The filters a list was made for: the text, the levels, the pattern,
+/// the period, and how many entries the log had.
+type Filters = (String, [bool; 7], Option<String>, Option<(i64, i64)>, usize);
+
+/// What the list shows, and for which filters it was made.
+#[derive(Default)]
+struct Shown {
+    key: Option<Filters>,
+    entries: Vec<usize>,
+}
+
+/// The Log Lens window.
+pub struct LogLensState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The file read.
+    pub path: Option<PathBuf>,
+    /// What it holds.
+    pub log: Option<Log>,
+    /// Where its reading stands, to follow it.
+    pub tail: Option<Tail>,
+    /// Why it could not be read.
+    pub error: Option<String>,
+    /// Whether it is followed as it grows.
+    pub follow: bool,
+    /// The levels shown, as [`Level::ALL`], then the entries without one.
+    pub levels: [bool; 7],
+    /// Only the entries whose text holds this (any case).
+    pub search: String,
+    /// Similar messages grouped, instead of every entry.
+    pub grouped: bool,
+    /// Only the entries of this pattern.
+    pub pattern: Option<String>,
+    /// Only the entries of this period: times when the log has them, else
+    /// positions in the list.
+    pub range: Option<(i64, i64)>,
+    /// The entry chosen (index in the log).
+    pub selected: Option<usize>,
+    /// The log files of the project.
+    pub candidates: Vec<PathBuf>,
+    job: Option<Receiver<Loaded>>,
+    scan: Option<Receiver<Vec<PathBuf>>>,
+    last_read: Option<Instant>,
+    shown: Shown,
+}
+
+impl Default for LogLensState {
+    fn default() -> Self {
+        LogLensState {
+            open: false,
+            path: None,
+            log: None,
+            tail: None,
+            error: None,
+            follow: false,
+            levels: [true; 7],
+            search: String::new(),
+            grouped: false,
+            pattern: None,
+            range: None,
+            selected: None,
+            candidates: Vec::new(),
+            job: None,
+            scan: None,
+            last_read: None,
+            shown: Shown::default(),
+        }
+    }
+}
+
+impl LogLensState {
+    /// Whether a file is being read.
+    pub fn reading(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// The entries shown, as indexes in the log.
+    pub fn shown(&mut self) -> &[usize] {
+        let Some(log) = &self.log else {
+            return &[];
+        };
+        let key = (
+            self.search.to_lowercase(),
+            self.levels,
+            self.pattern.clone(),
+            self.range,
+            log.entries.len(),
+        );
+        if self.shown.key.as_ref() != Some(&key) {
+            let timed = log.span().is_some();
+            self.shown.entries = (0..log.entries.len())
+                .filter(|&i| {
+                    let e = &log.entries[i];
+                    keeps(e, &key.0, &self.levels)
+                        && self.pattern.as_ref().is_none_or(|p| &e.template() == p)
+                        && self.range.is_none_or(|(lo, hi)| {
+                            let at = if timed { e.time } else { Some(i as i64) };
+                            at.is_some_and(|t| t >= lo && t <= hi)
+                        })
+                })
+                .collect();
+            self.shown.key = Some(key);
+        }
+        &self.shown.entries
+    }
+}
+
+/// Whether an entry passes the level and text filters (`search` in lower
+/// case).
+fn keeps(e: &Entry, search: &str, levels: &[bool; 7]) -> bool {
+    levels[e.level.map_or(6, Level::index)]
+        && (search.is_empty() || e.text.to_lowercase().contains(search))
+}
+
+impl Workbench {
+    /// Opens Log Lens: on the file in the editor when it is a log, else
+    /// on the one read before, else on the first log of the project.
+    pub(crate) fn show_log_lens(&mut self) {
+        self.log_lens.open = true;
+        let active = self.active_document().and_then(|d| d.path.clone());
+        if let Some(path) = active.filter(|p| vyron_insight::logs::is_log(p)) {
+            self.load_log(path);
+        } else if let Some(path) = self.log_lens.path.clone() {
+            self.load_log(path);
+        }
+        self.scan_logs();
+    }
+
+    /// Looks for the log files of the project, in the background.
+    fn scan_logs(&mut self) {
+        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+            return;
+        };
+        let exclude = self.exclude.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-log-files".into())
+            .spawn(move || {
+                let stop = std::sync::atomic::AtomicBool::new(false);
+                let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
+                let mut logs: Vec<PathBuf> = files
+                    .into_iter()
+                    .filter(|f| vyron_insight::logs::is_log(f))
+                    .map(|f| root.join(f))
+                    .collect();
+                logs.sort();
+                logs.truncate(200);
+                let _ = tx.send(logs);
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        self.log_lens.scan = Some(rx);
+    }
+
+    /// Reads a log file, in the background.
+    pub(crate) fn load_log(&mut self, path: PathBuf) {
+        if self.log_lens.path.as_ref() != Some(&path) {
+            self.log_lens.selected = None;
+            self.log_lens.pattern = None;
+            self.log_lens.range = None;
+        }
+        self.log_lens.path = Some(path.clone());
+        self.log_lens.error = None;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-log-lens".into())
+            .spawn(move || {
+                let read = Tail::open(&path)
+                    .map(|(tail, text)| {
+                        let log = Log::parse(&text, 0);
+                        (tail, log)
+                    })
+                    .map_err(|e| e.to_string());
+                let _ = tx.send((path, read));
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        self.log_lens.job = Some(rx);
+    }
+
+    /// Takes what was read; reads what the followed file gained.
+    pub(crate) fn log_lens_poll(&mut self) {
+        let state = &mut self.log_lens;
+        if let Some(rx) = &state.scan
+            && let Ok(found) = rx.try_recv()
+        {
+            state.scan = None;
+            state.candidates = found;
+            if state.path.is_none()
+                && state.job.is_none()
+                && let Some(first) = state.candidates.first().cloned()
+            {
+                self.load_log(first);
+                return;
+            }
+        }
+        let state = &mut self.log_lens;
+        if let Some(rx) = &state.job
+            && let Ok((path, read)) = rx.try_recv()
+        {
+            state.job = None;
+            if state.path.as_ref() == Some(&path) {
+                match read {
+                    Ok((tail, log)) => {
+                        state.tail = Some(tail);
+                        state.log = Some(log);
+                        state.shown = Shown::default();
+                        state.last_read = Some(Instant::now());
+                    }
+                    Err(e) => {
+                        state.error = Some(e);
+                        state.log = None;
+                        state.tail = None;
+                    }
+                }
+            }
+        }
+        let state = &mut self.log_lens;
+        if !(state.open && state.follow) || state.job.is_some() {
+            return;
+        }
+        if state.last_read.is_some_and(|t| t.elapsed() < FOLLOW_EVERY) {
+            return;
+        }
+        state.last_read = Some(Instant::now());
+        let (Some(tail), Some(log)) = (state.tail.as_mut(), state.log.as_mut()) else {
+            return;
+        };
+        match tail.read_new() {
+            Ok(Some((text, first))) => {
+                if !text.is_empty() {
+                    log.append(&text, first);
+                }
+            }
+            Ok(None) => {
+                let path = tail.path.clone();
+                let t = self.strings();
+                self.say(vyron_core::log::Level::Info, t.ll_reloaded.to_owned());
+                self.load_log(path);
+            }
+            Err(e) => state.error = Some(e.to_string()),
+        }
+    }
+}
+
+/// The colour of a level; the last is for the entries without one.
+pub fn level_colour(level: Option<Level>, colors: &Palette) -> Color32 {
+    match level {
+        Some(Level::Trace) => mix(colors.surface, colors.text_muted, 0.7),
+        Some(Level::Debug) => mix(colors.text_muted, colors.info, 0.4),
+        Some(Level::Info) => colors.info,
+        Some(Level::Warn) => colors.warning,
+        Some(Level::Error) => colors.error,
+        Some(Level::Fatal) => mix(colors.error, Color32::from_rgb(200, 60, 200), 0.35),
+        None => mix(colors.surface, colors.text_muted, 0.45),
+    }
+}
+
+/// A time, as a clock: `12:04:31.250`, with the date when asked.
+pub fn clock(ms: i64, date: bool) -> String {
+    let secs = ms.div_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let s = secs.rem_euclid(86_400);
+    let hms = format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        s / 3600,
+        s / 60 % 60,
+        s % 60,
+        ms.rem_euclid(1000)
+    );
+    if !date {
+        return hms;
+    }
+    // Civil date from days (Howard Hinnant).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    format!("{m:02}-{d:02} {hms}")
+}
+
+/// The name of a file.
+fn name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// What the window asks the workbench to do.
+#[derive(Default)]
+struct Asked {
+    load: Option<PathBuf>,
+    pick: bool,
+    goto: Option<usize>,
+}
+
+/// The window of Log Lens.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.log_lens.open {
+        return;
+    }
+    if wb.log_lens.follow {
+        ctx.request_repaint_after(FOLLOW_EVERY);
+    }
+    let active = wb.active_document().and_then(|d| d.path.clone());
+    let mut asked = Asked::default();
+    let subtitle = match &wb.log_lens.log {
+        Some(log) => fill(
+            t.ll_summary,
+            &[
+                &log.entries.len(),
+                &wb.log_lens.tail.as_ref().map_or(0, |t| t.line),
+            ],
+        ),
+        None => String::new(),
+    };
+    let state = &mut wb.log_lens;
+    let header = modal::show(
+        ctx,
+        "vyron-log-lens",
+        t,
+        colors,
+        (crate::icons::LOGS, t.ll_title, &subtitle),
+        (1200.0, 760.0),
+        Some(t.pw_refresh),
+        |ui| {
+            ui.label(
+                RichText::new(t.ll_intro)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.add_space(4.0);
+            toolbar(ui, state, active.as_deref(), t, &mut asked);
+            if let Some(e) = &state.error {
+                ui.label(RichText::new(e).color(colors.error));
+            }
+            if state.log.is_none() {
+                if state.reading() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
+                    });
+                } else if state.path.is_none() {
+                    ui.add_space(20.0);
+                    ui.label(RichText::new(t.ll_no_file).color(colors.text_muted));
+                }
+                return;
+            }
+            if state.tail.as_ref().is_some_and(|t| t.cut) {
+                ui.label(RichText::new(t.ll_cut).size(11.5).color(colors.warning));
+            }
+            filters(ui, state, t, colors);
+            histogram(ui, state, t, colors);
+            ui.add_space(4.0);
+            let details = state.selected.is_some() && !state.grouped;
+            let avail = ui.available_height() - if details { 190.0 } else { 0.0 };
+            if state.grouped {
+                patterns(ui, state, avail, t, colors);
+            } else {
+                list(ui, state, avail, t, colors);
+            }
+            if details {
+                detail(ui, state, t, colors, &mut asked);
+            }
+        },
+    );
+    if header.refresh
+        && let Some(path) = wb.log_lens.path.clone()
+    {
+        wb.load_log(path);
+    }
+    if let Some(path) = asked.load {
+        wb.load_log(path);
+    }
+    if asked.pick {
+        let folder = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+        if let Some(path) = wb.dialogs.open_file(folder.as_deref()) {
+            wb.load_log(path);
+        }
+    }
+    if let Some(line) = asked.goto
+        && let Some(path) = wb.log_lens.path.clone()
+    {
+        wb.log_lens.open = false;
+        wb.open_at(path, line, 0);
+    } else if header.close {
+        wb.log_lens.open = false;
+        wb.focus_editor = true;
+    }
+}
+
+/// The file, following it, the filter.
+fn toolbar(
+    ui: &mut Ui,
+    state: &mut LogLensState,
+    active: Option<&Path>,
+    t: &Strings,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        let current = state.path.as_deref().map(name).unwrap_or_default();
+        let mut choices: Vec<PathBuf> = Vec::new();
+        if let Some(a) = active {
+            choices.push(a.to_path_buf());
+        }
+        for c in &state.candidates {
+            if !choices.contains(c) {
+                choices.push(c.clone());
+            }
+        }
+        egui::ComboBox::from_id_salt("vyron-log-lens-file")
+            .selected_text(current)
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for c in &choices {
+                    let on = state.path.as_ref() == Some(c);
+                    if ui
+                        .selectable_label(on, name(c))
+                        .on_hover_text(c.display().to_string())
+                        .clicked()
+                        && !on
+                    {
+                        asked.load = Some(c.clone());
+                    }
+                }
+                ui.separator();
+                if ui.button(t.ll_pick).clicked() {
+                    asked.pick = true;
+                }
+            })
+            .response
+            .on_hover_text(t.ll_file);
+        ui.checkbox(&mut state.follow, t.ll_follow)
+            .on_hover_text(t.ll_follow_help);
+        if state.reading() {
+            ui.spinner();
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add(
+                TextEdit::singleline(&mut state.search)
+                    .hint_text(t.ll_search_hint)
+                    .desired_width(260.0),
+            );
+            ui.add_space(8.0);
+            if ui.selectable_label(state.grouped, t.ll_patterns).clicked() {
+                state.grouped = true;
+            }
+            if ui.selectable_label(!state.grouped, t.ll_list).clicked() {
+                state.grouped = false;
+            }
+        });
+    });
+}
+
+/// The levels to show, with how many entries each; the filters set.
+fn filters(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palette) {
+    let Some(log) = &state.log else {
+        return;
+    };
+    let counts = log.counts();
+    let timed = log.span().is_some();
+    ui.horizontal_wrapped(|ui| {
+        for i in 0..7 {
+            if counts[i] == 0 {
+                continue;
+            }
+            let level = Level::ALL.get(i).copied();
+            let colour = level_colour(level, colors);
+            let label = level.map_or(t.ll_other, Level::name);
+            let on = state.levels[i];
+            let text = RichText::new(format!("{label} {}", counts[i]))
+                .size(11.5)
+                .color(if on { colour } else { colors.text_muted });
+            let button = egui::Button::new(text)
+                .fill(if on {
+                    mix(colors.surface, colour, 0.16)
+                } else {
+                    Color32::TRANSPARENT
+                })
+                .stroke(egui::Stroke::new(1.0, mix(colors.surface, colour, 0.4)))
+                .corner_radius(6);
+            if ui.add(button).clicked() {
+                state.levels[i] = !on;
+            }
+        }
+        if let Some(p) = state.pattern.clone() {
+            let short: String = p.chars().take(48).collect();
+            if chip(
+                ui,
+                &fill(t.ll_only, &[&format!("{short} ×")]),
+                colors.accent,
+                colors,
+            )
+            .interact(Sense::click())
+            .on_hover_text(t.ll_clear)
+            .clicked()
+            {
+                state.pattern = None;
+            }
+        }
+        if let Some((lo, hi)) = state.range {
+            let (a, b) = if timed {
+                (clock(lo, false), clock(hi, false))
+            } else {
+                ((lo + 1).to_string(), (hi + 1).to_string())
+            };
+            if chip(
+                ui,
+                &format!("{} ×", fill(t.ll_period, &[&a, &b])),
+                colors.accent,
+                colors,
+            )
+            .interact(Sense::click())
+            .on_hover_text(t.ll_clear)
+            .clicked()
+            {
+                state.range = None;
+            }
+        }
+    });
+}
+
+/// The entries over time (or along the file), a bar per slice, stacked
+/// by level: click one to keep only its period.
+fn histogram(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palette) {
+    let Some(log) = &state.log else {
+        return;
+    };
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 64.0), Sense::click());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 6.0, mix(colors.surface, colors.background, 0.5));
+    let buckets = ((width / 7.0) as usize).clamp(10, 160);
+    let search = state.search.to_lowercase();
+    let levels = state.levels;
+    let pattern = state.pattern.clone();
+    let bars = log.histogram(buckets, |e| {
+        keeps(e, &search, &levels) && pattern.as_ref().is_none_or(|p| &e.template() == p)
+    });
+    let most = bars
+        .iter()
+        .map(|b| b.iter().sum::<usize>())
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let inner = rect.shrink2(vec2(4.0, 6.0));
+    let step = inner.width() / buckets as f32;
+    let span = log.span().filter(|(lo, hi)| hi > lo);
+    let total = log.entries.len() as i64;
+    // The period of a bar: times, or positions in the file.
+    let period = |k: usize| -> (i64, i64) {
+        match span {
+            Some((lo, hi)) => {
+                let w = (hi - lo) as f64 / buckets as f64;
+                (lo + (w * k as f64) as i64, lo + (w * (k + 1) as f64) as i64)
+            }
+            None => (
+                total * k as i64 / buckets as i64,
+                total * (k + 1) as i64 / buckets as i64 - 1,
+            ),
+        }
+    };
+    let range = state.range;
+    let pointer = response.hover_pos();
+    let mut hovered = None;
+    // The worst levels at the bottom, where the eye looks.
+    let order = [5, 4, 3, 2, 1, 0, 6];
+    for (k, bar) in bars.iter().enumerate() {
+        let x = inner.left() + k as f32 * step;
+        let column = Rect::from_min_max(pos2(x, inner.top()), pos2(x + step, inner.bottom()));
+        if let Some((lo, hi)) = range {
+            let (a, b) = period(k);
+            if b >= lo && a <= hi {
+                painter.rect_filled(column, 0.0, mix(colors.surface, colors.accent, 0.18));
+            }
+        }
+        if pointer.is_some_and(|p| column.contains(p)) {
+            hovered = Some(k);
+            painter.rect_filled(column, 2.0, mix(colors.surface, colors.text, 0.06));
+        }
+        let mut y = inner.bottom();
+        for &i in &order {
+            if bar[i] == 0 {
+                continue;
+            }
+            let h = (bar[i] as f32 / most as f32 * inner.height()).max(1.0);
+            let level = Level::ALL.get(i).copied();
+            painter.rect_filled(
+                Rect::from_min_max(pos2(x + 0.5, y - h), pos2(x + step - 0.5, y)),
+                1.0,
+                level_colour(level, colors),
+            );
+            y -= h;
+        }
+    }
+    if let Some(k) = hovered {
+        let (lo, hi) = period(k);
+        let n: usize = bars[k].iter().sum();
+        let (a, b) = if span.is_some() {
+            (clock(lo, false), clock(hi, false))
+        } else {
+            ((lo + 1).to_string(), (hi + 1).to_string())
+        };
+        let response = response
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!(
+                "{}\n{}",
+                fill(t.ll_hist_tip, &[&n, &a, &b]),
+                t.ll_hist_help
+            ));
+        if response.clicked() {
+            state.range = Some((lo, hi));
+        }
+    }
+}
+
+/// The level of an entry, as a small badge.
+fn badge(ui: &mut Ui, level: Option<Level>, t: &Strings, colors: &Palette) {
+    let colour = level_colour(level, colors);
+    let (r, _) = ui.allocate_exact_size(vec2(50.0, 15.0), Sense::hover());
+    ui.painter()
+        .rect_filled(r, 4.0, mix(colors.surface, colour, 0.2));
+    ui.painter().text(
+        r.center(),
+        egui::Align2::CENTER_CENTER,
+        level.map_or(t.ll_other, Level::name),
+        egui::FontId::monospace(10.0),
+        colour,
+    );
+}
+
+/// Every entry shown, one per row.
+fn list(ui: &mut Ui, state: &mut LogLensState, height: f32, t: &Strings, colors: &Palette) {
+    let shown = state.shown().to_vec();
+    let Some(log) = &state.log else {
+        return;
+    };
+    if shown.is_empty() {
+        ui.add_space(12.0);
+        ui.label(RichText::new(t.ll_none).color(colors.text_muted));
+        return;
+    }
+    let span = log.span();
+    let dated = span.is_some_and(|(lo, hi)| hi - lo > 86_400_000);
+    let mut pick = None;
+    ScrollArea::vertical()
+        .id_salt("vyron-log-lens-list")
+        .max_height(height.max(80.0))
+        .auto_shrink([false, false])
+        .stick_to_bottom(state.follow)
+        .show_rows(ui, ROW, shown.len(), |ui, rows| {
+            for &i in &shown[rows] {
+                let e = &log.entries[i];
+                let on = state.selected == Some(i);
+                let row = ui
+                    .horizontal(|ui| {
+                        ui.set_height(ROW - 2.0);
+                        ui.add_sized(
+                            vec2(48.0, ROW - 2.0),
+                            egui::Label::new(
+                                RichText::new((e.line + 1).to_string())
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(colors.text_muted),
+                            ),
+                        );
+                        badge(ui, e.level, t, colors);
+                        let stamp = e.time.map(|ms| clock(ms, dated)).unwrap_or_default();
+                        ui.add_sized(
+                            vec2(if dated { 130.0 } else { 88.0 }, ROW - 2.0),
+                            egui::Label::new(
+                                RichText::new(stamp)
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(colors.text_muted),
+                            ),
+                        );
+                        if e.lines > 1 {
+                            chip(ui, &format!("+{}", e.lines - 1), colors.warning, colors)
+                                .on_hover_text(fill(t.ll_more_lines, &[&(e.lines - 1)]));
+                        }
+                        let text = if e.message.is_empty() {
+                            &e.text
+                        } else {
+                            &e.message
+                        };
+                        let first = text.lines().next().unwrap_or("");
+                        ui.add(
+                            egui::Label::new(RichText::new(first).monospace().size(12.0).color(
+                                if e.level >= Some(Level::Error) {
+                                    level_colour(e.level, colors)
+                                } else {
+                                    colors.text
+                                },
+                            ))
+                            .truncate(),
+                        );
+                    })
+                    .response;
+                let row = ui.interact(row.rect, ui.scope_id().with(("log-row", i)), Sense::click());
+                if on {
+                    ui.painter().rect_filled(
+                        row.rect,
+                        3.0,
+                        mix(Color32::TRANSPARENT, colors.accent, 0.12),
+                    );
+                } else if row.hovered() {
+                    ui.painter().rect_filled(
+                        row.rect,
+                        3.0,
+                        mix(Color32::TRANSPARENT, colors.text, 0.04),
+                    );
+                }
+                if row.clicked() {
+                    pick = Some(if on { None } else { Some(i) });
+                }
+            }
+        });
+    if let Some(p) = pick {
+        state.selected = p;
+    }
+}
+
+/// The messages grouped by pattern, the most frequent first.
+fn patterns(ui: &mut Ui, state: &mut LogLensState, height: f32, t: &Strings, colors: &Palette) {
+    let shown = state.shown().to_vec();
+    let Some(log) = &state.log else {
+        return;
+    };
+    let groups = log.patterns(&shown);
+    if groups.is_empty() {
+        ui.add_space(12.0);
+        ui.label(RichText::new(t.ll_none).color(colors.text_muted));
+        return;
+    }
+    let most = groups[0].count.max(1);
+    let mut pick = None;
+    ScrollArea::vertical()
+        .id_salt("vyron-log-lens-patterns")
+        .max_height(height.max(80.0))
+        .auto_shrink([false, false])
+        .show_rows(ui, ROW + 4.0, groups.len(), |ui, rows| {
+            for p in &groups[rows] {
+                let row = ui
+                    .horizontal(|ui| {
+                        ui.set_height(ROW + 2.0);
+                        // The count, on a bar as long as it.
+                        let (r, _) = ui.allocate_exact_size(vec2(70.0, ROW), Sense::hover());
+                        let mut bar = r.shrink2(vec2(0.0, 3.0));
+                        bar.set_width(bar.width() * p.count as f32 / most as f32);
+                        ui.painter().rect_filled(
+                            bar,
+                            3.0,
+                            mix(colors.surface, level_colour(p.level, colors), 0.3),
+                        );
+                        ui.painter().text(
+                            r.right_center() - vec2(4.0, 0.0),
+                            egui::Align2::RIGHT_CENTER,
+                            p.count.to_string(),
+                            egui::FontId::monospace(11.5),
+                            colors.text,
+                        );
+                        badge(ui, p.level, t, colors);
+                        ui.add(
+                            egui::Label::new(RichText::new(&p.template).monospace().size(12.0))
+                                .truncate(),
+                        );
+                    })
+                    .response;
+                let row = ui
+                    .interact(
+                        row.rect,
+                        ui.scope_id().with(("log-pattern", p.first)),
+                        Sense::click(),
+                    )
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .on_hover_text(format!(
+                        "{} · {}",
+                        fill(t.ll_times, &[&p.count]),
+                        t.ll_show_pattern
+                    ));
+                if row.hovered() {
+                    ui.painter().rect_filled(
+                        row.rect,
+                        3.0,
+                        mix(Color32::TRANSPARENT, colors.text, 0.04),
+                    );
+                }
+                if row.clicked() {
+                    pick = Some(p.template.clone());
+                }
+            }
+        });
+    if let Some(p) = pick {
+        state.pattern = Some(p);
+        state.grouped = false;
+        state.selected = None;
+    }
+}
+
+/// The entry chosen, whole: its lines, its fields, and where it is.
+fn detail(ui: &mut Ui, state: &LogLensState, t: &Strings, colors: &Palette, asked: &mut Asked) {
+    let (Some(log), Some(i)) = (&state.log, state.selected) else {
+        return;
+    };
+    let Some(e) = log.entries.get(i) else {
+        return;
+    };
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                badge(ui, e.level, t, colors);
+                if !e.stamp.is_empty() {
+                    ui.label(
+                        RichText::new(&e.stamp)
+                            .monospace()
+                            .size(11.5)
+                            .color(colors.text_muted),
+                    );
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(t.ll_copy).clicked() {
+                        ui.ctx().copy_text(e.text.clone());
+                    }
+                    if ui.button(fill(t.ll_open_line, &[&(e.line + 1)])).clicked() {
+                        asked.goto = Some(e.line);
+                    }
+                });
+            });
+            if !e.fields.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(
+                        RichText::new(t.ll_fields)
+                            .size(11.0)
+                            .color(colors.text_muted),
+                    );
+                    for (k, v) in &e.fields {
+                        chip(ui, &format!("{k} = {v}"), colors.accent, colors);
+                    }
+                });
+            }
+            ScrollArea::both()
+                .id_salt("vyron-log-lens-detail")
+                .max_height(120.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(RichText::new(&e.text).monospace().size(12.0)).extend(),
+                    );
+                });
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writes_clocks() {
+        assert_eq!(clock(1_714_564_800_250, false), "12:00:00.250");
+        assert_eq!(clock(1_714_564_800_250, true), "05-01 12:00:00.250");
+        assert_eq!(clock(0, true), "01-01 00:00:00.000");
+    }
+
+    #[test]
+    fn filters_the_entries() {
+        let mut state = LogLensState {
+            log: Some(Log::parse(
+                "2024-05-01 12:00:00 INFO start\n2024-05-01 12:00:01 ERROR db down\n2024-05-01 12:00:09 ERROR db down again\nno level\n",
+                0,
+            )),
+            ..LogLensState::default()
+        };
+        assert_eq!(state.shown(), [0, 1, 2]);
+        state.levels[Level::Info.index()] = false;
+        assert_eq!(state.shown(), [1, 2]);
+        state.search = "AGAIN".into();
+        assert_eq!(state.shown(), [2]);
+        state.search.clear();
+        state.range = Some((1_714_564_800_000, 1_714_564_805_000));
+        assert_eq!(state.shown(), [1]);
+        state.range = None;
+        state.pattern = Some("db down".into());
+        assert_eq!(state.shown(), [1]);
+    }
+}

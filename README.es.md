@@ -193,6 +193,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+H` (o *Herramientas › Knowledge Map*) muestra quién conoce qué parte del código, según las líneas que cada persona escribió o cambió en Git — al cabo de un año cuentan la mitad. El proyecto se dibuja como un mapa, cada archivo del color de la persona que mejor lo conoce, pálido cuando ese conocimiento está repartido. Al lado: el **bus factor** (cuántas personas tendrían que irse para que más de la mitad de los archivos no los conozca nadie), los archivos que solo conoce una persona, aquellos cuyo conocimiento se **fue** con personas que no han hecho commits en seis meses (rodeados de rojo), y quién conoce el archivo abierto en el editor: a quién preguntar. Haz clic en una persona para resaltar todo lo que conoce.
 
+### Log Lens
+
+`Ctrl+Alt+L` (o *Herramientas › Log Lens*) hace legible un archivo de log: cada entrada con su nivel, su hora y su mensaje, tanto si el log está escrito en texto, en líneas JSON o en pares `clave=valor`; las trazas de pila se quedan con la entrada a la que pertenecen. Un histograma muestra las entradas en el tiempo, coloreadas por nivel — un incidente salta a la vista; haz clic en una barra para quedarte solo con su periodo. Filtra por nivel o por texto, y agrupa los **mensajes parecidos**: con los números, identificadores, direcciones y valores entre comillas apartados, las diez mil líneas de un log se convierten en los pocos mensajes que se repiten, los más frecuentes primero. **Seguir** lee lo que el archivo va ganando, como `tail -f`. Una entrada se abre en el editor en su línea. Log Lens abre el log del editor, o encuentra los archivos `.log` del proyecto.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

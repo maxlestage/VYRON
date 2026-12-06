@@ -28,6 +28,7 @@ pub mod icons;
 pub(crate) mod inline;
 pub mod keys;
 pub mod knowledge;
+pub mod log_lens;
 pub mod logo;
 pub mod look;
 pub mod lsp;

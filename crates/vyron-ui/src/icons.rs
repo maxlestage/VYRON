@@ -54,6 +54,8 @@ pub const BUILD_FLOW: &str = "\u{EA86}";
 pub const WORKTREE: &str = "\u{EC7E}";
 /// People (`organization`): Knowledge Map.
 pub const PEOPLE: &str = "\u{EA7E}";
+/// Output (`output`): Log Lens.
+pub const LOGS: &str = "\u{EB9D}";
 /// A regular expression (`regex`): Regex Lab.
 pub const REGEX: &str = "\u{EB38}";
 pub const BOOK: &str = "\u{EAA4}";

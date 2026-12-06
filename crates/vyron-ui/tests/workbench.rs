@@ -3501,3 +3501,80 @@ fn chrono_now() -> String {
         .as_secs();
     format!("@{secs} +0000")
 }
+
+#[test]
+fn log_lens_reads_groups_and_follows_a_log() {
+    let dir = temp("log-lens");
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    let log = dir.join("logs/app.log");
+    std::fs::write(
+        &log,
+        "2024-05-01 12:00:00 INFO server started on port 8080\n\
+         2024-05-01 12:00:01 ERROR Timeout after 30s on job 1\n\
+         java.lang.RuntimeException: timeout\n\
+         \tat app.Jobs.run(Jobs.java:12)\n\
+         2024-05-01 12:00:02 WARN Timeout after 31s on job 2\n\
+         2024-05-01 12:00:03 ERROR Timeout after 9s on job 3\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::L);
+    h.run();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        while (h.state().log_lens.reading() || h.state().log_lens.log.is_none())
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    wait(&mut h);
+    assert!(h.state().log_lens.open);
+    // Four entries: the stack trace stays with its error.
+    h.get_by_label("Entries: 4 · lines: 6");
+    h.get_by_label("ERROR 2");
+    h.get_by_label("+2");
+    // Only the errors.
+    h.get_by_label("INFO 1").click();
+    h.get_by_label("WARN 1").click();
+    h.run();
+    assert_eq!(h.state_mut().log_lens.shown(), [1, 3]);
+    // Similar messages: the three timeouts are one.
+    h.get_by_label("WARN 1").click();
+    h.get_by_label("Similar messages").click();
+    h.run();
+    h.get_by_label("Timeout after <n>s on job <n>").click();
+    h.run();
+    assert_eq!(
+        h.state().log_lens.pattern.as_deref(),
+        Some("Timeout after <n>s on job <n>")
+    );
+    assert_eq!(h.state_mut().log_lens.shown(), [1, 2, 3]);
+    // An entry, whole, then in the editor at its line.
+    h.state_mut().log_lens.selected = Some(1);
+    h.run();
+    h.get_by_label("Open at line 2").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().log_lens.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("logs/app.log"));
+    // Followed: what the file gains comes in.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::L);
+    h.run();
+    wait(&mut h);
+    h.state_mut().log_lens.follow = true;
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    f.write_all(b"2024-05-01 12:00:04 FATAL out of memory\n")
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    h.run();
+    h.run();
+    let entries = h.state().log_lens.log.as_ref().unwrap().entries.len();
+    assert_eq!(entries, 5);
+}

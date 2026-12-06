@@ -244,6 +244,8 @@ pub struct Workbench {
     pub workspaces: crate::workspaces::WorkspacesState,
     /// The Knowledge Map.
     pub knowledge: crate::knowledge::KnowledgeState,
+    /// Log Lens.
+    pub log_lens: crate::log_lens::LogLensState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -390,6 +392,7 @@ impl Workbench {
                 ..Default::default()
             },
             knowledge: Default::default(),
+            log_lens: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1050,6 +1053,7 @@ impl Workbench {
         self.build_flow_poll();
         self.workspaces_poll();
         self.knowledge_poll();
+        self.log_lens_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1325,6 +1329,7 @@ impl Workbench {
             CommandId::ShowBuildFlow => self.show_build_flow(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
             CommandId::ShowKnowledgeMap => self.show_knowledge(),
+            CommandId::ShowLogLens => self.show_log_lens(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

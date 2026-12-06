@@ -17,12 +17,15 @@
 //! - [`knowledge`]: who knows which part of its code, the files only one
 //!   person knows, those nobody still around knows, and its bus factor
 //!   (Knowledge Map).
+//! - [`logs`]: its log files made readable: levels, times, stack traces,
+//!   similar messages grouped, followed as they grow (Log Lens).
 
 pub mod build_flow;
 pub mod graph;
 pub mod hotspots;
 pub mod http;
 pub mod knowledge;
+pub mod logs;
 pub mod memory;
 pub mod observatory;
 pub mod pipeline;
