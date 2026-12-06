@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 122],
+    pub commands: [&'static str; 124],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -234,6 +234,16 @@ pub struct Strings {
     pub auto_save_on: &'static str,
     /// Auto save turned off.
     pub auto_save_off: &'static str,
+    /// The suggestions of the assistant as you type are on.
+    pub inline_on: &'static str,
+    /// They are off.
+    pub inline_off: &'static str,
+    /// Setting: the suggestions of the assistant as you type.
+    pub l_ai_inline: &'static str,
+    /// Help of that setting.
+    pub d_ai_inline: &'static str,
+    /// Under a suggestion: how to take it.
+    pub inline_take: &'static str,
     /// How many line ends lost their spaces ({}).
     pub trimmed_lines: &'static str,
     /// "Some characters of {} were not valid: they were replaced."
@@ -1204,6 +1214,8 @@ pub static FR: Strings = Strings {
         "Demander à l'assistant",
         "Modifier avec l'assistant",
         "Confier une tâche à l'agent",
+        "Activer ou couper les suggestions de l'IA",
+        "Suggérer la suite (IA)",
         "Lancer ou continuer le débogage",
         "Arrêter le débogage",
         "Relancer le débogage",
@@ -1347,6 +1359,11 @@ pub static FR: Strings = Strings {
     trimmed_lines: "Espaces de fin retirés sur {} ligne(s).",
     auto_save_on: "Enregistrement automatique activé : {} après la dernière modification.",
     auto_save_off: "Enregistrement automatique désactivé.",
+    inline_on: "Suggestions de l'IA activées : un instant après la dernière touche, la suite proposée s'écrit en gris ; Tab la prend, Échap l'écarte.",
+    inline_off: "Suggestions de l'IA désactivées.",
+    l_ai_inline: "Suggestions en écrivant",
+    d_ai_inline: "Un instant après la dernière touche, le modèle propose la suite du code, en gris après le curseur : Tab la prend, Échap ou une autre touche l'écarte. Le texte autour du curseur part chez le fournisseur choisi : désactivé tant que vous ne l'activez pas.",
+    inline_take: "Tab",
     file_lossy: "Certains caractères de {} n'étaient pas valides : ils ont été remplacés.",
     settings_reloaded: "Configuration rechargée.",
     settings_problem: "La configuration a un problème : {}",
@@ -1952,6 +1969,8 @@ pub static EN: Strings = Strings {
         "Ask the Assistant",
         "Edit with the Assistant",
         "Give the Agent a Task",
+        "Toggle AI Suggestions",
+        "Suggest What Follows (AI)",
         "Start or Continue Debugging",
         "Stop Debugging",
         "Restart Debugging",
@@ -2095,6 +2114,11 @@ pub static EN: Strings = Strings {
     trimmed_lines: "Trailing whitespace removed from {} line(s).",
     auto_save_on: "Auto save on: {} after the last change.",
     auto_save_off: "Auto save off.",
+    inline_on: "AI suggestions on: a moment after the last key, what may follow is written in grey; Tab takes it, Escape leaves it.",
+    inline_off: "AI suggestions off.",
+    l_ai_inline: "Suggestions as you type",
+    d_ai_inline: "A moment after the last key, the model proposes what follows, in grey after the caret: Tab takes it, Escape or any other key leaves it. The text around the caret goes to the chosen provider: off until you turn it on.",
+    inline_take: "Tab",
     file_lossy: "Some characters of {} were not valid: they were replaced.",
     settings_reloaded: "Settings reloaded.",
     settings_problem: "The settings have a problem: {}",
@@ -2700,6 +2724,8 @@ pub static ES: Strings = Strings {
         "Preguntar al asistente",
         "Editar con el asistente",
         "Dar una tarea al agente",
+        "Activar o desactivar las sugerencias de la IA",
+        "Sugerir lo que sigue (IA)",
         "Iniciar o continuar la depuración",
         "Detener la depuración",
         "Reiniciar la depuración",
@@ -2843,6 +2869,11 @@ pub static ES: Strings = Strings {
     trimmed_lines: "Espacios finales quitados en {} línea(s).",
     auto_save_on: "Guardado automático activado: {} después del último cambio.",
     auto_save_off: "Guardado automático desactivado.",
+    inline_on: "Sugerencias de la IA activadas: un momento después de la última tecla, lo que puede seguir se escribe en gris; Tab lo toma, Escape lo descarta.",
+    inline_off: "Sugerencias de la IA desactivadas.",
+    l_ai_inline: "Sugerencias al escribir",
+    d_ai_inline: "Un momento después de la última tecla, el modelo propone la continuación del código, en gris tras el cursor: Tab la toma, Escape u otra tecla la descarta. El texto alrededor del cursor va al proveedor elegido: desactivado hasta que lo actives.",
+    inline_take: "Tab",
     file_lossy: "Algunos caracteres de {} no eran válidos: se reemplazaron.",
     settings_reloaded: "Configuración recargada.",
     settings_problem: "La configuración tiene un problema: {}",

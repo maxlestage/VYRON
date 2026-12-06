@@ -250,6 +250,10 @@ pub struct AiSettings {
     /// another machine, the server of `custom`. The keys are never written
     /// here: each provider's is read from its environment variable.
     pub addresses: BTreeMap<String, String>,
+    /// A moment after the last key, the model proposes what may follow the
+    /// caret, in grey. Off by default: the text around the caret goes to
+    /// the provider.
+    pub inline: bool,
 }
 
 /// The levels of thinking of the assistant.
@@ -262,6 +266,7 @@ impl Default for AiSettings {
             level: "medium".into(),
             models: BTreeMap::new(),
             addresses: BTreeMap::new(),
+            inline: false,
         }
     }
 }

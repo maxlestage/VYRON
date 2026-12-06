@@ -48,6 +48,8 @@ pub struct View {
     /// While the program debugged is stopped in this document: the values
     /// of the variables each line uses, by line.
     pub inline_values: Vec<(usize, String)>,
+    /// The suggestion of the assistant after the caret: where, and what.
+    pub ghost: Option<(usize, String)>,
 }
 
 /// What a drag of the mouse does.

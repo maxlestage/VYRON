@@ -51,6 +51,8 @@ pub struct Options {
     pub breakpoint_help: &'static str,
     /// The line where the program debugged stopped, in this document.
     pub debug_line: Option<usize>,
+    /// The mark after a suggestion of the assistant: how to take it.
+    pub suggestion_hint: &'static str,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -460,8 +462,9 @@ pub fn show(
         let focused = response.has_focus();
         output.focused = focused;
         if focused {
-            // With several carets, Escape brings back one: the editor keeps it.
-            let many = doc.buffer.caret_count() > 1;
+            // With several carets, Escape brings back one; with a suggestion,
+            // it leaves it: the editor keeps it.
+            let many = doc.buffer.caret_count() > 1 || doc.view.ghost.is_some();
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(
                     id,
@@ -612,6 +615,12 @@ pub fn show(
         let values = std::mem::take(&mut doc.view.inline_values);
         let mut blame_hover = None;
         let mut fold_pills = Vec::new();
+        // The suggestion of the assistant, after the one caret.
+        let ghost = doc
+            .view
+            .ghost
+            .clone()
+            .filter(|(at, _)| !many && *at == selection.head && !folds.is_hidden(caret_line));
         let mut expected = first;
         for r in first_row..last_row {
             let line = folds.line_of(r);
@@ -767,7 +776,8 @@ pub fn show(
             // and the first one written at the end of the line.
             let line_start = rope.line_to_char(line);
             let line_end = line_start + text.chars().count();
-            let mut told = false;
+            // Nothing is written at the end of the line of a suggestion.
+            let mut told = ghost.is_some() && line == caret_line;
             for m in marks.iter() {
                 if m.range.start > line_end {
                     break;
@@ -866,6 +876,49 @@ pub fn show(
         }
 
         doc.view.inline_values = values;
+
+        // The suggestion: its first line after the caret, the others under
+        // it, over the text, in grey; a mark says Tab takes it.
+        if let (Some((_, text)), Some(caret)) = (&ghost, caret_rect) {
+            let italic = FontId::new(
+                options.font_size,
+                FontFamily::Name(MONO_ITALIC_FAMILY.into()),
+            );
+            let grey = mix(colors.background, colors.text_muted, 0.9);
+            let spaces = " ".repeat(tab);
+            let mut end = caret.min;
+            for (k, piece) in text.split('\n').enumerate() {
+                let piece = piece.replace('\t', &spaces);
+                let galley = painter.layout_no_wrap(piece, italic.clone(), grey);
+                let (x, y) = if k == 0 {
+                    (caret.max.x, caret.min.y)
+                } else {
+                    (origin.x, caret.min.y + k as f32 * row)
+                };
+                if k > 0 {
+                    // The text under it is hidden while it is shown.
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(x - char_w * 0.5, y), pos2(visible_right, y + row)),
+                        0.0,
+                        colors.background,
+                    );
+                }
+                let pos = pos2(x, y + (row - galley.size().y) / 2.0);
+                end = pos2(x + galley.size().x, y);
+                painter.galley(pos, galley, grey);
+            }
+            let tip = painter.layout_no_wrap(
+                options.suggestion_hint.to_owned(),
+                FontId::proportional(options.font_size * 0.72),
+                colors.text_muted,
+            );
+            let pill = Rect::from_min_size(
+                pos2(end.x + char_w * 1.2, end.y + 3.0),
+                vec2(tip.size().x + char_w * 1.2, row - 6.0),
+            );
+            painter.rect_filled(pill, 4.0, mix(colors.background, colors.accent, 0.16));
+            painter.galley(pill.center() - tip.size() / 2.0, tip, colors.text_muted);
+        }
         if let Some((area, details)) = blame_hover {
             ui.interact(area, id.with("blame"), Sense::hover())
                 .on_hover_text(details);

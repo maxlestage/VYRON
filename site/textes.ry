@@ -98,7 +98,7 @@ fr = {
   ia_eyebrow: "Intelligence artificielle"
   ia_titre: "Une IA puissante. Jamais obligatoire."
   ia_lead: "Un assistant qui lit vos fichiers, explique, corrige et teste. Des modifications par l'IA, à accepter ou refuser. Un agent qui mène une tâche seul : chaque commande attend votre accord, chaque changement se garde ou s'annule."
-  ia_fonctions: ["Assistant de programmation" "Explication du code" "Correction d'erreurs" "Modifier avec l'IA (Ctrl+Maj+I)" "Différences à accepter ou refuser" "Agent autonome" "Commandes soumises à votre accord" "Chaque changement annulable" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON" "Plus de vingt fournisseurs" "Gratuit, sans clé, pour commencer"]
+  ia_fonctions: ["Suggestions en écrivant (Tab)" "Explication du code" "Correction d'erreurs" "Modifier avec l'IA (Ctrl+Maj+I)" "Différences à accepter ou refuser" "Agent autonome" "Commandes soumises à votre accord" "Chaque changement annulable" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON" "Plus de vingt fournisseurs" "Gratuit, sans clé, pour commencer"]
   ia_fournisseurs: "Votre fournisseur, votre modèle"
   ia_confidentialite: "Aucun code n'est envoyé à un fournisseur externe sans votre autorisation explicite."
   assistant: {
@@ -424,7 +424,7 @@ fr = {
     ["Marge Git, statut des fichiers, différences" "Valider, changer de branche, récupérer, tirer, pousser" "Auteur de la ligne du curseur (blame)"]
     ["Protocole DAP : lldb-dap, GDB, debugpy" "Points d'arrêt, pas à pas, pile d'appels" "Valeurs des variables au bout des lignes"]
     []
-    ["Assistant : plus de vingt fournisseurs, Ollama en local, ou gratuit sans clé" "Modifier avec l'IA (Ctrl+Maj+I) : différences à accepter ou refuser" "Agent autonome : il lit, modifie, lance les tests ; chaque changement se garde ou s'annule" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON"]
+    ["Assistant : plus de vingt fournisseurs, Ollama en local, ou gratuit sans clé" "Modifier avec l'IA (Ctrl+Maj+I) : différences à accepter ou refuser" "Agent autonome : il lit, modifie, lance les tests ; chaque changement se garde ou s'annule" "Suggestions en écrivant : la suite du code en gris, Tab pour la prendre" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON"]
     []
     ["Versions compilées à chaque modification : macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Tests automatisés, interface comprise"]
   ]
@@ -563,7 +563,7 @@ en = {
   ia_eyebrow: "Artificial intelligence"
   ia_titre: "Powerful AI. Never mandatory."
   ia_lead: "An assistant that reads your files, explains, fixes and tests. Edits by the AI, to accept or reject. An agent that carries out a task on its own: every command waits for your approval, every change can be kept or undone."
-  ia_fonctions: ["Programming assistant" "Code explanation" "Error fixing" "Edit with AI (Ctrl+Shift+I)" "Diffs to accept or reject" "Autonomous agent" "Commands wait for your approval" "Every change can be undone" "Tokens and price of every answer" "Ollama models downloaded from VYRON" "More than twenty providers" "Free, with no key, to start"]
+  ia_fonctions: ["Suggestions as you type (Tab)" "Code explanation" "Error fixing" "Edit with AI (Ctrl+Shift+I)" "Diffs to accept or reject" "Autonomous agent" "Commands wait for your approval" "Every change can be undone" "Tokens and price of every answer" "Ollama models downloaded from VYRON" "More than twenty providers" "Free, with no key, to start"]
   ia_fournisseurs: "Your provider, your model"
   ia_confidentialite: "No code is ever sent to an external provider without your explicit permission."
   assistant: {
@@ -889,7 +889,7 @@ en = {
     ["Git gutter, file status, diffs" "Commit, switch branches, fetch, pull, push" "Author of the cursor line (blame)"]
     ["DAP protocol: lldb-dap, GDB, debugpy" "Breakpoints, stepping, call stack" "Variable values at the end of lines"]
     []
-    ["Assistant: more than twenty providers, Ollama locally, or free with no key" "Edit with AI (Ctrl+Shift+I): diffs to accept or reject" "Autonomous agent: it reads, edits, runs the tests; every change can be kept or undone" "Tokens and price of every answer" "Ollama models downloaded from VYRON"]
+    ["Assistant: more than twenty providers, Ollama locally, or free with no key" "Edit with AI (Ctrl+Shift+I): diffs to accept or reject" "Autonomous agent: it reads, edits, runs the tests; every change can be kept or undone" "Suggestions as you type: what follows in grey, Tab to take it" "Tokens and price of every answer" "Ollama models downloaded from VYRON"]
     []
     ["Builds on every change: macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Automated tests, the interface included"]
   ]
@@ -1028,7 +1028,7 @@ es = {
   ia_eyebrow: "Inteligencia artificial"
   ia_titre: "Una IA potente. Nunca obligatoria."
   ia_lead: "Un asistente que lee tus archivos, explica, corrige y prueba. Cambios hechos por la IA, para aceptar o rechazar. Un agente que lleva a cabo una tarea solo: cada comando espera tu permiso, cada cambio se conserva o se deshace."
-  ia_fonctions: ["Asistente de programación" "Explicación del código" "Corrección de errores" "Modificar con la IA (Ctrl+Mayús+I)" "Diferencias para aceptar o rechazar" "Agente autónomo" "Comandos con tu permiso" "Cada cambio se puede deshacer" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON" "Más de veinte proveedores" "Gratis, sin clave, para empezar"]
+  ia_fonctions: ["Sugerencias al escribir (Tab)" "Explicación del código" "Corrección de errores" "Modificar con la IA (Ctrl+Mayús+I)" "Diferencias para aceptar o rechazar" "Agente autónomo" "Comandos con tu permiso" "Cada cambio se puede deshacer" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON" "Más de veinte proveedores" "Gratis, sin clave, para empezar"]
   ia_fournisseurs: "Tu proveedor, tu modelo"
   ia_confidentialite: "Ningún código se envía a un proveedor externo sin tu autorización explícita."
   assistant: {
@@ -1354,7 +1354,7 @@ es = {
     ["Margen de Git, estado de los archivos, diferencias" "Confirmar, cambiar de rama, traer, bajar, subir" "Autor de la línea del cursor (blame)"]
     ["Protocolo DAP: lldb-dap, GDB, debugpy" "Puntos de interrupción, paso a paso, pila de llamadas" "Valores de las variables al final de las líneas"]
     []
-    ["Asistente: más de veinte proveedores, Ollama en local, o gratis sin clave" "Modificar con la IA (Ctrl+Mayús+I): diferencias para aceptar o rechazar" "Agente autónomo: lee, modifica, ejecuta las pruebas; cada cambio se conserva o se deshace" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON"]
+    ["Asistente: más de veinte proveedores, Ollama en local, o gratis sin clave" "Modificar con la IA (Ctrl+Mayús+I): diferencias para aceptar o rechazar" "Agente autónomo: lee, modifica, ejecuta las pruebas; cada cambio se conserva o se deshace" "Sugerencias al escribir: lo que sigue en gris, Tab para tomarlo" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON"]
     []
     ["Versiones compiladas con cada cambio: macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Pruebas automáticas, la interfaz incluida"]
   ]

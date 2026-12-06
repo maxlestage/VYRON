@@ -20,6 +20,7 @@ pub mod git;
 pub mod guide;
 pub mod highlight;
 pub mod icons;
+pub(crate) mod inline;
 pub mod keys;
 pub mod logo;
 pub mod look;

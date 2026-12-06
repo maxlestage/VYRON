@@ -387,6 +387,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::AskAssistant,
             CommandId::EditWithAssistant,
             CommandId::AskAgent,
+            CommandId::SuggestCode,
+            CommandId::ToggleInlineSuggestions,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -1894,6 +1896,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         gutter_help: wb.strings().gutter_help,
         breakpoint_help: wb.strings().breakpoint_help,
         debug_line: None,
+        suggestion_hint: wb.strings().inline_take,
     }
 }
 
@@ -1930,12 +1933,14 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::git::update_hunks(doc);
     crate::git::update_blame(doc, blame, t);
     crate::lsp::before_editor(wb, &mut left, index);
+    crate::inline::before_editor(wb, &mut left, index);
     let mut options = options;
     options.debug_line = wb.debug.line_in(&wb.docs[index]);
     let doc = &mut wb.docs[index];
     let label = doc.title();
     let out = editor::show(&mut left, doc, options, colors, &label);
     crate::lsp::after_editor(wb, &mut left, index, &out);
+    crate::inline::after_editor(wb, &left, index, &out);
     crate::find::bar(wb, &mut left, editor_rect, options.minimap, t, colors);
     crate::ai_edit::bar(wb, &mut left, editor_rect, t, colors);
     if preview {
@@ -3840,8 +3845,11 @@ fn named(response: egui::Response, name: &str) {
     response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, name));
 }
 
-fn toggle(ui: &mut Ui, on: &mut bool, colors: &Palette) {
-    chrome::switch(ui, on, colors);
+/// A switch, named for screen readers by the title of its row.
+fn toggle(ui: &mut Ui, on: &mut bool, colors: &Palette, name: &str) {
+    let value = *on;
+    chrome::switch(ui, on, colors)
+        .widget_info(|| WidgetInfo::selected(egui::Role::Switch, true, value, name));
 }
 
 fn settings_rows(
@@ -3939,7 +3947,7 @@ fn settings_rows(
         t.insert_spaces,
         t.d_insert_spaces,
         "editor.insert_spaces",
-        |ui| toggle(ui, &mut d.editor.insert_spaces, colors),
+        |ui| toggle(ui, &mut d.editor.insert_spaces, colors, t.insert_spaces),
     );
     rows.row(
         ui,
@@ -3947,7 +3955,7 @@ fn settings_rows(
         t.line_numbers,
         t.d_line_numbers,
         "editor.line_numbers",
-        |ui| toggle(ui, &mut d.editor.line_numbers, colors),
+        |ui| toggle(ui, &mut d.editor.line_numbers, colors, t.line_numbers),
     );
     rows.row(
         ui,
@@ -3955,7 +3963,14 @@ fn settings_rows(
         t.highlight_line,
         t.d_highlight,
         "editor.highlight_current_line",
-        |ui| toggle(ui, &mut d.editor.highlight_current_line, colors),
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.highlight_current_line,
+                colors,
+                t.highlight_line,
+            )
+        },
     );
     rows.row(
         ui,
@@ -3963,7 +3978,7 @@ fn settings_rows(
         t.cursor_blink,
         t.d_cursor_blink,
         "editor.cursor_blink",
-        |ui| toggle(ui, &mut d.editor.cursor_blink, colors),
+        |ui| toggle(ui, &mut d.editor.cursor_blink, colors, t.cursor_blink),
     );
     rows.row(
         ui,
@@ -3971,7 +3986,7 @@ fn settings_rows(
         t.l_minimap,
         t.d_minimap,
         "editor.minimap",
-        |ui| toggle(ui, &mut d.editor.minimap, colors),
+        |ui| toggle(ui, &mut d.editor.minimap, colors, t.l_minimap),
     );
     rows.row(
         ui,
@@ -3979,7 +3994,7 @@ fn settings_rows(
         t.l_guides,
         t.d_guides,
         "editor.indent_guides",
-        |ui| toggle(ui, &mut d.editor.indent_guides, colors),
+        |ui| toggle(ui, &mut d.editor.indent_guides, colors, t.l_guides),
     );
     rows.row(
         ui,
@@ -3987,7 +4002,7 @@ fn settings_rows(
         t.l_smooth_caret,
         t.d_smooth_caret,
         "editor.smooth_caret",
-        |ui| toggle(ui, &mut d.editor.smooth_caret, colors),
+        |ui| toggle(ui, &mut d.editor.smooth_caret, colors, t.l_smooth_caret),
     );
     rows.row(
         ui,
@@ -3995,7 +4010,7 @@ fn settings_rows(
         t.l_match_brackets,
         t.d_match_brackets,
         "editor.match_brackets",
-        |ui| toggle(ui, &mut d.editor.match_brackets, colors),
+        |ui| toggle(ui, &mut d.editor.match_brackets, colors, t.l_match_brackets),
     );
     rows.row(
         ui,
@@ -4003,7 +4018,14 @@ fn settings_rows(
         t.l_occurrences,
         t.d_occurrences,
         "editor.highlight_occurrences",
-        |ui| toggle(ui, &mut d.editor.highlight_occurrences, colors),
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.highlight_occurrences,
+                colors,
+                t.l_occurrences,
+            )
+        },
     );
     rows.row(
         ui,
@@ -4011,7 +4033,7 @@ fn settings_rows(
         t.l_auto_close,
         t.d_auto_close,
         "editor.auto_close",
-        |ui| toggle(ui, &mut d.editor.auto_close, colors),
+        |ui| toggle(ui, &mut d.editor.auto_close, colors, t.l_auto_close),
     );
     rows.row(
         ui,
@@ -4019,7 +4041,14 @@ fn settings_rows(
         t.l_inline_problems,
         t.d_inline_problems,
         "editor.inline_problems",
-        |ui| toggle(ui, &mut d.editor.inline_problems, colors),
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.inline_problems,
+                colors,
+                t.l_inline_problems,
+            )
+        },
     );
     rows.row(
         ui,
@@ -4027,7 +4056,7 @@ fn settings_rows(
         t.l_inline_blame,
         t.d_inline_blame,
         "editor.inline_blame",
-        |ui| toggle(ui, &mut d.editor.inline_blame, colors),
+        |ui| toggle(ui, &mut d.editor.inline_blame, colors, t.l_inline_blame),
     );
     rows.row(
         ui,
@@ -4035,7 +4064,7 @@ fn settings_rows(
         t.l_sticky_scroll,
         t.d_sticky_scroll,
         "editor.sticky_scroll",
-        |ui| toggle(ui, &mut d.editor.sticky_scroll, colors),
+        |ui| toggle(ui, &mut d.editor.sticky_scroll, colors, t.l_sticky_scroll),
     );
     rows.row(
         ui,
@@ -4043,7 +4072,7 @@ fn settings_rows(
         t.l_format_on_save,
         t.d_format_on_save,
         "editor.format_on_save",
-        |ui| toggle(ui, &mut d.editor.format_on_save, colors),
+        |ui| toggle(ui, &mut d.editor.format_on_save, colors, t.l_format_on_save),
     );
     // Files.
     rows.row(
@@ -4066,7 +4095,14 @@ fn settings_rows(
         t.final_newline,
         t.d_final_newline,
         "files.insert_final_newline",
-        |ui| toggle(ui, &mut d.files.insert_final_newline, colors),
+        |ui| {
+            toggle(
+                ui,
+                &mut d.files.insert_final_newline,
+                colors,
+                t.final_newline,
+            )
+        },
     );
     rows.row(
         ui,
@@ -4113,7 +4149,14 @@ fn settings_rows(
         t.l_restore_session,
         t.d_restore_session,
         "files.restore_session",
-        |ui| toggle(ui, &mut d.files.restore_session, colors),
+        |ui| {
+            toggle(
+                ui,
+                &mut d.files.restore_session,
+                colors,
+                t.l_restore_session,
+            )
+        },
     );
     rows.row(
         ui,
@@ -4121,7 +4164,14 @@ fn settings_rows(
         t.trim_whitespace,
         t.d_trim,
         "files.trim_trailing_whitespace",
-        |ui| toggle(ui, &mut d.files.trim_trailing_whitespace, colors),
+        |ui| {
+            toggle(
+                ui,
+                &mut d.files.trim_trailing_whitespace,
+                colors,
+                t.trim_whitespace,
+            )
+        },
     );
     let exclude = &mut prefs.exclude;
     rows.row(
@@ -4157,7 +4207,7 @@ fn settings_rows(
         t.l_nesting,
         t.d_nesting,
         "explorer.file_nesting.enabled",
-        |ui| toggle(ui, &mut nest.enabled, colors),
+        |ui| toggle(ui, &mut nest.enabled, colors, t.l_nesting),
     );
     rows.row(
         ui,
@@ -4165,7 +4215,7 @@ fn settings_rows(
         t.l_nesting_expand,
         t.d_nesting_expand,
         "explorer.file_nesting.expand",
-        |ui| toggle(ui, &mut nest.expand, colors),
+        |ui| toggle(ui, &mut nest.expand, colors, t.l_nesting_expand),
     );
     if rows.visible(
         C::Explorer,
@@ -4284,7 +4334,7 @@ fn settings_rows(
         t.l_eye_rest,
         t.d_eye_rest,
         "comfort.eye_rest",
-        |ui| toggle(ui, &mut d.comfort.eye_rest, colors),
+        |ui| toggle(ui, &mut d.comfort.eye_rest, colors, t.l_eye_rest),
     );
     // Assistant.
     let provider = d.ai.provider.clone();
@@ -4456,6 +4506,14 @@ fn settings_rows(
             });
         });
     });
+    rows.row(
+        ui,
+        C::Assistant,
+        t.l_ai_inline,
+        t.d_ai_inline,
+        "ai.inline",
+        |ui| toggle(ui, &mut d.ai.inline, colors, t.l_ai_inline),
+    );
     // Layout.
     for (command, key, value) in [
         (
@@ -4475,7 +4533,7 @@ fn settings_rows(
         ),
     ] {
         rows.row(ui, C::Layout, t.command(command), "", key, |ui| {
-            toggle(ui, value, colors)
+            toggle(ui, value, colors, t.command(command))
         });
     }
     // Shortcuts.

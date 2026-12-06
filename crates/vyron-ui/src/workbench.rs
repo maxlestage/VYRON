@@ -207,6 +207,9 @@ pub struct Workbench {
     pub(crate) find: Option<crate::find::FindState>,
     /// A change asked of the assistant, in the editor.
     pub(crate) ai_edit: Option<crate::ai_edit::AiEdit>,
+    /// A suggestion of the assistant after the caret: waiting, asked or
+    /// shown.
+    pub(crate) inline: Option<crate::inline::Inline>,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -330,6 +333,7 @@ impl Workbench {
             right: RightView::Outline,
             assistant: Default::default(),
             ai_edit: None,
+            inline: None,
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1372,6 +1376,8 @@ impl Workbench {
                 self.assistant.agent = true;
                 self.ask_assistant();
             }
+            CommandId::ToggleInlineSuggestions => self.toggle_inline(),
+            CommandId::SuggestCode => self.suggest_now(),
             CommandId::StartDebugging
             | CommandId::StopDebugging
             | CommandId::RestartDebugging

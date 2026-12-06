@@ -1,0 +1,500 @@
+//! The suggestions of the assistant as you type: a moment after the last
+//! key, the model is asked what may follow the caret, and what it proposes
+//! is written in grey after it. Tab takes it, Escape leaves it; a key that
+//! types what it proposes keeps the rest, any other one leaves it.
+//!
+//! Off until the person turns it on (the text around the caret goes to the
+//! provider); *Suggest What Follows* asks once, even when it is off.
+
+use crate::workbench::Workbench;
+use egui::{Event, Key, Modifiers, Ui};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+use vyron_ai::{Event as AiEvent, Level as Thinking, Message, Role};
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+
+/// How long after the last key the model is asked, in seconds.
+pub(crate) const PAUSE: f64 = 0.6;
+/// The most characters of the file before the caret sent with the question.
+const BEFORE: usize = 6_000;
+/// And after it.
+const AFTER: usize = 2_000;
+/// The most lines of a suggestion.
+const MOST_LINES: usize = 8;
+/// Where the caret is, in what the model reads.
+const MARK: &str = "<CURSOR>";
+
+/// What the model is told.
+const SYSTEM: &str = "You complete code in an editor. The user sends a file \
+with the marker <CURSOR> where the caret is. Reply with only the text to \
+insert at the marker: no explanation, no markdown fence, nothing that is \
+already before or after the marker. Usually the end of the line, or a few \
+lines that finish the statement or the block; at most 8 lines. Keep the \
+indentation of the file. If nothing useful fits, reply with nothing.";
+
+#[derive(Debug)]
+enum State {
+    /// Since when nothing was typed.
+    Waiting { since: f64 },
+    /// The model writes.
+    Asking {
+        events: mpsc::Receiver<AiEvent>,
+        cancel: Arc<AtomicBool>,
+        text: String,
+    },
+    /// What it proposes, shown after the caret.
+    Shown(String),
+}
+
+/// A suggestion, from the moment it waits to be asked to the moment it is
+/// taken or left.
+#[derive(Debug)]
+pub(crate) struct Inline {
+    /// The document.
+    doc: u64,
+    /// Its version when the caret was there.
+    version: u64,
+    /// The caret, in characters.
+    at: usize,
+    /// The length of the document, in characters.
+    len: usize,
+    /// Asked with the command: what goes wrong is said.
+    asked: bool,
+    /// The line before the caret, and the lines after it: what the model
+    /// should not write again.
+    before: String,
+    after: String,
+    state: State,
+}
+
+impl Drop for Inline {
+    fn drop(&mut self) {
+        if let State::Asking { cancel, .. } = &self.state {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Inline {
+    /// The suggestion shown in this document, at this caret.
+    pub(crate) fn shown(&self, doc: u64, version: u64, at: usize) -> Option<&str> {
+        match &self.state {
+            State::Shown(text) if self.doc == doc && self.version == version && self.at == at => {
+                Some(text)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Whether a suggestion can follow the caret: one caret, nothing selected,
+/// nothing but blanks after it on its line.
+fn fits(doc: &crate::document::Document) -> bool {
+    let b = &doc.buffer;
+    if b.caret_count() != 1 || !b.selection().is_empty() {
+        return false;
+    }
+    let rope = b.rope();
+    let at = b.selection().head;
+    let line = rope.char_to_line(at);
+    let end = rope.line_to_char(line) + rope.line_len(line);
+    rope.slice(at, end).trim().is_empty()
+}
+
+/// What the model wrote, as it is shown: its code without fences, without
+/// what is already before the caret on its line or after it in the file,
+/// at most [`MOST_LINES`] lines.
+pub(crate) fn clean(answer: &str, before: &str, after: &str) -> String {
+    let mut text = crate::ai_edit::code_of(answer).replace(MARK, "");
+    text = text.replace("\r\n", "\n");
+    // The line written again from its start.
+    if !before.trim().is_empty() {
+        if let Some(rest) = text.strip_prefix(before) {
+            text = rest.to_owned();
+        } else if let Some(rest) = text.trim_start().strip_prefix(before.trim_start()) {
+            text = rest.to_owned();
+        }
+    }
+    // On an empty line, the model may indent again what is indented.
+    if before.trim().is_empty() && !before.is_empty() {
+        let first_indent: String = text
+            .chars()
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect();
+        if first_indent.starts_with(before) {
+            text = text[before.len()..].to_owned();
+        }
+    }
+    let mut lines: Vec<&str> = text.lines().take(MOST_LINES).collect();
+    while lines.last().is_some_and(|l| l.trim().is_empty()) {
+        lines.pop();
+    }
+    // The lines that already follow the caret.
+    let next: Vec<&str> = after
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .take(MOST_LINES)
+        .collect();
+    for k in (1..=lines.len().min(next.len())).rev() {
+        let tail = &lines[lines.len() - k..];
+        if tail
+            .iter()
+            .zip(&next[..k])
+            .all(|(a, b)| a.trim() == b.trim())
+        {
+            lines.truncate(lines.len() - k);
+            break;
+        }
+    }
+    let text = lines.join("\n");
+    let text = text.trim_end();
+    if text.trim().is_empty() {
+        String::new()
+    } else {
+        text.to_owned()
+    }
+}
+
+impl Workbench {
+    /// Turns the suggestions as you type on or off.
+    pub(crate) fn toggle_inline(&mut self) {
+        let on = !self.settings.ai.inline;
+        self.change_settings(|s| s.ai.inline = on);
+        if !on {
+            self.inline = None;
+        }
+        let t = self.strings();
+        self.say(
+            Level::Info,
+            if on { t.inline_on } else { t.inline_off }.to_owned(),
+        );
+    }
+
+    /// Asks now what may follow the caret.
+    pub(crate) fn suggest_now(&mut self) {
+        let Some(index) = self.active else {
+            return;
+        };
+        if !fits(&self.docs[index]) {
+            return;
+        }
+        self.inline = Some(self.waiting(index, true, f64::NEG_INFINITY));
+        self.ask_inline(index);
+        self.focus_editor = true;
+    }
+
+    fn waiting(&self, index: usize, asked: bool, since: f64) -> Inline {
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let at = doc.buffer.selection().head;
+        let line = rope.char_to_line(at);
+        let start = rope.line_to_char(line);
+        let end_after = rope.len_chars().min(at + AFTER);
+        Inline {
+            doc: doc.id,
+            version: doc.buffer.version(),
+            at,
+            len: rope.len_chars(),
+            asked,
+            before: rope.slice(start, at),
+            after: rope.slice(at, end_after),
+            state: State::Waiting { since },
+        }
+    }
+
+    /// Asks the model, for the suggestion waiting in this document.
+    fn ask_inline(&mut self, index: usize) {
+        let t = self.strings();
+        let mut provider = self.provider();
+        let asked = self.inline.as_ref().is_some_and(|s| s.asked);
+        if provider.entry.needs_key && provider.key.is_none() {
+            self.inline = None;
+            if asked {
+                let entry = provider.entry;
+                self.say(
+                    Level::Warn,
+                    fill(t.ai_key_missing, &[&entry.name, &entry.key_variable]),
+                );
+            }
+            return;
+        }
+        if provider.model.is_empty()
+            && let crate::ai::Models::Known(_, Ok(list)) = &self.assistant.models
+            && let Some(first) = list.first()
+        {
+            provider.model = first.id.clone();
+        }
+        // A suggestion is wanted quickly: the model thinks little.
+        provider.level = Thinking::Low;
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let at = doc.buffer.selection().head;
+        let start = at.saturating_sub(BEFORE);
+        let end = rope.len_chars().min(at + AFTER);
+        let language = doc.language.name().to_lowercase();
+        let question = format!(
+            "File: {} ({language})\n```{language}\n{}{MARK}{}\n```",
+            doc.title(),
+            rope.slice(start, at),
+            rope.slice(at, end),
+        );
+        let messages = vec![
+            Message::new(Role::System, SYSTEM),
+            Message::new(Role::User, question),
+        ];
+        let (sender, events) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let repaint = self.repaint.clone();
+        let no_model = t.ai_no_model;
+        let provider_name = crate::ai::provider_name(provider.entry, t);
+        let spawned = std::thread::Builder::new()
+            .name("vyron-suggestion".into())
+            .spawn(move || {
+                let send = |event: AiEvent| {
+                    let _ = sender.send(event);
+                    if let Some(ctx) = repaint.get() {
+                        ctx.request_repaint();
+                    }
+                };
+                if provider.model.is_empty() {
+                    let first = vyron_ai::models(&provider)
+                        .ok()
+                        .and_then(|list| list.into_iter().next())
+                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                    match first {
+                        Some(m) => provider.model = m.id,
+                        None => {
+                            send(AiEvent::Error(fill(no_model, &[&provider_name])));
+                            return;
+                        }
+                    }
+                }
+                vyron_ai::stream(&provider, &messages, &stop, send);
+            });
+        match (spawned, self.inline.as_mut()) {
+            (Ok(_), Some(s)) => {
+                s.state = State::Asking {
+                    events,
+                    cancel,
+                    text: String::new(),
+                }
+            }
+            _ => self.inline = None,
+        }
+    }
+
+    /// Takes what the model wrote.
+    pub(crate) fn inline_poll(&mut self) {
+        let Some(s) = self.inline.as_mut() else {
+            return;
+        };
+        let State::Asking {
+            events,
+            cancel,
+            text,
+        } = &mut s.state
+        else {
+            return;
+        };
+        let mut end = false;
+        let mut error = None;
+        loop {
+            match events.try_recv() {
+                Ok(AiEvent::Text(piece)) => text.push_str(&piece),
+                Ok(AiEvent::Thinking(_) | AiEvent::Usage(..)) => {}
+                Ok(AiEvent::Done) | Err(mpsc::TryRecvError::Disconnected) => {
+                    end = true;
+                    break;
+                }
+                Ok(AiEvent::Error(e)) => {
+                    error = Some(e);
+                    break;
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+            }
+        }
+        // Enough lines: the rest would not be shown.
+        if !end && error.is_none() && text.lines().count() > MOST_LINES + 2 {
+            cancel.store(true, Ordering::Relaxed);
+            end = true;
+        }
+        if let Some(e) = error {
+            let asked = s.asked;
+            self.inline = None;
+            if asked {
+                self.say(Level::Warn, e);
+            }
+            return;
+        }
+        if end {
+            let shown = clean(text, &s.before, &s.after);
+            if shown.is_empty() {
+                self.inline = None;
+            } else {
+                s.state = State::Shown(shown);
+            }
+        }
+    }
+
+    /// Puts the suggestion in the document, the caret after it.
+    fn take_inline(&mut self, index: usize) {
+        let Some(s) = self.inline.take() else {
+            return;
+        };
+        let doc = &mut self.docs[index];
+        let Some(text) = s
+            .shown(doc.id, doc.buffer.version(), doc.buffer.selection().head)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let at = s.at;
+        doc.buffer.apply_edits(&[(at..at, text.clone())]);
+        doc.buffer.set_caret(at + text.chars().count(), false);
+        doc.view.scroll_to_caret = true;
+    }
+}
+
+/// Before the editor draws: Tab takes the suggestion, Escape leaves it;
+/// the editor is told what to draw.
+pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
+    let doc = &wb.docs[index];
+    let shown = wb
+        .inline
+        .as_ref()
+        .and_then(|s| s.shown(doc.id, doc.buffer.version(), doc.buffer.selection().head))
+        .map(|text| (doc.buffer.selection().head, text.to_owned()));
+    let editor = crate::editor::id(doc.id, wb.pane);
+    let focused = ui.memory(|m| m.focused()) == Some(editor);
+    let mut take = false;
+    let mut leave = false;
+    if shown.is_some() && focused {
+        ui.input_mut(|i| {
+            i.events.retain(|e| match e {
+                Event::Key {
+                    key: Key::Tab,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if *modifiers == Modifiers::NONE => {
+                    take = true;
+                    false
+                }
+                Event::Key {
+                    key: Key::Escape,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if *modifiers == Modifiers::NONE => {
+                    leave = true;
+                    false
+                }
+                _ => true,
+            });
+        });
+    }
+    if take {
+        wb.take_inline(index);
+    } else if leave {
+        wb.inline = None;
+    }
+    wb.docs[index].view.ghost = if take || leave { None } else { shown };
+}
+
+/// After the editor drew: a key typed starts the wait; once it is over,
+/// the model is asked. A suggestion follows what is typed of it.
+pub(crate) fn after_editor(wb: &mut Workbench, ui: &Ui, index: usize, out: &crate::editor::Output) {
+    let now = ui.input(|i| i.time);
+    let doc = &wb.docs[index];
+    let (id, version, caret) = (doc.id, doc.buffer.version(), doc.buffer.selection().head);
+    if let Some(s) = wb.inline.as_mut()
+        && s.doc == id
+        && (s.version != version || s.at != caret)
+    {
+        // What was typed, and only that, is the start of the suggestion:
+        // the rest stays.
+        let rope = doc.buffer.rope();
+        let typed = (out.changed && caret > s.at && rope.len_chars() == s.len + (caret - s.at))
+            .then(|| rope.slice(s.at, caret));
+        let kept = match (&mut s.state, typed) {
+            (State::Shown(text), Some(typed)) => match text.strip_prefix(typed.as_str()) {
+                Some(rest) if !rest.is_empty() => {
+                    *text = rest.to_owned();
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if kept {
+            s.version = version;
+            s.len = rope.len_chars();
+            s.at = caret;
+        } else {
+            wb.inline = None;
+        }
+    }
+    if out.focused && wb.inline.as_ref().is_some_and(|s| s.doc != id) {
+        wb.inline = None;
+    }
+    if wb.inline.is_none()
+        && wb.settings.ai.inline
+        && out.changed
+        && out.focused
+        && wb.ai_edit.is_none()
+        && fits(&wb.docs[index])
+    {
+        wb.inline = Some(wb.waiting(index, false, now));
+    }
+    if let Some(Inline {
+        state: State::Waiting { since },
+        ..
+    }) = wb.inline
+    {
+        let left = PAUSE - (now - since);
+        if left > 0.0 {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(left + 0.01));
+        } else {
+            wb.ask_inline(index);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clean;
+
+    #[test]
+    fn a_suggestion_is_only_what_is_missing() {
+        // As it is.
+        assert_eq!(clean("a + b\n", "    ", "\n}\n"), "a + b");
+        // Without its fence.
+        assert_eq!(clean("```rust\na + b\n```", "    ", ""), "a + b");
+        // The line written again from its start.
+        assert_eq!(
+            clean("    let total = a + b;", "    let total = ", ""),
+            "a + b;"
+        );
+        assert_eq!(
+            clean("let total = a + b;", "    let total = ", ""),
+            "a + b;"
+        );
+        // Indented again on an indented empty line.
+        assert_eq!(clean("    return x;", "    ", ""), "return x;");
+        // The lines that already follow are not written twice.
+        assert_eq!(
+            clean("a + b\n}\n", "    ", "\n}\n\nfn next() {}\n"),
+            "a + b"
+        );
+        // Not more than eight lines.
+        let long: String = (0..20).map(|i| format!("line{i}\n")).collect();
+        assert_eq!(clean(&long, "", "").lines().count(), 8);
+        // Nothing to propose.
+        assert_eq!(clean("```\n\n```", "", ""), "");
+        assert_eq!(clean("<CURSOR>", "x", ""), "");
+    }
+}

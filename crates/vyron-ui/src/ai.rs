@@ -91,7 +91,7 @@ impl Turn {
 }
 
 /// The models of the provider.
-enum Models {
+pub(crate) enum Models {
     /// Not asked yet.
     Unknown,
     /// Asked, of this provider at this address.
@@ -156,7 +156,7 @@ pub(crate) struct Assistant {
     /// A question is a task for the agent.
     pub agent: bool,
     answering: Option<Answering>,
-    models: Models,
+    pub(crate) models: Models,
 }
 
 impl Default for Assistant {
@@ -557,6 +557,7 @@ impl Workbench {
     pub(crate) fn assistant_poll(&mut self) {
         self.ollama_poll();
         self.agent_poll();
+        self.inline_poll();
         let a = &mut self.assistant;
         if let Models::Asking(endpoint, rx) = &a.models
             && let Ok(list) = rx.try_recv()

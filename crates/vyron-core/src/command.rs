@@ -159,6 +159,13 @@ pub enum CommandId {
     /// Opens the assistant with its agent on: a task it does alone in the
     /// project, a step at a time, each change kept to be undone.
     AskAgent,
+    /// Turns on or off the suggestions of the assistant as you type: a
+    /// moment after the last key, what may follow the caret, in grey; Tab
+    /// takes it.
+    ToggleInlineSuggestions,
+    /// Asks the assistant now what may follow the caret, even with the
+    /// suggestions off.
+    SuggestCode,
     /// Starts debugging the active file (built first when it must be), or lets the program go on when it is stopped.
     StartDebugging,
     /// Stops the program debugged.
@@ -261,7 +268,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 122] = [
+    pub const ALL: [CommandId; 124] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -335,6 +342,8 @@ impl CommandId {
         CommandId::AskAssistant,
         CommandId::EditWithAssistant,
         CommandId::AskAgent,
+        CommandId::ToggleInlineSuggestions,
+        CommandId::SuggestCode,
         CommandId::StartDebugging,
         CommandId::StopDebugging,
         CommandId::RestartDebugging,
@@ -462,6 +471,8 @@ impl CommandId {
             CommandId::AskAssistant => "assistant.ask",
             CommandId::EditWithAssistant => "assistant.edit",
             CommandId::AskAgent => "assistant.agent",
+            CommandId::ToggleInlineSuggestions => "assistant.toggle_inline",
+            CommandId::SuggestCode => "assistant.suggest",
             CommandId::StartDebugging => "debug.start",
             CommandId::StopDebugging => "debug.stop",
             CommandId::RestartDebugging => "debug.restart",
@@ -566,6 +577,9 @@ impl CommandId {
             CommandId::ToggleFocus => "Mod+Alt+Z",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
+            // Alt+\ writes a character on a Mac.
+            CommandId::SuggestCode if cfg!(target_os = "macos") => "Ctrl+Backslash",
+            CommandId::SuggestCode => "Alt+Backslash",
             CommandId::AskAssistant => "Mod+L",
             CommandId::EditWithAssistant => "Mod+Shift+I",
             CommandId::StartDebugging => "F5",

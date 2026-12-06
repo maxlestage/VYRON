@@ -1712,6 +1712,106 @@ fn the_assistant_rewrites_the_selected_lines_once_accepted() {
     );
 }
 
+/// The suggestion after the caret, once it is there.
+fn wait_for_ghost(h: &mut egui_kittest::Harness<'_, Workbench>) -> (usize, String) {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(ghost) = h.state().active_document().unwrap().view.ghost.clone() {
+            return ghost;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "no suggestion came"
+        );
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn the_assistant_suggests_what_follows_and_tab_takes_it() {
+    let (endpoint, seen) = model_server("a + b");
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    let start = "fn add(a: i32, b: i32) -> i32 {\n    \n}\n";
+    h.event(Event::Paste(start.into()));
+    h.run();
+    let caret = start.find("    \n").unwrap() + 4;
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(caret, false);
+    h.run();
+
+    // Off by default: what is typed asks nothing.
+    h.event(Event::Text("a".into()));
+    for _ in 0..60 {
+        h.step();
+    }
+    assert!(h.state().active_document().unwrap().view.ghost.is_none());
+    assert!(seen.lock().unwrap().iter().all(|r| !r.starts_with("POST")));
+
+    // On: a moment after the key, what is missing, after the caret.
+    h.state_mut().run(CommandId::ToggleInlineSuggestions);
+    h.run();
+    assert!(h.state().settings().ai.inline);
+    h.event(Event::Text(" ".into()));
+    let (at, text) = wait_for_ghost(&mut h);
+    assert_eq!((at, text.as_str()), (caret + 2, "+ b"));
+    let chat = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.starts_with("POST"))
+        .cloned()
+        .unwrap();
+    assert!(chat.contains("i32 {\\n    a <CURSOR>\\n}"), "{chat}");
+
+    // What is typed of it keeps the rest.
+    h.event(Event::Text("+".into()));
+    h.run();
+    let ghost = h.state().active_document().unwrap().view.ghost.clone();
+    assert_eq!(ghost, Some((caret + 3, " b".into())));
+
+    // Tab takes it, the caret after it.
+    h.key_press(Key::Tab);
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(
+        doc.buffer.text(),
+        "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n"
+    );
+    assert_eq!(doc.buffer.selection().head, caret + 5);
+    assert!(doc.view.ghost.is_none());
+
+    // On a new line, it comes again; Escape leaves it.
+    h.key_press(Key::Enter);
+    let (_, text) = wait_for_ghost(&mut h);
+    assert_eq!(text, "a + b");
+    h.key_press(Key::Escape);
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.view.ghost.is_none());
+    assert_eq!(
+        doc.buffer.text(),
+        "fn add(a: i32, b: i32) -> i32 {\n    a + b\n    \n}\n"
+    );
+
+    // Asked with its command, even off.
+    h.state_mut().run(CommandId::ToggleInlineSuggestions);
+    h.run();
+    assert!(!h.state().settings().ai.inline);
+    h.state_mut().run(CommandId::SuggestCode);
+    let (_, text) = wait_for_ghost(&mut h);
+    assert_eq!(text, "a + b");
+}
+
 /// An Ollama on this machine: two models, one more downloaded on demand,
 /// and the requests it received.
 fn ollama_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
