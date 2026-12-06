@@ -273,6 +273,8 @@ pub(crate) struct Debugger {
     pub input: String,
     /// The file and the line where the program stopped.
     pub location: Option<(PathBuf, usize)>,
+    /// The values written in the editor must be found again.
+    values_dirty: bool,
 }
 
 impl Debugger {
@@ -436,6 +438,7 @@ impl Workbench {
 
     /// Ends the session.
     fn stop_debugging(&mut self) {
+        self.debug.values_dirty = true;
         if self.debug.run.take().is_some() {
             let t = self.strings();
             self.debug.say(Voice::Info, t.dbg_ended);
@@ -445,6 +448,7 @@ impl Workbench {
 
     /// Lets the program go on, or a step further.
     fn debug_step(&mut self, command: &str) {
+        self.debug.values_dirty = true;
         let Some(run) = self.debug.run.as_mut() else {
             return;
         };
@@ -499,6 +503,45 @@ impl Workbench {
             Phase::Building => self.debug_poll_build(),
             _ => self.debug_poll_session(),
         }
+        if std::mem::take(&mut self.debug.values_dirty) {
+            self.update_inline_values();
+        }
+    }
+
+    /// Writes the values of the variables at the end of the lines that use
+    /// them, from the head of the function where the program stopped down
+    /// to the line where it stopped.
+    fn update_inline_values(&mut self) {
+        for d in &mut self.docs {
+            d.view.inline_values.clear();
+        }
+        let Some((path, stop)) = self.debug.location.clone() else {
+            return;
+        };
+        let Some(run) = self.debug.run.as_ref() else {
+            return;
+        };
+        let mut shown: Vec<(String, String)> = Vec::new();
+        for scope in &run.scopes {
+            if let Some(vars) = run.variables.get(&scope.reference) {
+                for v in vars {
+                    shown.push((v.name.clone(), value_of(run, v)));
+                }
+            }
+        }
+        let mut known: HashMap<&str, &str> = HashMap::new();
+        for (name, value) in &shown {
+            known.entry(name.as_str()).or_insert(value.as_str());
+        }
+        if known.is_empty() {
+            return;
+        }
+        let Some(doc) = self.docs.iter_mut().find(|d| d.is_file(&path)) else {
+            return;
+        };
+        let rope = doc.buffer.rope();
+        let stop = stop.min(rope.len_lines().saturating_sub(1));
+        doc.view.inline_values = inline_values(rope, stop, &known);
     }
 
     fn debug_poll_build(&mut self) {
@@ -828,8 +871,22 @@ impl Workbench {
                     })
                     .unwrap_or_default();
                 if let Some(run) = self.debug.run.as_mut() {
+                    // The members of the variables of a scope, one level,
+                    // to show a structure by its fields.
+                    if run.scopes.iter().any(|s| s.reference == reference) {
+                        for v in variables.iter().filter(|v| v.reference > 0).take(24) {
+                            if !run.variables.contains_key(&v.reference) {
+                                run.ask(
+                                    "variables",
+                                    json!({ "variablesReference": v.reference }),
+                                    Pending::Variables(v.reference),
+                                );
+                            }
+                        }
+                    }
                     run.variables.insert(reference, variables);
                 }
+                self.debug.values_dirty = true;
             }
             Pending::Evaluate => {
                 let result = body["result"].as_str().unwrap_or_default().to_owned();
@@ -853,6 +910,7 @@ impl Workbench {
         if let Some(path) = frame.path.filter(|p| p.is_file()) {
             let path = std::fs::canonicalize(&path).unwrap_or(path);
             self.debug.location = Some((path.clone(), frame.line));
+            self.debug.values_dirty = true;
             self.open_at(path, frame.line, frame.column);
         }
     }
@@ -882,6 +940,7 @@ impl Workbench {
                 self.show_debugger();
             }
             "continued" => {
+                self.debug.values_dirty = true;
                 if let Some(run) = self.debug.run.as_mut() {
                     run.phase = Phase::Running;
                     run.forget_stop();
@@ -941,6 +1000,74 @@ impl Workbench {
         }
         run.ask("evaluate", arguments, Pending::Evaluate);
     }
+}
+
+/// How a variable reads: its value, or its fields when the value says
+/// nothing but an address (`point @ 0x7ffd…`), as `{x = 1, y = 2}`.
+fn value_of(run: &Run, v: &Variable) -> String {
+    let says_little = v.value.is_empty() || v.value.contains(" @ 0x") || v.value == "{...}";
+    match run.variables.get(&v.reference) {
+        Some(fields) if v.reference > 0 && says_little && !fields.is_empty() => {
+            let mut parts: Vec<String> = fields
+                .iter()
+                .take(4)
+                .map(|f| format!("{} = {}", f.name, f.value))
+                .collect();
+            if fields.len() > 4 {
+                parts.push("…".into());
+            }
+            format!("{{{}}}", parts.join(", "))
+        }
+        _ => v.value.clone(),
+    }
+}
+
+/// The values to write at the end of the lines, from the head of the
+/// function of `stop` (the nearest line above it that is not indented) to
+/// `stop`: for each line, the variables it names, as `name = value`.
+pub(crate) fn inline_values(
+    rope: &Rope,
+    stop: usize,
+    known: &HashMap<&str, &str>,
+) -> Vec<(usize, String)> {
+    let mut first = stop;
+    for line in (stop.saturating_sub(200)..=stop).rev() {
+        first = line;
+        let text = rope.line(line);
+        let starts_bare = text.chars().next().is_some_and(|c| !c.is_whitespace());
+        if line < stop && starts_bare && !text.trim_start().starts_with('}') {
+            break;
+        }
+    }
+    let mut out = Vec::new();
+    for line in first..=stop {
+        let text = rope.line(line);
+        let mut seen: Vec<&str> = Vec::new();
+        for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+            if let Some((name, _)) = known.get_key_value(word)
+                && !seen.contains(name)
+            {
+                seen.push(name);
+            }
+        }
+        if seen.is_empty() {
+            continue;
+        }
+        let shown: Vec<String> = seen
+            .iter()
+            .take(4)
+            .map(|name| {
+                let value = known[name];
+                let mut v: String = value.chars().take(48).collect();
+                if value.chars().count() > 48 {
+                    v.push('…');
+                }
+                format!("{name} = {v}")
+            })
+            .collect();
+        out.push((line, shown.join("   ")));
+    }
+    out
 }
 
 /// What a click in the panel asks.
@@ -1199,7 +1326,7 @@ fn tree_row(
                 run,
                 depth + 1,
                 &v.name,
-                &v.value,
+                &value_of(run, v),
                 &v.kind,
                 v.reference,
                 colors,
@@ -1307,6 +1434,24 @@ fn console(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_values_of_the_lines_of_the_function() {
+        let rope = Rope::from(
+            "int g = 1;\n\nint area(int w, int h) {\n    int s = w * h;\n    return s;\n}\n",
+        );
+        let known: HashMap<&str, &str> = [("w", "5"), ("h", "8"), ("s", "40"), ("g", "1")]
+            .into_iter()
+            .collect();
+        assert_eq!(
+            inline_values(&rope, 4, &known),
+            [
+                (2, "w = 5   h = 8".to_owned()),
+                (3, "s = 40   w = 5   h = 8".to_owned()),
+                (4, "s = 40".to_owned()),
+            ]
+        );
+    }
 
     #[test]
     fn breakpoints_follow_the_text() {

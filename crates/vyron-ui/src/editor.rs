@@ -609,6 +609,7 @@ pub fn show(
         let mut other_carets = Vec::new();
         let marks = doc.view.marks.clone();
         let blame = doc.view.blame.clone();
+        let values = std::mem::take(&mut doc.view.inline_values);
         let mut blame_hover = None;
         let mut fold_pills = Vec::new();
         let mut expected = first;
@@ -822,6 +823,23 @@ pub fn show(
                 }
             }
 
+            // While debugging: the values of the variables of the line.
+            if !told && let Ok(i) = values.binary_search_by_key(&line, |(l, _)| *l) {
+                told = true;
+                let galley = painter.layout_no_wrap(
+                    values[i].1.clone(),
+                    FontId::monospace(options.font_size * 0.82),
+                    mix(colors.background, colors.warning, 0.8),
+                );
+                let pos = pos2(
+                    origin.x + tail + char_w * 3.0,
+                    y + (row - galley.size().y) / 2.0,
+                );
+                let back = Rect::from_min_size(pos, galley.size()).expand2(vec2(5.0, 1.0));
+                painter.rect_filled(back, 4.0, colors.warning.gamma_multiply(0.10));
+                painter.galley(pos, galley, colors.text);
+            }
+
             // Who last changed the line of the caret, unless a problem is
             // written there.
             if !told
@@ -847,6 +865,7 @@ pub fn show(
             }
         }
 
+        doc.view.inline_values = values;
         if let Some((area, details)) = blame_hover {
             ui.interact(area, id.with("blame"), Sense::hover())
                 .on_hover_text(details);
