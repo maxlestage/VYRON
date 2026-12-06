@@ -1277,8 +1277,20 @@ pub(crate) fn money(value: f64, t: &Strings) -> String {
 
 /// A price per million tokens: sent → received.
 fn price_label(p: Price, t: &Strings) -> String {
-    let short = |v: f64| decimal(v, if v < 0.1 && v > 0.0 { 3 } else { 2 }, t);
-    format!("{} → {} $", short(p.input), short(p.output))
+    format!(
+        "{} → {} $",
+        per_million(p.input, t),
+        per_million(p.output, t)
+    )
+}
+
+/// A price per million tokens: two decimals, a third when it counts.
+fn per_million(value: f64, t: &Strings) -> String {
+    let mut text = format!("{value:.3}");
+    if text.ends_with('0') {
+        text.pop();
+    }
+    text.replace('.', t.ai_decimal)
 }
 
 /// How much the model thinks: the level, and the menu to change it.
@@ -1458,6 +1470,18 @@ mod tests {
         fit(&mut messages, 10);
         assert_eq!(messages.len(), 2, "the instructions and the question stay");
         assert_eq!(messages[1].content.len(), 30);
+    }
+
+    #[test]
+    fn prices_read_well() {
+        let t = &vyron_core::i18n::EN;
+        assert_eq!(per_million(0.1, t), "0.10");
+        assert_eq!(per_million(0.0999999, t), "0.10");
+        assert_eq!(per_million(0.075, t), "0.075");
+        assert_eq!(per_million(25.0, t), "25.00");
+        assert_eq!(per_million(0.05, &vyron_core::i18n::FR), "0,05");
+        assert_eq!(money(0.0123, t), "0.01 $");
+        assert_eq!(money(0.004, t), "0.0040 $");
     }
 
     #[test]

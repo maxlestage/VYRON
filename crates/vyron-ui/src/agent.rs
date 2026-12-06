@@ -6,7 +6,7 @@ use crate::ai_edit::{Row, diff_rows, paint_rows};
 use crate::icons;
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
-use egui::{CollapsingHeader, Frame, Layout, Margin, RichText, ScrollArea, Ui};
+use egui::{Frame, Layout, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -19,8 +19,8 @@ use vyron_core::i18n::fill;
 pub(crate) enum Step {
     /// What the model said it does.
     Said(String),
-    /// An action, and what came of it.
-    Act(Act, Option<(bool, String)>),
+    /// An action, what came of it, and whether that is shown.
+    Act(Act, Option<(bool, String)>, bool),
 }
 
 /// What became of a change.
@@ -46,6 +46,8 @@ pub(crate) struct FileChange {
     deleted: bool,
     fate: Fate,
     rows: Vec<Row>,
+    /// Its lines are shown.
+    open: bool,
 }
 
 /// A task of the agent: under way, or done.
@@ -223,9 +225,9 @@ impl Workbench {
                 }
                 Update::Thinking(piece) => run.thinking.push_str(&piece),
                 Update::Said(text) => run.steps.push(Step::Said(text)),
-                Update::Act(act) => run.steps.push(Step::Act(act, None)),
+                Update::Act(act) => run.steps.push(Step::Act(act, None, false)),
                 Update::Result(ok, text) => {
-                    if let Some(Step::Act(_, result)) = run.steps.last_mut() {
+                    if let Some(Step::Act(_, result, _)) = run.steps.last_mut() {
                         *result = Some((ok, text));
                     }
                 }
@@ -309,6 +311,7 @@ fn file_change(root: &Path, change: Change) -> FileChange {
         removed,
         fate: Fate::Open,
         rows: diff_rows(&old, &new),
+        open: false,
         change,
     }
 }
@@ -335,50 +338,79 @@ fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
     }
 }
 
+/// A line that shows or hides what is under it: never wider than the
+/// panel.
+fn fold(ui: &mut Ui, open: &mut bool, text: &str, color: egui::Color32, strike: bool) {
+    let chevron = if *open {
+        icons::CHEVRON_DOWN
+    } else {
+        icons::CHEVRON_RIGHT
+    };
+    let mut label = RichText::new(format!("{chevron}  {text}"))
+        .size(12.0)
+        .color(color);
+    if strike {
+        label = label.strikethrough();
+    }
+    if ui
+        .add(egui::Button::new(label).frame(false).truncate())
+        .clicked()
+    {
+        *open = !*open;
+    }
+}
+
 /// The steps of a task, and the command that waits.
 pub(crate) fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette) {
-    for (i, step) in run.steps.iter().enumerate() {
+    for (i, step) in run.steps.iter_mut().enumerate() {
         match step {
             Step::Said(text) => {
-                ui.add(egui::Label::new(RichText::new(text).color(colors.text).size(13.0)).wrap());
+                ui.add(
+                    egui::Label::new(RichText::new(text.as_str()).color(colors.text).size(13.0))
+                        .wrap(),
+                );
             }
-            Step::Act(act, result) => {
+            Step::Act(act, result, open) => {
                 let (icon, text) = act_text(act, t);
-                let (mark, color) = match result {
-                    None => ("", colors.text_muted),
-                    Some((true, _)) => (icons::CHECK, colors.success),
-                    Some((false, _)) => (icons::WARNING, colors.error),
+                let text = format!("{icon}  {text}");
+                let Some((ok, out)) = result else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(text).size(12.0).color(colors.text_muted),
+                            )
+                            .truncate(),
+                        );
+                    });
+                    continue;
                 };
-                let title = RichText::new(format!("{icon}  {text}"))
-                    .size(12.0)
-                    .color(colors.text_muted);
+                let (mark, color) = if *ok {
+                    (icons::CHECK, colors.success)
+                } else {
+                    (icons::WARNING, colors.error)
+                };
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 4.0;
-                    if let Some((_, out)) = result {
-                        CollapsingHeader::new(title)
-                            .id_salt(("vyron-agent-step", index, i))
-                            .show(ui, |ui| {
-                                ScrollArea::vertical()
-                                    .id_salt(("vyron-agent-out", index, i))
-                                    .max_height(220.0)
-                                    .show(ui, |ui| {
-                                        ui.add(
-                                            egui::Label::new(
-                                                RichText::new(out)
-                                                    .monospace()
-                                                    .size(11.5)
-                                                    .color(colors.text_muted),
-                                            )
-                                            .wrap(),
-                                        );
-                                    });
-                            });
-                        ui.label(RichText::new(mark).size(12.0).color(color));
-                    } else {
-                        ui.spinner();
-                        ui.label(title);
-                    }
+                    ui.label(RichText::new(mark).size(12.0).color(color));
+                    fold(ui, open, &text, colors.text_muted, false);
                 });
+                if *open {
+                    ScrollArea::vertical()
+                        .id_salt(("vyron-agent-out", index, i))
+                        .max_height(220.0)
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(out.as_str())
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(colors.text_muted),
+                                )
+                                .wrap(),
+                            );
+                        });
+                }
             }
         }
     }
@@ -491,7 +523,7 @@ pub(crate) fn review(
                     }
                 });
             }
-            for (i, f) in run.files.iter().enumerate() {
+            for (i, f) in run.files.iter_mut().enumerate() {
                 let mut name = format!("{}  +{} −{}", f.change.path, f.added, f.removed);
                 if f.made {
                     name = format!("{name}  · {}", t.agent_new);
@@ -502,20 +534,11 @@ pub(crate) fn review(
                     Fate::Undone => colors.text_muted,
                     _ => colors.text,
                 };
-                let mut text = RichText::new(name).size(12.0).color(color);
-                if f.fate == Fate::Undone {
-                    text = text.strikethrough();
-                }
+                let undone = f.fate == Fate::Undone;
                 ui.horizontal(|ui| {
-                    CollapsingHeader::new(text)
-                        .id_salt(("vyron-agent-file", index, i))
-                        .show(ui, |ui| {
-                            ScrollArea::vertical()
-                                .id_salt(("vyron-agent-diff", index, i))
-                                .max_height(260.0)
-                                .show(ui, |ui| paint_rows(ui, &f.rows, colors));
-                        });
-                    ui.with_layout(Layout::right_to_left(egui::Align::Min), |ui| {
+                    // The buttons first, from the right: the name takes
+                    // what is left.
+                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
                         match &f.fate {
                             Fate::Open => {
                                 if crate::chrome::icon_button(
@@ -541,12 +564,12 @@ pub(crate) fn review(
                             }
                             Fate::Failed(e) => {
                                 ui.label(RichText::new(icons::WARNING).color(colors.error))
-                                    .on_hover_text(e);
+                                    .on_hover_text(e.as_str());
                             }
                             Fate::Kept => {}
                         }
                         if !f.deleted
-                            && f.fate != Fate::Undone
+                            && !undone
                             && crate::chrome::icon_button(
                                 ui,
                                 icons::LINK,
@@ -560,8 +583,20 @@ pub(crate) fn review(
                         {
                             asked = Some(Asked::Open(root.join(&f.change.path)));
                         }
+                        ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
+                            fold(ui, &mut f.open, &name, color, undone);
+                        });
                     });
                 });
+                if f.open {
+                    let tall = (f.rows.len() as f32 * 18.0).min(260.0);
+                    ScrollArea::both()
+                        .id_salt(("vyron-agent-diff", index, i))
+                        .max_height(260.0)
+                        .min_scrolled_height(tall)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| paint_rows(ui, &f.rows, true, colors));
+                }
             }
             if !open && run.files.iter().all(|f| f.fate == Fate::Kept) {
                 ui.label(
