@@ -18,6 +18,7 @@ use std::sync::{Arc, mpsc};
 use vyron_ai::{Event, Message, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_git::{DiffLine, diff_lines, unified};
 
 /// Where the change is.
@@ -234,6 +235,55 @@ impl Workbench {
             phase: Phase::Asking,
             diff: None,
         });
+    }
+
+    /// Has the assistant fix the problem the language server reports on
+    /// the line of the caret (the most serious one): its lines are
+    /// rewritten, its message is the instruction. None there: the bar
+    /// opens, the change to describe.
+    pub(crate) fn fix_with_assistant(&mut self) {
+        let t = self.strings();
+        let Some(index) = self.active else {
+            return;
+        };
+        let doc = &self.docs[index];
+        let line = doc.buffer.caret_position().0;
+        let found = self
+            .lsp
+            .diagnostics
+            .iter()
+            .find(|(path, _)| doc.is_file(path))
+            .and_then(|(_, list)| {
+                list.iter()
+                    .filter(|d| d.range.start.line <= line && line <= d.range.end.line)
+                    .min_by_key(|d| d.severity)
+            })
+            .map(|d| {
+                // A range that ends at the start of a line leaves it out.
+                let mut last = d.range.end.line;
+                if d.range.end.character == 0 && last > d.range.start.line {
+                    last -= 1;
+                }
+                (d.range.start.line, last, d.message.clone())
+            });
+        let Some((first, last, message)) = found else {
+            self.say(Level::Info, t.ai_fix_none.to_owned());
+            self.edit_with_assistant();
+            return;
+        };
+        let doc = &mut self.docs[index];
+        let rope = doc.buffer.rope();
+        let lines = rope.len_lines();
+        let (first, last) = (first.min(lines - 1), last.min(lines - 1));
+        let start = rope.line_to_char(first);
+        let end = rope.line_to_char(last) + rope.line_len(last);
+        doc.buffer.select(start, end);
+        self.edit_with_assistant();
+        if let Some(edit) = self.ai_edit.as_mut() {
+            edit.instruction = fill(t.ai_fix_instruction, &[&message]);
+            edit.focus = false;
+        }
+        self.ask_edit();
     }
 
     /// Asks the model for the change.
@@ -623,5 +673,71 @@ mod tests {
         assert_eq!(code_of("```py\nx = 1\ny"), "x = 1\ny");
         assert_eq!(code_of("```py"), "");
         assert_eq!(code_of("\nlet a = 1;\n"), "let a = 1;");
+    }
+
+    #[test]
+    fn a_problem_is_fixed_by_its_lines_and_its_message() {
+        use vyron_lsp::proto::{Diagnostic, Position, Range as Span, Severity};
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| {
+            s.appearance.locale = Some(vyron_core::Locale::En);
+            // Nowhere: the question fails at once, nothing leaves.
+            s.ai.provider = "custom".into();
+            s.ai.addresses
+                .insert("custom".into(), "http://127.0.0.1:9/v1".into());
+        });
+        wb.new_document();
+        let path = std::env::temp_dir().join("vyron-fix.rs");
+        wb.docs[0].set_path(path.clone());
+        wb.docs[0]
+            .buffer
+            .insert("fn main() {\n    let x: u8 = \"1\";\n    x\n}\n");
+        let at = |line, character| Position { line, character };
+        wb.lsp.diagnostics.insert(
+            path,
+            vec![
+                Diagnostic {
+                    range: Span {
+                        start: at(1, 16),
+                        end: at(1, 19),
+                    },
+                    severity: Severity::Error,
+                    message: "mismatched types: expected `u8`, found `&str`".into(),
+                    source: Some("rustc".into()),
+                    code: None,
+                    raw: vyron_lsp::json!({}),
+                },
+                Diagnostic {
+                    range: Span {
+                        start: at(1, 8),
+                        end: at(2, 0),
+                    },
+                    severity: Severity::Warning,
+                    message: "unused variable".into(),
+                    source: None,
+                    code: None,
+                    raw: vyron_lsp::json!({}),
+                },
+            ],
+        );
+        // The caret on the line: the error, the more serious, is fixed.
+        let caret = wb.docs[0].buffer.rope().line_to_char(1) + 2;
+        wb.docs[0].buffer.set_caret(caret, false);
+        wb.fix_with_assistant();
+        let edit = wb.ai_edit.as_ref().unwrap();
+        assert_eq!(edit.original, "    let x: u8 = \"1\";\n");
+        assert_eq!(
+            edit.instruction,
+            "Fix this problem, reported by the language server: mismatched types: expected `u8`, found `&str`"
+        );
+        assert!(matches!(edit.phase, Phase::Writing { .. }));
+
+        // No problem on the line: the bar, the change to describe.
+        wb.ai_edit = None;
+        wb.docs[0].buffer.set_caret(0, false);
+        wb.fix_with_assistant();
+        let edit = wb.ai_edit.as_ref().unwrap();
+        assert!(edit.instruction.is_empty());
+        assert!(matches!(edit.phase, Phase::Asking));
     }
 }

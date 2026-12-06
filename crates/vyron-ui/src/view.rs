@@ -386,6 +386,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowOutline,
             CommandId::AskAssistant,
             CommandId::EditWithAssistant,
+            CommandId::FixWithAssistant,
             CommandId::AskAgent,
             CommandId::SuggestCode,
             CommandId::ToggleInlineSuggestions,

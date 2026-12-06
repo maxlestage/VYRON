@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 124],
+    pub commands: [&'static str; 125],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -938,6 +938,10 @@ pub struct Strings {
     pub ai_edit_insert: &'static str,
     /// Said to the model: before the instruction of the person.
     pub ai_edit_instruction: &'static str,
+    /// What is asked to fix a problem: its message.
+    pub ai_fix_instruction: &'static str,
+    /// No problem at the caret: the change is to describe.
+    pub ai_fix_none: &'static str,
     /// The instructions of the model for an edit.
     pub ai_edit_system: &'static str,
     /// Applies the change of the assistant.
@@ -1213,6 +1217,7 @@ pub static FR: Strings = Strings {
         "Afficher le plan",
         "Demander à l'assistant",
         "Modifier avec l'assistant",
+        "Corriger avec l'IA",
         "Confier une tâche à l'agent",
         "Activer ou couper les suggestions de l'IA",
         "Suggérer la suite (IA)",
@@ -1799,6 +1804,8 @@ Alt+Maj+glisser : sélection en colonne
     ai_edit_lines: "Les lignes {} à {} à réécrire",
     ai_edit_insert: "Le code à écrire à la ligne {}",
     ai_edit_instruction: "Consigne",
+    ai_fix_instruction: "Corrige ce problème, signalé par le serveur de langage : {}",
+    ai_fix_none: "Aucun problème sur cette ligne : décrivez la modification voulue.",
     ai_edit_system: "Tu es l'assistant de programmation de VYRON, un éditeur de code. Tu réécris du code selon une consigne. Réponds uniquement avec le nouveau code, en entier, dans un seul bloc délimité par ```, sans explication. Garde l'indentation et le style du code d'origine.",
     ai_accept: "Accepter",
     ai_reject: "Refuser",
@@ -1968,6 +1975,7 @@ pub static EN: Strings = Strings {
         "Show Outline",
         "Ask the Assistant",
         "Edit with the Assistant",
+        "Fix with AI",
         "Give the Agent a Task",
         "Toggle AI Suggestions",
         "Suggest What Follows (AI)",
@@ -2554,6 +2562,8 @@ Escape: back to one caret",
     ai_edit_lines: "Lines {} to {}, to rewrite",
     ai_edit_insert: "The code to write at line {}",
     ai_edit_instruction: "Instruction",
+    ai_fix_instruction: "Fix this problem, reported by the language server: {}",
+    ai_fix_none: "No problem on this line: describe the change you want.",
     ai_edit_system: "You are the programming assistant of VYRON, a code editor. You rewrite code as asked. Answer only with the new code, whole, in a single block fenced by ```, without explanation. Keep the indentation and the style of the original code.",
     ai_accept: "Accept",
     ai_reject: "Reject",
@@ -2723,6 +2733,7 @@ pub static ES: Strings = Strings {
         "Mostrar el esquema",
         "Preguntar al asistente",
         "Editar con el asistente",
+        "Corregir con la IA",
         "Dar una tarea al agente",
         "Activar o desactivar las sugerencias de la IA",
         "Sugerir lo que sigue (IA)",
@@ -3309,6 +3320,8 @@ Esc: volver a un solo cursor",
     ai_edit_lines: "Las líneas {} a {}, que reescribir",
     ai_edit_insert: "El código que escribir en la línea {}",
     ai_edit_instruction: "Indicación",
+    ai_fix_instruction: "Corrige este problema, señalado por el servidor de lenguaje: {}",
+    ai_fix_none: "Ningún problema en esta línea: describe el cambio que quieres.",
     ai_edit_system: "Eres el asistente de programación de VYRON, un editor de código. Reescribes código según una indicación. Responde solo con el código nuevo, completo, en un único bloque delimitado por ```, sin explicación. Conserva la sangría y el estilo del código original.",
     ai_accept: "Aceptar",
     ai_reject: "Rechazar",

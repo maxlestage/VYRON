@@ -2647,6 +2647,7 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
         )
     });
     let mut go = None;
+    let mut fix_it = false;
     let settings_problems = wb.problems().to_vec();
     if files.is_empty() && settings_problems.is_empty() {
         ui.horizontal_wrapped(|ui| {
@@ -2700,19 +2701,35 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
                         d.range.start.line + 1,
                         d.range.start.character + 1
                     );
-                    let r = ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new(text + &place)
-                                    .size(12.5)
-                                    .color(severity_color(d.severity, colors)),
-                            )
-                            .frame(false),
+                    ui.horizontal(|ui| {
+                        // The assistant fixes it: the file opens there first.
+                        let fix = crate::chrome::icon_button(
+                            ui,
+                            icons::SPARKLE,
+                            t.command(vyron_core::CommandId::FixWithAssistant),
+                            20.0,
+                            false,
+                            colors,
                         )
-                        .on_hover_text(&d.message);
-                    if r.clicked() {
-                        go = Some((path.clone(), d.range.start));
-                    }
+                        .on_hover_text(t.command(vyron_core::CommandId::FixWithAssistant));
+                        if fix.clicked() {
+                            go = Some((path.clone(), d.range.start));
+                            fix_it = true;
+                        }
+                        let r = ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(text + &place)
+                                        .size(12.5)
+                                        .color(severity_color(d.severity, colors)),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text(&d.message);
+                        if r.clicked() {
+                            go = Some((path.clone(), d.range.start));
+                        }
+                    });
                 }
             }
         });
@@ -2725,6 +2742,9 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
             .map(Server::encoding)
             .unwrap_or_default();
         wb.lsp_open_location(&path, p, enc);
+        if fix_it {
+            wb.fix_with_assistant();
+        }
     }
 }
 

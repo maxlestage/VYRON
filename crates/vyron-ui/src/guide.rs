@@ -111,6 +111,7 @@ const TOPICS: &[Topic] = &[
             C::ShowOutline,
             C::AskAssistant,
             C::EditWithAssistant,
+            C::FixWithAssistant,
             C::AskAgent,
             C::SuggestCode,
             C::ToggleInlineSuggestions,
