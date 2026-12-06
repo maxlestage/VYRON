@@ -209,6 +209,9 @@ pub enum CommandId {
     /// Code Radar: the TODO and FIXME of the project with their age, and the
     /// secrets forgotten in the code.
     ShowRadar,
+    /// Hotspots: the map of the code, each file as big as its lines and as hot
+    /// as its commits.
+    ShowHotspots,
     /// Put back the lines of the last commit in place of the block at the caret.
     RevertChange,
     /// Read the state of the repository again.
@@ -290,7 +293,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 131] = [
+    pub const ALL: [CommandId; 132] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -385,6 +388,7 @@ impl CommandId {
         CommandId::ShowTimeline,
         CommandId::ShowDependencies,
         CommandId::ShowRadar,
+        CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
         CommandId::GitSwitchBranch,
@@ -521,6 +525,7 @@ impl CommandId {
             CommandId::ShowTimeline => "file.timeline",
             CommandId::ShowDependencies => "project.dependencies",
             CommandId::ShowRadar => "project.radar",
+            CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
             CommandId::GitSwitchBranch => "git.switch_branch",

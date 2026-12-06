@@ -2557,3 +2557,60 @@ fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("config.toml"));
 }
+
+#[test]
+fn hotspots_draws_the_code_and_ranks_what_changes_most() {
+    let dir = temp("hotspots");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::write(dir.join("src/stable.rs"), "fn a() {}\n".repeat(40)).unwrap();
+    std::fs::write(dir.join("src/busy.rs"), "fn b() {}\n".repeat(10)).unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "First"]).unwrap();
+    for i in 0..4 {
+        std::fs::write(
+            dir.join("src/busy.rs"),
+            format!("fn b{i}() {{}}\n").repeat(10),
+        )
+        .unwrap();
+        git(&["commit", "-q", "-am", "Again"]).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowHotspots);
+    h.run();
+    settle(&mut h);
+    h.run();
+    let data = h.state().hotspots.data.as_ref().expect("read");
+    assert_eq!(data.files.len(), 2);
+    h.get_by_value("2 code files · 50 lines");
+    h.get_by_value("Look here first");
+    // The busy file first, then the stable one.
+    h.get_by_value("10 lines · commits: 5 · src");
+    h.get_by_value("40 lines · commits: 1 · src");
+    // Another period reads again.
+    h.get_by_label("30 days").click();
+    h.run();
+    settle(&mut h);
+    assert_eq!(h.state().hotspots.days, 30);
+    // A click opens the file.
+    h.get_by_label("busy.rs").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().hotspots.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("busy.rs"));
+}

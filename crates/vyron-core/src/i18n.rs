@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 131],
+    pub commands: [&'static str; 132],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1126,6 +1126,30 @@ pub struct Strings {
     pub rd_password_clear: &'static str,
     /// Code Radar: a JSON Web Token.
     pub rd_jwt: &'static str,
+    /// Hotspots: its title.
+    pub hs_title: &'static str,
+    /// Hotspots: what was read.
+    pub hs_summary: &'static str,
+    /// Hotspots: a period in days.
+    pub hs_days: &'static str,
+    /// Hotspots: a period of a year.
+    pub hs_year: &'static str,
+    /// Hotspots: how to read the map.
+    pub hs_help: &'static str,
+    /// Hotspots: a project out of Git.
+    pub hs_no_git: &'static str,
+    /// Hotspots: the list of the hottest files.
+    pub hs_top: &'static str,
+    /// Hotspots: nothing changed in the period.
+    pub hs_quiet: &'static str,
+    /// Hotspots: the lines and commits of a file.
+    pub hs_tip: &'static str,
+    /// Hotspots: the cold end of the legend.
+    pub hs_cold: &'static str,
+    /// Hotspots: the hot end of the legend.
+    pub hs_hot: &'static str,
+    /// The guide: Hotspots.
+    pub gi_hotspots: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1489,6 +1513,7 @@ pub static FR: Strings = Strings {
         "Code Timeline : l'historique du fichier",
         "Dependency Guardian : les dépendances du projet",
         "Code Radar : les TODO et les secrets du projet",
+        "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
         "Git : changer de branche…",
@@ -2154,6 +2179,18 @@ Alt+Maj+glisser : sélection en colonne
     rd_password_url: "Mot de passe dans une adresse",
     rd_password_clear: "Mot de passe en clair",
     rd_jwt: "Jeton JWT",
+    hs_title: "Hotspots",
+    hs_summary: "{} fichiers de code · {} lignes",
+    hs_days: "{} jours",
+    hs_year: "1 an",
+    hs_help: "Taille : les lignes du fichier. Couleur : les commits de la période. Gros et rouge : le code qui change le plus, celui à simplifier et à tester d'abord.",
+    hs_no_git: "Ce projet n'est pas dans Git : seule la taille est montrée.",
+    hs_top: "À regarder d'abord",
+    hs_quiet: "Aucun fichier n'a changé pendant cette période.",
+    hs_tip: "{} lignes · commits : {}",
+    hs_cold: "Stable",
+    hs_hot: "Change souvent",
+    gi_hotspots: "Hotspots dessine le projet comme une carte : chaque fichier de code y est aussi grand que son nombre de lignes, et aussi rouge qu'il a été changé souvent dans Git pendant la période choisie (30 jours, 90 jours ou un an). Les fichiers à la fois gros et souvent modifiés sont ceux où les bugs se cachent : la liste « À regarder d'abord » les classe. Un clic ouvre le fichier.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2378,6 +2415,7 @@ pub static EN: Strings = Strings {
         "Code Timeline: File History",
         "Dependency Guardian: Project Dependencies",
         "Code Radar: TODOs and Secrets of the Project",
+        "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
         "Git: Switch Branch…",
@@ -3043,6 +3081,18 @@ Escape: back to one caret",
     rd_password_url: "Password in an address",
     rd_password_clear: "Password in clear",
     rd_jwt: "JSON Web Token",
+    hs_title: "Hotspots",
+    hs_summary: "{} code files · {} lines",
+    hs_days: "{} days",
+    hs_year: "1 year",
+    hs_help: "Size: the lines of the file. Colour: the commits of the period. Big and red: the code that changes most, the one to simplify and test first.",
+    hs_no_git: "This project is not in Git: only the size is shown.",
+    hs_top: "Look here first",
+    hs_quiet: "No file changed in this period.",
+    hs_tip: "{} lines · commits: {}",
+    hs_cold: "Stable",
+    hs_hot: "Changes often",
+    gi_hotspots: "Hotspots draws the project as a map: each code file is as big as its number of lines, and as red as it was changed often in Git during the chosen period (30 days, 90 days or a year). Files both big and often changed are where bugs hide: the “Look here first” list ranks them. A click opens the file.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -3267,6 +3317,7 @@ pub static ES: Strings = Strings {
         "Code Timeline: historial del archivo",
         "Dependency Guardian: dependencias del proyecto",
         "Code Radar: los TODO y los secretos del proyecto",
+        "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
         "Git: cambiar de rama…",
@@ -3932,6 +3983,18 @@ Esc: volver a un solo cursor",
     rd_password_url: "Contraseña en una dirección",
     rd_password_clear: "Contraseña en claro",
     rd_jwt: "Token JWT",
+    hs_title: "Hotspots",
+    hs_summary: "{} archivos de código · {} líneas",
+    hs_days: "{} días",
+    hs_year: "1 año",
+    hs_help: "Tamaño: las líneas del archivo. Color: los commits del periodo. Grande y rojo: el código que más cambia, el que hay que simplificar y probar primero.",
+    hs_no_git: "Este proyecto no está en Git: solo se muestra el tamaño.",
+    hs_top: "Mira aquí primero",
+    hs_quiet: "Ningún archivo cambió en este periodo.",
+    hs_tip: "{} líneas · commits: {}",
+    hs_cold: "Estable",
+    hs_hot: "Cambia a menudo",
+    gi_hotspots: "Hotspots dibuja el proyecto como un mapa: cada archivo de código es tan grande como su número de líneas, y tan rojo como las veces que cambió en Git durante el periodo elegido (30 días, 90 días o un año). Los archivos grandes y que cambian a menudo son donde se esconden los bugs: la lista «Mira aquí primero» los ordena. Un clic abre el archivo.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

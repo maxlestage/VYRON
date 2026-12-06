@@ -145,6 +145,10 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 `Ctrl+Alt+R` (o *Ver › Code Radar*) lee todo el proyecto y reúne las notas dejadas en los comentarios — `TODO`, `FIXME`, `HACK`, `XXX`, `BUG` — con quién las escribió y cuándo, según `git blame`; «Las más antiguas» las ordena de la más olvidada a la más reciente. La palabra debe abrir el comentario (`// TODO: …`, `# FIXME …`): una mención en medio de una frase o en una cadena no cuenta. La pestaña **Secretos** busca claves y tokens olvidados en el código (AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, Hugging Face, npm…), claves privadas, contraseñas en una dirección o en claro; solo se muestran sus primeros caracteres, y un secreto en un archivo seguido por Git se señala: está en el historial, hay que revocarlo.
 
+### Hotspots
+
+*Ver › Hotspots* dibuja el proyecto como un mapa de calor: cada archivo de código es tan grande como su número de líneas, y tan rojo como las veces que cambió en Git durante el periodo elegido (30 días, 90 días, un año). Los archivos se agrupan por carpeta (por crate o paquete en un espacio de trabajo). «Mira aquí primero» ordena los que son a la vez grandes y cambian a menudo: donde se esconden los bugs, y el código que hay que simplificar y probar primero. Un clic abre el archivo.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

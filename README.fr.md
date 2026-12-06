@@ -145,6 +145,10 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 `Ctrl+Alt+R` (ou *Affichage › Code Radar*) lit tout le projet et rassemble les notes laissées dans les commentaires — `TODO`, `FIXME`, `HACK`, `XXX`, `BUG` — avec qui les a écrites et quand, d'après `git blame` ; « Les plus anciennes » les trie de la plus oubliée à la plus récente. Le mot doit ouvrir le commentaire (`// TODO: …`, `# FIXME …`) : une citation au milieu d'une phrase ou dans une chaîne ne compte pas. L'onglet **Secrets** cherche les clés et jetons oubliés dans le code (AWS, GitHub, GitLab, Slack, Stripe, Google, OpenAI, Anthropic, Hugging Face, npm…), les clés privées, les mots de passe dans une adresse ou en clair ; seuls leurs premiers caractères sont affichés, et un secret dans un fichier suivi par Git est signalé : il est dans l'historique, il faut le révoquer.
 
+### Hotspots
+
+*Affichage › Hotspots* dessine le projet comme une carte de chaleur : chaque fichier de code y est aussi grand que son nombre de lignes, et aussi rouge qu'il a été changé souvent dans Git pendant la période choisie (30 jours, 90 jours, un an). Les fichiers sont regroupés par dossier (par crate ou par paquet dans un espace de travail). « À regarder d'abord » classe ceux qui sont à la fois gros et souvent modifiés : là où les bugs se cachent, et le code à simplifier et à tester en premier. Un clic ouvre le fichier.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

@@ -206,6 +206,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::timeline::window(wb, &ctx, t, &colors);
     crate::guardian::window(wb, &ctx, t, &colors);
     crate::radar::window(wb, &ctx, t, &colors);
+    crate::hotspots::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -403,6 +404,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowExtensions,
             CommandId::ShowDependencies,
             CommandId::ShowRadar,
+            CommandId::ShowHotspots,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,

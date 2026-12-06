@@ -2,6 +2,21 @@
 //!
 //! - [`radar`]: the `TODO`, `FIXME`, `HACK` left in the code, with their
 //!   age, and the secrets forgotten in it (Code Radar).
+//! - [`hotspots`]: the files that are big and change often (Hotspots).
 
+pub mod hotspots;
 pub mod radar;
 pub mod secrets;
+
+use std::path::{Path, PathBuf};
+
+/// Where `root` is in the repository at `repo`: `crates/app` for a project
+/// opened in a folder of the repository, empty for its root. Links in the
+/// paths (`/var` and `/private/var` on macOS) are followed.
+pub(crate) fn inside(root: &Path, repo: &Path) -> PathBuf {
+    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    canon(root)
+        .strip_prefix(canon(repo))
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+}

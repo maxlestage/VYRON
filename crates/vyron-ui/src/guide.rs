@@ -180,6 +180,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowRadar],
     },
     Topic {
+        icon: icons::FLAME,
+        title: |t| t.hs_title,
+        intro: |t| t.gi_hotspots,
+        commands: &[C::ShowHotspots],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

@@ -205,7 +205,7 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
     if let Some(repo) = vyron_git::Repo::discover(root) {
         ages(&repo, root, &mut radar.markers, cancel);
         let tracked = repo.tracked();
-        let prefix = root.strip_prefix(repo.root()).unwrap_or(Path::new(""));
+        let prefix = crate::inside(root, repo.root());
         for s in &mut radar.secrets {
             s.in_git = tracked.contains(&prefix.join(&s.file));
         }

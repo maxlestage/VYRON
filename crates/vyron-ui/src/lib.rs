@@ -21,6 +21,7 @@ pub mod git;
 pub mod guardian;
 pub mod guide;
 pub mod highlight;
+pub mod hotspots;
 pub mod icons;
 pub(crate) mod inline;
 pub mod keys;

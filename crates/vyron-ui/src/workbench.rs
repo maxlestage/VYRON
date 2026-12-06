@@ -220,6 +220,8 @@ pub struct Workbench {
     pub guardian: crate::guardian::GuardianState,
     /// Code Radar.
     pub radar: crate::radar::RadarState,
+    /// Hotspots.
+    pub hotspots: crate::hotspots::HotspotsState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -352,6 +354,7 @@ impl Workbench {
             timeline: Default::default(),
             guardian: Default::default(),
             radar: Default::default(),
+            hotspots: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -493,6 +496,7 @@ impl Workbench {
             || self.timeline.loading()
             || self.guardian.checking()
             || self.radar.scanning()
+            || self.hotspots.reading()
     }
 
     /// Files being read or written by the files thread.
@@ -1267,6 +1271,7 @@ impl Workbench {
             CommandId::ShowTimeline => self.show_timeline(),
             CommandId::ShowDependencies => self.show_dependencies(),
             CommandId::ShowRadar => self.show_radar(),
+            CommandId::ShowHotspots => self.show_hotspots(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {
@@ -1589,6 +1594,7 @@ impl Workbench {
         self.timeline_poll();
         self.guardian_poll();
         self.radar_poll();
+        self.hotspots_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);

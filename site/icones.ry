@@ -17,6 +17,7 @@ graphe = _svg("<circle cx='5' cy='6' r='2'/><circle cx='19' cy='6' r='2'/><circl
 horloge = _svg("<circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/>")
 pouls = _svg("<path d='M22 12h-4l-3 9L9 3l-3 9H2'/>")
 couches = _svg("<path d='m12 3 9 5-9 5-9-5z'/><path d='m3 13 9 5 9-5'/>")
+flamme = _svg("<path d='M12 22c4 0 7-2.7 7-7 0-3.5-2.2-6-4-8 0 2.5-1.5 4-3 4 0-3-1-6-4-9 0 4-3 6.5-3 11 0 5 3.3 9 7 9z'/>")
 radar = _svg("<circle cx='12' cy='12' r='2'/><path d='M16.2 7.8a6 6 0 0 1 0 8.4M7.8 16.2a6 6 0 0 1 0-8.4M19.1 4.9a10 10 0 0 1 0 14.2M4.9 19.1a10 10 0 0 1 0-14.2'/>")
 bouclier = _svg("<path d='M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z'/><path d='m9 12 2 2 4-4'/>")
 flux = _svg("<rect x='3' y='3' width='6' height='5' rx='1'/><rect x='15' y='9.5' width='6' height='5' rx='1'/><rect x='3' y='16' width='6' height='5' rx='1'/><path d='M9 5.5h3v13H9M12 12h3'/>")
@@ -65,6 +66,7 @@ fn icone(nom) = match nom
   "couches" -> couches
   "bouclier" -> bouclier
   "radar" -> radar
+  "flamme" -> flamme
   "flux" -> flux
   "cerveau" -> cerveau
   "pipeline" -> pipeline
