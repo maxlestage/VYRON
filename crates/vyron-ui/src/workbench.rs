@@ -258,6 +258,8 @@ pub struct Workbench {
     pub unicode_guard: crate::unicode_guard::UnicodeGuardState,
     /// Test Radar.
     pub test_radar: crate::test_radar::TestRadarState,
+    /// Color Studio.
+    pub color_studio: crate::color_studio::ColorStudioState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -411,6 +413,7 @@ impl Workbench {
             playground: Default::default(),
             unicode_guard: Default::default(),
             test_radar: Default::default(),
+            color_studio: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1086,6 +1089,7 @@ impl Workbench {
         self.playground_poll();
         self.unicode_guard_poll();
         self.test_radar_poll();
+        self.color_studio_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1368,6 +1372,7 @@ impl Workbench {
             CommandId::ShowCodePlayground => self.show_code_playground(),
             CommandId::ShowUnicodeGuard => self.show_unicode_guard(),
             CommandId::ShowTestRadar => self.show_test_radar(),
+            CommandId::ShowColorStudio => self.show_color_studio(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

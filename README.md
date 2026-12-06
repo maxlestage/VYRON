@@ -238,6 +238,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+Q` (or *Tools › Test Radar*) runs the tests of the project with the command it finds (`cargo test`, `pytest`, `go test`, Jest, Vitest) or yours, and reads them as they pass. Each run is kept on your computer (the last 60): a strip shows them, green for what passed and red for what failed, and each test has its history in dots. It points out the test that **just broke**, the **flaky** one (it passed and failed on the same code — same commit, same changes — or keeps changing) and the **slowest** (median time, from pytest, Go, Jest and Vitest). Pick a test to see how often it failed and its last failure; a click on a `file:line` of the failure opens it in the editor. If the command gives no test (the project does not build), the end of its output shows.
 
+### Color Studio
+
+`Ctrl+Alt+C` (or *Tools › Color Studio*) gathers in one palette every colour written in the code of the project: `#hex`, `rgb()` and `hsl()` in style sheets, components (Vue, Svelte, JSX…) and code, and `from_rgb()` in Rust; IDs like `#main` and issue numbers like `#123` are not taken for colours. Sort the palette by use or by hue; pick a colour to see where it is written (a click opens the file), its value in hex, rgb and hsl to copy, and its contrast on white, on black or with another colour of the palette, graded **AAA**, **AA**, **AA large text** or **fail** by the WCAG. Colours **almost the same** (ΔE under 3: the eye cannot tell them apart) are marked and merge in one click, each written the way it was; the literals a **CSS variable** already names can be written `var(--name)` in the style sheets. The **Contrast** tab lists the CSS rules that write text on a background (variables resolved), the hardest to read first, with a preview. *Copy the palette as CSS variables* gives a `:root { … }`. Files open with unsaved changes are left alone.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

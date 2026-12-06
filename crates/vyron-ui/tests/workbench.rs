@@ -4067,3 +4067,69 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     h.run();
     h.get_by_label("No run yet: run the tests.");
 }
+
+#[test]
+fn color_studio_gathers_the_palette_and_merges_colours() {
+    let dir = temp("color-studio");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/app.css"),
+        ":root {\n  --brand: #1e90ff;\n}\n.title {\n  color: #1e90ff;\n}\n.muted {\n  color: #aaaaaa;\n  background: #ffffff;\n}\n.link { color: #1f8fff; }\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run();
+        while h.state().color_studio.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::C);
+    wait(&mut h);
+    assert!(h.state().color_studio.open);
+    h.get_by_label("4 colours · 5 uses · 1 files read");
+    h.get_by_label("Pick a colour to see where it is written.");
+    h.get_by_label("#1e90ff").click();
+    h.run();
+    h.get_by_label("Written 2 times in 1 files");
+    h.get_by_label("Named --brand");
+    h.get_by_label("1 uses in style sheets could go through var(--brand)");
+    h.get_by_label("Almost the same: the eye cannot tell them apart");
+    h.get_by_label("On white");
+    // The colour almost the same, merged into this one.
+    h.get_by_label("Merge here").click();
+    wait(&mut h);
+    wait(&mut h);
+    let css = || std::fs::read_to_string(root.join("src/app.css")).unwrap();
+    assert!(css().contains(".link { color: #1e90ff; }"));
+    h.get_by_label("3 colours · 5 uses · 1 files read");
+    // The literals written through the variable.
+    h.get_by_label("2 uses in style sheets could go through var(--brand)");
+    h.get_by_label("Write var(--brand)").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert!(css().contains(".title {\n  color: var(--brand);\n}"));
+    assert!(css().contains(".link { color: var(--brand); }"));
+    assert!(css().contains("--brand: #1e90ff;"));
+    // The text hard to read on its background.
+    h.get_by_label("Contrast").click();
+    h.run();
+    h.get_by_label(".muted");
+    h.get_by_label("2.32:1");
+    h.get_all_by_label("Fail").next().unwrap();
+    h.get_by_label("src/app.css:7").click();
+    h.run();
+    assert!(!h.state().color_studio.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("src/app.css").as_path())
+    );
+}

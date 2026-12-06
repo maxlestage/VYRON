@@ -288,6 +288,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowTestRadar],
     },
     Topic {
+        icon: icons::PAINTCAN,
+        title: |t| t.co_title,
+        intro: |t| t.gi_color_studio,
+        commands: &[C::ShowColorStudio],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

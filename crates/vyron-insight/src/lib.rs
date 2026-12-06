@@ -29,10 +29,14 @@
 //!   chosen (Code Playground).
 //! - [`unicode`]: the characters of its code that are not what they look
 //!   like (Unicode Guard).
+//! - [`colors`]: the colours written in its code, those so close they
+//!   should be one, and the text hard to read on its background (Color
+//!   Studio).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
 pub mod build_flow;
+pub mod colors;
 pub mod data;
 pub mod env;
 pub mod graph;

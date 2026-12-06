@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 151],
+    pub commands: [&'static str; 152],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2218,6 +2218,76 @@ pub struct Strings {
     pub tr_clear_sure: &'static str,
     /// Test Radar: the run ended; passed, failed.
     pub tr_done: &'static str,
+    /// Color Studio: title.
+    pub co_title: &'static str,
+    /// Color Studio: colours, uses, files read.
+    pub co_summary: &'static str,
+    /// Color Studio: what it does.
+    pub co_intro: &'static str,
+    /// Color Studio: no colour found.
+    pub co_none: &'static str,
+    /// Color Studio: tile, distinct colours.
+    pub co_colors: &'static str,
+    /// Color Studio: tile, uses.
+    pub co_uses: &'static str,
+    /// Color Studio: tile, colours almost the same.
+    pub co_near: &'static str,
+    /// Color Studio: tile, rules whose contrast is too low.
+    pub co_hard: &'static str,
+    /// Color Studio: tile, CSS variables naming a colour.
+    pub co_vars: &'static str,
+    /// Color Studio: tab, the palette.
+    pub co_palette: &'static str,
+    /// Color Studio: tab, the contrast of the rules.
+    pub co_contrast: &'static str,
+    /// Color Studio: sort the palette by use.
+    pub co_by_use: &'static str,
+    /// Color Studio: sort the palette by hue.
+    pub co_by_hue: &'static str,
+    /// Color Studio: nothing chosen.
+    pub co_pick: &'static str,
+    /// Color Studio: written {} times in {} files.
+    pub co_used: &'static str,
+    /// Color Studio: the CSS variables that name it.
+    pub co_named: &'static str,
+    /// Color Studio: contrast on white.
+    pub co_on_white: &'static str,
+    /// Color Studio: contrast on black.
+    pub co_on_black: &'static str,
+    /// Color Studio: label of the colour to compare with.
+    pub co_with: &'static str,
+    /// Color Studio: WCAG grade AAA.
+    pub co_aaa: &'static str,
+    /// Color Studio: WCAG grade AA.
+    pub co_aa: &'static str,
+    /// Color Studio: WCAG grade AA for large text only.
+    pub co_large: &'static str,
+    /// Color Studio: under every WCAG grade.
+    pub co_fail: &'static str,
+    /// Color Studio: heading of the colours almost the same.
+    pub co_near_title: &'static str,
+    /// Color Studio: write this colour in place of the other.
+    pub co_merge: &'static str,
+    /// Color Studio: what merging does; {} uses of {}.
+    pub co_merge_tip: &'static str,
+    /// Color Studio: {} uses in style sheets could go through var({}).
+    pub co_could_var: &'static str,
+    /// Color Studio: write var(--x) in their place.
+    pub co_use_var: &'static str,
+    /// Color Studio: heading of where it is written.
+    pub co_places: &'static str,
+    /// Color Studio: copy a value.
+    pub co_copy: &'static str,
+    /// Color Studio: {} copied.
+    pub co_copied: &'static str,
+    /// Color Studio: copy the palette as CSS variables.
+    pub co_export: &'static str,
+    /// Color Studio: what the contrast tab shows.
+    pub co_pairs_intro: &'static str,
+    /// Color Studio: no rule with text on a background.
+    pub co_no_pairs: &'static str,
+    /// Color Studio: {} uses rewritten in {} files.
+    pub co_written: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -2248,6 +2318,8 @@ pub struct Strings {
     pub gi_unicode_guard: &'static str,
     /// Guide: Test Radar.
     pub gi_test_radar: &'static str,
+    /// Guide: Color Studio.
+    pub gi_color_studio: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2630,6 +2702,7 @@ pub static FR: Strings = Strings {
         "Code Playground : essayer du code tout de suite",
         "Unicode Guard : les caractères qui ne sont pas ce qu'ils paraissent",
         "Test Radar : les tests, leur historique et les instables",
+        "Color Studio : la palette du projet et ses contrastes",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3842,6 +3915,41 @@ Alt+Maj+glisser : sélection en colonne
     tr_clear: "Oublier l'historique",
     tr_clear_sure: "Vraiment ? Cliquez encore",
     tr_done: "Tests terminés : {} réussis, {} en échec.",
+    co_title: "Color Studio",
+    co_summary: "{} couleurs · {} emplois · {} fichiers lus",
+    co_intro: "Toutes les couleurs écrites dans le code du projet, en une palette : celles si proches qu'elles devraient n'en faire qu'une, le texte difficile à lire sur son fond (contraste WCAG), et les couleurs qu'une variable CSS nomme déjà.",
+    co_none: "Aucune couleur écrite dans ce projet.",
+    co_colors: "Couleurs",
+    co_uses: "Emplois",
+    co_near: "Presque pareilles",
+    co_hard: "Contraste insuffisant",
+    co_vars: "Variables",
+    co_palette: "Palette",
+    co_contrast: "Contraste",
+    co_by_use: "Par emploi",
+    co_by_hue: "Par teinte",
+    co_pick: "Choisissez une couleur pour voir où elle est écrite.",
+    co_used: "Écrite {} fois dans {} fichiers",
+    co_named: "Nommée {}",
+    co_on_white: "Sur blanc",
+    co_on_black: "Sur noir",
+    co_with: "Contraste avec",
+    co_aaa: "AAA",
+    co_aa: "AA",
+    co_large: "AA gros texte",
+    co_fail: "Échec",
+    co_near_title: "Presque pareilles : l'œil ne les distingue pas",
+    co_merge: "Fusionner ici",
+    co_merge_tip: "Écrit cette couleur à la place de ses {} emplois de {}",
+    co_could_var: "{} emplois dans les feuilles de style pourraient passer par var({})",
+    co_use_var: "Écrire var({})",
+    co_places: "Où elle est écrite",
+    co_copy: "Copier",
+    co_copied: "{} copié.",
+    co_export: "Copier la palette en variables CSS",
+    co_pairs_intro: "Les règles CSS qui écrivent du texte sur un fond, le contraste le plus faible d'abord. Il faut 4,5 pour du texte normal (AA) et 3 pour du gros texte ; 7 pour AAA.",
+    co_no_pairs: "Aucune règle CSS ne donne à la fois une couleur de texte et un fond.",
+    co_written: "{} emplois réécrits dans {} fichiers.",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3857,6 +3965,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_code_playground: "Code Playground essaie un bout de code tout de suite, sans créer de projet ni de fichier : Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart ou Rythme, avec le programme déjà installé sur l'ordinateur. Mod+Entrée le lance ; la sortie, les erreurs, le code de sortie et la durée s'affichent à côté, et les lignes en cause sont surlignées dans le code. Il peut relancer le code à chaque modification, lui donner une entrée à lire, l'arrêter s'il dure trop. Ouvert avec du texte sélectionné, il reprend ce texte et son langage. Chaque langage garde son dernier essai d'une fois sur l'autre.",
     gi_unicode_guard: "Unicode Guard lit tout le projet à la recherche des caractères qui ne sont pas ce qu'ils paraissent. Les contrôles bidirectionnels (Trojan Source) sont critiques : ils font afficher un code différent de celui qui s'exécute. Les caractères invisibles et les lettres cyrilliques ou grecques glissées dans un mot latin (un « а » cyrillique dans « pаssword ») sont élevés. Les espaces insécables et les caractères de contrôle sont faibles. Chaque trouvaille montre sa ligne, le caractère rendu visible, son nom et sa correction : le retirer, ou le remplacer par la bonne lettre ou une espace ordinaire. Corrigez-en un, un fichier ou tout d'un coup ; les fichiers ouverts avec des modifications non enregistrées ne sont pas touchés. Un indicateur d'ordre des octets en début de fichier et les emojis composés ne sont pas signalés.",
     gi_test_radar: "Test Radar lance les tests du projet avec la commande qu'il a trouvée (cargo test, pytest, go test, Jest, Vitest) ou la vôtre, et les lit pendant qu'ils passent. Chaque exécution est gardée sur votre ordinateur (les 60 dernières) : une frise les montre, et chaque test a son historique en pastilles. Il signale le test qui vient de casser, celui qui est instable (réussi et échoué sur le même code, ou qui change sans cesse) et les plus lents. Choisissez un test pour voir son dernier échec ; un clic sur un fichier:ligne de l'échec l'ouvre dans l'éditeur. Si la commande ne donne aucun test (le projet ne compile pas), la fin de sa sortie s'affiche.",
+    gi_color_studio: "Color Studio rassemble en une palette toutes les couleurs écrites dans le code : #hex, rgb(), hsl() dans les feuilles de style, les composants et le code, et from_rgb() en Rust. Choisissez une couleur pour voir où elle est écrite (un clic ouvre le fichier), sa valeur en hex, rgb et hsl à copier, et son contraste sur blanc, sur noir ou avec une autre couleur de la palette, noté AAA, AA ou échec selon les WCAG. Les couleurs presque pareilles (l'œil ne les distingue pas) se fusionnent en un clic, et celles qu'une variable CSS nomme déjà peuvent s'écrire var(--nom) dans les feuilles de style. L'onglet Contraste liste les règles CSS qui écrivent du texte sur un fond, la plus difficile à lire d'abord. Les fichiers ouverts avec des modifications non enregistrées ne sont pas touchés.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -4100,6 +4209,7 @@ pub static EN: Strings = Strings {
         "Code Playground: Try Code at Once",
         "Unicode Guard: Characters That Are Not What They Look Like",
         "Test Radar: Tests, Their History and the Flaky Ones",
+        "Color Studio: the Palette of the Project and Its Contrast",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -5312,6 +5422,41 @@ Escape: back to one caret",
     tr_clear: "Forget the history",
     tr_clear_sure: "Sure? Click again",
     tr_done: "Tests done: {} passed, {} failed.",
+    co_title: "Color Studio",
+    co_summary: "{} colours · {} uses · {} files read",
+    co_intro: "Every colour written in the code of the project, in one palette: those so close they should be one, the text hard to read on its background (WCAG contrast), and the colours a CSS variable already names.",
+    co_none: "No colour written in this project.",
+    co_colors: "Colours",
+    co_uses: "Uses",
+    co_near: "Almost the same",
+    co_hard: "Low contrast",
+    co_vars: "Variables",
+    co_palette: "Palette",
+    co_contrast: "Contrast",
+    co_by_use: "By use",
+    co_by_hue: "By hue",
+    co_pick: "Pick a colour to see where it is written.",
+    co_used: "Written {} times in {} files",
+    co_named: "Named {}",
+    co_on_white: "On white",
+    co_on_black: "On black",
+    co_with: "Contrast with",
+    co_aaa: "AAA",
+    co_aa: "AA",
+    co_large: "AA large text",
+    co_fail: "Fail",
+    co_near_title: "Almost the same: the eye cannot tell them apart",
+    co_merge: "Merge here",
+    co_merge_tip: "Writes this colour in place of its {} uses of {}",
+    co_could_var: "{} uses in style sheets could go through var({})",
+    co_use_var: "Write var({})",
+    co_places: "Where it is written",
+    co_copy: "Copy",
+    co_copied: "{} copied.",
+    co_export: "Copy the palette as CSS variables",
+    co_pairs_intro: "The CSS rules that write text on a background, the lowest contrast first. Normal text needs 4.5 (AA) and large text 3; AAA needs 7.",
+    co_no_pairs: "No CSS rule gives both a text colour and a background.",
+    co_written: "{} uses rewritten in {} files.",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -5327,6 +5472,7 @@ Escape: back to one caret",
     gi_code_playground: "The Code Playground tries a piece of code at once, without making a project or a file: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart or Rythme, with the program already installed on the computer. Mod+Enter runs it; the output, the errors, the exit code and the time it took show beside it, and the lines at fault are marked in the code. It can run the code again after each change, give it input to read, stop it when it runs too long. Opened with text selected, it takes that text and its language. Each language keeps its last try from one time to the next.",
     gi_unicode_guard: "Unicode Guard reads the whole project for the characters that are not what they look like. Bidirectional controls (Trojan Source) are critical: they make the code shown differ from the code run. Invisible characters and Cyrillic or Greek letters slipped into a Latin word (a Cyrillic “а” in “pаssword”) are high. No-break spaces and control characters are low. Each finding shows its line, the character made visible, its name and its fix: take it out, or replace it with the right letter or a normal space. Fix one, a file, or all at once; files open with unsaved changes are left alone. A byte order mark at the start of a file and composed emoji are not reported.",
     gi_test_radar: "Test Radar runs the tests of the project with the command it found (cargo test, pytest, go test, Jest, Vitest) or yours, and reads them as they pass. Each run is kept on your computer (the last 60): a strip shows them, and each test has its history in dots. It points out the test that just broke, the flaky one (passed and failed on the same code, or keeps changing) and the slowest. Pick a test to see its last failure; a click on a file:line of the failure opens it in the editor. If the command gives no test (the project does not build), the end of its output shows.",
+    gi_color_studio: "Color Studio gathers in one palette every colour written in the code: #hex, rgb() and hsl() in style sheets, components and code, and from_rgb() in Rust. Pick a colour to see where it is written (a click opens the file), its value in hex, rgb and hsl to copy, and its contrast on white, on black or with another colour of the palette, graded AAA, AA or fail by the WCAG. Colours almost the same (the eye cannot tell them apart) merge in one click, and those a CSS variable already names can be written var(--name) in the style sheets. The Contrast tab lists the CSS rules that write text on a background, the hardest to read first. Files open with unsaved changes are left alone.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -5570,6 +5716,7 @@ pub static ES: Strings = Strings {
         "Code Playground: probar código al instante",
         "Unicode Guard: caracteres que no son lo que parecen",
         "Test Radar: los tests, su historial y los inestables",
+        "Color Studio: la paleta del proyecto y sus contrastes",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -6782,6 +6929,41 @@ Esc: volver a un solo cursor",
     tr_clear: "Olvidar el historial",
     tr_clear_sure: "¿Seguro? Haz clic otra vez",
     tr_done: "Tests terminados: {} superados, {} fallidos.",
+    co_title: "Color Studio",
+    co_summary: "{} colores · {} usos · {} archivos leídos",
+    co_intro: "Todos los colores escritos en el código del proyecto, en una paleta: los tan parecidos que deberían ser uno, el texto difícil de leer sobre su fondo (contraste WCAG) y los colores que una variable CSS ya nombra.",
+    co_none: "Ningún color escrito en este proyecto.",
+    co_colors: "Colores",
+    co_uses: "Usos",
+    co_near: "Casi iguales",
+    co_hard: "Contraste insuficiente",
+    co_vars: "Variables",
+    co_palette: "Paleta",
+    co_contrast: "Contraste",
+    co_by_use: "Por uso",
+    co_by_hue: "Por tono",
+    co_pick: "Elige un color para ver dónde está escrito.",
+    co_used: "Escrito {} veces en {} archivos",
+    co_named: "Nombrado {}",
+    co_on_white: "Sobre blanco",
+    co_on_black: "Sobre negro",
+    co_with: "Contraste con",
+    co_aaa: "AAA",
+    co_aa: "AA",
+    co_large: "AA texto grande",
+    co_fail: "Insuficiente",
+    co_near_title: "Casi iguales: el ojo no los distingue",
+    co_merge: "Fusionar aquí",
+    co_merge_tip: "Escribe este color en lugar de sus {} usos de {}",
+    co_could_var: "{} usos en hojas de estilo podrían pasar por var({})",
+    co_use_var: "Escribir var({})",
+    co_places: "Dónde está escrito",
+    co_copy: "Copiar",
+    co_copied: "{} copiado.",
+    co_export: "Copiar la paleta como variables CSS",
+    co_pairs_intro: "Las reglas CSS que escriben texto sobre un fondo, el contraste más bajo primero. El texto normal necesita 4,5 (AA) y el grande 3; AAA necesita 7.",
+    co_no_pairs: "Ninguna regla CSS da a la vez un color de texto y un fondo.",
+    co_written: "{} usos reescritos en {} archivos.",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -6797,6 +6979,7 @@ Esc: volver a un solo cursor",
     gi_code_playground: "Code Playground prueba un trozo de código al instante, sin crear un proyecto ni un archivo: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart o Rythme, con el programa ya instalado en el ordenador. Mod+Intro lo ejecuta; la salida, los errores, el código de salida y la duración aparecen al lado, y las líneas implicadas se marcan en el código. Puede volver a ejecutar el código tras cada cambio, darle una entrada que leer, detenerlo si dura demasiado. Abierto con texto seleccionado, toma ese texto y su lenguaje. Cada lenguaje guarda su último intento de una vez para otra.",
     gi_unicode_guard: "Unicode Guard lee todo el proyecto en busca de los caracteres que no son lo que parecen. Los controles bidireccionales (Trojan Source) son críticos: hacen que el código mostrado no sea el que se ejecuta. Los caracteres invisibles y las letras cirílicas o griegas metidas en una palabra latina (una «а» cirílica en «pаssword») son altos. Los espacios de no separación y los caracteres de control son bajos. Cada hallazgo muestra su línea, el carácter hecho visible, su nombre y su corrección: quitarlo, o sustituirlo por la letra correcta o un espacio normal. Corrige uno, un archivo o todo a la vez; los archivos abiertos con cambios sin guardar no se tocan. Una marca de orden de bytes al inicio de un archivo y los emojis compuestos no se señalan.",
     gi_test_radar: "Test Radar lanza los tests del proyecto con el comando que encontró (cargo test, pytest, go test, Jest, Vitest) o el tuyo, y los lee mientras pasan. Cada ejecución se guarda en tu ordenador (las 60 últimas): una franja las muestra, y cada test tiene su historial en puntos. Señala el test que acaba de romperse, el inestable (pasó y falló con el mismo código, o cambia sin parar) y los más lentos. Elige un test para ver su último fallo; un clic en un archivo:línea del fallo lo abre en el editor. Si el comando no da ningún test (el proyecto no compila), se muestra el final de su salida.",
+    gi_color_studio: "Color Studio reúne en una paleta todos los colores escritos en el código: #hex, rgb() y hsl() en hojas de estilo, componentes y código, y from_rgb() en Rust. Elige un color para ver dónde está escrito (un clic abre el archivo), su valor en hex, rgb y hsl para copiar, y su contraste sobre blanco, sobre negro o con otro color de la paleta, calificado AAA, AA o insuficiente según las WCAG. Los colores casi iguales (el ojo no los distingue) se fusionan con un clic, y los que una variable CSS ya nombra pueden escribirse var(--nombre) en las hojas de estilo. La pestaña Contraste lista las reglas CSS que escriben texto sobre un fondo, la más difícil de leer primero. Los archivos abiertos con cambios sin guardar no se tocan.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

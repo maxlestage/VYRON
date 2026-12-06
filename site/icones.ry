@@ -18,6 +18,7 @@ horloge = _svg("<circle cx='12' cy='12' r='9'/><path d='M12 7v5l3 2'/>")
 pouls = _svg("<path d='M22 12h-4l-3 9L9 3l-3 9H2'/>")
 personnes = _svg("<circle cx='9' cy='8' r='3'/><path d='M3 20a6 6 0 0 1 12 0'/><circle cx='17' cy='9' r='2.5'/><path d='M16 14.5a5 5 0 0 1 6 5'/>")
 journal = _svg("<rect x='4' y='3' width='16' height='18' rx='2'/><path d='M8 8h8M8 12h8M8 16h5'/>")
+palette = _svg("<path d='M12 3a9 9 0 1 0 0 18c1.1 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.2 0-.9.8-1.7 1.7-1.7H16a5 5 0 0 0 5-5c0-4-4-7.2-9-7.2z'/><circle cx='7.5' cy='11' r='1.2'/><circle cx='10' cy='7' r='1.2'/><circle cx='14.5' cy='7' r='1.2'/>")
 cible = _svg("<circle cx='12' cy='12' r='9'/><circle cx='12' cy='12' r='5'/><path d='m10 12 1.5 1.5L14.5 10'/>")
 caractere = _svg("<path d='M3 20 8 6l5 14M4.8 15h6.4'/><circle cx='17' cy='15.5' r='3'/><path d='m19.2 17.7 2.3 2.3'/>")
 eprouvette = _svg("<path d='M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3'/><path d='M7.5 15h9'/>")
@@ -80,6 +81,7 @@ fn icone(nom) = match nom
   "eprouvette" -> eprouvette
   "caractere" -> caractere
   "cible" -> cible
+  "palette" -> palette
   "journal" -> journal
   "personnes" -> personnes
   "bouclier" -> bouclier

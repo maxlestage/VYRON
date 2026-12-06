@@ -11,6 +11,7 @@ pub(crate) mod autosave;
 pub mod build_flow;
 pub(crate) mod chrome;
 pub mod code_playground;
+pub mod color_studio;
 pub mod data_viewer;
 pub mod debug;
 pub(crate) mod disk;
