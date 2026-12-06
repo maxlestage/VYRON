@@ -168,6 +168,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowExtensions, C::InstallExtension],
     },
     Topic {
+        icon: icons::CODE,
+        title: |t| t.nvim_section,
+        intro: |t| t.gi_neovim,
+        commands: &[C::ToggleNeovim],
+    },
+    Topic {
         icon: icons::TERMINAL,
         title: |t| t.gt_terminal,
         intro: |t| t.gi_terminal,

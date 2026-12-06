@@ -2234,3 +2234,81 @@ fn extensions_install_with_their_permissions_and_run_from_the_palette() {
 fn vyron_extensions_state(paths: &Paths) -> String {
     std::fs::read_to_string(paths.extensions.join("state.toml")).unwrap_or_default()
 }
+
+/// Draws until `ok`, five seconds at most: Neovim answers from another process.
+fn until(h: &mut Harness<'static, Workbench>, what: &str, ok: impl Fn(&Workbench) -> bool) {
+    let start = std::time::Instant::now();
+    while !ok(h.state()) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{what}: {:?}",
+            h.state().neovim_screen()
+        );
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn neovim_mode_edits_with_a_real_neovim() {
+    if vyron_nvim::find_program("", &vyron_nvim::NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let dir = project();
+    let mut h = harness(
+        Options {
+            folder: Some(dir.clone()),
+            ..Default::default()
+        },
+        vec![],
+    );
+    settle(&mut h);
+    h.state_mut()
+        .change_settings(|s| s.neovim.args = vec!["--clean".into(), "-n".into()]);
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(&mut h, "Neovim starts", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.contains('~'))
+    });
+    assert!(h.state().settings().neovim.enabled, "the choice is kept");
+    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim");
+    // The explorer opens files in Neovim.
+    h.get_by_label("▸ src").click();
+    settle(&mut h);
+    h.get_by_label("main.rs").click();
+    until(&mut h, "the file in Neovim", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.contains("println!"))
+    });
+    // Keys go to Neovim, even those that are shortcuts of VYRON.
+    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim")
+        .click();
+    h.step();
+    h.event(Event::Text("ggOhello <vyron>".into()));
+    h.key_press(Key::Escape);
+    until(&mut h, "the typed text", |wb| {
+        wb.neovim_screen()
+            .is_some_and(|s| s.starts_with("hello <vyron>"))
+    });
+    // Ctrl+A is "select all" in VYRON, "increment" in Neovim.
+    h.event(Event::Text("Otask 41".into()));
+    h.key_press(Key::Escape);
+    h.key_press_modifiers(Modifiers::CTRL, Key::A);
+    until(&mut h, "Ctrl+A goes to Neovim", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.starts_with("task 42"))
+    });
+    // Back to VYRON: Neovim asks about the changed buffer.
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(&mut h, "the question", |wb| {
+        wb.neovim_screen()
+            .is_some_and(|s| s.contains("Save changes"))
+    });
+    h.event(Event::Text("N".into()));
+    until(&mut h, "Neovim exits", |wb| !wb.neovim_running());
+    assert!(!h.state().settings().neovim.enabled);
+    assert!(
+        std::fs::read_to_string(dir.join("src/main.rs"))
+            .unwrap()
+            .starts_with("fn main"),
+        "nothing saved"
+    );
+}

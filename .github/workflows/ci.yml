@@ -61,6 +61,8 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy finds nothing
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: A real Neovim, for the tests of the Neovim mode
+        run: sudo apt-get update -q && sudo apt-get install -y -q neovim && nvim --version | head -1
       - name: The tests pass
         run: cargo test --workspace --locked
       - name: The extensions that come with VYRON pass their checks and tests

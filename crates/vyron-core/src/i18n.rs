@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 127],
+    pub commands: [&'static str; 128],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -311,6 +311,8 @@ pub struct Strings {
     pub gi_git: &'static str,
     /// The guide: what extensions are.
     pub gi_extensions: &'static str,
+    /// The guide: what the Neovim mode is.
+    pub gi_neovim: &'static str,
     /// Intro.
     pub gi_terminal: &'static str,
     /// Intro.
@@ -972,6 +974,42 @@ pub struct Strings {
     pub ext_modified_card: &'static str,
     /// Extensions: Installs it again.
     pub ext_reinstall: &'static str,
+    /// Neovim: it was not found.
+    pub nvim_not_found: &'static str,
+    /// Neovim: it started; its version.
+    pub nvim_started: &'static str,
+    /// Neovim: it exited.
+    pub nvim_exited: &'static str,
+    /// Neovim: a problem.
+    pub nvim_error: &'static str,
+    /// Preferences: the title of the Neovim section.
+    pub nvim_section: &'static str,
+    /// Preferences: edit with Neovim.
+    pub l_nvim_enabled: &'static str,
+    /// Preferences: what editing with Neovim means.
+    pub d_nvim_enabled: &'static str,
+    /// Preferences: the program.
+    pub l_nvim_path: &'static str,
+    /// Preferences: where the program is looked for.
+    pub d_nvim_path: &'static str,
+    /// Preferences: arguments.
+    pub l_nvim_args: &'static str,
+    /// Preferences: what the arguments are.
+    pub d_nvim_args: &'static str,
+    /// Preferences: Neovide compatible.
+    pub l_neovide: &'static str,
+    /// Preferences: what it does.
+    pub d_neovide: &'static str,
+    /// Preferences: NVIM_APPNAME.
+    pub l_nvim_appname: &'static str,
+    /// Preferences: what it does.
+    pub d_nvim_appname: &'static str,
+    /// Preferences: the program found.
+    pub nvim_found: &'static str,
+    /// Preferences: no program found.
+    pub nvim_missing: &'static str,
+    /// Preferences: the Neovide variables followed.
+    pub nvim_variables: &'static str,
     /// Extensions: Who made it.
     pub ext_by: &'static str,
     /// Extensions: An extension that asks for nothing.
@@ -1317,6 +1355,7 @@ pub static FR: Strings = Strings {
         "Git : pousser (push)",
         "Extensions : Afficher les extensions",
         "Extensions : Installer depuis un dossier…",
+        "Neovim : éditer avec Neovim (ou revenir)",
         "Afficher ou masquer le terminal",
         "Nouveau terminal",
         "Fermer le terminal",
@@ -1480,6 +1519,7 @@ pub static FR: Strings = Strings {
     gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation.",
     gi_extensions: "Des commandes en plus, écrites par d'autres : chaque extension tourne isolée dans un bac à sable WebAssembly, avec les seules permissions que vous lui accordez. Celles du catalogue s'installent sans réseau ; une fois installées, leurs commandes sont dans la palette.",
+    gi_neovim: "Facultatif : éditez avec votre propre Neovim, sa configuration et tous ses plugins (lazy.nvim, Telescope, LSP, Treesitter…), partagés avec Neovide. Chaque fenêtre défile en douceur, le curseur glisse avec sa traînée, les fenêtres flottantes ont une ombre, et les réglages g:neovide_* de votre configuration s'appliquent. Les plugins ont le presse-papiers sans xclip ni pbcopy.",
     gi_terminal: "Le terminal ouvre le shell de votre ordinateur dans le dossier du projet, en bas de la fenêtre. Ctrl+clic sur fichier:ligne dans la sortie d'un compilateur ouvre l'endroit. Le bouton « ? » du terminal en dit plus.",
     gi_comfort: "VYRON est fait pour de longues journées : le mode concentration ne garde que le code, des pauses sont proposées pour les yeux, les thèmes clairs et sombres se changent d'une touche. Tout se règle dans les préférences, chaque réglage avec son explication.",
     tip_lsp: "Laissez la souris sur un nom : son aide s'affiche. Ctrl+clic mène à sa définition.",
@@ -1895,6 +1935,24 @@ Alt+Maj+glisser : sélection en colonne
     ext_modified: "elle a été modifiée sur le disque depuis son installation : réinstallez-la.",
     ext_modified_card: "Modifiée sur le disque depuis son installation, ou copiée sans être installée : désactivée par sécurité.",
     ext_reinstall: "Réinstaller",
+    nvim_not_found: "Neovim est introuvable : installez-le, ou donnez son chemin dans Préférences → Neovim.",
+    nvim_started: "Neovim {} : votre configuration et vos plugins, les mêmes que dans Neovide.",
+    nvim_exited: "Neovim s'est arrêté ; retour à l'éditeur de VYRON.",
+    nvim_error: "Neovim : {}",
+    nvim_section: "Neovim",
+    l_nvim_enabled: "Éditer avec Neovim",
+    d_nvim_enabled: "Facultatif. Un vrai Neovim dans VYRON, avec votre configuration et tous vos plugins (lazy.nvim, Telescope, LSP…) : les mêmes que dans Neovide et le terminal.",
+    l_nvim_path: "Programme Neovim",
+    d_nvim_path: "Vide : $NEOVIM_BIN, le neovim-bin de Neovide, puis le PATH.",
+    l_nvim_args: "Arguments",
+    d_nvim_args: "Ajoutés après --embed, séparés par des espaces (par exemple --clean).",
+    l_neovide: "Compatible Neovide",
+    d_neovide: "Définit g:neovide : les réglages Neovide de votre configuration s'appliquent (guifont, animations, effets du curseur, ombres, marges…).",
+    l_nvim_appname: "Configuration (NVIM_APPNAME)",
+    d_nvim_appname: "Vide : ~/.config/nvim. Un nom choisit une autre configuration, comme NVIM_APPNAME.",
+    nvim_found: "Trouvé : {}",
+    nvim_missing: "Neovim n'est pas installé.",
+    nvim_variables: "Suivies : neovide_scroll_animation_length, neovide_position_animation_length, neovide_cursor_animation_length, neovide_cursor_trail_size, neovide_cursor_vfx_mode (railgun, torpedo, pixiedust, sonicboom, ripple, wireframe), neovide_floating_shadow, neovide_padding_*, neovide_scale_factor, neovide_fullscreen, neovide_hide_mouse_when_typing…",
     ext_by: "par {}",
     ext_no_permission: "Aucune permission : elle ne voit rien de vos fichiers.",
     ext_ask_title: "Installer « {} » ?",
@@ -2113,6 +2171,7 @@ pub static EN: Strings = Strings {
         "Git: Push",
         "Extensions: Show Extensions",
         "Extensions: Install from Folder…",
+        "Neovim: Edit with Neovim (or Go Back)",
         "Toggle Terminal",
         "New Terminal",
         "Close Terminal",
@@ -2276,6 +2335,7 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install.",
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit.",
     gi_extensions: "Extra commands written by others: each extension runs isolated in a WebAssembly sandbox, with only the permissions you grant it. Those of the catalog install without a network; once installed, their commands are in the palette.",
+    gi_neovim: "Optional: edit with your own Neovim, its configuration and all its plugins (lazy.nvim, Telescope, LSP, Treesitter…), shared with Neovide. Each window scrolls smoothly, the cursor glides with its trail, floating windows have a shadow, and the g:neovide_* settings of your configuration apply. Plugins get the clipboard without xclip or pbcopy.",
     gi_terminal: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more.",
     gi_comfort: "VYRON is made for long days: focus mode keeps only the code, breaks are offered for the eyes, light and dark themes change with one key. Everything is set in the preferences, each setting with its explanation.",
     tip_lsp: "Rest the mouse on a name: its help shows. Ctrl+click goes to its definition.",
@@ -2691,6 +2751,24 @@ Escape: back to one caret",
     ext_modified: "it was modified on the disk since it was installed: install it again.",
     ext_modified_card: "Modified on the disk since it was installed, or copied without being installed: turned off to be safe.",
     ext_reinstall: "Install again",
+    nvim_not_found: "Neovim was not found: install it, or give its path in Preferences → Neovim.",
+    nvim_started: "Neovim {}: your configuration and your plugins, the same as in Neovide.",
+    nvim_exited: "Neovim has exited; back to the VYRON editor.",
+    nvim_error: "Neovim: {}",
+    nvim_section: "Neovim",
+    l_nvim_enabled: "Edit with Neovim",
+    d_nvim_enabled: "Optional. A real Neovim inside VYRON, with your configuration and all your plugins (lazy.nvim, Telescope, LSP…): the same as in Neovide and the terminal.",
+    l_nvim_path: "Neovim program",
+    d_nvim_path: "Empty: $NEOVIM_BIN, Neovide's neovim-bin, then the PATH.",
+    l_nvim_args: "Arguments",
+    d_nvim_args: "Added after --embed, separated by spaces (for example --clean).",
+    l_neovide: "Neovide compatible",
+    d_neovide: "Sets g:neovide: the Neovide settings of your configuration apply (guifont, animations, cursor effects, shadows, padding…).",
+    l_nvim_appname: "Configuration (NVIM_APPNAME)",
+    d_nvim_appname: "Empty: ~/.config/nvim. A name picks another configuration, as NVIM_APPNAME does.",
+    nvim_found: "Found: {}",
+    nvim_missing: "Neovim is not installed.",
+    nvim_variables: "Followed: neovide_scroll_animation_length, neovide_position_animation_length, neovide_cursor_animation_length, neovide_cursor_trail_size, neovide_cursor_vfx_mode (railgun, torpedo, pixiedust, sonicboom, ripple, wireframe), neovide_floating_shadow, neovide_padding_*, neovide_scale_factor, neovide_fullscreen, neovide_hide_mouse_when_typing…",
     ext_by: "by {}",
     ext_no_permission: "No permission: it sees nothing of your files.",
     ext_ask_title: "Install “{}”?",
@@ -2909,6 +2987,7 @@ pub static ES: Strings = Strings {
         "Git: enviar (push)",
         "Extensiones: Mostrar las extensiones",
         "Extensiones: Instalar desde una carpeta…",
+        "Neovim: editar con Neovim (o volver)",
         "Mostrar u ocultar el terminal",
         "Nuevo terminal",
         "Cerrar el terminal",
@@ -3072,6 +3151,7 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación.",
     gi_extensions: "Comandos extra escritos por otros: cada extensión se ejecuta aislada en un entorno WebAssembly, solo con los permisos que le das. Las del catálogo se instalan sin red; una vez instaladas, sus comandos están en la paleta.",
+    gi_neovim: "Opcional: edita con tu propio Neovim, su configuración y todos sus plugins (lazy.nvim, Telescope, LSP, Treesitter…), compartidos con Neovide. Cada ventana se desplaza con suavidad, el cursor se desliza con su estela, las ventanas flotantes tienen sombra y se aplican los ajustes g:neovide_* de tu configuración. Los plugins tienen el portapapeles sin xclip ni pbcopy.",
     gi_terminal: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre ese punto del archivo. El botón «?» del terminal explica más.",
     gi_comfort: "VYRON está hecho para jornadas largas: el modo concentración solo deja el código, se proponen pausas para los ojos, los temas claros y oscuros cambian con una tecla. Todo se ajusta en las preferencias, cada ajuste con su explicación.",
     tip_lsp: "Deja el ratón sobre un nombre: aparece su ayuda. Ctrl+clic lleva a su definición.",
@@ -3487,6 +3567,24 @@ Esc: volver a un solo cursor",
     ext_modified: "se modificó en el disco desde su instalación: vuelve a instalarla.",
     ext_modified_card: "Modificada en el disco desde su instalación, o copiada sin instalarse: desactivada por seguridad.",
     ext_reinstall: "Reinstalar",
+    nvim_not_found: "No se encuentra Neovim: instálalo o indica su ruta en Preferencias → Neovim.",
+    nvim_started: "Neovim {}: tu configuración y tus plugins, los mismos que en Neovide.",
+    nvim_exited: "Neovim se ha cerrado; vuelta al editor de VYRON.",
+    nvim_error: "Neovim: {}",
+    nvim_section: "Neovim",
+    l_nvim_enabled: "Editar con Neovim",
+    d_nvim_enabled: "Opcional. Un Neovim de verdad dentro de VYRON, con tu configuración y todos tus plugins (lazy.nvim, Telescope, LSP…): los mismos que en Neovide y el terminal.",
+    l_nvim_path: "Programa Neovim",
+    d_nvim_path: "Vacío: $NEOVIM_BIN, el neovim-bin de Neovide y luego el PATH.",
+    l_nvim_args: "Argumentos",
+    d_nvim_args: "Añadidos tras --embed, separados por espacios (por ejemplo --clean).",
+    l_neovide: "Compatible con Neovide",
+    d_neovide: "Define g:neovide: se aplican los ajustes Neovide de tu configuración (guifont, animaciones, efectos del cursor, sombras, márgenes…).",
+    l_nvim_appname: "Configuración (NVIM_APPNAME)",
+    d_nvim_appname: "Vacío: ~/.config/nvim. Un nombre elige otra configuración, como NVIM_APPNAME.",
+    nvim_found: "Encontrado: {}",
+    nvim_missing: "Neovim no está instalado.",
+    nvim_variables: "Seguidas: neovide_scroll_animation_length, neovide_position_animation_length, neovide_cursor_animation_length, neovide_cursor_trail_size, neovide_cursor_vfx_mode (railgun, torpedo, pixiedust, sonicboom, ripple, wireframe), neovide_floating_shadow, neovide_padding_*, neovide_scale_factor, neovide_fullscreen, neovide_hide_mouse_when_typing…",
     ext_by: "de {}",
     ext_no_permission: "Ningún permiso: no ve nada de tus archivos.",
     ext_ask_title: "¿Instalar «{}»?",

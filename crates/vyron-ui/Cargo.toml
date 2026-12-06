@@ -21,6 +21,9 @@ vyron-ai.workspace = true
 vyron-dap.workspace = true
 vyron-agent.workspace = true
 vyron-extensions.workspace = true
+vyron-nvim.workspace = true
+rmpv.workspace = true
+arboard.workspace = true
 directories.workspace = true
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 tracing.workspace = true

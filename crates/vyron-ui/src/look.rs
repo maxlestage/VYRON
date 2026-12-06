@@ -185,6 +185,13 @@ pub fn icon(size: f32) -> egui::FontId {
 /// The fonts of VYRON: egui's, with Hack as a last resort for the
 /// interface, so that every symbol of the interface has a glyph.
 pub fn fonts() -> egui::FontDefinitions {
+    fonts_with(None)
+}
+
+/// The fonts of VYRON, and those of Neovim's screen: the font of the user
+/// that `guifont` asks (its regular, bold and italic faces), then JetBrains
+/// Mono, the Nerd Font symbols and emoji.
+pub(crate) fn fonts_with(user: Option<crate::nvim_view::UserFont>) -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
@@ -243,7 +250,49 @@ pub fn fonts() -> egui::FontDefinitions {
     );
     fonts
         .families
-        .insert(FontFamily::Name(MONO_ITALIC_FAMILY.into()), italic);
+        .insert(FontFamily::Name(MONO_ITALIC_FAMILY.into()), italic.clone());
+    let monospace = fonts
+        .families
+        .get(&FontFamily::Monospace)
+        .cloned()
+        .unwrap_or_default();
+    let mut regular = Vec::new();
+    let mut bold = Vec::new();
+    let mut slanted = Vec::new();
+    if let Some(font) = user {
+        let mut add = |face: &str, bytes: Vec<u8>| {
+            let key = format!("user:{}:{face}", font.name);
+            fonts
+                .font_data
+                .insert(key.clone(), Arc::new(FontData::from_owned(bytes)));
+            key
+        };
+        let r = add("regular", font.regular);
+        let b = font.bold.map(|b| add("bold", b));
+        let i = font.italic.map(|i| add("italic", i));
+        regular.push(r.clone());
+        bold.push(b.unwrap_or_else(|| r.clone()));
+        slanted.push(i.unwrap_or(r));
+    } else {
+        slanted.extend(italic);
+    }
+    for list in [&mut regular, &mut bold, &mut slanted] {
+        for f in &monospace {
+            if !list.contains(f) {
+                list.push(f.clone());
+            }
+        }
+    }
+    use crate::nvim_view::{FAMILY, FAMILY_BOLD, FAMILY_ITALIC};
+    fonts
+        .families
+        .insert(FontFamily::Name(FAMILY.into()), regular);
+    fonts
+        .families
+        .insert(FontFamily::Name(FAMILY_BOLD.into()), bold);
+    fonts
+        .families
+        .insert(FontFamily::Name(FAMILY_ITALIC.into()), slanted);
     fonts
 }
 

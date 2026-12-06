@@ -39,6 +39,7 @@ crates/
   vyron-agent       l'agent autonome : des outils confinés au projet, chaque changement annulable
   vyron-extensions  les extensions : bac à sable Wasmtime, permissions, installation, catalogue
   vyron-extension-sdk  le SDK Rust officiel pour écrire une extension
+  vyron-nvim        Neovim (facultatif) : nvim --embed, fenêtre par fenêtre (ext_multigrid), comme Neovide
   vyron-ui          la fenêtre : menus, explorateur, onglets, éditeur, panneaux, palette, préférences
   vyron-app         le programme `vyron`
 themes/             35 thèmes : 31 de VYRON, Ayu (Dark, Mirage, Light) et Dracula
@@ -131,6 +132,16 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 - **Une empreinte SHA-256** de chaque extension est gardée à l'installation : modifiée ensuite sur le disque, ou copiée sans être installée, elle est désactivée et ne tourne plus tant qu'elle n'est pas réinstallée.
 - **Ses commandes sont dans la palette**, sur la sélection, ou sur le mot du curseur.
 - **Installer depuis un dossier** : un `extension.toml` et son `.wasm`. Le SDK Rust officiel (`crates/vyron-extension-sdk`, sans dépendance) et les extensions du catalogue (`extensions/`) servent d'exemples ; `scripts/build-extensions.sh` les compile.
+
+### Neovim, si vous le voulez
+
+VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :
+
+- **Vos plugins, tous** : VYRON lance votre `nvim` (`nvim --embed`) avec votre configuration (`init.lua`, lazy.nvim, Telescope, LSP, Treesitter, cmp…), la même que dans Neovide et le terminal ; `NVIM_APPNAME` en choisit une autre. Les plugins ont le presse-papiers (`"+y`, `unnamedplus`) sans `xclip` ni `pbcopy`, et les événements `FocusGained` / `FocusLost`.
+- **Fluide comme Neovide** : chaque fenêtre de Neovim est une grille à part (`ext_multigrid`) ; elle défile en glissant, se déplace en douceur quand la disposition change, et les fenêtres flottantes des plugins passent au-dessus avec une ombre (et la transparence de `winblend`).
+- **Le curseur** : quatre coins tirés par des ressorts, ceux de devant plus vite : il s'étire en traînée ; effets `railgun`, `torpedo`, `pixiedust`, `sonicboom`, `ripple`, `wireframe`.
+- **Compatible Neovide** : `g:neovide` est défini avant votre configuration, et les réglages `g:neovide_*` qu'elle donne s'appliquent (`neovide_scroll_animation_length`, `neovide_cursor_animation_length`, `neovide_cursor_trail_size`, `neovide_cursor_vfx_mode`, `neovide_floating_shadow`, `neovide_padding_*`, `neovide_scale_factor`, `neovide_fullscreen`, `neovide_hide_mouse_when_typing`…), comme `guifont` et le `config.toml` de Neovide (police, `neovim-bin`).
+- **Dans VYRON** : l'explorateur ouvre les fichiers dans Neovim et suit son tampon courant, la barre d'état montre son mode, et fermer la fenêtre laisse Neovim demander quoi faire des tampons non enregistrés.
 
 ### De l'aide partout
 

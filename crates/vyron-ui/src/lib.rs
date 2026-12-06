@@ -29,6 +29,8 @@ pub mod lsp;
 pub mod markdown;
 pub mod matching;
 pub(crate) mod nav;
+pub(crate) mod nvim;
+pub(crate) mod nvim_view;
 pub(crate) mod ollama;
 pub mod outline;
 pub mod palette;

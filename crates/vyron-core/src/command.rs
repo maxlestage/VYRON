@@ -220,6 +220,9 @@ pub enum CommandId {
     /// Installs an extension from a folder: its `extension.toml` and its
     /// WebAssembly module.
     InstallExtension,
+    /// Edits with a real Neovim (the configuration and the plugins of the
+    /// user, shared with Neovide), or goes back to the editor of VYRON.
+    ToggleNeovim,
     /// Shows the terminal and gives it the keyboard, or hides it.
     ToggleTerminal,
     /// Opens another terminal.
@@ -278,7 +281,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 127] = [
+    pub const ALL: [CommandId; 128] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -379,6 +382,7 @@ impl CommandId {
         CommandId::GitPush,
         CommandId::ShowExtensions,
         CommandId::InstallExtension,
+        CommandId::ToggleNeovim,
         CommandId::ToggleTerminal,
         CommandId::NewTerminal,
         CommandId::KillTerminal,
@@ -511,6 +515,7 @@ impl CommandId {
             CommandId::GitPush => "git.push",
             CommandId::ShowExtensions => "extensions.show",
             CommandId::InstallExtension => "extensions.install_folder",
+            CommandId::ToggleNeovim => "view.neovim",
             CommandId::ToggleTerminal => "terminal.toggle",
             CommandId::NewTerminal => "terminal.new",
             CommandId::KillTerminal => "terminal.kill",
@@ -591,6 +596,7 @@ impl CommandId {
             CommandId::OpenSettings => "Mod+Comma",
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",
+            CommandId::ToggleNeovim => "Mod+Alt+N",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             // Alt+\ writes a character on a Mac.

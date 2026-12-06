@@ -236,6 +236,38 @@ impl Default for ComfortSettings {
     }
 }
 
+/// Neovim, if the user wants it: the editor of VYRON becomes a real Neovim,
+/// with the configuration and the plugins of the user, the same as Neovide's.
+/// Off unless asked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NeovimSettings {
+    /// Edits with Neovim instead of the editor of VYRON.
+    pub enabled: bool,
+    /// The `nvim` program; empty: `$NEOVIM_BIN`, the `neovim-bin` of
+    /// Neovide's `config.toml`, then `nvim` from the `PATH`.
+    pub path: String,
+    /// Arguments added after `--embed`, such as `--clean`.
+    pub args: Vec<String>,
+    /// Also sets `g:neovide`, so that configurations written for Neovide
+    /// apply their Neovide settings (`guifont`, `neovide_scale_factor`…).
+    pub neovide_compatible: bool,
+    /// `$NVIM_APPNAME`: another configuration, in `~/.config/<name>`.
+    pub appname: String,
+}
+
+impl Default for NeovimSettings {
+    fn default() -> Self {
+        NeovimSettings {
+            enabled: false,
+            path: String::new(),
+            args: Vec::new(),
+            neovide_compatible: true,
+            appname: String::new(),
+        }
+    }
+}
+
 /// The assistant: which model it talks to, and where.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -385,6 +417,8 @@ pub struct Settings {
     pub comfort: ComfortSettings,
     /// The assistant.
     pub ai: AiSettings,
+    /// Neovim as the editor, with the plugins shared with Neovide.
+    pub neovim: NeovimSettings,
     /// Shortcuts that replace the default ones: `"file.save" = "Mod+S"`;
     /// an empty text removes the shortcut of the command.
     pub keybindings: BTreeMap<String, String>,

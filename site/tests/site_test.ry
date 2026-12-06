@@ -391,6 +391,12 @@ test "the home page shows what is new, each with a link to its demo"
   assert(fr.contains("href=\"/performance#taille\"") "the link to the huge files")
 end
 
+test "the news tells of Neovim, in three languages"
+  assert(client.get("/").body.contains("Neovim, si vous le voulez") "French")
+  assert(client.get("/en/").body.contains("Neovim, if you want it") "English")
+  assert(client.get("/es/").body.contains("Neovim, si lo quieres") "Spanish")
+end
+
 test "every card of what is new leads to a place that exists on its page"
   ["fr" "en" "es"].each { |l|
     contenu.contenu(l).nouveautes.each { |n|

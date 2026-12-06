@@ -35,6 +35,8 @@ pub enum Category {
     Comfort,
     /// The assistant.
     Assistant,
+    /// Neovim as the editor.
+    Neovim,
     /// Which panels are shown.
     Layout,
     /// Shortcuts.
@@ -42,7 +44,7 @@ pub enum Category {
 }
 
 impl Category {
-    const ALL: [Category; 9] = [
+    const ALL: [Category; 10] = [
         Category::Common,
         Category::Appearance,
         Category::Editor,
@@ -50,6 +52,7 @@ impl Category {
         Category::Explorer,
         Category::Comfort,
         Category::Assistant,
+        Category::Neovim,
         Category::Layout,
         Category::Shortcuts,
     ];
@@ -63,6 +66,7 @@ impl Category {
             Category::Explorer => icons::LIST_TREE,
             Category::Comfort => icons::COFFEE,
             Category::Assistant => icons::SPARKLE,
+            Category::Neovim => icons::TERMINAL,
             Category::Layout => icons::SIDEBAR_LEFT,
             Category::Shortcuts => icons::KEYWORD,
         }
@@ -77,6 +81,7 @@ impl Category {
             Category::Explorer => t.explorer,
             Category::Comfort => t.comfort_section,
             Category::Assistant => t.assistant_section,
+            Category::Neovim => t.nvim_section,
             Category::Layout => t.layout_section,
             Category::Shortcuts => t.welcome_shortcuts,
         }
@@ -648,6 +653,21 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     ),
                     mix(colors.text_muted, colors.text, 0.35),
                 ));
+                if let Some(view) = &wb.nvim.view {
+                    // The mode of Neovim, and its version.
+                    let mode = view.nvim.screen().current_mode().name;
+                    let shown = mode.split('_').next().unwrap_or_default().to_uppercase();
+                    let version = view.nvim.version().unwrap_or("…");
+                    let r = ui
+                        .add(
+                            Button::new(small(format!("NVIM {version}  {shown}"), colors.success))
+                                .frame(false),
+                        )
+                        .on_hover_text(t.command(CommandId::ToggleNeovim));
+                    if r.clicked() {
+                        wb.queue.push(CommandId::ToggleNeovim);
+                    }
+                }
                 match wb.git.branch_label() {
                     Some(branch) => {
                         let changes = wb.git.status.as_ref().map_or(0, |s| s.files.len());
@@ -1073,7 +1093,11 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true));
     });
     ui.add_space(2.0);
-    let active = wb.active_document().and_then(|d| d.path.clone());
+    let active = match wb.nvim_file() {
+        Some(file) => Some(file.to_path_buf()),
+        None if wb.neovim_running() => None,
+        None => wb.active_document().and_then(|d| d.path.clone()),
+    };
     let mut actions = Vec::new();
     ScrollArea::vertical()
         .id_salt("vyron-explorer")
@@ -2125,6 +2149,17 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
     egui::CentralPanel::default()
         .frame(Frame::new().fill(colors.base))
         .show(ui, |ui| {
+            if let Some(view) = &mut wb.nvim.view {
+                // Neovim draws everything: its windows, tabs and status lines.
+                let bg = view.nvim.screen().background;
+                let fill = Color32::from_rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8);
+                let size = wb.nvim.font_size;
+                island(fill, colors, Margin::same(6)).show(ui, |ui| {
+                    ui.set_min_size(ui.available_size());
+                    crate::nvim_view::show(ui, view, size);
+                });
+                return;
+            }
             let fill = colors.background;
             island(
                 fill,
@@ -3691,6 +3726,7 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     let mut open_file = false;
     let themes: Vec<String> = wb.themes.all().iter().map(|t| t.name.clone()).collect();
     let has_paths = wb.paths.is_some();
+    let nvim_found = wb.nvim_program().map(|p| p.display().to_string());
     wb.key_entry_before(&prefs.draft.ai);
     let key = &mut wb.assistant.key;
     let screen = ctx.content_rect();
@@ -3827,7 +3863,15 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
                                         colors,
                                         shown: 0,
                                     };
-                                    settings_rows(ui, &mut rows, &mut prefs, key, t, &themes);
+                                    settings_rows(
+                                        ui,
+                                        &mut rows,
+                                        &mut prefs,
+                                        key,
+                                        t,
+                                        &themes,
+                                        nvim_found.as_deref(),
+                                    );
                                     if rows.shown == 0 {
                                         ui.label(
                                             RichText::new(t.no_results).color(colors.text_muted),
@@ -3891,6 +3935,7 @@ fn settings_rows(
     key: &mut crate::ai::KeyEntry,
     t: &'static Strings,
     themes: &[String],
+    nvim_found: Option<&str>,
 ) {
     use Category as C;
     let colors = rows.colors;
@@ -4367,6 +4412,92 @@ fn settings_rows(
         t.d_eye_rest,
         "comfort.eye_rest",
         |ui| toggle(ui, &mut d.comfort.eye_rest, colors, t.l_eye_rest),
+    );
+    // Neovim: off unless asked.
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_nvim_enabled,
+        t.d_nvim_enabled,
+        "neovim.enabled",
+        |ui| {
+            ui.vertical(|ui| {
+                toggle(ui, &mut d.neovim.enabled, colors, t.l_nvim_enabled);
+                let found = match nvim_found {
+                    Some(p) => fill(t.nvim_found, &[&p]),
+                    None => t.nvim_missing.to_owned(),
+                };
+                ui.label(RichText::new(found).size(11.5).color(colors.text_muted));
+            });
+        },
+    );
+    for (label, help, key, value) in [
+        (
+            t.l_nvim_path,
+            t.d_nvim_path,
+            "neovim.path",
+            &mut d.neovim.path,
+        ),
+        (
+            t.l_nvim_appname,
+            t.d_nvim_appname,
+            "neovim.appname",
+            &mut d.neovim.appname,
+        ),
+    ] {
+        rows.row(ui, C::Neovim, label, help, key, |ui| {
+            ui.add(
+                TextEdit::singleline(value)
+                    .hint_text(label)
+                    .desired_width(300.0)
+                    .font(egui::TextStyle::Monospace),
+            );
+        });
+    }
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_nvim_args,
+        t.d_nvim_args,
+        "neovim.args",
+        |ui| {
+            // The text as typed: spaces between arguments stay while typing.
+            let id = Id::unique("vyron-nvim-args");
+            let mut text = ui
+                .data(|m| m.get_temp::<String>(id))
+                .filter(|t| {
+                    t.split_whitespace()
+                        .eq(d.neovim.args.iter().map(String::as_str))
+                })
+                .unwrap_or_else(|| d.neovim.args.join(" "));
+            let r = ui.add(
+                TextEdit::singleline(&mut text)
+                    .hint_text("--clean")
+                    .desired_width(300.0)
+                    .font(egui::TextStyle::Monospace),
+            );
+            if r.changed() {
+                d.neovim.args = text.split_whitespace().map(String::from).collect();
+            }
+            ui.data_mut(|m| m.insert_temp(id, text));
+        },
+    );
+    rows.row(
+        ui,
+        C::Neovim,
+        t.l_neovide,
+        t.d_neovide,
+        "neovim.neovide_compatible",
+        |ui| {
+            ui.vertical(|ui| {
+                toggle(ui, &mut d.neovim.neovide_compatible, colors, t.l_neovide);
+                ui.label(
+                    RichText::new(t.nvim_variables)
+                        .size(11.0)
+                        .color(colors.text_muted),
+                );
+            });
+        },
     );
     // Assistant.
     let provider = d.ai.provider.clone();

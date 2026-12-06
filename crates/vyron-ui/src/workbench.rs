@@ -212,6 +212,8 @@ pub struct Workbench {
     pub(crate) inline: Option<crate::inline::Inline>,
     /// The extensions: those installed, the catalog, a command running.
     pub(crate) extensions: crate::extensions::Extensions,
+    /// Neovim as the editor, when the user asks for it.
+    pub(crate) nvim: crate::nvim::NvimState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -340,6 +342,7 @@ impl Workbench {
             ai_edit: None,
             inline: None,
             extensions,
+            nvim: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -387,6 +390,7 @@ impl Workbench {
             lsp_caret_top: egui::Pos2::ZERO,
         };
         wb.load_settings(theme_problems);
+        wb.nvim_init();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
             wb.restore_last_session();
         }
@@ -541,6 +545,7 @@ impl Workbench {
             doc.buffer.indent = indent;
         }
         self.keymap_mac = None;
+        self.nvim_find();
     }
 
     /// Changes the user's settings, saves them, and applies them.
@@ -623,6 +628,7 @@ impl Workbench {
             return;
         }
         tracing::info!("opening the folder {}", folder.display());
+        self.nvim_cd(&folder);
         if self.tree.is_some() {
             self.remember_session();
         }
@@ -713,6 +719,9 @@ impl Workbench {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         if path.is_dir() {
             self.open_folder(path);
+            return;
+        }
+        if self.nvim_open(&path) {
             return;
         }
         if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
@@ -917,7 +926,9 @@ impl Workbench {
 
     /// Asks to quit; asks first if documents have changes.
     pub fn quit(&mut self) {
-        if self.dirty_count() > 0 {
+        if self.nvim_quit_first() {
+            // Neovim asks about its buffers, then VYRON goes on.
+        } else if self.dirty_count() > 0 {
             self.confirm = Some(Confirm::Quit);
         } else {
             self.closing = true;
@@ -1186,6 +1197,7 @@ impl Workbench {
                 }
             }
             CommandId::ShowExtensions => self.show_extensions(),
+            CommandId::ToggleNeovim => self.toggle_neovim(),
             CommandId::InstallExtension => {
                 self.show_extensions();
                 self.install_extension_from_folder();
@@ -1550,6 +1562,7 @@ impl Workbench {
         let ctx = ui.ctx().clone();
         let _ = self.repaint.set(ctx.clone());
         self.poll();
+        self.nvim_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);
@@ -1587,10 +1600,8 @@ impl Workbench {
     }
 
     fn apply_look(&mut self, ctx: &egui::Context) {
-        if !self.fonts_set {
-            ctx.set_fonts(look::fonts());
-            self.fonts_set = true;
-        }
+        self.nvim_fonts(&ctx.clone(), !self.fonts_set);
+        self.fonts_set = true;
         let theme = self.theme().clone();
         let scale = self.settings.appearance.ui_scale;
         let key = (theme.name.clone(), scale);
@@ -1618,7 +1629,10 @@ impl Workbench {
 
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
-            if self.dirty_count() > 0 {
+            if self.nvim_quit_first() {
+                // As in Neovide: Neovim asks about its unsaved buffers first.
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if self.dirty_count() > 0 {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.confirm = Some(Confirm::Quit);
             } else {
@@ -1647,12 +1661,22 @@ impl Workbench {
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
         let in_terminal = focused == Some(crate::terminal::focus_id());
+        let in_nvim = self.nvim.view.is_some() && focused == Some(crate::nvim_view::screen_id());
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let bindings = self.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
             // In the terminal, the keys go to the shell, except those of
             // the window (and, on a Mac, every Command shortcut).
             if in_terminal && !(mac && shortcut.modifiers.mac_cmd) && !window_command(command) {
+                continue;
+            }
+            // Neovim gets every key, as in Neovide, but these.
+            if in_nvim
+                && !matches!(
+                    command,
+                    CommandId::CommandPalette | CommandId::ToggleNeovim | CommandId::OpenSettings
+                )
+            {
                 continue;
             }
             // Commands of the text: a field that has the keyboard keeps them.
@@ -1709,7 +1733,14 @@ impl Workbench {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
-        if let Some(doc) = self.active_document() {
+        if let Some(view) = &self.nvim.view {
+            let title = &view.nvim.screen().title;
+            if !title.is_empty() {
+                parts.push(title.clone());
+            } else if let Some(file) = view.nvim.current_file().and_then(|f| f.file_name()) {
+                parts.push(file.to_string_lossy().into_owned());
+            }
+        } else if let Some(doc) = self.active_document() {
             let dirty = if doc.is_dirty() { "● " } else { "" };
             parts.push(format!("{dirty}{}", doc.title()));
         }
