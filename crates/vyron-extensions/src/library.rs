@@ -1,10 +1,16 @@
 //! The extensions installed: each in its folder, under the folder of
-//! extensions, as it was installed; which are turned off in
-//! `state.toml` beside them.
+//! extensions, as it was installed; which are turned off, and the
+//! fingerprints of each as it was installed, in `state.toml` beside them.
+//!
+//! An extension whose files no longer match their fingerprints was changed
+//! behind the back of VYRON, or put there without being installed: it is
+//! turned off and runs no more until it is installed again.
 
 use crate::manifest::{MANIFEST, Manifest, ManifestError};
 use crate::sandbox::{Outcome, Request, RunError, Sandbox};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -96,10 +102,15 @@ pub struct Installed {
     pub folder: PathBuf,
     /// Whether it is turned on: its commands are in the palette.
     pub enabled: bool,
+    /// Whether its files changed since it was installed, or it was never
+    /// installed by VYRON: then it is off, and runs no more.
+    pub modified: bool,
     /// Its README, if it has one.
     pub readme: Option<String>,
     /// Its module once compiled, the first time it runs.
     module: Arc<OnceLock<Result<Module, RunError>>>,
+    /// The fingerprint of its module, as it was installed.
+    fingerprint: String,
 }
 
 impl Installed {
@@ -110,6 +121,7 @@ impl Installed {
             manifest: self.manifest.clone(),
             wasm: self.folder.join(&self.manifest.main),
             module: self.module.clone(),
+            fingerprint: (!self.modified).then(|| self.fingerprint.clone()),
         }
     }
 }
@@ -121,6 +133,8 @@ pub struct Runner {
     manifest: Manifest,
     wasm: PathBuf,
     module: Arc<OnceLock<Result<Module, RunError>>>,
+    /// What its module must hash to; none when it was modified.
+    fingerprint: Option<String>,
 }
 
 impl Runner {
@@ -130,6 +144,10 @@ impl Runner {
         let module = self.module.get_or_init(|| {
             let bytes = std::fs::read(&self.wasm)
                 .map_err(|e| RunError::Invalid(format!("{}: {e}", self.wasm.display())))?;
+            // What runs is what was installed, not what is there now.
+            if self.fingerprint.as_deref() != Some(&fingerprint(&bytes)) {
+                return Err(RunError::Modified);
+            }
             self.sandbox.compile(&bytes)
         });
         let module = module.as_ref().map_err(Clone::clone)?;
@@ -157,6 +175,23 @@ pub enum Change {
 #[serde(default)]
 struct State {
     disabled: Vec<String>,
+    /// The fingerprints of each extension as it was installed.
+    installed: BTreeMap<String, Fingerprints>,
+}
+
+/// The fingerprints of the files of an extension.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Fingerprints {
+    manifest: String,
+    module: String,
+}
+
+/// The SHA-256 of some bytes, in hexadecimal.
+pub fn fingerprint(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The extensions installed.
@@ -169,6 +204,8 @@ pub struct Library {
     pub list: Vec<Installed>,
     /// The folders that hold no extension VYRON can run, and why.
     pub broken: Vec<(String, String)>,
+    /// The fingerprints of what was installed.
+    installed: BTreeMap<String, Fingerprints>,
 }
 
 impl Library {
@@ -179,6 +216,7 @@ impl Library {
             sandbox: Sandbox::new(),
             list: Vec::new(),
             broken: Vec::new(),
+            installed: BTreeMap::new(),
         };
         let state: State = std::fs::read_to_string(folder.join(STATE))
             .ok()
@@ -193,23 +231,41 @@ impl Library {
                 continue;
             }
             let name = entry.file_name().to_string_lossy().into_owned();
-            let manifest = std::fs::read_to_string(path.join(MANIFEST))
+            let text = std::fs::read_to_string(path.join(MANIFEST));
+            let manifest = text
+                .as_ref()
                 .map_err(|_| InstallError::NoManifest)
-                .and_then(|text| Manifest::parse(&text).map_err(InstallError::Manifest));
+                .and_then(|text| Manifest::parse(text).map_err(InstallError::Manifest));
             match manifest {
-                Ok(manifest) if manifest.id == name => library.list.push(Installed {
-                    enabled: !state.disabled.contains(&manifest.id),
-                    readme: std::fs::read_to_string(path.join(README)).ok(),
-                    manifest,
-                    folder: path,
-                    module: Arc::default(),
-                }),
+                Ok(manifest) if manifest.id == name => {
+                    let now = Fingerprints {
+                        manifest: fingerprint(text.as_deref().unwrap_or_default().as_bytes()),
+                        module: fingerprint(
+                            &std::fs::read(path.join(&manifest.main)).unwrap_or_default(),
+                        ),
+                    };
+                    let modified = state.installed.get(&manifest.id) != Some(&now);
+                    library.list.push(Installed {
+                        enabled: !modified && !state.disabled.contains(&manifest.id),
+                        modified,
+                        readme: std::fs::read_to_string(path.join(README)).ok(),
+                        fingerprint: state
+                            .installed
+                            .get(&manifest.id)
+                            .map(|f| f.module.clone())
+                            .unwrap_or_default(),
+                        manifest,
+                        folder: path,
+                        module: Arc::default(),
+                    });
+                }
                 Ok(manifest) => library
                     .broken
                     .push((name, format!("its id is {}", manifest.id))),
                 Err(e) => library.broken.push((name, e.to_string())),
             }
         }
+        library.installed = state.installed;
         library.sort();
         library
     }
@@ -264,17 +320,26 @@ impl Library {
             std::fs::remove_dir_all(&folder).map_err(disk)?;
         }
         std::fs::rename(&partial, &folder).map_err(disk)?;
-        let enabled = self.get(id).is_none_or(|e| e.enabled);
+        // What was turned off stays off; what was modified is put back on.
+        let enabled = self.get(id).is_none_or(|e| e.enabled || e.modified);
+        let prints = Fingerprints {
+            manifest: fingerprint(package.manifest_text.as_bytes()),
+            module: fingerprint(&package.wasm),
+        };
         self.list.retain(|e| &e.manifest.id != id);
         self.list.push(Installed {
             manifest: package.manifest.clone(),
             folder,
             enabled,
+            modified: false,
             readme: package.readme.clone(),
             module: Arc::default(),
+            fingerprint: prints.module.clone(),
         });
+        self.installed.insert(id.clone(), prints);
         self.broken.retain(|(name, _)| name != id);
         self.sort();
+        self.save_state()?;
         Ok(change)
     }
 
@@ -286,13 +351,14 @@ impl Library {
         std::fs::remove_dir_all(&self.list[at].folder)
             .map_err(|e| InstallError::Disk(e.to_string()))?;
         self.list.remove(at);
+        self.installed.remove(id);
         self.save_state()
     }
 
-    /// Turns an extension on or off.
+    /// Turns an extension on or off; one that was modified stays off.
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), InstallError> {
         if let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id) {
-            e.enabled = enabled;
+            e.enabled = enabled && !e.modified;
         }
         self.save_state()
     }
@@ -305,6 +371,7 @@ impl Library {
                 .filter(|e| !e.enabled)
                 .map(|e| e.manifest.id.clone())
                 .collect(),
+            installed: self.installed.clone(),
         };
         std::fs::create_dir_all(&self.folder)
             .and_then(|()| {

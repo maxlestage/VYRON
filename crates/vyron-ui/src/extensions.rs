@@ -106,6 +106,7 @@ fn reason(error: &RunError, t: &Strings) -> String {
         RunError::Refused(p) => fill(t.ext_refused, &[&t.ext_permissions[p.index()]]),
         RunError::Invalid(e) => fill(t.ext_invalid, &[e]),
         RunError::Crashed(e) => fill(t.ext_crashed, &[e]),
+        RunError::Modified => t.ext_modified.to_owned(),
     }
 }
 
@@ -136,13 +137,16 @@ impl Workbench {
     }
 
     /// Installs an extension, once its permissions are granted: asked
-    /// for when it wants one it was not given before.
+    /// for when it wants one it was not given before, or when what is
+    /// installed was modified.
     pub(crate) fn offer_extension(&mut self, package: Package) {
         let granted = self
             .extensions
             .library
             .as_ref()
             .and_then(|l| l.get(&package.manifest.id))
+            // What a modified extension says it was given is not believed.
+            .filter(|e| !e.modified)
             .map(|e| e.manifest.permissions_sorted())
             .unwrap_or_default();
         let asks_more = package
@@ -385,7 +389,33 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     header(ui, &e.manifest, locale, colors, t);
                     describe(ui, &e.manifest, locale, colors, t);
                     ui.add_space(6.0);
+                    if e.modified {
+                        ui.label(
+                            RichText::new(format!("{} {}", icons::WARNING, t.ext_modified_card))
+                                .color(colors.warning),
+                        );
+                        ui.add_space(4.0);
+                    }
                     ui.horizontal(|ui| {
+                        if e.modified {
+                            // From the catalog, it is installed again as it
+                            // came; from elsewhere, from its folder.
+                            let from_catalog = wb
+                                .extensions
+                                .catalog
+                                .iter()
+                                .flatten()
+                                .find(|p| &p.manifest.id == id);
+                            if let Some(p) = from_catalog
+                                && ui.button(RichText::new(t.ext_reinstall).strong()).clicked()
+                            {
+                                act = Some(Act::Install(Box::new(p.clone())));
+                            }
+                            if ui.small_button(t.ext_uninstall).clicked() {
+                                act = Some(Act::Uninstall(id.clone()));
+                            }
+                            return;
+                        }
                         let mut on = e.enabled;
                         let value = on;
                         chrome::switch(ui, &mut on, colors).widget_info(|| {

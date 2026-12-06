@@ -128,6 +128,7 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 - **El panel Extensiones** (el icono de pieza de puzle, o *Ver › Extensiones*): las instaladas, cada una con sus permisos, un interruptor para activarla y un botón para desinstalarla; después el catálogo que trae VYRON (mayúsculas de los identificadores, Base64 / URL / HTML, estadísticas del texto), que se instala en un clic, sin red.
 - **Cada extensión es un módulo WebAssembly aislado en un entorno Wasmtime**: ni archivos, ni red, ni reloj, ni procesos; solo lo que sus permisos conceden (leer o modificar el texto del editor, leer los archivos del proyecto, mostrar un mensaje), pedidos antes de instalar. Un presupuesto de cálculo y de memoria la detiene si se desboca.
+- **Una huella SHA-256** de cada extensión se guarda al instalarla: si después se modifica en el disco, o se copia sin instalarse, se desactiva y no se ejecuta hasta que se vuelva a instalar.
 - **Sus comandos están en la paleta**, sobre la selección, o sobre la palabra del cursor.
 - **Instalar desde una carpeta**: un `extension.toml` y su `.wasm`. El SDK oficial en Rust (`crates/vyron-extension-sdk`, sin dependencias) y las extensiones del catálogo (`extensions/`) sirven de ejemplo; `scripts/build-extensions.sh` las compila.
 

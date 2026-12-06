@@ -966,6 +966,12 @@ pub struct Strings {
     pub ext_commands: &'static str,
     /// Extensions: its one command, in the palette.
     pub ext_command_one: &'static str,
+    /// Extensions: A command refused: its files changed.
+    pub ext_modified: &'static str,
+    /// Extensions: On its card: its files changed.
+    pub ext_modified_card: &'static str,
+    /// Extensions: Installs it again.
+    pub ext_reinstall: &'static str,
     /// Extensions: Who made it.
     pub ext_by: &'static str,
     /// Extensions: An extension that asks for nothing.
@@ -1886,6 +1892,9 @@ Alt+Maj+glisser : sélection en colonne
     ext_enabled: "Activée",
     ext_commands: "{} commandes dans la palette",
     ext_command_one: "Une commande dans la palette",
+    ext_modified: "elle a été modifiée sur le disque depuis son installation : réinstallez-la.",
+    ext_modified_card: "Modifiée sur le disque depuis son installation, ou copiée sans être installée : désactivée par sécurité.",
+    ext_reinstall: "Réinstaller",
     ext_by: "par {}",
     ext_no_permission: "Aucune permission : elle ne voit rien de vos fichiers.",
     ext_ask_title: "Installer « {} » ?",
@@ -2679,6 +2688,9 @@ Escape: back to one caret",
     ext_enabled: "Enabled",
     ext_commands: "{} commands in the palette",
     ext_command_one: "One command in the palette",
+    ext_modified: "it was modified on the disk since it was installed: install it again.",
+    ext_modified_card: "Modified on the disk since it was installed, or copied without being installed: turned off to be safe.",
+    ext_reinstall: "Install again",
     ext_by: "by {}",
     ext_no_permission: "No permission: it sees nothing of your files.",
     ext_ask_title: "Install “{}”?",
@@ -3472,6 +3484,9 @@ Esc: volver a un solo cursor",
     ext_enabled: "Activada",
     ext_commands: "{} comandos en la paleta",
     ext_command_one: "Un comando en la paleta",
+    ext_modified: "se modificó en el disco desde su instalación: vuelve a instalarla.",
+    ext_modified_card: "Modificada en el disco desde su instalación, o copiada sin instalarse: desactivada por seguridad.",
+    ext_reinstall: "Reinstalar",
     ext_by: "de {}",
     ext_no_permission: "Ningún permiso: no ve nada de tus archivos.",
     ext_ask_title: "¿Instalar «{}»?",

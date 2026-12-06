@@ -340,3 +340,49 @@ fn it_reads_the_project_only_if_allowed_and_nothing_outside() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn what_changes_behind_its_back_runs_no_more() {
+    let dir = folder("modified");
+    let mut library = Library::open(&dir);
+    library.install(&package("vyron.case")).unwrap();
+    let runner = library.get("vyron.case").unwrap().runner(&library.sandbox);
+
+    // Its module is replaced on the disk: by another one that is valid.
+    let other = package("vyron.encode");
+    std::fs::write(dir.join("vyron.case/extension.wasm"), &other.wasm).unwrap();
+    assert_eq!(
+        runner.run(None, request("snake", "fooBar")),
+        Err(RunError::Modified),
+        "what was not compiled yet is checked before"
+    );
+    let mut library = Library::open(&dir);
+    let case = library.get("vyron.case").unwrap();
+    assert!(case.modified && !case.enabled);
+    library.set_enabled("vyron.case", true).unwrap();
+    assert!(!library.get("vyron.case").unwrap().enabled, "it stays off");
+    let runner = library.get("vyron.case").unwrap().runner(&library.sandbox);
+    assert_eq!(
+        runner.run(None, request("snake", "fooBar")),
+        Err(RunError::Modified)
+    );
+
+    // Installed again, it is itself again, and on.
+    assert_eq!(
+        library.install(&package("vyron.case")).unwrap(),
+        Change::Reinstalled
+    );
+    let library = Library::open(&dir);
+    let case = library.get("vyron.case").unwrap();
+    assert!(!case.modified && case.enabled);
+
+    // A folder put there by hand was never installed: it is off.
+    let copy = dir.join("vyron.encode");
+    std::fs::create_dir_all(&copy).unwrap();
+    std::fs::write(copy.join("extension.toml"), &other.manifest_text).unwrap();
+    std::fs::write(copy.join("extension.wasm"), &other.wasm).unwrap();
+    let library = Library::open(&dir);
+    let encode = library.get("vyron.encode").unwrap();
+    assert!(encode.modified && !encode.enabled);
+    std::fs::remove_dir_all(dir).unwrap();
+}

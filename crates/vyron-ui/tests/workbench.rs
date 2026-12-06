@@ -2203,6 +2203,32 @@ fn extensions_install_with_their_permissions_and_run_from_the_palette() {
     assert_eq!(h.state().message().unwrap().text, "“Case” uninstalled.");
     h.get_by_label("INSTALLED · 1");
     assert!(!paths.extensions.join("vyron.case").exists());
+
+    // Changed on the disk behind its back: it is off, until installed again,
+    // and its permissions are asked for again.
+    let module = paths.extensions.join("vyron.text-stats/extension.wasm");
+    let mut bytes = std::fs::read(&module).unwrap();
+    bytes.push(0);
+    std::fs::write(&module, bytes).unwrap();
+    drop(h);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    h.run();
+    h.get_by_label_contains("Modified on the disk since it was installed");
+    assert!(h.query_by_label("Enabled Text statistics").is_none());
+    h.get_by_label("Install again").click();
+    h.run();
+    h.get_by_label("Install “Text statistics”?");
+    h.get_by_label("Allow and install").click();
+    h.run();
+    assert!(h.query_by_label_contains("Modified on the disk").is_none());
+    h.get_by_label("Enabled Text statistics");
 }
 
 fn vyron_extensions_state(paths: &Paths) -> String {

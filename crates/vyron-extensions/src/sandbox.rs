@@ -101,6 +101,8 @@ pub enum RunError {
     Invalid(String),
     /// It stopped on an error: which.
     Crashed(String),
+    /// Its files changed since it was installed.
+    Modified,
 }
 
 impl fmt::Display for RunError {
@@ -111,6 +113,7 @@ impl fmt::Display for RunError {
             RunError::Refused(p) => write!(f, "it has no permission {}", p.key()),
             RunError::Invalid(e) => write!(f, "invalid module: {e}"),
             RunError::Crashed(e) => write!(f, "it stopped: {e}"),
+            RunError::Modified => f.write_str("it was modified since it was installed"),
         }
     }
 }
