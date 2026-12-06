@@ -4444,6 +4444,12 @@ fn settings_rows(
             "neovim.appname",
             &mut d.neovim.appname,
         ),
+        (
+            t.l_nvim_server,
+            t.d_nvim_server,
+            "neovim.server",
+            &mut d.neovim.server,
+        ),
     ] {
         rows.row(ui, C::Neovim, label, help, key, |ui| {
             ui.add(
@@ -4482,6 +4488,16 @@ fn settings_rows(
             ui.data_mut(|m| m.insert_temp(id, text));
         },
     );
+    if cfg!(windows) {
+        rows.row(
+            ui,
+            C::Neovim,
+            t.l_nvim_wsl,
+            t.d_nvim_wsl,
+            "neovim.wsl",
+            |ui| toggle(ui, &mut d.neovim.wsl, colors, t.l_nvim_wsl),
+        );
+    }
     rows.row(
         ui,
         C::Neovim,

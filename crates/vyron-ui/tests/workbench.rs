@@ -1502,7 +1502,9 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
             .query(egui_kittest::kittest::by().label_contains("Insert at the caret"))
             .is_some()
             && h.query(egui_kittest::kittest::by().label_contains("Stop the answer"))
-                .is_none();
+                .is_none()
+            && h.query(egui_kittest::kittest::by().label_contains("tiny · ≈ "))
+                .is_some();
         if done {
             break;
         }

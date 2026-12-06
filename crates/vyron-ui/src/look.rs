@@ -185,13 +185,13 @@ pub fn icon(size: f32) -> egui::FontId {
 /// The fonts of VYRON: egui's, with Hack as a last resort for the
 /// interface, so that every symbol of the interface has a glyph.
 pub fn fonts() -> egui::FontDefinitions {
-    fonts_with(None)
+    fonts_with(Vec::new())
 }
 
 /// The fonts of VYRON, and those of Neovim's screen: the font of the user
 /// that `guifont` asks (its regular, bold and italic faces), then JetBrains
 /// Mono, the Nerd Font symbols and emoji.
-pub(crate) fn fonts_with(user: Option<crate::nvim_view::UserFont>) -> egui::FontDefinitions {
+pub(crate) fn fonts_with(user: Vec<crate::nvim_view::UserFont>) -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
@@ -259,7 +259,10 @@ pub(crate) fn fonts_with(user: Option<crate::nvim_view::UserFont>) -> egui::Font
     let mut regular = Vec::new();
     let mut bold = Vec::new();
     let mut slanted = Vec::new();
-    if let Some(font) = user {
+    if user.is_empty() {
+        slanted.extend(italic);
+    }
+    for font in user {
         let mut add = |face: &str, bytes: Vec<u8>| {
             let key = format!("user:{}:{face}", font.name);
             fonts
@@ -273,8 +276,6 @@ pub(crate) fn fonts_with(user: Option<crate::nvim_view::UserFont>) -> egui::Font
         regular.push(r.clone());
         bold.push(b.unwrap_or_else(|| r.clone()));
         slanted.push(i.unwrap_or(r));
-    } else {
-        slanted.extend(italic);
     }
     for list in [&mut regular, &mut bold, &mut slanted] {
         for f in &monospace {

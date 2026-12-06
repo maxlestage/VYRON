@@ -254,6 +254,11 @@ pub struct NeovimSettings {
     pub neovide_compatible: bool,
     /// `$NVIM_APPNAME`: another configuration, in `~/.config/<name>`.
     pub appname: String,
+    /// A Neovim already running with `--listen`, as `neovide --server`: a
+    /// socket path or `host:port`. Empty: VYRON starts its own.
+    pub server: String,
+    /// Runs Neovim inside WSL, as `neovide --wsl` (Windows).
+    pub wsl: bool,
 }
 
 impl Default for NeovimSettings {
@@ -264,6 +269,8 @@ impl Default for NeovimSettings {
             args: Vec::new(),
             neovide_compatible: true,
             appname: String::new(),
+            server: String::new(),
+            wsl: false,
         }
     }
 }

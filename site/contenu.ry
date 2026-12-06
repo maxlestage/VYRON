@@ -251,7 +251,7 @@ fr = {
     ]
   }
   nouveautes: [
-    {icone: "eclair" titre: "Neovim, si vous le voulez" texte: "Votre Neovim et tous ses plugins, fluide comme Neovide : défilement, curseur à traînée, ombres." chemin: "/extensions" ancre: "extensions"}
+    {icone: "eclair" titre: "Neovim, si vous le voulez" texte: "Votre Neovim et tous ses plugins, fluide comme Neovide : défilement, curseur à traînée, ombres, serveur distant, WSL, thème." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensions" texte: "En WebAssembly, isolées, avec les seules permissions accordées ; un catalogue et un SDK Rust." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Agent autonome" texte: "Une tâche menée seule : chaque commande avec votre accord, chaque changement annulable." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Débogueur" texte: "lldb-dap, GDB, debugpy : points d'arrêt, pas à pas, valeurs au bout des lignes." chemin: "/tools" ancre: "essai"}
@@ -585,7 +585,7 @@ en = {
     ]
   }
   nouveautes: [
-    {icone: "eclair" titre: "Neovim, if you want it" texte: "Your Neovim and all its plugins, as smooth as Neovide: scrolling, a trailing cursor, shadows." chemin: "/extensions" ancre: "extensions"}
+    {icone: "eclair" titre: "Neovim, if you want it" texte: "Your Neovim and all its plugins, as smooth as Neovide: scrolling, a trailing cursor, shadows, a remote server, WSL, themes." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensions" texte: "In WebAssembly, isolated, with only the permissions granted; a catalog and a Rust SDK." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Autonomous agent" texte: "A task carried out alone: every command with your approval, every change undoable." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Debugger" texte: "lldb-dap, GDB, debugpy: breakpoints, stepping, values at the end of lines." chemin: "/tools" ancre: "essai"}
@@ -919,7 +919,7 @@ es = {
     ]
   }
   nouveautes: [
-    {icone: "eclair" titre: "Neovim, si lo quieres" texte: "Tu Neovim y todos sus plugins, fluido como Neovide: desplazamiento, cursor con estela, sombras." chemin: "/extensions" ancre: "extensions"}
+    {icone: "eclair" titre: "Neovim, si lo quieres" texte: "Tu Neovim y todos sus plugins, fluido como Neovide: desplazamiento, cursor con estela, sombras, servidor remoto, WSL, temas." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensiones" texte: "En WebAssembly, aisladas, solo con los permisos concedidos; un catálogo y un SDK en Rust." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Agente autónomo" texte: "Una tarea hecha sola: cada comando con tu permiso, cada cambio se puede deshacer." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Depurador" texte: "lldb-dap, GDB, debugpy: puntos de interrupción, paso a paso, valores al final de las líneas." chemin: "/tools" ancre: "essai"}

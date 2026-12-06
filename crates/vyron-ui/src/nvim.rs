@@ -31,6 +31,8 @@ pub(crate) struct NvimState {
     fonts: Option<Vec<String>>,
     /// The size of its font.
     pub(crate) font_size: f32,
+    /// The `'background'` last given to Neovim, for `neovide_theme`.
+    theme: Option<&'static str>,
 }
 
 /// The clipboard of the computer, for the plugins; in memory when there is
@@ -92,7 +94,7 @@ impl Workbench {
     /// Edits with Neovim, or goes back to the editor of VYRON (Neovim asks
     /// about its buffers not saved, then exits).
     pub(crate) fn toggle_neovim(&mut self) {
-        if let Some(view) = &self.nvim.view {
+        if let Some(view) = &mut self.nvim.view {
             view.nvim.quit();
             self.change_settings(|s| s.neovim.enabled = false);
         } else {
@@ -106,9 +108,23 @@ impl Workbench {
         self.nvim.pending = false;
         let t = self.strings();
         let neovim = self.settings.neovim.clone();
-        let Some(program) = vyron_nvim::find_program(&neovim.path, &self.nvim.neovide) else {
-            self.say(Level::Error, t.nvim_not_found.to_owned());
-            return;
+        let server = Some(neovim.server.trim().to_owned()).filter(|s| !s.is_empty());
+        let wsl = cfg!(windows) && (neovim.wsl || self.nvim.neovide.wsl);
+        let program = if server.is_some() {
+            PathBuf::from("nvim")
+        } else if wsl {
+            // Inside WSL: its own nvim, found by its login shell.
+            Some(neovim.path.trim())
+                .filter(|p| !p.is_empty())
+                .map_or_else(|| PathBuf::from("nvim"), PathBuf::from)
+        } else {
+            match vyron_nvim::find_program(&neovim.path, &self.nvim.neovide) {
+                Some(p) => p,
+                None => {
+                    self.say(Level::Error, t.nvim_not_found.to_owned());
+                    return;
+                }
+            }
         };
         let files = self
             .active_document()
@@ -129,6 +145,10 @@ impl Workbench {
             size: (120, 40),
             appname: Some(neovim.appname.clone()).filter(|a| !a.trim().is_empty()),
             clipboard: Some(Box::new(clipboard)),
+            server: server.clone(),
+            wsl,
+            neovide_config: vyron_nvim::neovide_config_file(),
+            env: Vec::new(),
         };
         match vyron_nvim::Neovim::start(config, move || {
             if let Some(ctx) = repaint.get() {
@@ -137,8 +157,14 @@ impl Workbench {
         }) {
             Ok(nvim) => {
                 tracing::info!("neovim: {}", nvim.program().display());
-                self.nvim.view = Some(NvimView::new(nvim));
+                let mut view = NvimView::new(nvim);
+                view.no_idle = self.nvim.neovide.no_idle;
+                self.nvim.view = Some(view);
                 self.nvim.announced = false;
+                self.nvim.theme = None;
+                if let Some(address) = &server {
+                    self.say(Level::Info, fill(t.nvim_remote, &[address]));
+                }
             }
             Err(e) => self.say(Level::Error, fill(t.nvim_error, &[&e])),
         }
@@ -153,6 +179,7 @@ impl Workbench {
             return;
         };
         view.nvim.poll();
+        let requests = view.nvim.take_requests();
         let version = view.nvim.version().map(String::from);
         let error = view.nvim.error().map(String::from);
         let current = view.nvim.current_file().map(Path::to_path_buf);
@@ -165,6 +192,17 @@ impl Workbench {
             }
             return;
         }
+        for request in requests {
+            match request {
+                vyron_nvim::WindowRequest::Quit => self.quit(),
+                vyron_nvim::WindowRequest::Focus => {
+                    if let Some(ctx) = self.repaint.get() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                }
+            }
+        }
+        self.nvim_theme();
         if !self.nvim.announced
             && let Some(version) = version
         {
@@ -183,6 +221,40 @@ impl Workbench {
                 self.read_dirs(read);
             }
             self.nvim.followed = current;
+        }
+    }
+
+    /// `g:neovide_theme` (or `theme` of Neovide's `config.toml`): `auto`
+    /// follows the look of VYRON, `light` and `dark` set `'background'`.
+    fn nvim_theme(&mut self) {
+        let dark = self.theme().kind == vyron_settings::ThemeKind::Dark;
+        let Some(view) = &mut self.nvim.view else {
+            return;
+        };
+        if view.nvim.version().is_none() {
+            return;
+        }
+        let asked = view
+            .nvim
+            .var("neovide_theme")
+            .and_then(|v| v.as_str())
+            .map(str::to_ascii_lowercase)
+            .or_else(|| self.nvim.neovide.theme.clone());
+        let background = match asked.as_deref() {
+            Some("light") => "light",
+            Some("dark") => "dark",
+            Some("auto") => {
+                if dark {
+                    "dark"
+                } else {
+                    "light"
+                }
+            }
+            _ => return,
+        };
+        if self.nvim.theme != Some(background) {
+            self.nvim.theme = Some(background);
+            view.nvim.command(&format!("set background={background}"));
         }
     }
 
@@ -208,7 +280,7 @@ impl Workbench {
     /// Asks Neovim to quit before VYRON closes, as Neovide does: it asks
     /// about its buffers not saved. Whether it was asked.
     pub(crate) fn nvim_quit_first(&mut self) -> bool {
-        match &self.nvim.view {
+        match &mut self.nvim.view {
             Some(view) => {
                 view.nvim.quit();
                 self.nvim.quit_after = true;
@@ -229,10 +301,13 @@ impl Workbench {
             families
         });
         if force || (wanted.is_some() && wanted != self.nvim.fonts) {
-            let loaded = wanted.as_deref().and_then(crate::nvim_view::load_font);
+            let loaded = wanted
+                .as_deref()
+                .map(crate::nvim_view::load_fonts)
+                .unwrap_or_default();
             let faces = crate::nvim_view::Faces {
-                bold: loaded.as_ref().is_some_and(|f| f.bold.is_some()),
-                italic: loaded.as_ref().is_some_and(|f| f.italic.is_some()) || loaded.is_none(),
+                bold: loaded.first().is_some_and(|f| f.bold.is_some()),
+                italic: loaded.first().is_none_or(|f| f.italic.is_some()),
             };
             if let Some(view) = &mut self.nvim.view {
                 view.faces = faces;

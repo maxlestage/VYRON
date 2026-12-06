@@ -29,11 +29,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::Receiver;
 
-pub use locate::{NeovideConfig, find_program, neovide_config_file};
+pub use locate::{NeovideConfig, expand_home, find_program, neovide_config_file};
 pub use rpc::Handler;
 pub use screen::{
     Anchor, Cell, CursorShape, Grid, Layer, LayerKind, Mode, Placement, ROOT, Rgb, Screen, Scroll,
-    Style, Underline, Viewport,
+    Style, Underline, Viewport, parse_guifont,
 };
 use std::sync::{Arc, Mutex};
 
@@ -78,6 +78,15 @@ pub struct Config {
     pub appname: Option<String>,
     /// The clipboard given to the plugins; none: Neovim's own providers.
     pub clipboard: Option<Box<dyn Clipboard>>,
+    /// A Neovim already running elsewhere, as `neovide --server`: an address
+    /// `host:port`, or the path of a socket (`nvim --listen`).
+    pub server: Option<String>,
+    /// Runs Neovim inside WSL, as `neovide --wsl` (Windows).
+    pub wsl: bool,
+    /// The `config.toml` of Neovide, for `:NeovideConfig`.
+    pub neovide_config: Option<PathBuf>,
+    /// More environment variables for Neovim.
+    pub env: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for Config {
@@ -91,6 +100,10 @@ impl std::fmt::Debug for Config {
             .field("size", &self.size)
             .field("appname", &self.appname)
             .field("clipboard", &self.clipboard.is_some())
+            .field("server", &self.server)
+            .field("wsl", &self.wsl)
+            .field("neovide_config", &self.neovide_config)
+            .field("env", &self.env)
             .finish()
     }
 }
@@ -102,6 +115,8 @@ pub enum StartError {
     NotFound,
     /// The program could not be run.
     Spawn(PathBuf, std::io::Error),
+    /// No Neovim answers at this address.
+    Connect(String, std::io::Error),
 }
 
 impl std::fmt::Display for StartError {
@@ -109,6 +124,7 @@ impl std::fmt::Display for StartError {
         match self {
             StartError::NotFound => f.write_str("nvim was not found"),
             StartError::Spawn(p, e) => write!(f, "{}: {e}", p.display()),
+            StartError::Connect(a, e) => write!(f, "{a}: {e}"),
         }
     }
 }
@@ -193,6 +209,15 @@ mod tests {
         assert_eq!(text_register("word"), (lines(&["word"]), "v"));
         assert_eq!(text_register(""), (lines(&[""]), "v"));
     }
+
+    #[test]
+    fn windows_paths_inside_wsl() {
+        assert_eq!(
+            wsl_path(Path::new(r"C:\Users\me\a.rs")),
+            "/mnt/c/Users/me/a.rs"
+        );
+        assert_eq!(wsl_path(Path::new("/home/me/a.rs")), "/home/me/a.rs");
+    }
 }
 
 fn handler(mut clipboard: Option<Box<dyn Clipboard>>) -> Handler {
@@ -260,6 +285,61 @@ fn login_path() -> Option<std::ffi::OsString> {
     (!out.is_empty()).then(|| out.into())
 }
 
+/// What the configuration asks of the window, through the API of Neovide
+/// (`rpcnotify(g:neovide_channel_id, 'neovide.quit')`…).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowRequest {
+    /// `neovide.quit`: close the window.
+    Quit,
+    /// `neovide.focus_window`, `:NeovideFocus`: bring the window to the front.
+    Focus,
+}
+
+/// Commands of Neovide, for configurations that use them.
+const NEOVIDE_COMMANDS: &str = r#"
+local chan, config = ...
+vim.api.nvim_create_user_command('NeovideFocus', function()
+  vim.rpcnotify(chan, 'neovide.focus_window')
+end, { desc = 'Bring the window to the front' })
+if config ~= '' then
+  vim.api.nvim_create_user_command('NeovideConfig', function()
+    vim.cmd.edit(vim.fn.fnameescape(config))
+  end, { desc = "Edit Neovide's config.toml" })
+end
+"#;
+
+/// A path of Windows as WSL sees it: `C:\a\b` → `/mnt/c/a/b`.
+pub fn wsl_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('\\', "/");
+    let mut chars = text.chars();
+    match (chars.next(), chars.next()) {
+        (Some(drive), Some(':')) if drive.is_ascii_alphabetic() => {
+            format!("/mnt/{}{}", drive.to_ascii_lowercase(), chars.as_str())
+        }
+        _ => text,
+    }
+}
+
+type Pipes = (
+    Box<dyn std::io::Read + Send>,
+    Box<dyn std::io::Write + Send>,
+);
+
+/// Connects to a Neovim started with `--listen`: a socket path (Linux,
+/// macOS) or `host:port`.
+fn connect(address: &str) -> std::io::Result<Pipes> {
+    #[cfg(unix)]
+    {
+        if address.starts_with(['/', '~', '.']) {
+            let stream = std::os::unix::net::UnixStream::connect(expand_home(address))?;
+            return Ok((Box::new(stream.try_clone()?), Box::new(stream)));
+        }
+    }
+    let stream = std::net::TcpStream::connect(address)?;
+    stream.set_nodelay(true)?;
+    Ok((Box::new(stream.try_clone()?), Box::new(stream)))
+}
+
 /// A mouse button, for [`Neovim::mouse`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseButton {
@@ -271,11 +351,17 @@ pub enum MouseButton {
     Middle,
     /// The wheel.
     Wheel,
+    /// No button: the pointer moves (`'mousemoveevent'`).
+    Move,
 }
 
 /// A running Neovim.
 pub struct Neovim {
-    child: Child,
+    /// None when connected to a Neovim running elsewhere.
+    child: Option<Child>,
+    wsl: bool,
+    requests: Vec<WindowRequest>,
+    ime: Option<bool>,
     client: Client,
     incoming: Receiver<Incoming>,
     screen: Screen,
@@ -308,11 +394,54 @@ impl Neovim {
         mut config: Config,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Neovim, StartError> {
-        let mut command = Command::new(&config.program);
+        let server = config
+            .server
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(String::from);
+        let (child, reader, writer): (Option<Child>, _, _) = match server {
+            Some(address) => {
+                let (r, w) =
+                    connect(&address).map_err(|e| StartError::Connect(address.clone(), e))?;
+                (None, r, w)
+            }
+            None => {
+                let (child, (r, w)) = Self::spawn(&config)?;
+                (Some(child), r, w)
+            }
+        };
+        let has_clipboard = config.clipboard.is_some();
+        let (client, incoming) =
+            Client::connect(reader, writer, wake, handler(config.clipboard.take()));
+        Self::attach(config, child, client, incoming, has_clipboard)
+    }
+
+    fn spawn(config: &Config) -> Result<(Child, Pipes), StartError> {
+        let wsl = config.wsl && cfg!(windows);
+        let mut command = if wsl {
+            // Inside WSL, with the login shell (its PATH, its plugins' tools).
+            let mut c = Command::new("wsl");
+            c.args(["--shell-type", "login", "--"]).arg(&config.program);
+            c
+        } else {
+            Command::new(&config.program)
+        };
+        let files: Vec<std::ffi::OsString> = config
+            .files
+            .iter()
+            .map(|f| {
+                if wsl {
+                    wsl_path(f).into()
+                } else {
+                    f.clone().into_os_string()
+                }
+            })
+            .collect();
         command
             .arg("--embed")
             .args(&config.args)
-            .args(&config.files)
+            .args(&files)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
@@ -325,6 +454,7 @@ impl Neovim {
         if let Some(path) = login_path() {
             command.env("PATH", path);
         }
+        command.envs(config.env.iter().map(|(k, v)| (k, v)));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -337,13 +467,20 @@ impl Neovim {
         let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
             let _ = child.kill();
             return Err(StartError::Spawn(
-                config.program,
+                config.program.clone(),
                 std::io::Error::other("no pipes"),
             ));
         };
-        let has_clipboard = config.clipboard.is_some();
-        let (client, incoming) =
-            Client::connect(stdout, stdin, wake, handler(config.clipboard.take()));
+        Ok((child, (Box::new(stdout), Box::new(stdin))))
+    }
+
+    fn attach(
+        config: Config,
+        child: Option<Child>,
+        client: Client,
+        incoming: Receiver<Incoming>,
+        has_clipboard: bool,
+    ) -> Result<Neovim, StartError> {
         let version = Value::Map(vec![
             ("major".into(), 0.into()),
             ("minor".into(), 1.into()),
@@ -392,6 +529,18 @@ impl Neovim {
                     "nvim_set_var",
                     vec!["neovide_channel_id".into(), channel.into()],
                 );
+                let file = config
+                    .neovide_config
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                client.notify(
+                    "nvim_exec_lua",
+                    vec![
+                        NEOVIDE_COMMANDS.into(),
+                        Value::Array(vec![channel.into(), file.into()]),
+                    ],
+                );
             }
         }
         let (cols, rows) = (config.size.0.max(10), config.size.1.max(3));
@@ -416,6 +565,9 @@ impl Neovim {
         );
         Ok(Neovim {
             child,
+            wsl: config.wsl && cfg!(windows),
+            requests: Vec::new(),
+            ime: None,
             client,
             incoming,
             screen: Screen::default(),
@@ -457,6 +609,12 @@ impl Neovim {
                             .filter(|p| !p.is_empty())
                             .map(PathBuf::from);
                         changed = true;
+                    } else if method == "neovide.quit" {
+                        self.requests.push(WindowRequest::Quit);
+                    } else if method == "neovide.focus_window" {
+                        self.requests.push(WindowRequest::Focus);
+                    } else if method == "neovide.set_ime" {
+                        self.ime = args.first().and_then(Value::as_bool);
                     } else if method == "vyron_vars"
                         && let Some(map) = args.first().and_then(Value::as_map)
                     {
@@ -528,11 +686,45 @@ impl Neovim {
 
     /// Whether Neovim has exited (`:qa`).
     pub fn exited(&mut self) -> bool {
-        if !self.exited && matches!(self.child.try_wait(), Ok(Some(_))) {
+        if !self.exited
+            && let Some(child) = &mut self.child
+            && matches!(child.try_wait(), Ok(Some(_)))
+        {
             self.poll();
             self.exited = true;
         }
         self.exited
+    }
+
+    /// What the configuration asked of the window since the last call.
+    pub fn take_requests(&mut self) -> Vec<WindowRequest> {
+        std::mem::take(&mut self.requests)
+    }
+
+    /// Whether the input method may compose text (`g:neovide_input_ime`,
+    /// `neovide.set_ime`).
+    pub fn ime_allowed(&self) -> bool {
+        self.ime
+            .or_else(|| self.var_bool("neovide_input_ime"))
+            .unwrap_or(true)
+    }
+
+    /// Whether this is a Neovim running elsewhere (`--server`).
+    pub fn remote(&self) -> bool {
+        self.child.is_none()
+    }
+
+    /// Runs an Ex command, as `:set background=dark`.
+    pub fn command(&self, command: &str) {
+        self.client.notify("nvim_command", vec![command.into()]);
+    }
+
+    fn path_arg(&self, path: &Path) -> Value {
+        if self.wsl {
+            wsl_path(path).into()
+        } else {
+            path.to_string_lossy().as_ref().into()
+        }
     }
 
     /// The file of the current buffer, if it is a file.
@@ -588,6 +780,7 @@ impl Neovim {
             MouseButton::Right => "right",
             MouseButton::Middle => "middle",
             MouseButton::Wheel => "wheel",
+            MouseButton::Move => "move",
         };
         self.client.notify(
             "nvim_input_mouse",
@@ -624,10 +817,7 @@ impl Neovim {
         let lua = "vim.cmd.edit(vim.fn.fnameescape(...))";
         self.client.notify(
             "nvim_exec_lua",
-            vec![
-                lua.into(),
-                Value::Array(vec![path.to_string_lossy().as_ref().into()]),
-            ],
+            vec![lua.into(), Value::Array(vec![self.path_arg(path)])],
         );
     }
 
@@ -636,10 +826,7 @@ impl Neovim {
         let lua = "vim.cmd.cd(vim.fn.fnameescape(...))";
         self.client.notify(
             "nvim_exec_lua",
-            vec![
-                lua.into(),
-                Value::Array(vec![dir.to_string_lossy().as_ref().into()]),
-            ],
+            vec![lua.into(), Value::Array(vec![self.path_arg(dir)])],
         );
     }
 
@@ -653,19 +840,32 @@ impl Neovim {
 
     /// Asks Neovim to quit, as closing Neovide's window does: Neovim asks
     /// what to do with the buffers that are not saved.
-    pub fn quit(&self) {
-        self.input("<C-\\><C-n>:confirm qa<CR>");
+    /// Connected to a Neovim running elsewhere, VYRON lets go of it, as
+    /// Neovide does: it keeps running.
+    pub fn quit(&mut self) {
+        if self.child.is_none() {
+            self.client.notify("nvim_ui_detach", vec![]);
+            self.exited = true;
+        } else {
+            self.input("<C-\\><C-n>:confirm qa<CR>");
+        }
     }
 }
 
 impl Drop for Neovim {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
+        let Some(child) = &mut self.child else {
+            if !self.exited {
+                self.client.notify("nvim_ui_detach", vec![]);
+            }
+            return;
+        };
+        if matches!(child.try_wait(), Ok(None)) {
             self.client.notify("nvim_command", vec!["qa!".into()]);
             std::thread::sleep(std::time::Duration::from_millis(50));
-            let _ = self.child.kill();
+            let _ = child.kill();
         }
-        let _ = self.child.wait();
+        let _ = child.wait();
     }
 }
 

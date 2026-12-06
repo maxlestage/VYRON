@@ -45,6 +45,12 @@ fn start(dir: &std::path::Path, init: &str, clipboard: Option<MemoryClipboard>) 
             neovide: true,
             size: (40, 12),
             clipboard: clipboard.map(|c| Box::new(c) as Box<dyn vyron_nvim::Clipboard>),
+            // Its own folders: two Neovims creating ~/.local/share at once
+            // stop at a question.
+            env: ["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+                .iter()
+                .map(|k| (k.to_string(), dir.join(k).display().to_string()))
+                .collect(),
             ..Default::default()
         },
         || {},
@@ -260,4 +266,78 @@ fn windows_floats_scrolling_the_clipboard_and_the_mouse_of_plugins() {
         n.screen().cursor_on_screen() == (4.0, 3.0)
     });
     quit_without_saving(&mut nvim);
+}
+
+#[test]
+fn a_neovim_already_running_as_neovide_server() {
+    let Some(program) = find_program("", &NeovideConfig::default()) else {
+        eprintln!("no nvim: skipped");
+        return;
+    };
+    let dir = folder("server");
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let address = format!("127.0.0.1:{port}");
+    let mut server = std::process::Command::new(program)
+        .args(["--headless", "--clean", "-i", "NONE", "--listen", &address])
+        .current_dir(&dir)
+        .envs(["XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"].map(|k| (k, dir.join(k))))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("nvim --listen");
+    let start = Instant::now();
+    let mut nvim = loop {
+        match Neovim::start(
+            Config {
+                server: Some(address.clone()),
+                neovide: true,
+                size: (50, 10),
+                ..Default::default()
+            },
+            || {},
+        ) {
+            Ok(nvim) => break nvim,
+            Err(e) => {
+                assert!(start.elapsed() < Duration::from_secs(15), "{e}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        }
+    };
+    assert!(nvim.remote());
+    wait(&mut nvim, "the screen", |n| n.screen().width() == 50);
+    wait(&mut nvim, "the version", |n| n.version().is_some());
+    nvim.input("iremote text<Esc>");
+    wait(&mut nvim, "the text", |n| {
+        n.screen().text().contains("remote text")
+    });
+    // The commands of Neovide, and its API.
+    assert_eq!(
+        nvim.lua("return vim.fn.exists(':NeovideFocus')")
+            .unwrap()
+            .as_i64(),
+        Some(2)
+    );
+    nvim.command("NeovideFocus");
+    let start = Instant::now();
+    let requests = loop {
+        nvim.poll();
+        let r = nvim.take_requests();
+        if !r.is_empty() || start.elapsed() > Duration::from_secs(10) {
+            break r;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(requests, [vyron_nvim::WindowRequest::Focus]);
+    // Quitting only detaches: the server keeps its text.
+    nvim.quit();
+    assert!(nvim.exited());
+    drop(nvim);
+    assert!(server.try_wait().unwrap().is_none(), "still running");
+    let _ = server.kill();
+    let _ = server.wait();
 }

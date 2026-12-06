@@ -150,6 +150,14 @@ pub(crate) struct Feel {
     hide_mouse: bool,
     underline_scale: f32,
     option_is_meta: bool,
+    /// Rows a jump farther than the window slides (0: none).
+    far_lines: f32,
+    /// Frames a second while something moves.
+    refresh: f32,
+    /// Draws without stopping.
+    no_idle: bool,
+    /// The frame-time graph.
+    profiler: bool,
 }
 
 impl Feel {
@@ -193,6 +201,10 @@ impl Feel {
             corner_radius: f("neovide_floating_corner_radius", 0.0, 1.0),
             hide_mouse: b("neovide_hide_mouse_when_typing", false),
             underline_scale: f("neovide_underline_stroke_scale", 1.0, 10.0),
+            far_lines: f("neovide_scroll_animation_far_lines", 1.0, 1000.0),
+            refresh: f("neovide_refresh_rate", 60.0, 1000.0).max(1.0),
+            no_idle: b("neovide_no_idle", false),
+            profiler: b("neovide_profiler", false),
             option_is_meta: matches!(
                 nvim.var("neovide_input_macos_option_key_is_meta")
                     .and_then(|v| v.as_str()),
@@ -274,6 +286,12 @@ pub(crate) struct NvimView {
     fullscreen: Option<bool>,
     /// The faces found for the font.
     pub faces: Faces,
+    /// Draws without stopping (`idle = false` in Neovide's `config.toml`).
+    pub no_idle: bool,
+    /// The cell under the pointer, for `'mousemoveevent'`.
+    hover: Option<(u64, usize, usize)>,
+    /// The last frame times, in seconds, for `g:neovide_profiler`.
+    frames: std::collections::VecDeque<f32>,
 }
 
 impl NvimView {
@@ -294,16 +312,30 @@ impl NvimView {
             focused_once: false,
             fullscreen: None,
             faces: Faces::default(),
+            no_idle: false,
+            hover: None,
+            frames: std::collections::VecDeque::new(),
         }
     }
 
     /// The font families and size asked by `guifont`, or else by Neovide's
     /// `config.toml`, or else `fallback`; times `g:neovide_scale_factor`.
     pub fn font(&self, neovide: &vyron_nvim::NeovideConfig, fallback: f32) -> (Vec<String>, f32) {
-        let (families, size) = match self.nvim.screen().guifont() {
+        let (mut families, size) = match self.nvim.screen().guifont() {
             Some((families, size)) => (families, size),
             None => (neovide.font.clone(), neovide.font_size),
         };
+        // `guifontwide`: the double-width characters (Chinese, Japanese…).
+        if let Some((wide, _)) = self
+            .nvim
+            .screen()
+            .options
+            .get("guifontwide")
+            .and_then(|v| v.as_str())
+            .and_then(vyron_nvim::parse_guifont)
+        {
+            families.extend(wide);
+        }
         let scale = self
             .nvim
             .var_f32("neovide_scale_factor")
@@ -579,8 +611,10 @@ pub(crate) struct UserFont {
     pub italic: Option<Vec<u8>>,
 }
 
-/// The faces of the first family found on the computer.
-pub(crate) fn load_font(families: &[String]) -> Option<UserFont> {
+/// The faces of each family found on the computer, in the order asked:
+/// the first draws the text, the others the characters it lacks (as the
+/// fallbacks of `guifont` and `guifontwide` do in Neovide).
+pub(crate) fn load_fonts(families: &[String]) -> Vec<UserFont> {
     type Cache = Mutex<HashMap<(String, Face), Option<Vec<u8>>>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let cache = CACHE.get_or_init(Mutex::default);
@@ -595,14 +629,26 @@ pub(crate) fn load_font(families: &[String]) -> Option<UserFont> {
             })
             .clone()
     };
-    families.iter().find_map(|family| {
-        Some(UserFont {
-            name: family.clone(),
-            regular: read(family, Face::Regular)?,
-            bold: read(family, Face::Bold),
-            italic: read(family, Face::Italic),
+    let mut seen = Vec::new();
+    families
+        .iter()
+        .filter(|f| {
+            let key = simplify(f);
+            !seen.contains(&key) && {
+                seen.push(key);
+                true
+            }
         })
-    })
+        .filter_map(|family| {
+            Some(UserFont {
+                name: family.clone(),
+                regular: read(family, Face::Regular)?,
+                bold: read(family, Face::Bold),
+                italic: read(family, Face::Italic),
+            })
+        })
+        .take(6)
+        .collect()
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────
@@ -917,14 +963,66 @@ pub(crate) fn show(ui: &mut Ui, view: &mut NvimView, size: f32) {
     }
     let moving = animate(view, &feel, dt, &m);
     let cursor_moving = paint(ui, view, rect, inner, &m, &feel, focused, now, dt);
-    if moving || cursor_moving {
-        ui.ctx().request_repaint();
+    if moving || cursor_moving || feel.no_idle || view.no_idle {
+        // At `g:neovide_refresh_rate` frames a second.
+        let frame = 1.0 / feel.refresh;
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_secs_f32(frame * 0.98));
+    }
+    if dt > 0.0 {
+        view.frames.push_back(dt);
+        while view.frames.len() > 120 {
+            view.frames.pop_front();
+        }
+    }
+    if feel.profiler {
+        profiler(ui, view, inner);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(250));
     }
     if feel.hide_mouse && now - view.typed_at < 1.5 && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::None);
     } else if response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
+}
+
+/// `g:neovide_profiler`: frames a second and the time of the last frames.
+fn profiler(ui: &Ui, view: &NvimView, inner: Rect) {
+    let painter = ui.painter_at(inner);
+    let box_rect = Rect::from_min_size(inner.min + vec2(6.0, 6.0), vec2(180.0, 64.0));
+    painter.rect_filled(box_rect, 4.0, Color32::from_black_alpha(190));
+    let average = if view.frames.is_empty() {
+        0.0
+    } else {
+        view.frames.iter().sum::<f32>() / view.frames.len() as f32
+    };
+    let fps = if average > 0.0 { 1.0 / average } else { 0.0 };
+    painter.text(
+        box_rect.min + vec2(6.0, 4.0),
+        egui::Align2::LEFT_TOP,
+        format!("{fps:.0} FPS · {:.1} ms", average * 1000.0),
+        FontId::monospace(11.0),
+        Color32::WHITE,
+    );
+    let graph = Rect::from_min_max(
+        box_rect.min + vec2(6.0, 22.0),
+        box_rect.max - vec2(6.0, 6.0),
+    );
+    let worst = view.frames.iter().copied().fold(1.0 / 60.0, f32::max);
+    let n = view.frames.len().max(1) as f32;
+    let points: Vec<Pos2> = view
+        .frames
+        .iter()
+        .enumerate()
+        .map(|(i, dt)| {
+            pos2(
+                graph.left() + graph.width() * i as f32 / n,
+                graph.bottom() - graph.height() * (dt / worst).min(1.0),
+            )
+        })
+        .collect();
+    painter.line(points, Stroke::new(1.0, Color32::from_rgb(120, 220, 140)));
 }
 
 /// Moves the windows and the slides; whether something still moves.
@@ -947,7 +1045,17 @@ fn animate(view: &mut NvimView, feel: &Feel, dt: f32, m: &Metrics) -> bool {
         if (slide.top, slide.bottom) != (scroll.top, scroll.bottom) {
             slide.offset = 0.0;
         }
-        slide.offset = (slide.offset + scroll.rows as f32).clamp(-span, span);
+        // A jump of a window or more slides only `far_lines` rows.
+        let rows = scroll.rows as f32;
+        let rows = if rows.abs() >= span {
+            rows.signum() * feel.far_lines.min(span)
+        } else {
+            rows
+        };
+        if rows == 0.0 {
+            continue;
+        }
+        slide.offset = (slide.offset + rows).clamp(-span, span);
         slide.before = scroll.before;
         slide.rows = scroll.rows;
         slide.top = scroll.top;
@@ -1266,8 +1374,8 @@ fn paint_cursor(
         };
         painter.galley(pos2(x, at.y), galley, text_color.gamma_multiply(opacity));
     }
-    // Where the input method writes.
-    if focused {
+    // Where the input method writes (`g:neovide_input_ime`).
+    if focused && view.nvim.ime_allowed() {
         let caret = Rect::from_min_size(inner.min + shape.min.to_vec2(), vec2(2.0, m.cell.y));
         ui.output_mut(|o| {
             o.ime = Some(egui::output::IMEOutput {
@@ -1385,7 +1493,9 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
                     keys.push_str(&escape(&text));
                 }
             }
-            egui::Event::Ime(egui::ImeEvent::Commit(text)) => keys.push_str(&escape(&text)),
+            egui::Event::Ime(egui::ImeEvent::Commit(text)) if view.nvim.ime_allowed() => {
+                keys.push_str(&escape(&text))
+            }
             egui::Event::Key {
                 key,
                 pressed: true,
@@ -1441,6 +1551,24 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
                 }
             }
             egui::Event::PointerMoved(pos) => {
+                let wants_moves = view
+                    .nvim
+                    .screen()
+                    .options
+                    .get("mousemoveevent")
+                    .and_then(|v| v.as_bool())
+                    == Some(true);
+                if view.held.is_none() && wants_moves && inner.contains(pos) {
+                    // `'mousemoveevent'`: hover popups of plugins.
+                    let screen = view.nvim.screen();
+                    let at = cell_at(inner, cell, pos, screen);
+                    let target = screen.grid_at(at.0, at.1);
+                    if view.hover != Some(target) {
+                        view.hover = Some(target);
+                        view.nvim
+                            .mouse(MouseButton::Move, "", &mouse_modifiers(modifiers), target);
+                    }
+                }
                 if let Some((button, grid, last)) = view.held {
                     let screen = view.nvim.screen();
                     let at = cell_at(inner, cell, pos, screen);

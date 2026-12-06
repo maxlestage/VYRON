@@ -1004,6 +1004,16 @@ pub struct Strings {
     pub l_nvim_appname: &'static str,
     /// Preferences: what it does.
     pub d_nvim_appname: &'static str,
+    /// Label: a Neovim already running.
+    pub l_nvim_server: &'static str,
+    /// Description: a Neovim already running.
+    pub d_nvim_server: &'static str,
+    /// Label: Neovim inside WSL.
+    pub l_nvim_wsl: &'static str,
+    /// Description: Neovim inside WSL.
+    pub d_nvim_wsl: &'static str,
+    /// Neovim asked VYRON to come to the front, or the theme changed.
+    pub nvim_remote: &'static str,
     /// Preferences: the program found.
     pub nvim_found: &'static str,
     /// Preferences: no program found.
@@ -1950,6 +1960,11 @@ Alt+Maj+glisser : sélection en colonne
     d_neovide: "Définit g:neovide : les réglages Neovide de votre configuration s'appliquent (guifont, animations, effets du curseur, ombres, marges…).",
     l_nvim_appname: "Configuration (NVIM_APPNAME)",
     d_nvim_appname: "Vide : ~/.config/nvim. Un nom choisit une autre configuration, comme NVIM_APPNAME.",
+    l_nvim_server: "Neovim déjà lancé (--server)",
+    d_nvim_server: "Vide : VYRON lance le sien. Sinon l'adresse d'un Neovim lancé avec --listen : un chemin de socket ou hôte:port, sur cette machine ou une autre.",
+    l_nvim_wsl: "Neovim dans WSL",
+    d_nvim_wsl: "Sous Windows, lance le Neovim de WSL avec sa configuration et ses outils, comme neovide --wsl.",
+    nvim_remote: "Connecté au Neovim de {} : le quitter ne fait que s'en détacher.",
     nvim_found: "Trouvé : {}",
     nvim_missing: "Neovim n'est pas installé.",
     nvim_variables: "Suivies : neovide_scroll_animation_length, neovide_position_animation_length, neovide_cursor_animation_length, neovide_cursor_trail_size, neovide_cursor_vfx_mode (railgun, torpedo, pixiedust, sonicboom, ripple, wireframe), neovide_floating_shadow, neovide_padding_*, neovide_scale_factor, neovide_fullscreen, neovide_hide_mouse_when_typing…",
@@ -2766,6 +2781,11 @@ Escape: back to one caret",
     d_neovide: "Sets g:neovide: the Neovide settings of your configuration apply (guifont, animations, cursor effects, shadows, padding…).",
     l_nvim_appname: "Configuration (NVIM_APPNAME)",
     d_nvim_appname: "Empty: ~/.config/nvim. A name picks another configuration, as NVIM_APPNAME does.",
+    l_nvim_server: "Neovim already running (--server)",
+    d_nvim_server: "Empty: VYRON starts its own. Otherwise the address of a Neovim started with --listen: a socket path or host:port, on this machine or another one.",
+    l_nvim_wsl: "Neovim in WSL",
+    d_nvim_wsl: "On Windows, runs the Neovim of WSL with its configuration and tools, as neovide --wsl does.",
+    nvim_remote: "Connected to the Neovim at {}: quitting only detaches from it.",
     nvim_found: "Found: {}",
     nvim_missing: "Neovim is not installed.",
     nvim_variables: "Followed: neovide_scroll_animation_length, neovide_position_animation_length, neovide_cursor_animation_length, neovide_cursor_trail_size, neovide_cursor_vfx_mode (railgun, torpedo, pixiedust, sonicboom, ripple, wireframe), neovide_floating_shadow, neovide_padding_*, neovide_scale_factor, neovide_fullscreen, neovide_hide_mouse_when_typing…",
@@ -3582,6 +3602,11 @@ Esc: volver a un solo cursor",
     d_neovide: "Define g:neovide: se aplican los ajustes Neovide de tu configuración (guifont, animaciones, efectos del cursor, sombras, márgenes…).",
     l_nvim_appname: "Configuración (NVIM_APPNAME)",
     d_nvim_appname: "Vacío: ~/.config/nvim. Un nombre elige otra configuración, como NVIM_APPNAME.",
+    l_nvim_server: "Neovim ya en marcha (--server)",
+    d_nvim_server: "Vacío: VYRON lanza el suyo. Si no, la dirección de un Neovim lanzado con --listen: una ruta de socket o host:puerto, en esta máquina o en otra.",
+    l_nvim_wsl: "Neovim en WSL",
+    d_nvim_wsl: "En Windows, lanza el Neovim de WSL con su configuración y sus herramientas, como neovide --wsl.",
+    nvim_remote: "Conectado al Neovim de {}: salir solo se desconecta de él.",
     nvim_found: "Encontrado: {}",
     nvim_missing: "Neovim no está instalado.",
     nvim_variables: "Seguidas: neovide_scroll_animation_length, neovide_position_animation_length, neovide_cursor_animation_length, neovide_cursor_trail_size, neovide_cursor_vfx_mode (railgun, torpedo, pixiedust, sonicboom, ripple, wireframe), neovide_floating_shadow, neovide_padding_*, neovide_scale_factor, neovide_fullscreen, neovide_hide_mouse_when_typing…",

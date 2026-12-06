@@ -38,6 +38,12 @@ pub struct NeovideConfig {
     pub font: Vec<String>,
     /// `[font] size`.
     pub font_size: Option<f32>,
+    /// `wsl`: Neovim runs inside WSL (Windows).
+    pub wsl: bool,
+    /// `idle = false`: draws without stopping, as `--no-idle`.
+    pub no_idle: bool,
+    /// `theme`: `auto`, `light` or `dark`, for `'background'`.
+    pub theme: Option<String>,
 }
 
 impl NeovideConfig {
@@ -86,6 +92,13 @@ impl NeovideConfig {
                 .and_then(|f| f.get("size"))
                 .and_then(|s| s.as_float().or_else(|| s.as_integer().map(|i| i as f64)))
                 .map(|s| s as f32),
+            wsl: table.get("wsl").and_then(|v| v.as_bool()).unwrap_or(false),
+            no_idle: table.get("idle").and_then(|v| v.as_bool()) == Some(false),
+            theme: table
+                .get("theme")
+                .and_then(|v| v.as_str())
+                .map(|t| t.trim().to_ascii_lowercase())
+                .filter(|t| !t.is_empty()),
         }
     }
 }
@@ -184,6 +197,10 @@ mod tests {
         assert_eq!(c.neovim_bin, Some(PathBuf::from("/opt/nvim/bin/nvim")));
         assert_eq!(c.font, ["JetBrainsMono Nerd Font", "Noto Color Emoji"]);
         assert_eq!(c.font_size, Some(13.0));
+        assert!(!c.wsl && !c.no_idle && c.theme.is_none());
+        let c = NeovideConfig::parse("wsl = true\nidle = false\ntheme = \"Light\"\n");
+        assert!(c.wsl && c.no_idle);
+        assert_eq!(c.theme.as_deref(), Some("light"));
         let c = NeovideConfig::parse("[font]\nnormal = \"Iosevka\"\nsize = 14.5\n");
         assert_eq!(
             (c.font, c.font_size),
