@@ -498,6 +498,41 @@ impl Repo {
         (!url.is_empty()).then_some(url)
     }
 
+    /// The tags, the newest first.
+    pub fn tags(&self) -> Vec<String> {
+        let mut c = self.command();
+        c.args(["tag", "--sort=-creatordate", "--merged", "HEAD"]);
+        let Ok(out) = run(c) else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// The commits after `since` up to HEAD (all of them when `None`),
+    /// the newest first, merges left out.
+    pub fn log_since(&self, since: Option<&str>, limit: usize) -> Vec<LogCommit> {
+        let mut c = self.command();
+        c.args([
+            "log",
+            "--no-merges",
+            &format!("-n{limit}"),
+            "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%b%x1e",
+        ]);
+        match since {
+            Some(r) => c.arg(format!("{r}..HEAD")),
+            None => c.arg("HEAD"),
+        };
+        let Ok(out) = run(c) else {
+            return Vec::new();
+        };
+        parse_log(&String::from_utf8_lossy(&out.stdout))
+    }
+
     /// The branch checked out; None on a detached HEAD.
     pub fn current_branch(&self) -> Option<String> {
         let mut c = self.command();
@@ -556,6 +591,44 @@ pub struct Branch {
     pub upstream: Option<String>,
     /// When its last commit was made, in seconds.
     pub when: i64,
+}
+
+/// A commit of the history, with its message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogCommit {
+    /// Its hash.
+    pub hash: String,
+    /// Its short hash.
+    pub short: String,
+    /// Who wrote it.
+    pub author: String,
+    /// When, in seconds since 1970.
+    pub at: i64,
+    /// The first line of its message.
+    pub subject: String,
+    /// The rest of its message.
+    pub body: String,
+}
+
+/// Reads `git log --format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%b%x1e`.
+pub fn parse_log(text: &str) -> Vec<LogCommit> {
+    text.split('\x1e')
+        .filter_map(|record| {
+            let mut f = record.trim_start_matches('\n').split('\x1f');
+            let hash = f.next()?.trim().to_owned();
+            if hash.is_empty() {
+                return None;
+            }
+            Some(LogCommit {
+                hash,
+                short: f.next()?.to_owned(),
+                author: f.next()?.to_owned(),
+                at: f.next()?.parse().ok()?,
+                subject: f.next()?.to_owned(),
+                body: f.next().unwrap_or_default().trim().to_owned(),
+            })
+        })
+        .collect()
 }
 
 /// Whether git would take `name` as the name of a new branch. Checked here,

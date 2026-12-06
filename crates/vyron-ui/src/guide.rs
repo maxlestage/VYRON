@@ -294,6 +294,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowColorStudio],
     },
     Topic {
+        icon: icons::TAG,
+        title: |t| t.cw_title,
+        intro: |t| t.gi_changelog_writer,
+        commands: &[C::ShowChangelogWriter],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

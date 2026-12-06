@@ -804,5 +804,12 @@ test "Color Studio is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Toutes les couleurs du code en une palette") "French")
   assert(client.get("/en/roadmap").body.contains("Color Studio: every colour of the code in one palette") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("sus colores casi iguales y el contraste") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Test Radar and Color Studio;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Test Radar, Color Studio") "the FAQ knows it")
+end
+
+test "Changelog Writer is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Le journal de la prochaine version écrit à partir des commits") "French")
+  assert(client.get("/en/roadmap").body.contains("Changelog Writer: the notes of the next release written from the commits") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("ordenados en un registro de cambios") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Color Studio and Changelog Writer;") "the FAQ knows it")
 end

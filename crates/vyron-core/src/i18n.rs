@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 152],
+    pub commands: [&'static str; 153],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2288,6 +2288,68 @@ pub struct Strings {
     pub co_no_pairs: &'static str,
     /// Color Studio: {} uses rewritten in {} files.
     pub co_written: &'static str,
+    /// Changelog Writer: title.
+    pub cw_title: &'static str,
+    /// Changelog Writer: commits since a tag, next version.
+    pub cw_summary: &'static str,
+    /// Changelog Writer: what it does.
+    pub cw_intro: &'static str,
+    /// Changelog Writer: the project is not a Git repository.
+    pub cw_no_git: &'static str,
+    /// Changelog Writer: no commit since the tag.
+    pub cw_none: &'static str,
+    /// Changelog Writer: label of the tag the changelog starts from.
+    pub cw_since: &'static str,
+    /// Changelog Writer: from the first commit.
+    pub cw_beginning: &'static str,
+    /// Changelog Writer: label of the version field.
+    pub cw_version: &'static str,
+    /// Changelog Writer: why the major goes up.
+    pub cw_major: &'static str,
+    /// Changelog Writer: something breaks before 1.0, so the minor goes up.
+    pub cw_major_early: &'static str,
+    /// Changelog Writer: why the minor goes up.
+    pub cw_minor: &'static str,
+    /// Changelog Writer: why the patch goes up.
+    pub cw_patch: &'static str,
+    /// Changelog Writer: option, the hashes of the commits.
+    pub cw_hashes: &'static str,
+    /// Changelog Writer: option, who took part.
+    pub cw_authors: &'static str,
+    /// Changelog Writer: copy the Markdown.
+    pub cw_copy: &'static str,
+    /// Changelog Writer: the Markdown was copied.
+    pub cw_copied: &'static str,
+    /// Changelog Writer: add the release to CHANGELOG.md.
+    pub cw_write: &'static str,
+    /// Changelog Writer: CHANGELOG.md was updated with version {}.
+    pub cw_written: &'static str,
+    /// Changelog Writer: heading of the Markdown.
+    pub cw_preview: &'static str,
+    /// Changelog Writer: heading of the commits, ticked when kept.
+    pub cw_commits: &'static str,
+    /// Changelog Writer: section, what breaks.
+    pub cw_breaking: &'static str,
+    /// Changelog Writer: section, added.
+    pub cw_added: &'static str,
+    /// Changelog Writer: section, fixed.
+    pub cw_fixed: &'static str,
+    /// Changelog Writer: section, performance.
+    pub cw_performance: &'static str,
+    /// Changelog Writer: section, changed.
+    pub cw_changed: &'static str,
+    /// Changelog Writer: section, removed.
+    pub cw_removed: &'static str,
+    /// Changelog Writer: section, security.
+    pub cw_security: &'static str,
+    /// Changelog Writer: section, deprecated.
+    pub cw_deprecated: &'static str,
+    /// Changelog Writer: section, documentation.
+    pub cw_documentation: &'static str,
+    /// Changelog Writer: section, dependencies.
+    pub cw_dependencies: &'static str,
+    /// Changelog Writer: section, maintenance (left out by default).
+    pub cw_maintenance: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -2320,6 +2382,8 @@ pub struct Strings {
     pub gi_test_radar: &'static str,
     /// Guide: Color Studio.
     pub gi_color_studio: &'static str,
+    /// Guide: Changelog Writer.
+    pub gi_changelog_writer: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2703,6 +2767,7 @@ pub static FR: Strings = Strings {
         "Unicode Guard : les caractères qui ne sont pas ce qu'ils paraissent",
         "Test Radar : les tests, leur historique et les instables",
         "Color Studio : la palette du projet et ses contrastes",
+        "Changelog Writer : écrire le journal de la prochaine version",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3950,6 +4015,37 @@ Alt+Maj+glisser : sélection en colonne
     co_pairs_intro: "Les règles CSS qui écrivent du texte sur un fond, le contraste le plus faible d'abord. Il faut 4,5 pour du texte normal (AA) et 3 pour du gros texte ; 7 pour AAA.",
     co_no_pairs: "Aucune règle CSS ne donne à la fois une couleur de texte et un fond.",
     co_written: "{} emplois réécrits dans {} fichiers.",
+    cw_title: "Changelog Writer",
+    cw_summary: "{} commits depuis {} · prochaine version {}",
+    cw_intro: "Les commits depuis la dernière étiquette rangés dans les parties d'un journal des modifications (ajouts, corrections, changements…), la prochaine version déduite d'eux (SemVer), et le Markdown de la version prêt à copier ou à ajouter au CHANGELOG.md.",
+    cw_no_git: "Ce projet n'est pas un dépôt Git.",
+    cw_none: "Aucun commit depuis {}.",
+    cw_since: "Depuis",
+    cw_beginning: "le premier commit",
+    cw_version: "Version",
+    cw_major: "majeure : quelque chose casse",
+    cw_major_early: "quelque chose casse : mineure avant 1.0",
+    cw_minor: "mineure : des nouveautés",
+    cw_patch: "correctif : rien de nouveau",
+    cw_hashes: "Empreintes des commits",
+    cw_authors: "Contributeurs",
+    cw_copy: "Copier",
+    cw_copied: "Journal de la version copié.",
+    cw_write: "Ajouter à CHANGELOG.md",
+    cw_written: "CHANGELOG.md mis à jour avec la version {}.",
+    cw_preview: "Aperçu",
+    cw_commits: "Commits (cochés : dans le journal)",
+    cw_breaking: "Changements incompatibles",
+    cw_added: "Ajouts",
+    cw_fixed: "Corrections",
+    cw_performance: "Performances",
+    cw_changed: "Changements",
+    cw_removed: "Retraits",
+    cw_security: "Sécurité",
+    cw_deprecated: "Dépréciations",
+    cw_documentation: "Documentation",
+    cw_dependencies: "Dépendances",
+    cw_maintenance: "Maintenance",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3966,6 +4062,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_unicode_guard: "Unicode Guard lit tout le projet à la recherche des caractères qui ne sont pas ce qu'ils paraissent. Les contrôles bidirectionnels (Trojan Source) sont critiques : ils font afficher un code différent de celui qui s'exécute. Les caractères invisibles et les lettres cyrilliques ou grecques glissées dans un mot latin (un « а » cyrillique dans « pаssword ») sont élevés. Les espaces insécables et les caractères de contrôle sont faibles. Chaque trouvaille montre sa ligne, le caractère rendu visible, son nom et sa correction : le retirer, ou le remplacer par la bonne lettre ou une espace ordinaire. Corrigez-en un, un fichier ou tout d'un coup ; les fichiers ouverts avec des modifications non enregistrées ne sont pas touchés. Un indicateur d'ordre des octets en début de fichier et les emojis composés ne sont pas signalés.",
     gi_test_radar: "Test Radar lance les tests du projet avec la commande qu'il a trouvée (cargo test, pytest, go test, Jest, Vitest) ou la vôtre, et les lit pendant qu'ils passent. Chaque exécution est gardée sur votre ordinateur (les 60 dernières) : une frise les montre, et chaque test a son historique en pastilles. Il signale le test qui vient de casser, celui qui est instable (réussi et échoué sur le même code, ou qui change sans cesse) et les plus lents. Choisissez un test pour voir son dernier échec ; un clic sur un fichier:ligne de l'échec l'ouvre dans l'éditeur. Si la commande ne donne aucun test (le projet ne compile pas), la fin de sa sortie s'affiche.",
     gi_color_studio: "Color Studio rassemble en une palette toutes les couleurs écrites dans le code : #hex, rgb(), hsl() dans les feuilles de style, les composants et le code, et from_rgb() en Rust. Choisissez une couleur pour voir où elle est écrite (un clic ouvre le fichier), sa valeur en hex, rgb et hsl à copier, et son contraste sur blanc, sur noir ou avec une autre couleur de la palette, noté AAA, AA ou échec selon les WCAG. Les couleurs presque pareilles (l'œil ne les distingue pas) se fusionnent en un clic, et celles qu'une variable CSS nomme déjà peuvent s'écrire var(--nom) dans les feuilles de style. L'onglet Contraste liste les règles CSS qui écrivent du texte sur un fond, la plus difficile à lire d'abord. Les fichiers ouverts avec des modifications non enregistrées ne sont pas touchés.",
+    gi_changelog_writer: "Changelog Writer lit les commits depuis la dernière étiquette Git (ou celle que vous choisissez) et les range dans les parties d'un journal des modifications : changements incompatibles, ajouts, corrections, performances, changements, retraits, sécurité, documentation, dépendances. Les commits conventionnels (feat:, fix:, feat!:, BREAKING CHANGE) sont compris, les autres sont rangés d'après leur premier mot, en français, en anglais ou en espagnol ; la maintenance (tests, CI) est laissée de côté. Décochez un commit pour l'écarter. La prochaine version est déduite selon SemVer et reste modifiable. Le Markdown suit le format Keep a Changelog, avec liens vers les commits et les tickets sur GitHub, GitLab ou Codeberg ; copiez-le, ou ajoutez-le en haut de CHANGELOG.md.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -4210,6 +4307,7 @@ pub static EN: Strings = Strings {
         "Unicode Guard: Characters That Are Not What They Look Like",
         "Test Radar: Tests, Their History and the Flaky Ones",
         "Color Studio: the Palette of the Project and Its Contrast",
+        "Changelog Writer: Write the Notes of the Next Release",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -5457,6 +5555,37 @@ Escape: back to one caret",
     co_pairs_intro: "The CSS rules that write text on a background, the lowest contrast first. Normal text needs 4.5 (AA) and large text 3; AAA needs 7.",
     co_no_pairs: "No CSS rule gives both a text colour and a background.",
     co_written: "{} uses rewritten in {} files.",
+    cw_title: "Changelog Writer",
+    cw_summary: "{} commits since {} · next version {}",
+    cw_intro: "The commits since the last tag sorted into the parts of a changelog (added, fixed, changed…), the next version worked out from them (SemVer), and the Markdown of the release ready to copy or to add to CHANGELOG.md.",
+    cw_no_git: "This project is not a Git repository.",
+    cw_none: "No commit since {}.",
+    cw_since: "Since",
+    cw_beginning: "the first commit",
+    cw_version: "Version",
+    cw_major: "major: something breaks",
+    cw_major_early: "something breaks: minor before 1.0",
+    cw_minor: "minor: new features",
+    cw_patch: "patch: nothing new",
+    cw_hashes: "Commit hashes",
+    cw_authors: "Contributors",
+    cw_copy: "Copy",
+    cw_copied: "Release notes copied.",
+    cw_write: "Add to CHANGELOG.md",
+    cw_written: "CHANGELOG.md updated with version {}.",
+    cw_preview: "Preview",
+    cw_commits: "Commits (ticked: in the changelog)",
+    cw_breaking: "Breaking changes",
+    cw_added: "Added",
+    cw_fixed: "Fixed",
+    cw_performance: "Performance",
+    cw_changed: "Changed",
+    cw_removed: "Removed",
+    cw_security: "Security",
+    cw_deprecated: "Deprecated",
+    cw_documentation: "Documentation",
+    cw_dependencies: "Dependencies",
+    cw_maintenance: "Maintenance",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -5473,6 +5602,7 @@ Escape: back to one caret",
     gi_unicode_guard: "Unicode Guard reads the whole project for the characters that are not what they look like. Bidirectional controls (Trojan Source) are critical: they make the code shown differ from the code run. Invisible characters and Cyrillic or Greek letters slipped into a Latin word (a Cyrillic “а” in “pаssword”) are high. No-break spaces and control characters are low. Each finding shows its line, the character made visible, its name and its fix: take it out, or replace it with the right letter or a normal space. Fix one, a file, or all at once; files open with unsaved changes are left alone. A byte order mark at the start of a file and composed emoji are not reported.",
     gi_test_radar: "Test Radar runs the tests of the project with the command it found (cargo test, pytest, go test, Jest, Vitest) or yours, and reads them as they pass. Each run is kept on your computer (the last 60): a strip shows them, and each test has its history in dots. It points out the test that just broke, the flaky one (passed and failed on the same code, or keeps changing) and the slowest. Pick a test to see its last failure; a click on a file:line of the failure opens it in the editor. If the command gives no test (the project does not build), the end of its output shows.",
     gi_color_studio: "Color Studio gathers in one palette every colour written in the code: #hex, rgb() and hsl() in style sheets, components and code, and from_rgb() in Rust. Pick a colour to see where it is written (a click opens the file), its value in hex, rgb and hsl to copy, and its contrast on white, on black or with another colour of the palette, graded AAA, AA or fail by the WCAG. Colours almost the same (the eye cannot tell them apart) merge in one click, and those a CSS variable already names can be written var(--name) in the style sheets. The Contrast tab lists the CSS rules that write text on a background, the hardest to read first. Files open with unsaved changes are left alone.",
+    gi_changelog_writer: "Changelog Writer reads the commits since the last Git tag (or the one you choose) and sorts them into the parts of a changelog: breaking changes, added, fixed, performance, changed, removed, security, documentation, dependencies. Conventional commits (feat:, fix:, feat!:, BREAKING CHANGE) are understood, the others are sorted by their first word, in English, French or Spanish; maintenance (tests, CI) is left out. Untick a commit to leave it out. The next version is worked out by SemVer and stays editable. The Markdown follows the Keep a Changelog format, with links to the commits and issues on GitHub, GitLab or Codeberg; copy it, or add it on top of CHANGELOG.md.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -5717,6 +5847,7 @@ pub static ES: Strings = Strings {
         "Unicode Guard: caracteres que no son lo que parecen",
         "Test Radar: los tests, su historial y los inestables",
         "Color Studio: la paleta del proyecto y sus contrastes",
+        "Changelog Writer: escribir las notas de la próxima versión",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -6964,6 +7095,37 @@ Esc: volver a un solo cursor",
     co_pairs_intro: "Las reglas CSS que escriben texto sobre un fondo, el contraste más bajo primero. El texto normal necesita 4,5 (AA) y el grande 3; AAA necesita 7.",
     co_no_pairs: "Ninguna regla CSS da a la vez un color de texto y un fondo.",
     co_written: "{} usos reescritos en {} archivos.",
+    cw_title: "Changelog Writer",
+    cw_summary: "{} commits desde {} · próxima versión {}",
+    cw_intro: "Los commits desde la última etiqueta ordenados en las partes de un registro de cambios (añadido, corregido, cambiado…), la próxima versión deducida de ellos (SemVer) y el Markdown de la versión listo para copiar o añadir al CHANGELOG.md.",
+    cw_no_git: "Este proyecto no es un repositorio Git.",
+    cw_none: "Ningún commit desde {}.",
+    cw_since: "Desde",
+    cw_beginning: "el primer commit",
+    cw_version: "Versión",
+    cw_major: "mayor: algo se rompe",
+    cw_major_early: "algo se rompe: menor antes de 1.0",
+    cw_minor: "menor: novedades",
+    cw_patch: "parche: nada nuevo",
+    cw_hashes: "Hashes de los commits",
+    cw_authors: "Colaboradores",
+    cw_copy: "Copiar",
+    cw_copied: "Notas de la versión copiadas.",
+    cw_write: "Añadir a CHANGELOG.md",
+    cw_written: "CHANGELOG.md actualizado con la versión {}.",
+    cw_preview: "Vista previa",
+    cw_commits: "Commits (marcados: en el registro)",
+    cw_breaking: "Cambios incompatibles",
+    cw_added: "Añadido",
+    cw_fixed: "Corregido",
+    cw_performance: "Rendimiento",
+    cw_changed: "Cambiado",
+    cw_removed: "Eliminado",
+    cw_security: "Seguridad",
+    cw_deprecated: "Obsoleto",
+    cw_documentation: "Documentación",
+    cw_dependencies: "Dependencias",
+    cw_maintenance: "Mantenimiento",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -6980,6 +7142,7 @@ Esc: volver a un solo cursor",
     gi_unicode_guard: "Unicode Guard lee todo el proyecto en busca de los caracteres que no son lo que parecen. Los controles bidireccionales (Trojan Source) son críticos: hacen que el código mostrado no sea el que se ejecuta. Los caracteres invisibles y las letras cirílicas o griegas metidas en una palabra latina (una «а» cirílica en «pаssword») son altos. Los espacios de no separación y los caracteres de control son bajos. Cada hallazgo muestra su línea, el carácter hecho visible, su nombre y su corrección: quitarlo, o sustituirlo por la letra correcta o un espacio normal. Corrige uno, un archivo o todo a la vez; los archivos abiertos con cambios sin guardar no se tocan. Una marca de orden de bytes al inicio de un archivo y los emojis compuestos no se señalan.",
     gi_test_radar: "Test Radar lanza los tests del proyecto con el comando que encontró (cargo test, pytest, go test, Jest, Vitest) o el tuyo, y los lee mientras pasan. Cada ejecución se guarda en tu ordenador (las 60 últimas): una franja las muestra, y cada test tiene su historial en puntos. Señala el test que acaba de romperse, el inestable (pasó y falló con el mismo código, o cambia sin parar) y los más lentos. Elige un test para ver su último fallo; un clic en un archivo:línea del fallo lo abre en el editor. Si el comando no da ningún test (el proyecto no compila), se muestra el final de su salida.",
     gi_color_studio: "Color Studio reúne en una paleta todos los colores escritos en el código: #hex, rgb() y hsl() en hojas de estilo, componentes y código, y from_rgb() en Rust. Elige un color para ver dónde está escrito (un clic abre el archivo), su valor en hex, rgb y hsl para copiar, y su contraste sobre blanco, sobre negro o con otro color de la paleta, calificado AAA, AA o insuficiente según las WCAG. Los colores casi iguales (el ojo no los distingue) se fusionan con un clic, y los que una variable CSS ya nombra pueden escribirse var(--nombre) en las hojas de estilo. La pestaña Contraste lista las reglas CSS que escriben texto sobre un fondo, la más difícil de leer primero. Los archivos abiertos con cambios sin guardar no se tocan.",
+    gi_changelog_writer: "Changelog Writer lee los commits desde la última etiqueta de Git (o la que elijas) y los ordena en las partes de un registro de cambios: cambios incompatibles, añadido, corregido, rendimiento, cambiado, eliminado, seguridad, documentación, dependencias. Entiende los commits convencionales (feat:, fix:, feat!:, BREAKING CHANGE); los demás se ordenan por su primera palabra, en español, inglés o francés; el mantenimiento (tests, CI) se deja fuera. Desmarca un commit para dejarlo fuera. La próxima versión se deduce según SemVer y se puede cambiar. El Markdown sigue el formato Keep a Changelog, con enlaces a los commits y las incidencias en GitHub, GitLab o Codeberg; cópialo o añádelo arriba de CHANGELOG.md.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

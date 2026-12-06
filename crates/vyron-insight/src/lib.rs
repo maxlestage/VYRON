@@ -29,6 +29,8 @@
 //!   chosen (Code Playground).
 //! - [`unicode`]: the characters of its code that are not what they look
 //!   like (Unicode Guard).
+//! - [`changelog`]: its commits since the last tag sorted into a
+//!   changelog, and its next version (Changelog Writer).
 //! - [`colors`]: the colours written in its code, those so close they
 //!   should be one, and the text hard to read on its background (Color
 //!   Studio).
@@ -36,6 +38,7 @@
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
 pub mod build_flow;
+pub mod changelog;
 pub mod colors;
 pub mod data;
 pub mod env;

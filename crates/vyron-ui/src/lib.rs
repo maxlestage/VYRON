@@ -9,6 +9,7 @@ pub mod ai;
 mod ai_edit;
 pub(crate) mod autosave;
 pub mod build_flow;
+pub mod changelog_writer;
 pub(crate) mod chrome;
 pub mod code_playground;
 pub mod color_studio;

@@ -4133,3 +4133,85 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
         Some(root.join("src/app.css").as_path())
     );
 }
+
+#[test]
+fn changelog_writer_writes_the_notes_of_the_next_release() {
+    let dir = temp("changelog-writer");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        return;
+    }
+    git(&["config", "user.name", "Nora Petit"]);
+    git(&["config", "user.email", "nora@example.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "tag.gpgsign", "false"]);
+    git(&["remote", "add", "origin", "git@github.com:shop/app.git"]);
+    let commit = |message: &str| {
+        std::fs::write(dir.join("log.txt"), message).unwrap();
+        git(&["add", "."]);
+        assert!(git(&["commit", "-qm", message]));
+    };
+    commit("Start the shop");
+    assert!(git(&["tag", "v1.2.0"]));
+    commit("feat(ui): dark theme (#4)");
+    commit("fix: crash on start");
+    commit("ci: cache the builds");
+    commit("Corrige le calcul de la TVA");
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run();
+        while h.state().changelog.reading() && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Y);
+    wait(&mut h);
+    assert!(h.state().changelog.open);
+    h.get_by_label("4 commits since v1.2.0 · next version v1.3.0");
+    h.get_by_label("minor: new features");
+    h.get_by_label("ui: Dark theme");
+    h.get_by_label("Crash on start");
+    h.get_by_label("Corrige le calcul de la TVA");
+    // Maintenance is left out until ticked.
+    assert!(
+        !h.state()
+            .changelog
+            .markdown(h.state().strings())
+            .contains("Cache the builds")
+    );
+    h.get_by_label("Crash on start").click();
+    h.run();
+    let md = h.state().changelog.markdown(h.state().strings());
+    assert!(md.starts_with("## [v1.3.0] - "));
+    assert!(md.contains(
+        "### Added\n\n- **ui:** Dark theme ([#4](https://github.com/shop/app/issues/4)) (["
+    ));
+    assert!(md.contains("### Fixed\n\n- Corrige le calcul de la TVA"));
+    assert!(!md.contains("Crash on start"));
+    assert!(md.ends_with("### Contributors\n\nNora Petit\n"));
+    h.get_by_label_contains("Add to CHANGELOG.md").click();
+    h.run();
+    let written = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
+    assert_eq!(written, format!("# Changelog\n\n{md}"));
+    // From the first commit, there is no version to start from.
+    h.state_mut().changelog.data.as_mut().unwrap().since = None;
+    h.get_by_label("Since").click();
+    h.run();
+    h.get_by_label("the first commit").click();
+    wait(&mut h);
+    h.get_by_label("5 commits since the first commit · next version 0.1.0");
+}

@@ -254,6 +254,8 @@ pub enum CommandId {
     ShowTestRadar,
     /// Opens Color Studio: the colours of the code in one palette, their\ncontrast and their near duplicates.
     ShowColorStudio,
+    /// Opens Changelog Writer: the changelog of the next release, from the\ncommits since the last tag.
+    ShowChangelogWriter,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -338,7 +340,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 152] = [
+    pub const ALL: [CommandId; 153] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -453,6 +455,7 @@ impl CommandId {
         CommandId::ShowUnicodeGuard,
         CommandId::ShowTestRadar,
         CommandId::ShowColorStudio,
+        CommandId::ShowChangelogWriter,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -610,6 +613,7 @@ impl CommandId {
             CommandId::ShowUnicodeGuard => "tools.unicode_guard",
             CommandId::ShowTestRadar => "tools.test_radar",
             CommandId::ShowColorStudio => "tools.color_studio",
+            CommandId::ShowChangelogWriter => "tools.changelog_writer",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -720,6 +724,7 @@ impl CommandId {
             CommandId::ShowUnicodeGuard => "Mod+Alt+I",
             CommandId::ShowTestRadar => "Mod+Alt+Q",
             CommandId::ShowColorStudio => "Mod+Alt+C",
+            CommandId::ShowChangelogWriter => "Mod+Alt+Y",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

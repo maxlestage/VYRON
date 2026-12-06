@@ -114,6 +114,10 @@ pub const PREVIEW: &str = "\u{EB2F}";
 pub const COFFEE: &str = "\u{EC15}";
 /// A watch: the time of work.
 pub const WATCH: &str = "\u{EB7C}";
+/// A floppy disk (`save`).
+pub const SAVE: &str = "\u{EB4B}";
+/// A tag (`tag`): Changelog Writer.
+pub const TAG: &str = "\u{EA66}";
 /// Spaces made visible (`whitespace`): Unicode Guard.
 pub const WHITESPACE: &str = "\u{EB7D}";
 /// Focus mode: the whole screen for the code.
