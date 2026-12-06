@@ -17,6 +17,7 @@ vyron-filesystem.workspace = true
 vyron-git.workspace = true
 vyron-terminal.workspace = true
 vyron-lsp.workspace = true
+vyron-ai.workspace = true
 directories.workspace = true
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 tracing.workspace = true

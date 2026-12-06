@@ -230,6 +230,30 @@ impl Default for ComfortSettings {
     }
 }
 
+/// The assistant: which model it talks to, and where.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiSettings {
+    /// The address of the chat completions protocol of the provider, up to
+    /// `/v1`: Ollama, on this machine, by default.
+    pub endpoint: String,
+    /// The model; empty: the first the provider offers.
+    pub model: String,
+    /// The environment variable that holds the key of the provider, if it
+    /// asks for one. The key itself is never written in the settings.
+    pub key_variable: String,
+}
+
+impl Default for AiSettings {
+    fn default() -> Self {
+        AiSettings {
+            endpoint: "http://localhost:11434/v1".into(),
+            model: String::new(),
+            key_variable: "VYRON_AI_KEY".into(),
+        }
+    }
+}
+
 /// Files shown under others in the explorer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -327,6 +351,8 @@ pub struct Settings {
     pub explorer: ExplorerSettings,
     /// Breaks and rest for the eyes.
     pub comfort: ComfortSettings,
+    /// The assistant.
+    pub ai: AiSettings,
     /// Shortcuts that replace the default ones: `"file.save" = "Mod+S"`;
     /// an empty text removes the shortcut of the command.
     pub keybindings: BTreeMap<String, String>,

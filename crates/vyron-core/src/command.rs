@@ -150,6 +150,9 @@ pub enum CommandId {
     ShowExplorer,
     /// Shows the outline of the document: its functions, types, fields.
     ShowOutline,
+    /// Opens the assistant and puts the keyboard in its question; the
+    /// selection, or the active file, goes with it.
+    AskAssistant,
     /// Refresh the tree of the project.
     RefreshExplorer,
     /// Show the Git view in the left sidebar.
@@ -232,7 +235,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 109] = [
+    pub const ALL: [CommandId; 110] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -303,6 +306,7 @@ impl CommandId {
         CommandId::ReloadSettings,
         CommandId::ShowExplorer,
         CommandId::ShowOutline,
+        CommandId::AskAssistant,
         CommandId::RefreshExplorer,
         CommandId::ShowGit,
         CommandId::GitCommit,
@@ -417,6 +421,7 @@ impl CommandId {
             CommandId::ReloadSettings => "app.reload_settings",
             CommandId::ShowExplorer => "view.explorer",
             CommandId::ShowOutline => "view.outline",
+            CommandId::AskAssistant => "assistant.ask",
             CommandId::RefreshExplorer => "explorer.refresh",
             CommandId::ShowGit => "git.show",
             CommandId::GitCommit => "git.commit",
@@ -511,6 +516,7 @@ impl CommandId {
             CommandId::ToggleFocus => "Mod+Alt+Z",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
+            CommandId::AskAssistant => "Mod+L",
             CommandId::FocusLeftSide => "Mod+1",
             CommandId::FocusRightSide => "Mod+2",
             CommandId::Fold if cfg!(target_os = "macos") => "Mod+Alt+OpenBracket",

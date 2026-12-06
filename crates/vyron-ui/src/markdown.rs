@@ -619,6 +619,37 @@ pub fn show(
     action
 }
 
+/// Shows blocks where the ui is, one under the other, as in the answers
+/// of the assistant; `below_code` draws under each block of code, given its
+/// language and its text. Returns what a click asked for.
+pub(crate) fn inline(
+    ui: &mut Ui,
+    blocks: &[Placed],
+    colors: &Palette,
+    t: &'static Strings,
+    below_code: &mut dyn FnMut(&mut Ui, &str, &str),
+) -> Option<Action> {
+    let look = Look { colors, t };
+    let mut action = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 8.0;
+        for placed in blocks {
+            match &placed.block {
+                Block::Code { language, text } => {
+                    code(ui, language, text, &look);
+                    below_code(ui, language, text);
+                }
+                b => {
+                    if let Some(a) = block(ui, b, &look, 0) {
+                        action = Some(a);
+                    }
+                }
+            }
+        }
+    });
+    action
+}
+
 /// Shows a block.
 fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
     let colors = look.colors;

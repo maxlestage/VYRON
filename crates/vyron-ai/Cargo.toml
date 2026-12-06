@@ -1,0 +1,17 @@
+[package]
+name = "vyron-ai"
+description = "The assistant of VYRON: a conversation with a language model, local (Ollama, LM Studio, llama.cpp) or remote, through the chat completions protocol most providers speak, its answer streamed as it is written."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

@@ -195,6 +195,8 @@ pub struct Workbench {
     pub(crate) opening: HashSet<PathBuf>,
     pub(crate) left: LeftView,
     pub(crate) right: RightView,
+    /// The assistant.
+    pub(crate) assistant: crate::ai::Assistant,
     pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
     /// The search bar, while it is open.
@@ -315,6 +317,7 @@ impl Workbench {
             opening: HashSet::new(),
             left: LeftView::Explorer,
             right: RightView::Outline,
+            assistant: Default::default(),
             bottom: BottomView::Output,
             palette: None,
             find: None,
@@ -942,6 +945,7 @@ impl Workbench {
     pub fn poll(&mut self) {
         self.poll_project();
         self.git_poll();
+        self.assistant_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1344,6 +1348,7 @@ impl Workbench {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }
             }
+            CommandId::AskAssistant => self.ask_assistant(),
             CommandId::ShowOutline => {
                 self.right = RightView::Outline;
                 if !self.settings.layout.right_sidebar {

@@ -1401,3 +1401,136 @@ fn the_editor_splits_in_two_sides_of_their_own() {
     assert_eq!(editors(&h), 1);
     assert!(caret(&h).0 < 40);
 }
+
+/// A model server on this machine that answers every conversation the
+/// same way, and keeps the requests it received.
+fn model_server(answer: &'static str) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = socket.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            let l = l.to_ascii_lowercase();
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            let (kind, body) = if text.starts_with("GET /v1/models") {
+                (
+                    "application/json",
+                    r#"{"data":[{"id":"tiny"},{"id":"zeta"}]}"#.to_owned(),
+                )
+            } else {
+                let mut events = String::new();
+                for piece in answer.split_inclusive(' ') {
+                    let piece = format!(
+                        "\"{}\"",
+                        piece
+                            .replace('\\', "\\\\")
+                            .replace('"', "\\\"")
+                            .replace('\n', "\\n")
+                    );
+                    events.push_str(&format!(
+                        "data: {{\"choices\":[{{\"delta\":{{\"content\":{piece}}}}}]}}\n\n"
+                    ));
+                }
+                events.push_str("data: [DONE]\n\n");
+                ("text/event-stream", events)
+            };
+            log.lock().unwrap().push(text);
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (endpoint, seen)
+}
+
+#[test]
+fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
+    let (endpoint, seen) =
+        model_server("Here is a greeting:\n\n```rust\nprintln!(\"hello\");\n```\n");
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.endpoint = endpoint;
+        s.ai.model = String::new();
+    });
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("fn main() {\n\n}\n".into()));
+    h.run();
+
+    // Mod+L opens the assistant, the keyboard in its question.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.event(Event::Text("Write a greeting".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        let done = h
+            .query(egui_kittest::kittest::by().label_contains("Insert at the caret"))
+            .is_some()
+            && h.query(egui_kittest::kittest::by().label_contains("Stop the answer"))
+                .is_none();
+        if done {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Here is a greeting"))
+            .is_some()
+    );
+    // The question went with the file, to the first model of the server.
+    let chat = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.starts_with("POST /v1/chat/completions"))
+        .cloned()
+        .expect("a conversation was sent");
+    assert!(chat.contains("Write a greeting"), "{chat}");
+    assert!(chat.contains("fn main() {"), "{chat}");
+    assert!(chat.contains("\"model\":\"tiny\""), "{chat}");
+
+    // The code of the answer goes at the caret.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(12, false);
+    h.get(egui_kittest::kittest::by().label_contains("Insert at the caret"))
+        .click();
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text, "fn main() {\nprintln!(\"hello\");\n}\n");
+}
