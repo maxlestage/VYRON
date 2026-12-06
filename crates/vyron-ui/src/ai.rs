@@ -19,7 +19,7 @@ use egui::{
 };
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
-use vyron_ai::{CATALOG, CUSTOM, Entry, Event, Level, Message, Model, Provider, Role};
+use vyron_ai::{CATALOG, CUSTOM, Entry, Event, Level, Message, Model, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 
@@ -47,6 +47,10 @@ pub(crate) struct Turn {
     pub text: String,
     /// What the model thought before it answered.
     pub thinking: String,
+    /// The model that answered, when it is known.
+    pub model: String,
+    /// The tokens sent and received; whether they were estimated.
+    pub usage: Option<(u64, u64, bool)>,
     /// What went with it.
     pub context: Option<Context>,
     /// The text, read as Markdown, for the length it had.
@@ -59,6 +63,8 @@ impl Turn {
             role,
             text,
             thinking: String::new(),
+            model: String::new(),
+            usage: None,
             context,
             blocks: None,
         }
@@ -95,6 +101,9 @@ enum Models {
 struct Answering {
     events: mpsc::Receiver<Event>,
     cancel: Arc<AtomicBool>,
+    /// The characters sent, to estimate the tokens when the provider does
+    /// not count them.
+    sent: usize,
 }
 
 /// The key of a provider, in the settings: typed, saved, tested.
@@ -139,6 +148,8 @@ pub(crate) struct Assistant {
     pub missing_key: Option<&'static Entry>,
     /// The key in the settings.
     pub key: KeyEntry,
+    /// The models of Ollama, downloaded and removed.
+    pub ollama: crate::ollama::Ollama,
     answering: Option<Answering>,
     models: Models,
 }
@@ -153,6 +164,7 @@ impl Default for Assistant {
             error: None,
             missing_key: None,
             key: KeyEntry::default(),
+            ollama: crate::ollama::Ollama::default(),
             answering: None,
             models: Models::Unknown,
         }
@@ -408,13 +420,24 @@ impl Workbench {
             self.assistant.missing_key = Some(entry);
             return;
         }
+        if provider.model.is_empty()
+            && let Models::Known(_, Ok(list)) = &self.assistant.models
+            && let Some(first) = list.first()
+        {
+            provider.model = first.id.clone();
+        }
         let mut system = t.ai_system.to_owned();
         let hint = t.ai_level_hints[provider.level.index()];
         let mut messages = vec![];
         messages.extend(self.assistant.turns.iter().map(Turn::message));
-        self.assistant
-            .turns
-            .push(Turn::new(Role::Assistant, String::new(), None));
+        let sent = system.chars().count()
+            + messages
+                .iter()
+                .map(|m| m.content.chars().count())
+                .sum::<usize>();
+        let mut answer = Turn::new(Role::Assistant, String::new(), None);
+        answer.model = provider.model.clone();
+        self.assistant.turns.push(answer);
         let (sender, events) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
@@ -453,7 +476,13 @@ impl Workbench {
                 vyron_ai::stream(&provider, &messages, &stop, send);
             });
         match spawned {
-            Ok(_) => self.assistant.answering = Some(Answering { events, cancel }),
+            Ok(_) => {
+                self.assistant.answering = Some(Answering {
+                    events,
+                    cancel,
+                    sent,
+                })
+            }
             Err(e) => {
                 self.assistant.turns.pop();
                 self.assistant.error = Some(e.to_string());
@@ -484,6 +513,7 @@ impl Workbench {
 
     /// Takes what came of the answer being written.
     pub(crate) fn assistant_poll(&mut self) {
+        self.ollama_poll();
         let a = &mut self.assistant;
         if let Models::Asking(endpoint, rx) = &a.models
             && let Ok(list) = rx.try_recv()
@@ -506,6 +536,11 @@ impl Workbench {
                         turn.thinking.push_str(&piece);
                     }
                 }
+                Ok(Event::Usage(input, output)) => {
+                    if let Some(turn) = a.turns.last_mut() {
+                        turn.usage = Some((input, output, false));
+                    }
+                }
                 Ok(Event::Done) => {
                     end = Some(None);
                     break;
@@ -522,6 +557,15 @@ impl Workbench {
             }
         }
         if let Some(error) = end {
+            let sent = answering.sent;
+            if let Some(turn) = a.turns.last_mut()
+                && turn.role == Role::Assistant
+                && turn.usage.is_none()
+                && !turn.text.is_empty()
+            {
+                let received = turn.text.chars().count() + turn.thinking.chars().count();
+                turn.usage = Some((sent.div_ceil(4) as u64, received.div_ceil(4) as u64, true));
+            }
             a.answering = None;
             if a.turns.last().is_some_and(|t| {
                 t.role == Role::Assistant && t.text.is_empty() && t.thinking.is_empty()
@@ -539,7 +583,7 @@ impl Workbench {
     }
 
     /// Asks the provider for its models, if it changed.
-    fn ask_models(&mut self, again: bool) {
+    pub(crate) fn ask_models(&mut self, again: bool) {
         let key = self.models_key();
         let known = match &self.assistant.models {
             Models::Unknown => None,
@@ -655,6 +699,9 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
     let mut refresh = false;
     let mut clear = false;
     let mut settings = false;
+    let mut remove = None;
+    let mut pull = None;
+    let ollama = provider.entry.kind == vyron_ai::Kind::Ollama;
     ui.horizontal(|ui| {
         let text = RichText::new(format!(
             "{}  {}",
@@ -729,44 +776,89 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
             current.clone()
         };
         let text = RichText::new(format!("{shown}  {}", icons::CHEVRON_DOWN)).size(12.0);
-        ui.menu_button(text, |ui| {
-            ui.set_min_width(220.0);
-            if let Some(e) = &error {
-                ui.label(
-                    RichText::new(format!("{}  {e}", icons::WARNING))
-                        .size(11.5)
-                        .color(colors.text_muted),
-                );
-                ui.separator();
-            }
-            if list.is_empty() {
-                if matches!(wb.assistant.models, Models::Asking(..)) {
-                    ui.spinner();
-                } else {
-                    ui.label(fill(t.ai_no_model, &[&provider_name(provider.entry, t)]));
+        // The name of a model to download is typed in the menu: a click
+        // in it does not close it.
+        let config = egui::containers::menu::MenuConfig::new().close_behavior(if ollama {
+            egui::PopupCloseBehavior::CloseOnClickOutside
+        } else {
+            egui::PopupCloseBehavior::CloseOnClick
+        });
+        egui::containers::menu::MenuButton::new(text)
+            .config(config)
+            .ui(ui, |ui| {
+                ui.set_min_width(220.0);
+                if let Some(e) = &error {
+                    ui.label(
+                        RichText::new(format!("{}  {e}", icons::WARNING))
+                            .size(11.5)
+                            .color(colors.text_muted),
+                    );
+                    ui.separator();
                 }
-            }
-            ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                for m in &list {
-                    let badges: &[(&str, egui::Color32)] = if m.free && !provider.entry.local {
-                        &[(t.ai_free, colors.success)]
+                if list.is_empty() {
+                    if matches!(wb.assistant.models, Models::Asking(..)) {
+                        ui.spinner();
                     } else {
-                        &[]
-                    };
-                    if menu_row(
-                        ui,
-                        m.id == shown,
-                        &m.id,
-                        badges,
-                        m.detail.as_deref(),
-                        colors,
-                    ) {
-                        choice = Some(m.id.clone());
+                        ui.label(fill(t.ai_no_model, &[&provider_name(provider.entry, t)]));
+                    }
+                }
+                ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                    for m in &list {
+                        let badges: &[(&str, egui::Color32)] = if m.free && !provider.entry.local {
+                            &[(t.ai_free, colors.success)]
+                        } else {
+                            &[]
+                        };
+                        ui.horizontal(|ui| {
+                            if menu_row(
+                                ui,
+                                m.id == shown,
+                                &m.id,
+                                badges,
+                                m.detail.as_deref(),
+                                colors,
+                            ) {
+                                choice = Some(m.id.clone());
+                                ui.close();
+                            }
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ollama
+                                    && icon_button(
+                                        ui,
+                                        icons::TRASH,
+                                        t.ai_delete_model,
+                                        18.0,
+                                        false,
+                                        colors,
+                                    )
+                                    .on_hover_text(t.ai_delete_model)
+                                    .clicked()
+                                {
+                                    remove = Some(m.id.clone());
+                                    ui.close();
+                                }
+                                if let Some(p) = m.price.filter(|_| !m.free) {
+                                    ui.label(
+                                        RichText::new(price_label(p, t))
+                                            .size(11.0)
+                                            .color(colors.text_muted),
+                                    )
+                                    .on_hover_text(t.ai_price_hint);
+                                }
+                            });
+                        });
+                    }
+                });
+                if ollama && !matches!(wb.assistant.models, Models::Known(_, Err(_))) {
+                    let installed: Vec<String> = list.iter().map(|m| m.id.clone()).collect();
+                    if let Some(m) =
+                        crate::ollama::pull_row(&mut wb.assistant.ollama, &installed, ui, t, colors)
+                    {
+                        pull = Some(m);
                         ui.close();
                     }
                 }
             });
-        });
         if let Some(m) = list.iter().find(|m| m.id == shown)
             && m.free
             && !provider.entry.local
@@ -787,6 +879,15 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
     }
     if refresh {
         wb.ask_models(true);
+    }
+    if let Some(model) = remove {
+        wb.assistant.ollama.confirm = Some(model);
+    }
+    if let Some(model) = pull {
+        wb.pull_model(&model);
+    }
+    if ollama {
+        crate::ollama::status(wb, ui, t, colors);
     }
     if clear {
         wb.assistant.clear();
@@ -809,7 +910,9 @@ fn conversation(
     let mut retry = false;
     let mut add_key = false;
     let answering = wb.assistant.is_answering();
-    let name = provider_name(wb.provider().entry, t);
+    let entry = wb.provider().entry;
+    let name = provider_name(entry, t);
+    let entry_id = entry.id;
     let a = &mut wb.assistant;
     ScrollArea::vertical()
         .id_salt("vyron-ai-conversation")
@@ -828,12 +931,18 @@ fn conversation(
                 );
             }
             let last = a.turns.len().saturating_sub(1);
+            let prices: Vec<Option<Price>> = a
+                .turns
+                .iter()
+                .map(|turn| price_of(entry_id, &a.models, &turn.model))
+                .collect();
             for (i, turn) in a.turns.iter_mut().enumerate() {
                 match turn.role {
                     Role::User => user_turn(ui, turn, t, colors),
                     _ => {
                         let writing = answering && i == last;
-                        if let Some(x) = assistant_turn(ui, turn, writing, i, t, colors) {
+                        if let Some(x) = assistant_turn(ui, turn, writing, i, prices[i], t, colors)
+                        {
                             action = Some(x);
                         }
                     }
@@ -850,6 +959,26 @@ fn conversation(
                     };
                     ui.label(RichText::new(what).color(colors.text_muted));
                 });
+            }
+            let (tokens, cost, priced) = a.turns.iter().zip(&prices).fold(
+                (0u64, 0f64, false),
+                |(n, c, any), (turn, price)| match (turn.usage, price) {
+                    (Some((i, o, _)), Some(p)) => (n + i + o, c + p.cost(i, o), true),
+                    (Some((i, o, _)), None) => (n + i + o, c, any),
+                    _ => (n, c, any),
+                },
+            );
+            if tokens > 0 && !answering && a.turns.len() > 2 {
+                let cost = if priced {
+                    format!(" · {}", money(cost, t))
+                } else {
+                    String::new()
+                };
+                ui.label(
+                    RichText::new(fill(t.ai_total, &[&tokens, &cost]))
+                        .size(11.0)
+                        .color(colors.text_muted),
+                );
             }
             if let Some(error) = &a.error {
                 Frame::new()
@@ -944,6 +1073,7 @@ fn assistant_turn(
     turn: &mut Turn,
     writing: bool,
     index: usize,
+    price: Option<Price>,
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Action> {
@@ -1026,7 +1156,64 @@ fn assistant_turn(
     if let Some(markdown::Action::Link(link)) = clicked {
         action = Some(Action::Link(link));
     }
+    if let (Some((input, output, estimated)), false) = (turn.usage, writing) {
+        let mut text = format!(
+            "{}{input} → {output} tokens",
+            if estimated { "≈ " } else { "" }
+        );
+        if let Some(p) = price {
+            text.push_str(" · ");
+            text.push_str(&money(p.cost(input, output), t));
+        }
+        if !turn.model.is_empty() {
+            text = format!("{} · {text}", turn.model);
+        }
+        let hint = if estimated {
+            format!("{}\n{}", t.ai_usage_hint, t.ai_estimated)
+        } else {
+            t.ai_usage_hint.to_owned()
+        };
+        ui.label(RichText::new(text).size(11.0).color(colors.text_muted))
+            .on_hover_text(hint);
+    }
     action
+}
+
+/// The price of a model: as the provider gave it with its list, or as it
+/// is known.
+fn price_of(provider: &str, models: &Models, model: &str) -> Option<Price> {
+    if model.is_empty() {
+        return None;
+    }
+    if let Models::Known(_, Ok(list)) = models
+        && let Some(m) = list.iter().find(|m| m.id == model)
+    {
+        return m.price;
+    }
+    vyron_ai::price(provider, model)
+}
+
+/// A number with the decimal mark of the language.
+fn decimal(value: f64, places: usize, t: &Strings) -> String {
+    format!("{value:.places$}").replace('.', t.ai_decimal)
+}
+
+/// An amount of dollars, as precise as it needs to be.
+pub(crate) fn money(value: f64, t: &Strings) -> String {
+    let places = if value == 0.0 {
+        0
+    } else if value < 0.01 {
+        4
+    } else {
+        2
+    };
+    format!("{} $", decimal(value, places, t))
+}
+
+/// A price per million tokens: sent → received.
+fn price_label(p: Price, t: &Strings) -> String {
+    let short = |v: f64| decimal(v, if v < 0.1 && v > 0.0 { 3 } else { 2 }, t);
+    format!("{} → {} $", short(p.input), short(p.output))
 }
 
 /// How much the model thinks: the level, and the menu to change it.

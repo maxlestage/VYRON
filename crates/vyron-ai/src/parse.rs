@@ -16,6 +16,8 @@ pub struct Delta {
     pub done: bool,
     /// It went wrong, in the middle of the answer.
     pub error: Option<String>,
+    /// Tokens counted by the provider: sent, received.
+    pub usage: Option<(u64, u64)>,
 }
 
 impl Delta {
@@ -49,7 +51,11 @@ impl Delta {
 
     /// Whether it brings nothing.
     pub fn is_empty(&self) -> bool {
-        self.text.is_empty() && self.thinking.is_empty() && !self.done && self.error.is_none()
+        self.text.is_empty()
+            && self.thinking.is_empty()
+            && !self.done
+            && self.error.is_none()
+            && self.usage.is_none()
     }
 }
 
@@ -85,6 +91,21 @@ pub fn error_from_body(body: &str) -> String {
     }
 }
 
+/// `usage` as OpenAI writes it (`prompt_tokens`, `completion_tokens`), or
+/// Anthropic (`input_tokens`, `output_tokens`).
+fn usage_of(value: Option<&Value>) -> Option<(u64, u64)> {
+    let u = value?;
+    let n = |keys: &[&str]| keys.iter().filter_map(|k| u.get(*k)?.as_u64()).sum::<u64>();
+    let input = n(&[
+        "prompt_tokens",
+        "input_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    ]);
+    let output = n(&["completion_tokens", "output_tokens"]);
+    (input > 0 || output > 0).then_some((input, output))
+}
+
 fn str_of(value: Option<&Value>) -> &str {
     value.and_then(Value::as_str).unwrap_or_default()
 }
@@ -114,14 +135,25 @@ fn openai(line: &str) -> Option<Delta> {
     if let Some(message) = error_message(&value) {
         return Some(Delta::error(message));
     }
-    let choice = value.get("choices")?.get(0)?;
-    let delta = choice.get("delta").or_else(|| choice.get("message"))?;
+    let usage = usage_of(value.get("usage"))
+        .or_else(|| usage_of(value.get("x_groq").and_then(|g| g.get("usage"))));
+    let delta = value
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("delta").or_else(|| c.get("message")));
+    let Some(delta) = delta else {
+        return Some(Delta {
+            usage,
+            ..Delta::default()
+        });
+    };
     let thinking = delta
         .get("reasoning_content")
         .or_else(|| delta.get("reasoning"));
     Some(Delta {
         text: str_of(delta.get("content")).to_owned(),
         thinking: str_of(thinking).to_owned(),
+        usage,
         ..Delta::default()
     })
 }
@@ -140,11 +172,16 @@ fn ollama(line: &str) -> Option<Delta> {
         ));
     }
     let message = value.get("message");
+    let done = value.get("done").and_then(Value::as_bool) == Some(true);
+    let count = |k: &str| value.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let usage = (done && count("prompt_eval_count") + count("eval_count") > 0)
+        .then(|| (count("prompt_eval_count"), count("eval_count")));
     Some(Delta {
         text: str_of(message.and_then(|m| m.get("content"))).to_owned(),
         thinking: str_of(message.and_then(|m| m.get("thinking"))).to_owned(),
-        done: value.get("done").and_then(Value::as_bool) == Some(true),
+        done,
         error: None,
+        usage,
     })
 }
 
@@ -159,6 +196,15 @@ fn anthropic(line: &str) -> Option<Delta> {
                 _ => None,
             }
         }
+        "message_start" => Some(Delta {
+            usage: usage_of(value.get("message").and_then(|m| m.get("usage")))
+                .map(|(input, _)| (input, 0)),
+            ..Delta::default()
+        }),
+        "message_delta" => Some(Delta {
+            usage: usage_of(value.get("usage")).map(|(_, output)| (0, output)),
+            ..Delta::default()
+        }),
         "message_stop" => Some(Delta::done()),
         "error" => Some(Delta::error(error_message(&value)?)),
         _ => None,
@@ -173,6 +219,16 @@ pub fn whole(kind: Kind, body: &str) -> Delta {
     if let Some(message) = error_message(&value) {
         return Delta::error(message);
     }
+    let usage = usage_of(value.get("usage")).or_else(|| {
+        let n = |k: &str| value.get(k).and_then(Value::as_u64);
+        Some((n("prompt_eval_count")?, n("eval_count")?))
+    });
+    let mut out = whole_text(kind, &value, body);
+    out.usage = usage;
+    out
+}
+
+fn whole_text(kind: Kind, value: &Value, body: &str) -> Delta {
     if kind == Kind::Anthropic
         && let Some(blocks) = value.get("content").and_then(Value::as_array)
     {
@@ -321,6 +377,21 @@ mod tests {
             Some(Delta::error("Overloaded".into()))
         );
         assert_eq!(line(Kind::Anthropic, r#"data: {"type":"ping"}"#), None);
+    }
+
+    #[test]
+    fn tokens_counted_by_the_provider() {
+        let openai = r#"data: {"choices":[],"usage":{"prompt_tokens":120,"completion_tokens":30}}"#;
+        assert_eq!(line(Kind::OpenAi, openai).unwrap().usage, Some((120, 30)));
+        let groq = r#"data: {"choices":[{"delta":{}}],"x_groq":{"usage":{"prompt_tokens":5,"completion_tokens":7}}}"#;
+        assert_eq!(line(Kind::OpenAi, groq).unwrap().usage, Some((5, 7)));
+        let ollama =
+            r#"{"message":{"content":""},"done":true,"prompt_eval_count":26,"eval_count":290}"#;
+        assert_eq!(line(Kind::Ollama, ollama).unwrap().usage, Some((26, 290)));
+        let start = r#"data: {"type":"message_start","message":{"usage":{"input_tokens":400,"cache_read_input_tokens":100,"output_tokens":1}}}"#;
+        assert_eq!(line(Kind::Anthropic, start).unwrap().usage, Some((500, 0)));
+        let delta = r#"data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":42}}"#;
+        assert_eq!(line(Kind::Anthropic, delta).unwrap().usage, Some((0, 42)));
     }
 
     #[test]
