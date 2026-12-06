@@ -282,6 +282,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowUnicodeGuard],
     },
     Topic {
+        icon: icons::PASS,
+        title: |t| t.tr_title,
+        intro: |t| t.gi_test_radar,
+        commands: &[C::ShowTestRadar],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

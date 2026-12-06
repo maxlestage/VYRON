@@ -3978,3 +3978,92 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     );
     h.get_by_label("No odd character: the code is what it looks like.");
 }
+
+#[test]
+fn test_radar_runs_the_tests_and_keeps_their_history() {
+    if cfg!(windows) {
+        return;
+    }
+    let dir = temp("test-radar");
+    let app = dir.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("calc_test.go"), "package calc\n\n// TestB\n").unwrap();
+    let config = dir.join("config");
+    let paths = Paths::under(&config, &config);
+    let options = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let mut h = harness(options(), vec![Some(app.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&app).unwrap();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Q);
+    h.run();
+    assert!(h.state().test_radar.open);
+    h.get_by_label("No run yet: run the tests.");
+    h.get_by_label("No test command found in this project: write yours above.");
+    // A test that fails one run in two.
+    h.state_mut().test_radar.command = "n=$(cat n 2>/dev/null || echo 0); echo $((n+1)) > n; \
+        echo '--- PASS: TestA (0.10s)'; \
+        if [ $((n % 2)) -eq 1 ]; then echo '--- FAIL: TestB (0.20s)'; echo '    calc_test.go:3: wrong'; \
+        else echo '--- PASS: TestB (0.20s)'; fi; echo 'ok    calc    0.3s'"
+        .into();
+    let run = |h: &mut Harness<'static, Workbench>| {
+        h.get_by_label_contains("Run the tests").click();
+        h.run();
+        let start = std::time::Instant::now();
+        while h.state().test_radar.running() && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    run(&mut h);
+    h.get_by_label("2 tests · 1 runs kept");
+    assert!(h.query_by_label("just broke").is_none());
+    run(&mut h);
+    h.get_by_label("2 tests · 2 runs kept");
+    h.get_by_label("just broke");
+    // The test chosen: its history and its failure.
+    h.get_by_label("TestB").click();
+    h.run();
+    h.get_by_label("Failed 1 times in 2 runs");
+    h.get_by_label("    calc_test.go:3: wrong");
+    run(&mut h);
+    run(&mut h);
+    h.get_by_label("2 tests · 4 runs kept");
+    h.get_all_by_label("flaky").next().unwrap();
+    h.get_by_label("Failed 2 times in 4 runs");
+    // Kept from one time to the next.
+    drop(h);
+    let mut h = harness(options(), vec![Some(app.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowTestRadar);
+    h.run();
+    h.get_by_label("2 tests · 4 runs kept");
+    assert!(h.state().test_radar.command.contains("TestA"));
+    h.get_all_by_label("Flaky").last().unwrap().click();
+    h.run();
+    assert!(h.query_by_label("TestA").is_none());
+    h.get_by_label("TestB").click();
+    h.run();
+    h.get_by_label("calc_test.go:3").click();
+    h.run();
+    assert!(!h.state().test_radar.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("calc_test.go").as_path())
+    );
+    // Forgotten in two clicks.
+    h.state_mut().run(CommandId::ShowTestRadar);
+    h.run();
+    h.get_by_label("Forget the history").click();
+    h.run();
+    h.get_by_label("Sure? Click again").click();
+    h.run();
+    h.run();
+    h.get_by_label("No run yet: run the tests.");
+}

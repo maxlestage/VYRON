@@ -55,6 +55,7 @@ pub(crate) mod session;
 pub(crate) mod split;
 pub(crate) mod tasks;
 pub mod terminal;
+pub mod test_radar;
 pub mod timeline;
 pub mod tours;
 pub mod unicode_guard;

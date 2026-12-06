@@ -1,0 +1,1069 @@
+//! Test Radar: the tests of the project run from VYRON, read as they pass
+//! (Cargo, pytest, Go, Jest, Vitest), and kept run after run, to see which
+//! ones broke, which are slow, and which pass or fail by chance (flaky).
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::time::{Duration, Instant};
+
+/// How a test ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Outcome {
+    /// It passed.
+    Passed,
+    /// It failed.
+    Failed,
+    /// It was not run (ignored, skipped).
+    Skipped,
+}
+
+/// A test in a run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TestResult {
+    /// Where it lives: the test binary, the file, the package.
+    pub suite: String,
+    /// Its name.
+    pub name: String,
+    /// How it ended.
+    pub outcome: Outcome,
+    /// How long it took, when the runner says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ms: Option<u64>,
+    /// What it said when it failed.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub message: String,
+}
+
+impl TestResult {
+    /// What tells it from the others: suite and name.
+    pub fn key(&self) -> String {
+        format!("{}\u{1f}{}", self.suite, self.name)
+    }
+}
+
+/// A run of the tests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    /// When it started, in seconds since 1970.
+    pub at: i64,
+    /// The command run.
+    pub command: String,
+    /// How long it took.
+    pub took_ms: u64,
+    /// Its exit code, if it ended by itself.
+    pub exit: Option<i32>,
+    /// Whether it was stopped.
+    #[serde(default)]
+    pub stopped: bool,
+    /// The state of the code: the Git commit and its changes, as a hash.
+    #[serde(default)]
+    pub state: Option<String>,
+    /// The tests.
+    pub results: Vec<TestResult>,
+    /// The end of the output, when no test was found in it (it did not
+    /// build, the command is wrong).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tail: String,
+}
+
+impl Run {
+    /// How many tests ended this way.
+    pub fn count(&self, outcome: Outcome) -> usize {
+        self.results.iter().filter(|r| r.outcome == outcome).count()
+    }
+}
+
+/// What a project runs its tests with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// `cargo test`.
+    Cargo,
+    /// `pytest`.
+    Pytest,
+    /// `go test`.
+    Go,
+    /// Jest or Vitest, which write their results as JSON.
+    Js,
+}
+
+/// A way to run the tests of a project.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Suggestion {
+    /// What it runs.
+    pub kind: Kind,
+    /// The command; `{json}` stands for a file the runner writes.
+    pub command: String,
+}
+
+/// The ways the project runs its tests, the likeliest first.
+pub fn suggest(root: &Path) -> Vec<Suggestion> {
+    let mut out = Vec::new();
+    let has = |f: &str| root.join(f).exists();
+    if let Ok(cargo) = std::fs::read_to_string(root.join("Cargo.toml")) {
+        let command = if cargo.contains("[workspace]") {
+            "cargo test --workspace --no-fail-fast"
+        } else {
+            "cargo test --no-fail-fast"
+        };
+        out.push(Suggestion {
+            kind: Kind::Cargo,
+            command: command.into(),
+        });
+    }
+    if has("go.mod") {
+        out.push(Suggestion {
+            kind: Kind::Go,
+            command: "go test -v ./...".into(),
+        });
+    }
+    if let Ok(package) = std::fs::read_to_string(root.join("package.json")) {
+        if package.contains("\"vitest\"") {
+            out.push(Suggestion {
+                kind: Kind::Js,
+                command: "npx vitest run --reporter=json --outputFile={json}".into(),
+            });
+        } else if package.contains("\"jest\"") {
+            out.push(Suggestion {
+                kind: Kind::Js,
+                command: "npx jest --json --outputFile={json}".into(),
+            });
+        }
+    }
+    let python = [
+        "pytest.ini",
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini",
+        "conftest.py",
+    ]
+    .iter()
+    .any(|f| has(f))
+        || std::fs::read_dir(root.join("tests")).is_ok_and(|d| {
+            d.flatten()
+                .any(|e| e.path().extension().is_some_and(|x| x == "py"))
+        });
+    if python {
+        let program = if crate::playground::find("python3").is_some() {
+            "python3"
+        } else {
+            "python"
+        };
+        out.push(Suggestion {
+            kind: Kind::Pytest,
+            command: format!("{program} -m pytest -v --durations=0"),
+        });
+    }
+    out
+}
+
+static ANSI: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").expect("a regex"));
+static CARGO_RUNNING: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*Running (?:unittests )?(\S+) \((?:.*[/\\])?([A-Za-z0-9_]+?)(?:-[0-9a-f]{8,})?(?:\.exe)?\)")
+        .expect("a regex")
+});
+static CARGO_TEST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^test (\S+)(?: - [^.]*)? \.\.\. (ok|FAILED|ignored)").expect("a regex")
+});
+static PYTEST: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\S+?)::(\S+) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b").expect("a regex")
+});
+static PYTEST_DURATION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\d+(?:\.\d+)?)s (call|setup|teardown)\s+(\S+?)::(\S+)").expect("a regex")
+});
+static PYTEST_HEADER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^_{3,} (\S+) _{3,}$").expect("a regex"));
+static GO_RESULT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*--- (PASS|FAIL|SKIP): (\S+) \((\d+(?:\.\d+)?)s\)").expect("a regex")
+});
+static GO_PACKAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:ok|FAIL|---)?\s*(?:ok|FAIL)?\s+(\S+)\s+(?:\d+(?:\.\d+)?s|\(cached\))")
+        .expect("a regex")
+});
+
+/// Reads the output of a test command, line after line.
+#[derive(Debug, Default)]
+pub struct Reader {
+    /// The tests found so far.
+    pub results: Vec<TestResult>,
+    suite: String,
+    /// Where the output of a failure goes: its index, and where it ends.
+    collecting: Option<(usize, Section)>,
+    /// Go tests waiting for the line of their package.
+    go_pending: Vec<usize>,
+    /// The last lines, in case no test is found.
+    tail: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Section {
+    Cargo,
+    Pytest,
+    Go,
+}
+
+/// The most of a failure kept.
+const MOST_MESSAGE: usize = 16 * 1024;
+
+impl Reader {
+    /// Reads one line of output.
+    pub fn line(&mut self, raw: &str) {
+        let line = ANSI.replace_all(raw.trim_end_matches(['\r', '\n']), "");
+        let line = line.as_ref();
+        self.tail.push(line.to_owned());
+        if self.tail.len() > 80 {
+            self.tail.remove(0);
+        }
+        // The output of a failure, until its section ends.
+        if let Some((i, section)) = self.collecting {
+            let ends = match section {
+                Section::Cargo => {
+                    line.starts_with("---- ")
+                        || line == "failures:"
+                        || line.starts_with("test result:")
+                }
+                Section::Pytest => PYTEST_HEADER.is_match(line) || line.starts_with("===="),
+                Section::Go => {
+                    !(line.starts_with(' ') || line.starts_with('\t'))
+                        || line.trim_start().starts_with("--- ")
+                        || line.trim_start().starts_with("=== ")
+                }
+            };
+            if ends {
+                self.collecting = None;
+            } else {
+                let m = &mut self.results[i].message;
+                if m.len() < MOST_MESSAGE {
+                    m.push_str(line);
+                    m.push('\n');
+                }
+                return;
+            }
+        }
+        if let Some(c) = CARGO_RUNNING.captures(line) {
+            self.suite = c[2].to_owned();
+            return;
+        }
+        if let Some(rest) = line.trim_start().strip_prefix("Doc-tests ") {
+            self.suite = format!("{} (doc)", rest.trim());
+            return;
+        }
+        if let Some(c) = CARGO_TEST.captures(line) {
+            let outcome = match &c[2] {
+                "ok" => Outcome::Passed,
+                "FAILED" => Outcome::Failed,
+                _ => Outcome::Skipped,
+            };
+            self.push(self.suite.clone(), c[1].to_owned(), outcome, None);
+            return;
+        }
+        if let Some(name) = line
+            .strip_prefix("---- ")
+            .and_then(|l| l.strip_suffix(" stdout ----"))
+        {
+            let name = name.split(" - ").next().unwrap_or(name);
+            if let Some(i) = self
+                .results
+                .iter()
+                .rposition(|r| r.name == name && r.outcome == Outcome::Failed)
+            {
+                self.collecting = Some((i, Section::Cargo));
+            }
+            return;
+        }
+        if let Some(c) = PYTEST.captures(line) {
+            let outcome = match &c[3] {
+                "PASSED" | "XFAIL" | "XPASS" => Outcome::Passed,
+                "FAILED" | "ERROR" => Outcome::Failed,
+                _ => Outcome::Skipped,
+            };
+            let key = (c[1].to_owned(), c[2].to_owned());
+            // pytest names a test that failed again in its summary.
+            if !self
+                .results
+                .iter()
+                .any(|r| r.suite == key.0 && r.name == key.1)
+            {
+                self.push(key.0, key.1, outcome, None);
+            }
+            return;
+        }
+        if let Some(c) = PYTEST_HEADER.captures(line) {
+            let name = c[1].replace('.', "::");
+            if let Some(i) = self.results.iter().rposition(|r| {
+                r.outcome == Outcome::Failed
+                    && (r.name == name || r.name.ends_with(&format!("::{name}")))
+            }) {
+                self.collecting = Some((i, Section::Pytest));
+            }
+            return;
+        }
+        if let Some(c) = PYTEST_DURATION.captures(line) {
+            if &c[2] == "call"
+                && let Some(r) = self
+                    .results
+                    .iter_mut()
+                    .find(|r| r.suite == c[3] && r.name == c[4])
+            {
+                r.ms = c[1]
+                    .parse::<f64>()
+                    .ok()
+                    .map(|s| (s * 1000.0).round() as u64);
+            }
+            return;
+        }
+        if let Some(c) = GO_RESULT.captures(line) {
+            let outcome = match &c[1] {
+                "PASS" => Outcome::Passed,
+                "FAIL" => Outcome::Failed,
+                _ => Outcome::Skipped,
+            };
+            let ms = c[3]
+                .parse::<f64>()
+                .ok()
+                .map(|s| (s * 1000.0).round() as u64);
+            self.push(String::new(), c[2].to_owned(), outcome, ms);
+            let i = self.results.len() - 1;
+            self.go_pending.push(i);
+            if outcome == Outcome::Failed {
+                self.collecting = Some((i, Section::Go));
+            }
+            return;
+        }
+        if !self.go_pending.is_empty()
+            && (line.starts_with("ok ")
+                || line.starts_with("ok\t")
+                || line.starts_with("FAIL\t")
+                || line.starts_with("FAIL "))
+            && let Some(c) = GO_PACKAGE.captures(line)
+        {
+            for i in self.go_pending.drain(..) {
+                self.results[i].suite = c[1].to_owned();
+            }
+        }
+    }
+
+    fn push(&mut self, suite: String, name: String, outcome: Outcome, ms: Option<u64>) {
+        self.results.push(TestResult {
+            suite,
+            name,
+            outcome,
+            ms,
+            message: String::new(),
+        });
+    }
+
+    /// The tests found, and the end of the output if there were none.
+    pub fn finish(mut self) -> (Vec<TestResult>, String) {
+        for r in &mut self.results {
+            let trimmed = r.message.trim_end().len();
+            r.message.truncate(trimmed);
+        }
+        let tail = if self.results.is_empty() {
+            self.tail.join("\n")
+        } else {
+            String::new()
+        };
+        (self.results, tail)
+    }
+
+    /// How many tests ended this way so far.
+    pub fn count(&self, outcome: Outcome) -> usize {
+        self.results.iter().filter(|r| r.outcome == outcome).count()
+    }
+}
+
+/// The results Jest and Vitest write as JSON.
+pub fn read_js(json: &str, root: &Path) -> Vec<TestResult> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for file in v["testResults"].as_array().into_iter().flatten() {
+        let path = file["name"].as_str().unwrap_or_default();
+        let suite = Path::new(path).strip_prefix(root).map_or_else(
+            |_| path.to_owned(),
+            |p| p.to_string_lossy().replace('\\', "/"),
+        );
+        let tests = file["assertionResults"].as_array().into_iter().flatten();
+        for t in tests {
+            let name = t["fullName"]
+                .as_str()
+                .or_else(|| t["title"].as_str())
+                .unwrap_or_default()
+                .to_owned();
+            let outcome = match t["status"].as_str() {
+                Some("passed") => Outcome::Passed,
+                Some("failed") => Outcome::Failed,
+                _ => Outcome::Skipped,
+            };
+            let message: String = t["failureMessages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|m| m.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            out.push(TestResult {
+                suite: suite.clone(),
+                name,
+                outcome,
+                ms: t["duration"].as_f64().map(|d| d.round() as u64),
+                message: ANSI
+                    .replace_all(&message, "")
+                    .chars()
+                    .take(MOST_MESSAGE)
+                    .collect(),
+            });
+        }
+    }
+    out
+}
+
+/// What a run sends while it goes.
+#[derive(Debug)]
+pub enum Event {
+    /// How many passed, failed and were skipped so far, and the last line.
+    Progress(usize, usize, usize, String),
+    /// It is over.
+    Done(Box<Run>),
+}
+
+/// A small hash, the same from one version of VYRON to the next.
+pub fn fnv(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
+/// The state of the code: its commit, and a hash of its changes.
+pub fn code_state(root: &Path) -> Option<String> {
+    let git = |args: &[&str]| {
+        Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| o.stdout)
+    };
+    let head = git(&["rev-parse", "HEAD"])?;
+    let diff = git(&["diff", "HEAD"]).unwrap_or_default();
+    let head = String::from_utf8_lossy(&head).trim().to_owned();
+    Some(format!(
+        "{}:{:016x}",
+        &head[..head.len().min(12)],
+        fnv(&diff)
+    ))
+}
+
+/// Runs the tests, sending what it reads. Blocks until they end or
+/// `cancel` is set.
+pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Event>) -> Run {
+    let at = jiff::Timestamp::now().as_second();
+    let state = code_state(root);
+    let json: PathBuf = std::env::temp_dir().join(format!(
+        "vyron-tests-{}-{}.json",
+        std::process::id(),
+        fnv(root.as_os_str().as_encoded_bytes())
+    ));
+    let _ = std::fs::remove_file(&json);
+    let line = command.replace("{json}", &json.to_string_lossy());
+    let mut shell = if cfg!(windows) {
+        let mut c = Command::new("cmd");
+        c.args(["/C", &line]);
+        c
+    } else {
+        let mut c = Command::new("sh");
+        c.args(["-c", &line]);
+        c
+    };
+    shell
+        .current_dir(root)
+        .env("CARGO_TERM_COLOR", "never")
+        .env("NO_COLOR", "1")
+        .env("FORCE_COLOR", "0")
+        .env("PY_COLORS", "0")
+        .env("CI", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut shell, 0);
+    let start = Instant::now();
+    let mut done = Run {
+        at,
+        command: command.to_owned(),
+        state,
+        ..Run::default()
+    };
+    let mut child = match shell.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            done.tail = e.to_string();
+            return done;
+        }
+    };
+    let (tx, rx) = std::sync::mpsc::channel::<String>();
+    fn lines(pipe: impl Read + Send + 'static, tx: Sender<String>) {
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(pipe);
+            let mut buf = Vec::new();
+            while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+                if tx.send(String::from_utf8_lossy(&buf).into_owned()).is_err() {
+                    break;
+                }
+                buf.clear();
+            }
+        });
+    }
+    if let Some(p) = child.stdout.take() {
+        lines(p, tx.clone());
+    }
+    if let Some(p) = child.stderr.take() {
+        lines(p, tx);
+    }
+    let mut reader = Reader::default();
+    let mut last_sent = Instant::now();
+    let mut ended = false;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(l) => {
+                reader.line(&l);
+                if last_sent.elapsed() > Duration::from_millis(100) {
+                    last_sent = Instant::now();
+                    let shown = ANSI.replace_all(l.trim_end(), "").into_owned();
+                    let _ = events.send(Event::Progress(
+                        reader.count(Outcome::Passed),
+                        reader.count(Outcome::Failed),
+                        reader.count(Outcome::Skipped),
+                        shown,
+                    ));
+                }
+            }
+            Err(RecvTimeoutError::Disconnected) => break,
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        if cancel.load(Ordering::Relaxed) {
+            crate::playground::kill_tree(&mut child);
+            done.stopped = true;
+            break;
+        }
+        if !ended && let Ok(Some(_)) = child.try_wait() {
+            ended = true;
+        }
+        // A program it started may hold the pipes after it ended.
+        if ended && start.elapsed() > Duration::from_secs(1) && rx.try_recv().is_err() {
+            let wait = Instant::now();
+            let mut more = false;
+            while wait.elapsed() < Duration::from_millis(300) {
+                if let Ok(l) = rx.recv_timeout(Duration::from_millis(50)) {
+                    reader.line(&l);
+                    more = true;
+                    break;
+                }
+            }
+            if !more {
+                break;
+            }
+        }
+    }
+    done.exit = child.wait().ok().and_then(|s| s.code());
+    done.took_ms = start.elapsed().as_millis() as u64;
+    let (mut results, tail) = reader.finish();
+    if let Ok(text) = std::fs::read_to_string(&json) {
+        results.extend(read_js(&text, root));
+        let _ = std::fs::remove_file(&json);
+    }
+    done.tail = if results.is_empty() {
+        tail
+    } else {
+        String::new()
+    };
+    done.results = results;
+    done
+}
+
+/// Starts a run on a thread of its own: what it reads comes on the
+/// receiver, the run last.
+pub fn start(
+    root: PathBuf,
+    command: String,
+    cancel: std::sync::Arc<AtomicBool>,
+) -> Receiver<Event> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("vyron-tests".into())
+        .spawn(move || {
+            let run = run(&root, &command, &cancel, &tx);
+            let _ = tx.send(Event::Done(Box::new(run)));
+        })
+        .ok();
+    rx
+}
+
+/// The runs kept for a project, one per line of a file.
+#[derive(Debug, Clone)]
+pub struct History {
+    /// The file.
+    pub file: PathBuf,
+}
+
+/// The most runs kept.
+pub const MOST_RUNS: usize = 60;
+
+impl History {
+    /// The history of a project, in a folder of VYRON.
+    pub fn of(dir: &Path, root: &Path) -> History {
+        let name = format!("{:016x}.jsonl", fnv(root.as_os_str().as_encoded_bytes()));
+        History {
+            file: dir.join(name),
+        }
+    }
+
+    /// The runs, oldest first.
+    pub fn read(&self) -> Vec<Run> {
+        std::fs::read_to_string(&self.file)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str(l).ok())
+            .collect()
+    }
+
+    /// Adds a run, forgetting the oldest beyond [`MOST_RUNS`].
+    pub fn add(&self, run: &Run) -> std::io::Result<()> {
+        let mut runs = self.read();
+        runs.push(run.clone());
+        let skip = runs.len().saturating_sub(MOST_RUNS);
+        let mut text = String::new();
+        for r in &runs[skip..] {
+            text.push_str(&serde_json::to_string(r).map_err(std::io::Error::other)?);
+            text.push('\n');
+        }
+        if let Some(dir) = self.file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&self.file, text)
+    }
+
+    /// Forgets every run.
+    pub fn clear(&self) -> std::io::Result<()> {
+        match std::fs::remove_file(&self.file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A test, across the runs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stats {
+    /// Where it lives.
+    pub suite: String,
+    /// Its name.
+    pub name: String,
+    /// How it ended in each run, oldest first; `None` when it was not in
+    /// the run.
+    pub outcomes: Vec<Option<Outcome>>,
+    /// How it ended last.
+    pub last: Outcome,
+    /// How many times it went from passing to failing or back.
+    pub flips: usize,
+    /// Whether it passes or fails by chance.
+    pub flaky: bool,
+    /// Whether it failed in the last run and passed in the one before.
+    pub broke: bool,
+    /// How many runs it failed in.
+    pub failures: usize,
+    /// How many runs it was in.
+    pub runs: usize,
+    /// How long it takes, its median.
+    pub median_ms: Option<u64>,
+    /// What it said when it failed last.
+    pub message: String,
+}
+
+impl Stats {
+    /// What tells it from the others.
+    pub fn key(&self) -> String {
+        format!("{}\u{1f}{}", self.suite, self.name)
+    }
+}
+
+/// The tests across the runs, in the order of the last run they were in.
+pub fn analyse(runs: &[Run]) -> Vec<Stats> {
+    let mut order: Vec<String> = Vec::new();
+    let mut by: HashMap<String, Stats> = HashMap::new();
+    // Per test, the outcomes seen for each state of the code.
+    let mut seen: HashMap<String, BTreeMap<String, (bool, bool)>> = HashMap::new();
+    let n = runs.len();
+    for (i, run) in runs.iter().enumerate() {
+        for r in &run.results {
+            let key = r.key();
+            let s = by.entry(key.clone()).or_insert_with(|| {
+                order.push(key.clone());
+                Stats {
+                    suite: r.suite.clone(),
+                    name: r.name.clone(),
+                    outcomes: vec![None; n],
+                    last: r.outcome,
+                    flips: 0,
+                    flaky: false,
+                    broke: false,
+                    failures: 0,
+                    runs: 0,
+                    median_ms: None,
+                    message: String::new(),
+                }
+            });
+            s.outcomes[i] = Some(r.outcome);
+            s.last = r.outcome;
+            s.runs += 1;
+            if r.outcome == Outcome::Failed {
+                s.failures += 1;
+                if !r.message.is_empty() {
+                    s.message = r.message.clone();
+                }
+            }
+            if let Some(state) = &run.state {
+                let e = seen
+                    .entry(key)
+                    .or_default()
+                    .entry(state.clone())
+                    .or_default();
+                match r.outcome {
+                    Outcome::Passed => e.0 = true,
+                    Outcome::Failed => e.1 = true,
+                    Outcome::Skipped => {}
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for key in order {
+        let mut s = by.remove(&key).expect("known");
+        let decided: Vec<Outcome> = s
+            .outcomes
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|o| *o != Outcome::Skipped)
+            .collect();
+        s.flips = decided.windows(2).filter(|w| w[0] != w[1]).count();
+        let same_code = seen
+            .get(&key)
+            .is_some_and(|m| m.values().any(|(pass, fail)| *pass && *fail));
+        s.flaky = same_code || s.flips >= 3;
+        s.broke = decided.len() >= 2
+            && decided[decided.len() - 1] == Outcome::Failed
+            && decided[decided.len() - 2] == Outcome::Passed;
+        let mut times: Vec<u64> = runs
+            .iter()
+            .flat_map(|r| r.results.iter())
+            .filter(|r| r.key() == key && r.outcome != Outcome::Skipped)
+            .filter_map(|r| r.ms)
+            .collect();
+        times.sort_unstable();
+        s.median_ms = times.get(times.len() / 2).copied();
+        out.push(s);
+    }
+    // The order of the last run first.
+    if let Some(last) = runs.last() {
+        let place: HashMap<String, usize> = last
+            .results
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.key(), i))
+            .collect();
+        out.sort_by_key(|s| place.get(&s.key()).copied().unwrap_or(usize::MAX));
+    }
+    out
+}
+
+static PLACE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"([A-Za-z0-9_.\-/\\]+\.(?:rs|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
+    )
+    .expect("a regex")
+});
+
+/// The places a failure points at, `(file, line from 1)`, those of the
+/// project first; once each.
+pub fn places(message: &str, root: &Path) -> Vec<(PathBuf, usize)> {
+    let mut out: Vec<(PathBuf, usize)> = Vec::new();
+    for c in PLACE.captures_iter(message) {
+        let raw = c[1].trim_start_matches("./");
+        let path = Path::new(raw);
+        let rel = path.strip_prefix(root).unwrap_or(path).to_path_buf();
+        if rel.is_absolute() || !root.join(&rel).is_file() {
+            continue;
+        }
+        let line = c[2].parse().unwrap_or(1);
+        if !out.contains(&(rel.clone(), line)) {
+            out.push((rel, line));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Vec<TestResult> {
+        let mut r = Reader::default();
+        for l in text.lines() {
+            r.line(l);
+        }
+        r.finish().0
+    }
+
+    #[test]
+    fn reads_cargo() {
+        let out = read(
+            "     Running unittests src/lib.rs (target/debug/deps/vyron_core-0123456789abcdef)\n\
+             \n\
+             running 3 tests\n\
+             test tests::adds ... ok\n\
+             test tests::slow ... ignored, takes long\n\
+             test tests::breaks ... FAILED\n\
+             \n\
+             failures:\n\
+             \n\
+             ---- tests::breaks stdout ----\n\
+             \n\
+             thread 'tests::breaks' panicked at src/lib.rs:12:9:\n\
+             assertion `left == right` failed\n\
+             \n\
+             failures:\n\
+                 tests::breaks\n\
+             \n\
+             test result: FAILED. 1 passed; 1 failed; 1 ignored\n\
+                  Running tests/workbench.rs (target/debug/deps/workbench-fedcba9876543210)\n\
+             test opens ... ok\n\
+                Doc-tests vyron_core\n\
+             test src/lib.rs - add (line 5) ... ok\n",
+        );
+        assert_eq!(out.len(), 5);
+        assert_eq!(out[0].suite, "vyron_core");
+        assert_eq!(out[0].outcome, Outcome::Passed);
+        assert_eq!(out[1].outcome, Outcome::Skipped);
+        assert_eq!(out[2].outcome, Outcome::Failed);
+        assert!(out[2].message.contains("panicked at src/lib.rs:12:9"));
+        assert!(!out[2].message.contains("failures:"));
+        assert_eq!(out[3].suite, "workbench");
+        assert_eq!(out[4].suite, "vyron_core (doc)");
+        assert_eq!(out[4].name, "src/lib.rs");
+    }
+
+    #[test]
+    fn reads_pytest() {
+        let out = read(
+            "tests/test_math.py::test_add PASSED                    [ 33%]\n\
+             tests/test_math.py::test_div FAILED                    [ 66%]\n\
+             tests/test_math.py::TestBig::test_skip SKIPPED (later) [100%]\n\
+             \n\
+             =================================== FAILURES ===================================\n\
+             ___________________________________ test_div ___________________________________\n\
+             \n\
+                 def test_div():\n\
+             >       assert 1 / 0\n\
+             E       ZeroDivisionError: division by zero\n\
+             \n\
+             tests/test_math.py:7: ZeroDivisionError\n\
+             ============================= slowest durations ==============================\n\
+             0.25s call     tests/test_math.py::test_add\n\
+             0.01s setup    tests/test_math.py::test_add\n\
+             =========================== short test summary info ============================\n\
+             FAILED tests/test_math.py::test_div - ZeroDivisionError: division by zero\n",
+        );
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].suite, "tests/test_math.py");
+        assert_eq!(out[0].ms, Some(250));
+        assert_eq!(out[1].outcome, Outcome::Failed);
+        assert!(out[1].message.contains("ZeroDivisionError"));
+        assert!(out[1].message.contains("tests/test_math.py:7"));
+        assert_eq!(out[2].name, "TestBig::test_skip");
+        assert_eq!(out[2].outcome, Outcome::Skipped);
+    }
+
+    #[test]
+    fn reads_go() {
+        let out = read(
+            "=== RUN   TestAdd\n\
+             --- PASS: TestAdd (0.00s)\n\
+             === RUN   TestDiv\n\
+             --- FAIL: TestDiv (0.12s)\n\
+             \x20   math_test.go:14: got 1, want 2\n\
+             === RUN   TestTable\n\
+             === RUN   TestTable/small\n\
+             --- PASS: TestTable (0.00s)\n\
+             \x20   --- PASS: TestTable/small (0.00s)\n\
+             FAIL\n\
+             FAIL\texample.com/calc\t0.130s\n\
+             === RUN   TestOther\n\
+             --- SKIP: TestOther (0.00s)\n\
+             ok  \texample.com/calc/other\t0.002s\n",
+        );
+        assert_eq!(out.len(), 5);
+        assert_eq!(out[1].name, "TestDiv");
+        assert_eq!(out[1].ms, Some(120));
+        assert_eq!(out[1].message, "    math_test.go:14: got 1, want 2");
+        assert_eq!(out[3].name, "TestTable/small");
+        assert_eq!(out[3].suite, "example.com/calc");
+        assert_eq!(out[4].suite, "example.com/calc/other");
+        assert_eq!(out[4].outcome, Outcome::Skipped);
+    }
+
+    #[test]
+    fn reads_jest_and_vitest_json() {
+        let root = Path::new("/p");
+        let json = r#"{"testResults":[{"name":"/p/src/sum.test.js","assertionResults":[
+            {"fullName":"sum adds","status":"passed","duration":3},
+            {"fullName":"sum fails","status":"failed","duration":12.4,"failureMessages":["Error: \u001b[31mnope\u001b[39m\n    at src/sum.test.js:9:5"]},
+            {"title":"later","status":"pending"}]}]}"#;
+        let out = read_js(json, root);
+        assert_eq!(out.len(), 3);
+        assert_eq!(out[0].suite, "src/sum.test.js");
+        assert_eq!(out[1].ms, Some(12));
+        assert!(out[1].message.starts_with("Error: nope"));
+        assert_eq!(out[2].name, "later");
+        assert_eq!(out[2].outcome, Outcome::Skipped);
+        assert!(read_js("not json", root).is_empty());
+    }
+
+    fn result(name: &str, outcome: Outcome) -> TestResult {
+        TestResult {
+            suite: "s".into(),
+            name: name.into(),
+            outcome,
+            ms: Some(10),
+            message: if outcome == Outcome::Failed {
+                format!("{name} failed")
+            } else {
+                String::new()
+            },
+        }
+    }
+
+    #[test]
+    fn finds_flaky_and_broken_tests() {
+        use Outcome::*;
+        let run = |state: &str, list: &[(&str, Outcome)]| Run {
+            state: Some(state.into()),
+            results: list.iter().map(|(n, o)| result(n, *o)).collect(),
+            ..Run::default()
+        };
+        let runs = vec![
+            run(
+                "a",
+                &[("steady", Passed), ("chance", Passed), ("broke", Passed)],
+            ),
+            run(
+                "a",
+                &[("steady", Passed), ("chance", Failed), ("broke", Passed)],
+            ),
+            run(
+                "b",
+                &[
+                    ("steady", Passed),
+                    ("chance", Passed),
+                    ("broke", Failed),
+                    ("new", Passed),
+                ],
+            ),
+        ];
+        let stats = analyse(&runs);
+        let get = |n: &str| stats.iter().find(|s| s.name == n).unwrap();
+        assert!(!get("steady").flaky);
+        assert!(get("chance").flaky, "passed and failed on the same code");
+        assert!(!get("chance").broke);
+        assert!(get("broke").broke);
+        assert!(!get("broke").flaky);
+        assert_eq!(get("broke").message, "broke failed");
+        assert_eq!(get("new").outcomes, vec![None, None, Some(Passed)]);
+        assert_eq!(get("chance").failures, 1);
+        assert_eq!(get("chance").median_ms, Some(10));
+        assert_eq!(stats[3].name, "new");
+    }
+
+    #[test]
+    fn keeps_runs_and_runs_commands() {
+        let dir = std::env::temp_dir().join(format!("vyron-test-radar-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let history = History::of(&dir.join("keep"), &dir);
+        assert!(history.read().is_empty());
+        for i in 0..(MOST_RUNS + 2) {
+            history
+                .add(&Run {
+                    at: i as i64,
+                    ..Run::default()
+                })
+                .unwrap();
+        }
+        let runs = history.read();
+        assert_eq!(runs.len(), MOST_RUNS);
+        assert_eq!(runs[0].at, 2);
+        history.clear().unwrap();
+        assert!(history.read().is_empty());
+
+        std::fs::write(dir.join("calc_test.go"), "").unwrap();
+        if cfg!(unix) {
+            let cancel = AtomicBool::new(false);
+            let (tx, _rx) = std::sync::mpsc::channel();
+            let run = run(
+                &dir,
+                "printf '=== RUN   TestA\\n--- FAIL: TestA (0.50s)\\n    calc_test.go:3: no\\nFAIL\\tcalc\\t0.5s\\n'; exit 1",
+                &cancel,
+                &tx,
+            );
+            assert_eq!(run.exit, Some(1));
+            assert_eq!(run.results.len(), 1);
+            assert_eq!(run.results[0].suite, "calc");
+            assert_eq!(
+                places(&run.results[0].message, &dir),
+                [(PathBuf::from("calc_test.go"), 3)]
+            );
+            let broken = super::run(
+                &dir,
+                "echo 'error: could not compile'; exit 101",
+                &cancel,
+                &tx,
+            );
+            assert!(broken.results.is_empty());
+            assert!(broken.tail.contains("could not compile"));
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn suggests_commands() {
+        let dir = std::env::temp_dir().join(format!("vyron-test-suggest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(suggest(&dir).is_empty());
+        std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(
+            dir.join("package.json"),
+            r#"{"devDependencies":{"vitest":"4"}}"#,
+        )
+        .unwrap();
+        let s = suggest(&dir);
+        assert_eq!(s[0].command, "cargo test --workspace --no-fail-fast");
+        assert_eq!(s[1].kind, Kind::Js);
+        assert!(s[1].command.contains("{json}"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

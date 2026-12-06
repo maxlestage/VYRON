@@ -217,6 +217,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+I` (o *Herramientas › Unicode Guard*) lee todo el proyecto en busca de los caracteres que no son lo que parecen. Los controles bidireccionales (*Trojan Source*: el código mostrado no es el que se ejecuta) son críticos; los caracteres invisibles (espacio de ancho cero, uniones, guion suave…) y las letras cirílicas o griegas metidas en una palabra latina (una `а` cirílica en `pаssword`) son altos; los espacios de no separación o tipográficos y los caracteres de control son bajos. Cada hallazgo muestra su lugar, su punto de código y su nombre, y su línea con el carácter hecho visible; un clic abre el archivo ahí. *Corregir* quita el carácter o escribe la letra correcta o un espacio normal, para un hallazgo, un archivo o todos; los archivos abiertos con cambios sin guardar no se tocan. El texto escrito en cirílico o griego, una marca de orden de bytes al inicio de un archivo y los emojis compuestos no se señalan.
 
+### Test Radar
+
+`Ctrl+Alt+Q` (o *Herramientas › Test Radar*) lanza los tests del proyecto con el comando que encuentra (`cargo test`, `pytest`, `go test`, Jest, Vitest) o el tuyo, y los lee mientras pasan. Cada ejecución se guarda en tu ordenador (las 60 últimas): una franja las muestra, en verde lo que pasó y en rojo lo que falló, y cada test tiene su historial en puntos. Señala el test que **acaba de romperse**, el **inestable** (pasó y falló con el mismo código —mismo commit, mismos cambios— o cambia sin parar) y los **más lentos** (duración mediana, con pytest, Go, Jest y Vitest). Elige un test para ver cuántas veces falló y su último fallo; un clic en un `archivo:línea` del fallo lo abre en el editor. Si el comando no da ningún test (el proyecto no compila), se muestra el final de su salida.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

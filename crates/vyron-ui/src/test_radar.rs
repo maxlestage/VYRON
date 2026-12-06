@@ -1,0 +1,817 @@
+//! Test Radar: the tests of the project run from here, read as they pass,
+//! and kept run after run: what broke, what is slow, what is flaky
+//! (`vyron-insight`).
+
+use crate::code_playground::took;
+use crate::look::Palette;
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_insight::test_radar::{Event, History, Outcome, Run, Stats};
+
+/// Which tests the list shows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Filter {
+    /// Every test.
+    #[default]
+    All,
+    /// Those that failed last.
+    Failed,
+    /// Those that pass or fail by chance.
+    Flaky,
+    /// The slowest first.
+    Slow,
+}
+
+/// A run going.
+struct Going {
+    events: Receiver<Event>,
+    cancel: Arc<AtomicBool>,
+    /// Passed, failed, skipped so far, and the last line read.
+    progress: (usize, usize, usize, String),
+}
+
+/// The Test Radar window.
+#[derive(Default)]
+pub struct TestRadarState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The project.
+    pub root: Option<PathBuf>,
+    /// The command that runs the tests.
+    pub command: String,
+    /// The commands found in the project.
+    pub found: Vec<String>,
+    /// The runs kept, oldest first.
+    pub runs: Vec<Run>,
+    /// The tests across the runs.
+    pub stats: Vec<Stats>,
+    /// Which tests the list shows.
+    pub filter: Filter,
+    /// Only the tests whose name holds this.
+    pub find: String,
+    /// The test chosen, by its key.
+    pub selected: Option<String>,
+    /// Whether forgetting the history waits for a second click.
+    pub clearing: bool,
+    going: Option<Going>,
+}
+
+impl TestRadarState {
+    /// Whether the tests are running.
+    pub fn running(&self) -> bool {
+        self.going.is_some()
+    }
+
+    fn set_runs(&mut self, runs: Vec<Run>) {
+        self.stats = vyron_insight::test_radar::analyse(&runs);
+        self.runs = runs;
+    }
+
+    /// The tests the list shows.
+    fn shown(&self) -> Vec<&Stats> {
+        let find = self.find.to_lowercase();
+        let mut out: Vec<&Stats> = self
+            .stats
+            .iter()
+            .filter(|s| find.is_empty() || s.name.to_lowercase().contains(&find))
+            .filter(|s| match self.filter {
+                Filter::All | Filter::Slow => true,
+                Filter::Failed => s.last == Outcome::Failed,
+                Filter::Flaky => s.flaky,
+            })
+            .collect();
+        match self.filter {
+            Filter::Slow => {
+                out.retain(|s| s.median_ms.is_some());
+                out.sort_by_key(|s| std::cmp::Reverse(s.median_ms));
+            }
+            // What needs care first.
+            _ => out.sort_by_key(|s| (!(s.last == Outcome::Failed), !s.broke, !s.flaky)),
+        }
+        out
+    }
+}
+
+/// What the window asks the workbench to do.
+#[derive(Default)]
+struct Asked {
+    run: bool,
+    stop: bool,
+    clear: bool,
+    goto: Option<(PathBuf, usize)>,
+}
+
+impl Workbench {
+    /// Where the runs of the projects are kept, when VYRON keeps files.
+    fn test_history(&self) -> Option<History> {
+        let paths = self.paths.as_ref()?;
+        let root = self.test_radar.root.as_ref()?;
+        Some(History::of(&paths.state.with_file_name("test-radar"), root))
+    }
+
+    /// Opens Test Radar on the project.
+    pub(crate) fn show_test_radar(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root != self.test_radar.root {
+            self.stop_tests();
+            let state = &mut self.test_radar;
+            state.root = root.clone();
+            state.selected = None;
+            state.found = root
+                .as_deref()
+                .map(vyron_insight::test_radar::suggest)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|s| s.command)
+                .collect();
+            state.command = state.found.first().cloned().unwrap_or_default();
+            let runs = self.test_history().map(|h| h.read()).unwrap_or_default();
+            if let Some(last) = runs.last()
+                && !last.command.is_empty()
+            {
+                self.test_radar.command = last.command.clone();
+            }
+            self.test_radar.set_runs(runs);
+        }
+        self.test_radar.open = true;
+    }
+
+    /// Runs the tests with the command chosen.
+    pub(crate) fn run_tests(&mut self) {
+        self.stop_tests();
+        let Some(root) = self.test_radar.root.clone() else {
+            return;
+        };
+        let command = self.test_radar.command.trim().to_owned();
+        if command.is_empty() {
+            return;
+        }
+        let cancel = Arc::new(AtomicBool::new(false));
+        let events = vyron_insight::test_radar::start(root, command, cancel.clone());
+        self.test_radar.going = Some(Going {
+            events,
+            cancel,
+            progress: (0, 0, 0, String::new()),
+        });
+    }
+
+    fn stop_tests(&mut self) {
+        if let Some(g) = &self.test_radar.going {
+            g.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Takes what the run read.
+    pub(crate) fn test_radar_poll(&mut self) {
+        let Some(going) = &mut self.test_radar.going else {
+            return;
+        };
+        let mut done = None;
+        while let Ok(e) = going.events.try_recv() {
+            match e {
+                Event::Progress(p, f, s, line) => going.progress = (p, f, s, line),
+                Event::Done(run) => done = Some(*run),
+            }
+        }
+        if let Some(ctx) = self.repaint.get() {
+            ctx.request_repaint_after(Duration::from_millis(150));
+        }
+        let Some(run) = done else {
+            return;
+        };
+        self.test_radar.going = None;
+        let t = self.strings();
+        if !run.stopped {
+            self.say(
+                Level::Info,
+                fill(
+                    t.tr_done,
+                    &[&run.count(Outcome::Passed), &run.count(Outcome::Failed)],
+                ),
+            );
+        }
+        if let Some(history) = self.test_history()
+            && let Err(e) = history.add(&run)
+        {
+            self.say(Level::Error, e.to_string());
+        }
+        let mut runs = std::mem::take(&mut self.test_radar.runs);
+        runs.push(run);
+        let skip = runs
+            .len()
+            .saturating_sub(vyron_insight::test_radar::MOST_RUNS);
+        runs.drain(..skip);
+        self.test_radar.set_runs(runs);
+    }
+
+    fn act_on_tests(&mut self, asked: Asked) {
+        if asked.stop {
+            self.stop_tests();
+        }
+        if asked.run {
+            self.run_tests();
+        }
+        if asked.clear {
+            if let Some(history) = self.test_history()
+                && let Err(e) = history.clear()
+            {
+                self.say(Level::Error, e.to_string());
+            }
+            self.test_radar.set_runs(Vec::new());
+            self.test_radar.selected = None;
+        }
+        if let Some((rel, line)) = asked.goto
+            && let Some(root) = self.test_radar.root.clone()
+        {
+            self.test_radar.open = false;
+            self.open_at(root.join(rel), line.saturating_sub(1), 0);
+        }
+    }
+}
+
+/// The colour of an outcome.
+fn colour(outcome: Option<Outcome>, colors: &Palette) -> Color32 {
+    match outcome {
+        Some(Outcome::Passed) => colors.success,
+        Some(Outcome::Failed) => colors.error,
+        Some(Outcome::Skipped) => colors.text_muted,
+        None => colors.border,
+    }
+}
+
+/// When a run was, as `2026-12-06 14:03`.
+fn when(at: i64) -> String {
+    let z = jiff::Timestamp::from_second(at)
+        .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
+        .to_zoned_datetime(jiff::tz::TimeZone::system());
+    format!(
+        "{:04}-{:02}-{:02} {:02}:{:02}",
+        z.year(),
+        z.month(),
+        z.day(),
+        z.hour(),
+        z.minute()
+    )
+}
+
+/// The window of Test Radar.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.test_radar.open {
+        return;
+    }
+    let mut asked = Asked::default();
+    let subtitle = if wb.test_radar.runs.is_empty() {
+        String::new()
+    } else {
+        fill(
+            t.tr_summary,
+            &[&wb.test_radar.stats.len(), &wb.test_radar.runs.len()],
+        )
+    };
+    let state = &mut wb.test_radar;
+    let header = modal::show(
+        ctx,
+        "vyron-test-radar",
+        t,
+        colors,
+        (crate::icons::PASS, t.tr_title, &subtitle),
+        (1200.0, 760.0),
+        None,
+        |ui| {
+            if state.root.is_none() {
+                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                return;
+            }
+            ui.label(
+                RichText::new(t.tr_intro)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.add_space(6.0);
+            command_row(ui, state, t, colors, &mut asked);
+            if state.command.trim().is_empty() && state.found.is_empty() {
+                ui.label(
+                    RichText::new(t.tr_no_command)
+                        .size(12.0)
+                        .color(colors.warning),
+                );
+            }
+            ui.add_space(6.0);
+            if let Some(g) = &state.going {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    let (p, f, s, _) = &g.progress;
+                    ui.label(
+                        RichText::new(fill(t.tr_running, &[p, f, s])).color(if *f > 0 {
+                            colors.error
+                        } else {
+                            colors.text
+                        }),
+                    );
+                });
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(&g.progress.3)
+                            .monospace()
+                            .size(11.5)
+                            .color(colors.text_muted),
+                    )
+                    .truncate(),
+                );
+                ui.add_space(4.0);
+            }
+            let Some(last) = state.runs.last() else {
+                if state.going.is_none() {
+                    ui.add_space(12.0);
+                    ui.label(RichText::new(t.tr_never).color(colors.text_muted));
+                }
+                return;
+            };
+            tiles(
+                ui,
+                last,
+                state.stats.iter().filter(|s| s.flaky).count(),
+                t,
+                colors,
+            );
+            ui.add_space(6.0);
+            strip(ui, &state.runs, t, colors);
+            ui.add_space(6.0);
+            if last.results.is_empty() {
+                ui.label(RichText::new(t.tr_no_tests).color(colors.warning));
+                Frame::new()
+                    .fill(colors.background)
+                    .corner_radius(8)
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ScrollArea::vertical()
+                            .id_salt("vyron-tests-tail")
+                            .auto_shrink([false, true])
+                            .stick_to_bottom(true)
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(&last.tail).monospace().size(11.5));
+                            });
+                    });
+                return;
+            }
+            filters(ui, state, t, colors, &mut asked);
+            ui.add_space(4.0);
+            let avail = ui.available_size();
+            let side = 420.0_f32.min(avail.x * 0.42);
+            let mut pick = None;
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(avail.x - side - 12.0);
+                    ui.set_max_height(avail.y);
+                    list(ui, state, t, colors, &mut pick);
+                });
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.set_width(side);
+                    let chosen = state
+                        .selected
+                        .as_ref()
+                        .and_then(|k| state.stats.iter().find(|s| &s.key() == k));
+                    detail(ui, chosen, state.root.as_deref(), t, colors, &mut asked);
+                });
+            });
+            if let Some(k) = pick {
+                state.selected = Some(k);
+            }
+        },
+    );
+    if header.close && asked.goto.is_none() {
+        wb.test_radar.open = false;
+        wb.focus_editor = true;
+    }
+    wb.act_on_tests(asked);
+}
+
+/// The command, the commands found, and the button that runs them.
+fn command_row(
+    ui: &mut Ui,
+    state: &mut TestRadarState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        let name = ui.label(RichText::new(t.tr_command).color(colors.text_muted));
+        let running = state.running();
+        let width = ui.available_width() - 200.0 - if state.found.len() > 1 { 40.0 } else { 0.0 };
+        let edit = ui.add_enabled(
+            !running,
+            egui::TextEdit::singleline(&mut state.command)
+                .font(egui::TextStyle::Monospace)
+                .desired_width(width.max(200.0)),
+        );
+        let edit = edit.labelled_by(name.id);
+        if edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !running {
+            asked.run = true;
+        }
+        if state.found.len() > 1 {
+            egui::ComboBox::from_id_salt("vyron-tests-found")
+                .selected_text("")
+                .width(24.0)
+                .show_ui(ui, |ui| {
+                    for c in &state.found {
+                        if ui.selectable_label(state.command == *c, c).clicked() {
+                            state.command = c.clone();
+                        }
+                    }
+                });
+        }
+        if running {
+            if ui
+                .button(format!("{}  {}", crate::icons::STOP, t.tr_stop))
+                .clicked()
+            {
+                asked.stop = true;
+            }
+        } else if ui
+            .add_enabled(
+                !state.command.trim().is_empty(),
+                egui::Button::new(format!("{}  {}", crate::icons::PLAY, t.tr_run)),
+            )
+            .clicked()
+        {
+            asked.run = true;
+        }
+    });
+}
+
+/// A figure and what it is.
+fn tile(ui: &mut Ui, width: f32, label: &str, value: String, colour: Color32, colors: &Palette) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(width - 20.0);
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(label).size(11.0).color(colors.text_muted))
+                        .truncate(),
+                );
+                ui.label(RichText::new(value).size(18.0).strong().color(colour));
+            });
+        });
+}
+
+/// The figures of the last run.
+fn tiles(ui: &mut Ui, last: &Run, flaky: usize, t: &Strings, colors: &Palette) {
+    let width = ((ui.available_width() - 5.0 * 8.0) / 6.0).max(110.0);
+    let failed = last.count(Outcome::Failed);
+    let mut duration = took(t, Duration::from_millis(last.took_ms));
+    if last.stopped {
+        duration = format!("{duration} ({})", t.tr_stopped);
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        tile(
+            ui,
+            width,
+            t.tr_tests,
+            last.results.len().to_string(),
+            colors.text,
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.tr_passed,
+            last.count(Outcome::Passed).to_string(),
+            colors.success,
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.tr_failed,
+            failed.to_string(),
+            if failed > 0 {
+                colors.error
+            } else {
+                colors.text_muted
+            },
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.tr_skipped,
+            last.count(Outcome::Skipped).to_string(),
+            colors.text_muted,
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.tr_flaky,
+            flaky.to_string(),
+            if flaky > 0 {
+                colors.warning
+            } else {
+                colors.text_muted
+            },
+            colors,
+        );
+        tile(ui, width, t.tr_took, duration, colors.text, colors);
+    });
+}
+
+/// The runs, one bar each: green for what passed, red for what failed.
+fn strip(ui: &mut Ui, runs: &[Run], t: &Strings, colors: &Palette) {
+    let height = 30.0;
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::hover());
+    let n = vyron_insight::test_radar::MOST_RUNS as f32;
+    let step = rect.width() / n;
+    let painter = ui.painter_at(rect);
+    let start = runs
+        .len()
+        .saturating_sub(vyron_insight::test_radar::MOST_RUNS);
+    for (i, run) in runs[start..].iter().enumerate() {
+        let x = rect.left() + i as f32 * step;
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(x + 1.0, rect.top()),
+            egui::vec2((step - 2.0).max(2.0), height),
+        );
+        let (p, f) = (run.count(Outcome::Passed), run.count(Outcome::Failed));
+        let total = (p + f).max(1) as f32;
+        painter.rect_filled(bar, 3.0, colors.background);
+        if p + f == 0 {
+            painter.rect_filled(bar.shrink(1.0), 3.0, colors.warning.gamma_multiply(0.5));
+        } else {
+            let red = bar.height() * f as f32 / total;
+            let red = if f > 0 { red.max(3.0) } else { 0.0 };
+            let top = egui::Rect::from_min_max(bar.min, egui::pos2(bar.max.x, bar.min.y + red));
+            let bottom = egui::Rect::from_min_max(egui::pos2(bar.min.x, bar.min.y + red), bar.max);
+            painter.rect_filled(bottom, 3.0, colors.success.gamma_multiply(0.8));
+            if f > 0 {
+                painter.rect_filled(top, 3.0, colors.error);
+            }
+        }
+        let id = ui.scope_id().with(("vyron-tests-run", i));
+        let r = ui.interact(bar, id, Sense::hover());
+        r.on_hover_text(fill(
+            t.tr_run_at,
+            &[
+                &when(run.at),
+                &p,
+                &f,
+                &took(t, Duration::from_millis(run.took_ms)),
+            ],
+        ));
+    }
+}
+
+/// The filters, the search, and forgetting the history.
+fn filters(
+    ui: &mut Ui,
+    state: &mut TestRadarState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        for (value, label) in [
+            (Filter::All, t.tr_all),
+            (Filter::Failed, t.tr_failed),
+            (Filter::Flaky, t.tr_flaky),
+            (Filter::Slow, t.tr_slow),
+        ] {
+            if ui.selectable_label(state.filter == value, label).clicked() {
+                state.filter = value;
+            }
+        }
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut state.find)
+                .hint_text(t.tr_find)
+                .desired_width(220.0),
+        );
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let text = if state.clearing {
+                RichText::new(t.tr_clear_sure).color(colors.error)
+            } else {
+                RichText::new(t.tr_clear).color(colors.text_muted)
+            };
+            if ui.small_button(text).clicked() {
+                if state.clearing {
+                    asked.clear = true;
+                }
+                state.clearing = !state.clearing;
+            }
+        });
+    });
+}
+
+/// Dots, one per run, oldest first.
+fn dots(ui: &mut Ui, outcomes: &[Option<Outcome>], most: usize, size: f32, colors: &Palette) {
+    let shown = &outcomes[outcomes.len().saturating_sub(most)..];
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(most as f32 * (size + 2.0), size), Sense::hover());
+    let right = rect.right();
+    for (i, o) in shown.iter().rev().enumerate() {
+        let x = right - (i as f32 + 0.5) * (size + 2.0);
+        ui.painter().circle_filled(
+            egui::pos2(x, rect.center().y),
+            size / 2.0,
+            colour(*o, colors),
+        );
+    }
+}
+
+/// The tests, those that need care first.
+fn list(
+    ui: &mut Ui,
+    state: &TestRadarState,
+    t: &Strings,
+    colors: &Palette,
+    pick: &mut Option<String>,
+) {
+    let shown = state.shown();
+    ScrollArea::vertical()
+        .id_salt("vyron-tests-list")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for s in shown {
+                let key = s.key();
+                let on = state.selected.as_deref() == Some(key.as_str());
+                let row = Frame::new()
+                    .fill(if on {
+                        colors.selection
+                    } else {
+                        colors.background
+                    })
+                    .corner_radius(6)
+                    .inner_margin(Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            let (r, _) =
+                                ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
+                            ui.painter().circle_filled(
+                                r.center(),
+                                4.0,
+                                colour(Some(s.last), colors),
+                            );
+                            ui.vertical(|ui| {
+                                ui.horizontal(|ui| {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&s.name).monospace().size(12.5),
+                                        )
+                                        .truncate()
+                                        .sense(Sense::click()),
+                                    );
+                                    if s.broke {
+                                        chip(ui, t.tr_broke_chip, colors.error, colors);
+                                    }
+                                    if s.flaky {
+                                        chip(ui, t.tr_flaky_chip, colors.warning, colors);
+                                    }
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new(&s.suite).size(11.0).color(colors.text_muted),
+                                    );
+                                    ui.with_layout(
+                                        egui::Layout::right_to_left(egui::Align::Center),
+                                        |ui| {
+                                            if let Some(ms) = s.median_ms {
+                                                ui.label(
+                                                    RichText::new(took(
+                                                        t,
+                                                        Duration::from_millis(ms),
+                                                    ))
+                                                    .size(11.0)
+                                                    .color(colors.text_muted),
+                                                );
+                                            }
+                                            dots(ui, &s.outcomes, 20, 7.0, colors);
+                                        },
+                                    );
+                                });
+                            });
+                        });
+                    });
+                let r = ui.interact(
+                    row.response.rect,
+                    ui.scope_id().with(("vyron-test", &key)),
+                    Sense::click(),
+                );
+                if r.clicked() {
+                    *pick = Some(key);
+                }
+                ui.add_space(3.0);
+            }
+        });
+}
+
+/// The test chosen: its history, how long it takes, its last failure.
+fn detail(
+    ui: &mut Ui,
+    chosen: Option<&Stats>,
+    root: Option<&std::path::Path>,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let Some(s) = chosen else {
+        ui.add_space(8.0);
+        ui.label(RichText::new(t.tr_pick).size(12.0).color(colors.text_muted));
+        return;
+    };
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(&s.name).monospace().strong().size(14.0)).wrap());
+            ui.label(RichText::new(&s.suite).size(11.5).color(colors.text_muted));
+            ui.add_space(6.0);
+            dots(ui, &s.outcomes, 30, 10.0, colors);
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new(fill(t.tr_failed_of, &[&s.failures, &s.runs]))
+                    .size(12.0)
+                    .color(colors.text),
+            );
+            if let Some(ms) = s.median_ms {
+                ui.label(
+                    RichText::new(fill(t.tr_median, &[&took(t, Duration::from_millis(ms))]))
+                        .size(12.0)
+                        .color(colors.text),
+                );
+            }
+            if s.flaky {
+                ui.add_space(4.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(t.tr_flaky_why)
+                            .size(12.0)
+                            .color(colors.warning),
+                    )
+                    .wrap(),
+                );
+            }
+            ui.add_space(8.0);
+            if s.message.is_empty() {
+                ui.label(
+                    RichText::new(t.tr_never_failed)
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+                return;
+            }
+            ui.label(
+                RichText::new(t.tr_last_failure)
+                    .size(11.5)
+                    .color(colors.text_muted),
+            );
+            if let Some(root) = root {
+                for (rel, line) in vyron_insight::test_radar::places(&s.message, root)
+                    .into_iter()
+                    .take(6)
+                {
+                    let link = ui
+                        .add(
+                            egui::Label::new(
+                                RichText::new(format!("{}:{line}", rel.display()))
+                                    .monospace()
+                                    .size(12.0)
+                                    .color(colors.accent),
+                            )
+                            .sense(Sense::click()),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if link.clicked() {
+                        asked.goto = Some((rel, line));
+                    }
+                }
+            }
+            ScrollArea::both()
+                .id_salt("vyron-tests-failure")
+                .max_height(ui.available_height())
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(&s.message)
+                            .monospace()
+                            .size(11.5)
+                            .color(colors.error),
+                    );
+                });
+        });
+}

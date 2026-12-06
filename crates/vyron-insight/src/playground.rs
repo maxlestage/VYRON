@@ -271,7 +271,7 @@ fn text_of(kept: &Kept) -> String {
 }
 
 /// Stops a program and every program it started.
-fn kill_tree(child: &mut std::process::Child) {
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
     let pid = child.id().to_string();
     if cfg!(unix) {
         // It leads a process group of its own: the whole group goes.

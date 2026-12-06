@@ -234,6 +234,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+I` (or *Tools › Unicode Guard*) reads the whole project for the characters that are not what they look like. Bidirectional controls (*Trojan Source*: the code shown is not the code run) are critical; invisible characters (zero width space, joiners, soft hyphen…) and Cyrillic or Greek letters slipped into a Latin word (a Cyrillic `а` in `pаssword`) are high; no-break and typographic spaces and control characters are low. Each finding shows its place, its code point and name, and its line with the character made visible; a click opens the file there. *Fix* takes the character out or writes the right letter or a normal space, for one finding, a file or all of them; files open with unsaved changes are left alone. Text written in Cyrillic or Greek, a byte order mark at the start of a file and composed emoji are not reported.
 
+### Test Radar
+
+`Ctrl+Alt+Q` (or *Tools › Test Radar*) runs the tests of the project with the command it finds (`cargo test`, `pytest`, `go test`, Jest, Vitest) or yours, and reads them as they pass. Each run is kept on your computer (the last 60): a strip shows them, green for what passed and red for what failed, and each test has its history in dots. It points out the test that **just broke**, the **flaky** one (it passed and failed on the same code — same commit, same changes — or keeps changing) and the **slowest** (median time, from pytest, Go, Jest and Vitest). Pick a test to see how often it failed and its last failure; a click on a `file:line` of the failure opens it in the editor. If the command gives no test (the project does not build), the end of its output shows.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

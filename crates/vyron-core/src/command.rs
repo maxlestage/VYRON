@@ -250,6 +250,8 @@ pub enum CommandId {
     ShowCodePlayground,
     /// Opens Unicode Guard: the characters of the code that are not what they\nlook like.
     ShowUnicodeGuard,
+    /// Opens Test Radar: the tests of the project run, read and kept run after\nrun.
+    ShowTestRadar,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -334,7 +336,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 150] = [
+    pub const ALL: [CommandId; 151] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -447,6 +449,7 @@ impl CommandId {
         CommandId::ShowWorkJournal,
         CommandId::ShowCodePlayground,
         CommandId::ShowUnicodeGuard,
+        CommandId::ShowTestRadar,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -602,6 +605,7 @@ impl CommandId {
             CommandId::ShowWorkJournal => "tools.work_journal",
             CommandId::ShowCodePlayground => "tools.code_playground",
             CommandId::ShowUnicodeGuard => "tools.unicode_guard",
+            CommandId::ShowTestRadar => "tools.test_radar",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -710,6 +714,7 @@ impl CommandId {
             CommandId::ShowWorkJournal => "Mod+Alt+A",
             CommandId::ShowCodePlayground => "Mod+Alt+X",
             CommandId::ShowUnicodeGuard => "Mod+Alt+I",
+            CommandId::ShowTestRadar => "Mod+Alt+Q",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

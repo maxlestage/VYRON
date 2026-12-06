@@ -222,6 +222,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::work_journal::window(wb, &ctx, t, &colors);
     crate::code_playground::window(wb, &ctx, t, &colors);
     crate::unicode_guard::window(wb, &ctx, t, &colors);
+    crate::test_radar::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -485,6 +486,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowWorkJournal,
             CommandId::ShowCodePlayground,
             CommandId::ShowUnicodeGuard,
+            CommandId::ShowTestRadar,
         ] {
             item(ui, wb, t, c);
         }
