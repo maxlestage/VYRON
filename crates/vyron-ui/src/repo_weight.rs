@@ -1,0 +1,811 @@
+//! Repo Weight: what makes the Git repository heavy, its whole history
+//! counted, and what to do about it (`vyron-insight`).
+
+use crate::look::Palette;
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_insight::observatory::bytes;
+use vyron_insight::repo_weight::{Advice, File, Share, Weight};
+
+/// The tabs of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// The heaviest files.
+    #[default]
+    Files,
+    /// What each kind of file weighs.
+    Kinds,
+    /// What each folder weighs.
+    Folders,
+    /// What could make the repository lighter.
+    Advice,
+}
+
+/// Which files are listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Only {
+    /// All of them.
+    #[default]
+    All,
+    /// Those deleted from the code.
+    Gone,
+    /// Those that are not text.
+    Binary,
+    /// Those built or downloaded.
+    Generated,
+}
+
+/// What a reading brings back.
+enum Read {
+    /// The repository read.
+    Weight(Box<Weight>),
+    /// The folder is in no repository.
+    NoRepo,
+    /// `git gc` ran: its error, if any.
+    Packed(Result<(), String>),
+}
+
+/// The Repo Weight window.
+#[derive(Default)]
+pub struct RepoWeightState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The folder read.
+    pub root: Option<PathBuf>,
+    /// What was read.
+    pub data: Option<Weight>,
+    /// Whether the folder is in no repository.
+    pub no_repo: bool,
+    /// The tab shown.
+    pub tab: Tab,
+    /// Which files are listed.
+    pub only: Only,
+    /// Only the paths holding this.
+    pub find: String,
+    /// The file whose details are shown.
+    pub selected: Option<String>,
+    /// What `.git` took before `git gc`.
+    packing: Option<u64>,
+    job: Option<(Receiver<Read>, Arc<AtomicBool>)>,
+}
+
+impl RepoWeightState {
+    /// Whether the repository is being read.
+    pub fn reading(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// The files listed.
+    fn shown(&self) -> Vec<&File> {
+        let Some(data) = &self.data else {
+            return Vec::new();
+        };
+        let find = self.find.to_lowercase();
+        data.files
+            .iter()
+            .filter(|f| match self.only {
+                Only::All => true,
+                Only::Gone => f.now.is_none(),
+                Only::Binary => f.binary,
+                Only::Generated => f.generated,
+            })
+            .filter(|f| find.is_empty() || f.path.to_lowercase().contains(&find))
+            .collect()
+    }
+}
+
+/// What the window asks the workbench to do.
+#[derive(Default)]
+struct Asked {
+    copy: Option<String>,
+    gc: bool,
+    open: Option<String>,
+}
+
+impl Workbench {
+    /// Opens Repo Weight and reads the repository.
+    pub(crate) fn show_repo_weight(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root != self.repo_weight.root {
+            self.repo_weight.data = None;
+            self.repo_weight.selected = None;
+            self.repo_weight.no_repo = false;
+        }
+        self.repo_weight.root = root;
+        self.repo_weight.open = true;
+        self.read_weight(false);
+    }
+
+    /// Reads the repository again; packs it first when `gc`.
+    fn read_weight(&mut self, gc: bool) {
+        if let Some((_, cancel)) = self.repo_weight.job.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let Some(root) = self.repo_weight.root.clone() else {
+            return;
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-repo-weight".into())
+            .spawn(move || {
+                if gc {
+                    let done = match vyron_git::Repo::discover(&root) {
+                        Some(repo) => repo.gc().map(|_| ()).map_err(|e| e.to_string()),
+                        None => Err(String::new()),
+                    };
+                    let _ = tx.send(Read::Packed(done));
+                }
+                let read = match vyron_insight::repo_weight::scan(&root, &stop) {
+                    Some(w) => Read::Weight(Box::new(w)),
+                    None if stop.load(Ordering::Relaxed) => return,
+                    None => Read::NoRepo,
+                };
+                let _ = tx.send(read);
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        self.repo_weight.job = Some((rx, cancel));
+    }
+
+    /// Takes what the reading found.
+    pub(crate) fn repo_weight_poll(&mut self) {
+        let mut done = Vec::new();
+        if let Some((rx, _)) = &self.repo_weight.job {
+            while let Ok(r) = rx.try_recv() {
+                done.push(r);
+            }
+        }
+        let t = self.strings();
+        for r in done {
+            match r {
+                Read::Packed(Err(e)) => {
+                    self.repo_weight.packing = None;
+                    self.say(Level::Error, format!("git gc: {e}"));
+                }
+                Read::Packed(Ok(())) => {}
+                Read::NoRepo => {
+                    self.repo_weight.job = None;
+                    self.repo_weight.no_repo = true;
+                    self.repo_weight.data = None;
+                }
+                Read::Weight(w) => {
+                    self.repo_weight.job = None;
+                    self.repo_weight.no_repo = false;
+                    if let Some(before) = self.repo_weight.packing.take() {
+                        self.say(
+                            Level::Info,
+                            fill(t.rw_gc_done, &[&bytes(before), &bytes(w.git_dir)]),
+                        );
+                    }
+                    self.repo_weight.data = Some(*w);
+                }
+            }
+        }
+    }
+}
+
+/// The window of Repo Weight.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.repo_weight.open {
+        return;
+    }
+    let mut asked = Asked::default();
+    let subtitle = match &wb.repo_weight.data {
+        Some(d) => fill(t.rw_summary, &[&bytes(d.git_dir), &d.commits]),
+        None => String::new(),
+    };
+    let state = &mut wb.repo_weight;
+    let reading = state.reading();
+    let header = modal::show(
+        ctx,
+        "vyron-repo-weight",
+        t,
+        colors,
+        (crate::icons::DATABASE, t.rw_title, &subtitle),
+        (1100.0, 760.0),
+        Some(t.pw_refresh),
+        |ui| {
+            if state.root.is_none() {
+                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                return;
+            }
+            ui.label(
+                RichText::new(t.rw_intro)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.add_space(6.0);
+            if state.no_repo {
+                ui.label(RichText::new(t.rw_no_repo).color(colors.text_muted));
+                return;
+            }
+            let Some(data) = &state.data else {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(RichText::new(t.rw_reading).color(colors.text_muted));
+                });
+                return;
+            };
+            tiles(ui, data, t, colors);
+            if data.shallow {
+                ui.label(RichText::new(t.rw_shallow).size(11.5).color(colors.warning));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let advice = fill(t.rw_advice, &[&data.advice.len()]);
+                for (tab, label) in [
+                    (Tab::Files, t.rw_files),
+                    (Tab::Kinds, t.rw_kinds),
+                    (Tab::Folders, t.rw_folders),
+                    (Tab::Advice, advice.as_str()),
+                ] {
+                    if ui.selectable_label(state.tab == tab, label).clicked() {
+                        state.tab = tab;
+                    }
+                }
+                if reading {
+                    ui.spinner();
+                }
+            });
+            ui.separator();
+            match state.tab {
+                Tab::Files => {
+                    files_tab(ui, state, t, colors, &mut asked);
+                }
+                Tab::Kinds => shares(ui, "kinds", &data.kinds, t.rw_no_ext, t, colors),
+                Tab::Folders => shares(ui, "folders", &data.folders, t.rw_root, t, colors),
+                Tab::Advice => advice_tab(ui, data, reading, t, colors, &mut asked),
+            }
+        },
+    );
+    if header.refresh {
+        wb.read_weight(false);
+    }
+    if let Some(text) = asked.copy {
+        ctx.copy_text(text);
+        wb.say(Level::Info, t.rw_copied.to_owned());
+    }
+    if asked.gc {
+        wb.repo_weight.packing = wb.repo_weight.data.as_ref().map(|d| d.git_dir);
+        wb.read_weight(true);
+    }
+    if let Some(path) = asked.open
+        && let Some(root) = wb.repo_weight.data.as_ref().map(|d| d.root.clone())
+    {
+        wb.repo_weight.open = false;
+        wb.open_at(root.join(path), 0, 0);
+        return;
+    }
+    if header.close {
+        wb.repo_weight.open = false;
+        if let Some((_, cancel)) = wb.repo_weight.job.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        wb.focus_editor = true;
+    }
+}
+
+/// A figure and what it is.
+fn tile(ui: &mut Ui, width: f32, label: &str, value: String, colour: Color32, colors: &Palette) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(width - 20.0);
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(label).size(11.0).color(colors.text_muted))
+                        .truncate(),
+                );
+                ui.label(RichText::new(value).size(18.0).strong().color(colour));
+            });
+        });
+}
+
+/// The weights at a glance.
+fn tiles(ui: &mut Ui, data: &Weight, t: &Strings, colors: &Palette) {
+    let width = ((ui.available_width() - 5.0 * 8.0) / 6.0).max(110.0);
+    let gone = if data.history > 0 && data.gone * 5 >= data.history {
+        colors.warning
+    } else {
+        colors.text
+    };
+    let loose = if data.loose >= 300 {
+        colors.warning
+    } else {
+        colors.text
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        tile(
+            ui,
+            width,
+            t.rw_git_dir,
+            bytes(data.git_dir),
+            colors.accent,
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.rw_history,
+            bytes(data.history),
+            colors.text,
+            colors,
+        );
+        tile(ui, width, t.rw_head, bytes(data.head), colors.text, colors);
+        tile(ui, width, t.rw_gone, bytes(data.gone), gone, colors);
+        tile(
+            ui,
+            width,
+            t.rw_commits,
+            data.commits.to_string(),
+            colors.text,
+            colors,
+        );
+        tile(ui, width, t.rw_loose, data.loose.to_string(), loose, colors);
+    });
+}
+
+/// A bar as long as `part` is of `whole`.
+fn bar(ui: &mut Ui, width: f32, part: u64, whole: u64, colour: Color32, colors: &Palette) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(width, 6.0), Sense::hover());
+    ui.painter().rect_filled(r, 3.0, colors.background);
+    if whole > 0 {
+        let share = (part as f32 / whole as f32).clamp(0.0, 1.0);
+        let mut fill = r;
+        fill.set_width((r.width() * share).max(2.0));
+        ui.painter().rect_filled(fill, 3.0, colour);
+    }
+}
+
+/// How many files are listed at most.
+const LISTED: usize = 300;
+
+/// The heaviest files, and the details of the one picked.
+fn files_tab(
+    ui: &mut Ui,
+    state: &mut RepoWeightState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        for (value, label) in [
+            (Only::All, t.rw_all),
+            (Only::Gone, t.rw_only_gone),
+            (Only::Binary, t.rw_only_binary),
+            (Only::Generated, t.rw_only_generated),
+        ] {
+            if ui.selectable_label(state.only == value, label).clicked() {
+                state.only = value;
+            }
+        }
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut state.find)
+                .hint_text(t.rw_find)
+                .desired_width(220.0),
+        );
+    });
+    ui.add_space(4.0);
+    let shown = state.shown();
+    let top = shown.first().map_or(0, |f| f.disk);
+    let mut pick = None;
+    let detail_width = if state.selected.is_some() { 330.0 } else { 0.0 };
+    ui.horizontal_top(|ui| {
+        let list_width = ui.available_width() - detail_width;
+        ui.vertical(|ui| {
+            ui.set_width(list_width);
+            ScrollArea::vertical()
+                .id_salt("vyron-weight-files")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for f in shown.iter().take(LISTED) {
+                        let picked = state.selected.as_deref() == Some(f.path.as_str());
+                        if file_row(ui, f, top, picked, t, colors) {
+                            pick = Some(f.path.clone());
+                        }
+                    }
+                    if shown.len() > LISTED {
+                        ui.label(
+                            RichText::new(fill(t.rw_more, &[&(shown.len() - LISTED)]))
+                                .size(11.5)
+                                .color(colors.text_muted),
+                        );
+                    }
+                });
+        });
+        if let Some(path) = &state.selected
+            && let Some(f) = state
+                .data
+                .as_ref()
+                .and_then(|d| d.files.iter().find(|f| &f.path == path))
+        {
+            ui.vertical(|ui| {
+                ui.set_width(detail_width - 8.0);
+                detail(ui, f, t, colors, asked);
+            });
+        }
+    });
+    if let Some(p) = pick {
+        state.selected = if state.selected.as_deref() == Some(p.as_str()) {
+            None
+        } else {
+            Some(p)
+        };
+    }
+}
+
+/// One file: its path, its marks, its weight. True when clicked.
+fn file_row(ui: &mut Ui, f: &File, top: u64, picked: bool, t: &Strings, colors: &Palette) -> bool {
+    let fill = if picked {
+        crate::look::mix(colors.surface, colors.accent, 0.18)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let inner = Frame::new()
+        .fill(fill)
+        .corner_radius(6)
+        .inner_margin(Margin::symmetric(6, 3))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                let colour = if f.now.is_none() {
+                    colors.warning
+                } else {
+                    colors.accent
+                };
+                bar(ui, 90.0, f.disk, top, colour, colors);
+                ui.add_sized(
+                    [72.0, 16.0],
+                    egui::Label::new(
+                        RichText::new(bytes(f.disk))
+                            .monospace()
+                            .size(12.0)
+                            .color(colors.text),
+                    ),
+                );
+                let path = RichText::new(&f.path).monospace().size(12.0);
+                let path = if f.now.is_none() {
+                    path.color(colors.text_muted).strikethrough()
+                } else {
+                    path.color(colors.text)
+                };
+                ui.add(egui::Label::new(path).truncate().selectable(false));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    marks(ui, f, t, colors);
+                });
+            });
+        });
+    let r = ui
+        .interact(
+            inner.response.rect,
+            ui.make_persistent_id(("weight-file", &f.path)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, picked, f.path.clone()));
+    r.clicked()
+}
+
+/// The marks of a file: deleted, binary, built, ignored, LFS, versions.
+fn marks(ui: &mut Ui, f: &File, t: &Strings, colors: &Palette) {
+    if f.versions > 1 {
+        chip(
+            ui,
+            &fill(t.rw_versions, &[&f.versions]),
+            colors.text_muted,
+            colors,
+        );
+    }
+    if f.lfs {
+        chip(ui, t.rw_lfs, colors.success, colors);
+    }
+    if f.ignored {
+        chip(ui, t.rw_ignored, colors.warning, colors);
+    }
+    if f.generated {
+        chip(ui, t.rw_generated, colors.warning, colors);
+    }
+    if f.binary {
+        chip(ui, t.rw_binary, colors.info, colors);
+    }
+    if f.now.is_none() {
+        chip(ui, t.rw_deleted, colors.warning, colors);
+    }
+}
+
+/// When a commit was made, and by whom.
+fn told(template: &str, e: &vyron_insight::repo_weight::Event, t: &Strings) -> String {
+    let now = jiff::Timestamp::now().as_second();
+    fill(
+        template,
+        &[&e.short, &e.author, &crate::git::ago(t, now - e.at)],
+    )
+}
+
+/// Everything about one file.
+fn detail(ui: &mut Ui, f: &File, t: &Strings, colors: &Palette, asked: &mut Asked) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(egui::Label::new(RichText::new(&f.path).monospace().strong()).wrap());
+            ui.add_space(4.0);
+            ui.horizontal_wrapped(|ui| marks(ui, f, t, colors));
+            ui.add_space(6.0);
+            ui.label(RichText::new(bytes(f.disk)).size(18.0).strong());
+            ui.label(
+                RichText::new(fill(t.rw_unpacked, &[&bytes(f.size)]))
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.label(
+                RichText::new(if f.versions == 1 {
+                    t.rw_one_version.to_owned()
+                } else {
+                    fill(t.rw_versions, &[&f.versions])
+                })
+                .size(12.0)
+                .color(colors.text_muted),
+            );
+            if let Some(now) = f.now {
+                ui.label(
+                    RichText::new(fill(t.rw_now, &[&bytes(now)]))
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+            }
+            ui.add_space(6.0);
+            for (template, event) in [(t.rw_added, &f.added), (t.rw_removed, &f.removed)] {
+                if let Some(e) = event {
+                    ui.label(RichText::new(told(template, e, t)).size(12.0));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(format!("“{}”", e.subject))
+                                .italics()
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        )
+                        .truncate(),
+                    );
+                }
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if f.now.is_some() && !f.binary && ui.button(t.rw_open).clicked() {
+                    asked.open = Some(f.path.clone());
+                }
+                if f.now.is_none() {
+                    let gone = Advice::Gone {
+                        paths: vec![f.path.clone()],
+                        disk: f.disk,
+                    };
+                    if ui
+                        .button(t.rw_copy)
+                        .on_hover_text(gone.commands())
+                        .clicked()
+                    {
+                        asked.copy = Some(gone.commands());
+                    }
+                }
+            });
+        });
+}
+
+/// What each kind of file or folder weighs.
+fn shares(ui: &mut Ui, salt: &str, list: &[Share], unnamed: &str, t: &Strings, colors: &Palette) {
+    let top = list.first().map_or(0, |s| s.disk);
+    ScrollArea::vertical()
+        .id_salt(("vyron-weight", salt))
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for s in list.iter().take(LISTED) {
+                ui.horizontal(|ui| {
+                    bar(ui, 160.0, s.disk, top, colors.accent, colors);
+                    ui.add_sized(
+                        [72.0, 16.0],
+                        egui::Label::new(RichText::new(bytes(s.disk)).monospace().size(12.0)),
+                    );
+                    let name = if s.name.is_empty() { unnamed } else { &s.name };
+                    ui.add_sized(
+                        [220.0, 16.0],
+                        egui::Label::new(RichText::new(name).monospace().size(12.0)).truncate(),
+                    );
+                    ui.label(
+                        RichText::new(fill(t.rw_share_files, &[&s.files]))
+                            .size(12.0)
+                            .color(colors.text_muted),
+                    );
+                    if s.now > 0 {
+                        ui.label(
+                            RichText::new(fill(t.rw_now, &[&bytes(s.now)]))
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        );
+                    }
+                });
+            }
+        });
+}
+
+/// The title and the reason of a piece of advice.
+fn said(a: &Advice, t: &Strings) -> (String, String) {
+    match a {
+        Advice::Gone { paths, .. } => (
+            fill(t.rw_a_gone, &[&paths.len()]),
+            t.rw_a_gone_why.to_owned(),
+        ),
+        Advice::Generated { folder, now, .. } => (
+            fill(t.rw_a_generated, &[&format!("{folder}/")]),
+            if *now {
+                format!("{} {}", t.rw_a_generated_why, t.rw_a_generated_now)
+            } else {
+                t.rw_a_generated_why.to_owned()
+            },
+        ),
+        Advice::Lfs { ext, files, .. } => {
+            (fill(t.rw_a_lfs, &[ext, files]), t.rw_a_lfs_why.to_owned())
+        }
+        Advice::Churn { path, versions, .. } => (
+            fill(t.rw_a_churn, &[path, versions]),
+            t.rw_a_churn_why.to_owned(),
+        ),
+        Advice::Ignored { paths } => (
+            fill(t.rw_a_ignored, &[&paths.len()]),
+            t.rw_a_ignored_why.to_owned(),
+        ),
+        Advice::Pack { loose, .. } => (fill(t.rw_a_pack, &[loose]), t.rw_a_pack_why.to_owned()),
+    }
+}
+
+/// What could make the repository lighter, and the commands for it.
+fn advice_tab(
+    ui: &mut Ui,
+    data: &Weight,
+    reading: bool,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    if data.advice.is_empty() {
+        ui.add_space(12.0);
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 4.0, colors.success);
+            ui.label(RichText::new(t.rw_none).color(colors.text));
+        });
+        return;
+    }
+    ScrollArea::vertical()
+        .id_salt("vyron-weight-advice")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (i, a) in data.advice.iter().enumerate() {
+                let (title, why) = said(a, t);
+                Frame::new()
+                    .fill(colors.background)
+                    .corner_radius(8)
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(&title).strong().color(colors.text));
+                            if a.saves() > 0 {
+                                chip(
+                                    ui,
+                                    &fill(t.rw_saves, &[&bytes(a.saves())]),
+                                    colors.success,
+                                    colors,
+                                );
+                            }
+                        });
+                        ui.label(RichText::new(why).size(12.0).color(colors.text_muted));
+                        if let Advice::Gone { paths, .. } | Advice::Ignored { paths } = a {
+                            let few: Vec<&str> = paths.iter().take(6).map(String::as_str).collect();
+                            let mut list = few.join(" · ");
+                            if paths.len() > few.len() {
+                                list.push_str(" …");
+                            }
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(list)
+                                        .monospace()
+                                        .size(11.5)
+                                        .color(colors.text_muted),
+                                )
+                                .truncate(),
+                            );
+                        }
+                        ui.add_space(4.0);
+                        let commands = a.commands();
+                        Frame::new()
+                            .fill(colors.surface)
+                            .corner_radius(6)
+                            .inner_margin(Margin::symmetric(8, 5))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                for line in commands.lines() {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(line)
+                                                .monospace()
+                                                .size(12.0)
+                                                .color(colors.accent),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                            });
+                        if a.rewrites() {
+                            ui.label(
+                                RichText::new(t.rw_rewrites)
+                                    .size(11.5)
+                                    .color(colors.warning),
+                            );
+                        }
+                        ui.horizontal(|ui| {
+                            ui.push_id(i, |ui| {
+                                if ui.button(t.rw_copy).clicked() {
+                                    asked.copy = Some(commands.clone());
+                                }
+                                if matches!(a, Advice::Pack { .. })
+                                    && ui
+                                        .add_enabled(!reading, egui::Button::new(t.rw_gc))
+                                        .clicked()
+                                {
+                                    asked.gc = true;
+                                }
+                            });
+                        });
+                    });
+                ui.add_space(6.0);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn says_each_advice() {
+        let t = vyron_core::i18n::Locale::En.strings();
+        let (title, why) = said(
+            &Advice::Generated {
+                folder: "web/node_modules".into(),
+                disk: 1,
+                now: true,
+            },
+            t,
+        );
+        assert_eq!(title, "web/node_modules/ was committed");
+        assert!(why.contains(".gitignore"));
+        let (title, _) = said(
+            &Advice::Lfs {
+                ext: "psd".into(),
+                files: 3,
+                disk: 1,
+            },
+            t,
+        );
+        assert_eq!(title, "Git LFS for the .psd files (3)");
+    }
+}

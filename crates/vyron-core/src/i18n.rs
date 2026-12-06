@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 153],
+    pub commands: [&'static str; 154],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2308,6 +2308,122 @@ pub struct Strings {
     pub cw_major: &'static str,
     /// Changelog Writer: something breaks before 1.0, so the minor goes up.
     pub cw_major_early: &'static str,
+    /// Repo Weight: window title.
+    pub rw_title: &'static str,
+    /// Repo Weight: what the window shows.
+    pub rw_intro: &'static str,
+    /// Repo Weight: subtitle; {} is the size of .git, {} the number of commits.
+    pub rw_summary: &'static str,
+    /// Repo Weight: the folder is not in a Git repository.
+    pub rw_no_repo: &'static str,
+    /// Repo Weight: tile, what .git takes on disk.
+    pub rw_git_dir: &'static str,
+    /// Repo Weight: tile, what every version of every file takes.
+    pub rw_history: &'static str,
+    /// Repo Weight: tile, what the files of HEAD weigh.
+    pub rw_head: &'static str,
+    /// Repo Weight: tile, what deleted files still take.
+    pub rw_gone: &'static str,
+    /// Repo Weight: tile, number of commits.
+    pub rw_commits: &'static str,
+    /// Repo Weight: tile, loose objects.
+    pub rw_loose: &'static str,
+    /// Repo Weight: tab of the files.
+    pub rw_files: &'static str,
+    /// Repo Weight: tab of the kinds of file.
+    pub rw_kinds: &'static str,
+    /// Repo Weight: tab of the folders.
+    pub rw_folders: &'static str,
+    /// Repo Weight: tab of the advice; {} is how many.
+    pub rw_advice: &'static str,
+    /// Repo Weight: filter, every file.
+    pub rw_all: &'static str,
+    /// Repo Weight: filter, files deleted from the code.
+    pub rw_only_gone: &'static str,
+    /// Repo Weight: filter, binary files.
+    pub rw_only_binary: &'static str,
+    /// Repo Weight: filter, built or downloaded files.
+    pub rw_only_generated: &'static str,
+    /// Repo Weight: hint of the path filter.
+    pub rw_find: &'static str,
+    /// Repo Weight: {} versions kept.
+    pub rw_versions: &'static str,
+    /// Repo Weight: one version kept.
+    pub rw_one_version: &'static str,
+    /// Repo Weight: {} is the size of the file today.
+    pub rw_now: &'static str,
+    /// Repo Weight: the file is no longer in the code.
+    pub rw_deleted: &'static str,
+    /// Repo Weight: {} is the size of all versions once unpacked.
+    pub rw_unpacked: &'static str,
+    /// Repo Weight: chip, the file is binary.
+    pub rw_binary: &'static str,
+    /// Repo Weight: chip, the file is built or downloaded.
+    pub rw_generated: &'static str,
+    /// Repo Weight: chip, .gitignore leaves the file out.
+    pub rw_ignored: &'static str,
+    /// Repo Weight: chip, Git LFS keeps the file.
+    pub rw_lfs: &'static str,
+    /// Repo Weight: {} hash, {} author, {} date.
+    pub rw_added: &'static str,
+    /// Repo Weight: {} hash, {} author, {} date.
+    pub rw_removed: &'static str,
+    /// Repo Weight: {} more files not shown.
+    pub rw_more: &'static str,
+    /// Repo Weight: advice title; {} files.
+    pub rw_a_gone: &'static str,
+    /// Repo Weight: why.
+    pub rw_a_gone_why: &'static str,
+    /// Repo Weight: advice title; {} is the folder.
+    pub rw_a_generated: &'static str,
+    /// Repo Weight: why.
+    pub rw_a_generated_why: &'static str,
+    /// Repo Weight: the folder is still tracked.
+    pub rw_a_generated_now: &'static str,
+    /// Repo Weight: advice title; {} extension, {} files.
+    pub rw_a_lfs: &'static str,
+    /// Repo Weight: why.
+    pub rw_a_lfs_why: &'static str,
+    /// Repo Weight: advice title; {} file, {} versions.
+    pub rw_a_churn: &'static str,
+    /// Repo Weight: why.
+    pub rw_a_churn_why: &'static str,
+    /// Repo Weight: advice title; {} files.
+    pub rw_a_ignored: &'static str,
+    /// Repo Weight: why.
+    pub rw_a_ignored_why: &'static str,
+    /// Repo Weight: advice title; {} loose objects.
+    pub rw_a_pack: &'static str,
+    /// Repo Weight: why.
+    pub rw_a_pack_why: &'static str,
+    /// Repo Weight: {} is what following the advice could save.
+    pub rw_saves: &'static str,
+    /// Repo Weight: warning on commands that rewrite the history.
+    pub rw_rewrites: &'static str,
+    /// Repo Weight: copy the commands.
+    pub rw_copy: &'static str,
+    /// Repo Weight: the commands were copied.
+    pub rw_copied: &'static str,
+    /// Repo Weight: run git gc.
+    pub rw_gc: &'static str,
+    /// Repo Weight: {} before, {} after.
+    pub rw_gc_done: &'static str,
+    /// Repo Weight: nothing to advise.
+    pub rw_none: &'static str,
+    /// Repo Weight: the clone is shallow.
+    pub rw_shallow: &'static str,
+    /// Repo Weight: while the history is read.
+    pub rw_reading: &'static str,
+    /// Repo Weight: open the file.
+    pub rw_open: &'static str,
+    /// Repo Weight: {} files of a kind or folder.
+    pub rw_share_files: &'static str,
+    /// Repo Weight: the files at the root of the repository.
+    pub rw_root: &'static str,
+    /// Repo Weight: files without extension.
+    pub rw_no_ext: &'static str,
+    /// Guide: Repo Weight.
+    pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
     pub cw_minor: &'static str,
     /// Changelog Writer: why the patch goes up.
@@ -2768,6 +2884,7 @@ pub static FR: Strings = Strings {
         "Test Radar : les tests, leur historique et les instables",
         "Color Studio : la palette du projet et ses contrastes",
         "Changelog Writer : écrire le journal de la prochaine version",
+        "Repo Weight : ce qui alourdit le dépôt Git",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4025,6 +4142,64 @@ Alt+Maj+glisser : sélection en colonne
     cw_version: "Version",
     cw_major: "majeure : quelque chose casse",
     cw_major_early: "quelque chose casse : mineure avant 1.0",
+    rw_title: "Repo Weight",
+    rw_intro: "Ce qui alourdit le dépôt Git, tout l'historique compris : chaque clone télécharge chaque version de chaque fichier, même ceux supprimés depuis longtemps. Les fichiers les plus lourds, le poids de chaque type et de chaque dossier, et quoi faire.",
+    rw_summary: "{} dans .git · {} commits",
+    rw_no_repo: "Ce dossier n'est pas dans un dépôt Git.",
+    rw_git_dir: ".git sur le disque",
+    rw_history: "Historique des fichiers",
+    rw_head: "Fichiers aujourd'hui",
+    rw_gone: "Supprimés mais gardés",
+    rw_commits: "Commits",
+    rw_loose: "Objets non compressés",
+    rw_files: "Fichiers",
+    rw_kinds: "Types de fichier",
+    rw_folders: "Dossiers",
+    rw_advice: "Conseils ({})",
+    rw_all: "Tous",
+    rw_only_gone: "Supprimés",
+    rw_only_binary: "Binaires",
+    rw_only_generated: "Générés",
+    rw_find: "Filtrer par chemin",
+    rw_versions: "{} versions",
+    rw_one_version: "1 version",
+    rw_now: "aujourd'hui {}",
+    rw_deleted: "supprimé",
+    rw_unpacked: "{} une fois décompressé",
+    rw_binary: "binaire",
+    rw_generated: "généré",
+    rw_ignored: "ignoré",
+    rw_lfs: "LFS",
+    rw_added: "Ajouté dans {} par {}, {}",
+    rw_removed: "Supprimé dans {} par {}, {}",
+    rw_more: "… et {} autres fichiers",
+    rw_a_gone: "Fichiers supprimés mais encore dans l'historique ({})",
+    rw_a_gone_why: "Retirés du code, mais chaque clone les télécharge encore. Réécrire l'historique les fait disparaître.",
+    rw_a_generated: "{} a été commité",
+    rw_a_generated_why: "Un dossier de compilation ou de dépendances : il se refait, il n'a pas sa place dans Git.",
+    rw_a_generated_now: "Il est encore suivi : retirez-le de l'index et ajoutez-le à .gitignore.",
+    rw_a_lfs: "Git LFS pour les fichiers .{} ({})",
+    rw_a_lfs_why: "De gros binaires : Git LFS les garde hors de l'historique et ne télécharge que les versions utiles.",
+    rw_a_churn: "{} a changé {} fois",
+    rw_a_churn_why: "Git ne sait pas garder la différence entre deux versions d'un binaire : chacune est une copie entière.",
+    rw_a_ignored: "Suivis alors que .gitignore les exclut ({})",
+    rw_a_ignored_why: "Ils restent dans Git tant qu'ils ne sont pas retirés de l'index ; les fichiers restent sur le disque.",
+    rw_a_pack: "Objets non compressés ({})",
+    rw_a_pack_why: "git gc les compresse et jette ce que plus rien ne désigne.",
+    rw_saves: "jusqu'à {} de moins",
+    rw_rewrites: "Réécrit l'historique : à faire sur une copie fraîche, puis chaque clone doit être refait. Demande git-filter-repo ou git-lfs.",
+    rw_copy: "Copier les commandes",
+    rw_copied: "Commandes copiées.",
+    rw_gc: "Compresser maintenant (git gc)",
+    rw_gc_done: "Dépôt compressé : {} → {}.",
+    rw_none: "Rien à alléger : ce dépôt est en bonne forme.",
+    rw_shallow: "Ce clone est superficiel : seule une partie de l'historique est ici.",
+    rw_reading: "Lecture de tout l'historique…",
+    rw_open: "Ouvrir",
+    rw_share_files: "{} fichiers",
+    rw_root: "(racine)",
+    rw_no_ext: "(sans extension)",
+    gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
     cw_hashes: "Empreintes des commits",
@@ -4308,6 +4483,7 @@ pub static EN: Strings = Strings {
         "Test Radar: Tests, Their History and the Flaky Ones",
         "Color Studio: the Palette of the Project and Its Contrast",
         "Changelog Writer: Write the Notes of the Next Release",
+        "Repo Weight: What Makes the Git Repository Heavy",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -5565,6 +5741,64 @@ Escape: back to one caret",
     cw_version: "Version",
     cw_major: "major: something breaks",
     cw_major_early: "something breaks: minor before 1.0",
+    rw_title: "Repo Weight",
+    rw_intro: "What makes the Git repository heavy, its whole history counted: every clone downloads every version of every file, even those deleted long ago. The heaviest files, what each kind and folder weighs, and what to do.",
+    rw_summary: "{} in .git · {} commits",
+    rw_no_repo: "This folder is not in a Git repository.",
+    rw_git_dir: ".git on disk",
+    rw_history: "History of the files",
+    rw_head: "Files today",
+    rw_gone: "Deleted, still kept",
+    rw_commits: "Commits",
+    rw_loose: "Loose objects",
+    rw_files: "Files",
+    rw_kinds: "Kinds of file",
+    rw_folders: "Folders",
+    rw_advice: "Advice ({})",
+    rw_all: "All",
+    rw_only_gone: "Deleted",
+    rw_only_binary: "Binary",
+    rw_only_generated: "Built or downloaded",
+    rw_find: "Filter by path",
+    rw_versions: "{} versions",
+    rw_one_version: "1 version",
+    rw_now: "today {}",
+    rw_deleted: "deleted",
+    rw_unpacked: "{} unpacked",
+    rw_binary: "binary",
+    rw_generated: "built",
+    rw_ignored: "ignored",
+    rw_lfs: "LFS",
+    rw_added: "Added in {} by {}, {}",
+    rw_removed: "Deleted in {} by {}, {}",
+    rw_more: "… and {} more files",
+    rw_a_gone: "Files deleted but still in the history ({})",
+    rw_a_gone_why: "Removed from the code, but every clone still downloads them. Rewriting the history drops them.",
+    rw_a_generated: "{} was committed",
+    rw_a_generated_why: "A build or dependency folder: it can be made again, it has no place in Git.",
+    rw_a_generated_now: "It is still tracked: take it out of the index and add it to .gitignore.",
+    rw_a_lfs: "Git LFS for the .{} files ({})",
+    rw_a_lfs_why: "Big binaries: Git LFS keeps them out of the history and downloads only the versions needed.",
+    rw_a_churn: "{} changed {} times",
+    rw_a_churn_why: "Git cannot keep the difference between two versions of a binary: each one is a whole new copy.",
+    rw_a_ignored: "Tracked though .gitignore leaves them out ({})",
+    rw_a_ignored_why: "They stay in Git until taken out of the index; the files stay on disk.",
+    rw_a_pack: "Loose objects ({})",
+    rw_a_pack_why: "git gc packs them and drops what nothing points to any more.",
+    rw_saves: "up to {} lighter",
+    rw_rewrites: "Rewrites the history: do it on a fresh clone, then every clone must be made again. Needs git-filter-repo or git-lfs.",
+    rw_copy: "Copy the commands",
+    rw_copied: "Commands copied.",
+    rw_gc: "Pack now (git gc)",
+    rw_gc_done: "Repository packed: {} → {}.",
+    rw_none: "Nothing to lighten: this repository is in good shape.",
+    rw_shallow: "This clone is shallow: only part of the history is here.",
+    rw_reading: "Reading the whole history…",
+    rw_open: "Open",
+    rw_share_files: "{} files",
+    rw_root: "(root)",
+    rw_no_ext: "(no extension)",
+    gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
     cw_hashes: "Commit hashes",
@@ -5848,6 +6082,7 @@ pub static ES: Strings = Strings {
         "Test Radar: los tests, su historial y los inestables",
         "Color Studio: la paleta del proyecto y sus contrastes",
         "Changelog Writer: escribir las notas de la próxima versión",
+        "Repo Weight: lo que hace pesado el repositorio Git",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -7105,6 +7340,64 @@ Esc: volver a un solo cursor",
     cw_version: "Versión",
     cw_major: "mayor: algo se rompe",
     cw_major_early: "algo se rompe: menor antes de 1.0",
+    rw_title: "Repo Weight",
+    rw_intro: "Lo que hace pesado el repositorio Git, con todo su historial: cada clon descarga cada versión de cada archivo, incluso los borrados hace tiempo. Los archivos más pesados, lo que pesa cada tipo y cada carpeta, y qué hacer.",
+    rw_summary: "{} en .git · {} commits",
+    rw_no_repo: "Esta carpeta no está en un repositorio Git.",
+    rw_git_dir: ".git en el disco",
+    rw_history: "Historial de los archivos",
+    rw_head: "Archivos hoy",
+    rw_gone: "Borrados pero guardados",
+    rw_commits: "Commits",
+    rw_loose: "Objetos sueltos",
+    rw_files: "Archivos",
+    rw_kinds: "Tipos de archivo",
+    rw_folders: "Carpetas",
+    rw_advice: "Consejos ({})",
+    rw_all: "Todos",
+    rw_only_gone: "Borrados",
+    rw_only_binary: "Binarios",
+    rw_only_generated: "Generados",
+    rw_find: "Filtrar por ruta",
+    rw_versions: "{} versiones",
+    rw_one_version: "1 versión",
+    rw_now: "hoy {}",
+    rw_deleted: "borrado",
+    rw_unpacked: "{} descomprimido",
+    rw_binary: "binario",
+    rw_generated: "generado",
+    rw_ignored: "ignorado",
+    rw_lfs: "LFS",
+    rw_added: "Añadido en {} por {}, {}",
+    rw_removed: "Borrado en {} por {}, {}",
+    rw_more: "… y {} archivos más",
+    rw_a_gone: "Archivos borrados pero aún en el historial ({})",
+    rw_a_gone_why: "Quitados del código, pero cada clon aún los descarga. Reescribir el historial los elimina.",
+    rw_a_generated: "{} se ha commiteado",
+    rw_a_generated_why: "Una carpeta de compilación o de dependencias: se puede rehacer, no tiene sitio en Git.",
+    rw_a_generated_now: "Aún se sigue: sácala del índice y añádela a .gitignore.",
+    rw_a_lfs: "Git LFS para los archivos .{} ({})",
+    rw_a_lfs_why: "Binarios grandes: Git LFS los guarda fuera del historial y solo descarga las versiones necesarias.",
+    rw_a_churn: "{} cambió {} veces",
+    rw_a_churn_why: "Git no sabe guardar la diferencia entre dos versiones de un binario: cada una es una copia entera.",
+    rw_a_ignored: "Seguidos aunque .gitignore los excluye ({})",
+    rw_a_ignored_why: "Siguen en Git hasta que se sacan del índice; los archivos se quedan en el disco.",
+    rw_a_pack: "Objetos sueltos ({})",
+    rw_a_pack_why: "git gc los comprime y descarta lo que ya nada señala.",
+    rw_saves: "hasta {} menos",
+    rw_rewrites: "Reescribe el historial: hazlo en un clon nuevo, luego hay que rehacer cada clon. Necesita git-filter-repo o git-lfs.",
+    rw_copy: "Copiar los comandos",
+    rw_copied: "Comandos copiados.",
+    rw_gc: "Comprimir ahora (git gc)",
+    rw_gc_done: "Repositorio comprimido: {} → {}.",
+    rw_none: "Nada que aligerar: este repositorio está en buena forma.",
+    rw_shallow: "Este clon es superficial: solo una parte del historial está aquí.",
+    rw_reading: "Leyendo todo el historial…",
+    rw_open: "Abrir",
+    rw_share_files: "{} archivos",
+    rw_root: "(raíz)",
+    rw_no_ext: "(sin extensión)",
+    gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",
     cw_hashes: "Hashes de los commits",

@@ -118,6 +118,8 @@ pub const WATCH: &str = "\u{EB7C}";
 pub const SAVE: &str = "\u{EB4B}";
 /// A tag (`tag`): Changelog Writer.
 pub const TAG: &str = "\u{EA66}";
+/// A database (Repo Weight).
+pub const DATABASE: &str = "\u{EACE}";
 /// Spaces made visible (`whitespace`): Unicode Guard.
 pub const WHITESPACE: &str = "\u{EB7D}";
 /// Focus mode: the whole screen for the code.

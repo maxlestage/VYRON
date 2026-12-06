@@ -262,6 +262,8 @@ pub struct Workbench {
     pub color_studio: crate::color_studio::ColorStudioState,
     /// Changelog Writer.
     pub changelog: crate::changelog_writer::ChangelogState,
+    /// Repo Weight: what makes the Git repository heavy.
+    pub repo_weight: crate::repo_weight::RepoWeightState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -417,6 +419,7 @@ impl Workbench {
             test_radar: Default::default(),
             color_studio: Default::default(),
             changelog: Default::default(),
+            repo_weight: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1094,6 +1097,7 @@ impl Workbench {
         self.test_radar_poll();
         self.color_studio_poll();
         self.changelog_poll();
+        self.repo_weight_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1378,6 +1382,7 @@ impl Workbench {
             CommandId::ShowTestRadar => self.show_test_radar(),
             CommandId::ShowColorStudio => self.show_color_studio(),
             CommandId::ShowChangelogWriter => self.show_changelog_writer(),
+            CommandId::ShowRepoWeight => self.show_repo_weight(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

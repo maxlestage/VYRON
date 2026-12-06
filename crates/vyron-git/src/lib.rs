@@ -513,6 +513,23 @@ impl Repo {
             .collect()
     }
 
+    /// What `git <args>` prints, for the readings that need git's own
+    /// words (object sizes, the trees of the history…).
+    pub fn output(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
+        let mut c = self.command();
+        c.args(args);
+        run(c).map(|o| o.stdout)
+    }
+
+    /// Packs the loose objects and drops what nothing points to any more
+    /// (`git gc`); returns what git said.
+    pub fn gc(&self) -> Result<String, GitError> {
+        let mut c = self.command();
+        c.args(["gc", "--quiet"]);
+        let out = run(c)?;
+        Ok(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
+
     /// The commits after `since` up to HEAD (all of them when `None`),
     /// the newest first, merges left out.
     pub fn log_since(&self, since: Option<&str>, limit: usize) -> Vec<LogCommit> {

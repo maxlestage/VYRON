@@ -300,6 +300,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowChangelogWriter],
     },
     Topic {
+        icon: icons::DATABASE,
+        title: |t| t.rw_title,
+        intro: |t| t.gi_repo_weight,
+        commands: &[C::ShowRepoWeight],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

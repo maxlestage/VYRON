@@ -4215,3 +4215,84 @@ fn changelog_writer_writes_the_notes_of_the_next_release() {
     wait(&mut h);
     h.get_by_label("5 commits since the first commit · next version 0.1.0");
 }
+
+#[test]
+fn repo_weight_finds_what_makes_the_repository_heavy() {
+    let dir = temp("repo-weight");
+    std::fs::create_dir_all(dir.join("node_modules/lib")).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        return;
+    }
+    git(&["config", "user.name", "Nora Petit"]);
+    git(&["config", "user.email", "nora@example.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    // Bytes that do not compress.
+    let mut seed = 11u32;
+    let noise: Vec<u8> = (0..400_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as u8
+        })
+        .collect();
+    std::fs::write(dir.join("dump.sql.gz"), &noise).unwrap();
+    std::fs::write(
+        dir.join("node_modules/lib/index.js"),
+        "module.exports = 1;\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.py"), "print('hi')\n").unwrap();
+    git(&["add", "-A"]);
+    assert!(git(&["commit", "-qm", "Start"]));
+    assert!(git(&["rm", "-q", "dump.sql.gz"]));
+    assert!(git(&["commit", "-qm", "Remove the dump"]));
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowRepoWeight);
+    let start = std::time::Instant::now();
+    h.run();
+    while h.state().repo_weight.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    assert!(h.state().repo_weight.open);
+    let data = h
+        .state()
+        .repo_weight
+        .data
+        .clone()
+        .expect("the repository read");
+    assert_eq!(data.commits, 2);
+    assert_eq!(data.files[0].path, "dump.sql.gz");
+    h.get_by_label_contains("in .git · 2 commits");
+    // The heaviest file, deleted, with its story.
+    h.get_by_role_and_label(Role::Button, "dump.sql.gz").click();
+    h.run();
+    h.get_by_label_contains("Added in ");
+    h.get_by_label_contains("Deleted in ");
+    h.get_by_label("“Remove the dump”");
+    let before = h.query_all_by_label("main.py").count();
+    h.get_by_label("Deleted").click();
+    h.run();
+    assert_eq!(
+        h.state().repo_weight.only,
+        vyron_ui::repo_weight::Only::Gone
+    );
+    // Its row (a button and its text) is gone; the explorer keeps it.
+    assert_eq!(h.query_all_by_label("main.py").count(), before - 2);
+    // What to do.
+    h.get_by_label_contains("Advice (").click();
+    h.run();
+    h.get_by_label("Files deleted but still in the history (1)");
+    h.get_by_label("node_modules/ was committed");
+    h.get_by_label("git filter-repo --invert-paths --path dump.sql.gz");
+    h.get_by_label("git rm -r --cached -- node_modules");
+}
