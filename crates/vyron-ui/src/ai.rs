@@ -55,10 +55,12 @@ pub(crate) struct Turn {
     pub context: Option<Context>,
     /// The text, read as Markdown, for the length it had.
     blocks: Option<(usize, Vec<Placed>)>,
+    /// The task of the agent this answer is.
+    pub run: Option<Box<crate::agent::Run>>,
 }
 
 impl Turn {
-    fn new(role: Role, text: String, context: Option<Context>) -> Turn {
+    pub(crate) fn new(role: Role, text: String, context: Option<Context>) -> Turn {
         Turn {
             role,
             text,
@@ -67,6 +69,7 @@ impl Turn {
             usage: None,
             context,
             blocks: None,
+            run: None,
         }
     }
 
@@ -150,6 +153,8 @@ pub(crate) struct Assistant {
     pub key: KeyEntry,
     /// The models of Ollama, downloaded and removed.
     pub ollama: crate::ollama::Ollama,
+    /// A question is a task for the agent.
+    pub agent: bool,
     answering: Option<Answering>,
     models: Models,
 }
@@ -165,6 +170,7 @@ impl Default for Assistant {
             missing_key: None,
             key: KeyEntry::default(),
             ollama: crate::ollama::Ollama::default(),
+            agent: false,
             answering: None,
             models: Models::Unknown,
         }
@@ -174,13 +180,27 @@ impl Default for Assistant {
 impl Assistant {
     /// An answer is being written.
     pub(crate) fn is_answering(&self) -> bool {
-        self.answering.is_some()
+        self.answering.is_some() || self.agent_running()
+    }
+
+    /// The agent is at a task.
+    pub(crate) fn agent_running(&self) -> bool {
+        self.turns
+            .last()
+            .and_then(|t| t.run.as_ref())
+            .is_some_and(|r| r.running())
     }
 
     /// Stops the answer being written; what came stays.
     pub(crate) fn stop(&mut self) {
         if let Some(a) = self.answering.take() {
             a.cancel.store(true, Ordering::Relaxed);
+        }
+        // The task ends at the next moment it can, its changes kept to
+        // review.
+        if let Some(run) = self.turns.last().and_then(|t| t.run.as_ref()) {
+            run.stop();
+            return;
         }
         if self.turns.last().is_some_and(|t| {
             t.role == Role::Assistant && t.text.is_empty() && t.thinking.is_empty()
@@ -242,6 +262,7 @@ impl Workbench {
             self.change_settings(|s| s.layout.right_sidebar = true);
         }
         self.assistant.focus = true;
+        self.focus_editor = false;
     }
 
     /// What would go with a question now: the selection, or the file.
@@ -401,14 +422,19 @@ impl Workbench {
             None
         };
         self.assistant.input.clear();
+        if self.assistant.agent {
+            self.start_agent(question, context);
+            return;
+        }
         self.assistant
             .turns
             .push(Turn::new(Role::User, question, context));
         self.ask_model();
     }
 
-    /// Asks the model to answer the conversation.
-    fn ask_model(&mut self) {
+    /// The provider, ready to be asked: its key there, its model known if
+    /// it can be. None, the error said, if its key is missing.
+    pub(crate) fn ready_provider(&mut self) -> Option<Provider> {
         let t = self.strings();
         let mut provider = self.provider();
         self.assistant.error = None;
@@ -418,7 +444,7 @@ impl Workbench {
             self.assistant.error =
                 Some(fill(t.ai_key_missing, &[&entry.name, &entry.key_variable]));
             self.assistant.missing_key = Some(entry);
-            return;
+            return None;
         }
         if provider.model.is_empty()
             && let Models::Known(_, Ok(list)) = &self.assistant.models
@@ -426,10 +452,26 @@ impl Workbench {
         {
             provider.model = first.id.clone();
         }
+        Some(provider)
+    }
+
+    /// Asks the model to answer the conversation.
+    fn ask_model(&mut self) {
+        let t = self.strings();
+        let Some(provider) = self.ready_provider() else {
+            return;
+        };
+        let mut provider = provider;
         let mut system = t.ai_system.to_owned();
         let hint = t.ai_level_hints[provider.level.index()];
         let mut messages = vec![];
-        messages.extend(self.assistant.turns.iter().map(Turn::message));
+        messages.extend(
+            self.assistant
+                .turns
+                .iter()
+                .filter(|t| !t.text.trim().is_empty())
+                .map(Turn::message),
+        );
         let sent = system.chars().count()
             + messages
                 .iter()
@@ -514,6 +556,7 @@ impl Workbench {
     /// Takes what came of the answer being written.
     pub(crate) fn assistant_poll(&mut self) {
         self.ollama_poll();
+        self.agent_poll();
         let a = &mut self.assistant;
         if let Models::Asking(endpoint, rx) = &a.models
             && let Ok(list) = rx.try_recv()
@@ -625,6 +668,7 @@ impl Workbench {
 enum Action {
     Insert(String),
     Link(String),
+    Agent(crate::agent::Asked),
 }
 
 /// The panel of the assistant.
@@ -643,6 +687,7 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     match action {
         Some(Action::Insert(code)) => wb.insert_code(&code),
         Some(Action::Link(link)) => ui.ctx().open_url(egui::OpenUrl::new_tab(link)),
+        Some(Action::Agent(asked)) => wb.agent_asked(asked),
         None => {}
     }
 }
@@ -948,7 +993,11 @@ fn conversation(
                     }
                 }
             }
-            if answering && a.turns.last().is_some_and(|t| t.text.is_empty()) {
+            if answering
+                && a.turns
+                    .last()
+                    .is_some_and(|t| t.text.is_empty() && t.run.is_none())
+            {
                 let thinking = a.turns.last().is_some_and(|t| !t.thinking.is_empty());
                 ui.horizontal(|ui| {
                     ui.spinner();
@@ -1077,7 +1126,7 @@ fn assistant_turn(
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Action> {
-    if turn.text.is_empty() && turn.thinking.is_empty() {
+    if turn.text.is_empty() && turn.thinking.is_empty() && turn.run.is_none() {
         return None;
     }
     ui.add_space(4.0);
@@ -1088,11 +1137,18 @@ fn assistant_turn(
                 .color(colors.accent),
         );
         ui.label(
-            RichText::new(t.ai_assistant)
-                .font(strong(12.0))
-                .color(colors.text_muted),
+            RichText::new(if turn.run.is_some() {
+                t.agent
+            } else {
+                t.ai_assistant
+            })
+            .font(strong(12.0))
+            .color(colors.text_muted),
         );
     });
+    if let Some(run) = turn.run.as_deref_mut() {
+        crate::agent::steps(ui, run, index, t, colors);
+    }
     if !turn.thinking.is_empty() {
         let title = RichText::new(format!("{}  {}", icons::LIGHTBULB, t.ai_reasoning))
             .size(12.0)
@@ -1120,7 +1176,11 @@ fn assistant_turn(
             });
     }
     if turn.text.is_empty() {
-        return None;
+        return turn
+            .run
+            .as_deref_mut()
+            .and_then(|run| crate::agent::review(ui, run, index, t, colors))
+            .map(Action::Agent);
     }
     let len = turn.text.len();
     if turn.blocks.as_ref().is_none_or(|(l, _)| *l != len) {
@@ -1155,6 +1215,11 @@ fn assistant_turn(
         .inner;
     if let Some(markdown::Action::Link(link)) = clicked {
         action = Some(Action::Link(link));
+    }
+    if let Some(run) = turn.run.as_deref_mut()
+        && let Some(asked) = crate::agent::review(ui, run, index, t, colors)
+    {
+        action = Some(Action::Agent(asked));
     }
     if let (Some((input, output, estimated)), false) = (turn.usage, writing) {
         let mut text = format!(
@@ -1268,6 +1333,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let mut send = false;
     let mut stop = false;
     let mut toggle = false;
+    let mut agent = false;
     let current_level = Level::parse(&wb.settings.ai.level).unwrap_or_default();
     let mut level = None;
     {
@@ -1292,10 +1358,15 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 {
                     toggle = true;
                 }
+                let hint = if wb.assistant.agent {
+                    t.agent_placeholder
+                } else {
+                    t.ai_placeholder
+                };
                 let r = ui.add(
                     TextEdit::multiline(&mut wb.assistant.input)
                         .id(id)
-                        .hint_text(t.ai_placeholder)
+                        .hint_text(hint)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
                         .frame(egui::Frame::NONE),
@@ -1330,6 +1401,19 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         if let Some(l) = level_menu(ui, current_level, t, colors) {
                             level = Some(l);
                         }
+                        let on = wb.assistant.agent;
+                        let text = RichText::new(format!("{}  {}", icons::ROCKET, t.agent))
+                            .size(11.5)
+                            .color(if on { colors.text } else { colors.text_muted });
+                        let r = ui
+                            .add_enabled(
+                                !answering,
+                                egui::Button::selectable(on, text).corner_radius(10.0),
+                            )
+                            .on_hover_text(t.agent_hint);
+                        if r.clicked() {
+                            agent = true;
+                        }
                     });
                 });
             });
@@ -1339,6 +1423,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     }
     if toggle {
         wb.assistant.attach = !wb.assistant.attach;
+    }
+    if agent {
+        wb.assistant.agent = !wb.assistant.agent;
+        wb.assistant.focus = true;
     }
     if stop {
         wb.assistant.stop();

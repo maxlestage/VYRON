@@ -1,0 +1,19 @@
+[package]
+name = "vyron-agent"
+description = "The agent of VYRON: a model that works alone in the project, a step at a time, with tools confined to it (list, read, search, edit, write, delete files, run a command once allowed), every change kept to be reviewed and undone."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-ai.workspace = true
+vyron-core.workspace = true
+vyron-filesystem.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

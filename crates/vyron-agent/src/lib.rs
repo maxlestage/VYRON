@@ -1,0 +1,472 @@
+//! The agent of VYRON: a model that works alone in the project, one action
+//! at a time, until the work is done.
+//!
+//! Each reply of the model names one action, as a JSON object; the agent
+//! does it and gives back what came of it. The actions stay in the project
+//! (no path leads out of it), a command runs only once the person allowed
+//! it, and every file changed is kept as it was, to be reviewed and undone.
+//! It speaks every protocol of [`vyron_ai`], so it works with any provider,
+//! the free ones included: no provider has to know about tools.
+
+pub mod protocol;
+pub mod tools;
+
+pub use protocol::{Call, parse, words};
+pub use tools::{Change, Workspace, counts, revert};
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::time::Duration;
+use vyron_ai::{Event, Level, Message, Provider, Role};
+
+/// The longest a command runs.
+pub const COMMAND_LIMIT: Duration = Duration::from_secs(120);
+/// The most characters of a result kept in full, in the older steps.
+const OLD_RESULT: usize = 600;
+/// The steps whose results are kept in full.
+const RECENT: usize = 6;
+
+/// The most steps of a task, by how much the model thinks.
+pub fn steps_for(level: Level) -> usize {
+    match level {
+        Level::Low => 24,
+        Level::Medium => 40,
+        Level::High => 60,
+        Level::Extra => 80,
+        Level::Max => 100,
+    }
+}
+
+/// What the agent is asked.
+pub struct Task {
+    /// The model.
+    pub provider: Provider,
+    /// The root of the project.
+    pub root: PathBuf,
+    /// What to do, as the person wrote it.
+    pub request: String,
+    /// What goes with it: the selection, the active file.
+    pub context: Option<String>,
+    /// The language of the person, in English: "French".
+    pub language: String,
+    /// The most steps.
+    pub steps: usize,
+    /// The most characters sent at once.
+    pub budget: usize,
+    /// The names never looked into.
+    pub exclude: Vec<String>,
+}
+
+/// An action, for the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Act {
+    /// Lists a folder.
+    List(String),
+    /// Reads a file, some of its lines.
+    Read(String, Option<(usize, usize)>),
+    /// Searches the project.
+    Search(String),
+    /// Edits a file.
+    Edit(String),
+    /// Writes a file; whether it is new.
+    Write(String, bool),
+    /// Deletes a file.
+    Delete(String),
+    /// Runs a command.
+    Run(String),
+}
+
+/// The answer of the person to a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    /// Run it.
+    Once,
+    /// Run it, and every other command of this task.
+    Always,
+    /// Do not.
+    Refused,
+}
+
+/// How the task ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    /// Done: what the agent says of it.
+    Done(String),
+    /// The model failed: why.
+    Failed(String),
+    /// The person stopped it.
+    Stopped,
+    /// No step left.
+    OutOfSteps,
+}
+
+/// What the agent says while it works.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Update {
+    /// A new step starts.
+    Step(usize),
+    /// A piece of what the model thinks.
+    Thinking(String),
+    /// What the model says it does.
+    Said(String),
+    /// An action, about to be done.
+    Act(Act),
+    /// What came of it: whether it worked, and what the model is told.
+    Result(bool, String),
+    /// A command waits for the person: run it?
+    Approve(String),
+    /// A file changed on the disk.
+    Changed(PathBuf),
+    /// Tokens sent and received by a step.
+    Usage(u64, u64),
+    /// The end, with the files changed.
+    End(Outcome, Vec<Change>),
+}
+
+/// What the model is told of its work.
+fn system(task: &Task) -> String {
+    let os = std::env::consts::OS;
+    let shell = if cfg!(windows) { "cmd" } else { "sh" };
+    format!(
+        r#"You are the agent of VYRON, a code editor. You work alone in the project of the person to do what they ask, one action at a time, with the tools below.
+
+Each reply: one short sentence on what you do next, then exactly ONE action, as a JSON object in a ```json block. You then receive its result, and reply with the next action.
+
+Tools:
+- {{"tool":"list_files","path":"src","depth":2}}: the files and folders under a folder ("." for the root).
+- {{"tool":"read_file","path":"src/main.rs","start":1,"end":200}}: the lines of a file, numbered; start and end are optional.
+- {{"tool":"search","query":"fn parse","path":"src","regex":false}}: the lines holding a text, in every file under path (optional).
+- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
+- {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
+- {{"tool":"delete_file","path":"old.txt"}}
+- {{"tool":"run","command":"cargo test"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).
+- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
+
+Rules:
+- Look before you change: read a file before editing it.
+- Paths are relative to the root of the project.
+- Small changes, in the style of the code around them. Do only what was asked.
+- After changes, build or test with run when the project has a way to, and fix what fails.
+- When the request is a question, look in the project, then answer with finish.
+- Write your sentences and the summary in {language}."#,
+        limit = COMMAND_LIMIT.as_secs(),
+        language = task.language,
+    )
+}
+
+/// What the model is told to do: the project, the request.
+fn brief(task: &Task, ws: &Workspace) -> String {
+    let name = task
+        .root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let files = ws.list(".", 1).unwrap_or_default();
+    let mut text = format!("Project: {name}\n\nAt its root:\n{files}\n\n");
+    if let Some(context) = &task.context {
+        text.push_str(context);
+        text.push_str("\n\n");
+    }
+    text.push_str("Request:\n");
+    text.push_str(&task.request);
+    text
+}
+
+/// The conversation, made to fit: the system and the request always, the
+/// last steps in full, the older results shortened, the oldest steps left
+/// out if it is still too long.
+fn fit(history: &[Message], budget: usize) -> Vec<Message> {
+    let mut out: Vec<Message> = history.to_vec();
+    let recent = out.len().saturating_sub(RECENT * 2);
+    for (i, m) in out.iter_mut().enumerate().skip(2) {
+        if i < recent && m.content.chars().count() > OLD_RESULT {
+            let head: String = m.content.chars().take(OLD_RESULT).collect();
+            m.content = format!("{head}\n… (shortened: do it again if you need it)");
+        }
+    }
+    let size = |list: &[Message]| {
+        list.iter()
+            .map(|m| m.content.chars().count())
+            .sum::<usize>()
+    };
+    let mut dropped = false;
+    // A step is a reply and its result: they go together.
+    while size(&out) > budget && out.len() > 4 {
+        out.drain(2..4);
+        dropped = true;
+    }
+    if dropped && let Some(m) = out.get_mut(2) {
+        m.content = format!("(Earlier steps were left out.)\n{}", m.content);
+    }
+    out
+}
+
+/// Asks the model for its next reply, passing on what it thinks.
+fn ask(
+    provider: &Provider,
+    messages: &[Message],
+    cancel: &AtomicBool,
+    send: &mut impl FnMut(Update),
+) -> Result<String, String> {
+    let mut text = String::new();
+    let mut error = None;
+    vyron_ai::stream(provider, messages, cancel, |e| match e {
+        Event::Text(piece) => text.push_str(&piece),
+        Event::Thinking(piece) => send(Update::Thinking(piece)),
+        Event::Usage(i, o) => send(Update::Usage(i, o)),
+        Event::Error(e) => error = Some(e),
+        Event::Done => {}
+    });
+    match error {
+        Some(e) => Err(e),
+        None => Ok(text),
+    }
+}
+
+/// Waits for the person to answer about a command.
+fn approval(answers: &Receiver<Approval>, cancel: &AtomicBool) -> Option<Approval> {
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        match answers.recv_timeout(Duration::from_millis(100)) {
+            Ok(a) => return Some(a),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return None,
+        }
+    }
+}
+
+/// Does the task: asks the model, does its actions, until it is done, it
+/// fails, the steps run out, or the person stops it.
+pub fn run(
+    task: Task,
+    cancel: &AtomicBool,
+    answers: &Receiver<Approval>,
+    mut send: impl FnMut(Update),
+) {
+    let mut ws = Workspace::new(&task.root, &task.exclude);
+    let mut history = vec![
+        Message::new(Role::System, system(&task)),
+        Message::new(Role::User, brief(&task, &ws)),
+    ];
+    let mut always = false;
+    let mut idle = 0;
+    let mut last: Option<Call> = None;
+    let outcome = 'work: {
+        for step in 0..task.steps {
+            if cancel.load(Ordering::Relaxed) {
+                break 'work Outcome::Stopped;
+            }
+            send(Update::Step(step + 1));
+            let reply = match ask(
+                &task.provider,
+                &fit(&history, task.budget),
+                cancel,
+                &mut send,
+            ) {
+                Ok(r) => r,
+                Err(_) if cancel.load(Ordering::Relaxed) => break 'work Outcome::Stopped,
+                Err(e) => break 'work Outcome::Failed(e),
+            };
+            if cancel.load(Ordering::Relaxed) {
+                break 'work Outcome::Stopped;
+            }
+            // The words before the action; what follows it is a guess.
+            let found = protocol::locate(&reply);
+            let (said, kept) = match &found {
+                Some((_, at)) => (words(&reply[..at.start]), reply[..at.end].to_owned()),
+                None => (words(&reply), reply.clone()),
+            };
+            let call = found.map(|(c, _)| c);
+            if !said.is_empty() && call.as_ref().is_none_or(|c| c.tool != "finish") {
+                send(Update::Said(said.clone()));
+            }
+            history.push(Message::new(Role::Assistant, kept));
+            let Some(call) = call else {
+                // A reply without an action: once, it is asked again; twice,
+                // it is the answer.
+                idle += 1;
+                if idle >= 2 && !said.is_empty() {
+                    break 'work Outcome::Done(said);
+                }
+                history.push(Message::new(
+                    Role::User,
+                    "Your reply had no action. Reply with exactly one action in a ```json block, or {\"tool\":\"finish\",\"summary\":\"...\"} if the work is done.",
+                ));
+                continue;
+            };
+            idle = 0;
+            if call.tool == "finish" {
+                let summary = call
+                    .text("summary")
+                    .map(str::to_owned)
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or(said);
+                break 'work Outcome::Done(summary);
+            }
+            let again = last.as_ref() == Some(&call);
+            let (ok, result) = match act(&call, &mut ws, cancel, answers, &mut always, &mut send) {
+                Ok(r) => (true, r),
+                Err(e) => (false, e),
+            };
+            if cancel.load(Ordering::Relaxed) {
+                break 'work Outcome::Stopped;
+            }
+            send(Update::Result(ok, result.clone()));
+            let mut told = format!(
+                "Result of {} ({}):\n{result}",
+                call.tool,
+                if ok { "done" } else { "failed" }
+            );
+            if again {
+                told.push_str(
+                    "\n\nYou did exactly this just before: do something else, or finish.",
+                );
+            }
+            if step + 3 >= task.steps {
+                told.push_str(&format!(
+                    "\n\n{} steps left: finish soon, saying what is left to do.",
+                    task.steps - step - 1
+                ));
+            }
+            history.push(Message::new(Role::User, told));
+            last = Some(call);
+        }
+        Outcome::OutOfSteps
+    };
+    send(Update::End(outcome, ws.changes()));
+}
+
+/// Does an action.
+fn act(
+    call: &Call,
+    ws: &mut Workspace,
+    cancel: &AtomicBool,
+    answers: &Receiver<Approval>,
+    always: &mut bool,
+    send: &mut impl FnMut(Update),
+) -> Result<String, String> {
+    let path = call.text("path").unwrap_or("").to_owned();
+    let need = |name: &str| -> Result<String, String> {
+        call.text(name)
+            .map(str::to_owned)
+            .ok_or_else(|| format!("{} needs \"{name}\"", call.tool))
+    };
+    match call.tool.as_str() {
+        "list_files" => {
+            let shown = if path.is_empty() {
+                ".".to_owned()
+            } else {
+                path.clone()
+            };
+            send(Update::Act(Act::List(shown)));
+            ws.list(&path, call.number("depth").unwrap_or(2))
+        }
+        "read_file" => {
+            let p = need("path")?;
+            let (start, end) = (call.number("start"), call.number("end"));
+            let range = start
+                .or(end)
+                .map(|_| (start.unwrap_or(1), end.unwrap_or(0)));
+            send(Update::Act(Act::Read(p.clone(), range)));
+            ws.read(&p, start, end).map(|(text, _)| text)
+        }
+        "search" => {
+            let q = need("query")?;
+            send(Update::Act(Act::Search(q.clone())));
+            ws.search(&q, &path, call.flag("regex"), cancel)
+        }
+        "edit_file" => {
+            let p = need("path")?;
+            let old = need("old")?;
+            let new = call.text("new").unwrap_or("").to_owned();
+            send(Update::Act(Act::Edit(p.clone())));
+            let done = ws.edit(&p, &old, &new, call.flag("all"))?;
+            if let Ok((full, _)) = ws.resolve(&p) {
+                send(Update::Changed(full));
+            }
+            Ok(done)
+        }
+        "write_file" => {
+            let p = need("path")?;
+            let content = need("content")?;
+            let new = ws.resolve(&p).map(|(f, _)| !f.exists()).unwrap_or(true);
+            send(Update::Act(Act::Write(p.clone(), new)));
+            let (done, _) = ws.write(&p, &content)?;
+            if let Ok((full, _)) = ws.resolve(&p) {
+                send(Update::Changed(full));
+            }
+            Ok(done)
+        }
+        "delete_file" => {
+            let p = need("path")?;
+            send(Update::Act(Act::Delete(p.clone())));
+            let done = ws.delete(&p)?;
+            if let Ok((full, _)) = ws.resolve(&p) {
+                send(Update::Changed(full));
+            }
+            Ok(done)
+        }
+        "run" => {
+            let command = need("command")?;
+            send(Update::Act(Act::Run(command.clone())));
+            if !*always {
+                send(Update::Approve(command.clone()));
+                match approval(answers, cancel) {
+                    Some(Approval::Once) => {}
+                    Some(Approval::Always) => *always = true,
+                    Some(Approval::Refused) => {
+                        return Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into());
+                    }
+                    None => return Err("Stopped.".into()),
+                }
+            }
+            let out = ws.run(&command, COMMAND_LIMIT, cancel);
+            if out.starts_with("Exit code 0") {
+                Ok(out)
+            } else {
+                Err(out)
+            }
+        }
+        other => Err(format!("{other} is not a tool")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_task_keeps_its_request_and_its_last_steps() {
+        let mut history = vec![
+            Message::new(Role::System, "rules"),
+            Message::new(Role::User, "the request"),
+        ];
+        for i in 0..20 {
+            history.push(Message::new(Role::Assistant, format!("step {i}")));
+            history.push(Message::new(
+                Role::User,
+                format!("result {i} {}", "x".repeat(2000)),
+            ));
+        }
+        let fitted = fit(&history, 20_000);
+        assert_eq!(fitted[0].content, "rules");
+        assert_eq!(fitted[1].content, "the request");
+        assert_eq!(
+            fitted.last().unwrap().content,
+            history.last().unwrap().content
+        );
+        assert!(
+            fitted[2]
+                .content
+                .starts_with("(Earlier steps were left out.)")
+        );
+        assert!(fitted.iter().map(|m| m.content.len()).sum::<usize>() <= 20_100);
+        // Replies and results still alternate.
+        for pair in fitted[2..].chunks(2) {
+            assert_eq!(pair[0].role, Role::Assistant);
+        }
+    }
+}

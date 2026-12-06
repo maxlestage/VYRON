@@ -156,6 +156,9 @@ pub enum CommandId {
     /// Has the assistant rewrite the selected lines (or write code at the
     /// caret) as asked, its change shown line by line to accept or reject.
     EditWithAssistant,
+    /// Opens the assistant with its agent on: a task it does alone in the
+    /// project, a step at a time, each change kept to be undone.
+    AskAgent,
     /// Starts debugging the active file (built first when it must be), or lets the program go on when it is stopped.
     StartDebugging,
     /// Stops the program debugged.
@@ -258,7 +261,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 121] = [
+    pub const ALL: [CommandId; 122] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -331,6 +334,7 @@ impl CommandId {
         CommandId::ShowOutline,
         CommandId::AskAssistant,
         CommandId::EditWithAssistant,
+        CommandId::AskAgent,
         CommandId::StartDebugging,
         CommandId::StopDebugging,
         CommandId::RestartDebugging,
@@ -457,6 +461,7 @@ impl CommandId {
             CommandId::ShowOutline => "view.outline",
             CommandId::AskAssistant => "assistant.ask",
             CommandId::EditWithAssistant => "assistant.edit",
+            CommandId::AskAgent => "assistant.agent",
             CommandId::StartDebugging => "debug.start",
             CommandId::StopDebugging => "debug.stop",
             CommandId::RestartDebugging => "debug.restart",
