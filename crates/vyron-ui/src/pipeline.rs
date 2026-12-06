@@ -9,10 +9,14 @@ use egui::{
     Align2, Color32, FontId, Frame, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke, Ui,
     WidgetInfo, pos2, vec2,
 };
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::pipeline::{Job, Provider, Workflow};
+use vyron_insight::runs::{Run, RunJob, State};
 
 /// The width of a card.
 const CARD_W: f32 = 210.0;
@@ -26,6 +30,23 @@ const GAP_Y: f32 = 18.0;
 const PAD: f32 = 16.0;
 /// The width of the panel of the chosen job.
 const SIDE: f32 = 320.0;
+/// How often a run that is going is read again.
+const AGAIN: Duration = Duration::from_secs(30);
+
+/// What is known of the last run of a workflow on GitHub.
+#[derive(Debug, Clone)]
+pub enum Last {
+    /// Being read.
+    Loading,
+    /// It never ran on the branch.
+    Never,
+    /// The run.
+    Found(Run),
+    /// It could not be read: why.
+    Failed(String),
+}
+
+type Fetch = (PathBuf, Receiver<Result<Option<Run>, String>>);
 
 /// The Visual Pipeline window.
 #[derive(Default)]
@@ -40,6 +61,29 @@ pub struct PipelineState {
     pub chosen: usize,
     /// The job chosen in it.
     pub selected: Option<usize>,
+    /// The repository of GitHub of the project: owner, name.
+    pub github: Option<(String, String)>,
+    /// The branch checked out.
+    pub branch: Option<String>,
+    /// The last runs, by file of workflow, and when they were read.
+    pub runs: HashMap<PathBuf, (Last, Instant)>,
+    fetch: Option<Fetch>,
+}
+
+impl PipelineState {
+    /// The last run of the workflow shown, if it was read.
+    pub fn run(&self) -> Option<&Run> {
+        let w = self.workflows.get(self.chosen)?;
+        match self.runs.get(&w.file) {
+            Some((Last::Found(run), _)) => Some(run),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the runs of a workflow can be read on GitHub.
+fn on_github(w: &Workflow) -> bool {
+    w.provider == Provider::Actions && w.file.starts_with(".github") && w.error.is_none()
 }
 
 impl Workbench {
@@ -66,7 +110,138 @@ impl Workbench {
                 .get(state.chosen)
                 .is_some_and(|w| i < w.jobs.len())
         });
+        let repo = root.as_deref().and_then(vyron_git::Repo::discover);
+        state.github = repo
+            .as_ref()
+            .and_then(|r| r.remote_url("origin"))
+            .and_then(|u| vyron_insight::runs::github_repo(&u));
+        state.branch = repo.as_ref().and_then(vyron_git::Repo::current_branch);
+        if state.root != root {
+            state.runs.clear();
+        }
         state.root = root;
+        self.pipeline_fetch(true);
+    }
+
+    /// Reads the last run of the workflow shown, on GitHub, unless it was
+    /// read a moment ago or is being read.
+    fn pipeline_fetch(&mut self, force: bool) {
+        let state = &mut self.pipeline;
+        let (Some(w), Some((owner, repo))) = (state.workflows.get(state.chosen), &state.github)
+        else {
+            return;
+        };
+        if !on_github(w) || state.fetch.is_some() {
+            return;
+        }
+        if !force && state.runs.contains_key(&w.file) {
+            return;
+        }
+        let file = w.file.clone();
+        let name = file
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (owner, repo, branch) = (owner.clone(), repo.clone(), state.branch.clone());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        let spawned = std::thread::Builder::new()
+            .name("vyron-pipeline-runs".into())
+            .spawn(move || {
+                let token = vyron_insight::runs::token();
+                let found = vyron_insight::runs::latest(
+                    (&owner, &repo),
+                    &name,
+                    branch.as_deref(),
+                    token.as_deref(),
+                );
+                let _ = tx.send(found);
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            });
+        if spawned.is_ok() {
+            state
+                .runs
+                .entry(file.clone())
+                .or_insert((Last::Loading, Instant::now()));
+            state.fetch = Some((file, rx));
+        }
+    }
+
+    /// Takes the run read; reads it again while it is going.
+    pub(crate) fn pipeline_poll(&mut self) {
+        if let Some((file, rx)) = &self.pipeline.fetch
+            && let Ok(found) = rx.try_recv()
+        {
+            let last = match found {
+                Ok(Some(run)) => Last::Found(run),
+                Ok(None) => Last::Never,
+                Err(e) => Last::Failed(e),
+            };
+            let file = file.clone();
+            self.pipeline.fetch = None;
+            self.pipeline.runs.insert(file, (last, Instant::now()));
+        }
+        if !self.pipeline.open {
+            return;
+        }
+        let state = &self.pipeline;
+        let again =
+            state
+                .workflows
+                .get(state.chosen)
+                .is_some_and(|w| match state.runs.get(&w.file) {
+                    None => true,
+                    Some((Last::Found(run), at)) => {
+                        (run.state.going() || run.jobs.iter().any(|j| j.state.going()))
+                            && at.elapsed() >= AGAIN
+                    }
+                    _ => false,
+                });
+        if again {
+            self.pipeline_fetch(true);
+        }
+    }
+}
+
+/// The icon, color and word of a state.
+fn look_of(
+    state: State,
+    t: &'static Strings,
+    colors: &Palette,
+) -> (&'static str, Color32, &'static str) {
+    match state {
+        State::Success => (crate::icons::PASS_FILLED, colors.success, t.vp_success),
+        State::Failure => (crate::icons::ERROR, colors.error, t.vp_failure),
+        State::Running => (crate::icons::LOADING, colors.accent, t.vp_running),
+        State::Queued => (crate::icons::CLOCKFACE, colors.warning, t.vp_queued),
+        State::Cancelled => (
+            crate::icons::CIRCLE_SLASH,
+            colors.text_muted,
+            t.vp_cancelled,
+        ),
+        State::Skipped => (crate::icons::CIRCLE_SLASH, colors.text_muted, t.vp_skipped),
+        State::Neutral => (crate::icons::PASS, colors.text_muted, t.vp_neutral),
+    }
+}
+
+/// How a job went in a run: the worst of its runs (a matrix), and the
+/// longest of them.
+fn job_state(job: &Job, run: Option<&Run>) -> Option<(State, Option<i64>)> {
+    let runs = vyron_insight::runs::runs_of(job, &run?.jobs);
+    let first = runs.first()?;
+    let state = runs.iter().fold(first.state, |s, r| s.worst(r.state));
+    let longest = runs.iter().filter_map(|r| r.seconds).max();
+    Some((state, longest))
+}
+
+/// A duration, short: `45s`, `2m 30s`, `1h 05m`.
+fn duration(secs: i64) -> String {
+    match secs {
+        s if s < 60 => format!("{s}s"),
+        s if s < 3600 => format!("{}m {:02}s", s / 60, s % 60),
+        s => format!("{}h {:02}m", s / 3600, s % 3600 / 60),
     }
 }
 
@@ -202,6 +377,24 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     });
                 }
             });
+            if on_github(w) && state.github.is_some() {
+                let last = state.runs.get(&w.file).map(|(last, _)| last);
+                run_line(
+                    ui,
+                    last,
+                    state.fetch.is_some(),
+                    state.branch.as_deref(),
+                    t,
+                    colors,
+                );
+            }
+            let run = match state.runs.get(&w.file) {
+                Some((Last::Found(run), _)) => Some(run),
+                _ => None,
+            };
+            if run.is_some_and(|r| r.state.going() || r.jobs.iter().any(|j| j.state.going())) {
+                ui.ctx().request_repaint_after(Duration::from_secs(5));
+            }
             ui.separator();
             if let Some(e) = &w.error {
                 ui.label(RichText::new(fill(t.vp_error, &[e])).color(colors.error));
@@ -210,18 +403,18 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let height = ui.available_height();
             ui.horizontal_top(|ui| {
                 if state.selected.is_none() {
-                    canvas(ui, w, &mut state.selected, t, colors);
+                    canvas(ui, w, run, &mut state.selected, t, colors);
                     return;
                 }
                 let graph_w = (ui.available_width() - SIDE - 12.0).max(200.0);
                 let down = egui::Layout::top_down(egui::Align::Min);
                 ui.allocate_ui_with_layout(vec2(graph_w, height), down, |ui| {
-                    canvas(ui, w, &mut state.selected, t, colors);
+                    canvas(ui, w, run, &mut state.selected, t, colors);
                 });
                 ui.separator();
                 ui.allocate_ui_with_layout(vec2(SIDE, height), down, |ui| {
                     ui.set_width(SIDE);
-                    side(ui, w, &mut state.selected, t, colors, &mut ask);
+                    side(ui, w, run, &mut state.selected, t, colors, &mut ask);
                 });
             });
         },
@@ -239,10 +432,81 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     }
 }
 
+/// The line of the last run: how it went, when, a link to it.
+fn run_line(
+    ui: &mut Ui,
+    last: Option<&Last>,
+    fetching: bool,
+    branch: Option<&str>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    ui.horizontal_wrapped(|ui| {
+        match last {
+            None | Some(Last::Loading) => {
+                ui.label(
+                    RichText::new(t.vp_run_loading)
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+            }
+            Some(Last::Never) => {
+                ui.label(
+                    RichText::new(fill(t.vp_run_never, &[&branch.unwrap_or("HEAD")]))
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+            }
+            Some(Last::Failed(e)) => {
+                ui.label(
+                    RichText::new(fill(t.vp_run_error, &[e]))
+                        .size(12.0)
+                        .color(colors.error),
+                );
+                if vyron_insight::runs::token().is_none() {
+                    ui.label(
+                        RichText::new(t.vp_run_token)
+                            .size(12.0)
+                            .color(colors.text_muted),
+                    );
+                }
+            }
+            Some(Last::Found(run)) => {
+                let (icon, color, word) = look_of(run.state, t, colors);
+                ui.label(RichText::new(icon).size(14.0).color(color));
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs() as i64);
+                let ago = crate::git::ago(t, (now - run.started).max(0));
+                ui.label(
+                    RichText::new(fill(t.vp_run, &[&run.number, &run.branch, &ago])).size(12.0),
+                );
+                chip(ui, word, color, colors);
+                if !run.sha.is_empty() {
+                    let sha: String = run.sha.chars().take(7).collect();
+                    ui.label(
+                        RichText::new(sha)
+                            .monospace()
+                            .size(11.0)
+                            .color(colors.text_muted),
+                    );
+                }
+                if ui.link(RichText::new(t.vp_run_open).size(12.0)).clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(&run.url));
+                }
+            }
+        }
+        if fetching {
+            ui.spinner();
+        }
+    });
+}
+
 /// The graph: the jobs in columns, linked to those they wait for.
 fn canvas(
     ui: &mut Ui,
     w: &Workflow,
+    run: Option<&Run>,
     selected: &mut Option<usize>,
     t: &'static Strings,
     colors: &Palette,
@@ -335,8 +599,8 @@ fn canvas(
                     &painter,
                     rect,
                     job,
-                    *selected == Some(i),
-                    r.hovered(),
+                    (*selected == Some(i), r.hovered()),
+                    job_state(job, run),
                     t,
                     colors,
                 );
@@ -349,8 +613,8 @@ fn card(
     painter: &egui::Painter,
     rect: Rect,
     job: &Job,
-    chosen: bool,
-    hovered: bool,
+    (chosen, hovered): (bool, bool),
+    went: Option<(State, Option<i64>)>,
     t: &'static Strings,
     colors: &Palette,
 ) {
@@ -375,8 +639,10 @@ fn card(
         ),
         egui::StrokeKind::Inside,
     );
-    // A bar on the left: what kind of job.
-    let bar = if job.calls.is_some() {
+    // A bar on the left: how it went in the last run, or what kind of job.
+    let bar = if let Some((state, _)) = went {
+        look_of(state, t, colors).1
+    } else if job.calls.is_some() {
         colors.info
     } else if job.condition.is_some() {
         colors.warning
@@ -432,9 +698,30 @@ fn card(
         FontId::proportional(11.0),
         colors.text_muted,
     );
+    let mut right = rect.max.x - 10.0;
+    if let Some((state, secs)) = went {
+        let (icon, color, _) = look_of(state, t, colors);
+        painter.text(
+            pos2(right, rect.min.y + 8.0),
+            Align2::RIGHT_TOP,
+            icon,
+            FontId::proportional(14.0),
+            color,
+        );
+        right -= 22.0;
+        if let Some(secs) = secs {
+            painter.text(
+                pos2(rect.max.x - 10.0, rect.min.y + 45.0),
+                Align2::RIGHT_TOP,
+                duration(secs),
+                FontId::monospace(10.5),
+                colors.text_muted,
+            );
+        }
+    }
     if job.condition.is_some() {
         painter.text(
-            pos2(rect.max.x - 10.0, rect.min.y + 10.0),
+            pos2(right, rect.min.y + 10.0),
             Align2::RIGHT_TOP,
             "if",
             FontId::monospace(10.5),
@@ -447,6 +734,7 @@ fn card(
 fn side(
     ui: &mut Ui,
     w: &Workflow,
+    run: Option<&Run>,
     selected: &mut Option<usize>,
     t: &'static Strings,
     colors: &Palette,
@@ -472,6 +760,36 @@ fn side(
                 *ask = Some(Ask::Open(w.file.clone(), job.line));
             }
             ui.add_space(6.0);
+            let runs: Vec<&RunJob> = run
+                .map(|r| vyron_insight::runs::runs_of(job, &r.jobs))
+                .unwrap_or_default();
+            if !runs.is_empty() {
+                ui.label(RichText::new(t.vp_runs).size(11.0).color(colors.text_muted));
+                for r in runs {
+                    let (icon, color, word) = look_of(r.state, t, colors);
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(icon).color(color))
+                            .on_hover_text(word);
+                        ui.add(egui::Label::new(RichText::new(&r.name).size(12.0)).truncate());
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if !r.url.is_empty()
+                                && ui.link(RichText::new(t.vp_log).size(12.0)).clicked()
+                            {
+                                ui.ctx().open_url(egui::OpenUrl::new_tab(&r.url));
+                            }
+                            if let Some(secs) = r.seconds {
+                                ui.label(
+                                    RichText::new(duration(secs))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(colors.text_muted),
+                                );
+                            }
+                        });
+                    });
+                }
+                ui.add_space(6.0);
+            }
             let row = |ui: &mut Ui, label: &str, value: &str, color: Color32| {
                 ui.label(RichText::new(label).size(11.0).color(colors.text_muted));
                 ui.add(
@@ -605,5 +923,8 @@ mod tests {
             "Build ‹matrix.name› on ‹matrix.os›"
         );
         assert_eq!(pretty("${{ broken"), "${{ broken");
+        assert_eq!(duration(45), "45s");
+        assert_eq!(duration(150), "2m 30s");
+        assert_eq!(duration(3900), "1h 05m");
     }
 }

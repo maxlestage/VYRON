@@ -2836,3 +2836,64 @@ fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with(".gitlab-ci.yml"));
 }
+
+#[test]
+fn visual_pipeline_shows_how_the_last_run_went() {
+    use vyron_insight::runs::{Run, RunJob, State};
+    let dir = temp("pipeline-run");
+    std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    std::fs::write(
+        dir.join(".github/workflows/ci.yml"),
+        "jobs:\n  test:\n    name: Tests\n    steps: []\n  build:\n    name: Build ${{ matrix.os }}\n    needs: test\n    steps: []\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowPipeline);
+    h.run();
+    // As if read on GitHub.
+    let job = |name: &str, state, seconds| RunJob {
+        name: name.into(),
+        state,
+        url: String::new(),
+        seconds,
+    };
+    let run = Run {
+        id: 1,
+        number: 7,
+        state: State::Failure,
+        url: String::new(),
+        branch: "main".into(),
+        sha: "0123456789".into(),
+        event: "push".into(),
+        started: 0,
+        jobs: vec![
+            job("Tests", State::Success, Some(150)),
+            job("Build ubuntu", State::Success, Some(60)),
+            job("Build macos", State::Failure, Some(90)),
+        ],
+    };
+    {
+        let p = &mut h.state_mut().pipeline;
+        p.github = Some(("acme".into(), "app".into()));
+        p.runs.insert(
+            std::path::PathBuf::from(".github/workflows/ci.yml"),
+            (
+                vyron_ui::pipeline::Last::Found(run),
+                std::time::Instant::now(),
+            ),
+        );
+    }
+    h.run();
+    h.run();
+    h.get_by_value("failed");
+    h.get_by_value("0123456");
+    // The build of the matrix: the failed run counts.
+    h.get_by_label("Build ${{ matrix.os }}").click();
+    h.run();
+    h.run();
+    h.get_by_value("Last run");
+    h.get_by_value("Build macos");
+    h.get_by_value("1m 30s");
+}

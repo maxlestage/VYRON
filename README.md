@@ -178,6 +178,8 @@ A language server reads your code like the compiler does. VYRON starts one for e
 
 *View › Visual Pipeline* reads the continuous integration of the project — the workflows of GitHub Actions (and those of Forgejo and Gitea, written the same way) and `.gitlab-ci.yml` — and draws it as a graph: each job is a card, with where it runs and its matrix (`×5`), linked to the jobs it waits for (`needs`, or the stages of GitLab, a column for each stage). Picking a job shows its steps, its condition (`if`, `rules`), the workflow it calls; “Open in the file” goes to its line.
 
+For a repository on GitHub, the window also shows the last run of the workflow on the current branch: how it went, its commit, a link to GitHub, and on each card how the job went (the worst of the runs of its matrix) and how long it took; the panel of the job lists each run with a link to its log. While it runs, it is read again every 30 seconds. Public repositories need nothing set up; for a private one, set `GITHUB_TOKEN` (or `GH_TOKEN`) before you start VYRON.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

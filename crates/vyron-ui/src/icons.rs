@@ -34,6 +34,14 @@ pub const PINNED: &str = "\u{EBA0}";
 pub const PIN: &str = "\u{EB2B}";
 /// The scales of justice (`law`): a decision of Project Memory.
 pub const LAW: &str = "\u{EB12}";
+/// A filled tick (`pass-filled`): a job of the CI that passed.
+pub const PASS_FILLED: &str = "\u{EBB3}";
+/// A barred circle (`circle-slash`): a job of the CI skipped or cancelled.
+pub const CIRCLE_SLASH: &str = "\u{EABD}";
+/// A clock (`clockface`): a job of the CI waiting for a runner.
+pub const CLOCKFACE: &str = "\u{EC75}";
+/// A spinner (`loading`): a job of the CI running.
+pub const LOADING: &str = "\u{EB19}";
 /// An action (`github-action`): Visual Pipeline.
 pub const PIPELINE: &str = "\u{EAFF}";
 /// A map (`map`): Code Tours.

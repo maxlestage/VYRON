@@ -6,13 +6,15 @@
 //! - [`graph`]: which file uses which (Project Graph).
 //! - [`memory`]: the notes, decisions and warnings of the team, pinned to
 //!   the project or to lines of its code (Project Memory).
-//! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline).
+//! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline),
+//!   and [`runs`]: how they went the last time they ran on GitHub.
 
 pub mod graph;
 pub mod hotspots;
 pub mod memory;
 pub mod pipeline;
 pub mod radar;
+pub mod runs;
 pub mod secrets;
 
 use std::path::{Path, PathBuf};

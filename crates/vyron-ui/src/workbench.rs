@@ -1612,6 +1612,7 @@ impl Workbench {
         self.hotspots_poll();
         self.graph_poll();
         self.memory_poll();
+        self.pipeline_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);

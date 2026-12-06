@@ -406,6 +406,24 @@ impl Repo {
         let out = run(c).ok()?;
         Some(String::from_utf8_lossy(&out.stdout).trim_end().to_owned())
     }
+
+    /// The address of a remote: `origin` → `git@github.com:owner/repo.git`.
+    pub fn remote_url(&self, name: &str) -> Option<String> {
+        let mut c = self.command();
+        c.args(["remote", "get-url", name]);
+        let out = run(c).ok()?;
+        let url = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        (!url.is_empty()).then_some(url)
+    }
+
+    /// The branch checked out; None on a detached HEAD.
+    pub fn current_branch(&self) -> Option<String> {
+        let mut c = self.command();
+        c.args(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+        let out = run(c).ok()?;
+        let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        (!name.is_empty()).then_some(name)
+    }
 }
 
 /// A commit that changed a file.

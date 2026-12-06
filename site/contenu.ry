@@ -251,7 +251,7 @@ fr = {
     ]
   }
   nouveautes: [
-    {icone: "pipeline" titre: "Visual Pipeline" texte: "La CI du projet en graphe, comme sur GitHub ou GitLab mais dans l'éditeur : chaque job relié à ceux qu'il attend, sa matrice, sa condition et ses étapes." chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "pipeline" titre: "Visual Pipeline" texte: "La CI du projet en graphe, comme sur GitHub ou GitLab mais dans l'éditeur : chaque job relié à ceux qu'il attend, ses étapes, et sur GitHub l'état de la dernière exécution en direct." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "cerveau" titre: "Project Memory" texte: "Les décisions et les points d'attention de l'équipe au bout des lignes qu'ils concernent, dans .vyron/memory.json, partagés par Git. L'assistant les lit avant de répondre." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "graphe" titre: "Project Graph" texte: "Chaque fichier relié à ceux qu'il utilise, en un graphe vivant : par fichier ou par dossier, et les cycles d'imports en rouge." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "flamme" titre: "Hotspots" texte: "Le projet en carte de chaleur : chaque fichier aussi grand que ses lignes, aussi rouge qu'il change souvent. Le code à simplifier d'abord saute aux yeux." chemin: "/exclusives" ancre: "exclusives"}
@@ -592,7 +592,7 @@ en = {
     ]
   }
   nouveautes: [
-    {icone: "pipeline" titre: "Visual Pipeline" texte: "The CI of the project as a graph, as on GitHub or GitLab but in the editor: each job linked to those it waits for, its matrix, its condition and its steps." chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "pipeline" titre: "Visual Pipeline" texte: "The CI of the project as a graph, as on GitHub or GitLab but in the editor: each job linked to those it waits for, its steps, and on GitHub how the last run is going, live." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "cerveau" titre: "Project Memory" texte: "The decisions and warnings of the team at the end of the lines they are about, in .vyron/memory.json, shared through Git. The assistant reads them before it answers." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "graphe" titre: "Project Graph" texte: "Each file linked to those it uses, in a living graph: by file or by folder, and import cycles in red." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "flamme" titre: "Hotspots" texte: "The project as a heat map: each file as big as its lines, as red as it changes often. The code to simplify first jumps out." chemin: "/exclusives" ancre: "exclusives"}
@@ -933,7 +933,7 @@ es = {
     ]
   }
   nouveautes: [
-    {icone: "pipeline" titre: "Visual Pipeline" texte: "La CI del proyecto como grafo, como en GitHub o GitLab pero en el editor: cada job unido a los que espera, su matriz, su condición y sus pasos." chemin: "/exclusives" ancre: "exclusives"}
+    {icone: "pipeline" titre: "Visual Pipeline" texte: "La CI del proyecto como grafo, como en GitHub o GitLab pero en el editor: cada job unido a los que espera, sus pasos, y en GitHub el estado de la última ejecución en directo." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "cerveau" titre: "Project Memory" texte: "Las decisiones y los avisos del equipo al final de las líneas a las que se refieren, en .vyron/memory.json, compartidos por Git. El asistente los lee antes de responder." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "graphe" titre: "Project Graph" texte: "Cada archivo unido a los que usa, en un grafo vivo: por archivo o por carpeta, y los ciclos de imports en rojo." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "flamme" titre: "Hotspots" texte: "El proyecto como mapa de calor: cada archivo tan grande como sus líneas, tan rojo como lo que cambia. El código que hay que simplificar primero salta a la vista." chemin: "/exclusives" ancre: "exclusives"}

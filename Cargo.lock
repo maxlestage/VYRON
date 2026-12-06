@@ -4440,6 +4440,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "ureq",
  "vyron-filesystem",
  "vyron-git",
  "yaml-rust2",

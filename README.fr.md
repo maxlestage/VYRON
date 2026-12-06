@@ -161,6 +161,8 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 *Affichage › Visual Pipeline* lit l'intégration continue du projet — les workflows de GitHub Actions (et ceux de Forgejo et Gitea, écrits de la même façon) et `.gitlab-ci.yml` — et la dessine en graphe : chaque job est une carte, avec où il s'exécute et sa matrice (`×5`), reliée aux jobs qu'il attend (`needs`, ou les stages de GitLab, une colonne par stage). Choisir un job montre ses étapes, sa condition (`if`, `rules`), le workflow qu'il appelle ; « Ouvrir dans le fichier » va à sa ligne.
 
+Pour un dépôt GitHub, la fenêtre montre aussi la dernière exécution du workflow sur la branche courante : son état, son commit, un lien vers GitHub, et sur chaque carte l'état du job (le pire des exécutions de sa matrice) et sa durée ; le panneau du job liste chaque exécution avec un lien vers son journal. Tant qu'elle tourne, elle est relue toutes les 30 secondes. Les dépôts publics se lisent sans rien configurer ; pour un dépôt privé, définissez `GITHUB_TOKEN` (ou `GH_TOKEN`) avant de lancer VYRON.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

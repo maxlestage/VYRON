@@ -661,6 +661,7 @@ end
 test "Visual Pipeline is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("comme sur GitHub ou GitLab mais dans l") "French")
   assert(client.get("/en/roadmap").body.contains("Visual Pipeline: the workflows of GitHub Actions") "English, on the roadmap")
+  assert(client.get("/en/roadmap").body.contains("Visual Pipeline live: the last run on GitHub") "Live, on the roadmap")
   assert(client.get("/es/").body.contains("cada job unido a los que espera") "Spanish")
 end
 
