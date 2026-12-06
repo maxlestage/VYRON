@@ -16,6 +16,8 @@ pub struct Paths {
     pub state: PathBuf,
     /// The log files.
     pub logs: PathBuf,
+    /// The keys of the providers of the assistant: `keys.toml`.
+    pub keys: PathBuf,
 }
 
 impl Paths {
@@ -34,6 +36,7 @@ impl Paths {
             themes: config.join("themes"),
             state: data.join("state.toml"),
             logs: data.join("logs"),
+            keys: config.join("keys.toml"),
         }
     }
 }

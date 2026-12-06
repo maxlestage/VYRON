@@ -97,6 +97,32 @@ struct Answering {
     cancel: Arc<AtomicBool>,
 }
 
+/// The key of a provider, in the settings: typed, saved, tested.
+#[derive(Default)]
+pub(crate) struct KeyEntry {
+    /// The provider it is for.
+    pub provider: String,
+    /// The key being typed.
+    pub input: String,
+    /// A key is saved for the provider.
+    pub saved: bool,
+    /// Asked: save the key typed, and test the provider.
+    pub save: bool,
+    /// Asked: forget the key saved.
+    pub forget: bool,
+    /// The test under way.
+    test: Option<mpsc::Receiver<Result<usize, String>>>,
+    /// How the last test went: the number of models, or why it failed.
+    pub result: Option<Result<usize, String>>,
+}
+
+impl KeyEntry {
+    /// A test is under way.
+    pub(crate) fn testing(&self) -> bool {
+        self.test.is_some()
+    }
+}
+
 /// The state of the assistant.
 pub(crate) struct Assistant {
     /// The conversation.
@@ -111,6 +137,8 @@ pub(crate) struct Assistant {
     pub error: Option<String>,
     /// The provider whose key is missing, for the link to make one.
     pub missing_key: Option<&'static Entry>,
+    /// The key in the settings.
+    pub key: KeyEntry,
     answering: Option<Answering>,
     models: Models,
 }
@@ -124,6 +152,7 @@ impl Default for Assistant {
             focus: false,
             error: None,
             missing_key: None,
+            key: KeyEntry::default(),
             answering: None,
             models: Models::Unknown,
         }
@@ -254,13 +283,20 @@ impl Workbench {
 
     /// Where the model is, as the settings say.
     pub(crate) fn provider(&self) -> Provider {
-        let ai = &self.settings.ai;
+        self.provider_of(&self.settings.ai)
+    }
+
+    /// Where the model is, as these settings say: the key saved in VYRON,
+    /// else that of the environment variable of the provider.
+    pub(crate) fn provider_of(&self, ai: &vyron_settings::AiSettings) -> Provider {
         let entry = vyron_ai::find(&ai.provider);
         let address = ai.address();
-        let key = (!entry.key_variable.is_empty())
-            .then(|| std::env::var(entry.key_variable).ok())
-            .flatten()
-            .filter(|k| !k.trim().is_empty());
+        let key = self.keys.get(entry.id).map(str::to_owned).or_else(|| {
+            (!entry.key_variable.is_empty())
+                .then(|| std::env::var(entry.key_variable).ok())
+                .flatten()
+                .filter(|k| !k.trim().is_empty())
+        });
         Provider {
             entry,
             endpoint: if address.is_empty() {
@@ -272,6 +308,73 @@ impl Workbench {
             key,
             level: Level::parse(&ai.level).unwrap_or_default(),
         }
+    }
+
+    /// Before the key row of the settings is drawn: for the provider of
+    /// `ai`, what is saved, and how the test went.
+    pub(crate) fn key_entry_before(&mut self, ai: &vyron_settings::AiSettings) {
+        let saved = self.keys.get(&ai.provider).is_some();
+        let k = &mut self.assistant.key;
+        if k.provider != ai.provider {
+            *k = KeyEntry {
+                provider: ai.provider.clone(),
+                ..KeyEntry::default()
+            };
+        }
+        k.saved = saved;
+        if let Some(rx) = &k.test
+            && let Ok(result) = rx.try_recv()
+        {
+            k.test = None;
+            k.result = Some(result);
+        }
+    }
+
+    /// After the key row is drawn: saves, forgets, tests, as asked.
+    pub(crate) fn key_entry_after(&mut self, ai: &vyron_settings::AiSettings) {
+        let k = &mut self.assistant.key;
+        let (save, forget) = (std::mem::take(&mut k.save), std::mem::take(&mut k.forget));
+        if !save && !forget {
+            return;
+        }
+        let input = std::mem::take(&mut k.input);
+        let provider_id = ai.provider.clone();
+        let written = if forget {
+            self.keys.set(&provider_id, None)
+        } else if !input.trim().is_empty() {
+            self.keys.set(&provider_id, Some(&input))
+        } else {
+            Ok(())
+        };
+        let k = &mut self.assistant.key;
+        k.result = None;
+        if let Err(e) = written {
+            k.result = Some(Err(e.to_string()));
+            return;
+        }
+        k.saved = self.keys.get(&provider_id).is_some();
+        // The models are asked again, with the key.
+        self.assistant.models = Models::Unknown;
+        self.assistant.missing_key = None;
+        self.assistant.error = None;
+        if forget {
+            return;
+        }
+        let provider = Provider {
+            model: String::new(),
+            ..self.provider_of(ai)
+        };
+        let (sender, rx) = mpsc::channel();
+        let repaint = self.repaint.clone();
+        let _ = std::thread::Builder::new()
+            .name("vyron-assistant-test".into())
+            .spawn(move || {
+                let _ = sender.send(vyron_ai::models(&provider).map(|m| m.len()));
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            });
+        self.assistant.key.test = Some(rx);
     }
 
     /// Sends the question being written.
@@ -704,6 +807,7 @@ fn conversation(
 ) -> Option<Action> {
     let mut action = None;
     let mut retry = false;
+    let mut add_key = false;
     let answering = wb.assistant.is_answering();
     let name = provider_name(wb.provider().entry, t);
     let a = &mut wb.assistant;
@@ -758,12 +862,20 @@ fn conversation(
                             RichText::new(format!("{}  {error}", icons::ERROR)).color(colors.text),
                         );
                         if let Some(entry) = a.missing_key {
-                            if !entry.key_url.is_empty() {
-                                ui.hyperlink_to(
-                                    format!("{}  {}", icons::LINK, t.ai_get_key),
-                                    entry.key_url,
-                                );
-                            }
+                            ui.horizontal_wrapped(|ui| {
+                                if ui
+                                    .button(format!("{}  {}", icons::ADD, t.ai_add_key))
+                                    .clicked()
+                                {
+                                    add_key = true;
+                                }
+                                if !entry.key_url.is_empty() {
+                                    ui.hyperlink_to(
+                                        format!("{}  {}", icons::LINK, t.ai_get_key),
+                                        entry.key_url,
+                                    );
+                                }
+                            });
                         } else if ui
                             .button(format!("{}  {}", icons::REFRESH, t.ai_retry))
                             .clicked()
@@ -776,6 +888,9 @@ fn conversation(
         });
     if retry {
         wb.retry();
+    }
+    if add_key {
+        crate::view::open_assistant_settings(wb);
     }
     action
 }

@@ -3644,6 +3644,8 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     let mut open_file = false;
     let themes: Vec<String> = wb.themes.all().iter().map(|t| t.name.clone()).collect();
     let has_paths = wb.paths.is_some();
+    wb.key_entry_before(&prefs.draft.ai);
+    let key = &mut wb.assistant.key;
     let screen = ctx.content_rect();
     let size = vec2(
         (screen.width() - 80.0).clamp(360.0, 960.0),
@@ -3778,7 +3780,7 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
                                         colors,
                                         shown: 0,
                                     };
-                                    settings_rows(ui, &mut rows, &mut prefs, t, &themes);
+                                    settings_rows(ui, &mut rows, &mut prefs, key, t, &themes);
                                     if rows.shown == 0 {
                                         ui.label(
                                             RichText::new(t.no_results).color(colors.text_muted),
@@ -3808,6 +3810,7 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
                 });
             });
         });
+    wb.key_entry_after(&prefs.draft.ai);
     if prefs.draft != prefs.base {
         let draft = prefs.draft.clone();
         wb.change_settings(|s| *s = draft);
@@ -3822,6 +3825,11 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     }
 }
 
+/// Gives a control the name of its row, for screen readers.
+fn named(response: egui::Response, name: &str) {
+    response.widget_info(|| WidgetInfo::labeled(egui::Role::ComboBox, true, name));
+}
+
 fn toggle(ui: &mut Ui, on: &mut bool, colors: &Palette) {
     chrome::switch(ui, on, colors);
 }
@@ -3830,6 +3838,7 @@ fn settings_rows(
     ui: &mut Ui,
     rows: &mut Rows,
     prefs: &mut Preferences,
+    key: &mut crate::ai::KeyEntry,
     t: &'static Strings,
     themes: &[String],
 ) {
@@ -3844,13 +3853,17 @@ fn settings_rows(
         t.d_theme,
         "appearance.theme",
         |ui| {
-            egui::ComboBox::from_id_salt("vyron-theme")
-                .selected_text(d.appearance.theme.clone())
-                .show_ui(ui, |ui| {
-                    for name in themes {
-                        ui.selectable_value(&mut d.appearance.theme, name.clone(), name);
-                    }
-                });
+            named(
+                egui::ComboBox::from_id_salt("vyron-theme")
+                    .selected_text(d.appearance.theme.clone())
+                    .show_ui(ui, |ui| {
+                        for name in themes {
+                            ui.selectable_value(&mut d.appearance.theme, name.clone(), name);
+                        }
+                    })
+                    .response,
+                t.theme,
+            );
         },
     );
     rows.row(
@@ -3865,14 +3878,18 @@ fn settings_rows(
                 .locale
                 .map(Locale::native_name)
                 .unwrap_or(t.system_language);
-            egui::ComboBox::from_id_salt("vyron-locale")
-                .selected_text(current)
-                .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut d.appearance.locale, None, t.system_language);
-                    for l in Locale::ALL {
-                        ui.selectable_value(&mut d.appearance.locale, Some(l), l.native_name());
-                    }
-                });
+            named(
+                egui::ComboBox::from_id_salt("vyron-locale")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut d.appearance.locale, None, t.system_language);
+                        for l in Locale::ALL {
+                            ui.selectable_value(&mut d.appearance.locale, Some(l), l.native_name());
+                        }
+                    })
+                    .response,
+                t.interface_language,
+            );
         },
     );
     rows.row(
@@ -4052,13 +4069,17 @@ fn settings_rows(
             let modes = [AutoSave::Off, AutoSave::AfterDelay, AutoSave::OnFocusChange];
             let name =
                 |m: AutoSave| t.auto_save_modes[modes.iter().position(|x| *x == m).unwrap_or(0)];
-            egui::ComboBox::from_id_salt("vyron-auto-save")
-                .selected_text(name(d.files.auto_save))
-                .show_ui(ui, |ui| {
-                    for m in modes {
-                        ui.selectable_value(&mut d.files.auto_save, m, name(m));
-                    }
-                });
+            named(
+                egui::ComboBox::from_id_salt("vyron-auto-save")
+                    .selected_text(name(d.files.auto_save))
+                    .show_ui(ui, |ui| {
+                        for m in modes {
+                            ui.selectable_value(&mut d.files.auto_save, m, name(m));
+                        }
+                    })
+                    .response,
+                t.l_auto_save,
+            );
         },
     );
     rows.row(
@@ -4265,17 +4286,21 @@ fn settings_rows(
         t.d_ai_provider,
         "ai.provider",
         |ui| {
-            egui::ComboBox::from_id_salt("vyron-ai-provider")
-                .selected_text(crate::ai::provider_name(entry, t))
-                .show_ui(ui, |ui| {
-                    for e in vyron_ai::CATALOG {
-                        let mut name = crate::ai::provider_name(e, t);
-                        if e.free {
-                            name = format!("{name} · {}", t.ai_free);
+            named(
+                egui::ComboBox::from_id_salt("vyron-ai-provider")
+                    .selected_text(crate::ai::provider_name(entry, t))
+                    .show_ui(ui, |ui| {
+                        for e in vyron_ai::CATALOG {
+                            let mut name = crate::ai::provider_name(e, t);
+                            if e.free {
+                                name = format!("{name} · {}", t.ai_free);
+                            }
+                            ui.selectable_value(&mut d.ai.provider, e.id.to_owned(), name);
                         }
-                        ui.selectable_value(&mut d.ai.provider, e.id.to_owned(), name);
-                    }
-                });
+                    })
+                    .response,
+                t.l_ai_provider,
+            );
         },
     );
     rows.row(
@@ -4286,18 +4311,22 @@ fn settings_rows(
         "ai.level",
         |ui| {
             let current = vyron_ai::Level::parse(&d.ai.level).unwrap_or_default();
-            egui::ComboBox::from_id_salt("vyron-ai-level")
-                .selected_text(t.ai_levels[current.index()])
-                .show_ui(ui, |ui| {
-                    for l in vyron_ai::Level::ALL {
-                        ui.selectable_value(
-                            &mut d.ai.level,
-                            l.id().to_owned(),
-                            t.ai_levels[l.index()],
-                        )
-                        .on_hover_text(t.ai_level_details[l.index()]);
-                    }
-                });
+            named(
+                egui::ComboBox::from_id_salt("vyron-ai-level")
+                    .selected_text(t.ai_levels[current.index()])
+                    .show_ui(ui, |ui| {
+                        for l in vyron_ai::Level::ALL {
+                            ui.selectable_value(
+                                &mut d.ai.level,
+                                l.id().to_owned(),
+                                t.ai_levels[l.index()],
+                            )
+                            .on_hover_text(t.ai_level_details[l.index()]);
+                        }
+                    })
+                    .response,
+                t.l_ai_level,
+            );
         },
     );
     for (label, help, key, map, hint) in [
@@ -4334,22 +4363,87 @@ fn settings_rows(
         });
     }
     rows.row(ui, C::Assistant, t.l_ai_key, t.d_ai_key, "ai.key", |ui| {
-        if entry.key_variable.is_empty() {
-            ui.label(RichText::new("—").color(colors.text_muted));
-            return;
-        }
-        let set = std::env::var(entry.key_variable).is_ok_and(|k| !k.trim().is_empty());
-        let (mark, color) = if set {
-            (icons::CHECK, colors.success)
-        } else {
-            (icons::WARNING, colors.warning)
-        };
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(mark).font(icon(13.0)).color(color));
-            ui.label(RichText::new(entry.key_variable).monospace());
-            if !entry.key_url.is_empty() {
-                ui.hyperlink_to(t.ai_get_key, entry.key_url);
+        ui.vertical(|ui| {
+            if !entry.key_variable.is_empty() {
+                ui.horizontal(|ui| {
+                    let hint = if key.saved {
+                        t.ai_key_saved
+                    } else {
+                        t.ai_key_paste
+                    };
+                    ui.add(
+                        TextEdit::singleline(&mut key.input)
+                            .password(true)
+                            .hint_text(hint)
+                            .desired_width(220.0)
+                            .font(egui::TextStyle::Monospace),
+                    )
+                    .widget_info(|| {
+                        WidgetInfo::labeled(egui::Role::PasswordInput, true, t.l_ai_key)
+                    });
+                    if key.saved && ui.button(t.ai_key_forget).clicked() {
+                        key.forget = true;
+                    }
+                });
+                let set = std::env::var(entry.key_variable).is_ok_and(|k| !k.trim().is_empty());
+                ui.horizontal(|ui| {
+                    let (mark, color) = if key.saved || set {
+                        (icons::CHECK, colors.success)
+                    } else {
+                        (icons::WARNING, colors.warning)
+                    };
+                    ui.label(RichText::new(mark).font(icon(12.0)).color(color));
+                    ui.label(
+                        RichText::new(entry.key_variable)
+                            .monospace()
+                            .size(11.0)
+                            .color(colors.text_muted),
+                    );
+                    if !entry.key_url.is_empty() {
+                        ui.hyperlink_to(RichText::new(t.ai_get_key).size(12.0), entry.key_url);
+                    }
+                });
             }
+            ui.horizontal_wrapped(|ui| {
+                let label = if entry.key_variable.is_empty() {
+                    t.ai_test
+                } else {
+                    t.ai_key_save_test
+                };
+                if ui
+                    .add_enabled(!key.testing(), egui::Button::new(label))
+                    .clicked()
+                {
+                    key.save = true;
+                }
+                if key.testing() {
+                    ui.spinner();
+                    ui.label(RichText::new(t.ai_key_testing).color(colors.text_muted));
+                } else {
+                    match &key.result {
+                        Some(Ok(n)) => {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{}  {}",
+                                    icons::CHECK,
+                                    fill(t.ai_key_ok, &[n])
+                                ))
+                                .color(colors.success),
+                            );
+                        }
+                        Some(Err(e)) => {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!("{}  {e}", icons::ERROR))
+                                        .color(colors.error),
+                                )
+                                .wrap(),
+                            );
+                        }
+                        None => {}
+                    }
+                }
+            });
         });
     });
     // Layout.
