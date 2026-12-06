@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 145],
+    pub commands: [&'static str; 146],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1868,6 +1868,58 @@ pub struct Strings {
     pub ll_reloaded: &'static str,
     /// Log Lens: the fields of an entry.
     pub ll_fields: &'static str,
+    /// Data Viewer: its title.
+    pub dv_title: &'static str,
+    /// Data Viewer: subtitle: rows, columns.
+    pub dv_summary: &'static str,
+    /// Data Viewer: what it does.
+    pub dv_intro: &'static str,
+    /// Data Viewer: no file yet.
+    pub dv_no_file: &'static str,
+    /// Data Viewer: the file shown (hover of the list).
+    pub dv_file: &'static str,
+    /// Data Viewer: the filter field.
+    pub dv_filter_hint: &'static str,
+    /// Data Viewer: rows shown, out of all.
+    pub dv_shown: &'static str,
+    /// Data Viewer: the separator of a CSV.
+    pub dv_separator: &'static str,
+    /// Data Viewer: hover of a column name.
+    pub dv_sort_help: &'static str,
+    /// Data Viewer: a column of text.
+    pub dv_kind_text: &'static str,
+    /// Data Viewer: a column of whole numbers.
+    pub dv_kind_integer: &'static str,
+    /// Data Viewer: a column of numbers.
+    pub dv_kind_number: &'static str,
+    /// Data Viewer: a column of booleans.
+    pub dv_kind_bool: &'static str,
+    /// Data Viewer: a column of dates.
+    pub dv_kind_date: &'static str,
+    /// Data Viewer: an empty column.
+    pub dv_kind_empty: &'static str,
+    /// Data Viewer: cells filled, in per cent.
+    pub dv_filled: &'static str,
+    /// Data Viewer: different values.
+    pub dv_distinct: &'static str,
+    /// Data Viewer: from the smallest to the largest.
+    pub dv_range: &'static str,
+    /// Data Viewer: the mean.
+    pub dv_mean: &'static str,
+    /// Data Viewer: the most frequent values.
+    pub dv_top: &'static str,
+    /// Data Viewer: no column chosen.
+    pub dv_pick_column: &'static str,
+    /// Data Viewer: the cell chosen: row, column.
+    pub dv_cell: &'static str,
+    /// Data Viewer: copy the path of a JSON value.
+    pub dv_copy_path: &'static str,
+    /// Data Viewer: copy a JSON value.
+    pub dv_copy_value: &'static str,
+    /// Data Viewer: elements not shown.
+    pub dv_more: &'static str,
+    /// Data Viewer: the file could not be read.
+    pub dv_error: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -1886,6 +1938,8 @@ pub struct Strings {
     pub gi_knowledge: &'static str,
     /// Guide: Log Lens.
     pub gi_log_lens: &'static str,
+    /// Guide: Data Viewer.
+    pub gi_data_viewer: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2262,6 +2316,7 @@ pub static FR: Strings = Strings {
         "Parallel Workspaces : plusieurs branches ouvertes en parallèle",
         "Knowledge Map : qui connaît quelle partie du code",
         "Log Lens : des logs lisibles, filtrés et suivis en direct",
+        "Data Viewer : les CSV et JSON en tableaux",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3299,6 +3354,32 @@ Alt+Maj+glisser : sélection en colonne
     ll_show_pattern: "Voir ces entrées",
     ll_reloaded: "Le fichier a été vidé ou remplacé : relu depuis le début.",
     ll_fields: "Champs",
+    dv_title: "Data Viewer",
+    dv_summary: "Lignes : {} · colonnes : {}",
+    dv_intro: "Un fichier CSV, TSV, JSON ou JSON Lines en tableau : cliquez le nom d'une colonne pour la trier et voir ce qu'elle contient, filtrez les lignes. Le JSON qui n'est pas un tableau s'affiche en arbre.",
+    dv_no_file: "Aucun fichier de données : ouvrez un CSV, un TSV ou un JSON dans l'éditeur, ou choisissez-le.",
+    dv_file: "Le fichier lu : celui de l'éditeur, ou un fichier de données du projet",
+    dv_filter_hint: "Filtrer les lignes…",
+    dv_shown: "Lignes affichées : {} sur {}",
+    dv_separator: "Séparateur : {}",
+    dv_sort_help: "Cliquez pour trier, encore pour inverser, une troisième fois pour revenir à l'ordre du fichier.",
+    dv_kind_text: "texte",
+    dv_kind_integer: "entiers",
+    dv_kind_number: "nombres",
+    dv_kind_bool: "oui / non",
+    dv_kind_date: "dates",
+    dv_kind_empty: "vide",
+    dv_filled: "Cellules remplies : {}",
+    dv_distinct: "Valeurs différentes : {}",
+    dv_range: "De {} à {}",
+    dv_mean: "Moyenne : {}",
+    dv_top: "Les plus fréquentes",
+    dv_pick_column: "Cliquez le nom d'une colonne pour la trier et voir ce qu'elle contient.",
+    dv_cell: "Ligne {} · {}",
+    dv_copy_path: "Copier le chemin",
+    dv_copy_value: "Copier la valeur",
+    dv_more: "Éléments non affichés : {}",
+    dv_error: "Lecture impossible : {}",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3308,6 +3389,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_workspaces: "Parallel Workspaces garde plusieurs branches du projet ouvertes en même temps, chacune dans son dossier (un worktree de Git) : une fonctionnalité en cours, un correctif urgent, une revue. Créez un espace pour une branche, nouvelle ou existante ; passer de l'un à l'autre garde les onglets de chacun, et propose d'enregistrer ce qui ne l'est pas. Chaque espace montre ses fichiers modifiés, son avance et son retard, son dernier commit. Ouvrez-le avec Ctrl+Alt+W.",
     gi_knowledge: "Knowledge Map montre qui connaît quelle partie du code, d'après les lignes que chacun a écrites dans Git, les plus récentes comptant le plus. La carte colore chaque fichier selon la personne qui le connaît le mieux ; à côté, le bus factor du projet, les fichiers qu'une seule personne connaît, ceux dont le savoir est parti avec des personnes qui n'ont plus rien validé depuis six mois, et qui connaît le fichier ouvert : à qui demander. Ouvrez-la avec Ctrl+Alt+H.",
     gi_log_lens: "Log Lens rend un fichier de log lisible : chaque entrée avec son niveau, son heure et son message, qu'elle soit écrite en texte, en JSON ou en clé=valeur ; les traces de pile restent avec leur entrée. Filtrez par niveau, par texte ou par période (cliquez une barre de l'histogramme), regroupez les messages semblables pour voir ce qui se répète, et suivez le fichier en direct comme tail -f. Une entrée s'ouvre dans l'éditeur à sa ligne. Ouvrez Log Lens avec Ctrl+Alt+L.",
+    gi_data_viewer: "Data Viewer montre un fichier CSV, TSV, JSON ou JSON Lines comme un tableau : séparateur et en-tête devinés, colonnes typées (nombres, dates, oui/non, texte). Cliquez le nom d'une colonne pour la trier (les nombres comme des nombres) et voir ce qu'elle contient : cellules remplies, valeurs différentes, étendue, moyenne, répartition et valeurs les plus fréquentes. Filtrez les lignes par texte, cliquez une cellule pour la lire en entier. Le JSON qui n'est pas un tableau s'affiche en arbre, chaque valeur avec son chemin. Ouvrez-le avec Ctrl+Alt+D.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3545,6 +3627,7 @@ pub static EN: Strings = Strings {
         "Parallel Workspaces: Branches Side by Side",
         "Knowledge Map: Who Knows Which Code",
         "Log Lens: Readable Logs, Filtered and Followed Live",
+        "Data Viewer: CSV and JSON as Tables",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -4582,6 +4665,32 @@ Escape: back to one caret",
     ll_show_pattern: "Show these entries",
     ll_reloaded: "The file was emptied or replaced: read again from the start.",
     ll_fields: "Fields",
+    dv_title: "Data Viewer",
+    dv_summary: "Rows: {} · columns: {}",
+    dv_intro: "A CSV, TSV, JSON or JSON Lines file as a table: click the name of a column to sort it and see what it holds, filter the rows. JSON that is not a table shows as a tree.",
+    dv_no_file: "No data file: open a CSV, TSV or JSON in the editor, or choose it.",
+    dv_file: "The file read: the one in the editor, or a data file of the project",
+    dv_filter_hint: "Filter the rows…",
+    dv_shown: "Rows shown: {} of {}",
+    dv_separator: "Separator: {}",
+    dv_sort_help: "Click to sort, again to reverse, a third time to go back to the order of the file.",
+    dv_kind_text: "text",
+    dv_kind_integer: "whole numbers",
+    dv_kind_number: "numbers",
+    dv_kind_bool: "yes / no",
+    dv_kind_date: "dates",
+    dv_kind_empty: "empty",
+    dv_filled: "Cells filled: {}",
+    dv_distinct: "Different values: {}",
+    dv_range: "From {} to {}",
+    dv_mean: "Mean: {}",
+    dv_top: "Most frequent",
+    dv_pick_column: "Click the name of a column to sort it and see what it holds.",
+    dv_cell: "Row {} · {}",
+    dv_copy_path: "Copy the path",
+    dv_copy_value: "Copy the value",
+    dv_more: "Elements not shown: {}",
+    dv_error: "Could not read it: {}",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -4591,6 +4700,7 @@ Escape: back to one caret",
     gi_workspaces: "Parallel Workspaces keeps several branches of the project open at once, each in its own folder (a Git worktree): a feature under way, an urgent fix, a review. Make a workspace for a branch, new or existing; going from one to another keeps the tabs of each, and offers to save what is not. Each workspace shows its changed files, how far ahead and behind it is, its last commit. Open it with Ctrl+Alt+W.",
     gi_knowledge: "Knowledge Map shows who knows which part of the code, from the lines each person wrote in Git, the most recent counting most. The map colours each file after the person who knows it best; beside it, the bus factor of the project, the files only one person knows, those whose knowledge left with people who have not committed for six months, and who knows the file open: whom to ask. Open it with Ctrl+Alt+H.",
     gi_log_lens: "Log Lens makes a log file readable: each entry with its level, time and message, whether written as text, JSON or key=value; stack traces stay with their entry. Filter by level, by text or by period (click a bar of the histogram), group similar messages to see what repeats, and follow the file live like tail -f. An entry opens in the editor at its line. Open Log Lens with Ctrl+Alt+L.",
+    gi_data_viewer: "Data Viewer shows a CSV, TSV, JSON or JSON Lines file as a table: separator and header guessed, columns typed (numbers, dates, yes/no, text). Click the name of a column to sort it (numbers as numbers) and see what it holds: cells filled, different values, range, mean, spread and most frequent values. Filter the rows by text, click a cell to read it whole. JSON that is not a table shows as a tree, each value with its path. Open it with Ctrl+Alt+D.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -4828,6 +4938,7 @@ pub static ES: Strings = Strings {
         "Parallel Workspaces: varias ramas en paralelo",
         "Knowledge Map: quién conoce qué código",
         "Log Lens: logs legibles, filtrados y seguidos en directo",
+        "Data Viewer: CSV y JSON como tablas",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -5865,6 +5976,32 @@ Esc: volver a un solo cursor",
     ll_show_pattern: "Ver estas entradas",
     ll_reloaded: "El archivo se vació o se reemplazó: se ha vuelto a leer desde el principio.",
     ll_fields: "Campos",
+    dv_title: "Data Viewer",
+    dv_summary: "Filas: {} · columnas: {}",
+    dv_intro: "Un archivo CSV, TSV, JSON o JSON Lines como tabla: haz clic en el nombre de una columna para ordenarla y ver lo que contiene, filtra las filas. El JSON que no es una tabla se muestra como árbol.",
+    dv_no_file: "Ningún archivo de datos: abre un CSV, un TSV o un JSON en el editor, o elígelo.",
+    dv_file: "El archivo leído: el del editor, o un archivo de datos del proyecto",
+    dv_filter_hint: "Filtrar las filas…",
+    dv_shown: "Filas mostradas: {} de {}",
+    dv_separator: "Separador: {}",
+    dv_sort_help: "Haz clic para ordenar, otra vez para invertir, una tercera vez para volver al orden del archivo.",
+    dv_kind_text: "texto",
+    dv_kind_integer: "enteros",
+    dv_kind_number: "números",
+    dv_kind_bool: "sí / no",
+    dv_kind_date: "fechas",
+    dv_kind_empty: "vacía",
+    dv_filled: "Celdas llenas: {}",
+    dv_distinct: "Valores distintos: {}",
+    dv_range: "De {} a {}",
+    dv_mean: "Media: {}",
+    dv_top: "Las más frecuentes",
+    dv_pick_column: "Haz clic en el nombre de una columna para ordenarla y ver lo que contiene.",
+    dv_cell: "Fila {} · {}",
+    dv_copy_path: "Copiar la ruta",
+    dv_copy_value: "Copiar el valor",
+    dv_more: "Elementos no mostrados: {}",
+    dv_error: "No se pudo leer: {}",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -5874,6 +6011,7 @@ Esc: volver a un solo cursor",
     gi_workspaces: "Parallel Workspaces mantiene varias ramas del proyecto abiertas a la vez, cada una en su carpeta (un worktree de Git): una función en curso, una corrección urgente, una revisión. Crea un espacio para una rama, nueva o existente; pasar de uno a otro conserva las pestañas de cada uno, y propone guardar lo que no lo está. Cada espacio muestra sus archivos modificados, cuánto va por delante y por detrás, su último commit. Ábrelo con Ctrl+Alt+W.",
     gi_knowledge: "Knowledge Map muestra quién conoce qué parte del código, según las líneas que cada persona escribió en Git, contando más las recientes. El mapa colorea cada archivo según la persona que mejor lo conoce; al lado, el bus factor del proyecto, los archivos que solo conoce una persona, aquellos cuyo conocimiento se fue con personas que no han hecho commits en seis meses, y quién conoce el archivo abierto: a quién preguntar. Ábrelo con Ctrl+Alt+H.",
     gi_log_lens: "Log Lens hace legible un archivo de log: cada entrada con su nivel, su hora y su mensaje, esté escrita en texto, JSON o clave=valor; las trazas de pila se quedan con su entrada. Filtra por nivel, por texto o por periodo (haz clic en una barra del histograma), agrupa los mensajes parecidos para ver lo que se repite y sigue el archivo en directo como tail -f. Una entrada se abre en el editor en su línea. Abre Log Lens con Ctrl+Alt+L.",
+    gi_data_viewer: "Data Viewer muestra un archivo CSV, TSV, JSON o JSON Lines como una tabla: separador y cabecera adivinados, columnas con tipo (números, fechas, sí/no, texto). Haz clic en el nombre de una columna para ordenarla (los números como números) y ver lo que contiene: celdas llenas, valores distintos, rango, media, distribución y valores más frecuentes. Filtra las filas por texto, haz clic en una celda para leerla entera. El JSON que no es una tabla se muestra como árbol, cada valor con su ruta. Ábrelo con Ctrl+Alt+D.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

@@ -755,5 +755,12 @@ test "Log Lens is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("un histogramme où") "French")
   assert(client.get("/en/roadmap").body.contains("Log Lens: logs made readable, filtered, grouped") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Logs hechos legibles: niveles, horas y trazas de pila") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Knowledge Map and Log Lens;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Knowledge Map, Log Lens") "the FAQ knows it")
+end
+
+test "Data Viewer is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Les CSV, TSV et JSON en tableaux") "French")
+  assert(client.get("/en/roadmap").body.contains("Data Viewer: CSV and JSON as tables") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("Los CSV y JSON como tablas que ordenar y filtrar") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Log Lens and Data Viewer;") "the FAQ knows it")
 end

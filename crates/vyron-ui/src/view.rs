@@ -217,6 +217,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::workspaces::window(wb, &ctx, t, &colors);
     crate::knowledge::window(wb, &ctx, t, &colors);
     crate::log_lens::window(wb, &ctx, t, &colors);
+    crate::data_viewer::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -475,6 +476,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowWorkspaces,
             CommandId::ShowKnowledgeMap,
             CommandId::ShowLogLens,
+            CommandId::ShowDataViewer,
         ] {
             item(ui, wb, t, c);
         }

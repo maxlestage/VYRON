@@ -56,6 +56,8 @@ pub const WORKTREE: &str = "\u{EC7E}";
 pub const PEOPLE: &str = "\u{EA7E}";
 /// Output (`output`): Log Lens.
 pub const LOGS: &str = "\u{EB9D}";
+/// A table (`table`): Data Viewer.
+pub const TABLE: &str = "\u{EBB7}";
 /// A regular expression (`regex`): Regex Lab.
 pub const REGEX: &str = "\u{EB38}";
 pub const BOOK: &str = "\u{EAA4}";

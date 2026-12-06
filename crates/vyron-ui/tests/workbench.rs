@@ -3578,3 +3578,65 @@ fn log_lens_reads_groups_and_follows_a_log() {
     let entries = h.state().log_lens.log.as_ref().unwrap().entries.len();
     assert_eq!(entries, 5);
 }
+
+#[test]
+fn the_data_viewer_shows_a_csv_as_a_table_and_json_as_a_tree() {
+    let dir = temp("data-viewer");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("sales.csv"),
+        "city;amount;date\nLyon;1 200,50;2024-05-01\nParis;980;2024-05-02\nNantes;;2024-05-03\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"server": {"port": 8080, "hosts": ["a", "b"]}, "debug": true}"#,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    h.state_mut().open_path(root.join("sales.csv"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::D);
+    h.run();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        while h.state().data_viewer.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    wait(&mut h);
+    assert!(h.state().data_viewer.open);
+    h.get_by_label("Rows: 3 · columns: 3");
+    h.get_by_label("Separator: ;");
+    h.get_by_label("Rows shown: 3 of 3");
+    h.get_by_label("Click the name of a column to sort it and see what it holds.");
+    // The amounts, sorted as numbers: the empty one last.
+    h.state_mut().data_viewer.click_column(1);
+    h.run();
+    assert_eq!(h.state_mut().data_viewer.rows(), [1, 0, 2]);
+    h.get_by_label("numbers");
+    h.get_by_label("Cells filled: 67 %");
+    h.get_by_label("From 980 to 1200.5");
+    // Filtered.
+    h.state_mut().data_viewer.filter = "paris".into();
+    h.run();
+    h.get_by_label("Rows shown: 1 of 3");
+    // JSON that is not a table: a tree.
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().open_path(root.join("settings.json"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::D);
+    h.run();
+    wait(&mut h);
+    h.get_by_label_contains("server  {2}");
+    h.get_by_label_contains("hosts  [2]");
+    h.get_by_label("true");
+}

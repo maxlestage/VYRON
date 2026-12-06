@@ -19,8 +19,11 @@
 //!   (Knowledge Map).
 //! - [`logs`]: its log files made readable: levels, times, stack traces,
 //!   similar messages grouped, followed as they grow (Log Lens).
+//! - [`data`]: its CSV and JSON files read as tables, with what each
+//!   column holds (Data Viewer).
 
 pub mod build_flow;
+pub mod data;
 pub mod graph;
 pub mod hotspots;
 pub mod http;

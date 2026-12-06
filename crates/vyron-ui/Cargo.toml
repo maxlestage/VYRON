@@ -30,6 +30,7 @@ directories.workspace = true
 egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 tracing.workspace = true
 pulldown-cmark.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true

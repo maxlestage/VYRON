@@ -252,6 +252,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowLogLens],
     },
     Topic {
+        icon: icons::TABLE,
+        title: |t| t.dv_title,
+        intro: |t| t.gi_data_viewer,
+        commands: &[C::ShowDataViewer],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

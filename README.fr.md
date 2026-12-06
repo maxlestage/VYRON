@@ -197,6 +197,10 @@ Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnem
 
 `Ctrl+Alt+L` (ou *Outils › Log Lens*) rend un fichier de log lisible : chaque entrée avec son niveau, son heure et son message, que le log soit écrit en texte, en lignes JSON ou en paires `clé=valeur` ; les traces de pile restent avec l'entrée à laquelle elles appartiennent. Un histogramme montre les entrées dans le temps, colorées par niveau — un incident saute aux yeux ; cliquez une barre pour ne garder que sa période. Filtrez par niveau ou par texte, et regroupez les **messages semblables** : nombres, identifiants, adresses et valeurs entre guillemets mis de côté, les dix mille lignes d'un log deviennent les quelques messages qui se répètent, les plus fréquents d'abord. **Suivre** lit ce que le fichier gagne au fil de l'eau, comme `tail -f`. Une entrée s'ouvre dans l'éditeur à sa ligne. Log Lens ouvre le log de l'éditeur, ou trouve les fichiers `.log` du projet.
 
+### Data Viewer
+
+`Ctrl+Alt+D` (ou *Outils › Data Viewer*) montre un fichier CSV, TSV, JSON ou JSON Lines sous forme de tableau — des milliers de lignes défilent sans attendre. Le séparateur et l'en-tête sont devinés, chaque colonne reçoit son type (nombres, dates, oui/non, texte). Cliquez le nom d'une colonne pour la trier, les nombres comme des nombres (`1 200,50` et `1,200.50` compris), et voir ce qu'elle contient : cellules remplies, valeurs différentes, étendue, moyenne, répartition des nombres et valeurs les plus fréquentes. Filtrez les lignes par texte ; cliquez une cellule pour la lire en entier et la copier. Le JSON qui n'est pas un tableau s'affiche en arbre, chaque valeur avec son chemin (`$.server.hosts[1]`) à copier. Le GeoJSON montre les propriétés de ses éléments.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

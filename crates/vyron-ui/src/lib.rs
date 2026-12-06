@@ -10,6 +10,7 @@ mod ai_edit;
 pub(crate) mod autosave;
 pub mod build_flow;
 pub(crate) mod chrome;
+pub mod data_viewer;
 pub mod debug;
 pub(crate) mod disk;
 pub mod document;

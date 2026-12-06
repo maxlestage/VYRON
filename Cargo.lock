@@ -4526,6 +4526,7 @@ dependencies = [
  "egui_kittest",
  "pulldown-cmark",
  "rmpv",
+ "serde_json",
  "tracing",
  "vyron-agent",
  "vyron-ai",
