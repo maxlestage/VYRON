@@ -4372,6 +4372,7 @@ name = "vyron-core"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "regex-syntax",
  "serde",
 ]
 

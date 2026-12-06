@@ -204,6 +204,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowPipeline],
     },
     Topic {
+        icon: icons::REGEX,
+        title: |t| t.rx_title,
+        intro: |t| t.gi_regex,
+        commands: &[C::ShowRegexLab],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

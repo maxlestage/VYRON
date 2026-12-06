@@ -163,6 +163,10 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 Pour un dépôt GitHub, la fenêtre montre aussi la dernière exécution du workflow sur la branche courante : son état, son commit, un lien vers GitHub, et sur chaque carte l'état du job (le pire des exécutions de sa matrice) et sa durée ; le panneau du job liste chaque exécution avec un lien vers son journal. Tant qu'elle tourne, elle est relue toutes les 30 secondes. Les dépôts publics se lisent sans rien configurer ; pour un dépôt privé, définissez `GITHUB_TOKEN` (ou `GH_TOKEN`) avant de lancer VYRON.
 
+### Regex Lab
+
+*Affichage › Regex Lab* essaie une expression régulière pendant que vous l'écrivez, sur la sélection ou le fichier ouvert (ou tout texte collé) : les correspondances sont surlignées dans le texte, chacune est listée avec sa ligne, sa colonne et ses groupes (nommés ou non, et ceux qui n'ont pas participé), et un remplacement (`$1`, `${nom}`) est prévisualisé sur tout le texte. Les options `i`, `m`, `s` et `x` sont des boutons. L'onglet *Explication* lit l'expression morceau par morceau, en mots (« groupe capturé n° 1 « year » : exactement 4 fois : un chiffre ») ; l'onglet *Code* l'écrit pour Rust, JavaScript et Python, prête à copier. *Chercher dans le fichier* la confie à la barre de recherche, options comprises. La syntaxe est celle de la recherche de VYRON (la crate `regex`) : ni lookaround ni référence arrière, en échange d'une recherche en temps linéaire, quel que soit le texte.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

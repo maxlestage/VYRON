@@ -119,6 +119,11 @@ impl Workbench {
         find.focus = true;
     }
 
+    /// The search bar of the file, when it is open.
+    pub fn find_bar(&self) -> Option<&FindState> {
+        self.find.as_ref()
+    }
+
     /// Closes the search bar; the editor takes the keyboard back.
     pub(crate) fn close_find(&mut self) {
         self.find_last = self.find.take();

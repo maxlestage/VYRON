@@ -11,6 +11,7 @@ repository.workspace = true
 
 [dependencies]
 regex.workspace = true
+regex-syntax.workspace = true
 serde.workspace = true
 
 [lints]

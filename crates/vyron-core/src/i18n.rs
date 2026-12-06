@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 136],
+    pub commands: [&'static str; 137],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1300,8 +1300,122 @@ pub struct Strings {
     pub vp_pick: &'static str,
     /// Visual Pipeline: the stage of a job of GitLab.
     pub vp_stage: &'static str,
+    /// The title of Regex Lab.
+    pub rx_title: &'static str,
+    /// The placeholder of the field of the pattern.
+    pub rx_pattern: &'static str,
+    /// Above the text the pattern is tried on.
+    pub rx_text: &'static str,
+    /// The placeholder of the text to try.
+    pub rx_text_hint: &'static str,
+    /// The placeholder of the replacement.
+    pub rx_replace: &'static str,
+    /// Above the text once replaced.
+    pub rx_result: &'static str,
+    /// How many matches.
+    pub rx_matches: &'static str,
+    /// One match.
+    pub rx_match_one: &'static str,
+    /// No match.
+    pub rx_none: &'static str,
+    /// Only the first matches are listed.
+    pub rx_cut: &'static str,
+    /// The tab of the matches.
+    pub rx_tab_matches: &'static str,
+    /// The tab of the explanation.
+    pub rx_tab_explain: &'static str,
+    /// The tab of the code.
+    pub rx_tab_code: &'static str,
+    /// A group, by number.
+    pub rx_group: &'static str,
+    /// A group that took no part in a match.
+    pub rx_unmatched: &'static str,
+    /// Where a match is.
+    pub rx_at: &'static str,
+    /// The flag i.
+    pub rx_flag_i: &'static str,
+    /// The flag m.
+    pub rx_flag_m: &'static str,
+    /// The flag s.
+    pub rx_flag_s: &'static str,
+    /// The flag x.
+    pub rx_flag_x: &'static str,
+    /// Copies the code.
+    pub rx_copy: &'static str,
+    /// Puts the pattern in the search bar of the file.
+    pub rx_use_find: &'static str,
+    /// What syntax it is.
+    pub rx_syntax: &'static str,
+    /// Nothing typed yet.
+    pub rx_empty: &'static str,
+    /// A text as it is.
+    pub rx_w_text: &'static str,
+    /// A dot.
+    pub rx_w_any: &'static str,
+    /// A dot with s.
+    pub rx_w_any_all: &'static str,
+    /// ^ with m.
+    pub rx_w_start_line: &'static str,
+    /// ^.
+    pub rx_w_start_text: &'static str,
+    /// $ with m.
+    pub rx_w_end_line: &'static str,
+    /// $.
+    pub rx_w_end_text: &'static str,
+    /// \b.
+    pub rx_w_word_edge: &'static str,
+    /// \B.
+    pub rx_w_not_word_edge: &'static str,
+    /// \d.
+    pub rx_w_digit: &'static str,
+    /// \D.
+    pub rx_w_not_digit: &'static str,
+    /// \s.
+    pub rx_w_space: &'static str,
+    /// \S.
+    pub rx_w_not_space: &'static str,
+    /// \w.
+    pub rx_w_word: &'static str,
+    /// \W.
+    pub rx_w_not_word: &'static str,
+    /// \p{…}.
+    pub rx_w_unicode: &'static str,
+    /// \P{…}.
+    pub rx_w_not_unicode: &'static str,
+    /// […].
+    pub rx_w_one_of: &'static str,
+    /// [^…].
+    pub rx_w_none_of: &'static str,
+    /// ?.
+    pub rx_w_optional: &'static str,
+    /// *.
+    pub rx_w_any_times: &'static str,
+    /// +.
+    pub rx_w_one_or_more: &'static str,
+    /// {n}.
+    pub rx_w_exactly: &'static str,
+    /// {n,}.
+    pub rx_w_at_least: &'static str,
+    /// {n,m}.
+    pub rx_w_between: &'static str,
+    /// A lazy repetition.
+    pub rx_w_lazy: &'static str,
+    /// A capture group.
+    pub rx_w_capture: &'static str,
+    /// A named capture group.
+    pub rx_w_named: &'static str,
+    /// A group without capture.
+    pub rx_w_group: &'static str,
+    /// Alternatives.
+    pub rx_w_either: &'static str,
+    /// Flags set inline.
+    pub rx_w_flags: &'static str,
+    /// An empty pattern.
+    pub rx_w_empty: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
+    /// The guide on Regex Lab.
+    pub gi_regex: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1669,6 +1783,7 @@ pub static FR: Strings = Strings {
         "Project Memory : la mémoire du projet",
         "Project Memory : épingler une note à cette ligne",
         "Visual Pipeline : la CI du projet en graphe",
+        "Regex Lab : essayer et comprendre une expression régulière",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2422,7 +2537,64 @@ Alt+Maj+glisser : sélection en colonne
     vp_open: "Ouvrir dans le fichier",
     vp_pick: "Choisissez un job pour voir ses étapes et ce qu'il attend.",
     vp_stage: "Stage",
+    rx_title: "Regex Lab",
+    rx_pattern: "Expression régulière…",
+    rx_text: "Texte à tester",
+    rx_text_hint: "Collez ici le texte sur lequel essayer l'expression.",
+    rx_replace: "Remplacement : $1, ${nom}…",
+    rx_result: "Après remplacement",
+    rx_matches: "{} correspondances",
+    rx_match_one: "1 correspondance",
+    rx_none: "Aucune correspondance",
+    rx_cut: "seules les {} premières sont listées",
+    rx_tab_matches: "Correspondances",
+    rx_tab_explain: "Explication",
+    rx_tab_code: "Code",
+    rx_group: "Groupe {}",
+    rx_unmatched: "ne participe pas",
+    rx_at: "ligne {}, colonne {}",
+    rx_flag_i: "Ignorer la casse",
+    rx_flag_m: "^ et $ à chaque ligne",
+    rx_flag_s: ". inclut les retours à la ligne",
+    rx_flag_x: "Ignorer les espaces et les commentaires #",
+    rx_copy: "Copier",
+    rx_use_find: "Chercher dans le fichier",
+    rx_syntax: "Syntaxe de la recherche de VYRON (crate regex) : ni lookaround ni référence arrière, en échange d'une recherche en temps linéaire.",
+    rx_empty: "Tapez une expression : ses correspondances s'affichent dans le texte à mesure que vous écrivez.",
+    rx_w_text: "le texte « {} »",
+    rx_w_any: "n'importe quel caractère sauf un retour à la ligne",
+    rx_w_any_all: "n'importe quel caractère",
+    rx_w_start_line: "le début d'une ligne",
+    rx_w_start_text: "le début du texte",
+    rx_w_end_line: "la fin d'une ligne",
+    rx_w_end_text: "la fin du texte",
+    rx_w_word_edge: "une limite de mot",
+    rx_w_not_word_edge: "pas une limite de mot",
+    rx_w_digit: "un chiffre",
+    rx_w_not_digit: "tout sauf un chiffre",
+    rx_w_space: "un espace (espace, tabulation, retour à la ligne…)",
+    rx_w_not_space: "tout sauf un espace",
+    rx_w_word: "un caractère de mot (lettre, chiffre, _)",
+    rx_w_not_word: "tout sauf un caractère de mot",
+    rx_w_unicode: "un caractère de la classe Unicode {}",
+    rx_w_not_unicode: "tout sauf la classe Unicode {}",
+    rx_w_one_of: "un caractère parmi : {}",
+    rx_w_none_of: "un caractère sauf : {}",
+    rx_w_optional: "facultatif :",
+    rx_w_any_times: "zéro fois ou plus :",
+    rx_w_one_or_more: "une fois ou plus :",
+    rx_w_exactly: "exactement {} fois :",
+    rx_w_at_least: "au moins {} fois :",
+    rx_w_between: "entre {} et {} fois :",
+    rx_w_lazy: "(le moins possible)",
+    rx_w_capture: "groupe capturé n° {} :",
+    rx_w_named: "groupe capturé n° {} « {} » :",
+    rx_w_group: "groupe (sans capture) :",
+    rx_w_either: "l'une de ces {} possibilités :",
+    rx_w_flags: "options à partir d'ici : {}",
+    rx_w_empty: "rien (correspond partout)",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
+    gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2651,6 +2823,7 @@ pub static EN: Strings = Strings {
         "Project Memory: Memory of the Project",
         "Project Memory: Pin a Note to This Line",
         "Visual Pipeline: CI of the Project as a Graph",
+        "Regex Lab: Try and Understand a Regular Expression",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3404,7 +3577,64 @@ Escape: back to one caret",
     vp_open: "Open in the file",
     vp_pick: "Pick a job to see its steps and what it waits for.",
     vp_stage: "Stage",
+    rx_title: "Regex Lab",
+    rx_pattern: "Regular expression…",
+    rx_text: "Test text",
+    rx_text_hint: "Paste here the text to try the expression on.",
+    rx_replace: "Replacement: $1, ${name}…",
+    rx_result: "After replacement",
+    rx_matches: "{} matches",
+    rx_match_one: "1 match",
+    rx_none: "No match",
+    rx_cut: "only the first {} are listed",
+    rx_tab_matches: "Matches",
+    rx_tab_explain: "Explanation",
+    rx_tab_code: "Code",
+    rx_group: "Group {}",
+    rx_unmatched: "took no part",
+    rx_at: "line {}, column {}",
+    rx_flag_i: "Ignore case",
+    rx_flag_m: "^ and $ at each line",
+    rx_flag_s: ". matches line breaks too",
+    rx_flag_x: "Ignore spaces and # comments",
+    rx_copy: "Copy",
+    rx_use_find: "Find in the File",
+    rx_syntax: "The syntax of the search of VYRON (the regex crate): no lookaround, no backreference, in exchange for a search in linear time.",
+    rx_empty: "Type an expression: its matches show in the text as you write.",
+    rx_w_text: "the text “{}”",
+    rx_w_any: "any character but a line break",
+    rx_w_any_all: "any character",
+    rx_w_start_line: "the start of a line",
+    rx_w_start_text: "the start of the text",
+    rx_w_end_line: "the end of a line",
+    rx_w_end_text: "the end of the text",
+    rx_w_word_edge: "a word boundary",
+    rx_w_not_word_edge: "not a word boundary",
+    rx_w_digit: "a digit",
+    rx_w_not_digit: "anything but a digit",
+    rx_w_space: "a space (space, tab, line break…)",
+    rx_w_not_space: "anything but a space",
+    rx_w_word: "a word character (letter, digit, _)",
+    rx_w_not_word: "anything but a word character",
+    rx_w_unicode: "a character of the Unicode class {}",
+    rx_w_not_unicode: "anything but the Unicode class {}",
+    rx_w_one_of: "one character among: {}",
+    rx_w_none_of: "one character except: {}",
+    rx_w_optional: "optional:",
+    rx_w_any_times: "zero or more times:",
+    rx_w_one_or_more: "one or more times:",
+    rx_w_exactly: "exactly {} times:",
+    rx_w_at_least: "at least {} times:",
+    rx_w_between: "between {} and {} times:",
+    rx_w_lazy: "(as few as possible)",
+    rx_w_capture: "capture group {}:",
+    rx_w_named: "capture group {} “{}”:",
+    rx_w_group: "group (no capture):",
+    rx_w_either: "one of these {} alternatives:",
+    rx_w_flags: "flags from here: {}",
+    rx_w_empty: "nothing (matches everywhere)",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
+    gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -3633,6 +3863,7 @@ pub static ES: Strings = Strings {
         "Project Memory: la memoria del proyecto",
         "Project Memory: anclar una nota a esta línea",
         "Visual Pipeline: la CI del proyecto como grafo",
+        "Regex Lab: probar y entender una expresión regular",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -4386,7 +4617,64 @@ Esc: volver a un solo cursor",
     vp_open: "Abrir en el archivo",
     vp_pick: "Elige un job para ver sus pasos y lo que espera.",
     vp_stage: "Stage",
+    rx_title: "Regex Lab",
+    rx_pattern: "Expresión regular…",
+    rx_text: "Texto de prueba",
+    rx_text_hint: "Pega aquí el texto en el que probar la expresión.",
+    rx_replace: "Reemplazo: $1, ${nombre}…",
+    rx_result: "Tras el reemplazo",
+    rx_matches: "{} coincidencias",
+    rx_match_one: "1 coincidencia",
+    rx_none: "Ninguna coincidencia",
+    rx_cut: "solo se listan las {} primeras",
+    rx_tab_matches: "Coincidencias",
+    rx_tab_explain: "Explicación",
+    rx_tab_code: "Código",
+    rx_group: "Grupo {}",
+    rx_unmatched: "no participa",
+    rx_at: "línea {}, columna {}",
+    rx_flag_i: "Ignorar mayúsculas",
+    rx_flag_m: "^ y $ en cada línea",
+    rx_flag_s: ". incluye los saltos de línea",
+    rx_flag_x: "Ignorar espacios y comentarios #",
+    rx_copy: "Copiar",
+    rx_use_find: "Buscar en el archivo",
+    rx_syntax: "La sintaxis de la búsqueda de VYRON (crate regex): sin lookaround ni referencias hacia atrás, a cambio de una búsqueda en tiempo lineal.",
+    rx_empty: "Escribe una expresión: sus coincidencias aparecen en el texto mientras escribes.",
+    rx_w_text: "el texto «{}»",
+    rx_w_any: "cualquier carácter salvo un salto de línea",
+    rx_w_any_all: "cualquier carácter",
+    rx_w_start_line: "el inicio de una línea",
+    rx_w_start_text: "el inicio del texto",
+    rx_w_end_line: "el final de una línea",
+    rx_w_end_text: "el final del texto",
+    rx_w_word_edge: "un límite de palabra",
+    rx_w_not_word_edge: "no un límite de palabra",
+    rx_w_digit: "un dígito",
+    rx_w_not_digit: "cualquier cosa salvo un dígito",
+    rx_w_space: "un espacio (espacio, tabulador, salto de línea…)",
+    rx_w_not_space: "cualquier cosa salvo un espacio",
+    rx_w_word: "un carácter de palabra (letra, dígito, _)",
+    rx_w_not_word: "cualquier cosa salvo un carácter de palabra",
+    rx_w_unicode: "un carácter de la clase Unicode {}",
+    rx_w_not_unicode: "cualquier cosa salvo la clase Unicode {}",
+    rx_w_one_of: "un carácter entre: {}",
+    rx_w_none_of: "un carácter salvo: {}",
+    rx_w_optional: "opcional:",
+    rx_w_any_times: "cero o más veces:",
+    rx_w_one_or_more: "una o más veces:",
+    rx_w_exactly: "exactamente {} veces:",
+    rx_w_at_least: "al menos {} veces:",
+    rx_w_between: "entre {} y {} veces:",
+    rx_w_lazy: "(lo menos posible)",
+    rx_w_capture: "grupo de captura {}:",
+    rx_w_named: "grupo de captura {} «{}»:",
+    rx_w_group: "grupo (sin captura):",
+    rx_w_either: "una de estas {} alternativas:",
+    rx_w_flags: "opciones desde aquí: {}",
+    rx_w_empty: "nada (coincide en todas partes)",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
+    gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

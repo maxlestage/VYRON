@@ -180,6 +180,10 @@ A language server reads your code like the compiler does. VYRON starts one for e
 
 For a repository on GitHub, the window also shows the last run of the workflow on the current branch: how it went, its commit, a link to GitHub, and on each card how the job went (the worst of the runs of its matrix) and how long it took; the panel of the job lists each run with a link to its log. While it runs, it is read again every 30 seconds. Public repositories need nothing set up; for a private one, set `GITHUB_TOKEN` (or `GH_TOKEN`) before you start VYRON.
 
+### Regex Lab
+
+*View › Regex Lab* tries a regular expression as you write it, on the selection or on the open file (or any text pasted in): the matches are highlighted in the text, each one is listed with its line, its column and its groups (named or not, and those that took no part), and a replacement (`$1`, `${name}`) is previewed on the whole text. The flags `i`, `m`, `s` and `x` are buttons. The *Explanation* tab reads the expression piece by piece, in words (“capture group 1 “year”: exactly 4 times: a digit”); the *Code* tab writes it for Rust, JavaScript and Python, ready to copy. *Find in the File* hands it to the search bar, flags included. The syntax is that of the search of VYRON (the `regex` crate): no lookaround and no backreference, in exchange for a search in linear time, whatever the text.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

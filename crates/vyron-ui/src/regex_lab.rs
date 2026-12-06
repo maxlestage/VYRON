@@ -1,0 +1,624 @@
+//! Regex Lab: a regular expression tried on a text as it is written — its
+//! matches highlighted, its groups listed, its replacement shown — and
+//! explained piece by piece (`vyron_core::regex_lab`).
+
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::text::{LayoutJob, TextFormat};
+use egui::{
+    Color32, FontId, Frame, Margin, RichText, ScrollArea, TextBuffer, TextEdit, Ui, Widget, vec2,
+};
+use std::ops::Range;
+use std::sync::Arc;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::regex_lab::{self, Flags, Piece, Trial, What};
+
+/// The most text taken from the open file.
+const FROM_FILE: usize = 64 * 1024;
+
+/// The tab on the right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// The matches and their groups.
+    #[default]
+    Matches,
+    /// The pattern, piece by piece.
+    Explain,
+    /// The pattern written in code.
+    Code,
+}
+
+/// What the pattern gave, for the text it was tried on.
+#[derive(Debug, Clone)]
+struct Done {
+    key: (String, Flags, String, String),
+    trial: Result<Trial, String>,
+    pieces: Result<Vec<Piece>, String>,
+}
+
+/// The Regex Lab window.
+#[derive(Default)]
+pub struct RegexLabState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The regular expression.
+    pub pattern: String,
+    /// Its flags.
+    pub flags: Flags,
+    /// The text it is tried on.
+    pub text: String,
+    /// The replacement; nothing is replaced when it is empty.
+    pub replace: String,
+    /// The tab on the right.
+    pub tab: Tab,
+    /// The match chosen in the list.
+    pub selected: Option<usize>,
+    /// The field of the pattern takes the keyboard at the next frame.
+    pub focus: bool,
+    done: Option<Done>,
+}
+
+impl RegexLabState {
+    /// Tries the pattern again if it, its flags, the text or the
+    /// replacement changed.
+    pub fn refresh(&mut self) {
+        let key = (
+            self.pattern.clone(),
+            self.flags,
+            self.text.clone(),
+            self.replace.clone(),
+        );
+        if self.done.as_ref().is_some_and(|d| d.key == key) {
+            return;
+        }
+        let replace = (!self.replace.is_empty()).then_some(self.replace.as_str());
+        let trial = regex_lab::trial(&self.pattern, self.flags, &self.text, replace);
+        let pieces = if self.pattern.is_empty() {
+            Ok(Vec::new())
+        } else {
+            regex_lab::explain(&self.pattern, self.flags.verbose)
+        };
+        if self
+            .done
+            .as_ref()
+            .is_none_or(|d| d.key.0 != key.0 || d.key.2 != key.2)
+        {
+            self.selected = None;
+        }
+        self.done = Some(Done { key, trial, pieces });
+    }
+
+    /// What the pattern gave: its matches, or why it is not a pattern.
+    pub fn trial(&self) -> Option<&Result<Trial, String>> {
+        self.done.as_ref().map(|d| &d.trial)
+    }
+
+    /// The pattern as the search bar takes it: its flags written in it,
+    /// but for the case, which the bar has its own button for.
+    fn for_find(&self) -> String {
+        let f = Flags {
+            ignore_case: false,
+            ..self.flags
+        };
+        let letters = f.letters();
+        if letters.is_empty() {
+            self.pattern.clone()
+        } else {
+            format!("(?{letters}){}", self.pattern)
+        }
+    }
+}
+
+impl Workbench {
+    /// Opens Regex Lab, with the selection — or else the open file — as
+    /// the text to try the pattern on.
+    pub(crate) fn show_regex_lab(&mut self) {
+        let doc = self.active_document();
+        let selected = doc
+            .map(|d| d.buffer.selected_text())
+            .filter(|s| !s.is_empty());
+        let file = doc.map(|d| {
+            let text = d.buffer.text();
+            let mut end = text.len().min(FROM_FILE);
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            text[..end].to_owned()
+        });
+        let lab = &mut self.regex_lab;
+        if let Some(s) = selected {
+            lab.text = s;
+        } else if lab.text.is_empty()
+            && let Some(f) = file
+        {
+            lab.text = f;
+        }
+        lab.open = true;
+        lab.focus = true;
+        lab.refresh();
+    }
+
+    /// Puts the pattern in the search bar of the file, and closes the lab.
+    fn regex_lab_to_find(&mut self) {
+        let query = self.regex_lab.for_find();
+        let case_sensitive = !self.regex_lab.flags.ignore_case;
+        self.regex_lab.open = false;
+        self.open_find(false);
+        if let Some(find) = self.find.as_mut() {
+            find.query = query;
+            find.regex = true;
+            find.whole_word = false;
+            find.case_sensitive = case_sensitive;
+        }
+    }
+}
+
+/// A position in bytes as a line and a column, from 1.
+fn line_column(text: &str, at: usize) -> (usize, usize) {
+    let before = &text[..at.min(text.len())];
+    let line = before.matches('\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+    (line, column)
+}
+
+/// What a piece of the pattern does, in words.
+fn words(what: &What, flags: Flags, t: &Strings) -> String {
+    let perl = |kind: char, not: bool| match (kind, not) {
+        ('d', false) => t.rx_w_digit,
+        ('d', true) => t.rx_w_not_digit,
+        ('s', false) => t.rx_w_space,
+        ('s', true) => t.rx_w_not_space,
+        (_, false) => t.rx_w_word,
+        (_, true) => t.rx_w_not_word,
+    };
+    match what {
+        What::Text(s) => fill(t.rx_w_text, &[&blank(s)]),
+        What::Any if flags.dot_all => t.rx_w_any_all.into(),
+        What::Any => t.rx_w_any.into(),
+        What::Start { line } if *line && flags.multi_line => t.rx_w_start_line.into(),
+        What::Start { .. } => t.rx_w_start_text.into(),
+        What::End { line } if *line && flags.multi_line => t.rx_w_end_line.into(),
+        What::End { .. } => t.rx_w_end_text.into(),
+        What::WordEdge { not: false } => t.rx_w_word_edge.into(),
+        What::WordEdge { not: true } => t.rx_w_not_word_edge.into(),
+        What::Perl { kind, not } => perl(*kind, *not).into(),
+        What::Unicode { name, not: false } => fill(t.rx_w_unicode, &[name]),
+        What::Unicode { name, not: true } => fill(t.rx_w_not_unicode, &[name]),
+        What::OneOf { items, not } => fill(
+            if *not { t.rx_w_none_of } else { t.rx_w_one_of },
+            &[&items.join("  ")],
+        ),
+        What::Repeat { min, max, lazy } => {
+            let base = match (min, max) {
+                (0, Some(1)) => t.rx_w_optional.into(),
+                (0, None) => t.rx_w_any_times.into(),
+                (1, None) => t.rx_w_one_or_more.into(),
+                (n, None) => fill(t.rx_w_at_least, &[n]),
+                (a, Some(b)) if a == b => fill(t.rx_w_exactly, &[a]),
+                (a, Some(b)) => fill(t.rx_w_between, &[a, b]),
+            };
+            if *lazy {
+                format!("{base} {}", t.rx_w_lazy)
+            } else {
+                base
+            }
+        }
+        What::Capture { index, name: None } => fill(t.rx_w_capture, &[index]),
+        What::Capture {
+            index,
+            name: Some(n),
+        } => fill(t.rx_w_named, &[index, n]),
+        What::Group => t.rx_w_group.into(),
+        What::Either(n) => fill(t.rx_w_either, &[n]),
+        What::SetFlags(f) => fill(t.rx_w_flags, &[f]),
+        What::Empty => t.rx_w_empty.into(),
+    }
+}
+
+/// The text, with its matches on a tinted background: one tint, then the
+/// other, so that two matches side by side are told apart; the chosen one
+/// stronger.
+fn highlighted(
+    text: &str,
+    ranges: &[Range<usize>],
+    selected: Option<usize>,
+    colors: &Palette,
+) -> LayoutJob {
+    let font = FontId::monospace(13.0);
+    let plain = TextFormat {
+        font_id: font.clone(),
+        color: colors.text,
+        ..TextFormat::default()
+    };
+    let mut job = LayoutJob::default();
+    let mut at = 0;
+    for (i, r) in ranges.iter().enumerate() {
+        if r.start < at || r.end > text.len() {
+            continue;
+        }
+        job.append(&text[at..r.start], 0.0, plain.clone());
+        let tint = if Some(i) == selected {
+            0.55
+        } else if i % 2 == 0 {
+            0.28
+        } else {
+            0.18
+        };
+        // An empty match is still seen: a thin mark where it is.
+        let shown = if r.is_empty() {
+            "\u{200B}"
+        } else {
+            &text[r.clone()]
+        };
+        job.append(
+            shown,
+            0.0,
+            TextFormat {
+                background: mix(colors.surface, colors.accent, tint),
+                color: colors.text,
+                ..plain.clone()
+            },
+        );
+        at = r.end;
+    }
+    job.append(&text[at..], 0.0, plain);
+    job
+}
+
+/// Shows Regex Lab, if it is open.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.regex_lab.open {
+        return;
+    }
+    wb.regex_lab.refresh();
+    let subtitle = match wb.regex_lab.trial() {
+        Some(Ok(_)) if wb.regex_lab.pattern.is_empty() => String::new(),
+        Some(Ok(trial)) => {
+            let count = match trial.found.len() {
+                0 => t.rx_none.to_owned(),
+                1 => t.rx_match_one.to_owned(),
+                n => fill(t.rx_matches, &[&n]),
+            };
+            if trial.cut {
+                format!("{count} · {}", fill(t.rx_cut, &[&regex_lab::MOST]))
+            } else {
+                count
+            }
+        }
+        _ => String::new(),
+    };
+    let mut to_find = false;
+    let state = &mut wb.regex_lab;
+    let header = modal::show(
+        ctx,
+        "vyron-regex-lab",
+        t,
+        colors,
+        (crate::icons::REGEX, t.rx_title, &subtitle),
+        (1040.0, 680.0),
+        None,
+        |ui| {
+            top(ui, state, t, colors);
+            ui.add_space(6.0);
+            let height = ui.available_height() - 30.0;
+            let width = ui.available_width();
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(
+                    vec2(width * 0.55, height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| left(ui, state, t, colors),
+                );
+                ui.separator();
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), height),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| right(ui, state, t, colors),
+                );
+            });
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(t.rx_syntax)
+                        .size(11.0)
+                        .color(colors.text_muted),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ok = !state.pattern.is_empty() && state.trial().is_some_and(|r| r.is_ok());
+                    if ui
+                        .add_enabled(
+                            ok,
+                            egui::Button::new(format!(
+                                "{}  {}",
+                                crate::icons::SEARCH,
+                                t.rx_use_find
+                            )),
+                        )
+                        .clicked()
+                    {
+                        to_find = true;
+                    }
+                });
+            });
+        },
+    );
+    if header.close {
+        wb.regex_lab.open = false;
+        wb.focus_editor = true;
+    }
+    if to_find {
+        wb.regex_lab_to_find();
+    }
+}
+
+/// The pattern and its flags; its error, if it is not one.
+fn top(ui: &mut Ui, state: &mut RegexLabState, t: &Strings, colors: &Palette) {
+    ui.horizontal(|ui| {
+        let flags_w = 4.0 * 30.0;
+        let field = TextEdit::singleline(&mut state.pattern)
+            .font(FontId::monospace(15.0))
+            .hint_text(t.rx_pattern)
+            .desired_width(ui.available_width() - flags_w - 12.0)
+            .margin(Margin::symmetric(8, 6))
+            .ui(ui);
+        if std::mem::take(&mut state.focus) {
+            field.request_focus();
+        }
+        for (on, letter, tip) in [
+            (&mut state.flags.ignore_case, "i", t.rx_flag_i),
+            (&mut state.flags.multi_line, "m", t.rx_flag_m),
+            (&mut state.flags.dot_all, "s", t.rx_flag_s),
+            (&mut state.flags.verbose, "x", t.rx_flag_x),
+        ] {
+            ui.toggle_value(on, RichText::new(letter).monospace().size(14.0))
+                .on_hover_text(tip);
+        }
+    });
+    if let Some(Err(e)) = state.trial() {
+        Frame::new()
+            .fill(mix(colors.surface, colors.error, 0.12))
+            .corner_radius(6)
+            .inner_margin(Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.label(RichText::new(e).monospace().size(12.0).color(colors.error));
+            });
+    }
+}
+
+/// The text with its matches, the replacement and what it gives.
+fn left(ui: &mut Ui, state: &mut RegexLabState, t: &Strings, colors: &Palette) {
+    ui.label(RichText::new(t.rx_text).size(12.0).color(colors.text_muted));
+    let (known, ranges): (String, Vec<Range<usize>>) = match &state.done {
+        Some(Done {
+            key, trial: Ok(tr), ..
+        }) => (
+            key.2.clone(),
+            tr.found.iter().map(|f| f.start..f.end).collect(),
+        ),
+        _ => (String::new(), Vec::new()),
+    };
+    let (pattern, flags, selected) = (state.pattern.clone(), state.flags, state.selected);
+    let colors_l = *colors;
+    let mut layouter = move |ui: &Ui, buf: &dyn TextBuffer, wrap: f32| -> Arc<egui::Galley> {
+        let text = buf.as_str();
+        // Typed this frame: tried again here, so that the highlight
+        // follows the text without waiting for the next frame.
+        let ranges = if text == known {
+            ranges.clone()
+        } else {
+            regex_lab::trial(&pattern, flags, text, None)
+                .map(|tr| tr.found.iter().map(|f| f.start..f.end).collect())
+                .unwrap_or_default()
+        };
+        let mut job = highlighted(text, &ranges, selected, &colors_l);
+        job.wrap.max_width = wrap;
+        ui.fonts_mut(|f| f.layout_job(job))
+    };
+    let has_replace = !state.replace.is_empty();
+    let text_h = if has_replace {
+        ui.available_height() * 0.55
+    } else {
+        ui.available_height() - 44.0
+    };
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(6))
+        .show(ui, |ui| {
+            ScrollArea::vertical()
+                .id_salt("rx-text")
+                .max_height(text_h)
+                .min_scrolled_height(text_h)
+                .show(ui, |ui| {
+                    TextEdit::multiline(&mut state.text)
+                        .hint_text(t.rx_text_hint)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(12)
+                        .min_size(vec2(0.0, text_h))
+                        .frame(Frame::NONE)
+                        .layouter(&mut layouter)
+                        .ui(ui);
+                });
+        });
+    ui.add_space(6.0);
+    TextEdit::singleline(&mut state.replace)
+        .font(FontId::monospace(13.0))
+        .hint_text(t.rx_replace)
+        .desired_width(f32::INFINITY)
+        .margin(Margin::symmetric(8, 5))
+        .ui(ui);
+    if let Some(Done {
+        trial: Ok(Trial {
+            replaced: Some(r), ..
+        }),
+        ..
+    }) = &state.done
+    {
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(t.rx_result)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        Frame::new()
+            .fill(colors.background)
+            .corner_radius(8)
+            .inner_margin(Margin::same(6))
+            .show(ui, |ui| {
+                ScrollArea::vertical()
+                    .id_salt("rx-replaced")
+                    .max_height(ui.available_height() - 8.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(RichText::new(r).monospace().size(13.0));
+                    });
+            });
+    }
+}
+
+/// The tabs: the matches, the explanation, the code.
+fn right(ui: &mut Ui, state: &mut RegexLabState, t: &Strings, colors: &Palette) {
+    ui.horizontal(|ui| {
+        for (tab, label) in [
+            (Tab::Matches, t.rx_tab_matches),
+            (Tab::Explain, t.rx_tab_explain),
+            (Tab::Code, t.rx_tab_code),
+        ] {
+            if ui.selectable_label(state.tab == tab, label).clicked() {
+                state.tab = tab;
+            }
+        }
+    });
+    ui.add_space(4.0);
+    if state.pattern.is_empty() {
+        ui.label(RichText::new(t.rx_empty).color(colors.text_muted));
+        return;
+    }
+    let Some(done) = state.done.clone() else {
+        return;
+    };
+    ScrollArea::vertical()
+        .id_salt("rx-right")
+        .auto_shrink([false, false])
+        .show(ui, |ui| match state.tab {
+            Tab::Matches => matches(ui, state, &done, t, colors),
+            Tab::Explain => explain(ui, state.flags, &done, t, colors),
+            Tab::Code => code(ui, state, t, colors),
+        });
+}
+
+fn matches(ui: &mut Ui, state: &mut RegexLabState, done: &Done, t: &Strings, colors: &Palette) {
+    let Ok(trial) = &done.trial else {
+        return;
+    };
+    for (i, m) in trial.found.iter().enumerate() {
+        let (line, column) = line_column(&done.key.2, m.start);
+        let chosen = state.selected == Some(i);
+        let response = Frame::new()
+            .fill(if chosen {
+                mix(colors.surface, colors.accent, 0.14)
+            } else {
+                Color32::TRANSPARENT
+            })
+            .corner_radius(6)
+            .inner_margin(Margin::symmetric(6, 3))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("#{}", i + 1)).color(colors.text_muted));
+                    chip(ui, &shown(&m.text), colors.accent, colors);
+                    ui.label(
+                        RichText::new(fill(t.rx_at, &[&line, &column]))
+                            .size(11.0)
+                            .color(colors.text_muted),
+                    );
+                });
+                for g in &m.groups {
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0);
+                        let name = match &g.name {
+                            Some(n) => format!("{} «{n}»", fill(t.rx_group, &[&g.index])),
+                            None => fill(t.rx_group, &[&g.index]),
+                        };
+                        ui.label(RichText::new(name).size(12.0).color(colors.text_muted));
+                        match &g.found {
+                            Some((_, _, s)) => {
+                                chip(ui, &shown(s), colors.success, colors);
+                            }
+                            None => {
+                                ui.label(
+                                    RichText::new(t.rx_unmatched)
+                                        .italics()
+                                        .size(12.0)
+                                        .color(colors.text_muted),
+                                );
+                            }
+                        }
+                    });
+                }
+            })
+            .response
+            .interact(egui::Sense::click());
+        if response.clicked() {
+            state.selected = (!chosen).then_some(i);
+        }
+    }
+}
+
+/// Spaces alone, seen: `␣`; nothing at all: `∅`.
+fn blank(s: &str) -> String {
+    if s.is_empty() {
+        "∅".into()
+    } else if s.trim().is_empty() {
+        s.replace(' ', "␣").replace('\t', "⇥").replace('\n', "⏎")
+    } else {
+        s.to_owned()
+    }
+}
+
+/// A match as it can be read: its line breaks and tabs shown, an empty
+/// one as ∅.
+fn shown(s: &str) -> String {
+    if s.is_empty() {
+        return "∅".into();
+    }
+    s.replace('\n', "⏎").replace('\t', "⇥")
+}
+
+fn explain(ui: &mut Ui, flags: Flags, done: &Done, t: &Strings, colors: &Palette) {
+    let Ok(pieces) = &done.pieces else {
+        return;
+    };
+    for p in pieces {
+        ui.horizontal_wrapped(|ui| {
+            ui.add_space(p.depth as f32 * 18.0);
+            chip(ui, &blank(&p.source), colors.accent, colors);
+            ui.label(words(&p.what, flags, t));
+        });
+    }
+}
+
+fn code(ui: &mut Ui, state: &RegexLabState, t: &Strings, colors: &Palette) {
+    for (language, snippet) in regex_lab::snippets(&state.pattern, state.flags) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(language).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .small_button(format!("{}  {}", crate::icons::COPY, t.rx_copy))
+                    .clicked()
+                {
+                    ui.ctx().copy_text(snippet.clone());
+                }
+            });
+        });
+        Frame::new()
+            .fill(colors.background)
+            .corner_radius(6)
+            .inner_margin(Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(RichText::new(&snippet).monospace().size(13.0)).wrap());
+            });
+        ui.add_space(8.0);
+    }
+}

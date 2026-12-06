@@ -228,6 +228,8 @@ pub struct Workbench {
     pub memory: crate::memory::MemoryState,
     /// Visual Pipeline.
     pub pipeline: crate::pipeline::PipelineState,
+    /// Regex Lab.
+    pub regex_lab: crate::regex_lab::RegexLabState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -364,6 +366,7 @@ impl Workbench {
             graph: Default::default(),
             memory: Default::default(),
             pipeline: Default::default(),
+            regex_lab: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1287,6 +1290,7 @@ impl Workbench {
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
             CommandId::ShowPipeline => self.show_pipeline(),
+            CommandId::ShowRegexLab => self.show_regex_lab(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {

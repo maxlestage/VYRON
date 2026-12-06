@@ -701,3 +701,10 @@ test "the Code Timeline is in VYRON, on the news and the roadmap"
   assert(client.get("/es/roadmap").body.contains("Code Timeline: cada versión de un archivo") "Spanish")
   assert(client.get("/en/roadmap").body.contains("Code Timeline: every version of a file") "English, on the roadmap")
 end
+
+test "Regex Lab is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("essayée sur la sélection ou le fichier") "French")
+  assert(client.get("/en/roadmap").body.contains("Regex Lab: a regular expression tried live") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("explicada pieza a pieza") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("and Regex Lab;") "the FAQ knows it")
+end

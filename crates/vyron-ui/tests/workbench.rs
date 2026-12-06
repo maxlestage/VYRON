@@ -2897,3 +2897,68 @@ fn visual_pipeline_shows_how_the_last_run_went() {
     h.get_by_value("Build macos");
     h.get_by_value("1m 30s");
 }
+
+#[test]
+fn regex_lab_tries_explains_and_hands_a_pattern_to_the_search() {
+    let dir = temp("regex-lab");
+    std::fs::write(
+        dir.join("dates.txt"),
+        "Released 2024-01-15.\nFixed 2026-12-06.\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("dates.txt")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowRegexLab);
+    h.run();
+    h.run();
+    // The open file is the text to try; the field of the pattern has the
+    // keyboard.
+    assert!(h.state().regex_lab.open);
+    assert!(h.state().regex_lab.text.starts_with("Released 2024"));
+    h.event(Event::Text(r"(?P<year>\d{4})-(\d\d)-(\d\d)".into()));
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().regex_lab.pattern,
+        r"(?P<year>\d{4})-(\d\d)-(\d\d)"
+    );
+    h.get_by_value("2 matches");
+    h.get_by_value("2026-12-06");
+    assert_eq!(h.get_all_by_value("Group 1 «year»").count(), 2);
+    h.get_by_value("line 2, column 7");
+    // The replacement, as it would be.
+    h.state_mut().regex_lab.replace = "$3/$2/${year}".into();
+    h.run();
+    h.get_by_value("After replacement");
+    h.get_by_value("Released 15/01/2024.\nFixed 06/12/2026.\n");
+    // Piece by piece.
+    h.get_by_label("Explanation").click();
+    h.run();
+    h.get_by_value("capture group 1 “year”:");
+    h.get_by_value("exactly 4 times:");
+    assert_eq!(h.get_all_by_value("a digit").count(), 5);
+    // In code.
+    h.get_by_label("Code").click();
+    h.run();
+    h.get_by_value(r#"re.compile(r"(?P<year>\d{4})-(\d\d)-(\d\d)")"#);
+    // Not a pattern: why.
+    h.state_mut().regex_lab.pattern = "(unclosed".into();
+    h.run();
+    assert!(matches!(h.state().regex_lab.trial(), Some(Err(_))));
+    // To the search of the file, with its flags.
+    h.state_mut().regex_lab.pattern = r"^fixed \d+".into();
+    h.state_mut().regex_lab.flags.multi_line = true;
+    h.state_mut().regex_lab.flags.ignore_case = true;
+    h.run();
+    h.get_by_value("1 match");
+    h.get_by_label("\u{EA6D}  Find in the File").click();
+    h.run();
+    assert!(!h.state().regex_lab.open);
+    let find = h.state().find_bar().expect("the search bar is open");
+    assert_eq!(find.query, r"(?m)^fixed \d+");
+    assert!(find.regex && !find.case_sensitive);
+}
