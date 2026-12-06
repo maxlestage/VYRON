@@ -201,6 +201,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+D` (o *Herramientas › Data Viewer*) muestra un archivo CSV, TSV, JSON o JSON Lines como una tabla — miles de filas se desplazan sin esperar. El separador y la cabecera se adivinan, cada columna recibe su tipo (números, fechas, sí/no, texto). Haz clic en el nombre de una columna para ordenarla, los números como números (`1 200,50` y `1,200.50` incluidos), y ver lo que contiene: celdas llenas, valores distintos, rango, media, distribución de los números y valores más frecuentes. Filtra las filas por texto; haz clic en una celda para leerla entera y copiarla. El JSON que no es una tabla se muestra como árbol, cada valor con su ruta (`$.server.hosts[1]`) para copiar. El GeoJSON muestra las propiedades de sus elementos.
 
+### Env Inspector
+
+`Ctrl+Alt+V` (o *Herramientas › Env Inspector*) pone lado a lado los archivos `.env` del proyecto — `.env`, `.env.local`, `.env.production`, `.env.example`… — y las variables que lee su código (Rust, JavaScript, TypeScript, Python, Go, Ruby, PHP, Java, C#, shell, Docker Compose). Dice lo que falla, lo más grave primero: un `.env` que Git no ignora, claves del ejemplo que faltan en un archivo, variables leídas por el código y definidas en ninguna parte, variables que ya ningún código lee, `${REFERENCIAS}` a nada, claves definidas dos veces, comillas nunca cerradas. Cada hallazgo trae su corrección cuando es segura: añadir el archivo a `.gitignore`, añadir las claves que faltan con los valores del ejemplo, crear un `.env.example` a partir de las claves usadas. Los secretos (claves, tokens, contraseñas) quedan ocultos hasta que pidas verlos; haz clic en una clave para ver cada uno de sus valores y cada línea de código que la lee.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

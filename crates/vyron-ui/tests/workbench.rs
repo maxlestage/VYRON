@@ -3640,3 +3640,89 @@ fn the_data_viewer_shows_a_csv_as_a_table_and_json_as_a_tree() {
     h.get_by_label_contains("hosts  [2]");
     h.get_by_label("true");
 }
+
+#[test]
+fn the_env_inspector_compares_env_files_with_the_code() {
+    let dir = temp("env-inspector");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args(["init", "-q"])
+        .output();
+    if !out.is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    std::fs::write(
+        dir.join(".env"),
+        "API_KEY=s3cr3t\nDB_URL=postgres://${DB_HOST}/app\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(".env.example"),
+        "API_KEY=\nDB_URL=\nLOG_LEVEL=info\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let key = std::env::var(\"API_KEY\");\n    let level = std::env::var(\"LOG_LEVEL\");\n    let x = std::env::var(\"MISSING_ONE\");\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run();
+        while h.state().env_inspector.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::V);
+    wait(&mut h);
+    assert!(h.state().env_inspector.open);
+    h.get_by_label("Files: 2 · variables: 4");
+    h.get_by_label(".env is not ignored by Git: its secrets would leave with the next commit.");
+    h.get_by_label(".env lacks these keys of the example: LOG_LEVEL");
+    h.get_by_label("Read by the code, defined in no file: MISSING_ONE");
+    h.get_by_label(".env: DB_URL refers to DB_HOST, defined nowhere.");
+    h.get_by_label("Defined, but read by no code: DB_URL");
+    // The secret is masked, until asked.
+    assert!(h.query_by_label("s3cr3t").is_none());
+    h.get_all_by_label("••••••").next().unwrap();
+    h.state_mut().env_inspector.reveal = true;
+    h.run();
+    h.get_by_label("s3cr3t");
+    // Where the code reads a key.
+    h.get_by_label("API_KEY").click();
+    h.run();
+    h.get_by_label("src/main.rs:2");
+    // Fixed from the window.
+    h.get_by_label("Add it to .gitignore").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "/.env\n"
+    );
+    assert!(
+        h.query_by_label(
+            ".env is not ignored by Git: its secrets would leave with the next commit."
+        )
+        .is_none()
+    );
+    h.get_by_label("Add them").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert!(
+        std::fs::read_to_string(root.join(".env"))
+            .unwrap()
+            .contains("LOG_LEVEL=info")
+    );
+    assert!(h.query_by_label_contains("lacks these keys").is_none());
+}

@@ -58,6 +58,8 @@ pub const PEOPLE: &str = "\u{EA7E}";
 pub const LOGS: &str = "\u{EB9D}";
 /// A table (`table`): Data Viewer.
 pub const TABLE: &str = "\u{EBB7}";
+/// Variables (`variable-group`): Env Inspector.
+pub const VARIABLES: &str = "\u{EBB8}";
 /// A regular expression (`regex`): Regex Lab.
 pub const REGEX: &str = "\u{EB38}";
 pub const BOOK: &str = "\u{EAA4}";

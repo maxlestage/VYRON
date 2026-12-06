@@ -201,6 +201,10 @@ Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnem
 
 `Ctrl+Alt+D` (ou *Outils › Data Viewer*) montre un fichier CSV, TSV, JSON ou JSON Lines sous forme de tableau — des milliers de lignes défilent sans attendre. Le séparateur et l'en-tête sont devinés, chaque colonne reçoit son type (nombres, dates, oui/non, texte). Cliquez le nom d'une colonne pour la trier, les nombres comme des nombres (`1 200,50` et `1,200.50` compris), et voir ce qu'elle contient : cellules remplies, valeurs différentes, étendue, moyenne, répartition des nombres et valeurs les plus fréquentes. Filtrez les lignes par texte ; cliquez une cellule pour la lire en entier et la copier. Le JSON qui n'est pas un tableau s'affiche en arbre, chaque valeur avec son chemin (`$.server.hosts[1]`) à copier. Le GeoJSON montre les propriétés de ses éléments.
 
+### Env Inspector
+
+`Ctrl+Alt+V` (ou *Outils › Env Inspector*) met côte à côte les fichiers `.env` du projet — `.env`, `.env.local`, `.env.production`, `.env.example`… — et les variables que lit son code (Rust, JavaScript, TypeScript, Python, Go, Ruby, PHP, Java, C#, shell, Docker Compose). Il dit ce qui ne va pas, le plus grave d'abord : un `.env` que Git n'ignore pas, des clés de l'exemple absentes d'un fichier, des variables lues par le code et définies nulle part, des variables que plus aucun code ne lit, des `${RÉFÉRENCES}` vers rien, des clés définies deux fois, des guillemets jamais fermés. Chaque constat vient avec sa correction quand elle est sûre : ajouter le fichier à `.gitignore`, ajouter les clés manquantes avec les valeurs de l'exemple, créer un `.env.example` à partir des clés utilisées. Les secrets (clés, jetons, mots de passe) restent masqués tant que vous ne demandez pas à les voir ; cliquez une clé pour voir chacune de ses valeurs et chaque ligne de code qui la lit.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

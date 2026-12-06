@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 146],
+    pub commands: [&'static str; 147],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1920,6 +1920,64 @@ pub struct Strings {
     pub dv_more: &'static str,
     /// Data Viewer: the file could not be read.
     pub dv_error: &'static str,
+    /// Env Inspector: its title.
+    pub ei_title: &'static str,
+    /// Env Inspector: subtitle: files, variables.
+    pub ei_summary: &'static str,
+    /// Env Inspector: what it does.
+    pub ei_intro: &'static str,
+    /// Env Inspector: nothing found.
+    pub ei_none: &'static str,
+    /// Env Inspector: a .env file Git would commit.
+    pub ei_exposed: &'static str,
+    /// Env Inspector: add a file to .gitignore.
+    pub ei_ignore: &'static str,
+    /// Env Inspector: keys of the example a file lacks: file, keys.
+    pub ei_missing: &'static str,
+    /// Env Inspector: add the missing keys.
+    pub ei_add_missing: &'static str,
+    /// Env Inspector: keys the code reads that no file defines.
+    pub ei_undefined: &'static str,
+    /// Env Inspector: keys no code reads.
+    pub ei_unused: &'static str,
+    /// Env Inspector: a value refers to a variable defined nowhere: file, key, variable.
+    pub ei_broken: &'static str,
+    /// Env Inspector: a key given twice: file, line, key.
+    pub ei_twice: &'static str,
+    /// Env Inspector: a line that is not KEY=value: file, line.
+    pub ei_unreadable: &'static str,
+    /// Env Inspector: a quote never closed: file, line.
+    pub ei_unclosed: &'static str,
+    /// Env Inspector: no example file.
+    pub ei_no_example: &'static str,
+    /// Env Inspector: make .env.example.
+    pub ei_create_example: &'static str,
+    /// Env Inspector: nothing wrong.
+    pub ei_all_good: &'static str,
+    /// Env Inspector: show the values, secrets too.
+    pub ei_show_values: &'static str,
+    /// Env Inspector: the column of the keys.
+    pub ei_key: &'static str,
+    /// Env Inspector: the column of the code.
+    pub ei_code: &'static str,
+    /// Env Inspector: chip: a secret key.
+    pub ei_secret: &'static str,
+    /// Env Inspector: chip: an example file.
+    pub ei_example: &'static str,
+    /// Env Inspector: an empty value.
+    pub ei_empty: &'static str,
+    /// Env Inspector: how many places read a key.
+    pub ei_reads: &'static str,
+    /// Env Inspector: heading: where the code reads the key.
+    pub ei_where: &'static str,
+    /// Env Inspector: heading: its values in each file.
+    pub ei_values: &'static str,
+    /// Env Inspector: no code reads the key.
+    pub ei_never_read: &'static str,
+    /// Env Inspector: no key chosen.
+    pub ei_pick: &'static str,
+    /// Env Inspector: a file was changed.
+    pub ei_written: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -1940,6 +1998,8 @@ pub struct Strings {
     pub gi_log_lens: &'static str,
     /// Guide: Data Viewer.
     pub gi_data_viewer: &'static str,
+    /// Guide: Env Inspector.
+    pub gi_env_inspector: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2317,6 +2377,7 @@ pub static FR: Strings = Strings {
         "Knowledge Map : qui connaît quelle partie du code",
         "Log Lens : des logs lisibles, filtrés et suivis en direct",
         "Data Viewer : les CSV et JSON en tableaux",
+        "Env Inspector : les .env comparés au code",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3380,6 +3441,35 @@ Alt+Maj+glisser : sélection en colonne
     dv_copy_value: "Copier la valeur",
     dv_more: "Éléments non affichés : {}",
     dv_error: "Lecture impossible : {}",
+    ei_title: "Env Inspector",
+    ei_summary: "Fichiers : {} · variables : {}",
+    ei_intro: "Les fichiers .env du projet côte à côte, et les variables que son code lit : ce qui manque, ce qui ne sert plus, ce qui est secret, et ce que Git validerait.",
+    ei_none: "Aucun fichier .env dans ce projet, et aucune variable lue par son code.",
+    ei_exposed: "{} n'est pas ignoré par Git : ses secrets partiraient avec le prochain commit.",
+    ei_ignore: "L'ajouter à .gitignore",
+    ei_missing: "{} n'a pas ces clés de l'exemple : {}",
+    ei_add_missing: "Les ajouter",
+    ei_undefined: "Lues par le code, définies dans aucun fichier : {}",
+    ei_unused: "Définies, mais lues par aucun code : {}",
+    ei_broken: "{} : {} fait référence à {}, défini nulle part.",
+    ei_twice: "{}, ligne {} : {} est déjà défini plus haut ; c'est cette valeur qui compte.",
+    ei_unreadable: "{}, ligne {} : ce n'est pas une ligne CLÉ=valeur.",
+    ei_unclosed: "{}, ligne {} : un guillemet ouvert n'est jamais fermé.",
+    ei_no_example: "Pas de fichier d'exemple : créez un .env.example pour que chacun sache quoi remplir.",
+    ei_create_example: "Créer .env.example",
+    ei_all_good: "Tout est en ordre : chaque clé est définie, documentée et lue.",
+    ei_show_values: "Afficher les valeurs",
+    ei_key: "Clé",
+    ei_code: "Code",
+    ei_secret: "secret",
+    ei_example: "exemple",
+    ei_empty: "vide",
+    ei_reads: "Lectures : {}",
+    ei_where: "Où le code la lit",
+    ei_values: "Ses valeurs",
+    ei_never_read: "Aucun code ne la lit.",
+    ei_pick: "Cliquez une clé pour voir ses valeurs et où le code la lit.",
+    ei_written: "{} mis à jour.",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3390,6 +3480,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_knowledge: "Knowledge Map montre qui connaît quelle partie du code, d'après les lignes que chacun a écrites dans Git, les plus récentes comptant le plus. La carte colore chaque fichier selon la personne qui le connaît le mieux ; à côté, le bus factor du projet, les fichiers qu'une seule personne connaît, ceux dont le savoir est parti avec des personnes qui n'ont plus rien validé depuis six mois, et qui connaît le fichier ouvert : à qui demander. Ouvrez-la avec Ctrl+Alt+H.",
     gi_log_lens: "Log Lens rend un fichier de log lisible : chaque entrée avec son niveau, son heure et son message, qu'elle soit écrite en texte, en JSON ou en clé=valeur ; les traces de pile restent avec leur entrée. Filtrez par niveau, par texte ou par période (cliquez une barre de l'histogramme), regroupez les messages semblables pour voir ce qui se répète, et suivez le fichier en direct comme tail -f. Une entrée s'ouvre dans l'éditeur à sa ligne. Ouvrez Log Lens avec Ctrl+Alt+L.",
     gi_data_viewer: "Data Viewer montre un fichier CSV, TSV, JSON ou JSON Lines comme un tableau : séparateur et en-tête devinés, colonnes typées (nombres, dates, oui/non, texte). Cliquez le nom d'une colonne pour la trier (les nombres comme des nombres) et voir ce qu'elle contient : cellules remplies, valeurs différentes, étendue, moyenne, répartition et valeurs les plus fréquentes. Filtrez les lignes par texte, cliquez une cellule pour la lire en entier. Le JSON qui n'est pas un tableau s'affiche en arbre, chaque valeur avec son chemin. Ouvrez-le avec Ctrl+Alt+D.",
+    gi_env_inspector: "Env Inspector met les fichiers .env du projet côte à côte et les compare au code : chaque clé avec sa valeur dans chaque fichier (les secrets masqués), et où le code la lit — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose et scripts. Il signale les clés de l'exemple qui manquent à un fichier (et les ajoute), celles que le code lit sans qu'aucun fichier ne les définisse, celles qui ne servent plus, les références à des variables inconnues, les lignes illisibles, et surtout un .env que Git validerait (et l'ajoute à .gitignore). Ouvrez-le avec Ctrl+Alt+V.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3628,6 +3719,7 @@ pub static EN: Strings = Strings {
         "Knowledge Map: Who Knows Which Code",
         "Log Lens: Readable Logs, Filtered and Followed Live",
         "Data Viewer: CSV and JSON as Tables",
+        "Env Inspector: .env Files Checked Against the Code",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -4691,6 +4783,35 @@ Escape: back to one caret",
     dv_copy_value: "Copy the value",
     dv_more: "Elements not shown: {}",
     dv_error: "Could not read it: {}",
+    ei_title: "Env Inspector",
+    ei_summary: "Files: {} · variables: {}",
+    ei_intro: "The .env files of the project side by side, and the variables its code reads: what is missing, what is no longer used, what is secret, and what Git would commit.",
+    ei_none: "No .env file in this project, and no variable read by its code.",
+    ei_exposed: "{} is not ignored by Git: its secrets would leave with the next commit.",
+    ei_ignore: "Add it to .gitignore",
+    ei_missing: "{} lacks these keys of the example: {}",
+    ei_add_missing: "Add them",
+    ei_undefined: "Read by the code, defined in no file: {}",
+    ei_unused: "Defined, but read by no code: {}",
+    ei_broken: "{}: {} refers to {}, defined nowhere.",
+    ei_twice: "{}, line {}: {} is already defined above; this value is the one that counts.",
+    ei_unreadable: "{}, line {}: this is not a KEY=value line.",
+    ei_unclosed: "{}, line {}: a quote is opened and never closed.",
+    ei_no_example: "No example file: make a .env.example so that everyone knows what to fill in.",
+    ei_create_example: "Make .env.example",
+    ei_all_good: "All in order: each key is defined, documented and read.",
+    ei_show_values: "Show the values",
+    ei_key: "Key",
+    ei_code: "Code",
+    ei_secret: "secret",
+    ei_example: "example",
+    ei_empty: "empty",
+    ei_reads: "Reads: {}",
+    ei_where: "Where the code reads it",
+    ei_values: "Its values",
+    ei_never_read: "No code reads it.",
+    ei_pick: "Click a key to see its values and where the code reads it.",
+    ei_written: "{} updated.",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -4701,6 +4822,7 @@ Escape: back to one caret",
     gi_knowledge: "Knowledge Map shows who knows which part of the code, from the lines each person wrote in Git, the most recent counting most. The map colours each file after the person who knows it best; beside it, the bus factor of the project, the files only one person knows, those whose knowledge left with people who have not committed for six months, and who knows the file open: whom to ask. Open it with Ctrl+Alt+H.",
     gi_log_lens: "Log Lens makes a log file readable: each entry with its level, time and message, whether written as text, JSON or key=value; stack traces stay with their entry. Filter by level, by text or by period (click a bar of the histogram), group similar messages to see what repeats, and follow the file live like tail -f. An entry opens in the editor at its line. Open Log Lens with Ctrl+Alt+L.",
     gi_data_viewer: "Data Viewer shows a CSV, TSV, JSON or JSON Lines file as a table: separator and header guessed, columns typed (numbers, dates, yes/no, text). Click the name of a column to sort it (numbers as numbers) and see what it holds: cells filled, different values, range, mean, spread and most frequent values. Filter the rows by text, click a cell to read it whole. JSON that is not a table shows as a tree, each value with its path. Open it with Ctrl+Alt+D.",
+    gi_env_inspector: "Env Inspector puts the .env files of the project side by side and compares them with the code: each key with its value in each file (secrets masked), and where the code reads it — in JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose and scripts. It points out the keys of the example a file lacks (and adds them), those the code reads that no file defines, those no longer used, references to unknown variables, unreadable lines, and above all a .env Git would commit (and adds it to .gitignore). Open it with Ctrl+Alt+V.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -4939,6 +5061,7 @@ pub static ES: Strings = Strings {
         "Knowledge Map: quién conoce qué código",
         "Log Lens: logs legibles, filtrados y seguidos en directo",
         "Data Viewer: CSV y JSON como tablas",
+        "Env Inspector: los .env comparados con el código",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -6002,6 +6125,35 @@ Esc: volver a un solo cursor",
     dv_copy_value: "Copiar el valor",
     dv_more: "Elementos no mostrados: {}",
     dv_error: "No se pudo leer: {}",
+    ei_title: "Env Inspector",
+    ei_summary: "Archivos: {} · variables: {}",
+    ei_intro: "Los archivos .env del proyecto lado a lado, y las variables que lee su código: lo que falta, lo que ya no se usa, lo que es secreto y lo que Git confirmaría.",
+    ei_none: "Ningún archivo .env en este proyecto, y ninguna variable leída por su código.",
+    ei_exposed: "Git no ignora {}: sus secretos se irían con el próximo commit.",
+    ei_ignore: "Añadirlo a .gitignore",
+    ei_missing: "A {} le faltan estas claves del ejemplo: {}",
+    ei_add_missing: "Añadirlas",
+    ei_undefined: "Leídas por el código, definidas en ningún archivo: {}",
+    ei_unused: "Definidas, pero no las lee ningún código: {}",
+    ei_broken: "{}: {} hace referencia a {}, que no está definida en ninguna parte.",
+    ei_twice: "{}, línea {}: {} ya está definida más arriba; cuenta este valor.",
+    ei_unreadable: "{}, línea {}: no es una línea CLAVE=valor.",
+    ei_unclosed: "{}, línea {}: unas comillas abiertas nunca se cierran.",
+    ei_no_example: "Sin archivo de ejemplo: crea un .env.example para que todos sepan qué rellenar.",
+    ei_create_example: "Crear .env.example",
+    ei_all_good: "Todo en orden: cada clave está definida, documentada y leída.",
+    ei_show_values: "Mostrar los valores",
+    ei_key: "Clave",
+    ei_code: "Código",
+    ei_secret: "secreto",
+    ei_example: "ejemplo",
+    ei_empty: "vacía",
+    ei_reads: "Lecturas: {}",
+    ei_where: "Dónde la lee el código",
+    ei_values: "Sus valores",
+    ei_never_read: "Ningún código la lee.",
+    ei_pick: "Haz clic en una clave para ver sus valores y dónde la lee el código.",
+    ei_written: "{} actualizado.",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -6012,6 +6164,7 @@ Esc: volver a un solo cursor",
     gi_knowledge: "Knowledge Map muestra quién conoce qué parte del código, según las líneas que cada persona escribió en Git, contando más las recientes. El mapa colorea cada archivo según la persona que mejor lo conoce; al lado, el bus factor del proyecto, los archivos que solo conoce una persona, aquellos cuyo conocimiento se fue con personas que no han hecho commits en seis meses, y quién conoce el archivo abierto: a quién preguntar. Ábrelo con Ctrl+Alt+H.",
     gi_log_lens: "Log Lens hace legible un archivo de log: cada entrada con su nivel, su hora y su mensaje, esté escrita en texto, JSON o clave=valor; las trazas de pila se quedan con su entrada. Filtra por nivel, por texto o por periodo (haz clic en una barra del histograma), agrupa los mensajes parecidos para ver lo que se repite y sigue el archivo en directo como tail -f. Una entrada se abre en el editor en su línea. Abre Log Lens con Ctrl+Alt+L.",
     gi_data_viewer: "Data Viewer muestra un archivo CSV, TSV, JSON o JSON Lines como una tabla: separador y cabecera adivinados, columnas con tipo (números, fechas, sí/no, texto). Haz clic en el nombre de una columna para ordenarla (los números como números) y ver lo que contiene: celdas llenas, valores distintos, rango, media, distribución y valores más frecuentes. Filtra las filas por texto, haz clic en una celda para leerla entera. El JSON que no es una tabla se muestra como árbol, cada valor con su ruta. Ábrelo con Ctrl+Alt+D.",
+    gi_env_inspector: "Env Inspector pone los archivos .env del proyecto lado a lado y los compara con el código: cada clave con su valor en cada archivo (los secretos ocultos), y dónde la lee el código — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose y scripts. Señala las claves del ejemplo que le faltan a un archivo (y las añade), las que lee el código sin que ningún archivo las defina, las que ya no se usan, las referencias a variables desconocidas, las líneas ilegibles y, sobre todo, un .env que Git confirmaría (y lo añade a .gitignore). Ábrelo con Ctrl+Alt+V.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

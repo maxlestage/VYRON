@@ -248,6 +248,8 @@ pub struct Workbench {
     pub log_lens: crate::log_lens::LogLensState,
     /// The Data Viewer.
     pub data_viewer: crate::data_viewer::DataViewerState,
+    /// The Env Inspector.
+    pub env_inspector: crate::env_inspector::EnvInspectorState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -396,6 +398,7 @@ impl Workbench {
             knowledge: Default::default(),
             log_lens: Default::default(),
             data_viewer: Default::default(),
+            env_inspector: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1058,6 +1061,7 @@ impl Workbench {
         self.knowledge_poll();
         self.log_lens_poll();
         self.data_viewer_poll();
+        self.env_inspector_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1335,6 +1339,7 @@ impl Workbench {
             CommandId::ShowKnowledgeMap => self.show_knowledge(),
             CommandId::ShowLogLens => self.show_log_lens(),
             CommandId::ShowDataViewer => self.show_data_viewer(),
+            CommandId::ShowEnvInspector => self.show_env_inspector(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

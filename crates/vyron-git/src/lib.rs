@@ -369,6 +369,15 @@ impl Repo {
         map
     }
 
+    /// Whether Git ignores `path` (by `.gitignore` or the like).
+    pub fn is_ignored(&self, path: &Path) -> bool {
+        let rel = self.relative(path).unwrap_or_else(|| path.to_path_buf());
+        let mut c = self.command();
+        c.args(["check-ignore", "-q", "--no-index", "--"])
+            .arg(slash(&rel));
+        run(c).is_ok()
+    }
+
     /// The commits that changed a file, the newest first, following it
     /// through its renames: at most `limit`.
     pub fn file_log(&self, path: &Path, limit: usize) -> Vec<FileCommit> {

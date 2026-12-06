@@ -258,6 +258,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowDataViewer],
     },
     Topic {
+        icon: icons::VARIABLES,
+        title: |t| t.ei_title,
+        intro: |t| t.gi_env_inspector,
+        commands: &[C::ShowEnvInspector],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

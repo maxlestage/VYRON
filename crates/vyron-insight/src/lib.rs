@@ -21,9 +21,12 @@
 //!   similar messages grouped, followed as they grow (Log Lens).
 //! - [`data`]: its CSV and JSON files read as tables, with what each
 //!   column holds (Data Viewer).
+//! - [`env`]: its `.env` files side by side and the variables its code
+//!   reads (Env Inspector).
 
 pub mod build_flow;
 pub mod data;
+pub mod env;
 pub mod graph;
 pub mod hotspots;
 pub mod http;

@@ -218,6 +218,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+D` (or *Tools › Data Viewer*) shows a CSV, TSV, JSON or JSON Lines file as a table — thousands of rows scroll at once. The separator and the header are guessed, each column gets its kind (numbers, dates, yes/no, text). Click the name of a column to sort it, numbers as numbers (`1 200,50` and `1,200.50` too), and to see what it holds: the cells filled, the different values, the range, the mean, how the numbers spread and the most frequent values. Filter the rows by text; click a cell to read it whole and copy it. JSON that is not a table shows as a tree, each value with its path (`$.server.hosts[1]`) to copy. GeoJSON shows the properties of its features.
 
+### Env Inspector
+
+`Ctrl+Alt+V` (or *Tools › Env Inspector*) puts the `.env` files of the project side by side — `.env`, `.env.local`, `.env.production`, `.env.example`… — with the variables its code reads (Rust, JavaScript, TypeScript, Python, Go, Ruby, PHP, Java, C#, shell, Docker Compose). It says what is wrong, the worst first: a `.env` that Git does not ignore, keys of the example missing from a file, variables read by the code that no file defines, variables no code reads, `${REFERENCES}` to nothing, keys defined twice, quotes never closed. Each finding comes with its fix where one is safe: add the file to `.gitignore`, add the missing keys with the values of the example, make a `.env.example` from the keys in use. Secrets (keys, tokens, passwords) stay masked until you ask; click a key to see each of its values and every line of code that reads it.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:
