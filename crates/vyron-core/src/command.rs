@@ -116,6 +116,12 @@ pub enum CommandId {
     UnfoldAll,
     /// Show the commands, to search and run one.
     CommandPalette,
+    /// Split the editor in two, or join its two sides.
+    SplitEditor,
+    /// Choose the left side of the split editor.
+    FocusLeftSide,
+    /// Choose the right side of the split editor.
+    FocusRightSide,
     /// Show or hide the left sidebar.
     ToggleLeftSidebar,
     /// Show or hide the right sidebar.
@@ -226,7 +232,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 106] = [
+    pub const ALL: [CommandId; 109] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -280,6 +286,9 @@ impl CommandId {
         CommandId::FoldAll,
         CommandId::UnfoldAll,
         CommandId::CommandPalette,
+        CommandId::SplitEditor,
+        CommandId::FocusLeftSide,
+        CommandId::FocusRightSide,
         CommandId::ToggleLeftSidebar,
         CommandId::ToggleRightSidebar,
         CommandId::ToggleBottomPanel,
@@ -391,6 +400,9 @@ impl CommandId {
             CommandId::FoldAll => "editor.fold_all",
             CommandId::UnfoldAll => "editor.unfold_all",
             CommandId::CommandPalette => "view.command_palette",
+            CommandId::SplitEditor => "view.split_editor",
+            CommandId::FocusLeftSide => "view.focus_left_side",
+            CommandId::FocusRightSide => "view.focus_right_side",
             CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
             CommandId::ToggleRightSidebar => "view.toggle_right_sidebar",
             CommandId::ToggleBottomPanel => "view.toggle_bottom_panel",
@@ -498,6 +510,9 @@ impl CommandId {
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",
             CommandId::MarkdownPreview => "Mod+Shift+V",
+            CommandId::SplitEditor => "Mod+Backslash",
+            CommandId::FocusLeftSide => "Mod+1",
+            CommandId::FocusRightSide => "Mod+2",
             CommandId::Fold if cfg!(target_os = "macos") => "Mod+Alt+OpenBracket",
             CommandId::Fold => "Mod+Shift+OpenBracket",
             CommandId::Unfold if cfg!(target_os = "macos") => "Mod+Alt+CloseBracket",

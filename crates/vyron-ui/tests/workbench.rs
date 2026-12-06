@@ -1326,3 +1326,78 @@ fn the_first_lines_of_blocks_stay_at_the_top() {
     h.run();
     assert_eq!(sticky(&h), None);
 }
+
+#[test]
+fn the_editor_splits_in_two_sides_of_their_own() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    let text: String = (0..300).map(|i| format!("line {i}\n")).collect();
+    h.event(Event::Paste(text));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    h.run();
+    let caret = |h: &Harness<'static, Workbench>| {
+        h.state().active_document().unwrap().buffer.caret_position()
+    };
+    let editors =
+        |h: &Harness<'static, Workbench>| h.query_all_by_role(Role::MultilineTextInput).count();
+
+    // From the menu: View, Split Editor. The new side, on the right, has
+    // the keyboard.
+    h.get_by_label("View").click();
+    h.run();
+    h.get(egui_kittest::kittest::by().label_contains("Split Editor"))
+        .click();
+    settle(&mut h);
+    assert_eq!(editors(&h), 2);
+    h.state_mut().run(CommandId::GoToLine);
+    h.run();
+    h.event(Event::Text("250".into()));
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert_eq!(caret(&h), (249, 0));
+
+    // The left side kept its own caret; what is typed there moves the
+    // caret of the right side with the text.
+    h.state_mut().run(CommandId::FocusLeftSide);
+    settle(&mut h);
+    assert_eq!(caret(&h), (0, 0));
+    h.event(Event::Text("new".into()));
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    h.state_mut().run(CommandId::FocusRightSide);
+    settle(&mut h);
+    assert_eq!(caret(&h), (250, 0), "still on `line 249`");
+    h.event(Event::Text("!".into()));
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap().buffer.text();
+    assert!(doc.starts_with("new\nline 0\n"));
+    assert!(doc.contains("\n!line 249\n"));
+
+    // A click on the left side chooses it.
+    let left = h
+        .query_all_by_role(Role::MultilineTextInput)
+        .min_by(|a, b| a.rect().left().total_cmp(&b.rect().left()))
+        .unwrap()
+        .rect();
+    let pos = egui::pos2(left.left() + 120.0, 160.0);
+    h.event(Event::PointerMoved(pos));
+    h.run();
+    for pressed in [true, false] {
+        h.event(Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+        h.run();
+    }
+    settle(&mut h);
+    assert!(caret(&h).0 < 40, "the caret of the left side");
+
+    // Joined again: one side, the chosen one.
+    h.state_mut().run(CommandId::SplitEditor);
+    settle(&mut h);
+    assert_eq!(editors(&h), 1);
+    assert!(caret(&h).0 < 40);
+}

@@ -382,6 +382,14 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
         ui.separator();
         for c in [
+            CommandId::SplitEditor,
+            CommandId::FocusLeftSide,
+            CommandId::FocusRightSide,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [
             CommandId::ToggleFocus,
             CommandId::MarkdownPreview,
             CommandId::TakeBreak,
@@ -1847,6 +1855,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         match_brackets: settings.editor.match_brackets,
         highlight_occurrences: settings.editor.highlight_occurrences,
         inline_problems: settings.editor.inline_problems,
+        pane: wb.pane,
         sticky_scroll: settings.editor.sticky_scroll,
         auto_close: settings.editor.auto_close,
         smooth_caret: settings.editor.smooth_caret,
@@ -1866,14 +1875,16 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     if clicking && wb.focus_editor {
         ui.ctx().request_repaint();
     } else if std::mem::take(&mut wb.focus_editor) {
-        let id = Id::unique(("vyron-editor", wb.docs[index].id));
+        let id = editor::id(wb.docs[index].id, wb.pane);
         ui.memory_mut(|m| m.request_focus(id));
     }
     wb.light_matches();
     let rect = ui.available_rect_before_wrap();
     // The preview of Markdown takes the right half, when there is room.
-    let preview =
-        wb.preview.open && wb.docs[index].language == Language::Markdown && rect.width() > 520.0;
+    let preview = wb.preview.open
+        && wb.split.is_none()
+        && wb.docs[index].language == Language::Markdown
+        && rect.width() > 520.0;
     let editor_rect = if preview {
         Rect::from_min_max(rect.min, pos2(rect.center().x.round(), rect.max.y))
     } else {
@@ -1893,6 +1904,75 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     if preview {
         let right = Rect::from_min_max(pos2(editor_rect.max.x, rect.min.y), rect.max);
         markdown_preview(wb, ui, index, right, t, colors);
+    }
+    ui.advance_cursor_after_rect(rect);
+}
+
+/// The editor split in two: the chosen side, and the other one beside it.
+fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let Some(other_id) = wb.split.as_ref().map(|s| s.doc) else {
+        return;
+    };
+    let Some(other) = wb.index_of(other_id) else {
+        // Its document was closed: one side again.
+        wb.split = None;
+        wb.pane = 0;
+        return;
+    };
+    let rect = ui.available_rect_before_wrap();
+    let middle = rect.center().x.round();
+    let halves = [
+        Rect::from_min_max(rect.min, pos2(middle - 3.0, rect.max.y)),
+        Rect::from_min_max(pos2(middle + 3.0, rect.min.y), rect.max),
+    ];
+    ui.painter().line_segment(
+        [
+            pos2(middle, rect.top() + 4.0),
+            pos2(middle, rect.bottom() - 4.0),
+        ],
+        Stroke::new(1.0, mix(colors.background, colors.border, 0.8)),
+    );
+    let chosen = wb.pane.min(1);
+
+    // The chosen side: its breadcrumbs, its editor, everything as usual.
+    let mut side = ui.new_child(egui::UiBuilder::new().max_rect(halves[chosen]));
+    side.set_clip_rect(halves[chosen]);
+    breadcrumbs(wb, &mut side, colors);
+    active_editor(wb, &mut side, t, colors);
+
+    // The other side: its name, and its editor with its own state.
+    let area = halves[1 - chosen];
+    let mut side = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    side.set_clip_rect(area);
+    let (head, _) = side.allocate_exact_size(vec2(area.width(), 24.0), Sense::hover());
+    let doc = &wb.docs[other];
+    side.painter().text(
+        pos2(head.left() + 16.0, head.center().y - 2.0),
+        Align2::LEFT_CENTER,
+        format!("●  {}", doc.title()),
+        FontId::proportional(12.0),
+        colors.text_muted,
+    );
+    let mut options = editor_options(wb);
+    options.pane = 1 - chosen;
+    if let Some(split) = wb.split.as_mut() {
+        split.follow(&wb.docs[other]);
+        split.trade(&mut wb.docs[other]);
+    }
+    crate::git::update_hunks(&mut wb.docs[other]);
+    crate::lsp::before_editor(wb, &mut side, other);
+    let doc = &mut wb.docs[other];
+    let label = doc.title();
+    let out = editor::show(&mut side, doc, options, colors, &label);
+    if let Some(split) = wb.split.as_mut() {
+        split.trade(&mut wb.docs[other]);
+    }
+    // A little in the shade, until it is chosen.
+    side.painter()
+        .rect_filled(area, 0.0, colors.background.gamma_multiply(0.18));
+    if out.focused {
+        wb.choose_side(1 - chosen);
+        ui.ctx().request_repaint();
     }
     ui.advance_cursor_after_rect(rect);
 }
@@ -2016,12 +2096,18 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 if wb.docs.is_empty() {
+                    wb.split = None;
+                    wb.pane = 0;
                     welcome(wb, ui, t, colors);
                     return;
                 }
                 tabs(wb, ui, colors);
-                breadcrumbs(wb, ui, colors);
-                active_editor(wb, ui, t, colors);
+                if wb.split.is_some() {
+                    split_editors(wb, ui, t, colors);
+                } else {
+                    breadcrumbs(wb, ui, colors);
+                    active_editor(wb, ui, t, colors);
+                }
             });
         });
 }
