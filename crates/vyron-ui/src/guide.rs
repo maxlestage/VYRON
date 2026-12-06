@@ -122,6 +122,23 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
+        icon: icons::DEBUG,
+        title: |t| t.gt_debug,
+        intro: |t| t.gi_debug,
+        commands: &[
+            C::ToggleBreakpoint,
+            C::StartDebugging,
+            C::StepOver,
+            C::StepInto,
+            C::StepOut,
+            C::PauseDebugging,
+            C::RestartDebugging,
+            C::StopDebugging,
+            C::RemoveAllBreakpoints,
+            C::ShowDebugger,
+        ],
+    },
+    Topic {
         icon: icons::BRANCH,
         title: |t| t.gt_git,
         intro: |t| t.gi_git,

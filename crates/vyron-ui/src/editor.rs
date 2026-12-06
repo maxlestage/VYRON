@@ -47,6 +47,10 @@ pub struct Options {
     pub sticky_scroll: bool,
     /// The side of the split editor it is drawn on (0 when not split).
     pub pane: usize,
+    /// The tip of the column of the breakpoints.
+    pub breakpoint_help: &'static str,
+    /// The line where the program debugged stopped, in this document.
+    pub debug_line: Option<usize>,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -191,17 +195,22 @@ pub fn show(
     let digits = lines.to_string().len().max(3);
     // The column of the folds, between the numbers and the text.
     let fold_w = (char_w * 1.8).round();
+    // The column of the breakpoints, after the marks of Git.
+    let point_w = (char_w * 1.9).round();
     let gutter = if options.line_numbers {
-        (digits as f32 + 3.0) * char_w + fold_w
+        (digits as f32 + 3.0) * char_w + fold_w + point_w
     } else {
-        char_w * 1.5 + fold_w
+        char_w * 1.5 + fold_w + point_w
     };
     let tab = doc.buffer.indent.tab_size.max(1);
     let id = id(doc.id, options.pane);
     let language = doc.language;
     let mut output = Output::default();
 
-    // The folds follow the text; a caret never stays in a hidden line.
+    // The folds and the breakpoints follow the text; a caret never stays
+    // in a hidden line.
+    doc.breakpoints
+        .follow(doc.buffer.rope(), doc.buffer.version());
     reveal_carets(doc, tab);
     let mut folds = doc.view.folds.clone();
     let rows = folds.rows(lines);
@@ -336,6 +345,18 @@ pub fn show(
                 origin.y + (folds.row_of(h.new.end.max(h.new.start + 1) - 1) + 1) as f32 * row;
             let screen = ui.clip_rect();
             doc.git.card_at = pos2(marks_x + 14.0, bottom.min(screen.max.y - 40.0) + 4.0);
+        }
+        // The column of the breakpoints: a click puts one or takes it away.
+        let points_x = marks_x + 11.0;
+        let on_points = |pos: Pos2| pos.x >= points_x && pos.x < points_x + point_w;
+        if let Some(pos) = response.interact_pointer_pos()
+            && !on_mark
+            && on_points(pos)
+            && ui.input(|i| i.pointer.primary_pressed())
+        {
+            on_mark = true;
+            doc.breakpoints.toggle(line_at(pos.y));
+            ui.ctx().request_repaint();
         }
         // The column of the folds: a click folds or opens the block of the line.
         let fold_x = visible_left_of(rect, viewport) + gutter - char_w * 0.5 - fold_w;
@@ -522,6 +543,17 @@ pub fn show(
         let visible_left = rect.min.x + viewport.min.x;
         let visible_right = rect.min.x + viewport.max.x;
 
+        // The line where the program stopped.
+        if let Some(l) = options.debug_line.filter(|l| (first..last).contains(l))
+            && !folds.is_hidden(l)
+        {
+            let y = origin.y + folds.row_of(l) as f32 * row;
+            painter.rect_filled(
+                Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                0.0,
+                colors.warning.gamma_multiply(0.16),
+            );
+        }
         if options.highlight_current_line {
             for &l in caret_lines.iter().filter(|l| (first..last).contains(*l)) {
                 let y = origin.y + folds.row_of(l) as f32 * row;
@@ -887,6 +919,64 @@ pub fn show(
         }
         if response.hover_pos().is_some_and(on_folds) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+
+        // The breakpoints: red dots; a hollow one where the debugger could
+        // not place it; a pale one under the pointer, where a click puts one.
+        let points_x = visible_left + 11.0;
+        let radius = (point_w * 0.27).min(row * 0.3);
+        let hovered = response
+            .hover_pos()
+            .filter(|&p| p.x >= points_x && p.x < points_x + point_w)
+            .map(|p| folds.line_of(row_at(p.y)));
+        if hovered.is_some() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if !ui.input(|i| i.pointer.any_down()) {
+                egui::Tooltip::always_open(
+                    ui.ctx().clone(),
+                    ui.layer_id(),
+                    id.with("points-tip"),
+                    egui::PopupAnchor::Pointer,
+                )
+                .show(|ui| ui.label(options.breakpoint_help));
+            }
+        }
+        for r in first_row..last_row {
+            let line = folds.line_of(r);
+            let center = pos2(
+                points_x + point_w / 2.0,
+                origin.y + r as f32 * row + row / 2.0,
+            );
+            let mark = doc.breakpoints.marks.iter().find(|m| m.line == line);
+            match mark {
+                Some(m) if m.verified == Some(false) => {
+                    painter.circle_stroke(center, radius, Stroke::new(1.5, colors.text_muted));
+                }
+                Some(_) => {
+                    painter.circle_filled(center, radius, colors.error);
+                }
+                None if hovered == Some(line) => {
+                    painter.circle_filled(center, radius, colors.error.gamma_multiply(0.35));
+                }
+                None => {}
+            }
+            if options.debug_line == Some(line) {
+                // An arrow over the dot: the program is here.
+                let (w, h) = (radius * 1.5, radius * 1.1);
+                let tip = center + vec2(w, 0.0);
+                let points = vec![
+                    center + vec2(-w, -h),
+                    center + vec2(w * 0.2, -h),
+                    tip,
+                    center + vec2(w * 0.2, h),
+                    center + vec2(-w, h),
+                ];
+                painter.add(egui::Shape::convex_polygon(
+                    points,
+                    colors.warning,
+                    Stroke::NONE,
+                ));
+            }
         }
 
         // The lines changed since the last commit: a bar for added (green)

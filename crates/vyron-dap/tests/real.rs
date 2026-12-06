@@ -1,0 +1,164 @@
+//! Sessions with the real debuggers of the machine. Ignored by default:
+//! `cargo test -p vyron-dap --test real -- --ignored`.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+use vyron_core::Language;
+use vyron_dap::adapters::{self, Kind};
+use vyron_dap::{Incoming, Session, Value, json};
+
+/// Waits for an event, or the answer to a request, keeping the rest.
+fn wait_for(
+    session: &Session,
+    seen: &mut Vec<Incoming>,
+    mut wanted: impl FnMut(&Incoming) -> bool,
+) -> Incoming {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(30) {
+        if let Some(i) = seen.iter().position(&mut wanted) {
+            return seen.remove(i);
+        }
+        if let Some(m) = session.wait(Duration::from_millis(200)) {
+            if let Incoming::Closed(why) = &m {
+                panic!("the debugger stopped: {why}");
+            }
+            seen.push(m);
+        }
+    }
+    panic!("nothing came; seen: {seen:#?}");
+}
+
+fn answer(session: &Session, seen: &mut Vec<Incoming>, seq: i64) -> Value {
+    match wait_for(
+        session,
+        seen,
+        |m| matches!(m, Incoming::Response { request_seq, .. } if *request_seq == seq),
+    ) {
+        Incoming::Response {
+            result, command, ..
+        } => result.unwrap_or_else(|e| panic!("{command} failed: {e}")),
+        _ => unreachable!(),
+    }
+}
+
+fn event(session: &Session, seen: &mut Vec<Incoming>, name: &str) -> Value {
+    match wait_for(
+        session,
+        seen,
+        |m| matches!(m, Incoming::Event { event, .. } if event == name),
+    ) {
+        Incoming::Event { body, .. } => body,
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+#[ignore = "needs a C compiler and lldb-dap or gdb"]
+fn a_c_program_stops_at_a_breakpoint_and_shows_its_variables() {
+    debug_c(None, "first");
+}
+
+#[test]
+#[ignore = "needs a C compiler and gdb 14 or later"]
+fn gdb_does_the_same() {
+    let Some(program) = vyron_lsp::servers::which("gdb") else {
+        eprintln!("no gdb here");
+        return;
+    };
+    let gdb = adapters::Adapter {
+        kind: Kind::Gdb,
+        program,
+        args: vec!["--interpreter=dap".into(), "-q".into()],
+    };
+    debug_c(Some(gdb), "gdb");
+}
+
+/// Debugs a small C program, with a given debugger or the first found.
+fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
+    let dir = std::env::temp_dir().join(format!("vyron-dap-real-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("count.c");
+    std::fs::write(
+        &file,
+        "#include <stdio.h>\n\nint main(void) {\n    int total = 0;\n    for (int i = 1; i <= 4; i++) {\n        total += i;\n    }\n    printf(\"%d\\n\", total);\n    return 0;\n}\n",
+    )
+    .unwrap();
+    let mut said = Vec::new();
+    let mut plan = adapters::prepare(&file, Language::C, Some(&dir), &mut |l| said.push(l))
+        .unwrap_or_else(|p| panic!("{p:?}"));
+    if let Some(adapter) = adapter {
+        let program = plan.launch["program"].as_str().unwrap().to_owned();
+        plan.launch = adapters::launch_arguments(adapter.kind, Path::new(&program), &plan.cwd);
+        plan.adapter = adapter;
+    }
+    eprintln!("debugger: {:?}", plan.adapter);
+    let mut session =
+        Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, || {}).unwrap();
+    let mut seen = Vec::new();
+
+    let init = session.request(
+        "initialize",
+        adapters::initialize_arguments(plan.adapter.kind, "en"),
+    );
+    answer(&session, &mut seen, init);
+    let kind = plan.adapter.kind;
+    let launch = (!kind.launches_last()).then(|| session.request("launch", plan.launch.clone()));
+    event(&session, &mut seen, "initialized");
+    let set = session.request(
+        "setBreakpoints",
+        json!({
+            "source": { "path": file },
+            "breakpoints": [{ "line": 8 }],
+        }),
+    );
+    let set = answer(&session, &mut seen, set);
+    assert_eq!(
+        set["breakpoints"].as_array().map(Vec::len),
+        Some(1),
+        "{set}"
+    );
+    let done = session.request("configurationDone", json!({}));
+    answer(&session, &mut seen, done);
+    let launch = launch.unwrap_or_else(|| session.request("launch", plan.launch.clone()));
+    answer(&session, &mut seen, launch);
+
+    let stopped = event(&session, &mut seen, "stopped");
+    let thread = stopped["threadId"].as_i64().unwrap_or(1);
+    let trace = session.request("stackTrace", json!({ "threadId": thread, "levels": 20 }));
+    let trace = answer(&session, &mut seen, trace);
+    let top = &trace["stackFrames"][0];
+    assert_eq!(top["line"], 8, "{trace}");
+    assert!(
+        top["source"]["path"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("count.c")
+    );
+    let scopes = session.request("scopes", json!({ "frameId": top["id"] }));
+    let scopes = answer(&session, &mut seen, scopes);
+    let locals = scopes["scopes"][0]["variablesReference"].clone();
+    let vars = session.request("variables", json!({ "variablesReference": locals }));
+    let vars = answer(&session, &mut seen, vars);
+    let total = vars["variables"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["name"] == "total")
+        .unwrap_or_else(|| panic!("{vars}"));
+    assert_eq!(total["value"], "10");
+    let eval = session.request(
+        "evaluate",
+        json!({ "expression": "total * 2", "frameId": top["id"], "context": kind.console_context() }),
+    );
+    let eval = answer(&session, &mut seen, eval);
+    assert!(
+        eval["result"].as_str().unwrap_or_default().contains("20"),
+        "{eval}"
+    );
+
+    let go = session.request("continue", json!({ "threadId": thread }));
+    answer(&session, &mut seen, go);
+    let exited = event(&session, &mut seen, "exited");
+    assert_eq!(exited["exitCode"], 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

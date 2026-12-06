@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 110],
+    pub commands: [&'static str; 120],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -902,6 +902,52 @@ pub struct Strings {
     pub l_ai_key_variable: &'static str,
     /// Assistant.
     pub d_ai_key_variable: &'static str,
+    /// The debugger.
+    pub dbg_unsupported: &'static str,
+    /// The debugger.
+    pub dbg_missing: &'static str,
+    /// The debugger.
+    pub dbg_build_failed: &'static str,
+    /// The debugger.
+    pub dbg_no_program: &'static str,
+    /// The debugger.
+    pub dbg_no_file: &'static str,
+    /// The debugger.
+    pub dbg_starting: &'static str,
+    /// The debugger.
+    pub dbg_adapter_closed: &'static str,
+    /// The debugger.
+    pub dbg_exited: &'static str,
+    /// The debugger.
+    pub dbg_ended: &'static str,
+    /// The debugger.
+    pub dbg_idle: &'static str,
+    /// The debugger.
+    pub dbg_idle_short: &'static str,
+    /// The debugger.
+    pub dbg_building: &'static str,
+    /// The debugger.
+    pub dbg_starting_short: &'static str,
+    /// The debugger.
+    pub dbg_running: &'static str,
+    /// The debugger.
+    pub dbg_paused: &'static str,
+    /// The debugger.
+    pub dbg_call_stack: &'static str,
+    /// The debugger.
+    pub dbg_variables: &'static str,
+    /// The debugger.
+    pub dbg_breakpoints: &'static str,
+    /// The debugger.
+    pub dbg_evaluate: &'static str,
+    /// The debugger.
+    pub gt_debug: &'static str,
+    /// The debugger.
+    pub gi_debug: &'static str,
+    /// The debugger.
+    pub breakpoint_help: &'static str,
+    /// Why the program stopped: a breakpoint, a step, a pause, an exception, its start.
+    pub dbg_reasons: [&'static str; 5],
 }
 
 impl Strings {
@@ -1000,6 +1046,16 @@ pub static FR: Strings = Strings {
         "Explorateur",
         "Afficher le plan",
         "Demander à l'assistant",
+        "Lancer ou continuer le débogage",
+        "Arrêter le débogage",
+        "Relancer le débogage",
+        "Mettre en pause",
+        "Pas à pas principal",
+        "Pas à pas détaillé",
+        "Pas à pas sortant",
+        "Basculer le point d'arrêt",
+        "Retirer tous les points d'arrêt",
+        "Afficher le débogueur",
         "Actualiser l'explorateur",
         "Afficher Git",
         "Git : valider",
@@ -1554,6 +1610,29 @@ Alt+Maj+glisser : sélection en colonne
     d_ai_model: "Le nom du modèle chez le fournisseur. Vide : le premier qu'il propose. Le panneau de l'assistant liste ceux qui sont disponibles.",
     l_ai_key_variable: "Variable de la clé",
     d_ai_key_variable: "La variable d'environnement qui contient la clé du fournisseur, s'il en demande une. La clé elle-même n'est jamais écrite dans les réglages.",
+    dbg_unsupported: "VYRON n'a pas encore de débogueur pour {}.",
+    dbg_missing: "{} n'est pas installé. Pour l'installer : {}",
+    dbg_build_failed: "La compilation a échoué : voir ses messages plus haut.",
+    dbg_no_program: "La compilation n'a produit aucun programme à lancer (une bibliothèque ?).",
+    dbg_no_file: "Ouvrez et enregistrez d'abord le fichier à déboguer.",
+    dbg_starting: "Démarrage de {}…",
+    dbg_adapter_closed: "Le débogueur s'est arrêté : {}",
+    dbg_exited: "Le programme s'est terminé avec le code {}.",
+    dbg_ended: "Session de débogage terminée.",
+    dbg_idle: "Posez des points d'arrêt d'un clic dans la marge (ou F9), puis lancez le débogage avec F5 sur un fichier Rust, C, C++ ou Python : VYRON compile ce qu'il faut, puis s'arrête à chaque point d'arrêt.",
+    dbg_idle_short: "Prêt (F5 pour lancer)",
+    dbg_building: "Compilation…",
+    dbg_starting_short: "Démarrage…",
+    dbg_running: "En cours d'exécution",
+    dbg_paused: "En pause : {}",
+    dbg_call_stack: "Pile d'appels",
+    dbg_variables: "Variables",
+    dbg_breakpoints: "Points d'arrêt",
+    dbg_evaluate: "Évaluer une expression…  (Entrée)",
+    gt_debug: "Débogage",
+    gi_debug: "Un clic dans la marge pose un point d'arrêt. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy) sous lldb-dap, GDB ou debugpy ; le programme s'arrête aux points d'arrêt, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions.",
+    breakpoint_help: "Clic : poser ou retirer un point d'arrêt",
+    dbg_reasons: ["point d'arrêt", "pas", "pause", "exception", "début"],
 };
 
 /// The texts in English.
@@ -1635,6 +1714,16 @@ pub static EN: Strings = Strings {
         "Explorer",
         "Show Outline",
         "Ask the Assistant",
+        "Start or Continue Debugging",
+        "Stop Debugging",
+        "Restart Debugging",
+        "Pause",
+        "Step Over",
+        "Step Into",
+        "Step Out",
+        "Toggle Breakpoint",
+        "Remove All Breakpoints",
+        "Show Debugger",
         "Refresh Explorer",
         "Show Git",
         "Git: Commit",
@@ -2189,6 +2278,29 @@ Escape: back to one caret",
     d_ai_model: "The name of the model at the provider. Empty: the first it offers. The assistant panel lists the available ones.",
     l_ai_key_variable: "Key variable",
     d_ai_key_variable: "The environment variable that holds the key of the provider, if it asks for one. The key itself is never written in the settings.",
+    dbg_unsupported: "VYRON has no debugger for {} yet.",
+    dbg_missing: "{} is not installed. To install it: {}",
+    dbg_build_failed: "The build failed: see its messages above.",
+    dbg_no_program: "The build made no program to run (a library?).",
+    dbg_no_file: "Open and save the file to debug first.",
+    dbg_starting: "Starting {}…",
+    dbg_adapter_closed: "The debugger stopped: {}",
+    dbg_exited: "The program exited with code {}.",
+    dbg_ended: "Debugging session ended.",
+    dbg_idle: "Put breakpoints with a click in the margin (or F9), then start debugging with F5 on a Rust, C, C++ or Python file: VYRON builds what it must, then stops at each breakpoint.",
+    dbg_idle_short: "Ready (F5 to start)",
+    dbg_building: "Building…",
+    dbg_starting_short: "Starting…",
+    dbg_running: "Running",
+    dbg_paused: "Paused: {}",
+    dbg_call_stack: "Call stack",
+    dbg_variables: "Variables",
+    dbg_breakpoints: "Breakpoints",
+    dbg_evaluate: "Evaluate an expression…  (Enter)",
+    gt_debug: "Debugging",
+    gi_debug: "A click in the margin puts a breakpoint. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy) under lldb-dap, GDB or debugpy; the program stops at the breakpoints, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions.",
+    breakpoint_help: "Click: put or take away a breakpoint",
+    dbg_reasons: ["breakpoint", "step", "pause", "exception", "entry"],
 };
 
 /// Los textos en español.
@@ -2270,6 +2382,16 @@ pub static ES: Strings = Strings {
         "Explorador",
         "Mostrar el esquema",
         "Preguntar al asistente",
+        "Iniciar o continuar la depuración",
+        "Detener la depuración",
+        "Reiniciar la depuración",
+        "Pausar",
+        "Paso a paso por procedimientos",
+        "Paso a paso por instrucciones",
+        "Salir del procedimiento",
+        "Alternar punto de interrupción",
+        "Quitar todos los puntos de interrupción",
+        "Mostrar el depurador",
         "Actualizar el explorador",
         "Mostrar Git",
         "Git: confirmar",
@@ -2824,6 +2946,29 @@ Esc: volver a un solo cursor",
     d_ai_model: "El nombre del modelo en el proveedor. Vacío: el primero que ofrezca. El panel del asistente lista los disponibles.",
     l_ai_key_variable: "Variable de la clave",
     d_ai_key_variable: "La variable de entorno que contiene la clave del proveedor, si pide una. La clave nunca se escribe en los ajustes.",
+    dbg_unsupported: "VYRON aún no tiene depurador para {}.",
+    dbg_missing: "{} no está instalado. Para instalarlo: {}",
+    dbg_build_failed: "La compilación falló: mira sus mensajes arriba.",
+    dbg_no_program: "La compilación no produjo ningún programa que ejecutar (¿una biblioteca?).",
+    dbg_no_file: "Abre y guarda primero el archivo que quieres depurar.",
+    dbg_starting: "Iniciando {}…",
+    dbg_adapter_closed: "El depurador se detuvo: {}",
+    dbg_exited: "El programa terminó con el código {}.",
+    dbg_ended: "Sesión de depuración terminada.",
+    dbg_idle: "Pon puntos de interrupción con un clic en el margen (o F9) y luego inicia la depuración con F5 en un archivo Rust, C, C++ o Python: VYRON compila lo necesario y se detiene en cada punto de interrupción.",
+    dbg_idle_short: "Listo (F5 para iniciar)",
+    dbg_building: "Compilando…",
+    dbg_starting_short: "Iniciando…",
+    dbg_running: "En ejecución",
+    dbg_paused: "En pausa: {}",
+    dbg_call_stack: "Pila de llamadas",
+    dbg_variables: "Variables",
+    dbg_breakpoints: "Puntos de interrupción",
+    dbg_evaluate: "Evaluar una expresión…  (Intro)",
+    gt_debug: "Depuración",
+    gi_debug: "Un clic en el margen pone un punto de interrupción. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy) bajo lldb-dap, GDB o debugpy; el programa se detiene en los puntos de interrupción, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones.",
+    breakpoint_help: "Clic: poner o quitar un punto de interrupción",
+    dbg_reasons: ["punto de interrupción", "paso", "pausa", "excepción", "inicio"],
 };
 
 #[cfg(test)]

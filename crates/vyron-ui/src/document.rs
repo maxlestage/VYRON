@@ -82,6 +82,8 @@ pub struct Document {
     pub view: View,
     /// Its changes against the last commit.
     pub git: crate::git::DocGit,
+    /// Its breakpoints.
+    pub breakpoints: crate::debug::Breakpoints,
 }
 
 impl Document {
@@ -98,6 +100,7 @@ impl Document {
             saving: None,
             view: View::default(),
             git: Default::default(),
+            breakpoints: Default::default(),
         }
     }
 
@@ -117,6 +120,7 @@ impl Document {
                 ..View::default()
             },
             git: Default::default(),
+            breakpoints: Default::default(),
         }
     }
 
