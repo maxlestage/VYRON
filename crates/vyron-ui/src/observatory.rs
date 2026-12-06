@@ -1,0 +1,880 @@
+//! Performance Observatory: a command of the project run under watch — the
+//! processor and the memory it takes moment by moment, drawn, what it read
+//! and wrote, the processes that cost the most — and each run compared
+//! with the one before it (`vyron_insight::observatory`).
+
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{
+    Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
+    Stroke, TextEdit, Ui, Widget, pos2, vec2,
+};
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_filesystem::tasks::{self, Task};
+use vyron_insight::observatory::{self, Event, Run, Sample, Summary, bytes, change, duration};
+
+/// The lines of output kept.
+const OUTPUT: usize = 400;
+
+/// The runs kept.
+const RUNS: usize = 20;
+
+/// A run that ended.
+#[derive(Debug, Clone)]
+pub struct Record {
+    /// The command.
+    pub command: String,
+    /// What its processes took, moment by moment.
+    pub samples: Vec<Sample>,
+    /// The end of what it wrote.
+    pub output: VecDeque<String>,
+    /// How it went.
+    pub summary: Summary,
+}
+
+/// The run going on.
+struct Live {
+    command: String,
+    run: Run,
+    samples: Vec<Sample>,
+    output: VecDeque<String>,
+    started: Instant,
+}
+
+/// The Performance Observatory window.
+#[derive(Default)]
+pub struct ObservatoryState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The command to observe.
+    pub command: String,
+    /// The runs of this session, the last one last.
+    pub runs: Vec<Record>,
+    /// The run shown; the last one when none was chosen.
+    pub shown: Option<usize>,
+    /// The tasks of the project, offered as commands.
+    pub tasks: Vec<Task>,
+    /// Why the last command could not be run.
+    pub error: Option<String>,
+    /// The command field takes the keyboard at the next frame.
+    pub focus: bool,
+    root: Option<PathBuf>,
+    live: Option<Live>,
+}
+
+impl ObservatoryState {
+    /// Whether a command is running.
+    pub fn running(&self) -> bool {
+        self.live.is_some()
+    }
+
+    /// The run shown, and the run of the same command before it.
+    fn shown(&self) -> Option<(usize, Option<&Record>)> {
+        let i = self
+            .shown
+            .filter(|i| *i < self.runs.len())
+            .or_else(|| self.runs.len().checked_sub(1))?;
+        let command = &self.runs[i].command;
+        let before = self.runs[..i].iter().rev().find(|r| &r.command == command);
+        Some((i, before))
+    }
+}
+
+impl Workbench {
+    /// Opens the Performance Observatory, with the tasks of the project.
+    pub(crate) fn show_observatory(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let state = &mut self.observatory;
+        state.open = true;
+        state.focus = true;
+        state.error = None;
+        if state.root != root {
+            state.root = root.clone();
+            state.tasks.clear();
+        }
+        if let Some(root) = &root {
+            state.tasks = tasks::detect(root).0;
+            if state.command.trim().is_empty()
+                && let Some(task) = tasks::default_for(&state.tasks, tasks::Group::Build)
+            {
+                state.command = task.command.clone();
+            }
+        }
+    }
+
+    /// Runs the command under watch.
+    pub(crate) fn observe(&mut self) {
+        let t = self.strings();
+        let state = &mut self.observatory;
+        let command = state.command.trim().to_owned();
+        if command.is_empty() || state.running() {
+            return;
+        }
+        let Some(root) = state.root.clone() else {
+            state.error = Some(t.po_no_folder.to_owned());
+            return;
+        };
+        match observatory::observe(&command, &root) {
+            Ok(run) => {
+                state.error = None;
+                state.live = Some(Live {
+                    command,
+                    run,
+                    samples: Vec::new(),
+                    output: VecDeque::new(),
+                    started: Instant::now(),
+                });
+            }
+            Err(e) => state.error = Some(fill(t.po_error, &[&e])),
+        }
+    }
+
+    /// Takes what the run going on sent.
+    pub(crate) fn observatory_poll(&mut self) {
+        let state = &mut self.observatory;
+        let Some(live) = &mut state.live else {
+            return;
+        };
+        let mut done = None;
+        for event in live.run.events() {
+            match event {
+                Event::Sample(s) => live.samples.push(s),
+                Event::Output(line) => {
+                    if live.output.len() == OUTPUT {
+                        live.output.pop_front();
+                    }
+                    live.output.push_back(line);
+                }
+                Event::Done(summary) => done = Some(Ok(summary)),
+                Event::Failed(e) => done = Some(Err(e)),
+            }
+        }
+        let Some(done) = done else {
+            return;
+        };
+        let Some(live) = state.live.take() else {
+            return;
+        };
+        match done {
+            Ok(summary) => {
+                if state.runs.len() == RUNS {
+                    state.runs.remove(0);
+                }
+                state.runs.push(Record {
+                    command: live.command,
+                    samples: live.samples,
+                    output: live.output,
+                    summary,
+                });
+                state.shown = None;
+            }
+            Err(e) => state.error = Some(e),
+        }
+    }
+}
+
+/// The color of the processor, of the memory.
+fn cpu_color(colors: &Palette) -> Color32 {
+    colors.accent
+}
+
+fn memory_color(colors: &Palette) -> Color32 {
+    colors.info
+}
+
+/// How a run ended, in words and in color.
+fn status(summary: &Summary, t: &Strings, colors: &Palette) -> (String, Color32) {
+    if summary.stopped {
+        (t.po_stopped.to_owned(), colors.warning)
+    } else if summary.ok() {
+        (t.po_ok.to_owned(), colors.success)
+    } else {
+        let code = summary
+            .code
+            .map_or_else(|| "?".to_owned(), |c| c.to_string());
+        (fill(t.po_failed, &[&code]), colors.error)
+    }
+}
+
+/// Shows the window.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.observatory.open {
+        return;
+    }
+    if wb.observatory.running() {
+        ctx.request_repaint_after(Duration::from_millis(100));
+    }
+    let state = &mut wb.observatory;
+    let subtitle = match (&state.live, state.shown()) {
+        (Some(live), _) => fill(
+            t.po_running,
+            &[&duration(live.started.elapsed()), &live.command],
+        ),
+        (None, Some((i, _))) => {
+            let r = &state.runs[i];
+            format!(
+                "{} · {}",
+                r.command,
+                status(&r.summary, t, colors).0.to_lowercase()
+            )
+        }
+        _ => fill(t.po_cores, &[&observatory::cores()]),
+    };
+    let mut action = None;
+    let header = modal::show(
+        ctx,
+        "vyron-observatory",
+        t,
+        colors,
+        (crate::icons::PULSE, t.po_title, &subtitle),
+        (1080.0, 720.0),
+        None,
+        |ui| action = contents(ui, state, t, colors),
+    );
+    match action {
+        Some(Action::Observe) => wb.observe(),
+        Some(Action::Stop) => {
+            if let Some(live) = &wb.observatory.live {
+                live.run.stop();
+            }
+        }
+        None => {}
+    }
+    if header.close {
+        wb.observatory.open = false;
+    }
+}
+
+enum Action {
+    Observe,
+    Stop,
+}
+
+fn contents(
+    ui: &mut Ui,
+    state: &mut ObservatoryState,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Action> {
+    let mut action = None;
+    // The command.
+    ui.horizontal(|ui| {
+        let running = state.running();
+        let button_w = 110.0;
+        let field = TextEdit::singleline(&mut state.command)
+            .font(FontId::monospace(13.0))
+            .hint_text(t.po_hint)
+            .desired_width(ui.available_width() - button_w - 8.0)
+            .margin(Margin::symmetric(8, 5))
+            .interactive(!running)
+            .ui(ui);
+        if state.focus {
+            field.request_focus();
+            state.focus = false;
+        }
+        let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let (icon, label, color) = if running {
+            (crate::icons::STOP, t.po_stop, colors.error)
+        } else {
+            (crate::icons::PLAY, t.po_observe, colors.accent)
+        };
+        let button = egui::Button::new(
+            RichText::new(format!("{icon}  {label}"))
+                .size(13.0)
+                .color(colors.accent_text),
+        )
+        .fill(color)
+        .corner_radius(8)
+        .min_size(vec2(button_w, 28.0));
+        let enabled = running || !state.command.trim().is_empty();
+        if ui.add_enabled(enabled, button).clicked() || entered && !running {
+            action = Some(if running {
+                Action::Stop
+            } else {
+                Action::Observe
+            });
+        }
+    });
+    // The tasks of the project.
+    if !state.tasks.is_empty() {
+        ui.add_space(4.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.label(
+                RichText::new(t.po_tasks)
+                    .size(11.0)
+                    .color(colors.text_muted),
+            );
+            for task in state.tasks.iter().take(10) {
+                let chosen = state.command == task.command;
+                let color = if chosen {
+                    colors.accent
+                } else {
+                    colors.text_muted
+                };
+                let r = chip(ui, &task.title(), color, colors)
+                    .interact(Sense::click())
+                    .on_hover_text(RichText::new(&task.command).monospace());
+                if r.clicked() && !state.running() {
+                    state.command = task.command.clone();
+                }
+            }
+        });
+    }
+    if let Some(e) = &state.error {
+        ui.add_space(4.0);
+        ui.label(RichText::new(e).size(12.0).color(colors.error));
+    }
+    ui.add_space(8.0);
+    // What is shown: the run going on, or one that ended.
+    let shown = state.shown();
+    let (samples, output, summary, before, live_wall) = match (&state.live, shown) {
+        (Some(live), _) => (
+            live.samples.as_slice(),
+            &live.output,
+            None,
+            None,
+            Some(live.started.elapsed()),
+        ),
+        (None, Some((i, before))) => {
+            let r = &state.runs[i];
+            (
+                r.samples.as_slice(),
+                &r.output,
+                Some(&r.summary),
+                before,
+                None,
+            )
+        }
+        (None, None) => {
+            intro(ui, t, colors);
+            return action;
+        }
+    };
+    tiles(ui, samples, summary, before, live_wall, t, colors);
+    ui.add_space(8.0);
+    let end = live_wall
+        .or(summary.map(|s| s.wall))
+        .unwrap_or_default()
+        .as_secs_f32()
+        .max(samples.last().map_or(0.0, |s| s.at))
+        .max(1.0);
+    let width = ui.available_width();
+    ui.horizontal_top(|ui| {
+        let half = (width - 12.0) / 2.0;
+        ui.allocate_ui_with_layout(vec2(half, 128.0), Layout::top_down(Align::Min), |ui| {
+            chart(ui, Chart::Cpu, samples, end, t, colors);
+        });
+        ui.add_space(4.0);
+        ui.allocate_ui_with_layout(vec2(half, 128.0), Layout::top_down(Align::Min), |ui| {
+            chart(ui, Chart::Memory, samples, end, t, colors);
+        });
+    });
+    ui.add_space(8.0);
+    let history_h = if state.runs.len() > 1 { 34.0 } else { 0.0 };
+    let height = (ui.available_height() - history_h).max(80.0);
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(width * 0.56, height),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_min_width(width * 0.56);
+                heaviest(ui, summary, end, t, colors);
+            },
+        );
+        ui.separator();
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), height),
+            Layout::top_down(Align::Min),
+            |ui| output_view(ui, output, t, colors),
+        );
+    });
+    if state.runs.len() > 1 {
+        history(ui, state, t, colors);
+    }
+    action
+}
+
+/// What the observatory is for, before the first run.
+fn intro(ui: &mut Ui, t: &Strings, colors: &Palette) {
+    ui.add_space(40.0);
+    ui.vertical_centered(|ui| {
+        ui.label(RichText::new(crate::icons::PULSE).size(42.0).color(mix(
+            colors.surface,
+            colors.accent,
+            0.6,
+        )));
+        ui.add_space(8.0);
+        ui.set_max_width(560.0);
+        ui.label(
+            RichText::new(t.po_intro)
+                .size(13.0)
+                .color(colors.text_muted),
+        );
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(fill(t.po_cores, &[&observatory::cores()]))
+                .size(11.0)
+                .color(colors.text_muted),
+        );
+    });
+}
+
+/// A figure and what it is, with how it changed from the run before.
+fn tile(
+    ui: &mut Ui,
+    width: f32,
+    (label, value): (&str, String),
+    delta: Option<f64>,
+    t: &Strings,
+    colors: &Palette,
+) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(width - 20.0);
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(label).size(11.0).color(colors.text_muted))
+                        .truncate(),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(value).size(17.0).strong());
+                    if let Some(d) = delta {
+                        // Less is better: for time, processor, memory.
+                        let color = if d < 0.0 {
+                            colors.success
+                        } else {
+                            colors.error
+                        };
+                        let sign = if d < 0.0 { "−" } else { "+" };
+                        ui.label(
+                            RichText::new(format!("{sign}{:.0} %", d.abs()))
+                                .size(11.0)
+                                .color(color),
+                        )
+                        .on_hover_text(t.po_vs_previous);
+                    }
+                });
+            });
+        });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn tiles(
+    ui: &mut Ui,
+    samples: &[Sample],
+    summary: Option<&Summary>,
+    before: Option<&Record>,
+    live_wall: Option<Duration>,
+    t: &Strings,
+    colors: &Palette,
+) {
+    let now = samples.last().copied().unwrap_or_default();
+    let peak = |f: fn(&Sample) -> f32| samples.iter().map(f).fold(0.0, f32::max);
+    let delta = |f: fn(&Summary) -> f64| match (summary, before) {
+        (Some(s), Some(b)) => change(f(&b.summary), f(s)),
+        _ => None,
+    };
+    let count = 6.0;
+    let width = (ui.available_width() - 8.0 * (count - 1.0)) / count;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let wall = live_wall.or(summary.map(|s| s.wall)).unwrap_or_default();
+        tile(
+            ui,
+            width,
+            (t.po_wall, duration(wall)),
+            delta(|s| s.wall.as_secs_f64()),
+            t,
+            colors,
+        );
+        match summary {
+            Some(s) => {
+                tile(
+                    ui,
+                    width,
+                    (t.po_cpu_peak, format!("{:.0} %", s.peak_cpu)),
+                    None,
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (t.po_cpu_average, format!("{:.0} %", s.average_cpu)),
+                    None,
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (t.po_cpu_time, duration(Duration::from_millis(s.cpu_time))),
+                    delta(|s| s.cpu_time as f64),
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (t.po_memory_peak, bytes(s.peak_memory)),
+                    delta(|s| s.peak_memory as f64),
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (
+                        t.po_disk,
+                        format!("{} · {}", bytes(s.read), bytes(s.written)),
+                    ),
+                    None,
+                    t,
+                    colors,
+                );
+            }
+            None => {
+                tile(
+                    ui,
+                    width,
+                    (t.po_cpu_now, format!("{:.0} %", now.cpu)),
+                    None,
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (t.po_cpu_peak, format!("{:.0} %", peak(|s| s.cpu))),
+                    None,
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (t.po_memory_now, bytes(now.memory)),
+                    None,
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (
+                        t.po_memory_peak,
+                        bytes(samples.iter().map(|s| s.memory).max().unwrap_or(0)),
+                    ),
+                    None,
+                    t,
+                    colors,
+                );
+                tile(
+                    ui,
+                    width,
+                    (t.po_processes, now.processes.to_string()),
+                    None,
+                    t,
+                    colors,
+                );
+            }
+        }
+    });
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Chart {
+    Cpu,
+    Memory,
+}
+
+/// The processor or the memory, along the run.
+fn chart(ui: &mut Ui, which: Chart, samples: &[Sample], end: f32, t: &Strings, colors: &Palette) {
+    let color = match which {
+        Chart::Cpu => cpu_color(colors),
+        Chart::Memory => memory_color(colors),
+    };
+    let value = |s: &Sample| match which {
+        Chart::Cpu => s.cpu as f64,
+        Chart::Memory => s.memory as f64,
+    };
+    let peak = samples.iter().map(value).fold(0.0, f64::max);
+    // The top of the chart: whole cores for the processor.
+    let top = match which {
+        Chart::Cpu => ((peak / 100.0).ceil() * 100.0).max(observatory::cores() as f64 * 100.0),
+        Chart::Memory => (peak * 1.15).max(1.0),
+    };
+    let (title, top_label) = match which {
+        Chart::Cpu => (t.po_cpu_chart, format!("{top:.0} %")),
+        Chart::Memory => (t.po_memory_chart, bytes(top as u64)),
+    };
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("●").size(10.0).color(color));
+        ui.label(RichText::new(title).size(11.0).color(colors.text_muted));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.label(RichText::new(top_label).size(10.0).color(colors.text_muted));
+        });
+    });
+    let (rect, response) =
+        ui.allocate_exact_size(vec2(ui.available_width(), 100.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 8.0, colors.background);
+    let plot = rect.shrink2(vec2(6.0, 8.0));
+    for i in 1..4 {
+        let y = plot.bottom() - plot.height() * i as f32 / 4.0;
+        painter.line_segment(
+            [pos2(plot.left(), y), pos2(plot.right(), y)],
+            Stroke::new(1.0, mix(colors.background, colors.border, 0.6)),
+        );
+    }
+    let point = |s: &Sample| {
+        pos2(
+            plot.left() + plot.width() * (s.at / end).clamp(0.0, 1.0),
+            plot.bottom() - plot.height() * (value(s) / top).clamp(0.0, 1.0) as f32,
+        )
+    };
+    if samples.len() >= 2 {
+        let line: Vec<_> = samples.iter().map(point).collect();
+        // The area under the line, as a strip of quads: convex pieces.
+        let fill_color = mix(colors.background, color, 0.25);
+        for pair in line.windows(2) {
+            painter.add(Shape::convex_polygon(
+                vec![
+                    pair[0],
+                    pair[1],
+                    pos2(pair[1].x, plot.bottom()),
+                    pos2(pair[0].x, plot.bottom()),
+                ],
+                fill_color,
+                Stroke::NONE,
+            ));
+        }
+        painter.add(Shape::line(line, Stroke::new(1.6, color)));
+    } else {
+        painter.text(
+            plot.center(),
+            egui::Align2::CENTER_CENTER,
+            t.po_waiting,
+            FontId::proportional(11.0),
+            colors.text_muted,
+        );
+    }
+    // The value at the pointer.
+    if let Some(at) = response.hover_pos()
+        && !samples.is_empty()
+    {
+        let time = (at.x - plot.left()) / plot.width() * end;
+        if let Some(s) = samples
+            .iter()
+            .min_by(|a, b| (a.at - time).abs().total_cmp(&(b.at - time).abs()))
+        {
+            let p = point(s);
+            painter.line_segment(
+                [pos2(p.x, plot.top()), pos2(p.x, plot.bottom())],
+                Stroke::new(1.0, colors.text_muted),
+            );
+            painter.circle_filled(p, 3.5, color);
+            let text = match which {
+                Chart::Cpu => format!("{:.0} %", s.cpu),
+                Chart::Memory => bytes(s.memory),
+            };
+            response.on_hover_text(fill(
+                t.po_at,
+                &[
+                    &duration(Duration::from_secs_f32(s.at)),
+                    &text,
+                    &s.processes,
+                ],
+            ));
+        }
+    }
+}
+
+/// The processes that cost the most, and when they ran.
+fn heaviest(ui: &mut Ui, summary: Option<&Summary>, end: f32, t: &Strings, colors: &Palette) {
+    ui.label(RichText::new(t.po_heaviest).size(12.0).strong());
+    let Some(summary) = summary else {
+        ui.label(
+            RichText::new(t.po_heaviest_after)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        return;
+    };
+    ui.label(
+        RichText::new(fill(
+            t.po_started,
+            &[&summary.started, &summary.peak_processes],
+        ))
+        .size(11.0)
+        .color(colors.text_muted),
+    );
+    ui.add_space(4.0);
+    let most = summary.heaviest.first().map_or(1, |p| p.cpu_time.max(1)) as f32;
+    let total = summary.cpu_time.max(1) as f32;
+    ScrollArea::vertical()
+        .id_salt("po-heaviest")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            let w = ui.available_width();
+            for p in &summary.heaviest {
+                Frame::new()
+                    .fill(colors.background)
+                    .corner_radius(6)
+                    .inner_margin(Margin::symmetric(8, 4))
+                    .show(ui, |ui| {
+                        ui.set_width(w - 16.0);
+                        ui.horizontal(|ui| {
+                            ui.allocate_ui_with_layout(
+                                vec2(w * 0.38, 18.0),
+                                Layout::left_to_right(Align::Center),
+                                |ui| {
+                                    ui.set_min_width(w * 0.38);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(&p.name).monospace().size(12.0),
+                                        )
+                                        .truncate(),
+                                    );
+                                    if !p.detail.is_empty() {
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(&p.detail)
+                                                    .size(11.0)
+                                                    .color(colors.text_muted),
+                                            )
+                                            .truncate(),
+                                        );
+                                    }
+                                },
+                            );
+                            // Its share of the processor.
+                            let (bar, _) =
+                                ui.allocate_exact_size(vec2(w * 0.16, 6.0), Sense::hover());
+                            ui.painter().rect_filled(bar, 3.0, colors.surface);
+                            let mut full = bar;
+                            full.set_width(bar.width() * p.cpu_time as f32 / most);
+                            ui.painter().rect_filled(full, 3.0, cpu_color(colors));
+                            ui.label(
+                                RichText::new(duration(Duration::from_millis(p.cpu_time)))
+                                    .size(11.0),
+                            )
+                            .on_hover_text(fill(
+                                t.po_share,
+                                &[&format!("{:.0}", p.cpu_time as f32 / total * 100.0)],
+                            ));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                // When it ran, along the run.
+                                let (when, r) =
+                                    ui.allocate_exact_size(vec2(w * 0.16, 8.0), Sense::hover());
+                                ui.painter().rect_filled(when, 2.0, colors.surface);
+                                let x =
+                                    |s: f32| when.left() + when.width() * (s / end).clamp(0.0, 1.0);
+                                let span = Rect::from_min_max(
+                                    pos2(x(p.from), when.top()),
+                                    pos2(x(p.to).max(x(p.from) + 2.0), when.bottom()),
+                                );
+                                ui.painter().rect_filled(
+                                    span,
+                                    2.0,
+                                    mix(colors.surface, colors.accent, 0.7),
+                                );
+                                r.on_hover_text(fill(
+                                    t.po_when,
+                                    &[
+                                        &duration(Duration::from_secs_f32(p.from)),
+                                        &duration(Duration::from_secs_f32(p.to)),
+                                    ],
+                                ));
+                                ui.label(
+                                    RichText::new(bytes(p.peak_memory))
+                                        .size(11.0)
+                                        .color(memory_color(colors)),
+                                );
+                            });
+                        });
+                    });
+                ui.add_space(3.0);
+            }
+        });
+}
+
+/// The end of what the command wrote.
+fn output_view(ui: &mut Ui, output: &VecDeque<String>, t: &Strings, colors: &Palette) {
+    ui.label(RichText::new(t.po_output).size(12.0).strong());
+    ui.add_space(4.0);
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(6))
+        .show(ui, |ui| {
+            ScrollArea::both()
+                .id_salt("po-output")
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    if output.is_empty() {
+                        ui.label(
+                            RichText::new(t.po_no_output)
+                                .size(11.0)
+                                .color(colors.text_muted),
+                        );
+                    }
+                    for line in output {
+                        let lower = line.to_ascii_lowercase();
+                        let color = if lower.starts_with("error") || lower.contains("failed") {
+                            colors.error
+                        } else if lower.starts_with("warning") {
+                            colors.warning
+                        } else {
+                            colors.text
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(line).monospace().size(11.5).color(color),
+                            )
+                            .extend(),
+                        );
+                    }
+                });
+        });
+}
+
+/// The runs of the session, to go back to one.
+fn history(ui: &mut Ui, state: &mut ObservatoryState, t: &Strings, colors: &Palette) {
+    let shown = state.shown().map(|(i, _)| i);
+    ui.add_space(6.0);
+    ScrollArea::horizontal()
+        .id_salt("po-history")
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(t.po_runs).size(11.0).color(colors.text_muted));
+                for (i, r) in state.runs.iter().enumerate().rev() {
+                    let (word, color) = status(&r.summary, t, colors);
+                    let text = RichText::new(format!(
+                        "#{} {} · {}",
+                        i + 1,
+                        r.command,
+                        duration(r.summary.wall)
+                    ))
+                    .size(11.0);
+                    let chosen = shown == Some(i) && !state.running();
+                    ui.label(RichText::new("●").size(9.0).color(color));
+                    let response = ui
+                        .selectable_label(chosen, text)
+                        .on_hover_text(RichText::new(word).color(color));
+                    if response.clicked() {
+                        state.shown = Some(i);
+                    }
+                }
+            });
+        });
+}

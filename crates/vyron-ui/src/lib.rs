@@ -36,6 +36,7 @@ pub mod modal;
 pub(crate) mod nav;
 pub(crate) mod nvim;
 pub(crate) mod nvim_view;
+pub mod observatory;
 pub(crate) mod ollama;
 pub mod outline;
 pub mod palette;

@@ -212,6 +212,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::pipeline::window(wb, &ctx, t, &colors);
     crate::regex_lab::window(wb, &ctx, t, &colors);
     crate::tours::window(wb, &ctx, t, &colors);
+    crate::observatory::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -418,6 +419,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SendHttpRequest,
             CommandId::ShowTours,
             CommandId::AddTourStep,
+            CommandId::ShowObservatory,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,

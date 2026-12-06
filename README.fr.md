@@ -177,6 +177,10 @@ Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnem
 
 `Ctrl+Alt+O` (ou *Affichage › Code Tours*) liste les visites guidées du projet : des parcours de son code, étape par étape, pour accueillir quelqu'un de nouveau ou expliquer comment marche une fonctionnalité. Suivre une visite ouvre le fichier de chaque étape, sélectionne sa ligne et montre dans une carte au-dessus de l'éditeur ce qu'il faut en savoir (en Markdown), avec la progression, *Précédente* et *Suivante*. Pour en écrire une, donnez-lui un titre, puis placez le curseur sur une ligne et ajoutez-la (`Ctrl+Alt+J`), avec un titre et une description ; une étape se modifie ou se supprime pendant la visite. Les visites sont écrites dans `.tours/`, au format de CodeTour (celles de `.vscode/tours/` s'ouvrent aussi), pour être partagées par Git ; chaque étape garde le texte de sa ligne, et la retrouve quand le code a bougé au-dessus.
 
+### Performance Observatory
+
+`Ctrl+Alt+E` (ou *Affichage › Performance Observatory*) lance une commande du projet — sa compilation, ses tests, un script ; les tâches détectées sont proposées — et la mesure avec tous les processus qu'elle démarre, quatre fois par seconde : le processeur (en pourcentage d'un cœur) et la mémoire, dessinés en courbes pendant l'exécution, ce qui est lu et écrit sur le disque, et à la fin les opérations les plus coûteuses, avec leur temps de processeur, leur mémoire au plus et le moment où elles ont tourné (pour une compilation Rust, chaque `rustc` et la crate qu'il compile). Chaque exécution est comparée à la précédente de la même commande (`+12 %` de durée, `−5 %` de temps processeur…), et les exécutions de la session restent consultables. *Arrêter* interrompt la commande et tout ce qu'elle a lancé.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

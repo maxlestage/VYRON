@@ -8,11 +8,16 @@
 //!   the project or to lines of its code (Project Memory).
 //! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline),
 //!   and [`runs`]: how they went the last time they ran on GitHub.
+//! - [`http`]: the requests of its `.http` files (HTTP client).
+//! - [`tours`]: its guided walks through the code (Code Tours).
+//! - [`observatory`]: what one of its commands costs, every process it
+//!   starts measured (Performance Observatory).
 
 pub mod graph;
 pub mod hotspots;
 pub mod http;
 pub mod memory;
+pub mod observatory;
 pub mod pipeline;
 pub mod radar;
 pub mod runs;

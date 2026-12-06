@@ -1,6 +1,6 @@
 [package]
 name = "vyron-insight"
-description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind, its continuous integration, the requests of its .http files, its guided tours (Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, HTTP client, Code Tours)."
+description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind, its continuous integration, the requests of its .http files, its guided tours, what its commands cost (Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, HTTP client, Code Tours, Performance Observatory)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,7 @@ regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 yaml-rust2.workspace = true
+sysinfo.workspace = true
 ureq.workspace = true
 
 [lints]

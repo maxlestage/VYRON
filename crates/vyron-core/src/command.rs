@@ -230,6 +230,8 @@ pub enum CommandId {
     ShowTours,
     /// Add the line of the caret as a step of the tour being recorded.
     AddTourStep,
+    /// Opens the Performance Observatory: a command run under watch, what it costs.
+    ShowObservatory,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -314,7 +316,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 140] = [
+    pub const ALL: [CommandId; 141] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -417,6 +419,7 @@ impl CommandId {
         CommandId::SendHttpRequest,
         CommandId::ShowTours,
         CommandId::AddTourStep,
+        CommandId::ShowObservatory,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -562,6 +565,7 @@ impl CommandId {
             CommandId::SendHttpRequest => "http.send",
             CommandId::ShowTours => "tours.show",
             CommandId::AddTourStep => "tours.add_step",
+            CommandId::ShowObservatory => "tools.observatory",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -660,6 +664,7 @@ impl CommandId {
             CommandId::SendHttpRequest => "Mod+Alt+Enter",
             CommandId::ShowTours => "Mod+Alt+O",
             CommandId::AddTourStep => "Mod+Alt+J",
+            CommandId::ShowObservatory => "Mod+Alt+E",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

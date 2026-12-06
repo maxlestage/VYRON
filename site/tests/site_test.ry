@@ -713,12 +713,19 @@ test "the HTTP client is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Une requête qui a besoin du jeton") "French")
   assert(client.get("/en/roadmap").body.contains("HTTP client: .http and .rest files sent from the editor") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("con entornos y respuestas encadenadas") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("the HTTP client and Code Tours;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("the HTTP client, Code Tours") "the FAQ knows it")
 end
 
 test "Code Tours is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("Une visite guidée du projet pour qui arrive") "French")
   assert(client.get("/en/roadmap").body.contains("Code Tours: guided walks through the code") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("escritos en el repositorio y compartidos con Git") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("and Code Tours;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Code Tours and Performance Observatory;") "the FAQ knows it")
+end
+
+test "Performance Observatory is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("Une compilation ou des tests lancés sous observation") "French")
+  assert(client.get("/en/roadmap").body.contains("Performance Observatory: a command measured with its processes") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("medidos con todos sus procesos") "Spanish, among the exclusives")
+  assert(client.get("/es/faq").body.contains("Code Tours y Performance Observatory;") "the FAQ knows it")
 end

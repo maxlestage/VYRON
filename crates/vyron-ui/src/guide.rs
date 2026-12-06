@@ -222,6 +222,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowTours, C::AddTourStep],
     },
     Topic {
+        icon: icons::PULSE,
+        title: |t| t.po_title,
+        intro: |t| t.gi_observatory,
+        commands: &[C::ShowObservatory],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

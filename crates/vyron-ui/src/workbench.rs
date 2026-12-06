@@ -236,6 +236,8 @@ pub struct Workbench {
     pub http: crate::http::HttpState,
     /// Code Tours.
     pub tours: crate::tours::ToursState,
+    /// The Performance Observatory window.
+    pub observatory: crate::observatory::ObservatoryState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -375,6 +377,7 @@ impl Workbench {
             regex_lab: Default::default(),
             http: Default::default(),
             tours: Default::default(),
+            observatory: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1031,6 +1034,7 @@ impl Workbench {
         self.debug_poll();
         self.extensions_poll();
         self.http_poll();
+        self.observatory_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1302,6 +1306,7 @@ impl Workbench {
             CommandId::ShowRegexLab => self.show_regex_lab(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::ShowTours => self.show_tours(),
+            CommandId::ShowObservatory => self.show_observatory(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

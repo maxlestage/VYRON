@@ -194,6 +194,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+O` (or *View › Code Tours*) lists the guided tours of the project: walks through its code, step by step, to welcome someone new or to explain how a feature works. Taking a tour opens the file of each step, selects its line, and shows in a card over the editor what to know about it (in Markdown), with the progress, *Previous* and *Next*. To write one, give it a title, then put the caret on a line and add it (`Ctrl+Alt+J`), with a title and a description; a step can be edited or removed while the tour is taken. Tours are written in `.tours/`, in the format of CodeTour (those of `.vscode/tours/` open too), to be shared by Git; each step keeps the text of its line, and finds it again when the code moved above it.
 
+### Performance Observatory
+
+`Ctrl+Alt+E` (or *View › Performance Observatory*) runs a command of the project — its build, its tests, a script; the tasks found are offered — and measures it with every process it starts, four times a second: the processor (in percent of one core) and the memory, drawn as charts while it runs, what is read and written on the disk, and at the end the costliest operations, with their processor time, their peak memory and when they ran (for a Rust build, each `rustc` and the crate it compiles). Each run is compared with the previous run of the same command (`+12 %` duration, `−5 %` processor time…), and the runs of the session stay at hand. *Stop* stops the command and everything it started.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

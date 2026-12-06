@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 140],
+    pub commands: [&'static str; 141],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1518,6 +1518,76 @@ pub struct Strings {
     pub ct_add_here: &'static str,
     /// Stops recording.
     pub ct_stop: &'static str,
+    /// Title of the Performance Observatory window.
+    pub po_title: &'static str,
+    /// Hint of the command field.
+    pub po_hint: &'static str,
+    /// Button that runs the command under watch.
+    pub po_observe: &'static str,
+    /// Button that stops the command.
+    pub po_stop: &'static str,
+    /// Subtitle while running: elapsed time, then the command.
+    pub po_running: &'static str,
+    /// When no folder is open.
+    pub po_no_folder: &'static str,
+    /// The command could not be started: the reason.
+    pub po_error: &'static str,
+    /// How many cores the machine has.
+    pub po_cores: &'static str,
+    /// Label before the tasks of the project.
+    pub po_tasks: &'static str,
+    /// What the observatory does, before the first run.
+    pub po_intro: &'static str,
+    /// Tooltip of a change figure.
+    pub po_vs_previous: &'static str,
+    /// Tile: how long the run took.
+    pub po_wall: &'static str,
+    /// Tile: the most processor taken.
+    pub po_cpu_peak: &'static str,
+    /// Tile: processor on average.
+    pub po_cpu_average: &'static str,
+    /// Tile: processor time of all processes.
+    pub po_cpu_time: &'static str,
+    /// Tile: the most memory held.
+    pub po_memory_peak: &'static str,
+    /// Tile: bytes read and written.
+    pub po_disk: &'static str,
+    /// Tile: processor now.
+    pub po_cpu_now: &'static str,
+    /// Tile: memory now.
+    pub po_memory_now: &'static str,
+    /// Tile: processes running now.
+    pub po_processes: &'static str,
+    /// Title of the processor chart.
+    pub po_cpu_chart: &'static str,
+    /// Title of the memory chart.
+    pub po_memory_chart: &'static str,
+    /// In an empty chart.
+    pub po_waiting: &'static str,
+    /// Tooltip of a chart: time, value, processes.
+    pub po_at: &'static str,
+    /// Title of the table of the heaviest processes.
+    pub po_heaviest: &'static str,
+    /// Before the run ends.
+    pub po_heaviest_after: &'static str,
+    /// Processes started in all, and at most at once.
+    pub po_started: &'static str,
+    /// Tooltip: share of the processor time.
+    pub po_share: &'static str,
+    /// Tooltip: when a process ran.
+    pub po_when: &'static str,
+    /// Title of the output.
+    pub po_output: &'static str,
+    /// When the command wrote nothing.
+    pub po_no_output: &'static str,
+    /// Label before the runs of the session.
+    pub po_runs: &'static str,
+    /// The run went well.
+    pub po_ok: &'static str,
+    /// The run was stopped.
+    pub po_stopped: &'static str,
+    /// The run failed: its exit code.
+    pub po_failed: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -1526,6 +1596,8 @@ pub struct Strings {
     pub gi_http: &'static str,
     /// The guide on Code Tours.
     pub gi_tours: &'static str,
+    /// Guide: the Performance Observatory.
+    pub gi_observatory: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1897,6 +1969,7 @@ pub static FR: Strings = Strings {
         "Envoyer la requête HTTP du curseur",
         "Code Tours : visites guidées du code",
         "Ajouter le curseur comme étape de la visite",
+        "Performance Observatory : ce que coûte une commande",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2759,10 +2832,46 @@ Alt+Maj+glisser : sélection en colonne
     ct_recording_tour: "Enregistrement de « {} » · {}",
     ct_add_here: "Ajouter le curseur",
     ct_stop: "Arrêter",
+    po_title: "Performance Observatory",
+    po_hint: "Commande à observer, par exemple cargo build",
+    po_observe: "Observer",
+    po_stop: "Arrêter",
+    po_running: "en cours depuis {} · {}",
+    po_no_folder: "Ouvrez un dossier : la commande est lancée à sa racine.",
+    po_error: "Impossible de lancer la commande : {}",
+    po_cores: "{} cœurs sur cette machine",
+    po_tasks: "Tâches du projet",
+    po_intro: "Lancez une commande du projet — une compilation, ses tests, un script — et voyez ce qu'elle coûte : le processeur et la mémoire, instant par instant, ce qu'elle lit et écrit sur le disque, et les processus qui pèsent le plus. Chaque exécution est comparée à la précédente de la même commande.",
+    po_vs_previous: "Par rapport à l'exécution précédente de la même commande",
+    po_wall: "Durée",
+    po_cpu_peak: "Processeur, au plus",
+    po_cpu_average: "Processeur, en moyenne",
+    po_cpu_time: "Temps processeur",
+    po_memory_peak: "Mémoire, au plus",
+    po_disk: "Disque lu · écrit",
+    po_cpu_now: "Processeur, maintenant",
+    po_memory_now: "Mémoire, maintenant",
+    po_processes: "Processus en cours",
+    po_cpu_chart: "Processeur (% d'un cœur)",
+    po_memory_chart: "Mémoire",
+    po_waiting: "Mesure en cours…",
+    po_at: "À {} : {} · {} processus",
+    po_heaviest: "Les opérations les plus coûteuses",
+    po_heaviest_after: "Le classement s'affiche à la fin de l'exécution.",
+    po_started: "{} processus lancés · {} en même temps au plus",
+    po_share: "{} % du temps processeur de l'exécution",
+    po_when: "De {} à {}",
+    po_output: "Sortie",
+    po_no_output: "Rien d'écrit pour l'instant.",
+    po_runs: "Exécutions",
+    po_ok: "Réussie",
+    po_stopped: "Arrêtée",
+    po_failed: "Échec (code {})",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
     gi_tours: "Code Tours fait visiter le code d'un projet étape par étape : chaque étape ouvre son fichier, sélectionne sa ligne et explique, en Markdown, ce qu'il faut y voir. Pour en créer une, donnez-lui un titre, puis placez le curseur sur une ligne et ajoutez-la (Ctrl+Alt+J). Les visites sont écrites dans .tours/, au format de CodeTour, pour être partagées par Git ; une étape retrouve sa ligne quand le code a bougé.",
+    gi_observatory: "Performance Observatory lance une commande du projet — une compilation, ses tests — et la mesure avec tous les processus qu'elle démarre : le processeur et la mémoire, dessinés instant par instant, ce qui est lu et écrit sur le disque, et les opérations les plus coûteuses (pour une compilation Rust, chaque crate). Chaque exécution est comparée à la précédente de la même commande : vous voyez tout de suite si elle est devenue plus lente ou plus gourmande. Ouvrez-le avec Ctrl+Alt+E.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2995,6 +3104,7 @@ pub static EN: Strings = Strings {
         "Send HTTP Request at Caret",
         "Code Tours: Guided Walks Through the Code",
         "Add the Caret as a Step of the Tour",
+        "Performance Observatory: What a Command Costs",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3857,10 +3967,46 @@ Escape: back to one caret",
     ct_recording_tour: "Recording “{}” · {}",
     ct_add_here: "Add the Caret",
     ct_stop: "Stop",
+    po_title: "Performance Observatory",
+    po_hint: "Command to observe, for example cargo build",
+    po_observe: "Observe",
+    po_stop: "Stop",
+    po_running: "running for {} · {}",
+    po_no_folder: "Open a folder: the command runs at its root.",
+    po_error: "Could not run the command: {}",
+    po_cores: "{} cores on this machine",
+    po_tasks: "Project tasks",
+    po_intro: "Run a command of the project — a build, its tests, a script — and see what it costs: the processor and the memory, moment by moment, what it reads and writes on the disk, and the processes that weigh the most. Each run is compared with the previous run of the same command.",
+    po_vs_previous: "Compared with the previous run of the same command",
+    po_wall: "Duration",
+    po_cpu_peak: "Processor, peak",
+    po_cpu_average: "Processor, average",
+    po_cpu_time: "Processor time",
+    po_memory_peak: "Memory, peak",
+    po_disk: "Disk read · written",
+    po_cpu_now: "Processor, now",
+    po_memory_now: "Memory, now",
+    po_processes: "Running processes",
+    po_cpu_chart: "Processor (% of one core)",
+    po_memory_chart: "Memory",
+    po_waiting: "Measuring…",
+    po_at: "At {}: {} · {} processes",
+    po_heaviest: "The costliest operations",
+    po_heaviest_after: "The ranking shows when the run ends.",
+    po_started: "{} processes started · at most {} at once",
+    po_share: "{} % of the processor time of the run",
+    po_when: "From {} to {}",
+    po_output: "Output",
+    po_no_output: "Nothing written yet.",
+    po_runs: "Runs",
+    po_ok: "Succeeded",
+    po_stopped: "Stopped",
+    po_failed: "Failed (code {})",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
     gi_tours: "Code Tours walks through the code of a project step by step: each step opens its file, selects its line and explains, in Markdown, what to see there. To make one, give it a title, then put the caret on a line and add it (Ctrl+Alt+J). Tours are written in .tours/, in the format of CodeTour, to be shared by Git; a step finds its line again when the code moved.",
+    gi_observatory: "Performance Observatory runs a command of the project — a build, its tests — and measures it with every process it starts: the processor and the memory, drawn moment by moment, what is read and written on the disk, and the costliest operations (for a Rust build, each crate). Each run is compared with the previous run of the same command: you see at once whether it got slower or hungrier. Open it with Ctrl+Alt+E.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -4093,6 +4239,7 @@ pub static ES: Strings = Strings {
         "Enviar la petición HTTP del cursor",
         "Code Tours: recorridos guiados por el código",
         "Añadir el cursor como paso del recorrido",
+        "Performance Observatory: lo que cuesta un comando",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -4955,10 +5102,46 @@ Esc: volver a un solo cursor",
     ct_recording_tour: "Grabando «{}» · {}",
     ct_add_here: "Añadir el cursor",
     ct_stop: "Detener",
+    po_title: "Performance Observatory",
+    po_hint: "Comando a observar, por ejemplo cargo build",
+    po_observe: "Observar",
+    po_stop: "Detener",
+    po_running: "en curso desde hace {} · {}",
+    po_no_folder: "Abre una carpeta: el comando se ejecuta en su raíz.",
+    po_error: "No se pudo ejecutar el comando: {}",
+    po_cores: "{} núcleos en esta máquina",
+    po_tasks: "Tareas del proyecto",
+    po_intro: "Ejecuta un comando del proyecto — una compilación, sus pruebas, un script — y ve lo que cuesta: el procesador y la memoria, instante a instante, lo que lee y escribe en el disco, y los procesos que más pesan. Cada ejecución se compara con la anterior del mismo comando.",
+    po_vs_previous: "Respecto a la ejecución anterior del mismo comando",
+    po_wall: "Duración",
+    po_cpu_peak: "Procesador, máximo",
+    po_cpu_average: "Procesador, media",
+    po_cpu_time: "Tiempo de procesador",
+    po_memory_peak: "Memoria, máximo",
+    po_disk: "Disco leído · escrito",
+    po_cpu_now: "Procesador, ahora",
+    po_memory_now: "Memoria, ahora",
+    po_processes: "Procesos en curso",
+    po_cpu_chart: "Procesador (% de un núcleo)",
+    po_memory_chart: "Memoria",
+    po_waiting: "Midiendo…",
+    po_at: "A los {}: {} · {} procesos",
+    po_heaviest: "Las operaciones más costosas",
+    po_heaviest_after: "La clasificación aparece al terminar la ejecución.",
+    po_started: "{} procesos lanzados · {} a la vez como máximo",
+    po_share: "{} % del tiempo de procesador de la ejecución",
+    po_when: "De {} a {}",
+    po_output: "Salida",
+    po_no_output: "Nada escrito por ahora.",
+    po_runs: "Ejecuciones",
+    po_ok: "Correcta",
+    po_stopped: "Detenida",
+    po_failed: "Fallida (código {})",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
     gi_tours: "Code Tours recorre el código de un proyecto paso a paso: cada paso abre su archivo, selecciona su línea y explica, en Markdown, qué hay que ver ahí. Para crear uno, dale un título, pon el cursor en una línea y añádela (Ctrl+Alt+J). Los recorridos se escriben en .tours/, en el formato de CodeTour, para compartirlos con Git; un paso encuentra su línea aunque el código se haya movido.",
+    gi_observatory: "Performance Observatory ejecuta un comando del proyecto — una compilación, sus pruebas — y lo mide con todos los procesos que inicia: el procesador y la memoria, dibujados instante a instante, lo que se lee y escribe en el disco, y las operaciones más costosas (en una compilación de Rust, cada crate). Cada ejecución se compara con la anterior del mismo comando: ves enseguida si se volvió más lenta o más exigente. Ábrelo con Ctrl+Alt+E.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

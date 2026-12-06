@@ -3166,3 +3166,70 @@ fn code_tours_walk_through_the_code_and_record_new_steps() {
     assert!(text.contains(r#""pattern": "^\\s*run\\(\\);""#), "{text}");
     h.get_by_value("Recording “Getting started” · 1 step");
 }
+
+#[test]
+fn the_observatory_measures_a_command_and_compares_its_runs() {
+    let dir = temp("observatory");
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        "[[task]]\nname = \"greet\"\ncommand = \"echo observed\"\ngroup = \"build\"\n\n\
+         [[task]]\nname = \"fail\"\ncommand = \"echo broken && exit 4\"\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    h.run();
+    // The build task of the project is the command to observe.
+    assert!(h.state().observatory.open);
+    assert_eq!(h.state().observatory.command, "echo observed");
+    h.get_by_value("Project tasks");
+    h.get_by_value("greet");
+    let wait = |h: &mut Harness<'static, Workbench>, runs: usize| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(15) {
+            h.run();
+            let o = &h.state().observatory;
+            if o.runs.len() == runs && !o.running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h.run();
+    };
+    h.get_by_label_contains("Observe").click();
+    wait(&mut h, 1);
+    {
+        let o = &h.state().observatory;
+        let run = &o.runs[0];
+        assert!(run.summary.ok(), "{:?}", run.summary);
+        assert_eq!(
+            run.output.iter().map(|l| l.trim()).collect::<Vec<_>>(),
+            ["observed"]
+        );
+    }
+    h.get_by_value("echo observed · succeeded");
+    h.get_by_value("The costliest operations");
+    h.get_by_value("Duration");
+    h.get_by_value("Memory, peak");
+    h.get_by_value("observed");
+    // The other task: it fails, and the runs of the session are listed.
+    h.get_by_value("fail").click();
+    h.run();
+    assert_eq!(h.state().observatory.command, "echo broken && exit 4");
+    h.get_by_label_contains("Observe").click();
+    wait(&mut h, 2);
+    assert_eq!(h.state().observatory.runs[1].summary.code, Some(4));
+    h.get_by_value("echo broken && exit 4 · failed (code 4)");
+    h.get_by_value("Runs");
+    // Back to the first run.
+    h.get_by_label_contains("#1 echo observed").click();
+    h.run();
+    h.get_by_value("echo observed · succeeded");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().observatory.open);
+    std::fs::remove_dir_all(&dir).ok();
+}
