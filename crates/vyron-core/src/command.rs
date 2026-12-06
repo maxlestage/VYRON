@@ -203,6 +203,9 @@ pub enum CommandId {
     /// Code Timeline: every version of the file (commits and saves), on a
     /// line, compared with the text now; any of them can be put back.
     ShowTimeline,
+    /// Dependency Guardian: the dependencies of the project, and, when
+    /// asked, their updates and known vulnerabilities.
+    ShowDependencies,
     /// Put back the lines of the last commit in place of the block at the caret.
     RevertChange,
     /// Read the state of the repository again.
@@ -284,7 +287,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 129] = [
+    pub const ALL: [CommandId; 130] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -377,6 +380,7 @@ impl CommandId {
         CommandId::GitStageAll,
         CommandId::GitDiff,
         CommandId::ShowTimeline,
+        CommandId::ShowDependencies,
         CommandId::RevertChange,
         CommandId::GitRefresh,
         CommandId::GitSwitchBranch,
@@ -511,6 +515,7 @@ impl CommandId {
             CommandId::GitStageAll => "git.stage_all",
             CommandId::GitDiff => "git.diff",
             CommandId::ShowTimeline => "file.timeline",
+            CommandId::ShowDependencies => "project.dependencies",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
             CommandId::GitSwitchBranch => "git.switch_branch",
@@ -603,6 +608,7 @@ impl CommandId {
             CommandId::ToggleFocus => "Mod+Alt+Z",
             CommandId::ToggleNeovim => "Mod+Alt+N",
             CommandId::ShowTimeline => "Mod+Alt+T",
+            CommandId::ShowDependencies => "Mod+Alt+G",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             // Alt+\ writes a character on a Mac.

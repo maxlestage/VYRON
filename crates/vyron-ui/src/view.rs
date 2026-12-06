@@ -204,6 +204,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::files::windows(wb, &ctx, t);
     crate::git::diff_window(wb, &ctx, t, &colors);
     crate::timeline::window(wb, &ctx, t, &colors);
+    crate::guardian::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -399,6 +400,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SuggestCode,
             CommandId::ToggleInlineSuggestions,
             CommandId::ShowExtensions,
+            CommandId::ShowDependencies,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,

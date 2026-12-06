@@ -16,6 +16,8 @@ pub const WARNING: &str = "\u{EA6C}";
 pub const ERROR: &str = "\u{EA87}";
 pub const INFO: &str = "\u{EA74}";
 pub const SPARKLE: &str = "\u{EC10}";
+/// A shield (`workspace-trusted`): Dependency Guardian.
+pub const SHIELD: &str = "\u{EBC1}";
 pub const BOOK: &str = "\u{EAA4}";
 pub const TOOLS: &str = "\u{EB6D}";
 pub const INSPECT: &str = "\u{EBD1}";

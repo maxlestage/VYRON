@@ -15,6 +15,7 @@ vyron-editor.workspace = true
 vyron-settings.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
+vyron-deps.workspace = true
 vyron-terminal.workspace = true
 vyron-lsp.workspace = true
 vyron-ai.workspace = true

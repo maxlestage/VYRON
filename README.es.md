@@ -137,6 +137,10 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 
 `Ctrl+Alt+T` (o clic derecho en una pestaña o en un archivo del explorador) abre la historia del archivo: los commits de Git que lo cambiaron, incluso a través de sus renombres, y cada guardado, conservado en este ordenador (los 60 últimos de cada archivo; *Preferencias › Archivos › Historial local* para prescindir de ello). Todo se alinea, con el tamaño de cada versión encima. Elige una versión con el ratón o con ← → para ver lo que cambió desde entonces, o desde la anterior; «Restaurar esta versión» la devuelve al editor, en un paso que Deshacer quita.
 
+### Dependency Guardian
+
+`Ctrl+Alt+G` (o *Ver › Dependency Guardian*) lee los manifiestos del proyecto y sus archivos de bloqueo — Cargo (espacios de trabajo incluidos), npm, Python (`requirements.txt`, `pyproject.toml`, Poetry, uv) y Go — y lista cada dependencia con la versión que de verdad se usa; un clic en su nombre abre el manifiesto en su línea. «Comprobar en línea» pide a los registros (crates.io, npm, PyPI, el proxy de Go) su última versión y a [OSV.dev](https://osv.dev) las vulnerabilidades conocidas de las versiones usadas, con su gravedad y la versión que las corrige. Solo salen nombres y versiones, nunca el código. Una actualización que puede romper el código (`1.x` → `2.0`, `0.3` → `0.4`) aparece en naranja.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

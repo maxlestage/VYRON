@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 129],
+    pub commands: [&'static str; 130],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -313,6 +313,8 @@ pub struct Strings {
     pub gt_timeline: &'static str,
     /// Guide: the Code Timeline.
     pub gi_timeline: &'static str,
+    /// The guide: Dependency Guardian.
+    pub gi_guardian: &'static str,
     /// The guide: what extensions are.
     pub gi_extensions: &'static str,
     /// The guide: what the Neovim mode is.
@@ -1034,6 +1036,50 @@ pub struct Strings {
     pub tl_help: &'static str,
     /// Lines of a version: {}.
     pub tl_lines: &'static str,
+    /// Title of the window.
+    pub dg_title: &'static str,
+    /// {} dependencies in {} manifests.
+    pub dg_summary: &'static str,
+    /// No dependency found.
+    pub dg_none: &'static str,
+    /// No project open.
+    pub dg_no_project: &'static str,
+    /// Check online.
+    pub dg_check: &'static str,
+    /// Checking.
+    pub dg_checking: &'static str,
+    /// Stop checking.
+    pub dg_stop: &'static str,
+    /// What the check sends.
+    pub dg_privacy: &'static str,
+    /// {} vulnerable · {} to update · {} up to date.
+    pub dg_result: &'static str,
+    /// {} checks failed: {}.
+    pub dg_errors: &'static str,
+    /// Filter: all.
+    pub dg_all: &'static str,
+    /// Filter, and state: vulnerable.
+    pub dg_vulnerable: &'static str,
+    /// One dependency with a known vulnerability.
+    pub dg_flawed: &'static str,
+    /// Filter: to update.
+    pub dg_outdated: &'static str,
+    /// State: up to date.
+    pub dg_up_to_date: &'static str,
+    /// A newer major version.
+    pub dg_breaking: &'static str,
+    /// A compatible update.
+    pub dg_update: &'static str,
+    /// Version not locked.
+    pub dg_unresolved: &'static str,
+    /// Fixed in {}.
+    pub dg_fixed_in: &'static str,
+    /// Read the manifests again.
+    pub dg_reload: &'static str,
+    /// Checked {} (ago).
+    pub dg_checked: &'static str,
+    /// Open the manifest at the line.
+    pub dg_open: &'static str,
     /// The two texts compared are the same.
     pub tl_same: &'static str,
     /// Label: local history.
@@ -1393,6 +1439,7 @@ pub static FR: Strings = Strings {
         "Git : tout indexer",
         "Git : voir les différences du fichier",
         "Code Timeline : l'historique du fichier",
+        "Dependency Guardian : les dépendances du projet",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
         "Git : changer de branche…",
@@ -1567,6 +1614,7 @@ pub static FR: Strings = Strings {
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation.",
     gt_timeline: "Code Timeline",
     gi_timeline: "Chaque fichier a son histoire : les commits Git qui l'ont changé (même quand il a été renommé) et chaque enregistrement, gardé sur cet ordinateur. Code Timeline les aligne sur une frise, avec la taille de chaque version au-dessus. Choisissez-en une avec la souris ou ← → : vous voyez ce qui a changé depuis, ou depuis la version précédente, et « Remettre cette version » la replace dans l'éditeur (annuler la retire).",
+    gi_guardian: "Dependency Guardian lit les manifestes du projet (Cargo, npm, Python, Go) et leurs fichiers de verrouillage : chaque dépendance, la version vraiment utilisée, et la ligne où elle est déclarée. « Vérifier en ligne » demande aux registres leur dernière version et à OSV.dev les vulnérabilités connues des versions utilisées : seuls les noms et les versions partent, jamais votre code. Une mise à jour qui peut casser le code est en orange.",
     gi_extensions: "Des commandes en plus, écrites par d'autres : chaque extension tourne isolée dans un bac à sable WebAssembly, avec les seules permissions que vous lui accordez. Celles du catalogue s'installent sans réseau ; une fois installées, leurs commandes sont dans la palette.",
     gi_neovim: "Facultatif : éditez avec votre propre Neovim, sa configuration et tous ses plugins (lazy.nvim, Telescope, LSP, Treesitter…), partagés avec Neovide. Chaque fenêtre défile en douceur, le curseur glisse avec sa traînée, les fenêtres flottantes ont une ombre, et les réglages g:neovide_* de votre configuration s'appliquent. Les plugins ont le presse-papiers sans xclip ni pbcopy.",
     gi_terminal: "Le terminal ouvre le shell de votre ordinateur dans le dossier du projet, en bas de la fenêtre. Ctrl+clic sur fichier:ligne dans la sortie d'un compilateur ouvre l'endroit. Le bouton « ? » du terminal en dit plus.",
@@ -2012,6 +2060,28 @@ Alt+Maj+glisser : sélection en colonne
     tl_restored: "Version du {} remise dans l'éditeur : Ctrl+Z l'annule, il reste à enregistrer.",
     tl_help: "← → pour changer de version · Échap pour fermer",
     tl_lines: "{} lignes",
+    dg_title: "Dependency Guardian",
+    dg_summary: "{} dépendances dans {} manifestes",
+    dg_none: "Aucune dépendance trouvée. VYRON lit Cargo.toml (et son espace de travail), package.json, requirements.txt, pyproject.toml et go.mod à la racine du projet.",
+    dg_no_project: "Ouvrez un dossier de projet pour voir ses dépendances.",
+    dg_check: "Vérifier en ligne",
+    dg_checking: "Vérification…",
+    dg_stop: "Arrêter",
+    dg_privacy: "Seuls les noms et les versions des dépendances partent : vers leurs registres (crates.io, npm, PyPI, Go) et vers OSV, la base ouverte des vulnérabilités.",
+    dg_result: "{} vulnérables · {} à mettre à jour · {} à jour",
+    dg_errors: "{} vérifications n'ont pas abouti, par exemple : {}",
+    dg_all: "Toutes",
+    dg_vulnerable: "Vulnérables",
+    dg_flawed: "Vulnérable",
+    dg_outdated: "À mettre à jour",
+    dg_up_to_date: "À jour",
+    dg_breaking: "Nouvelle version majeure",
+    dg_update: "Mise à jour",
+    dg_unresolved: "Version non verrouillée : sans fichier de verrouillage, la version exacte n'est pas connue, et ses vulnérabilités ne sont pas cherchées.",
+    dg_fixed_in: "corrigée en {}",
+    dg_reload: "Relire les manifestes",
+    dg_checked: "Vérifié {}",
+    dg_open: "Ouvrir le manifeste à cette ligne",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
     d_local_history: "Garde sur cet ordinateur une copie de chaque version enregistrée (les 60 dernières par fichier), pour Code Timeline.",
@@ -2233,6 +2303,7 @@ pub static EN: Strings = Strings {
         "Git: Stage All Changes",
         "Git: Show File Changes",
         "Code Timeline: File History",
+        "Dependency Guardian: Project Dependencies",
         "Git: Revert Change at Caret",
         "Git: Refresh",
         "Git: Switch Branch…",
@@ -2407,6 +2478,7 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit.",
     gt_timeline: "Code Timeline",
     gi_timeline: "Every file has a story: the Git commits that changed it (even after a rename) and every save, kept on this computer. The Code Timeline lines them up, with the size of each version above it. Pick one with the mouse or ← →: you see what changed since, or since the version before, and “Put this version back” brings it into the editor (undo takes it out).",
+    gi_guardian: "Dependency Guardian reads the manifests of the project (Cargo, npm, Python, Go) and their lock files: each dependency, the version really used, and the line where it is declared. “Check online” asks the registries for their latest version and OSV.dev for the known vulnerabilities of the versions used: only names and versions leave, never your code. An update that may break the code is in orange.",
     gi_extensions: "Extra commands written by others: each extension runs isolated in a WebAssembly sandbox, with only the permissions you grant it. Those of the catalog install without a network; once installed, their commands are in the palette.",
     gi_neovim: "Optional: edit with your own Neovim, its configuration and all its plugins (lazy.nvim, Telescope, LSP, Treesitter…), shared with Neovide. Each window scrolls smoothly, the cursor glides with its trail, floating windows have a shadow, and the g:neovide_* settings of your configuration apply. Plugins get the clipboard without xclip or pbcopy.",
     gi_terminal: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more.",
@@ -2852,6 +2924,28 @@ Escape: back to one caret",
     tl_restored: "The version of {} is back in the editor: Ctrl+Z undoes it; it is not saved yet.",
     tl_help: "← → to change version · Esc to close",
     tl_lines: "{} lines",
+    dg_title: "Dependency Guardian",
+    dg_summary: "{} dependencies in {} manifests",
+    dg_none: "No dependency found. VYRON reads Cargo.toml (and its workspace), package.json, requirements.txt, pyproject.toml and go.mod at the root of the project.",
+    dg_no_project: "Open a project folder to see its dependencies.",
+    dg_check: "Check online",
+    dg_checking: "Checking…",
+    dg_stop: "Stop",
+    dg_privacy: "Only the names and versions of the dependencies go out: to their registries (crates.io, npm, PyPI, Go) and to OSV, the open database of vulnerabilities.",
+    dg_result: "{} vulnerable · {} to update · {} up to date",
+    dg_errors: "{} checks did not succeed, for example: {}",
+    dg_all: "All",
+    dg_vulnerable: "Vulnerable",
+    dg_flawed: "Vulnerable",
+    dg_outdated: "To update",
+    dg_up_to_date: "Up to date",
+    dg_breaking: "New major version",
+    dg_update: "Update",
+    dg_unresolved: "Version not locked: without a lock file the exact version is unknown, and its vulnerabilities are not looked for.",
+    dg_fixed_in: "fixed in {}",
+    dg_reload: "Read the manifests again",
+    dg_checked: "Checked {}",
+    dg_open: "Open the manifest at this line",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
     d_local_history: "Keeps on this computer a copy of each version saved (the last 60 of each file), for the Code Timeline.",
@@ -3073,6 +3167,7 @@ pub static ES: Strings = Strings {
         "Git: preparar todos los cambios",
         "Git: ver las diferencias del archivo",
         "Code Timeline: historial del archivo",
+        "Dependency Guardian: dependencias del proyecto",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
         "Git: cambiar de rama…",
@@ -3247,6 +3342,7 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación.",
     gt_timeline: "Code Timeline",
     gi_timeline: "Cada archivo tiene su historia: los commits de Git que lo cambiaron (incluso tras renombrarlo) y cada guardado, conservado en este ordenador. Code Timeline los alinea, con el tamaño de cada versión encima. Elige una con el ratón o ← →: ves lo que cambió desde entonces, o desde la versión anterior, y «Restaurar esta versión» la devuelve al editor (deshacer la quita).",
+    gi_guardian: "Dependency Guardian lee los manifiestos del proyecto (Cargo, npm, Python, Go) y sus archivos de bloqueo: cada dependencia, la versión que de verdad se usa y la línea donde se declara. «Comprobar en línea» pide a los registros su última versión y a OSV.dev las vulnerabilidades conocidas de las versiones usadas: solo salen nombres y versiones, nunca tu código. Una actualización que puede romper el código aparece en naranja.",
     gi_extensions: "Comandos extra escritos por otros: cada extensión se ejecuta aislada en un entorno WebAssembly, solo con los permisos que le das. Las del catálogo se instalan sin red; una vez instaladas, sus comandos están en la paleta.",
     gi_neovim: "Opcional: edita con tu propio Neovim, su configuración y todos sus plugins (lazy.nvim, Telescope, LSP, Treesitter…), compartidos con Neovide. Cada ventana se desplaza con suavidad, el cursor se desliza con su estela, las ventanas flotantes tienen sombra y se aplican los ajustes g:neovide_* de tu configuración. Los plugins tienen el portapapeles sin xclip ni pbcopy.",
     gi_terminal: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre ese punto del archivo. El botón «?» del terminal explica más.",
@@ -3692,6 +3788,28 @@ Esc: volver a un solo cursor",
     tl_restored: "La versión del {} está de vuelta en el editor: Ctrl+Z la deshace; aún no está guardada.",
     tl_help: "← → para cambiar de versión · Esc para cerrar",
     tl_lines: "{} líneas",
+    dg_title: "Dependency Guardian",
+    dg_summary: "{} dependencias en {} manifiestos",
+    dg_none: "No se ha encontrado ninguna dependencia. VYRON lee Cargo.toml (y su espacio de trabajo), package.json, requirements.txt, pyproject.toml y go.mod en la raíz del proyecto.",
+    dg_no_project: "Abre una carpeta de proyecto para ver sus dependencias.",
+    dg_check: "Comprobar en línea",
+    dg_checking: "Comprobando…",
+    dg_stop: "Detener",
+    dg_privacy: "Solo salen los nombres y las versiones de las dependencias: hacia sus registros (crates.io, npm, PyPI, Go) y hacia OSV, la base abierta de vulnerabilidades.",
+    dg_result: "{} vulnerables · {} por actualizar · {} al día",
+    dg_errors: "{} comprobaciones no salieron bien, por ejemplo: {}",
+    dg_all: "Todas",
+    dg_vulnerable: "Vulnerables",
+    dg_flawed: "Vulnerable",
+    dg_outdated: "Por actualizar",
+    dg_up_to_date: "Al día",
+    dg_breaking: "Nueva versión mayor",
+    dg_update: "Actualización",
+    dg_unresolved: "Versión no bloqueada: sin archivo de bloqueo, la versión exacta no se conoce y no se buscan sus vulnerabilidades.",
+    dg_fixed_in: "corregida en {}",
+    dg_reload: "Volver a leer los manifiestos",
+    dg_checked: "Comprobado {}",
+    dg_open: "Abrir el manifiesto en esta línea",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",
     d_local_history: "Guarda en este ordenador una copia de cada versión guardada (las 60 últimas de cada archivo), para Code Timeline.",

@@ -2400,3 +2400,119 @@ fn the_code_timeline_shows_each_version_and_puts_one_back() {
         "one\ntwo\nthree"
     );
 }
+
+/// A small server that answers like crates.io, PyPI and OSV.
+fn registries() -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let answer = match first.split_whitespace().nth(1).unwrap_or_default() {
+                "/crates/serde" => r#"{"crate":{"max_stable_version":"1.0.228"}}"#,
+                "/crates/rand" => r#"{"crate":{"max_stable_version":"0.9.2"}}"#,
+                "/pypi/requests/json" => r#"{"info":{"version":"2.32.3"}}"#,
+                // rand, serde, requests: only requests is vulnerable.
+                "/osv/querybatch" => {
+                    r#"{"results":[{},{},{"vulns":[{"id":"GHSA-9wx4-h78v-vm56"}]}]}"#
+                }
+                "/osv/vulns/GHSA-9wx4-h78v-vm56" => {
+                    r#"{"id":"GHSA-9wx4-h78v-vm56","summary":"Requests leaks a header","database_specific":{"severity":"MODERATE"},"affected":[{"package":{"name":"requests","ecosystem":"PyPI"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.32.0"}]}]}]}"#
+                }
+                _ => "{}",
+            };
+            let mut stream = stream;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    address
+}
+
+#[test]
+fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
+    let dir = temp("guardian");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1.0\"\nrand = \"0.8\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.100\"\n\n[[package]]\nname = \"rand\"\nversion = \"0.8.5\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("requirements.txt"), "requests==2.31.0\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::G);
+    h.run();
+    assert!(h.state().guardian.open);
+    let names: Vec<&str> = h
+        .state()
+        .guardian
+        .deps
+        .iter()
+        .map(|d| d.name.as_str())
+        .collect();
+    assert_eq!(names, ["rand", "serde", "requests"]);
+    h.get_by_value("3 dependencies in 2 manifests");
+    h.get_by_value("requirements.txt");
+
+    // Checked against the small server, never the real registries.
+    let address = registries();
+    h.state_mut().guardian.sources = Some(vyron_deps::Sources {
+        crates: format!("{address}/crates"),
+        npm: format!("{address}/npm"),
+        pypi: format!("{address}/pypi"),
+        go: format!("{address}/go"),
+        osv: format!("{address}/osv"),
+    });
+    h.get_by_label("Check online").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    assert!(h.state().guardian.findings.is_some());
+    h.get_by_value("1 vulnerable · 2 to update · 0 up to date");
+    h.get_by_value("1.0.228");
+    h.get_by_value("0.9.2");
+    h.get_by_value("Requests leaks a header");
+    h.get_by_value("fixed in 2.32.0");
+    // Only the vulnerable one.
+    // The filter comes before the chip of the row.
+    h.get_all_by_label("Vulnerable").next().unwrap().click();
+    h.run();
+    assert_eq!(
+        h.state().guardian.filter,
+        vyron_ui::guardian::Filter::Vulnerable
+    );
+    assert!(h.query_by_label("serde").is_none());
+    h.get_by_label("requests");
+    // The name opens the manifest at its line.
+    h.get_by_label("requests").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().guardian.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("requirements.txt"));
+}

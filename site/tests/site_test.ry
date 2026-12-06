@@ -658,6 +658,12 @@ test "the site says where VYRON stands"
   assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
 end
 
+test "Dependency Guardian is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("leurs vulnérabilités connues, vérifiées sur OSV") "French")
+  assert(client.get("/en/").body.contains("checked on OSV: only names and versions leave") "English")
+  assert(client.get("/es/roadmap").body.contains("Dependency Guardian: las dependencias de Cargo") "Spanish, on the roadmap")
+end
+
 test "the Code Timeline is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("histoire de chaque fichier sur une frise") "French")
   assert(client.get("/en/").body.contains("The story of each file on one line") "English")

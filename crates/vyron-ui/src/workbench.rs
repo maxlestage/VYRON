@@ -216,6 +216,8 @@ pub struct Workbench {
     pub(crate) nvim: crate::nvim::NvimState,
     /// Code Timeline: the versions of a file.
     pub timeline: crate::timeline::TimelineState,
+    /// Dependency Guardian.
+    pub guardian: crate::guardian::GuardianState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -346,6 +348,7 @@ impl Workbench {
             extensions,
             nvim: Default::default(),
             timeline: Default::default(),
+            guardian: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -481,7 +484,11 @@ impl Workbench {
 
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
-        self.files_busy() || self.git.is_busy() || self.search.is_busy() || self.timeline.loading()
+        self.files_busy()
+            || self.git.is_busy()
+            || self.search.is_busy()
+            || self.timeline.loading()
+            || self.guardian.checking()
     }
 
     /// Files being read or written by the files thread.
@@ -1254,6 +1261,7 @@ impl Workbench {
                 }
             }
             CommandId::ShowTimeline => self.show_timeline(),
+            CommandId::ShowDependencies => self.show_dependencies(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {
@@ -1574,6 +1582,7 @@ impl Workbench {
         self.poll();
         self.nvim_poll();
         self.timeline_poll();
+        self.guardian_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);

@@ -18,6 +18,7 @@ pub(crate) mod files;
 pub mod find;
 pub mod fold;
 pub mod git;
+pub mod guardian;
 pub mod guide;
 pub mod highlight;
 pub mod icons;

@@ -168,6 +168,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowTimeline],
     },
     Topic {
+        icon: icons::SHIELD,
+        title: |t| t.dg_title,
+        intro: |t| t.gi_guardian,
+        commands: &[C::ShowDependencies],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,
