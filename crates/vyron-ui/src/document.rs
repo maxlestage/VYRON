@@ -45,6 +45,9 @@ pub struct View {
     /// The lines that stay at the top of the view, and what they were
     /// found for: (version of the text, first row, rows).
     pub sticky: Option<((u64, usize, usize), Vec<usize>)>,
+    /// While the program debugged is stopped in this document: the values
+    /// of the variables each line uses, by line.
+    pub inline_values: Vec<(usize, String)>,
 }
 
 /// What a drag of the mouse does.
