@@ -26,6 +26,8 @@ for dir in "$root"/extensions/*/; do
   if $check; then
     if ! cmp -s "$built" "$dir/extension.wasm"; then
       echo "extensions/$name/extension.wasm is not its build: run scripts/build-extensions.sh" >&2
+      echo "  committed: $(wc -c <"$dir/extension.wasm") bytes, built: $(wc -c <"$built") bytes" >&2
+      cmp "$built" "$dir/extension.wasm" >&2 || true
       status=1
     fi
   else

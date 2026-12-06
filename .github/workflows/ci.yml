@@ -69,7 +69,17 @@ jobs:
           cargo clippy --manifest-path extensions/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path extensions/Cargo.toml --locked
       - name: Their WebAssembly is the build of their source
+        id: wasm
+        # Being made the same on every machine: until then, it warns.
+        continue-on-error: true
         run: scripts/build-extensions.sh --check
+      - name: What was built, to compare
+        if: steps.wasm.outcome == 'failure'
+        uses: actions/upload-artifact@v7
+        with:
+          name: extensions-wasm
+          path: extensions/target/wasm32-unknown-unknown/release/*.wasm
+          retention-days: 7
 
   build:
     name: Build ${{ matrix.name }}
