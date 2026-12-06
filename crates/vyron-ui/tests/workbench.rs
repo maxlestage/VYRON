@@ -2078,3 +2078,133 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Draws until the command of an extension has answered.
+fn wait_for_extension(
+    h: &mut egui_kittest::Harness<'_, Workbench>,
+    what: impl Fn(&Workbench) -> bool,
+) {
+    let start = std::time::Instant::now();
+    while !what(h.state()) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(30),
+            "the extension did not answer"
+        );
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+}
+
+/// Types in the palette and runs what comes first.
+fn palette_run(h: &mut egui_kittest::Harness<'_, Workbench>, query: &str) {
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.event(Event::Text(query.into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+#[test]
+fn extensions_install_with_their_permissions_and_run_from_the_palette() {
+    let config = temp("extensions");
+    let paths = Paths::under(&config, &config);
+    let stats = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/stats");
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(stats)],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    h.run();
+    h.get_by_label("INSTALLED · 0");
+    h.get_by_label("CATALOG");
+
+    // From the catalog: its permissions are asked for first.
+    h.get_all_by_label("Install").next().unwrap().click();
+    h.run();
+    h.get_by_label("Install “Case”?");
+    // In the question and in the catalog.
+    assert_eq!(
+        h.get_all_by_label_contains("Change the text of the editor")
+            .count(),
+        3
+    );
+    h.get_by_label("Allow and install").click();
+    h.run();
+    assert_eq!(h.state().message().unwrap().text, "“Case” 1.0.0 installed.");
+    h.get_by_label("INSTALLED · 1");
+    assert!(paths.extensions.join("vyron.case/extension.wasm").is_file());
+
+    // Its commands are in the palette: on the word at the caret.
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("let parseHttpRequest = 1;".into()));
+    h.run();
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(8, false);
+    palette_run(&mut h, "snake");
+    wait_for_extension(&mut h, |wb| {
+        wb.active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .contains("parse_http")
+    });
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "let parse_http_request = 1;");
+    assert_eq!(doc.buffer.selected_text(), "parse_http_request");
+
+    // From a folder, the same way; its message is shown.
+    h.state_mut().run(CommandId::InstallExtension);
+    h.run();
+    h.get_by_label("Install “Text statistics”?");
+    assert!(h.get_all_by_label_contains("Show messages").count() >= 2);
+    h.get_by_label("Allow and install").click();
+    h.run();
+    h.get_by_label("INSTALLED · 2");
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(0, 0);
+    palette_run(&mut h, "count words");
+    wait_for_extension(&mut h, |wb| {
+        wb.message()
+            .is_some_and(|m| m.text.starts_with("Text statistics"))
+    });
+    assert_eq!(
+        h.state().message().unwrap().text,
+        "Text statistics · 4 words · 1 lines · 27 characters (24 not blank) · 1 min to read"
+    );
+
+    // Turned off, its commands leave the palette; off it stays.
+    h.get_by_label("Enabled Case").click();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.event(Event::Text("snake".into()));
+    h.run();
+    assert!(h.query_by_label_contains("To snake_case").is_none());
+    h.key_press(Key::Escape);
+    h.run();
+    let again = vyron_extensions_state(&paths);
+    assert!(again.contains("vyron.case"), "{again}");
+
+    // Uninstalled, it is gone from the disk.
+    h.get_all_by_label("Uninstall").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().message().unwrap().text, "“Case” uninstalled.");
+    h.get_by_label("INSTALLED · 1");
+    assert!(!paths.extensions.join("vyron.case").exists());
+}
+
+fn vyron_extensions_state(paths: &Paths) -> String {
+    std::fs::read_to_string(paths.extensions.join("state.toml")).unwrap_or_default()
+}

@@ -1,0 +1,25 @@
+# The extensions that come with VYRON, written with its SDK.
+#
+#   scripts/build-extensions.sh
+#
+# builds each to WebAssembly, as `extension.wasm` beside its
+# `extension.toml`: a folder VYRON installs as it is.
+[workspace]
+resolver = "3"
+members = ["case", "stats", "encode"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2024"
+authors = ["Maxime Nathan Lestage"]
+publish = false
+
+[workspace.dependencies]
+vyron-extension-sdk = { path = "../crates/vyron-extension-sdk" }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

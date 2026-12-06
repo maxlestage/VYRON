@@ -18,6 +18,8 @@ pub struct Paths {
     pub logs: PathBuf,
     /// The keys of the providers of the assistant: `keys.toml`.
     pub keys: PathBuf,
+    /// The extensions installed, one folder each.
+    pub extensions: PathBuf,
 }
 
 impl Paths {
@@ -37,6 +39,7 @@ impl Paths {
             state: data.join("state.toml"),
             logs: data.join("logs"),
             keys: config.join("keys.toml"),
+            extensions: data.join("extensions"),
         }
     }
 }

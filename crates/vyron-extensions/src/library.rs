@@ -1,0 +1,318 @@
+//! The extensions installed: each in its folder, under the folder of
+//! extensions, as it was installed; which are turned off in
+//! `state.toml` beside them.
+
+use crate::manifest::{MANIFEST, Manifest, ManifestError};
+use crate::sandbox::{Outcome, Request, RunError, Sandbox};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use wasmtime::Module;
+
+/// The file the extensions turned off are kept in.
+const STATE: &str = "state.toml";
+/// The README an extension may come with.
+const README: &str = "README.md";
+
+/// An extension ready to be installed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Package {
+    /// What it says of itself.
+    pub manifest: Manifest,
+    /// Its `extension.toml`, as written.
+    pub manifest_text: String,
+    /// Its WebAssembly module.
+    pub wasm: Vec<u8>,
+    /// Its README, if it has one.
+    pub readme: Option<String>,
+}
+
+/// Why an extension cannot be installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallError {
+    /// The folder has no `extension.toml`.
+    NoManifest,
+    /// Its `extension.toml` is refused.
+    Manifest(ManifestError),
+    /// Its module is missing: its name.
+    NoModule(String),
+    /// Its module cannot run.
+    Module(RunError),
+    /// It could not be written or removed: why.
+    Disk(String),
+}
+
+impl fmt::Display for InstallError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            InstallError::NoManifest => write!(f, "no {MANIFEST} in this folder"),
+            InstallError::Manifest(e) => e.fmt(f),
+            InstallError::NoModule(name) => write!(f, "no module {name}"),
+            InstallError::Module(e) => e.fmt(f),
+            InstallError::Disk(e) => f.write_str(e),
+        }
+    }
+}
+
+impl Package {
+    /// An extension from its manifest and its module, checked: that this
+    /// VYRON can run it and that its module is one it can run.
+    pub fn new(
+        sandbox: &Sandbox,
+        manifest_text: &str,
+        wasm: Vec<u8>,
+        readme: Option<String>,
+    ) -> Result<Package, InstallError> {
+        let manifest = Manifest::parse(manifest_text).map_err(InstallError::Manifest)?;
+        sandbox.compile(&wasm).map_err(InstallError::Module)?;
+        Ok(Package {
+            manifest,
+            manifest_text: manifest_text.to_owned(),
+            wasm,
+            readme,
+        })
+    }
+
+    /// The extension in a folder: its `extension.toml` and its module
+    /// beside it.
+    pub fn from_folder(sandbox: &Sandbox, folder: &Path) -> Result<Package, InstallError> {
+        let text =
+            std::fs::read_to_string(folder.join(MANIFEST)).map_err(|_| InstallError::NoManifest)?;
+        let manifest = Manifest::parse(&text).map_err(InstallError::Manifest)?;
+        let wasm = std::fs::read(folder.join(&manifest.main))
+            .map_err(|_| InstallError::NoModule(manifest.main.clone()))?;
+        let readme = std::fs::read_to_string(folder.join(README)).ok();
+        Package::new(sandbox, &text, wasm, readme)
+    }
+}
+
+/// An extension installed.
+#[derive(Debug, Clone)]
+pub struct Installed {
+    /// What it says of itself.
+    pub manifest: Manifest,
+    /// Its folder.
+    pub folder: PathBuf,
+    /// Whether it is turned on: its commands are in the palette.
+    pub enabled: bool,
+    /// Its README, if it has one.
+    pub readme: Option<String>,
+    /// Its module once compiled, the first time it runs.
+    module: Arc<OnceLock<Result<Module, RunError>>>,
+}
+
+impl Installed {
+    /// What runs its commands, on another thread if need be.
+    pub fn runner(&self, sandbox: &Sandbox) -> Runner {
+        Runner {
+            sandbox: sandbox.clone(),
+            manifest: self.manifest.clone(),
+            wasm: self.folder.join(&self.manifest.main),
+            module: self.module.clone(),
+        }
+    }
+}
+
+/// What runs the commands of an extension.
+#[derive(Debug, Clone)]
+pub struct Runner {
+    sandbox: Sandbox,
+    manifest: Manifest,
+    wasm: PathBuf,
+    module: Arc<OnceLock<Result<Module, RunError>>>,
+}
+
+impl Runner {
+    /// Runs a command, in a project or none; compiles the module the first
+    /// time.
+    pub fn run(&self, project: Option<&Path>, request: Request) -> Result<Outcome, RunError> {
+        let module = self.module.get_or_init(|| {
+            let bytes = std::fs::read(&self.wasm)
+                .map_err(|e| RunError::Invalid(format!("{}: {e}", self.wasm.display())))?;
+            self.sandbox.compile(&bytes)
+        });
+        let module = module.as_ref().map_err(Clone::clone)?;
+        self.sandbox.run(module, &self.manifest, project, request)
+    }
+
+    /// The extension it runs.
+    pub fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+}
+
+/// What installing did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Change {
+    /// It was not there.
+    Installed,
+    /// Another version was: which.
+    Updated(semver::Version),
+    /// The same version was.
+    Reinstalled,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct State {
+    disabled: Vec<String>,
+}
+
+/// The extensions installed.
+#[derive(Debug, Clone)]
+pub struct Library {
+    folder: PathBuf,
+    /// The engine they run in.
+    pub sandbox: Sandbox,
+    /// The extensions, by name.
+    pub list: Vec<Installed>,
+    /// The folders that hold no extension VYRON can run, and why.
+    pub broken: Vec<(String, String)>,
+}
+
+impl Library {
+    /// The extensions in a folder; none if it does not exist yet.
+    pub fn open(folder: &Path) -> Library {
+        let mut library = Library {
+            folder: folder.to_path_buf(),
+            sandbox: Sandbox::new(),
+            list: Vec::new(),
+            broken: Vec::new(),
+        };
+        let state: State = std::fs::read_to_string(folder.join(STATE))
+            .ok()
+            .and_then(|text| toml::from_str(&text).ok())
+            .unwrap_or_default();
+        let Ok(entries) = std::fs::read_dir(folder) else {
+            return library;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() || path.extension().is_some_and(|e| e == "partial") {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let manifest = std::fs::read_to_string(path.join(MANIFEST))
+                .map_err(|_| InstallError::NoManifest)
+                .and_then(|text| Manifest::parse(&text).map_err(InstallError::Manifest));
+            match manifest {
+                Ok(manifest) if manifest.id == name => library.list.push(Installed {
+                    enabled: !state.disabled.contains(&manifest.id),
+                    readme: std::fs::read_to_string(path.join(README)).ok(),
+                    manifest,
+                    folder: path,
+                    module: Arc::default(),
+                }),
+                Ok(manifest) => library
+                    .broken
+                    .push((name, format!("its id is {}", manifest.id))),
+                Err(e) => library.broken.push((name, e.to_string())),
+            }
+        }
+        library.sort();
+        library
+    }
+
+    fn sort(&mut self) {
+        self.list.sort_by(|a, b| {
+            a.manifest
+                .name
+                .to_lowercase()
+                .cmp(&b.manifest.name.to_lowercase())
+                .then_with(|| a.manifest.id.cmp(&b.manifest.id))
+        });
+    }
+
+    /// The folder they are kept in.
+    pub fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// An extension installed, by its id.
+    pub fn get(&self, id: &str) -> Option<&Installed> {
+        self.list.iter().find(|e| e.manifest.id == id)
+    }
+
+    /// Installs an extension, in place of another version of it: written
+    /// beside, then put in place, so that a failure leaves the old one.
+    pub fn install(&mut self, package: &Package) -> Result<Change, InstallError> {
+        let id = &package.manifest.id;
+        let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
+        let partial = self.folder.join(format!("{id}.partial"));
+        let _ = std::fs::remove_dir_all(&partial);
+        std::fs::create_dir_all(&partial).map_err(disk)?;
+        let written = (|| {
+            std::fs::write(partial.join(MANIFEST), &package.manifest_text)?;
+            std::fs::write(partial.join(&package.manifest.main), &package.wasm)?;
+            if let Some(readme) = &package.readme {
+                std::fs::write(partial.join(README), readme)?;
+            }
+            Ok(())
+        })();
+        if let Err(e) = written {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(disk(e));
+        }
+        let folder = self.folder.join(id);
+        let change = match self.get(id) {
+            None => Change::Installed,
+            Some(old) if old.manifest.version == package.manifest.version => Change::Reinstalled,
+            Some(old) => Change::Updated(old.manifest.version.clone()),
+        };
+        if folder.exists() {
+            std::fs::remove_dir_all(&folder).map_err(disk)?;
+        }
+        std::fs::rename(&partial, &folder).map_err(disk)?;
+        let enabled = self.get(id).is_none_or(|e| e.enabled);
+        self.list.retain(|e| &e.manifest.id != id);
+        self.list.push(Installed {
+            manifest: package.manifest.clone(),
+            folder,
+            enabled,
+            readme: package.readme.clone(),
+            module: Arc::default(),
+        });
+        self.broken.retain(|(name, _)| name != id);
+        self.sort();
+        Ok(change)
+    }
+
+    /// Removes an extension, its folder with it.
+    pub fn uninstall(&mut self, id: &str) -> Result<(), InstallError> {
+        let Some(at) = self.list.iter().position(|e| e.manifest.id == id) else {
+            return Ok(());
+        };
+        std::fs::remove_dir_all(&self.list[at].folder)
+            .map_err(|e| InstallError::Disk(e.to_string()))?;
+        self.list.remove(at);
+        self.save_state()
+    }
+
+    /// Turns an extension on or off.
+    pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), InstallError> {
+        if let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id) {
+            e.enabled = enabled;
+        }
+        self.save_state()
+    }
+
+    fn save_state(&self) -> Result<(), InstallError> {
+        let state = State {
+            disabled: self
+                .list
+                .iter()
+                .filter(|e| !e.enabled)
+                .map(|e| e.manifest.id.clone())
+                .collect(),
+        };
+        std::fs::create_dir_all(&self.folder)
+            .and_then(|()| {
+                std::fs::write(
+                    self.folder.join(STATE),
+                    toml::to_string(&state).expect("the state in TOML"),
+                )
+            })
+            .map_err(|e| InstallError::Disk(e.to_string()))
+    }
+}

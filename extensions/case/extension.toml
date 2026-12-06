@@ -1,0 +1,45 @@
+id = "vyron.case"
+name = "Case"
+version = "1.0.0"
+author = "VYRON"
+vyron = ">=0.1"
+description = "Rewrites identifiers in snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE or Title Case, line by line."
+permissions = ["editor.read", "editor.write"]
+
+[names]
+fr = "Casse"
+es = "Mayúsculas y minúsculas"
+
+[descriptions]
+fr = "Réécrit les identifiants en snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE ou Casse De Titre, ligne par ligne."
+es = "Reescribe los identificadores en snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE o Tipo Título, línea por línea."
+
+[[commands]]
+id = "snake"
+title = "To snake_case"
+titles = { fr = "En snake_case", es = "A snake_case" }
+
+[[commands]]
+id = "camel"
+title = "To camelCase"
+titles = { fr = "En camelCase", es = "A camelCase" }
+
+[[commands]]
+id = "pascal"
+title = "To PascalCase"
+titles = { fr = "En PascalCase", es = "A PascalCase" }
+
+[[commands]]
+id = "kebab"
+title = "To kebab-case"
+titles = { fr = "En kebab-case", es = "A kebab-case" }
+
+[[commands]]
+id = "constant"
+title = "To CONSTANT_CASE"
+titles = { fr = "En CONSTANT_CASE", es = "A CONSTANT_CASE" }
+
+[[commands]]
+id = "title"
+title = "To Title Case"
+titles = { fr = "En Casse De Titre", es = "A Tipo Título" }

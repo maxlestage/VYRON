@@ -1,0 +1,20 @@
+id = "vyron.text-stats"
+name = "Text statistics"
+version = "1.0.0"
+author = "VYRON"
+vyron = ">=0.1"
+description = "Counts the words, lines and characters of the selection or the document, and the time it takes to read."
+permissions = ["editor.read", "notify"]
+
+[names]
+fr = "Statistiques du texte"
+es = "Estadísticas del texto"
+
+[descriptions]
+fr = "Compte les mots, les lignes et les caractères de la sélection ou du document, et le temps qu'il faut pour le lire."
+es = "Cuenta las palabras, las líneas y los caracteres de la selección o del documento, y el tiempo que se tarda en leerlo."
+
+[[commands]]
+id = "count"
+title = "Count words"
+titles = { fr = "Compter les mots", es = "Contar las palabras" }

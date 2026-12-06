@@ -210,6 +210,8 @@ pub struct Workbench {
     /// A suggestion of the assistant after the caret: waiting, asked or
     /// shown.
     pub(crate) inline: Option<crate::inline::Inline>,
+    /// The extensions: those installed, the catalog, a command running.
+    pub(crate) extensions: crate::extensions::Extensions,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -307,6 +309,9 @@ impl Workbench {
             .as_ref()
             .map(|p| vyron_settings::Keys::load(&p.keys))
             .unwrap_or_default();
+        let extensions = crate::extensions::Extensions::open(
+            options.paths.as_ref().map(|p| p.extensions.as_path()),
+        );
         let mut wb = Workbench {
             paths: options.paths,
             dialogs: options.dialogs,
@@ -334,6 +339,7 @@ impl Workbench {
             assistant: Default::default(),
             ai_edit: None,
             inline: None,
+            extensions,
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -967,6 +973,7 @@ impl Workbench {
         self.assistant_poll();
         self.ai_edit_poll();
         self.debug_poll();
+        self.extensions_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1177,6 +1184,11 @@ impl Workbench {
                 if !self.settings.layout.left_sidebar {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }
+            }
+            CommandId::ShowExtensions => self.show_extensions(),
+            CommandId::InstallExtension => {
+                self.show_extensions();
+                self.install_extension_from_folder();
             }
             CommandId::GitCommit => self.git_commit(),
             CommandId::GitStageAll => self.git_stage_all(),

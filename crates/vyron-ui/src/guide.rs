@@ -162,6 +162,12 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
+        icon: icons::EXTENSIONS,
+        title: |t| t.extensions,
+        intro: |t| t.gi_extensions,
+        commands: &[C::ShowExtensions, C::InstallExtension],
+    },
+    Topic {
         icon: icons::TERMINAL,
         title: |t| t.gt_terminal,
         intro: |t| t.gi_terminal,

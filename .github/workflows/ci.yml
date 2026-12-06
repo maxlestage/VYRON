@@ -1,7 +1,9 @@
 name: CI
 
 # Checks and tests the site (written in Rythme with Facile) and tries its
-# static export; checks, lints and tests the VYRON software (Rust); then
+# static export; checks, lints and tests the VYRON software (Rust) and the
+# extensions that come with it (built again to WebAssembly, the same bytes
+# as those committed); then
 # merges the branch into master by itself: nothing to do from a phone but
 # push. A branch whose name starts with wip/ is tested and never merged.
 # After the merge, the site is published on GitHub Pages (pages.yml).
@@ -61,6 +63,13 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: The tests pass
         run: cargo test --workspace --locked
+      - name: The extensions that come with VYRON pass their checks and tests
+        run: |
+          cargo fmt --manifest-path extensions/Cargo.toml --all --check
+          cargo clippy --manifest-path extensions/Cargo.toml --all-targets --locked -- -D warnings
+          cargo test --manifest-path extensions/Cargo.toml --locked
+      - name: Their WebAssembly is the build of their source
+        run: scripts/build-extensions.sh --check
 
   build:
     name: Build ${{ matrix.name }}

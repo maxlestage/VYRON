@@ -1,0 +1,342 @@
+//! Extensions installed, run and confined, with real modules.
+
+use std::path::{Path, PathBuf};
+use vyron_extensions::{
+    Change, InstallError, Library, Manifest, Package, Permission, Request, RunError, Sandbox,
+    catalog,
+};
+
+/// A folder of its own for a test, empty.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vyron-ext-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn package(id: &str) -> Package {
+    catalog(&Sandbox::new())
+        .into_iter()
+        .map(Result::unwrap)
+        .find(|p| p.manifest.id == id)
+        .unwrap()
+}
+
+fn request(command: &str, selection: &str) -> Request {
+    Request {
+        command: command.into(),
+        language: "rust".into(),
+        locale: "fr".into(),
+        selection: Some(selection.into()),
+        text: Some(format!("let {selection} = 1;\n")),
+        path: Some("src/main.rs".into()),
+    }
+}
+
+/// A module in text, with a manifest that asks for some permissions.
+fn module(wat: &str, permissions: &[&str]) -> (Sandbox, wasmtime_module::Compiled, Manifest) {
+    let sandbox = Sandbox::new();
+    let compiled = sandbox.compile(&wat::parse_str(wat).unwrap());
+    let manifest = Manifest::parse(&format!(
+        "id = \"test.module\"\nname = \"Test\"\nversion = \"1.0.0\"\npermissions = {permissions:?}\n\n[[commands]]\nid = \"go\"\ntitle = \"Go\"\n"
+    ))
+    .unwrap();
+    (sandbox, compiled, manifest)
+}
+
+mod wasmtime_module {
+    pub type Compiled = Result<wasmtime::Module, vyron_extensions::RunError>;
+}
+
+/// The bump allocator every test module has.
+const ALLOC: &str = r#"
+  (memory (export "memory") 2)
+  (global $next (mut i32) (i32.const 1024))
+  (func (export "vyron_alloc") (param $len i32) (result i32)
+    (local $at i32)
+    (local.set $at (global.get $next))
+    (global.set $next (i32.add (global.get $next) (local.get $len)))
+    (local.get $at))
+"#;
+
+#[test]
+fn the_catalog_installs_and_runs() {
+    let sandbox = Sandbox::new();
+    let packages: Vec<Package> = catalog(&sandbox).into_iter().map(Result::unwrap).collect();
+    let ids: Vec<&str> = packages.iter().map(|p| p.manifest.id.as_str()).collect();
+    assert_eq!(ids, ["vyron.case", "vyron.encode", "vyron.text-stats"]);
+
+    let dir = folder("catalog");
+    let mut library = Library::open(&dir);
+    assert!(library.list.is_empty());
+    for p in &packages {
+        assert_eq!(library.install(p).unwrap(), Change::Installed);
+    }
+    // What was installed is found again, in the order of the names.
+    let library = Library::open(&dir);
+    let names: Vec<&str> = library
+        .list
+        .iter()
+        .map(|e| e.manifest.name.as_str())
+        .collect();
+    assert_eq!(names, ["Case", "Encode and decode", "Text statistics"]);
+    assert!(library.broken.is_empty());
+
+    let case = library.get("vyron.case").unwrap().runner(&library.sandbox);
+    let out = case
+        .run(None, request("snake", "parseHttpRequest"))
+        .unwrap();
+    assert_eq!(
+        out.reply.replace_selection.as_deref(),
+        Some("parse_http_request")
+    );
+    assert_eq!(out.reply.notify, None);
+
+    let encode = library
+        .get("vyron.encode")
+        .unwrap()
+        .runner(&library.sandbox);
+    let out = encode.run(None, request("base64-encode", "été")).unwrap();
+    assert_eq!(out.reply.replace_selection.as_deref(), Some("w6l0w6k="));
+    let out = encode
+        .run(None, request("base64-decode", "*nope*"))
+        .unwrap();
+    assert_eq!(
+        out.reply.notify.as_deref(),
+        Some("La sélection n'est pas du Base64 valide.")
+    );
+
+    let stats = library
+        .get("vyron.text-stats")
+        .unwrap()
+        .runner(&library.sandbox);
+    let mut asked = request("count", "");
+    asked.locale = "en".into();
+    let out = stats.run(None, asked).unwrap();
+    assert_eq!(
+        out.reply.notify.as_deref(),
+        Some("3 words · 1 lines · 10 characters (6 not blank) · 1 min to read")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn installing_again_updates_and_keeps_it_off() {
+    let dir = folder("update");
+    let mut library = Library::open(&dir);
+    let first = package("vyron.case");
+    library.install(&first).unwrap();
+    library.set_enabled("vyron.case", false).unwrap();
+    assert_eq!(library.install(&first).unwrap(), Change::Reinstalled);
+
+    let mut newer = first.clone();
+    newer.manifest_text = newer
+        .manifest_text
+        .replace("version = \"1.0.0\"", "version = \"1.1.0\"");
+    newer.manifest = Manifest::parse(&newer.manifest_text).unwrap();
+    assert_eq!(
+        library.install(&newer).unwrap(),
+        Change::Updated(semver_of("1.0.0"))
+    );
+    let again = Library::open(&dir);
+    let case = again.get("vyron.case").unwrap();
+    assert_eq!(case.manifest.version, semver_of("1.1.0"));
+    assert!(!case.enabled, "what was turned off stays off");
+
+    let mut again = again;
+    again.set_enabled("vyron.case", true).unwrap();
+    assert!(Library::open(&dir).get("vyron.case").unwrap().enabled);
+    again.uninstall("vyron.case").unwrap();
+    assert!(Library::open(&dir).list.is_empty());
+    assert!(!dir.join("vyron.case").exists());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+fn semver_of(v: &str) -> semver::Version {
+    semver::Version::parse(v).unwrap()
+}
+
+#[test]
+fn a_folder_is_installed_as_it_is_and_checked() {
+    let sandbox = Sandbox::new();
+    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/encode");
+    let p = Package::from_folder(&sandbox, &here).unwrap();
+    assert_eq!(p.manifest.id, "vyron.encode");
+
+    let dir = folder("from");
+    assert_eq!(
+        Package::from_folder(&sandbox, &dir),
+        Err(InstallError::NoManifest)
+    );
+    std::fs::write(dir.join("extension.toml"), &p.manifest_text).unwrap();
+    assert_eq!(
+        Package::from_folder(&sandbox, &dir),
+        Err(InstallError::NoModule("extension.wasm".into()))
+    );
+    std::fs::write(dir.join("extension.wasm"), b"not a module").unwrap();
+    assert!(matches!(
+        Package::from_folder(&sandbox, &dir),
+        Err(InstallError::Module(RunError::Invalid(_)))
+    ));
+    // A module that asks for the system is refused: VYRON offers none.
+    let wasi = wat::parse_str(format!(
+        r#"(module (import "wasi_snapshot_preview1" "fd_write" (func (param i32 i32 i32 i32) (result i32))) {ALLOC}
+            (func (export "vyron_run") (param i32 i32) (result i64) (i64.const 0)))"#
+    ))
+    .unwrap();
+    std::fs::write(dir.join("extension.wasm"), wasi).unwrap();
+    assert_eq!(
+        Package::from_folder(&sandbox, &dir),
+        Err(InstallError::Module(RunError::Invalid(
+            "unknown import wasi_snapshot_preview1::fd_write".into()
+        )))
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn what_it_may_not_do_it_does_not_get() {
+    let sandbox = Sandbox::new();
+    let case = package("vyron.case");
+    let module = sandbox.compile(&case.wasm).unwrap();
+    let with = |permissions: &str| {
+        Manifest::parse(&case.manifest_text.replace(
+            "permissions = [\"editor.read\", \"editor.write\"]",
+            &format!("permissions = {permissions}"),
+        ))
+        .unwrap()
+    };
+    // It cannot read the selection: it is not given, there is nothing to do.
+    let out = sandbox
+        .run(
+            &module,
+            &with("[\"editor.write\"]"),
+            None,
+            request("snake", "fooBar"),
+        )
+        .unwrap();
+    assert_eq!(out.reply, Default::default());
+    // It may read but not write: its answer is refused.
+    assert_eq!(
+        sandbox.run(
+            &module,
+            &with("[\"editor.read\"]"),
+            None,
+            request("snake", "fooBar")
+        ),
+        Err(RunError::Refused(Permission::EditorWrite))
+    );
+}
+
+#[test]
+fn a_module_that_runs_away_is_stopped() {
+    let (sandbox, compiled, manifest) = module(
+        &format!(
+            r#"(module {ALLOC} (func (export "vyron_run") (param i32 i32) (result i64) (loop $l (br $l)) (i64.const 0)))"#
+        ),
+        &[],
+    );
+    let started = std::time::Instant::now();
+    assert_eq!(
+        sandbox.run(&compiled.unwrap(), &manifest, None, Request::default()),
+        Err(RunError::TooLong)
+    );
+    assert!(started.elapsed().as_secs() < 30);
+
+    let (sandbox, compiled, manifest) = module(
+        &format!(
+            r#"(module {ALLOC} (func (export "vyron_run") (param i32 i32) (result i64) (drop (memory.grow (i32.const 2000))) (i64.const 0)))"#
+        ),
+        &[],
+    );
+    assert_eq!(
+        sandbox.run(&compiled.unwrap(), &manifest, None, Request::default()),
+        Err(RunError::TooMuchMemory)
+    );
+
+    let (sandbox, compiled, manifest) = module(
+        &format!(
+            r#"(module {ALLOC} (func (export "vyron_run") (param i32 i32) (result i64) unreachable))"#
+        ),
+        &[],
+    );
+    assert!(matches!(
+        sandbox.run(&compiled.unwrap(), &manifest, None, Request::default()),
+        Err(RunError::Crashed(_))
+    ));
+
+    let (_, compiled, _) = module(r#"(module (memory (export "memory") 1))"#, &[]);
+    assert_eq!(
+        compiled.unwrap_err(),
+        RunError::Invalid("no export vyron_alloc".into())
+    );
+}
+
+/// A module that reads a file of the project and answers what it holds,
+/// or nothing when it is refused.
+fn reader(path: &str) -> String {
+    format!(
+        r#"(module
+  (import "vyron" "read_file" (func $read (param i32 i32) (result i64)))
+  (import "vyron" "log" (func $log (param i32 i32)))
+  {ALLOC}
+  (data (i32.const 16) "{path}")
+  (func (export "vyron_run") (param i32 i32) (result i64)
+    (local $r i64)
+    (call $log (i32.const 16) (i32.const {len}))
+    (local.set $r (call $read (i32.const 16) (i32.const {len})))
+    (if (result i64) (i64.lt_s (local.get $r) (i64.const 0))
+      (then (i64.const 0))
+      (else (local.get $r)))))"#,
+        len = path.len()
+    )
+}
+
+#[test]
+fn it_reads_the_project_only_if_allowed_and_nothing_outside() {
+    let dir = folder("project");
+    let project = dir.join("project");
+    std::fs::create_dir_all(project.join("data")).unwrap();
+    std::fs::write(project.join("data/answer.json"), r#"{"notify":"inside"}"#).unwrap();
+    std::fs::write(dir.join("secret.json"), r#"{"notify":"outside"}"#).unwrap();
+
+    let (sandbox, compiled, manifest) =
+        module(&reader("data/answer.json"), &["project.read", "notify"]);
+    let out = sandbox
+        .run(
+            &compiled.unwrap(),
+            &manifest,
+            Some(&project),
+            Request::default(),
+        )
+        .unwrap();
+    assert_eq!(out.reply.notify.as_deref(), Some("inside"));
+    assert_eq!(out.logs, ["data/answer.json"]);
+
+    // Without the permission, it reads nothing.
+    let (sandbox, compiled, manifest) = module(&reader("data/answer.json"), &["notify"]);
+    let out = sandbox
+        .run(
+            &compiled.unwrap(),
+            &manifest,
+            Some(&project),
+            Request::default(),
+        )
+        .unwrap();
+    assert_eq!(out.reply.notify, None);
+
+    // Nothing outside the project, whatever the path.
+    for path in ["../secret.json", "/etc/hostname", "data/../../secret.json"] {
+        let (sandbox, compiled, manifest) = module(&reader(path), &["project.read", "notify"]);
+        let out = sandbox
+            .run(
+                &compiled.unwrap(),
+                &manifest,
+                Some(&project),
+                Request::default(),
+            )
+            .unwrap();
+        assert_eq!(out.reply.notify, None, "{path}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

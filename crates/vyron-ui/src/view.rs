@@ -199,6 +199,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::files::windows(wb, &ctx, t);
     crate::git::diff_window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
+    crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
         .active_document()
         .filter(|d| d.git.open.is_some())
@@ -390,6 +391,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::AskAgent,
             CommandId::SuggestCode,
             CommandId::ToggleInlineSuggestions,
+            CommandId::ShowExtensions,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -932,10 +934,7 @@ fn left_sidebar(
                 sidebar_header(ui, t.git, colors, |_| {});
                 crate::git::sidebar(wb, ui, t, colors);
             }
-            LeftView::Extensions => {
-                sidebar_header(ui, t.extensions, colors, |_| {});
-                coming(ui, t, 7, colors);
-            }
+            LeftView::Extensions => crate::extensions::sidebar(wb, ui, t, colors),
             LeftView::Projects => {
                 sidebar_header(ui, t.projects, colors, |_| {});
                 recent_list(wb, ui, t, colors);
@@ -3066,6 +3065,7 @@ fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
         "search" => t.search,
         "terminal" => t.terminal,
         "tasks" => t.tasks,
+        "extensions" => t.extensions,
         _ => vyron_core::NAME,
     }
 }
@@ -3081,6 +3081,8 @@ enum Choice {
     Action(usize),
     Branch(usize),
     NewBranch(String),
+    /// A command of an extension: the extension, the command.
+    Extension(String, String),
 }
 
 /// A line of the palette.
@@ -3102,14 +3104,42 @@ fn palette_items(
 ) -> (Vec<Item>, Option<String>) {
     match state.mode {
         Mode::Commands => {
-            let items = filter(&state.query, &CommandId::ALL, |c| t.command(*c))
+            // The commands of VYRON and those of the extensions, together,
+            // the latter found by the name of their extension too.
+            let added = wb.extensions.commands(wb.settings.locale());
+            let mut all: Vec<(
+                String,
+                Option<&crate::extensions::ExtCommand>,
+                Option<CommandId>,
+            )> = CommandId::ALL
+                .iter()
+                .map(|c| (t.command(*c).to_owned(), None, Some(*c)))
+                .collect();
+            all.extend(
+                added
+                    .iter()
+                    .map(|c| (format!("{}: {}", c.name, c.title), Some(c), None)),
+            );
+            let items = filter(&state.query, &all, |(title, _, _)| title.as_str())
                 .into_iter()
-                .map(|c| Item {
-                    category: format!("{}:", category_of(*c, t)),
-                    name: t.command(*c).to_owned(),
-                    detail: String::new(),
-                    keys: wb.keymap.label(*c).map(str::to_owned),
-                    choice: Choice::Command(*c),
+                .map(|(_, ext, command)| match (ext, command) {
+                    (Some(c), _) => Item {
+                        category: format!("{}:", c.name),
+                        name: c.title.clone(),
+                        detail: String::new(),
+                        keys: None,
+                        choice: Choice::Extension(c.extension.clone(), c.command.clone()),
+                    },
+                    (None, command) => {
+                        let c = command.expect("a command");
+                        Item {
+                            category: format!("{}:", category_of(c, t)),
+                            name: t.command(c).to_owned(),
+                            detail: String::new(),
+                            keys: wb.keymap.label(c).map(str::to_owned),
+                            choice: Choice::Command(c),
+                        }
+                    }
                 })
                 .collect();
             (items, None)
@@ -3559,6 +3589,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::Action(i) => wb.lsp_run_action(i),
             Choice::Branch(i) => wb.git_switch(i),
             Choice::NewBranch(name) => wb.git_create_branch(name),
+            Choice::Extension(id, command) => wb.run_extension(&id, &command),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {
                     wb.run_task(task);

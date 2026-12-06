@@ -1,0 +1,366 @@
+//! Where an extension runs: a Wasmtime sandbox.
+//!
+//! A module has no access to anything but what VYRON hands it: no file,
+//! no network, no clock, no process. It is given a budget of work and of
+//! memory, and a fresh instance for every command, which forgets
+//! everything once it has answered.
+//!
+//! What a module exports, version 1 of the interface:
+//!
+//! - `memory`;
+//! - `vyron_alloc(len: i32) -> i32`: room for `len` bytes, where VYRON
+//!   writes what it gives;
+//! - `vyron_run(ptr: i32, len: i32) -> i64`: runs a command; it is given
+//!   the [`Request`] in JSON at `ptr`, and answers a [`Reply`] in JSON,
+//!   its address in the 32 high bits, its length in the 32 low bits, 0
+//!   for nothing to do.
+//!
+//! What it may import, from the module `vyron`:
+//!
+//! - `log(ptr: i32, len: i32)`: a line for the log of VYRON;
+//! - `read_file(ptr: i32, len: i32) -> i64`: a file of the project, by
+//!   its path in the project, with the permission
+//!   [`Permission::ProjectRead`]; its content as `vyron_run` answers, or
+//!   a negative [`READ_REFUSED`], [`READ_NOT_FOUND`], [`READ_TOO_BIG`].
+
+use crate::manifest::{Manifest, Permission};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use wasmtime::{
+    Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
+};
+
+/// The work a command may do: about a second.
+pub const FUEL: u64 = 1_000_000_000;
+/// The memory a command may use.
+pub const MEMORY: usize = 64 << 20;
+/// The most a command may answer, and a file it may read.
+pub const MOST_BYTES: usize = 8 << 20;
+/// The most lines a command may log.
+pub const MOST_LOGS: usize = 200;
+
+/// `read_file` without the permission.
+pub const READ_REFUSED: i64 = -1;
+/// `read_file` of a file that is not in the project.
+pub const READ_NOT_FOUND: i64 = -2;
+/// `read_file` of a file larger than [`MOST_BYTES`].
+pub const READ_TOO_BIG: i64 = -3;
+
+/// What a command is run on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Request {
+    /// The command, by its id in the manifest.
+    pub command: String,
+    /// The language of the document: `rust`, `python`… empty for none.
+    pub language: String,
+    /// The language of the interface: `en`, `fr`, `es`.
+    pub locale: String,
+    /// The selected text, or the word at the caret, with
+    /// [`Permission::EditorRead`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub selection: Option<String>,
+    /// The whole document, with [`Permission::EditorRead`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// The path of the document in the project, with
+    /// [`Permission::EditorRead`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+/// What a command answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Reply {
+    /// The text to put in place of the selection, or at the caret.
+    pub replace_selection: Option<String>,
+    /// A message to show.
+    pub notify: Option<String>,
+}
+
+/// What came of a command.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// Its answer.
+    pub reply: Reply,
+    /// What it logged.
+    pub logs: Vec<String>,
+}
+
+/// Why a command did not answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunError {
+    /// It worked longer than [`FUEL`] allows.
+    TooLong,
+    /// It asked for more memory than [`MEMORY`].
+    TooMuchMemory,
+    /// It answered something it has no permission for.
+    Refused(Permission),
+    /// It is not a module VYRON can run: what is wrong.
+    Invalid(String),
+    /// It stopped on an error: which.
+    Crashed(String),
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::TooLong => f.write_str("it worked too long"),
+            RunError::TooMuchMemory => f.write_str("it asked for too much memory"),
+            RunError::Refused(p) => write!(f, "it has no permission {}", p.key()),
+            RunError::Invalid(e) => write!(f, "invalid module: {e}"),
+            RunError::Crashed(e) => write!(f, "it stopped: {e}"),
+        }
+    }
+}
+
+/// The engine every extension is compiled and run with.
+#[derive(Clone)]
+pub struct Sandbox {
+    engine: Engine,
+}
+
+impl fmt::Debug for Sandbox {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Sandbox")
+    }
+}
+
+impl Default for Sandbox {
+    fn default() -> Self {
+        Sandbox::new()
+    }
+}
+
+/// The state of an instance while it runs.
+struct Host {
+    limits: StoreLimits,
+    may_read: bool,
+    root: Option<PathBuf>,
+    logs: Vec<String>,
+}
+
+impl Sandbox {
+    /// A new engine.
+    pub fn new() -> Sandbox {
+        let mut config = Config::new();
+        config.consume_fuel(true);
+        config.max_wasm_stack(1 << 20);
+        let engine = Engine::new(&config).expect("a Wasmtime engine");
+        Sandbox { engine }
+    }
+
+    /// Compiles a module, and checks that it exports what VYRON calls and
+    /// imports nothing else than VYRON offers.
+    pub fn compile(&self, bytes: &[u8]) -> Result<Module, RunError> {
+        let module =
+            Module::new(&self.engine, bytes).map_err(|e| RunError::Invalid(first_line(&e)))?;
+        for name in ["memory", "vyron_alloc", "vyron_run"] {
+            if module.get_export(name).is_none() {
+                return Err(RunError::Invalid(format!("no export {name}")));
+            }
+        }
+        for import in module.imports() {
+            if import.module() != "vyron" || !["log", "read_file"].contains(&import.name()) {
+                return Err(RunError::Invalid(format!(
+                    "unknown import {}::{}",
+                    import.module(),
+                    import.name()
+                )));
+            }
+        }
+        Ok(module)
+    }
+
+    /// Runs a command of a module, with the permissions of its manifest,
+    /// in a project or none. What it is not allowed to read is taken out
+    /// of the request.
+    pub fn run(
+        &self,
+        module: &Module,
+        manifest: &Manifest,
+        project: Option<&Path>,
+        mut request: Request,
+    ) -> Result<Outcome, RunError> {
+        if !manifest.may(Permission::EditorRead) {
+            request.selection = None;
+            request.text = None;
+            request.path = None;
+        }
+        let host = Host {
+            limits: StoreLimitsBuilder::new()
+                .memory_size(MEMORY)
+                .instances(1)
+                .tables(4)
+                .memories(1)
+                .trap_on_grow_failure(true)
+                .build(),
+            may_read: manifest.may(Permission::ProjectRead),
+            root: project.map(Path::to_path_buf),
+            logs: Vec::new(),
+        };
+        let mut store = Store::new(&self.engine, host);
+        store.limiter(|h| &mut h.limits);
+        store
+            .set_fuel(FUEL)
+            .map_err(|e| RunError::Invalid(first_line(&e)))?;
+        let linker = linker(&self.engine)?;
+        let instance = linker
+            .instantiate(&mut store, module)
+            .map_err(|e| failure(&e, &store))?;
+        let input = serde_json::to_vec(&request).expect("a request in JSON");
+        let ptr = give(&mut store, instance, &input).map_err(|e| failure(&e, &store))?;
+        let run = instance
+            .get_typed_func::<(u32, u32), u64>(&mut store, "vyron_run")
+            .map_err(|e| RunError::Invalid(first_line(&e)))?;
+        let packed = run
+            .call(&mut store, (ptr, input.len() as u32))
+            .map_err(|e| failure(&e, &store))?;
+        let reply = if packed == 0 {
+            Reply::default()
+        } else {
+            let (at, len) = ((packed >> 32) as usize, (packed & 0xFFFF_FFFF) as usize);
+            if len > MOST_BYTES {
+                return Err(RunError::Invalid("answer too long".into()));
+            }
+            let memory = instance
+                .get_memory(&mut store, "memory")
+                .ok_or_else(|| RunError::Invalid("no memory".into()))?;
+            let mut bytes = vec![0; len];
+            memory
+                .read(&store, at, &mut bytes)
+                .map_err(|_| RunError::Invalid("answer outside its memory".into()))?;
+            serde_json::from_slice::<Reply>(&bytes)
+                .map_err(|e| RunError::Invalid(format!("answer: {e}")))?
+        };
+        if reply.replace_selection.is_some() && !manifest.may(Permission::EditorWrite) {
+            return Err(RunError::Refused(Permission::EditorWrite));
+        }
+        if reply.notify.is_some() && !manifest.may(Permission::Notify) {
+            return Err(RunError::Refused(Permission::Notify));
+        }
+        Ok(Outcome {
+            reply,
+            logs: std::mem::take(&mut store.data_mut().logs),
+        })
+    }
+}
+
+/// What VYRON offers a module.
+fn linker(engine: &Engine) -> Result<Linker<Host>, RunError> {
+    let mut linker = Linker::new(engine);
+    linker
+        .func_wrap(
+            "vyron",
+            "log",
+            |mut caller: Caller<'_, Host>, ptr: u32, len: u32| {
+                let len = (len as usize).min(4096);
+                let mut bytes = vec![0; len];
+                if let Some(Extern::Memory(memory)) = caller.get_export("memory")
+                    && memory.read(&caller, ptr as usize, &mut bytes).is_ok()
+                    && caller.data().logs.len() < MOST_LOGS
+                {
+                    let line = String::from_utf8_lossy(&bytes).into_owned();
+                    caller.data_mut().logs.push(line);
+                }
+            },
+        )
+        .map_err(|e| RunError::Invalid(first_line(&e)))?;
+    linker
+        .func_wrap(
+            "vyron",
+            "read_file",
+            |mut caller: Caller<'_, Host>, ptr: u32, len: u32| -> wasmtime::Result<i64> {
+                if !caller.data().may_read {
+                    return Ok(READ_REFUSED);
+                }
+                let Some(Extern::Memory(memory)) = caller.get_export("memory") else {
+                    return Ok(READ_NOT_FOUND);
+                };
+                let mut bytes = vec![0; (len as usize).min(4096)];
+                if memory.read(&caller, ptr as usize, &mut bytes).is_err() {
+                    return Ok(READ_NOT_FOUND);
+                }
+                let asked = String::from_utf8_lossy(&bytes).into_owned();
+                let Some(file) = caller
+                    .data()
+                    .root
+                    .as_deref()
+                    .and_then(|root| inside(root, &asked))
+                else {
+                    return Ok(READ_NOT_FOUND);
+                };
+                match std::fs::metadata(&file) {
+                    Ok(m) if m.is_file() && m.len() as usize > MOST_BYTES => {
+                        return Ok(READ_TOO_BIG);
+                    }
+                    Ok(m) if m.is_file() => {}
+                    _ => return Ok(READ_NOT_FOUND),
+                }
+                let Ok(content) = std::fs::read(&file) else {
+                    return Ok(READ_NOT_FOUND);
+                };
+                let Some(Extern::Func(alloc)) = caller.get_export("vyron_alloc") else {
+                    return Ok(READ_NOT_FOUND);
+                };
+                let alloc = alloc.typed::<u32, u32>(&caller)?;
+                let at = alloc.call(&mut caller, content.len() as u32)?;
+                memory.write(&mut caller, at as usize, &content)?;
+                Ok(((at as i64) << 32) | content.len() as i64)
+            },
+        )
+        .map_err(|e| RunError::Invalid(first_line(&e)))?;
+    Ok(linker)
+}
+
+/// Writes bytes into the memory of an instance, where it made room.
+fn give(
+    store: &mut Store<Host>,
+    instance: wasmtime::Instance,
+    bytes: &[u8],
+) -> wasmtime::Result<u32> {
+    let alloc = instance.get_typed_func::<u32, u32>(&mut *store, "vyron_alloc")?;
+    let at = alloc.call(&mut *store, bytes.len() as u32)?;
+    let memory = instance
+        .get_memory(&mut *store, "memory")
+        .ok_or_else(|| wasmtime::format_err!("no memory"))?;
+    memory.write(&mut *store, at as usize, bytes)?;
+    Ok(at)
+}
+
+/// A file of a project by its path in it, never outside: no absolute path,
+/// no `..`, no link that leads out.
+pub fn inside(root: &Path, asked: &str) -> Option<PathBuf> {
+    let relative = Path::new(asked);
+    if relative
+        .components()
+        .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+    {
+        return None;
+    }
+    let root = root.canonicalize().ok()?;
+    let file = root.join(relative).canonicalize().ok()?;
+    file.starts_with(&root).then_some(file)
+}
+
+/// Why a call failed, from what it trapped on.
+fn failure(error: &wasmtime::Error, store: &Store<Host>) -> RunError {
+    if error.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
+        return RunError::TooLong;
+    }
+    if store.get_fuel().is_ok_and(|f| f == 0) {
+        return RunError::TooLong;
+    }
+    let text = format!("{error:#}");
+    if text.contains("forcing trap when growing memory") {
+        return RunError::TooMuchMemory;
+    }
+    RunError::Crashed(first_line(error))
+}
+
+/// The first line of an error, without its backtrace.
+fn first_line(error: &wasmtime::Error) -> String {
+    let text = format!("{error:#}");
+    text.lines().next().unwrap_or_default().to_owned()
+}

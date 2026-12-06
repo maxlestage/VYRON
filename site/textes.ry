@@ -5,10 +5,10 @@
 langues = ["fr" "en" "es"]
 
 ## Where each phase stands: 2 done, 1 in progress, 0 upcoming.
-etats = [2 2 2 2 2 2 0 2 0 1]
+etats = [2 2 2 2 2 2 1 2 0 1]
 
 ## The criteria of a first professional version already met.
-atteints = [true true true true true true true true false false false false]
+atteints = [true true true true true true true true true false false false]
 
 ## How many phases are done.
 terminees = len(etats.filter { |e| e == 2 })
@@ -423,7 +423,7 @@ fr = {
     ["Terminal intégré : vrai shell, couleurs, onglets" "Liens vers les fichiers dans la sortie" "Tâches du projet : compiler, tester, lancer en une touche"]
     ["Marge Git, statut des fichiers, différences" "Valider, changer de branche, récupérer, tirer, pousser" "Auteur de la ligne du curseur (blame)"]
     ["Protocole DAP : lldb-dap, GDB, debugpy" "Points d'arrêt, pas à pas, pile d'appels" "Valeurs des variables au bout des lignes"]
-    []
+    ["Bac à sable Wasmtime : ni fichiers, ni réseau, ni système, un budget de calcul et de mémoire" "Permissions demandées avant l'installation" "Catalogue intégré : casse des identifiants, encodages, statistiques du texte" "Installer depuis un dossier, activer, désactiver, mettre à jour, désinstaller" "SDK Rust officiel, sans dépendance ; commandes dans la palette"]
     ["Assistant : plus de vingt fournisseurs, Ollama en local, ou gratuit sans clé" "Modifier avec l'IA (Ctrl+Maj+I) : différences à accepter ou refuser" "Corriger avec l'IA une erreur du serveur de langage, en un clic" "Agent autonome : il lit, modifie, lance les tests ; chaque changement se garde ou s'annule" "Suggestions en écrivant : la suite du code en gris, Tab pour la prendre" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON"]
     []
     ["Versions compilées à chaque modification : macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Tests automatisés, interface comprise"]
@@ -888,7 +888,7 @@ en = {
     ["Built-in terminal: a real shell, colors, tabs" "Links to files in the output" "Project tasks: build, test, run with one key"]
     ["Git gutter, file status, diffs" "Commit, switch branches, fetch, pull, push" "Author of the cursor line (blame)"]
     ["DAP protocol: lldb-dap, GDB, debugpy" "Breakpoints, stepping, call stack" "Variable values at the end of lines"]
-    []
+    ["Wasmtime sandbox: no files, no network, no system, a budget of work and memory" "Permissions asked for before installing" "Built-in catalog: identifier case, encodings, text statistics" "Install from a folder, enable, disable, update, uninstall" "Official Rust SDK with no dependency; commands in the palette"]
     ["Assistant: more than twenty providers, Ollama locally, or free with no key" "Edit with AI (Ctrl+Shift+I): diffs to accept or reject" "Fix with AI an error of the language server, in one click" "Autonomous agent: it reads, edits, runs the tests; every change can be kept or undone" "Suggestions as you type: what follows in grey, Tab to take it" "Tokens and price of every answer" "Ollama models downloaded from VYRON"]
     []
     ["Builds on every change: macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Automated tests, the interface included"]
@@ -1353,7 +1353,7 @@ es = {
     ["Terminal integrado: un shell real, colores, pestañas" "Enlaces a los archivos en la salida" "Tareas del proyecto: compilar, probar, ejecutar con una tecla"]
     ["Margen de Git, estado de los archivos, diferencias" "Confirmar, cambiar de rama, traer, bajar, subir" "Autor de la línea del cursor (blame)"]
     ["Protocolo DAP: lldb-dap, GDB, debugpy" "Puntos de interrupción, paso a paso, pila de llamadas" "Valores de las variables al final de las líneas"]
-    []
+    ["Entorno aislado Wasmtime: ni archivos, ni red, ni sistema, un presupuesto de cálculo y de memoria" "Permisos pedidos antes de instalar" "Catálogo integrado: mayúsculas de los identificadores, codificaciones, estadísticas del texto" "Instalar desde una carpeta, activar, desactivar, actualizar, desinstalar" "SDK oficial en Rust, sin dependencias; comandos en la paleta"]
     ["Asistente: más de veinte proveedores, Ollama en local, o gratis sin clave" "Modificar con la IA (Ctrl+Mayús+I): diferencias para aceptar o rechazar" "Corregir con la IA un error del servidor de lenguaje, en un clic" "Agente autónomo: lee, modifica, ejecuta las pruebas; cada cambio se conserva o se deshace" "Sugerencias al escribir: lo que sigue en gris, Tab para tomarlo" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON"]
     []
     ["Versiones compiladas con cada cambio: macOS (Apple Silicon, Intel), Windows, Linux (x86_64, ARM)" "Pruebas automáticas, la interfaz incluida"]

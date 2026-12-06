@@ -1,0 +1,45 @@
+id = "vyron.encode"
+name = "Encode and decode"
+version = "1.0.0"
+author = "VYRON"
+vyron = ">=0.1"
+description = "Base64, URL and HTML entities: encodes or decodes the selection."
+permissions = ["editor.read", "editor.write", "notify"]
+
+[names]
+fr = "Encoder et décoder"
+es = "Codificar y decodificar"
+
+[descriptions]
+fr = "Base64, URL et entités HTML : encode ou décode la sélection."
+es = "Base64, URL y entidades HTML: codifica o decodifica la selección."
+
+[[commands]]
+id = "base64-encode"
+title = "Base64 encode"
+titles = { fr = "Encoder en Base64", es = "Codificar en Base64" }
+
+[[commands]]
+id = "base64-decode"
+title = "Base64 decode"
+titles = { fr = "Décoder du Base64", es = "Decodificar Base64" }
+
+[[commands]]
+id = "url-encode"
+title = "URL encode"
+titles = { fr = "Encoder pour une URL", es = "Codificar para una URL" }
+
+[[commands]]
+id = "url-decode"
+title = "URL decode"
+titles = { fr = "Décoder une URL", es = "Decodificar una URL" }
+
+[[commands]]
+id = "html-escape"
+title = "Escape HTML"
+titles = { fr = "Échapper le HTML", es = "Escapar el HTML" }
+
+[[commands]]
+id = "html-unescape"
+title = "Unescape HTML"
+titles = { fr = "Déséchapper le HTML", es = "Desescapar el HTML" }

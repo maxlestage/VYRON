@@ -214,6 +214,12 @@ pub enum CommandId {
     GitPull,
     /// Sends the commits of the branch.
     GitPush,
+    /// Shows the extensions in the left sidebar: those installed and the
+    /// catalog.
+    ShowExtensions,
+    /// Installs an extension from a folder: its `extension.toml` and its
+    /// WebAssembly module.
+    InstallExtension,
     /// Shows the terminal and gives it the keyboard, or hides it.
     ToggleTerminal,
     /// Opens another terminal.
@@ -272,7 +278,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 125] = [
+    pub const ALL: [CommandId; 127] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -371,6 +377,8 @@ impl CommandId {
         CommandId::GitFetch,
         CommandId::GitPull,
         CommandId::GitPush,
+        CommandId::ShowExtensions,
+        CommandId::InstallExtension,
         CommandId::ToggleTerminal,
         CommandId::NewTerminal,
         CommandId::KillTerminal,
@@ -501,6 +509,8 @@ impl CommandId {
             CommandId::GitFetch => "git.fetch",
             CommandId::GitPull => "git.pull",
             CommandId::GitPush => "git.push",
+            CommandId::ShowExtensions => "extensions.show",
+            CommandId::InstallExtension => "extensions.install_folder",
             CommandId::ToggleTerminal => "terminal.toggle",
             CommandId::NewTerminal => "terminal.new",
             CommandId::KillTerminal => "terminal.kill",

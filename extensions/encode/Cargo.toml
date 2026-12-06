@@ -1,0 +1,12 @@
+[package]
+name = "vyron-ext-encode"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+vyron-extension-sdk.workspace = true

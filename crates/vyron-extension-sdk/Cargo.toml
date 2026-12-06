@@ -1,0 +1,21 @@
+[package]
+name = "vyron-extension-sdk"
+description = "The official Rust SDK for writing VYRON extensions: what the command was asked on, what to answer, and the few calls a sandboxed extension may make. Builds to WebAssembly (wasm32-unknown-unknown) with no dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[lib]
+name = "vyron_extension"
+
+# Its own lints: an extension hands raw memory to VYRON, which needs
+# `unsafe`, forbidden everywhere else.
+[lints.rust]
+missing_docs = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

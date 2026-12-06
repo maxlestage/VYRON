@@ -251,6 +251,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "puzzle" titre: "Extensions" texte: "En WebAssembly, isolées, avec les seules permissions accordées ; un catalogue et un SDK Rust." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Agent autonome" texte: "Une tâche menée seule : chaque commande avec votre accord, chaque changement annulable." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Débogueur" texte: "lldb-dap, GDB, debugpy : points d'arrêt, pas à pas, valeurs au bout des lignes." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Version de test" texte: "Linux, Windows et macOS, compilée à chaque modification." chemin: "/download" ancre: "essayer"}
@@ -583,6 +584,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "puzzle" titre: "Extensions" texte: "In WebAssembly, isolated, with only the permissions granted; a catalog and a Rust SDK." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Autonomous agent" texte: "A task carried out alone: every command with your approval, every change undoable." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Debugger" texte: "lldb-dap, GDB, debugpy: breakpoints, stepping, values at the end of lines." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Test build" texte: "Linux, Windows and macOS, built on every change." chemin: "/download" ancre: "essayer"}
@@ -915,6 +917,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "puzzle" titre: "Extensiones" texte: "En WebAssembly, aisladas, solo con los permisos concedidos; un catálogo y un SDK en Rust." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Agente autónomo" texte: "Una tarea hecha sola: cada comando con tu permiso, cada cambio se puede deshacer." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Depurador" texte: "lldb-dap, GDB, debugpy: puntos de interrupción, paso a paso, valores al final de las líneas." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Versión de prueba" texte: "Linux, Windows y macOS, compilada con cada cambio." chemin: "/download" ancre: "essayer"}

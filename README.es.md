@@ -37,6 +37,8 @@ crates/
   vyron-dap         el depurador (DAP): lldb-dap, GDB, debugpy, Delve
   vyron-ai          el asistente: proveedores, modelos locales, tokens y precios
   vyron-agent       el agente autónomo: herramientas limitadas al proyecto, cada cambio se puede deshacer
+  vyron-extensions  las extensiones: entorno aislado Wasmtime, permisos, instalación, catálogo
+  vyron-extension-sdk  el SDK oficial en Rust para escribir una extensión
   vyron-ui          la ventana: menús, explorador, pestañas, editor, paneles, paleta, preferencias
   vyron-app         el programa `vyron`
 themes/             35 temas: 31 de VYRON, Ayu (Dark, Mirage, Light) y Dracula
@@ -121,6 +123,13 @@ Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por
 - **Acciones de código** (`Ctrl+.`): lo que el servidor propone en el cursor o para la selección, primero las correcciones de los problemas: importar un nombre, añadir un `;` que falta, extraer una función, organizar los imports… Sus cambios se aplican, en un solo paso que deshacer en cada archivo.
 - **Volver atrás, ir adelante** (`Alt+←`, `Alt+→`; `Ctrl+-`, `Ctrl+Mayús+-` en macOS; o los botones laterales del ratón): después de una definición, un símbolo, una línea, otro archivo, un clic más abajo, vuelves a donde estaba el cursor. Escribir no es un salto.
 - Si el servidor de un lenguaje no está instalado, la barra de estado lo dice; un clic muestra qué instalar, con el comando para copiar o ejecutar directamente en el terminal.
+
+### Las extensiones
+
+- **El panel Extensiones** (el icono de pieza de puzle, o *Ver › Extensiones*): las instaladas, cada una con sus permisos, un interruptor para activarla y un botón para desinstalarla; después el catálogo que trae VYRON (mayúsculas de los identificadores, Base64 / URL / HTML, estadísticas del texto), que se instala en un clic, sin red.
+- **Cada extensión es un módulo WebAssembly aislado en un entorno Wasmtime**: ni archivos, ni red, ni reloj, ni procesos; solo lo que sus permisos conceden (leer o modificar el texto del editor, leer los archivos del proyecto, mostrar un mensaje), pedidos antes de instalar. Un presupuesto de cálculo y de memoria la detiene si se desboca.
+- **Sus comandos están en la paleta**, sobre la selección, o sobre la palabra del cursor.
+- **Instalar desde una carpeta**: un `extension.toml` y su `.wasm`. El SDK oficial en Rust (`crates/vyron-extension-sdk`, sin dependencias) y las extensiones del catálogo (`extensions/`) sirven de ejemplo; `scripts/build-extensions.sh` las compila.
 
 ### Ayuda por todas partes
 

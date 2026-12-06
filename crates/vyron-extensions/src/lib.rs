@@ -1,0 +1,18 @@
+//! The extensions of VYRON.
+//!
+//! An extension is a WebAssembly module and its `extension.toml`
+//! ([`Manifest`]): the commands it adds and the [`Permission`]s it asks
+//! for. It runs in a Wasmtime [`Sandbox`], a fresh instance for every
+//! command, with no access to the system but what its permissions allow,
+//! and a budget of work and memory. The extensions installed are kept in a
+//! [`Library`]; some come with VYRON in its [`catalog`].
+
+pub mod catalog;
+pub mod library;
+pub mod manifest;
+pub mod sandbox;
+
+pub use catalog::catalog;
+pub use library::{Change, InstallError, Installed, Library, Package, Runner};
+pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Permission, VYRON_VERSION};
+pub use sandbox::{Outcome, Reply, Request, RunError, Sandbox};

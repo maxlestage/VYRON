@@ -13,6 +13,7 @@ pub mod debug;
 pub(crate) mod disk;
 pub mod document;
 pub mod editor;
+mod extensions;
 pub(crate) mod files;
 pub mod find;
 pub mod fold;

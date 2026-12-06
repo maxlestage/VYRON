@@ -54,6 +54,8 @@ crates/
   vyron-dap         the debugger (DAP): lldb-dap, GDB, debugpy, Delve
   vyron-ai          the assistant: providers, local models, tokens and prices
   vyron-agent       the autonomous agent: tools confined to the project, every change undoable
+  vyron-extensions  the extensions: Wasmtime sandbox, permissions, installing, catalog
+  vyron-extension-sdk  the official Rust SDK for writing an extension
   vyron-ui          the window: menus, explorer, tabs, editor, panels, palette, preferences
   vyron-app         the `vyron` program
 themes/             35 themes: 31 of VYRON, Ayu (Dark, Mirage, Light) and Dracula
@@ -138,6 +140,13 @@ A language server reads your code like the compiler does. VYRON starts one for e
 - **Code actions** (`Ctrl+.`): what the server offers at the caret or for the selection, the fixes of the problems there first: import a name, add a missing `;`, extract a function, organize imports… Its changes are applied, as one step to undo in each file.
 - **Back and forward** (`Alt+←`, `Alt+→`; `Ctrl+-`, `Ctrl+Shift+-` on macOS; or the side buttons of the mouse): after a definition, a symbol, a line, another file, a click further down, back to where the caret was. Typing is not a jump.
 - When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
+
+### Extensions
+
+- **The Extensions view** (the puzzle piece icon, or *View › Extensions*): those installed, each with its permissions, a switch to enable it and a button to uninstall it; then the catalog that comes with VYRON (identifier case, Base64 / URL / HTML, text statistics), installed in one click, without a network.
+- **Each extension is a WebAssembly module isolated in a Wasmtime sandbox**: no files, no network, no clock, no process; only what its permissions grant (read or change the text of the editor, read the files of the project, show a message), asked for before installing. A budget of work and memory stops it if it runs away.
+- **Its commands are in the palette**, on the selection, or on the word at the caret.
+- **Install from a folder**: an `extension.toml` and its `.wasm`. The official Rust SDK (`crates/vyron-extension-sdk`, no dependency) and the extensions of the catalog (`extensions/`) are examples; `scripts/build-extensions.sh` builds them.
 
 ### Help everywhere
 

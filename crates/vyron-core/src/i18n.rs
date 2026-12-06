@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 125],
+    pub commands: [&'static str; 127],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -309,6 +309,8 @@ pub struct Strings {
     pub gi_lsp: &'static str,
     /// Intro.
     pub gi_git: &'static str,
+    /// The guide: what extensions are.
+    pub gi_extensions: &'static str,
     /// Intro.
     pub gi_terminal: &'static str,
     /// Intro.
@@ -942,6 +944,70 @@ pub struct Strings {
     pub ai_fix_instruction: &'static str,
     /// No problem at the caret: the change is to describe.
     pub ai_fix_none: &'static str,
+    /// Extensions: Installs an extension from a folder.
+    pub ext_install_folder: &'static str,
+    /// Extensions: The extensions installed: their number.
+    pub ext_installed: &'static str,
+    /// Extensions: The catalog that comes with VYRON.
+    pub ext_catalog: &'static str,
+    /// Extensions: No extension installed yet.
+    pub ext_none: &'static str,
+    /// Extensions: Every extension of the catalog is installed.
+    pub ext_all_installed: &'static str,
+    /// Extensions: Installs an extension.
+    pub ext_install: &'static str,
+    /// Extensions: Updates an extension: the version.
+    pub ext_update: &'static str,
+    /// Extensions: Removes an extension.
+    pub ext_uninstall: &'static str,
+    /// Extensions: The switch that turns an extension on.
+    pub ext_enabled: &'static str,
+    /// Extensions: Its commands, in the palette: their number.
+    pub ext_commands: &'static str,
+    /// Extensions: its one command, in the palette.
+    pub ext_command_one: &'static str,
+    /// Extensions: Who made it.
+    pub ext_by: &'static str,
+    /// Extensions: An extension that asks for nothing.
+    pub ext_no_permission: &'static str,
+    /// Extensions: Asks before installing: the name.
+    pub ext_ask_title: &'static str,
+    /// Extensions: What it will run in.
+    pub ext_ask_lead: &'static str,
+    /// Extensions: Grants the permissions and installs.
+    pub ext_allow: &'static str,
+    /// Extensions: Installed: name, version.
+    pub ext_done_installed: &'static str,
+    /// Extensions: Updated: name, from, to.
+    pub ext_done_updated: &'static str,
+    /// Extensions: Removed: name.
+    pub ext_done_removed: &'static str,
+    /// Extensions: It cannot be installed: why.
+    pub ext_install_error: &'static str,
+    /// Extensions: A command failed: name, why.
+    pub ext_run_error: &'static str,
+    /// Extensions: It worked too long.
+    pub ext_too_long: &'static str,
+    /// Extensions: It asked for too much memory.
+    pub ext_too_much_memory: &'static str,
+    /// Extensions: It answered without a permission: which.
+    pub ext_refused: &'static str,
+    /// Extensions: It stopped on an error.
+    pub ext_crashed: &'static str,
+    /// Extensions: Its module cannot run.
+    pub ext_invalid: &'static str,
+    /// Extensions: The document changed while it worked: name.
+    pub ext_changed: &'static str,
+    /// Extensions: Another command of an extension runs: name.
+    pub ext_busy: &'static str,
+    /// Extensions: A folder of extensions that cannot be read: what is wrong.
+    pub ext_broken: &'static str,
+    /// Extensions: How to write one.
+    pub ext_sdk: &'static str,
+    /// Extensions: No data folder to install in.
+    pub ext_no_place: &'static str,
+    /// The permissions an extension may ask for, in their order.
+    pub ext_permissions: [&'static str; 4],
     /// The instructions of the model for an edit.
     pub ai_edit_system: &'static str,
     /// Applies the change of the assistant.
@@ -1243,6 +1309,8 @@ pub static FR: Strings = Strings {
         "Git : récupérer (fetch)",
         "Git : tirer (pull)",
         "Git : pousser (push)",
+        "Extensions : Afficher les extensions",
+        "Extensions : Installer depuis un dossier…",
         "Afficher ou masquer le terminal",
         "Nouveau terminal",
         "Fermer le terminal",
@@ -1405,6 +1473,7 @@ pub static FR: Strings = Strings {
     gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi).",
     gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation.",
+    gi_extensions: "Des commandes en plus, écrites par d'autres : chaque extension tourne isolée dans un bac à sable WebAssembly, avec les seules permissions que vous lui accordez. Celles du catalogue s'installent sans réseau ; une fois installées, leurs commandes sont dans la palette.",
     gi_terminal: "Le terminal ouvre le shell de votre ordinateur dans le dossier du projet, en bas de la fenêtre. Ctrl+clic sur fichier:ligne dans la sortie d'un compilateur ouvre l'endroit. Le bouton « ? » du terminal en dit plus.",
     gi_comfort: "VYRON est fait pour de longues journées : le mode concentration ne garde que le code, des pauses sont proposées pour les yeux, les thèmes clairs et sombres se changent d'une touche. Tout se règle dans les préférences, chaque réglage avec son explication.",
     tip_lsp: "Laissez la souris sur un nom : son aide s'affiche. Ctrl+clic mène à sa définition.",
@@ -1806,6 +1875,38 @@ Alt+Maj+glisser : sélection en colonne
     ai_edit_instruction: "Consigne",
     ai_fix_instruction: "Corrige ce problème, signalé par le serveur de langage : {}",
     ai_fix_none: "Aucun problème sur cette ligne : décrivez la modification voulue.",
+    ext_install_folder: "Installer depuis un dossier…",
+    ext_installed: "Installées · {}",
+    ext_catalog: "Catalogue",
+    ext_none: "Aucune extension installée. Celles du catalogue s'installent en un clic, sans réseau.",
+    ext_all_installed: "Tout le catalogue est installé.",
+    ext_install: "Installer",
+    ext_update: "Mettre à jour ({})",
+    ext_uninstall: "Désinstaller",
+    ext_enabled: "Activée",
+    ext_commands: "{} commandes dans la palette",
+    ext_command_one: "Une commande dans la palette",
+    ext_by: "par {}",
+    ext_no_permission: "Aucune permission : elle ne voit rien de vos fichiers.",
+    ext_ask_title: "Installer « {} » ?",
+    ext_ask_lead: "Elle tournera isolée dans un bac à sable WebAssembly, sans réseau ni accès au système. Elle demande :",
+    ext_allow: "Autoriser et installer",
+    ext_done_installed: "« {} » {} installée.",
+    ext_done_updated: "« {} » mise à jour de {} à {}.",
+    ext_done_removed: "« {} » désinstallée.",
+    ext_install_error: "Impossible d'installer cette extension : {}",
+    ext_run_error: "« {} » : {}",
+    ext_too_long: "elle a travaillé trop longtemps et a été arrêtée.",
+    ext_too_much_memory: "elle a demandé trop de mémoire et a été arrêtée.",
+    ext_refused: "elle n'a pas la permission « {} ».",
+    ext_crashed: "elle s'est arrêtée sur une erreur ({}).",
+    ext_invalid: "son module ne peut pas tourner ({}).",
+    ext_changed: "Le document a changé pendant que « {} » travaillait : rien n'a été modifié.",
+    ext_busy: "« {} » travaille encore…",
+    ext_broken: "Illisible : {}",
+    ext_sdk: "Écrire la vôtre : un module WebAssembly et son extension.toml, avec le SDK Rust de VYRON (vyron-extension-sdk).",
+    ext_no_place: "Les extensions ont besoin d'un dossier de données, introuvable sur ce système.",
+    ext_permissions: ["Lire le texte de l'éditeur", "Modifier le texte de l'éditeur", "Lire les fichiers du projet", "Afficher des messages"],
     ai_edit_system: "Tu es l'assistant de programmation de VYRON, un éditeur de code. Tu réécris du code selon une consigne. Réponds uniquement avec le nouveau code, en entier, dans un seul bloc délimité par ```, sans explication. Garde l'indentation et le style du code d'origine.",
     ai_accept: "Accepter",
     ai_reject: "Refuser",
@@ -2001,6 +2102,8 @@ pub static EN: Strings = Strings {
         "Git: Fetch",
         "Git: Pull",
         "Git: Push",
+        "Extensions: Show Extensions",
+        "Extensions: Install from Folder…",
         "Toggle Terminal",
         "New Terminal",
         "Close Terminal",
@@ -2163,6 +2266,7 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
     gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too).",
     gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install.",
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit.",
+    gi_extensions: "Extra commands written by others: each extension runs isolated in a WebAssembly sandbox, with only the permissions you grant it. Those of the catalog install without a network; once installed, their commands are in the palette.",
     gi_terminal: "The terminal opens the shell of your computer in the folder of the project, at the bottom of the window. Ctrl+click on file:line in the output of a compiler opens the place. The “?” button of the terminal tells more.",
     gi_comfort: "VYRON is made for long days: focus mode keeps only the code, breaks are offered for the eyes, light and dark themes change with one key. Everything is set in the preferences, each setting with its explanation.",
     tip_lsp: "Rest the mouse on a name: its help shows. Ctrl+click goes to its definition.",
@@ -2564,6 +2668,38 @@ Escape: back to one caret",
     ai_edit_instruction: "Instruction",
     ai_fix_instruction: "Fix this problem, reported by the language server: {}",
     ai_fix_none: "No problem on this line: describe the change you want.",
+    ext_install_folder: "Install from a folder…",
+    ext_installed: "Installed · {}",
+    ext_catalog: "Catalog",
+    ext_none: "No extension installed yet. Those of the catalog install in one click, without a network.",
+    ext_all_installed: "The whole catalog is installed.",
+    ext_install: "Install",
+    ext_update: "Update ({})",
+    ext_uninstall: "Uninstall",
+    ext_enabled: "Enabled",
+    ext_commands: "{} commands in the palette",
+    ext_command_one: "One command in the palette",
+    ext_by: "by {}",
+    ext_no_permission: "No permission: it sees nothing of your files.",
+    ext_ask_title: "Install “{}”?",
+    ext_ask_lead: "It will run isolated in a WebAssembly sandbox, with no network and no access to the system. It asks to:",
+    ext_allow: "Allow and install",
+    ext_done_installed: "“{}” {} installed.",
+    ext_done_updated: "“{}” updated from {} to {}.",
+    ext_done_removed: "“{}” uninstalled.",
+    ext_install_error: "This extension cannot be installed: {}",
+    ext_run_error: "“{}”: {}",
+    ext_too_long: "it worked too long and was stopped.",
+    ext_too_much_memory: "it asked for too much memory and was stopped.",
+    ext_refused: "it has no permission to “{}”.",
+    ext_crashed: "it stopped on an error ({}).",
+    ext_invalid: "its module cannot run ({}).",
+    ext_changed: "The document changed while “{}” was working: nothing was changed.",
+    ext_busy: "“{}” is still working…",
+    ext_broken: "Unreadable: {}",
+    ext_sdk: "Write your own: a WebAssembly module and its extension.toml, with the Rust SDK of VYRON (vyron-extension-sdk).",
+    ext_no_place: "Extensions need a data folder, not found on this system.",
+    ext_permissions: ["Read the text of the editor", "Change the text of the editor", "Read the files of the project", "Show messages"],
     ai_edit_system: "You are the programming assistant of VYRON, a code editor. You rewrite code as asked. Answer only with the new code, whole, in a single block fenced by ```, without explanation. Keep the indentation and the style of the original code.",
     ai_accept: "Accept",
     ai_reject: "Reject",
@@ -2759,6 +2895,8 @@ pub static ES: Strings = Strings {
         "Git: traer (fetch)",
         "Git: integrar (pull)",
         "Git: enviar (push)",
+        "Extensiones: Mostrar las extensiones",
+        "Extensiones: Instalar desde una carpeta…",
         "Mostrar u ocultar el terminal",
         "Nuevo terminal",
         "Cerrar el terminal",
@@ -2921,6 +3059,7 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
     gi_search: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona).",
     gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación.",
+    gi_extensions: "Comandos extra escritos por otros: cada extensión se ejecuta aislada en un entorno WebAssembly, solo con los permisos que le das. Las del catálogo se instalan sin red; una vez instaladas, sus comandos están en la paleta.",
     gi_terminal: "El terminal abre el shell de tu ordenador en la carpeta del proyecto, en la parte inferior de la ventana. Ctrl+clic en archivo:línea en la salida de un compilador abre ese punto del archivo. El botón «?» del terminal explica más.",
     gi_comfort: "VYRON está hecho para jornadas largas: el modo concentración solo deja el código, se proponen pausas para los ojos, los temas claros y oscuros cambian con una tecla. Todo se ajusta en las preferencias, cada ajuste con su explicación.",
     tip_lsp: "Deja el ratón sobre un nombre: aparece su ayuda. Ctrl+clic lleva a su definición.",
@@ -3322,6 +3461,38 @@ Esc: volver a un solo cursor",
     ai_edit_instruction: "Indicación",
     ai_fix_instruction: "Corrige este problema, señalado por el servidor de lenguaje: {}",
     ai_fix_none: "Ningún problema en esta línea: describe el cambio que quieres.",
+    ext_install_folder: "Instalar desde una carpeta…",
+    ext_installed: "Instaladas · {}",
+    ext_catalog: "Catálogo",
+    ext_none: "Ninguna extensión instalada. Las del catálogo se instalan en un clic, sin red.",
+    ext_all_installed: "Todo el catálogo está instalado.",
+    ext_install: "Instalar",
+    ext_update: "Actualizar ({})",
+    ext_uninstall: "Desinstalar",
+    ext_enabled: "Activada",
+    ext_commands: "{} comandos en la paleta",
+    ext_command_one: "Un comando en la paleta",
+    ext_by: "de {}",
+    ext_no_permission: "Ningún permiso: no ve nada de tus archivos.",
+    ext_ask_title: "¿Instalar «{}»?",
+    ext_ask_lead: "Se ejecutará aislada en un entorno WebAssembly, sin red ni acceso al sistema. Pide:",
+    ext_allow: "Permitir e instalar",
+    ext_done_installed: "«{}» {} instalada.",
+    ext_done_updated: "«{}» actualizada de {} a {}.",
+    ext_done_removed: "«{}» desinstalada.",
+    ext_install_error: "No se puede instalar esta extensión: {}",
+    ext_run_error: "«{}»: {}",
+    ext_too_long: "trabajó demasiado tiempo y se detuvo.",
+    ext_too_much_memory: "pidió demasiada memoria y se detuvo.",
+    ext_refused: "no tiene permiso para «{}».",
+    ext_crashed: "se detuvo por un error ({}).",
+    ext_invalid: "su módulo no puede ejecutarse ({}).",
+    ext_changed: "El documento cambió mientras «{}» trabajaba: no se modificó nada.",
+    ext_busy: "«{}» sigue trabajando…",
+    ext_broken: "Ilegible: {}",
+    ext_sdk: "Escribe la tuya: un módulo WebAssembly y su extension.toml, con el SDK Rust de VYRON (vyron-extension-sdk).",
+    ext_no_place: "Las extensiones necesitan una carpeta de datos, que no existe en este sistema.",
+    ext_permissions: ["Leer el texto del editor", "Modificar el texto del editor", "Leer los archivos del proyecto", "Mostrar mensajes"],
     ai_edit_system: "Eres el asistente de programación de VYRON, un editor de código. Reescribes código según una indicación. Responde solo con el código nuevo, completo, en un único bloque delimitado por ```, sin explicación. Conserva la sangría y el estilo del código original.",
     ai_accept: "Aceptar",
     ai_reject: "Rechazar",
