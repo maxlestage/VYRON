@@ -1,0 +1,48 @@
+# Real screenshots of VYRON, one at a time: a tab for each, arrows to go to
+# the previous or the next (also with the arrow keys of the keyboard on the
+# tabs), and a caption that says what is shown.
+
+type Message = Voir(k) | Suivante | Precedente | Touche(nom)
+
+fn init(props) = {t: props.textes i: 0}
+
+fn _n(etat) = len(etat.t.images)
+
+fn update(etat message) = match message
+  Voir(k) -> {..etat i: k}
+  Suivante -> {..etat i: (etat.i + 1) % _n(etat)}
+  Precedente -> {..etat i: (etat.i + _n(etat) - 1) % _n(etat)}
+  Touche("ArrowRight") -> update(etat Suivante)
+  Touche("ArrowLeft") -> update(etat Precedente)
+  Touche("Home") -> {..etat i: 0}
+  Touche("End") -> {..etat i: _n(etat) - 1}
+  Touche(_) -> etat
+end
+
+fn view(etat) = do
+  t = etat.t
+  n = _n(etat)
+  match get(t.images etat.i)
+    Some(im) -> div({class: "galerie" role: "region" "aria-roledescription": t.carrousel "aria-label": t.label}, [
+      div({class: "gal-tabs" role: "group" "aria-label": t.choisir}, t.images.enumerate.map { |[k x]|
+        actif = k == etat.i
+        button({type: "button" class: (if actif then "gal-tab on" else "gal-tab") "aria-pressed": (if actif then "true" else "false") on_click: Voir(k) on_keydown: Touche}, [x.titre])
+      })
+      h("figure" {class: "gal-figure"}, [
+        div({class: "gal-frame"}, [
+          h("img" {src: im.src srcset: im.srcset sizes: "(min-width: 1100px) 1100px, 100vw" width: "1280" height: "820" alt: im.alt decoding: "async"})
+          button({type: "button" class: "gal-arrow prev" "aria-label": t.precedente title: t.precedente on_click: Precedente}, ["‹"])
+          button({type: "button" class: "gal-arrow next" "aria-label": t.suivante title: t.suivante on_click: Suivante}, ["›"])
+        ])
+        h("figcaption" {class: "gal-caption" "aria-live": "polite"}, [
+          span({class: "gal-count"}, ["{etat.i + 1} / {n}"])
+          strong([im.titre])
+          span([im.legende])
+        ])
+      ])
+    ])
+    None -> div([])
+  end
+end
+
+component = {name: "galerie" init update view}

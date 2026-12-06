@@ -67,7 +67,7 @@ app("VYRON")
     offline: "/offline"
     categories: ["developer" "productivity"]
     icons: icones_pwa
-    precache: ["/en/" "/es/" "/offline" "/static/css/site.css" "/static/img/favicon.svg" ..contenu.ordre]
+    precache: ["/static/css/site.css" "/static/img/favicon.svg" ..pages.a_garder]
   })
   |> assets("/static" "public")
   |> middleware(mw.shield())

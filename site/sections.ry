@@ -7,8 +7,12 @@ use icones
 use coloration
 use mise_en_page
 use client/palette
+use client/chercher
+use client/comprendre
+use client/curseurs
 use client/assistant
 use client/themes
+use client/taille
 
 ## The languages VYRON speaks, with the color of their dot.
 langages = [
@@ -21,7 +25,7 @@ crates = ["app" "ui" "editor" "renderer" "core" "filesystem" "projects" "languag
 
 dossiers = ["extensions/" "themes/" "assets/" "resources/" "tests/" "benchmarks/" "documentation/" "scripts/"]
 
-fournisseurs = ["Ollama" "LM Studio" "OpenAI" "Anthropic" "Mistral AI" "Google Gemini" "OpenRouter" "Groq" "DeepSeek" "GitHub Models" "Pollinations" "Custom"]
+fournisseurs = ["Ollama" "OpenAI API" "Anthropic" "llama.cpp" "LM Studio" "Mistral" "vLLM" "Custom"]
 
 ## An element that appears when it scrolls into view, `i` steps after the others.
 fn _r(i) = {class: "reveal" style: {"--i": i}}
@@ -124,14 +128,20 @@ fn moteur(t) = bloc("editeur" "section-engine" [
       intro(t "editeur" t.moteur_eyebrow t.moteur_titre t.moteur_lead false)
       ul({class: "chips"} t.moteur.enumerate.map { |[i p]| li({class: "chip-static wave reveal" style: {"--i": i}}, [p]) })
     ])
-    div({class: "multicursor reveal" style: {"--i": 2} "aria-hidden": "true"}, [
-      div({class: "mc-head"}, [span({class: "ed-lights"}, [h("i") h("i") h("i")]) span(["multi-cursor · 3"])])
-      div({class: "mc-body"}, [
-        ..["let width" "let height" "let depth"].enumerate.map { |[i v]| div({class: "mc-line" style: {"--i": i}}, [span({class: "ln"}, [i + 12]) h("b" {class: "k"}, ["let"]) " " span([slice(v 4)]) span({class: "mc-typed"}, [": u32 = 0;"]) span({class: "caret"}, [])]) }
-        div({class: "mc-line fold"}, [span({class: "ln"}, ["15"]) span({class: "fold-arrow"}, ["▸"]) h("b" {class: "k"}, [" impl"]) " Volume " span({class: "dim"}, ["\{ … \}"])])
-        div({class: "mc-line search"}, [span({class: "ln"}, ["16"]) span(["/"]) span({class: "match"}, ["\\bwidth\\b"]) span({class: "dim"}, ["  3 / 3"])])
-      ])
-      div({class: "mc-minimap"}, (0..14).map { |i| span({style: {"--w": "{20 + i * 47 % 70}%"}}, []) })
+    div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(curseurs.component {textes: t.curseurs})])])
+  ])
+])
+
+# ── Language servers ────────────────────────────────────────────────────
+
+fn comprendre_code(t) = bloc("comprendre" "section-lsp" [
+  div({class: "split"}, [
+    div([
+      intro(t "comprendre" t.lsp_eyebrow t.lsp_titre t.lsp_lead false)
+      ul({class: "check-list cols-2"} t.lsp_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.coche p]) })
+    ])
+    div({class: "rech-demos"}, [
+      div({class: "reveal" style: {"--i": 2}}, [island(comprendre.component {textes: t.comprendre})])
     ])
   ])
 ])
@@ -228,7 +238,10 @@ fn recherche(t) = bloc("recherche" "section-search" [
       intro(t "recherche" t.rech_eyebrow t.rech_titre t.rech_lead false)
       ul({class: "check-list cols-2"} t.rech_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.loupe p]) })
     ])
-    div({class: "reveal" style: {"--i": 2}}, [island(palette.component {textes: t.palette})])
+    div({class: "rech-demos"}, [
+      div({class: "reveal" style: {"--i": 2}}, [island(palette.component {textes: t.palette})])
+      div({class: "reveal" style: {"--i": 3}}, [island(chercher.component {textes: t.chercher})])
+    ])
   ])
 ])
 
@@ -285,6 +298,27 @@ fn performances(t) = bloc("performances" "" [
   p({class: "note center reveal"}, [t.perf_note])
 ])
 
+## The targets put against the current build: real measures, with how
+## they were taken.
+fn mesures(t) = bloc("mesures" "section-measures" [
+  intro(t "mesures" t.mesure_eyebrow t.mesure_titre t.mesure_lead true)
+  ul({class: "measures"} t.mesures.enumerate.map { |[i m]|
+    li({class: (if i == 0 then "measure big reveal" else "measure reveal") style: {"--i": i % 3}}, [
+      strong({class: "m-value"}, [m.valeur span({class: "m-unit"}, [" " m.unite])])
+      span({class: "m-name"}, [m.nom])
+      span({class: "m-detail"}, [m.detail])
+    ] + (if m.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{m.part} % " + t.mesure_objectif style: {"--p": "{m.part}%"}}, [span({class: "m-fill"}, [])])] else []))
+  })
+  div({class: "split split-taille" id: "taille"}, [
+    div([
+      h3({class: "sub-title reveal"}, [t.taille_titre])
+      p({class: "reveal muted" style: {"--i": 1}}, [t.taille_lead])
+    ])
+    div({class: "reveal" style: {"--i": 2}}, [island(taille.component {textes: t.taille})])
+  ])
+  p({class: "note center reveal"}, [t.mesure_note])
+])
+
 # ── Security ────────────────────────────────────────────────────────────
 
 fn securite(t) = bloc("securite" "" [
@@ -322,8 +356,7 @@ fn _etat_plateforme(t oui) = do
 end
 
 fn _etiquette_phase(t i) = do
-  e = textes.etats[i]
-  etat = if e == 2 then t.terminee else if e == 1 then t.en_cours else t.a_venir
+  etat = if i == 0 then t.en_cours else t.a_venir
   "{t.phase} {i + 1} · {etat}"
 end
 
@@ -334,8 +367,7 @@ fn feuille(t) = bloc("feuille-de-route" "" [
   ol({class: "roadmap"}, [
     li({class: "road-line" "aria-hidden": "true"}, [span([])])
     ..t.phases.enumerate.map { |[i [titre texte]]|
-      e = textes.etats[i]
-      li({class: "phase reveal" + (if e == 2 then " done" else if e == 1 then " now" else "")}, [
+      li({class: (if i == 0 then "phase now reveal" else "phase reveal")}, [
         span({class: "phase-dot"}, [text(i + 1)])
         div({class: "phase-card"}, [
           span({class: "phase-label"}, [_etiquette_phase(t i)])
@@ -351,26 +383,30 @@ fn feuille(t) = bloc("feuille-de-route" "" [
   ])
 ])
 
-## A criterion of a first professional version: met, or still to meet.
-fn _critere(i c) = if textes.atteints[i] then li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) else li({class: "reveal todo" style: {"--i": i % 6}}, [span({class: "box"}, []) c])
-
 ## The criteria of a first professional version, on their own.
 fn feuille_criteres(t) = bloc("criteres" "" [
   div({class: "criteria reveal"}, [
     h2({class: "sub-title" id: "titre-criteres"}, [t.criteres_titre])
-    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| _critere(i c) })
+    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) })
   ])
 ])
 
 # ── Decisions ───────────────────────────────────────────────────────────
 
+## One option of a decision: the chosen one says so, in words, not only in color.
+fn _option(t k choisi nom detail) = do
+  precision = if detail == "" then span([]) else small([detail])
+  badge = span({class: "chosen-badge"}, [icones.coche t.retenu])
+  if k == choisi then li({class: "chosen" style: {"--k": k}}, [badge strong([nom]) precision]) else li({class: "dropped" style: {"--k": k}}, [strong([nom]) precision])
+end
+
 fn decisions(t) = bloc("decisions" "" [
   intro(t "decisions" t.dec_eyebrow t.dec_titre t.dec_lead true)
-  div({class: "decisions"} t.decisions.enumerate.map { |[i [titre options]]|
+  div({class: "decisions"} t.decisions.enumerate.map { |[i [titre options choisi]]|
     div({class: "decision reveal" style: {"--i": i}}, [
       span({class: "decision-n"}, ["0{i + 1}"])
       h3([titre])
-      ul({class: "options"} options.enumerate.map { |[k [nom detail]]| li({style: {"--k": k}}, [strong([nom]) if detail == "" then span([]) else small([detail])]) })
+      ul({class: "options"} options.enumerate.map { |[k [nom detail]]| _option(t k choisi nom detail) })
     ])
   })
   blockquote({class: "advice reveal"}, [icones.etincelle p([t.conseil])])

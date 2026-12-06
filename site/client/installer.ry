@@ -1,0 +1,46 @@
+# Trying a test build of VYRON: choose a system, and see where to get the
+# build the CI made for it, the commands that open it, and what to know
+# before (no signature yet, the version of the C library on Linux).
+
+type Message = Choisir(k) | Touche(nom)
+
+fn init(props) = {t: props.textes os: 0}
+
+fn _n(etat) = len(etat.t.systemes)
+
+fn update(etat message) = match message
+  Choisir(k) -> {..etat os: k}
+  Touche("ArrowRight") -> {..etat os: (etat.os + 1) % _n(etat)}
+  Touche("ArrowLeft") -> {..etat os: (etat.os + _n(etat) - 1) % _n(etat)}
+  Touche("Home") -> {..etat os: 0}
+  Touche("End") -> {..etat os: _n(etat) - 1}
+  Touche(_) -> etat
+end
+
+fn view(etat) = do
+  t = etat.t
+  match get(t.systemes etat.os)
+    Some(s) -> div({class: "installer" role: "group" "aria-label": t.label}, [
+      div({class: "in-tabs" role: "group" "aria-label": t.choisir}, t.systemes.enumerate.map { |[k x]|
+        actif = k == etat.os
+        button({type: "button" class: (if actif then "in-tab on" else "in-tab") "aria-pressed": (if actif then "true" else "false") on_click: Choisir(k) on_keydown: Touche}, [strong([x.nom]) span([x.detail])])
+      })
+      div({class: "in-body" "aria-live": "polite"}, [
+        div({class: "in-file"}, [
+          h("code", [s.fichier])
+          span({class: "in-size"}, [s.poids])
+        ])
+        h("ol" {class: "in-steps"}, s.etapes.map { |e| li([e]) })
+        h("pre" {class: "in-cmd"}, [h("code", s.commandes.map { |c| span({class: "in-line"}, [span({class: "in-prompt" "aria-hidden": "true"}, [s.invite + " "]) c]) })])
+        p({class: "in-note"}, [span({class: "in-ico" "aria-hidden": "true"}, ["!"]) span([s.note])])
+      ])
+      div({class: "in-foot"}, [
+        a({class: "btn btn-primary in-go" href: t.url rel: "noopener"}, [t.ouvrir])
+        p([t.general])
+      ])
+    ])
+    None -> div([])
+  end
+end
+
+component = {name: "installer" init update view}

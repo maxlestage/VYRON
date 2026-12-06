@@ -1,25 +1,68 @@
-# A miniature VYRON whose theme changes: by itself every few seconds, until
-# you pick one, which is kept in the browser.
+# A miniature VYRON in its 35 real themes, which change by themselves every
+# few seconds, until you pick one, which is kept in the browser. The code in
+# it is Rythme, or Rust: the colors are those VYRON gives each kind of word.
 
-type Message = Choisir(nom) | Tourne | Charge(valeur)
+type Message = Choisir(nom) | Tourne | Charge(valeur) | Filtrer(n) | Langage(l)
 
-fn init(props) = with_effects({t: props.textes theme: "nuit" auto: true}, [load("vyron-theme" Charge) after(3000 Tourne)])
+fn init(props) = with_effects({t: props.textes theme: "dark" auto: true filtre: 0 code: "ry"}, [load("vyron-theme" Charge) after(3000 Tourne)])
+
+# The themes the filter shows: all, the dark ones, the light ones.
+fn _visibles(etat) = etat.t.noms.filter { |[_ _ genre]|
+  (etat.filtre == 0) or (etat.filtre == 1 and genre == "s") or (etat.filtre == 2 and genre == "c")
+}
 
 fn _suivant(etat) = do
-  noms = etat.t.noms.map { |[n _]| n }
+  noms = _visibles(etat).map { |[n _ _]| n }
   i = match noms.enumerate.find { |[_ n]| n == etat.theme }
-    Some([i _]) -> i
+    Some([i _]) -> i + 1
     _ -> 0
   end
-  noms[(i + 1) % len(noms)]
+  noms[i % len(noms)]
+end
+
+fn _connu(etat nom) = match etat.t.noms.find { |[n _ _]| n == nom }
+  Some(_) -> true
+  _ -> false
 end
 
 fn update(etat message) = match message
   Choisir(nom) -> with_effects({..etat theme: nom auto: false}, [save("vyron-theme" nom)])
   Tourne -> if etat.auto then with_effects({..etat theme: _suivant(etat)}, [after(3000 Tourne)]) else etat
-  Charge(Some(nom)) -> {..etat theme: nom auto: false}
+  Filtrer(n) -> do
+    etat2 = {..etat filtre: n}
+    # The theme shown stays only if the filter keeps it.
+    garde = match _visibles(etat2).find { |[x _ _]| x == etat.theme }
+      Some(_) -> true
+      _ -> false
+    end
+    if garde then etat2 else {..etat2 theme: _suivant(etat2)}
+  end
+  Langage(l) -> {..etat code: l}
+  # A theme kept by an older version of the site may no longer exist.
+  Charge(Some(nom)) -> if _connu(etat nom) then {..etat theme: nom auto: false} else etat
   Charge(None) -> etat
 end
+
+fn _b(classe texte) = h("b" {class: classe}, [texte])
+
+# A few lines of Rythme, as in this very island.
+fn _rythme(etat) = [
+  div([_b("c" etat.t.note_ry)])
+  div([_b("k" "type") " " _b("t" "Msg") " " _b("o" "=") " " _b("t" "Tourne") " " _b("o" "|") " " _b("t" "Stop")])
+  div([_b("k" "fn") " " _b("f" "suivant") "(" _b("a" "etat") ") " _b("o" "=") " " _b("k" "do")])
+  div(["  n " _b("o" "=") " etat." _b("p" "n") " " _b("o" "+") " " _b("n" "1")])
+  div(["  \{..etat " _b("p" "theme") ": " _b("s" "\"{etat.theme}\"") "\}"])
+  div([_b("k" "end")])
+]
+
+fn _rust(etat) = [
+  div([_b("c" etat.t.note_rs)])
+  div([_b("k" "fn") " " _b("f" "main") "() \{"])
+  div(["  " _b("k" "let") " ide " _b("o" "=") " " _b("t" "Vyron") "::" _b("f" "new") "();"])
+  div(["  ide." _b("f" "theme") "(" _b("s" "\"{etat.theme}\"") ");"])
+  div(["  ide." _b("f" "open") "(" _b("n" "0") ");"])
+  div(["\}"])
+]
 
 fn view(etat) = do
   t = etat.t
@@ -28,18 +71,20 @@ fn view(etat) = do
       div({class: "mi-top"}, [h("i") h("i") h("i") span({class: "mi-search"}, [])])
       div({class: "mi-body"}, [
         div({class: "mi-side"}, [span([]) span([]) span([]) span([])])
-        div({class: "mi-code"}, [
-          div([h("b" {class: "k"}, ["fn"]) " " h("b" {class: "f"}, ["main"]) "() \{"])
-          div(["  " h("b" {class: "k"}, ["let"]) " ide = " h("b" {class: "t"}, ["Vyron"]) "::" h("b" {class: "f"}, ["new"]) "();"])
-          div(["  ide." h("b" {class: "f"}, ["open"]) "(" h("b" {class: "s"}, ["\"~/code\""]) ");"])
-          div(["  " h("b" {class: "c"}, ["// 0 ms"])])
-          div(["\}"])
-        ])
+        div({class: "mi-code"}, (if etat.code == "ry" then _rythme(etat) else _rust(etat)))
         div({class: "mi-ai"}, [span([]) span([]) span([])])
       ])
-      div({class: "mi-status"}, [span(["⎇ main"]) span(["Rust"])])
+      div({class: "mi-status"}, [span(["⎇ main"]) span([(if etat.code == "ry" then "Rythme" else "Rust")])])
     ])
-    div({class: "theme-picker" role: "radiogroup" "aria-label": t.titre} t.noms.map { |[nom libelle]|
+    div({class: "th-tools"}, [
+      div({class: "th-seg" role: "radiogroup" "aria-label": t.filtre}, t.filtres.enumerate.map { |[i libelle]|
+        button({type: "button" role: "radio" "aria-checked": (if etat.filtre == i then "true" else "false") on_click: Filtrer(i)}, [libelle])
+      })
+      div({class: "th-seg" role: "radiogroup" "aria-label": t.langage}, [["ry" "Rythme"] ["rs" "Rust"]].map { |[l libelle]|
+        button({type: "button" role: "radio" "aria-checked": (if etat.code == l then "true" else "false") on_click: Langage(l)}, [libelle])
+      })
+    ])
+    div({class: "theme-picker" role: "radiogroup" "aria-label": t.titre} _visibles(etat).map { |[nom libelle _]|
       button({type: "button" role: "radio" "aria-checked": (if nom == etat.theme then "true" else "false") class: "swatch sw-{nom}" on_click: Choisir(nom)}, [span({class: "sw-dot"}, []) libelle])
     })
   ])

@@ -45,6 +45,10 @@ for path in $extra; do
 done
 # A page that is not there.
 curl -s -o 404.html "$host/404" || true
+# The same page in English and in Spanish: the French one sends there.
+mkdir -p en es
+curl -s -o en/404.html "$host/en/404" || true
+curl -s -o es/404.html "$host/es/404" || true
 
 # Every path of the site starts with BASE.
 find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.webmanifest' \) -print0 |
@@ -54,6 +58,7 @@ find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.we
     s{(["'\''`])/(["'\''`])}{$1'"$BASE"'/$2}g;
     s{&quot;/(_facile|static|en|es|legal|privacy|offline|features|languages|tools|ai|extensions|exclusives|architecture|performance|security|download|roadmap|faq|about)(?=[/&?#.])}{&quot;'"$BASE"'/$1}g;
     s{&quot;/&quot;}{&quot;'"$BASE"'/&quot;}g;
+    s{(, )/static/}{$1'"$BASE"'/static/}g;
     s{url\((["'\'']?)/(?!/)}{url($1'"$BASE"'/}g;
   '
 touch .nojekyll

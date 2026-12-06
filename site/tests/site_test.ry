@@ -1,6 +1,20 @@
 # The tests of the site: `facile test site` runs them against the application,
 # in memory, without opening a port.
 
+use ../client/chercher
+use ../client/comprendre
+use ../client/curseurs
+use ../client/guide
+use ../client/marge
+use ../client/galerie
+use ../client/taille
+use ../client/installer
+use ../client/reglages
+use ../client/perdu
+use ../pages as site_pages
+use ../contenu
+use ../textes
+
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
   en = client.get("/en/")
@@ -138,15 +152,486 @@ test "the server says it is well"
   assert_eq(client.get("/health").json.status "ok")
 end
 
-test "the site says where VYRON stands"
-  home = client.get("/").body
-  assert(home.contains("pb-seg done") "the phases done, on the home page")
-  assert(home.contains("pb-seg now") "the phase being built")
-  assert(home.contains("7 / 10") "how many phases are done")
-  roadmap = client.get("/roadmap").body
-  assert(roadmap.contains("Déjà dans VYRON") "what already works")
-  assert(roadmap.contains("li class=\"reveal todo\"") "the criteria still to meet")
-  assert(client.get("/en/roadmap").body.contains("Autonomous agent") "the agent, in English")
-  assert(client.get("/es/download").body.contains("7/10") "the download page knows it too")
-  assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
+test "the roadmap shows a real screenshot of phase 1, in three languages"
+  fr = client.get("/roadmap").body
+  assert(client.get("/en/roadmap").body.contains("/static/img/vyron-editor-1280.webp") "the screenshot")
+  assert(fr.contains("cran de VYRON : l") "a French description of it")
+  assert(fr.contains("Les fondations tournent déjà.") "its title")
+  assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
+  assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
+  assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
+  assert(client.get("/roadmap").body.contains("rechercher dans tout le projet") "the search of the project")
+  assert(client.get("/roadmap").body.contains("Serveurs de langage : erreurs en direct") "the language servers in French")
+  assert(client.get("/en/roadmap").body.contains("Help everywhere: F1 guide") "the help in English")
+  assert(client.get("/es/roadmap").body.contains("Varios cursores") "the multiple cursors in Spanish")
+end
+
+test "the features show the comfort of VYRON and its 36 colors, in three languages"
+  fr = client.get("/features").body
+  assert(fr.contains("/static/img/vyron-confort-1280.webp") "the screenshot of focus mode")
+  assert(fr.contains("Une interface faite pour vos longues journées.") "its title")
+  assert(fr.contains("function_definition") "the kinds of colors")
+  assert(fr.contains("#7cf8ff") "with their colors")
+  assert(not fr.contains("Neovim") and not fr.contains("VS Code") "no other editor is proposed")
+  assert(client.get("/en/features").body.contains("An interface made for your long days.") "in English")
+  assert(client.get("/es/features").body.contains("Una interfaz hecha para tus jornadas largas.") "in Spanish")
+  assert_eq(client.get("/static/img/vyron-confort-720.webp").status 200)
+end
+
+test "the breaks of VYRON can be tried, in three languages"
+  fr = client.get("/features").body
+  assert(fr.contains("Les pauses de VYRON, à essayer") "the island of the breaks")
+  assert(fr.contains("Essayer une pause") "its button")
+  assert(client.get("/en/features").body.contains("Try a break") "in English")
+  assert(client.get("/es/features").body.contains("Probar una pausa") "in Spanish")
+end
+
+test "the theme island shows the 35 real themes of VYRON, on Rythme code"
+  fr = client.get("/features").body
+  assert(fr.contains("Ember") and fr.contains("Aurora") and fr.contains("Forêt") and fr.contains("Dracula") and fr.contains("Prisme") "the real themes")
+  assert(fr.contains("Les 35 thèmes de VYRON") "in French")
+  assert(fr.contains("# Un îlot en Rythme") "Rythme code in the miniature")
+  assert(fr.contains("Sombres") and fr.contains("Clairs") "the filter")
+  assert(client.get("/en/features").body.contains("The 35 themes of VYRON") "in English")
+  assert(client.get("/en/features").body.contains("# An island in Rythme") "the code speaks English")
+  assert(client.get("/es/features").body.contains("Los 35 temas de VYRON") "in Spanish")
+end
+
+test "the technical decisions are locked, and say which option won"
+  fr = client.get("/architecture").body
+  assert(fr.contains("Les choix sont verrouillés.") "the new title")
+  assert_eq(len(fr.split("class=\"chosen\"")) - 1 5)
+  assert(fr.contains("Retenu") "the chosen option is named, not only colored")
+  assert(client.get("/en/architecture").body.contains("Chosen") "in English")
+  assert(client.get("/es/faq").body.contains("Propietaria: todos los derechos reservados.") "the FAQ gives the license")
+end
+
+test "find and replace can be tried on the features, in three languages"
+  page = client.get("/features").body
+  assert(page.contains("data-component=\"chercher\"") "the find and replace island")
+  assert(page.contains("Tout remplacer") "its buttons in French")
+  assert(page.contains("1 sur 5") "the five matches of the word searched")
+  assert(client.get("/en/features").body.contains("1 of 5") "the matches in English")
+  assert(client.get("/es/features").body.contains("Reemplazar todo") "its buttons in Spanish")
+end
+
+test "the find island finds, steps and replaces"
+  t = {code: ["let total = sous_total + Total;" "total"] cherche: "total" remplace: "somme"}
+  e = chercher.init({textes: t})
+  assert_eq(chercher.toutes(e) [[0 4] [0 17] [0 25] [1 0]])
+  mot = chercher.update(e chercher.Mot)
+  assert_eq(chercher.toutes(mot) [[0 4] [0 25] [1 0]])
+  casse = chercher.update(mot chercher.Casse)
+  assert_eq(len(chercher.toutes(casse)) 2)
+  assert_eq(chercher.update(casse chercher.Precedent).cur 1)
+  un = chercher.update(casse chercher.Un)
+  assert_eq(un.lignes ["let somme = sous_total + Total;" "total"])
+  tous = chercher.update(casse chercher.Tous)
+  assert_eq(tous.lignes ["let somme = sous_total + Total;" "somme"])
+  assert_eq(tous.note Some(2))
+  assert_eq(chercher.update(tous chercher.Rendre).lignes t.code)
+end
+
+test "the palette knows the commands to go to a file and to a line"
+  assert(client.get("/features").body.contains("21 / 21") "every command is counted")
+  assert(client.get("/en/features").body.contains("Go to File") "in English")
+  assert(client.get("/es/features").body.contains("Ir al archivo") "in Spanish")
+end
+
+test "the language servers can be tried on the features, in three languages"
+  page = client.get("/features").body
+  assert(page.contains("data-component=\"comprendre\"") "the island of the language servers")
+  assert(page.contains("Le code expliqué pendant que vous tapez.") "its title in French")
+  assert(page.contains("types incompatibles") "the error at the end of its line")
+  assert(client.get("/en/features").body.contains("Your code explained as you type.") "in English")
+  assert(client.get("/es/features").body.contains("El código explicado mientras escribes.") "in Spanish")
+end
+
+test "the code of the language servers is cut into colored pieces"
+  assert_eq(comprendre.jetons("    let n: u32 = 12;") [["e" "    "] ["k" "let"] ["e" " "] ["w" "n"] ["p" ":"] ["e" " "] ["t" "u32"] ["e" " "] ["p" "="] ["e" " "] ["n" "12"] ["p" ";"]])
+  assert_eq(comprendre.jetons("x = \"a b\";") [["w" "x"] ["e" " "] ["p" "="] ["e" " "] ["s" "\"a b\""] ["p" ";"]])
+  assert_eq(comprendre.jetons("  // un mot") [["c" "  // un mot"]])
+end
+
+test "the language server island explains, renames and fixes"
+  t = {
+    code: ["fn total(prix: u32) -> u32 \{ prix \}" "let somme = total(1);" "let x: u32 = \"a\";"]
+    symboles: [["total" "fn total(prix: u32) -> u32" "Le total." 0] ["prix" "prix: u32" "Le prix." 0] ["somme" "let somme: u32" "La somme." 1]]
+    erreur: {ligne: 2 valeur: "\"a\"" remplacement: "0" court: "types" message: "Types incompatibles." correction: "Écrire 0"}
+    renomme: "\{n} changements" invalide: "invalide" existe: "pris" corrige_note: "corrigé"
+  }
+  e = comprendre.init({textes: t})
+  assert_eq(comprendre.usages(e "total") 2)
+  assert_eq(comprendre.usages(e "prix") 2)
+  aide = comprendre.update(e comprendre.Choisir("total"))
+  assert_eq(aide.vue "aide")
+  assert_eq(comprendre.update(aide comprendre.Definition).def Some("total"))
+  r = comprendre.update(aide comprendre.Renommer)
+  assert_eq(r.vue "renommer")
+  assert_eq(r.saisie "total")
+  pris = comprendre.update(comprendre.update(r comprendre.Saisie("somme")) comprendre.Valider)
+  assert_eq(pris.note Some("pris"))
+  faux = comprendre.update(comprendre.update(r comprendre.Saisie("2x")) comprendre.Valider)
+  assert_eq(faux.note Some("invalide"))
+  fait = comprendre.update(comprendre.update(r comprendre.Saisie("montant")) comprendre.Touche("Enter"))
+  assert_eq(comprendre.nom(fait "total") "montant")
+  assert_eq(fait.note Some("2 changements"))
+  assert_eq(fait.vue "aide")
+  corrige = comprendre.update(e comprendre.Corriger)
+  assert(corrige.corrige "the error is fixed")
+  assert_eq(corrige.note Some("corrigé"))
+  assert_eq(comprendre.update(fait comprendre.Rendre).noms e.noms)
+end
+
+test "several carets can be tried on the features, in three languages"
+  page = client.get("/features").body
+  assert(page.contains("data-component=\"curseurs\"") "the island of the carets")
+  assert(page.contains("Occurrence suivante") "its buttons in French")
+  assert(page.contains("Curseurs : 1") "one caret at first")
+  assert(client.get("/en/features").body.contains("Next occurrence") "in English")
+  assert(client.get("/es/features").body.contains("Siguiente aparición") "in Spanish")
+end
+
+test "the carets island adds carets and writes at each of them"
+  t = {code: ["let qte = 2;" "f(qte, qte_max) // qte" "qte + 1"] mot: "qte" fait: "\{n}" deja: "deja" invalide: "invalide"}
+  e = curseurs.init({textes: t})
+  assert_eq(curseurs.endroits(t.code "qte") [[0 4] [1 2] [2 0]])
+  assert_eq(e.sel [[0 4]])
+  deux = curseurs.update(e curseurs.Suivante)
+  assert_eq(deux.sel [[0 4] [1 2]])
+  tous = curseurs.update(curseurs.update(deux curseurs.Suivante) curseurs.Suivante)
+  assert_eq(tous.note Some("deja"))
+  assert_eq(curseurs.update(e curseurs.Toutes).sel [[0 4] [1 2] [2 0]])
+  moins = curseurs.update(deux curseurs.Clic([0 4 "qte"]))
+  assert_eq(moins.sel [[1 2]])
+  autre = curseurs.update(deux curseurs.Clic([1 7 "qte_max"]))
+  assert_eq(autre.mot "qte_max")
+  assert_eq(autre.sel [[1 7]])
+  ecrit = curseurs.update(curseurs.update(curseurs.update(e curseurs.Toutes) curseurs.Saisie("n")) curseurs.Touche("Enter"))
+  assert_eq(ecrit.lignes ["let n = 2;" "f(n, qte_max) // qte" "n + 1"])
+  assert_eq(ecrit.sel [[0 4] [1 2] [2 0]])
+  assert_eq(ecrit.note Some("✓ 3"))
+  assert_eq(curseurs.update(curseurs.update(e curseurs.Saisie("2a")) curseurs.Valider).note Some("invalide"))
+  assert_eq(curseurs.update(deux curseurs.Touche("Escape")).sel [[0 4]])
+  assert_eq(curseurs.update(ecrit curseurs.Rendre).lignes t.code)
+end
+
+test "the F1 guide is on the questions page, with the real shortcuts, in three languages"
+  page = client.get("/faq").body
+  assert(page.contains("data-component=\"guide\"") "the island of the guide")
+  assert(page.contains("Perdu ? Appuyez sur F1.") "its title in French")
+  assert(page.contains("Ouvrir un dossier…") "the first topic open")
+  assert(client.get("/en/faq").body.contains("Lost? Press F1.") "in English")
+  assert(client.get("/es/faq").body.contains("¿Te pierdes? Pulsa F1.") "in Spanish")
+end
+
+test "the guide finds an action by its name or by its keys"
+  t = {rubriques: [
+    {nom: "Un" intro: "" actions: [{nom: "Enregistrer" touches: ["Ctrl" "S"]} {nom: "Aller au fichier" touches: ["Ctrl" "P"]}]}
+    {nom: "Deux" intro: "" actions: [{nom: "Aller à la définition" touches: ["F12"]} {nom: "Aller au fichier" touches: ["Ctrl" "P"]}]}
+  ]}
+  e = guide.init({textes: t})
+  assert_eq(len(guide.cherche(guide.update(e guide.Cherche("aller")))) 2)
+  assert_eq(guide.cherche(guide.update(e guide.Cherche("f12")))[0].nom "Aller à la définition")
+  assert_eq(guide.cherche(guide.update(e guide.Cherche("ctrl+s")))[0].rubrique 0)
+  assert_eq(len(guide.cherche(guide.update(e guide.Cherche("aller définition")))) 1)
+  assert_eq(guide.update(guide.update(e guide.Cherche("x")) guide.Rubrique(1)).q "")
+  assert_eq(guide.update(e guide.Rubrique(1)).rubrique 1)
+end
+
+test "Git in the margin can be tried on the tools, in three languages"
+  page = client.get("/tools").body
+  assert(page.contains("data-component=\"marge\"") "the island of the margin")
+  assert(page.contains("Chaque changement, dans la marge.") "its title in French")
+  assert(page.contains("mg-mark mg-modif") "a changed line marked in blue")
+  assert(page.contains("mg-mark mg-suppr") "removed lines marked in red")
+  assert(client.get("/en/tools").body.contains("Every change, in the margin.") "in English")
+  assert(client.get("/es/tools").body.contains("Cada cambio, en el margen.") "in Spanish")
+end
+
+test "the margin island shows, steps through, undoes and commits the changes"
+  t = {
+    segments: [
+      {sorte: "meme" avant: [] apres: ["a"]}
+      {sorte: "modif" avant: ["b"] apres: ["B"]}
+      {sorte: "ajout" avant: [] apres: ["c" "d"]}
+      {sorte: "suppr" avant: ["e"] apres: []}
+      {sorte: "meme" avant: [] apres: ["f"]}
+    ]
+    annule: "annule" rien: "rien" message_defaut: "msg" empreintes: ["abc1234"] fait: "[main \{h}] \{m} +\{a} −\{r}"
+  }
+  e = marge.init({textes: t})
+  assert_eq(marge.changements(e) [1 2 3])
+  assert_eq(marge.ajouts(e) 3)
+  assert_eq(marge.retraits(e) 2)
+  un = marge.update(e marge.Suivant)
+  assert_eq(un.ouvert Some(1))
+  assert_eq(marge.update(marge.update(un marge.Suivant) marge.Suivant).ouvert Some(3))
+  assert_eq(marge.update(un marge.Precedent).ouvert Some(3))
+  assert_eq(marge.update(e marge.Precedent).ouvert Some(3))
+  annule = marge.update(e marge.Annuler(1))
+  assert_eq(marge.changements(annule) [2 3])
+  assert_eq(annule.segs[1].apres, ["b"])
+  assert_eq(annule.note Some("annule"))
+  fait = marge.update(marge.update(annule marge.Texte("Total")) marge.Touche("Enter"))
+  assert_eq(marge.changements(fait) [])
+  assert_eq(fait.note Some("✓ [main abc1234] Total +2 −1"))
+  assert_eq(marge.update(fait marge.Valider).note Some("rien"))
+  assert_eq(marge.changements(marge.update(fait marge.Rendre)) [1 2 3])
+end
+
+test "the home page shows what is new, each with a link to its demo"
+  fr = client.get("/").body
+  assert(fr.contains("Tout juste livré, à essayer ici.") "the news in French")
+  assert(fr.contains("href=\"/tools#git-marge\"") "the link to Git in the margin")
+  assert(fr.contains("href=\"/faq#guide\"") "the link to the guide")
+  assert(client.get("/en/").body.contains("href=\"/en/features#comprendre\"") "the links in English")
+  assert(client.get("/es/").body.contains("Recién llegado, para probar aquí.") "in Spanish")
+  assert(fr.contains("href=\"/download#essayer\"") "the link to the test builds")
+  assert(fr.contains("href=\"/performance#taille\"") "the link to the huge files")
+end
+
+test "every card of what is new leads to a place that exists on its page"
+  ["fr" "en" "es"].each { |l|
+    contenu.contenu(l).nouveautes.each { |n|
+      assert(client.get(textes.lien(l n.chemin)).body.contains("id=\"{n.ancre}\"") "the place {n.ancre} on {n.chemin}")
+    }
+  }
+end
+
+test "the performance page shows real measures next to the targets, in three languages"
+  fr = client.get("/performance").body
+  assert(fr.contains("Des chiffres, pas seulement des promesses.") "the title in French")
+  assert(fr.contains("Interface dessinée") "the time to draw the interface")
+  assert(fr.contains("un million de lignes") "the file of a million lines")
+  assert(fr.contains("commit 512c57d") "the version that was measured")
+  assert(fr.contains("--p: 8%") "the bar against the target")
+  assert(client.get("/en/performance").body.contains("Numbers, not just promises.") "in English")
+  assert(client.get("/es/performance").body.contains("Cifras, no solo promesas.") "in Spanish")
+end
+
+test "the Spanish pages speak to the reader with tú"
+  ["/es/" "/es/features" "/es/tools" "/es/faq"].each { |c|
+    page = client.get(c).body
+    ["Pulse F1" "Toque una" "Toque un nombre" "Escriba:" "Pruebe «" "mientras escribe." "en su navegador"].each { |m| assert(not page.contains(m) "{c}: {m}") }
+  }
+end
+
+test "the roadmap shows four real screenshots of VYRON, in three languages"
+  fr = client.get("/roadmap").body
+  assert(fr.contains("data-component=\"galerie\"") "the gallery")
+  assert(fr.contains("Ce que VYRON fait déjà.") "its title in French")
+  assert(fr.contains("/static/img/galerie-git-fr-1280.webp") "the first screenshot, in French")
+  assert(client.get("/es/roadmap").body.contains("/static/img/galerie-git-es-1280.webp") "the screenshots in Spanish")
+  assert(client.get("/en/roadmap").body.contains("/static/img/galerie-git-en-1280.webp") "the screenshots in English")
+  assert(fr.contains("/static/img/vyron-editor-fr-1280.webp") "the phase 1 screenshot in French")
+  assert(client.get("/es/roadmap").body.contains("/static/img/vyron-editor-es-1280.webp") "the phase 1 screenshot in Spanish")
+  assert(client.get("/en/roadmap").body.contains("What VYRON already does.") "in English")
+  assert(client.get("/es/roadmap").body.contains("Lo que VYRON ya hace.") "in Spanish")
+  ["git" "terminal" "curseurs" "guide"].each { |n|
+    ["fr" "en" "es"].each { |l|
+      assert_eq(client.get("/static/img/galerie-{n}-{l}-1280.webp").status 200)
+      assert_eq(client.get("/static/img/galerie-{n}-{l}-720.webp").status 200)
+    }
+  }
+  ["vyron-editor" "vyron-editor-fr" "vyron-editor-es"].each { |b| assert_eq(client.get("/static/img/{b}-720.webp").status 200) }
+end
+
+test "the gallery goes from one screenshot to the next, and around"
+  t = {images: [{titre: "a"} {titre: "b"} {titre: "c"}]}
+  e = galerie.init({textes: t})
+  assert_eq(galerie.update(e galerie.Suivante).i 1)
+  assert_eq(galerie.update(e galerie.Precedente).i 2)
+  assert_eq(galerie.update(galerie.update(e galerie.Voir(2)) galerie.Suivante).i 0)
+  assert_eq(galerie.update(e galerie.Touche("End")).i 2)
+  assert_eq(galerie.update(galerie.update(e galerie.Voir(2)) galerie.Touche("Home")).i 0)
+  assert_eq(galerie.update(e galerie.Touche("ArrowRight")).i 1)
+end
+
+test "the performance page shows the opening time by file size, in three languages"
+  fr = client.get("/performance").body
+  assert(fr.contains("data-component=\"taille\"") "the island")
+  assert(fr.contains("Et quand le fichier grossit ?") "its title in French")
+  assert(fr.contains("1 million de lignes") "the sizes")
+  assert(client.get("/en/performance").body.contains("And when the file grows?") "in English")
+  assert(client.get("/es/performance").body.contains("¿Y cuando el archivo crece?") "in Spanish")
+  ["fr" "en" "es"].each { |l|
+    t = textes.textes(l).taille
+    assert_eq(len(t.tailles) 4)
+    assert(t.tailles[3].refus "the biggest file is refused")
+    assert(t.tailles[3].message.contains("64") "with the real limit")
+  }
+end
+
+test "the size island chooses a size, with the arrows too, and keeps its bars in their scale"
+  t = {tailles: [{nom: "a"} {nom: "b"} {nom: "c"} {nom: "d"}]}
+  e = taille.init({textes: t})
+  assert_eq(e.choisi 2)
+  assert_eq(taille.update(e taille.Choisir(0)).choisi 0)
+  assert_eq(taille.update(e taille.Touche("ArrowRight")).choisi 3)
+  assert_eq(taille.update(taille.update(e taille.Touche("ArrowRight")) taille.Touche("ArrowRight")).choisi 3)
+  assert_eq(taille.update(taille.update(e taille.Choisir(0)) taille.Touche("ArrowLeft")).choisi 0)
+  assert_eq(taille.update(e taille.Touche("ArrowUp")).choisi 1)
+  assert_eq(taille.largeur(250 500) 50)
+  assert_eq(taille.largeur(900 500) 100)
+end
+
+test "the download page shows how to try a test build and how to build VYRON, in three languages"
+  fr = client.get("/download").body
+  assert(fr.contains("data-component=\"installer\"") "the island")
+  assert(fr.contains("Une version de test à chaque modification.") "its title in French")
+  assert(fr.contains("Pas encore de version officielle.") "no official release yet")
+  assert(fr.contains("cargo run --release -p vyron-app") "how to build VYRON")
+  assert(client.get("/en/download").body.contains("A test build for every change.") "in English")
+  assert(client.get("/es/download").body.contains("Una versión de prueba con cada cambio.") "in Spanish")
+  ["fr" "en" "es"].each { |l|
+    t = contenu.contenu(l).installer
+    assert_eq(t.systemes.map { |s| s.fichier }, ["vyron-linux-x86_64.zip" "vyron-linux-arm64.zip" "vyron-windows-x86_64.zip" "vyron-macos-arm64.zip" "vyron-macos-x86_64.zip"])
+    assert(t.systemes[0].note.contains("glibc 2.39") "the C library the Linux build needs")
+    assert(t.url.starts_with("https://github.com/maxlestage/VYRON/actions/workflows/ci.yml") "the runs of the CI")
+  }
+end
+
+test "the install island goes from one system to the next, and around"
+  t = {systemes: [{nom: "a"} {nom: "b"} {nom: "c"} {nom: "d"}]}
+  e = installer.init({textes: t})
+  assert_eq(e.os 0)
+  assert_eq(installer.update(e installer.Choisir(2)).os 2)
+  assert_eq(installer.update(e installer.Touche("ArrowLeft")).os 3)
+  assert_eq(installer.update(installer.update(e installer.Choisir(3)) installer.Touche("ArrowRight")).os 0)
+  assert_eq(installer.update(e installer.Touche("End")).os 3)
+  assert_eq(installer.update(installer.update(e installer.Choisir(2)) installer.Touche("Home")).os 0)
+end
+
+test "the preferences of VYRON can be tried on the features, in three languages"
+  fr = client.get("/features").body
+  assert(fr.contains("data-component=\"reglages\"") "the island")
+  assert(fr.contains("Chaque réglage expliqué, et un fichier lisible.") "its title in French")
+  assert(client.get("/en/features").body.contains("Every setting explained, and a file you can read.") "in English")
+  assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
+  ["fr" "en" "es"].each { |l|
+    t = contenu.contenu(l).reglages
+    assert_eq(len(t.reglages) 25)
+    assert_eq(len(t.rubriques) 6)
+    assert(t.reglages.any { |r| r.cle == "files.large_file_mb" and r.defaut == 64 and r.max == 4096 } "the limit of the size of a file")
+  }
+end
+
+test "the preferences island writes only what differs from the defaults, by table"
+  t = {
+    langues: ["" "fr" "en" "es"]
+    reglages: [
+      {cle: "appearance.locale" rubrique: 1 sorte: "choix" defaut: 0 min: 0 max: 3 pas: 1 div: 1 flottant: false courant: true titre: "Langue" aide: "" fixe: ""}
+      {cle: "appearance.ui_scale" rubrique: 1 sorte: "nombre" defaut: 100 min: 50 max: 300 pas: 5 div: 100 flottant: true courant: true titre: "Taille" aide: "" fixe: ""}
+      {cle: "editor.tab_size" rubrique: 2 sorte: "nombre" defaut: 4 min: 1 max: 16 pas: 1 div: 1 flottant: false courant: true titre: "Tabulations" aide: "" fixe: ""}
+      {cle: "editor.minimap" rubrique: 2 sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false courant: false titre: "Minimap" aide: "" fixe: ""}
+      {cle: "explorer.file_nesting.enabled" rubrique: 4 sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false courant: false titre: "Imbrication" aide: "" fixe: ""}
+    ]
+  }
+  e = reglages.init({textes: t})
+  assert_eq(reglages.fichier(e), [])
+  e2 = reglages.update(reglages.update(reglages.update(reglages.update(e reglages.Plus(1)) reglages.Basculer(3)) reglages.Choix(0)) reglages.Basculer(4))
+  assert_eq(reglages.fichier(e2), ["[appearance]" "locale = \"fr\"" "ui_scale = 1.05" "" "[editor]" "minimap = false" "" "[explorer.file_nesting]" "enabled = false"])
+  assert_eq(reglages.fichier(reglages.update(e2 reglages.Retablir(1))).take(2), ["[appearance]" "locale = \"fr\""])
+  assert_eq(reglages.fichier(reglages.update(e2 reglages.Tout)), [])
+  assert_eq(reglages.update(reglages.update(e reglages.Moins(2)) reglages.Moins(2)).valeurs[2] 2)
+  assert_eq(reglages.update(e reglages.Plus(2)).valeurs[2] 5)
+  assert_eq(reglages.visibles(e), [0 1 2])
+  assert_eq(reglages.visibles(reglages.update(e reglages.Rubrique(2))), [2 3])
+  assert_eq(reglages.visibles(reglages.update(e reglages.Cherche("map"))), [3])
+end
+
+test "the guide speaks like VYRON: English command names without French articles, Spanish with tú"
+  en = textes.textes("en").guide.rubriques.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }
+  assert(en.contains("Go to Definition") "Go to Definition")
+  assert(en.contains("Toggle Terminal") "Toggle Terminal")
+  assert(not en.any { |n| n.contains(" the ") } "no command name with “the”")
+  es = textes.textes("es").guide.rubriques
+  assert(es.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }.contains("Seleccionar la siguiente aparición") "aparición")
+  assert(not es.any { |r| r.intro.contains("Haga ") or r.intro.contains("Abra ") or r.intro.contains(" su código") } "tú in the topics")
+end
+
+test "numbers are written without “(s)”, as in VYRON"
+  ["fr" "en" "es"].each { |l|
+    assert(not contenu.contenu(l).budget.perdues.contains("(") "the dropped frames in {l}")
+    assert(not textes.textes(l).chercher.faits.contains("(") "the replacements in {l}")
+  }
+end
+
+test "the footer is complete in every language: the same links, each with a name"
+  fr = textes.textes("fr")
+  cfr = contenu.contenu("fr")
+  ["en" "es"].each { |l|
+    t = textes.textes(l)
+    c = contenu.contenu(l)
+    assert_eq(t.liens_site.map { |[x _]| x }, fr.liens_site.map { |[x _]| x })
+    assert_eq(t.liens_dev.map { |[x _]| x }, fr.liens_dev.map { |[x _]| x })
+    assert_eq(t.liens_eco.map { |[x _]| x }, fr.liens_eco.map { |[x _]| x })
+    assert_eq(c.footer_produit + c.footer_technologie + c.footer_ressources, cfr.footer_produit + cfr.footer_technologie + cfr.footer_ressources)
+  }
+  ["fr" "en" "es"].each { |l|
+    t = textes.textes(l)
+    assert(not (t.liens_site + t.liens_dev + t.liens_eco).any { |[_ y]| trim(y) == "" } "a name for every link in {l}")
+  }
+end
+
+test "the 404 page suggests a page from its address or from its name in the language"
+  pages = fn(l) = contenu.ordre.map { |o|
+    pg = contenu.page_info(l o)
+    {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
+  }
+  slug = fn(x) = match x
+    Some(pg) -> pg.slug
+    None -> ""
+  end
+  assert_eq(slug(perdu.proche(pages("es") "descarga")), "download")
+  assert_eq(slug(perdu.proche(pages("fr") "fonctionalites")), "features")
+  assert_eq(slug(perdu.proche(pages("en") "featurs")), "features")
+  assert_eq(slug(perdu.proche(pages("es") "hoja-de-ruta")), "roadmap")
+  assert_eq(slug(perdu.proche(pages("fr") "zzz")), "")
+end
+
+test "the 404 page speaks the language of the address, as deep as the page around it"
+  pages = fn(l) = contenu.ordre.map { |o|
+    pg = contenu.page_info(l o)
+    {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
+  }
+  langues = {fr: {textes: textes.textes("fr").perdu pages: pages("fr")} en: {textes: textes.textes("en").perdu pages: pages("en")} es: {textes: textes.textes("es").perdu pages: pages("es")}}
+  e = perdu.init({langues lang: "fr"}).state
+  lieu = fn(chemin) = perdu.update(e perdu.Lieu({path: chemin})).t
+  assert_eq(lieu("/VYRON/es/descarga"), textes.textes("es").perdu)
+  assert_eq(lieu("/en/featurs"), textes.textes("en").perdu)
+  assert_eq(lieu("/VYRON/foo/es/x"), textes.textes("fr").perdu)
+  assert_eq(lieu("/VYRON/es"), textes.textes("fr").perdu)
+end
+
+test "the line typed above the title is short enough to be typed on one line on a phone"
+  ["fr" "en" "es"].each { |l|
+    assert(len(textes.textes(l).hero_sur) <= 30 "the line in {l}")
+  }
+  assert_eq(textes.textes("es").hero_sur, "El IDE de nueva generación")
+end
+
+test "offline, every page of every language is kept, with the offline page of each language"
+  garde = site_pages.a_garder
+  assert_eq(len(garde), 3 * (len(contenu.ordre) + 2))
+  ["/" "/offline" "/en/" "/en/offline" "/es/faq" "/es/offline" "/features"].each { |c| assert(garde.contains(c) c) }
+  assert_eq(len(garde.fold([]) { |acc c| if acc.contains(c) then acc else acc + [c] }), len(garde))
+end
+
+test "offline, the text says what the service worker keeps, in every language"
+  ["fr" "en" "es"].each { |l|
+    t = textes.textes(l)
+    assert(not t.hors_ligne_texte.contains("visit") "not only the pages visited in {l}")
+  }
+end
+
+test "the names of the ten phases fit under their segment on a desktop: no word longer than 15 letters"
+  ["fr" "en" "es"].each { |l|
+    phases = textes.textes(l).phases
+    assert_eq(len(phases), 10)
+    phases.each { |[titre _]|
+      assert(titre.split(" ").all { |m| len(m) <= 15 } "{titre} in {l}")
+    }
+  }
 end

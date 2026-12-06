@@ -52,7 +52,7 @@ fr = {
     "/features": ["Fonctionnalités" "Fonctionnalités" "Tout ce qu'un IDE professionnel doit faire. Et plus." "Une interface entièrement personnalisable, un moteur d'édition indépendant, une recherche instantanée et des projets qui se configurent tout seuls."]
     "/languages": ["Langages" "Langages" "Dix-huit langages, un natif." "Rust, Python, TypeScript, C++, Go, Swift… et RYTHME, intégré nativement. Le moteur qui pilote les serveurs de langage est écrit en Rust."]
     "/tools": ["Outils" "Terminal · Git · Débogueur" "Les outils du quotidien, intégrés pour de vrai." "Un terminal qui orchestre vos shells, un Git complet écrit en Rust et un débogueur professionnel par le Debug Adapter Protocol."]
-    "/ai": ["IA" "Intelligence artificielle" "Une IA puissante. Jamais obligatoire." "Un assistant qui comprend tout le dépôt et un agent qui mène une tâche seul. Locale ou distante, elle reste sous votre contrôle."]
+    "/ai": ["IA" "Intelligence artificielle" "Une IA puissante. Jamais obligatoire." "Un assistant qui comprend tout le dépôt et des agents qui proposent des modifications. Locale ou distante, elle reste sous votre contrôle."]
     "/extensions": ["Extensions" "Extensions" "Un écosystème à lui, isolé par WebAssembly." "Chaque extension tourne dans un bac à sable Wasmtime, avec les seules permissions que vous accordez, et un SDK Rust officiel pour les créer."]
     "/exclusives": ["Exclusivités" "Exclusivités" "Huit fonctionnalités que personne d'autre n'a." "Project Graph, Code Timeline, Performance Observatory, Project Memory… ce qui fait de VYRON bien plus qu'un éditeur."]
     "/architecture": ["Architecture" "100 % Rust" "Une seule langue, de l'interface au débogueur." "Un monorepo de vingt crates aux responsabilités claires, des dépendances auditées et des choix techniques assumés."]
@@ -65,21 +65,21 @@ fr = {
   }
   faq: [
     ["Qu'est-ce que VYRON ?" "Un environnement de développement intégré professionnel, écrit exclusivement en Rust, pour macOS, Windows et Linux. Il a son propre moteur d'édition, ses extensions, son terminal, Git, un débogueur et une intelligence artificielle intégrée."]
-    ["Est-ce une copie de VS Code ?" "Non. VS Code est la référence, pas le modèle : VYRON ne reproduit pas son interface. Il développe son propre moteur d'édition, son propre système d'extensions, sa propre analyse de code et son propre écosystème."]
+    ["VYRON dépend-il d'un autre éditeur ?" "Non. VYRON est son propre éditeur : il ne reprend l'interface d'aucun autre et n'a besoin d'aucun autre logiciel. Il développe son propre moteur d'édition, son propre système d'extensions, sa propre analyse de code et son propre écosystème."]
     ["Pourquoi tout écrire en Rust ?" "Pour la vitesse, la stabilité et la maîtrise de la mémoire, sans ramasse-miettes. Tout le code applicatif est en Rust, et les dépendances transitives sont auditées. Les compilateurs, débogueurs et outils de vos langages restent utilisables."]
     ["Sur quels systèmes fonctionnera-t-il ?" "macOS sur Apple Silicon et sur Intel, Windows 10 et 11, et Linux. VYRON est fait pour l'ordinateur : iOS et Android ne sont pas prévus."]
     ["L'intelligence artificielle est-elle obligatoire ?" "Jamais. Elle est optionnelle, vous choisissez votre fournisseur et votre modèle (Ollama, API compatibles OpenAI, Anthropic, modèles locaux…), et aucun code n'est envoyé à un service externe sans votre autorisation explicite."]
     ["Faut-il un compte ou une connexion ?" "Non. VYRON s'utilise sans compte obligatoire et sans connexion permanente. Les fonctions locales marchent hors ligne."]
     ["Quels langages seront pris en charge ?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS et SQL, avec un support avancé, plus RYTHME, intégré nativement. Les serveurs de langage (LSP) sont pilotés par un moteur Rust."]
     ["Comment fonctionnent les extensions ?" "Elles sont compilées en WebAssembly et isolées par Wasmtime. Chacune déclare ses permissions, elles sont signées et vérifiées, et un SDK Rust officiel permet d'en créer."]
-    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Restent les extensions, les fonctionnalités exclusives et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
-    ["Quelle sera sa licence ?" "La décision reste ouverte : open source, propriétaire et commerciale, ou double licence, communautaire et professionnelle."]
+    ["Quand sortira-t-il ?" "VYRON est en phase 1 sur 10 : les fondations. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
+    ["Quelle est sa licence ?" "Propriétaire : tous droits réservés. Le code source est public pour être lu, mais aucune licence d'utilisation, de copie ou de redistribution n'est accordée sans autorisation écrite."]
     ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
   faq_recherche: {placeholder: "Rechercher une question…" aucune: "Aucune question ne correspond." label: "Rechercher dans la FAQ" sur: "questions"}
   faq_plus: "Une autre question ? Posez-la sur GitHub."
-  dl_etat_titre: "Pas encore de version stable."
-  dl_etat_texte: "Sept phases sur dix sont terminées. Des versions de développement sont compilées à chaque modification pour macOS, Windows et Linux, dans GitHub Actions ; les installateurs natifs et les mises à jour arriveront avec la mise en production."
+  dl_etat_titre: "Pas encore de version officielle."
+  dl_etat_texte: "VYRON est en phase 1 sur 10 : les fondations. Les installateurs natifs, signés, et les mises à jour arriveront en phase 10. En attendant, chaque modification produit une version de test, juste en dessous."
   dl_etapes_titre: "En attendant"
   dl_etapes: [
     ["Suivez le dépôt" "Mettez une étoile et activez les notifications sur GitHub pour voir chaque phase avancer."]
@@ -88,10 +88,31 @@ fr = {
   ]
   dl_prevu_titre: "Ce qui est prévu"
   dl_prevu: ["Installateurs natifs pour chaque système" "Mises à jour intégrées (vyron-update)" "Tests sur les trois familles de systèmes" "Aucun compte, fonctionnement hors ligne"]
+  vt_eyebrow: "Déjà essayable"
+  vt_titre: "Une version de test à chaque modification."
+  vt_lead: "À chaque envoi sur le dépôt, la CI vérifie VYRON (formatage, Clippy, tests qui pilotent la fenêtre), puis le compile pour cinq systèmes. Ces versions ne s'installent pas : on les décompresse et on les lance."
+  vt_compiler_titre: "Ou compilez-le vous-même"
+  vt_compiler_texte: "Il suffit de Rust et de rustup : la version 1.100.1 indiquée dans le dépôt s'installe toute seule au premier lancement."
+  vt_compiler: ["git clone https://github.com/maxlestage/VYRON.git" "cd VYRON" "cargo run --release -p vyron-app"]
+  vt_compiler_note: "Marche aussi sur une distribution Linux plus ancienne."
+  installer: {
+    label: "Installer une version de test"
+    choisir: "Votre système"
+    ouvrir: "Ouvrir les versions de test sur GitHub"
+    url: "https://github.com/maxlestage/VYRON/actions/workflows/ci.yml?query=is%3Asuccess"
+    general: "Un compte GitHub est nécessaire pour télécharger, et chaque version reste disponible 30 jours. VYRON suit la langue du système, ou celle choisie dans les Préférences (Ctrl+,)."
+    systemes: [
+      {nom: "Linux" detail: "x86_64" fichier: "vyron-linux-x86_64.zip" poids: "11,6 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-linux-x86_64." "Décompressez et lancez :"] commandes: ["unzip vyron-linux-x86_64.zip -d vyron" "./vyron/vyron"] note: "Demande la glibc 2.39 ou plus récente : Ubuntu 24.04, Debian 13, Fedora 40 et après (ldd --version l'affiche). Sur une distribution plus ancienne, compilez VYRON : c'est expliqué à côté."}
+      {nom: "Linux" detail: "ARM64" fichier: "vyron-linux-arm64.zip" poids: "11,1 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-linux-arm64." "Décompressez et lancez :"] commandes: ["unzip vyron-linux-arm64.zip -d vyron" "./vyron/vyron"] note: "Demande la glibc 2.39 ou plus récente : Ubuntu 24.04, Debian 13, Fedora 40 et après (ldd --version l'affiche). Sur une distribution plus ancienne, compilez VYRON : c'est expliqué à côté."}
+      {nom: "Windows" detail: "x86_64" fichier: "vyron-windows-x86_64.zip" poids: "10,4 Mo" invite: "PS>" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-windows-x86_64." "Décompressez et lancez :"] commandes: ["Expand-Archive vyron-windows-x86_64.zip vyron" ".\\vyron\\vyron.exe"] note: "Pas encore signé : si SmartScreen s'affiche, choisissez « Informations complémentaires », puis « Exécuter quand même »."}
+      {nom: "macOS" detail: "Apple Silicon" fichier: "vyron-macos-arm64.zip" poids: "8,8 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-macos-arm64." "Décompressez et lancez :"] commandes: ["unzip vyron-macos-arm64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Pas encore signé par Apple : xattr -cr retire la mise en quarantaine que macOS pose sur un téléchargement, sans quoi il refuse de l'ouvrir."}
+      {nom: "macOS" detail: "Intel" fichier: "vyron-macos-x86_64.zip" poids: "9,2 Mo" invite: "$" etapes: ["Ouvrez la dernière exécution réussie de CI, puis sa partie Artifacts." "Téléchargez vyron-macos-x86_64." "Décompressez et lancez :"] commandes: ["unzip vyron-macos-x86_64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Pas encore signé par Apple : xattr -cr retire la mise en quarantaine que macOS pose sur un téléchargement, sans quoi il refuse de l'ouvrir."}
+    ]
+  }
   projet_titre: "Le projet"
   projet_texte: [
     "VYRON est né d'une idée simple : un IDE professionnel ne devrait pas être un habillage. Il devrait avoir son propre moteur, sa propre architecture et sa propre identité technique."
-    "L'objectif n'est pas de refaire Visual Studio Code, mais d'en devenir une vraie alternative : rapide, stable, personnalisable, extensible, et capable d'ouvrir aussi bien un petit projet qu'un dépôt de plusieurs millions de lignes."
+    "L'objectif : un environnement complet et indépendant, rapide, stable, personnalisable, extensible, et capable d'ouvrir aussi bien un petit projet qu'un dépôt de plusieurs millions de lignes."
     "Le projet est mené par Maxime Nathan Lestage, qui crée aussi Rythme, le langage, et Facile, le framework web avec lequel ce site est écrit."
   ]
   ambitions_titre: "Les ambitions de VYRON"
@@ -142,12 +163,106 @@ fr = {
     plein: "Le graphe est plein : recommencez pour continuer."
     messages: ["Premier commit" "Rendu GPU de l'éditeur" "Terminal : onglets" "Démarrage plus rapide" "Terminal : panneaux divisés" "Coloration incrémentale" "Corriger le défilement" "Tests du LSP" "Cache des index" "Palette de commandes" "Docs : raccourcis" "Thème Aurora"]
   }
+  marge_eyebrow: "Git dans l'éditeur"
+  marge_titre: "Chaque changement, dans la marge."
+  marge_lead: "VYRON compare le fichier au dernier commit pendant que vous tapez. Une barre verte marque les lignes ajoutées, une bleue les lignes changées, un triangle rouge les lignes retirées. Touchez une marque pour voir l'avant et l'après, ou annuler ce seul changement."
+  marge_points: ["Barre verte : lignes ajoutées" "Barre bleue : lignes changées" "Triangle rouge : lignes retirées" "L'avant et l'après en un clic" "Annuler un seul changement" "Alt+F5 : changement suivant" "Statut des fichiers dans l'explorateur" "Commit depuis la vue Git (Ctrl+Maj+G)"]
+  marge: {
+    label: "Git dans la marge, comme dans VYRON"
+    fichier: "src/panier.rs"
+    code_label: "Le fichier, avec ses changements depuis le dernier commit"
+    ajout: "Lignes ajoutées : voir le changement"
+    modif: "Lignes changées : voir l'avant et l'après"
+    suppr: "Lignes retirées : voir ce qui a été retiré"
+    annuler: "Annuler ce changement"
+    precedent: "Changement précédent"
+    suivant: "Changement suivant"
+    fermer: "Fermer"
+    placeholder: "Message du commit"
+    valider: "Commit"
+    message_defaut: "Le total compte les quantités"
+    fait: "[main \{h}] \{m} · 1 fichier, +\{a} −\{r}"
+    rien: "Rien à valider : la marge est propre."
+    annule: "Changement annulé : ces lignes reviennent au dernier commit."
+    aide: "Touchez une marque colorée, à gauche des numéros"
+    rendre: "Remettre le fichier"
+    empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
+    segments: [
+      {sorte: "meme" avant: [] apres: ["/// Le total du panier, en centimes." "pub fn total(articles: &[Article]) -> u32 \{" "    let mut somme = 0;" "    for a in articles \{"]}
+      {sorte: "modif" avant: ["        somme += a.prix;"] apres: ["        somme += a.prix * a.quantite;"]}
+      {sorte: "meme" avant: [] apres: ["    \}"]}
+      {sorte: "ajout" avant: [] apres: ["    // Livraison offerte dès 50 €." "    if somme < 5000 \{ somme += 490; \}"]}
+      {sorte: "suppr" avant: ["    println!(\"debug : \{somme\}\");"] apres: []}
+      {sorte: "meme" avant: [] apres: ["    somme" "\}"]}
+    ]
+  }
+  nouv_eyebrow: "Nouveau dans VYRON"
+  nouv_titre: "Tout juste livré, à essayer ici."
+  nouv_lead: "Les dernières fonctions de VYRON, chacune à essayer : une démonstration dans votre navigateur, ou VYRON lui-même."
+  nouv_essayer: "Essayer"
+  reglages_eyebrow: "Préférences"
+  reglages_titre: "Chaque réglage expliqué, et un fichier lisible."
+  reglages_lead: "Dans les préférences de VYRON (Ctrl+,), chaque réglage dit à quoi il sert et montre sa clé. Changez-en un ici : à côté s'écrit le fichier config.toml, qui ne garde que ce qui diffère des valeurs par défaut."
+  reglages_points: ["Une recherche dans tous les réglages, par nom, explication ou clé" "Les réglages les plus utilisés réunis en tête" "Un fichier TOML court, qu'on peut lire, partager et versionner" "Un projet peut avoir ses propres réglages dans .vyron/settings.toml"]
+  reglages: {
+    label: "Préférences de VYRON"
+    titre: "Préférences"
+    recherche: "Rechercher un réglage"
+    rubriques: ["Les plus utilisés" "Apparence" "Éditeur" "Fichiers" "Explorateur" "Confort"]
+    langues: ["" "fr" "en" "es"]
+    noms_langues: ["Langue du système" "Français" "English" "Español"]
+    aucun: "Aucun réglage ne correspond."
+    retablir: "Valeur par défaut"
+    moins: "Diminuer"
+    plus: "Augmenter"
+    fichier: "config.toml"
+    aucun_change: "Rien de changé"
+    un_change: "1 réglage changé"
+    n_changes: "\{n} réglages changés"
+    tout: "Tout rétablir"
+    vide: "# Rien n'a changé : le fichier reste vide."
+    ou: "Le fichier est dans ~/.config/vyron sous Linux, ~/Library/Application Support/dev.vyron.VYRON sous macOS et %APPDATA%\\vyron\\VYRON sous Windows. Retirer une ligne rend la valeur par défaut."
+    reglages: [
+      {cle: "appearance.theme" rubrique: 1 titre: "Thème" aide: "Les couleurs de l'interface et de l'éditeur." sorte: "fixe" defaut: 0 min: 0 max: 0 pas: 0 div: 1 flottant: false fixe: "\"VYRON Dark\"" courant: true}
+      {cle: "appearance.locale" rubrique: 1 titre: "Langue de l'interface" aide: "La langue de l'interface ; celle du système par défaut." sorte: "choix" defaut: 0 min: 0 max: 3 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "appearance.ui_scale" rubrique: 1 titre: "Taille de l'interface" aide: "La taille de toute l'interface." sorte: "nombre" defaut: 100 min: 50 max: 300 pas: 5 div: 100 flottant: true fixe: "" courant: true}
+      {cle: "appearance.editor_font_size" rubrique: 1 titre: "Taille du texte de l'éditeur" aide: "La taille du texte de l'éditeur, en points." sorte: "nombre" defaut: 14 min: 8 max: 48 pas: 1 div: 1 flottant: true fixe: "" courant: true}
+      {cle: "editor.tab_size" rubrique: 2 titre: "Largeur des tabulations" aide: "La largeur d'une tabulation, en espaces." sorte: "nombre" defaut: 4 min: 1 max: 16 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.insert_spaces" rubrique: 2 titre: "Insérer des espaces" aide: "Tab insère des espaces plutôt qu'une tabulation." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.line_numbers" rubrique: 2 titre: "Numéros de ligne" aide: "Les numéros de ligne dans la marge." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_current_line" rubrique: 2 titre: "Surligner la ligne courante" aide: "Met en valeur la ligne du curseur." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.cursor_blink" rubrique: 2 titre: "Curseur clignotant" aide: "Le curseur de l'éditeur clignote." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.minimap" rubrique: 2 titre: "Minimap" aide: "Tout le fichier en petit, à droite, avec le nom de ses sections (// #region, // MARK:). Un clic y va." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.indent_guides" rubrique: 2 titre: "Guides d'indentation" aide: "Des lignes verticales à chaque niveau d'indentation." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.smooth_caret" rubrique: 2 titre: "Curseur fluide" aide: "Le curseur glisse jusqu'à sa nouvelle place." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.match_brackets" rubrique: 2 titre: "Parenthèses assorties" aide: "Un cadre autour de la parenthèse du curseur et de celle qui lui répond." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Occurrences du mot" aide: "Les autres endroits du mot sous le curseur sont éclairés." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.auto_close" rubrique: 2 titre: "Fermer les paires" aide: "Parenthèses, crochets, accolades et guillemets se ferment d'eux-mêmes ; une sélection est entourée." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.inline_problems" rubrique: 2 titre: "Problèmes en fin de ligne" aide: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.large_file_mb" rubrique: 3 titre: "Taille maximale d'un fichier (Mo)" aide: "Au-delà, un fichier n'est pas ouvert comme du texte." sorte: "nombre" defaut: 64 min: 1 max: 4096 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.insert_final_newline" rubrique: 3 titre: "Saut de ligne final à l'enregistrement" aide: "Termine le fichier par un saut de ligne à l'enregistrement." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.trim_trailing_whitespace" rubrique: 3 titre: "Retirer les espaces en fin de ligne" aide: "Retire les espaces en fin de ligne à l'enregistrement." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.exclude" rubrique: 3 titre: "Exclus de l'explorateur" aide: "Noms cachés dans l'explorateur, un par ligne ; * et ? sont des jokers." sorte: "fixe" defaut: 0 min: 0 max: 0 pas: 0 div: 1 flottant: false fixe: "[\".git\", \"target\", \"node_modules\", \".DS_Store\", \"__pycache__\", \"*.vyron-tmp\"]" courant: true}
+      {cle: "explorer.file_nesting.enabled" rubrique: 4 titre: "Imbrication des fichiers" aide: "Range les fichiers liés sous leur parent : Cargo.lock sous Cargo.toml, main.js sous main.ts." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "explorer.file_nesting.expand" rubrique: 4 titre: "Déplier les fichiers imbriqués" aide: "Montre les fichiers imbriqués dès qu'un dossier s'ouvre." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "comfort.break_every" rubrique: 5 titre: "Pause toutes les" aide: "Minutes de travail avant que VYRON ne propose une pause ; 0 : jamais." sorte: "nombre" defaut: 50 min: 0 max: 480 pas: 5 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "comfort.break_length" rubrique: 5 titre: "Durée d'une pause" aide: "En minutes." sorte: "nombre" defaut: 5 min: 1 max: 120 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "comfort.eye_rest" rubrique: 5 titre: "Repos des yeux" aide: "Toutes les 20 minutes, un rappel discret : regarder au loin pendant 20 secondes." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+    ]
+  }
+  nouveautes: [
+    {icone: "telecharger" titre: "Version de test" texte: "Linux, Windows et macOS, compilée à chaque modification." chemin: "/download" ancre: "essayer"}
+    {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en 468 ms, et une limite claire." chemin: "/performance" ancre: "taille"}
+    {icone: "etincelle" titre: "Serveurs de langage" texte: "Erreurs en direct, aide au survol, F12 et F2." chemin: "/features" ancre: "comprendre"}
+    {icone: "curseur" titre: "Plusieurs curseurs" texte: "Ctrl+D, Alt+clic : écrire à dix endroits à la fois." chemin: "/features" ancre: "editeur"}
+    {icone: "branche" titre: "Git dans la marge" texte: "Chaque changement marqué, l'avant et l'après, annuler." chemin: "/tools" ancre: "git-marge"}
+    {icone: "livre" titre: "Guide F1" texte: "Huit rubriques et tous les raccourcis, avec une recherche." chemin: "/faq" ancre: "guide"}
+  ]
   feuille: {
     label: "Feuille de route interactive"
     phase: "Phase"
     terminee: "Terminée"
     en_cours: "En cours"
-    fait: "Déjà dans VYRON"
     a_venir: "À venir"
     rapproche: "Ce qu'elle rapproche de la première version"
     prepare: "Cette phase prépare les suivantes : ses critères se valident plus loin."
@@ -155,6 +270,52 @@ fr = {
     suivante: "Suivante"
     lecture: "▶ Parcourir"
     pause: "❚❚ Pause"
+  }
+  apercu_eyebrow: "Phase 1 en cours"
+  apercu_titre: "Les fondations tournent déjà."
+  apercu_lead: "Une vraie capture de VYRON aujourd'hui, pas une maquette : neuf crates Rust, une fenêtre egui, le moteur d'édition propre à VYRON, et rust-analyzer qui souligne les erreurs et propose la suite du code."
+  apercu_img: "vyron-editor-fr"
+  apercu_alt: "Capture d'écran de VYRON : l'explorateur du projet factures à gauche, le fichier main.rs dans l'éditeur. Après « lignes. », la liste des suggestions de rust-analyzer est ouverte (last_chunk_mut, leak, len, last…) avec la documentation de la suggestion choisie à côté ; une erreur est soulignée d'une ondulation rouge et son message s'affiche en fin de ligne ; la marge montre en vert les lignes ajoutées depuis le dernier commit."
+  apercu_legende: "VYRON 0.1 sous Linux, thème VYRON Dark, police JetBrains Mono, rust-analyzer en marche."
+  apercu_points: ["Ouvrir un dossier ou des fichiers, aussi par glisser-déposer" "36 sortes de couleurs pour 23 langages, minimap avec le nom des sections, guides d'indentation" "Éditer, annuler, rétablir ; paires qui se ferment seules, parenthèses assorties, occurrences du mot sous le curseur" "Aller au fichier (Ctrl+P), aller à la ligne, rechercher et remplacer, rechercher dans tout le projet" "Commenter, dupliquer, monter, descendre et supprimer des lignes" "Enregistrer sans jamais laisser un fichier à moitié écrit, chaque fichier garde son encodage et ses fins de ligne" "Mode concentration, pauses proposées et repos des yeux" "Palette de commandes, préférences avec recherche, 35 thèmes, trois langues" "Plusieurs curseurs : Ctrl+D ajoute l'occurrence suivante, Alt+clic pose un curseur" "Git dans l'éditeur : lignes modifiées dans la marge, statut des fichiers, différences" "Terminal intégré" "Serveurs de langage : erreurs en direct, suggestions, aller à la définition, renommer partout" "De l'aide partout : guide F1, tous les raccourcis, astuces" "Testé à chaque envoi, compilé pour Linux, Windows et macOS"]
+  galerie_eyebrow: "En images"
+  galerie_titre: "Ce que VYRON fait déjà."
+  galerie_lead: "Quatre vraies captures de la version actuelle, sur un petit projet Rust de factures."
+  galerie: {
+    label: "Captures d'écran de VYRON"
+    carrousel: "carrousel"
+    choisir: "Choisir une capture"
+    precedente: "Capture précédente"
+    suivante: "Capture suivante"
+    images: [
+      {titre: "Git dans la marge" legende: "Barre verte : lignes ajoutées, bleue : lignes changées, triangle rouge : ligne retirée. Un clic sur une marque montre ce qu'il y avait au dernier commit, et peut l'annuler. À gauche, la vue Git et son commit." alt: "Capture d'écran de VYRON : la vue Git à gauche avec le fichier main.rs modifié et le bouton « Tout valider » ; dans l'éditeur, des barres vertes et bleues et un triangle rouge dans la marge, et une fenêtre ouverte sur une ligne modifiée, qui montre son contenu au dernier commit avec les boutons « Annuler ce changement » et « Toutes les différences du fichier »." src: "/static/img/galerie-git-fr-1280.webp" srcset: "/static/img/galerie-git-fr-720.webp 720w, /static/img/galerie-git-fr-1280.webp 1280w"}
+      {titre: "Terminal intégré" legende: "Ctrl+` ouvre le shell dans le dossier du projet : cargo run compile et lance le programme sans quitter l'éditeur." alt: "Capture d'écran de VYRON : le fichier main.rs en haut et, en bas, le terminal intégré où la commande cargo run a compilé le projet factures puis affiché « À payer : 522 € »." src: "/static/img/galerie-terminal-fr-1280.webp" srcset: "/static/img/galerie-terminal-fr-720.webp 720w, /static/img/galerie-terminal-fr-1280.webp 1280w"}
+      {titre: "Quatre curseurs" legende: "Ctrl+D quatre fois sur le mot Ligne, puis « Article » tapé une seule fois : il s'écrit sur les quatre lignes. La barre d'état compte les curseurs." alt: "Capture d'écran de VYRON : quatre lignes consécutives où le même mot Article vient d'être écrit à quatre curseurs à la fois ; la barre d'état indique « 4 curseurs »." src: "/static/img/galerie-curseurs-fr-1280.webp" srcset: "/static/img/galerie-curseurs-fr-720.webp 720w, /static/img/galerie-curseurs-fr-1280.webp 1280w"}
+      {titre: "Le guide F1" legende: "Huit rubriques, chaque action avec son raccourci et un bouton « Essayer » pour l'essayer tout de suite." alt: "Capture d'écran de VYRON : la fenêtre du guide ouverte par F1, avec la liste des rubriques à gauche et, pour la rubrique Premiers pas, une explication puis six actions avec leur raccourci et un bouton Essayer." src: "/static/img/galerie-guide-fr-1280.webp" srcset: "/static/img/galerie-guide-fr-720.webp 720w, /static/img/galerie-guide-fr-1280.webp 1280w"}
+    ]
+  }
+  confort_eyebrow: "Confort · Concentration · Couleurs"
+  confort_titre: "Une interface faite pour vos longues journées."
+  confort_lead: "On passe des heures devant l'écran : VYRON est pensé pour que ces heures fatiguent moins. Un éditeur indépendant, qui ne dépend d'aucun autre logiciel."
+  confort_alt: "Capture d'écran du mode concentration de VYRON : seul le code reste, dans une colonne centrée, avec le nom du fichier en haut et la minimap à droite ; les commentaires de documentation sont en italique, les noms de types en turquoise, le mot TODO en jaune."
+  confort_legende: "Le mode concentration (Ctrl+Alt+Z) : il ne reste que le code."
+  confort_points: ["Des îlots aux coins arrondis sur un fond plus sombre : seul le code ressort" "Mode concentration : une colonne centrée, sans barres ni panneaux" "Une pause proposée toutes les 50 minutes, avec un cercle de respiration" "Toutes les 20 minutes, un rappel de regarder au loin pour reposer les yeux" "VYRON Ember, un thème chaud avec peu de lumière bleue pour le soir, VYRON Contraste pour les yeux qui en ont besoin et VYRON Prisme pour les yeux daltoniens" "Le thème se choisit dès l'écran d'accueil"]
+  couleurs_titre: "36 sortes de couleurs, pas seulement des mots-clés."
+  couleurs_lead: "Chaque thème peut changer chacune d'elles dans sa table [syntax]."
+  pause: {
+    label: "Les pauses de VYRON, à essayer"
+    intervalle: "Une pause toutes les"
+    duree: "Pendant"
+    pauses: "pauses dans une journée de 8 h"
+    repos: "de repos pour le corps"
+    yeux: "rappels de regarder au loin"
+    invite: "Une pause de 20 secondes, comme dans VYRON."
+    essayer: "Essayer une pause"
+    inspirez: "Inspirez…"
+    expirez: "Expirez…"
+    reprendre: "Reprendre"
+    fin: "Pause terminée : bon retour au code."
+    note: "Dans VYRON, ces réglages sont dans Préférences → Confort ; un moment sans rien toucher compte aussi comme une pause."
   }
   budget_eyebrow: "Une image, une frappe"
   budget_titre: "Chaque frappe tient dans une image."
@@ -171,7 +332,7 @@ fr = {
     tient: "La frappe tient dans l'image."
     deborde: "La frappe déborde de l'image."
     marge: "marge"
-    perdues: "image(s) perdue(s)"
+    perdues: "images perdues :"
     taper: "Taper une touche"
     note: "Ordres de grandeur illustratifs, pour montrer le principe : ce sont des objectifs, pas des mesures."
   }
@@ -220,7 +381,7 @@ en = {
     "/features": ["Features" "Features" "Everything a professional IDE must do. And more." "A fully customizable interface, an independent editing engine, instant search and projects that set themselves up."]
     "/languages": ["Languages" "Languages" "Eighteen languages, one native." "Rust, Python, TypeScript, C++, Go, Swift… and RYTHME, built in natively. The engine that drives the language servers is written in Rust."]
     "/tools": ["Tools" "Terminal · Git · Debugger" "Everyday tools, truly built in." "A terminal that orchestrates your shells, a complete Git written in Rust and a professional debugger through the Debug Adapter Protocol."]
-    "/ai": ["AI" "Artificial intelligence" "Powerful AI. Never required." "An assistant that understands the whole repository and an agent that carries out a task on its own. Local or remote, it stays under your control."]
+    "/ai": ["AI" "Artificial intelligence" "Powerful AI. Never required." "An assistant that understands the whole repository and agents that propose changes. Local or remote, it stays under your control."]
     "/extensions": ["Extensions" "Extensions" "An ecosystem of its own, isolated by WebAssembly." "Every extension runs in a Wasmtime sandbox, with only the permissions you grant, and an official Rust SDK to build them."]
     "/exclusives": ["Exclusives" "Exclusives" "Eight features no one else has." "Project Graph, Code Timeline, Performance Observatory, Project Memory… what makes VYRON far more than an editor."]
     "/architecture": ["Architecture" "100% Rust" "One language, from the interface to the debugger." "A monorepo of twenty crates with clear responsibilities, audited dependencies and deliberate technical choices."]
@@ -233,21 +394,21 @@ en = {
   }
   faq: [
     ["What is VYRON?" "A professional integrated development environment, written exclusively in Rust, for macOS, Windows and Linux. It has its own editing engine, its extensions, its terminal, Git, a debugger and a built-in artificial intelligence."]
-    ["Is it a copy of VS Code?" "No. VS Code is the reference, not the model: VYRON does not reproduce its interface. It develops its own editing engine, its own extension system, its own code analysis and its own ecosystem."]
+    ["Does VYRON depend on another editor?" "No. VYRON is its own editor: it copies the interface of no other and needs no other program. It develops its own editing engine, its own extension system, its own code analysis and its own ecosystem."]
     ["Why write everything in Rust?" "For speed, stability and control of memory, with no garbage collector. All the application code is Rust, and transitive dependencies are audited. The compilers, debuggers and tools of your languages remain usable."]
     ["Which systems will it run on?" "macOS on Apple Silicon and Intel, Windows 10 and 11, and Linux. VYRON is made for the computer: iOS and Android are not planned."]
     ["Is the artificial intelligence required?" "Never. It is optional, you choose your provider and your model (Ollama, OpenAI-compatible APIs, Anthropic, local models…), and no code is sent to an external service without your explicit permission."]
     ["Do I need an account or a connection?" "No. VYRON works with no mandatory account and no permanent connection. Local features work offline."]
     ["Which languages will be supported?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS and SQL, with advanced support, plus RYTHME, built in natively. Language servers (LSP) are driven by a Rust engine."]
     ["How do extensions work?" "They are compiled to WebAssembly and isolated by Wasmtime. Each one declares its permissions, they are signed and verified, and an official Rust SDK lets you build them."]
-    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The extensions, the exclusive features and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
-    ["What will its license be?" "The decision is still open: open source, proprietary and commercial, or a dual license, community and professional."]
+    ["When will it be released?" "VYRON is in phase 1 of 10: the foundations. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
+    ["What is its license?" "Proprietary: all rights reserved. The source code is public to be read, but no license to use, copy or redistribute it is granted without written permission."]
     ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
   ]
-  faq_recherche: {placeholder: "Search a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
+  faq_recherche: {placeholder: "Search for a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
   faq_plus: "Another question? Ask it on GitHub."
-  dl_etat_titre: "No stable release yet."
-  dl_etat_texte: "Seven phases of ten are done. Development builds for macOS, Windows and Linux are made on every change, in GitHub Actions; native installers and updates will come with production."
+  dl_etat_titre: "No official release yet."
+  dl_etat_texte: "VYRON is in phase 1 of 10: the foundations. Native, signed installers and updates will come in phase 10. Meanwhile, every change makes a test build, just below."
   dl_etapes_titre: "Meanwhile"
   dl_etapes: [
     ["Follow the repository" "Star it and turn on notifications on GitHub to see every phase move forward."]
@@ -256,10 +417,31 @@ en = {
   ]
   dl_prevu_titre: "What is planned"
   dl_prevu: ["Native installers for every system" "Built-in updates (vyron-update)" "Tests on the three families of systems" "No account, offline use"]
+  vt_eyebrow: "Ready to try"
+  vt_titre: "A test build for every change."
+  vt_lead: "On every push to the repository, the CI checks VYRON (formatting, Clippy, tests that drive the window), then builds it for five systems. These builds need no installation: you unzip them and run them."
+  vt_compiler_titre: "Or build it yourself"
+  vt_compiler_texte: "All you need is Rust and rustup: version 1.100.1, the one the repository names, installs itself on the first run."
+  vt_compiler: ["git clone https://github.com/maxlestage/VYRON.git" "cd VYRON" "cargo run --release -p vyron-app"]
+  vt_compiler_note: "Works on older Linux distributions too."
+  installer: {
+    label: "Install a test build"
+    choisir: "Your system"
+    ouvrir: "Open the test builds on GitHub"
+    url: "https://github.com/maxlestage/VYRON/actions/workflows/ci.yml?query=is%3Asuccess"
+    general: "Downloading needs a GitHub account, and each build stays available for 30 days. VYRON follows the language of the system, or the one chosen in Preferences (Ctrl+,)."
+    systemes: [
+      {nom: "Linux" detail: "x86_64" fichier: "vyron-linux-x86_64.zip" poids: "11.6 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-linux-x86_64." "Unzip it and run it:"] commandes: ["unzip vyron-linux-x86_64.zip -d vyron" "./vyron/vyron"] note: "Needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later (ldd --version shows it). On an older distribution, build VYRON: it is explained next to this."}
+      {nom: "Linux" detail: "ARM64" fichier: "vyron-linux-arm64.zip" poids: "11.1 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-linux-arm64." "Unzip it and run it:"] commandes: ["unzip vyron-linux-arm64.zip -d vyron" "./vyron/vyron"] note: "Needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later (ldd --version shows it). On an older distribution, build VYRON: it is explained next to this."}
+      {nom: "Windows" detail: "x86_64" fichier: "vyron-windows-x86_64.zip" poids: "10.4 MB" invite: "PS>" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-windows-x86_64." "Unzip it and run it:"] commandes: ["Expand-Archive vyron-windows-x86_64.zip vyron" ".\\vyron\\vyron.exe"] note: "Not signed yet: if SmartScreen shows up, choose “More info”, then “Run anyway”."}
+      {nom: "macOS" detail: "Apple silicon" fichier: "vyron-macos-arm64.zip" poids: "8.8 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-macos-arm64." "Unzip it and run it:"] commandes: ["unzip vyron-macos-arm64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Not signed by Apple yet: xattr -cr removes the quarantine macOS puts on a download, otherwise it refuses to open it."}
+      {nom: "macOS" detail: "Intel" fichier: "vyron-macos-x86_64.zip" poids: "9.2 MB" invite: "$" etapes: ["Open the latest successful CI run, then its Artifacts part." "Download vyron-macos-x86_64." "Unzip it and run it:"] commandes: ["unzip vyron-macos-x86_64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Not signed by Apple yet: xattr -cr removes the quarantine macOS puts on a download, otherwise it refuses to open it."}
+    ]
+  }
   projet_titre: "The project"
   projet_texte: [
     "VYRON was born from a simple idea: a professional IDE should not be a skin. It should have its own engine, its own architecture and its own technical identity."
-    "The goal is not to remake Visual Studio Code, but to become a real alternative to it: fast, stable, customizable, extensible, and able to open a small project as well as a repository of several million lines."
+    "The goal: a complete and independent environment, fast, stable, customizable, extensible, and able to open a small project as well as a repository of several million lines."
     "The project is led by Maxime Nathan Lestage, who also creates Rythme, the language, and Facile, the web framework this site is written with."
   ]
   ambitions_titre: "The ambitions of VYRON"
@@ -287,7 +469,7 @@ en = {
     variables: "Variables"
     pile: "Call stack"
     console: "Console"
-    entree: "Paused at the entry of the program"
+    entree: "Paused at the program's entry point"
     arret: "Stopped at a breakpoint, line"
     pas: "Paused, line"
     termine: "Program finished"
@@ -310,12 +492,106 @@ en = {
     plein: "The graph is full: start over to keep going."
     messages: ["Initial commit" "GPU rendering for the editor" "Terminal: tabs" "Faster startup" "Terminal: split panes" "Incremental highlighting" "Fix scrolling" "LSP tests" "Index cache" "Command palette" "Docs: shortcuts" "Aurora theme"]
   }
+  marge_eyebrow: "Git in the editor"
+  marge_titre: "Every change, in the margin."
+  marge_lead: "VYRON compares the file with the last commit as you type. A green bar marks added lines, a blue one changed lines, a red triangle removed lines. Touch a mark to see before and after, or to undo that change alone."
+  marge_points: ["Green bar: added lines" "Blue bar: changed lines" "Red triangle: removed lines" "Before and after in one click" "Undo a single change" "Alt+F5: next change" "File status in the explorer" "Commit from the Git view (Ctrl+Shift+G)"]
+  marge: {
+    label: "Git in the margin, as in VYRON"
+    fichier: "src/cart.rs"
+    code_label: "The file, with its changes since the last commit"
+    ajout: "Added lines: see the change"
+    modif: "Changed lines: see before and after"
+    suppr: "Removed lines: see what was removed"
+    annuler: "Undo this change"
+    precedent: "Previous change"
+    suivant: "Next change"
+    fermer: "Close"
+    placeholder: "Commit message"
+    valider: "Commit"
+    message_defaut: "Count quantities in the total"
+    fait: "[main \{h}] \{m} · 1 file, +\{a} −\{r}"
+    rien: "Nothing to commit: the margin is clean."
+    annule: "Change undone: these lines are back to the last commit."
+    aide: "Touch a colored mark, left of the line numbers"
+    rendre: "Reset the file"
+    empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
+    segments: [
+      {sorte: "meme" avant: [] apres: ["/// The total of the cart, in cents." "pub fn total(items: &[Item]) -> u32 \{" "    let mut sum = 0;" "    for i in items \{"]}
+      {sorte: "modif" avant: ["        sum += i.price;"] apres: ["        sum += i.price * i.quantity;"]}
+      {sorte: "meme" avant: [] apres: ["    \}"]}
+      {sorte: "ajout" avant: [] apres: ["    // Free delivery from 50 €." "    if sum < 5000 \{ sum += 490; \}"]}
+      {sorte: "suppr" avant: ["    println!(\"debug: \{sum\}\");"] apres: []}
+      {sorte: "meme" avant: [] apres: ["    sum" "\}"]}
+    ]
+  }
+  nouv_eyebrow: "New in VYRON"
+  nouv_titre: "Just shipped, to try right here."
+  nouv_lead: "The latest features of VYRON, each one to try: a demo in your browser, or VYRON itself."
+  nouv_essayer: "Try it"
+  reglages_eyebrow: "Preferences"
+  reglages_titre: "Every setting explained, and a file you can read."
+  reglages_lead: "In the preferences of VYRON (Ctrl+,), every setting says what it is for and shows its key. Change one here: next to it, the config.toml file is written, and it only keeps what differs from the defaults."
+  reglages_points: ["A search through every setting, by name, explanation or key" "The most used settings gathered at the top" "A short TOML file you can read, share and keep under version control" "A project can have its own settings in .vyron/settings.toml"]
+  reglages: {
+    label: "Preferences of VYRON"
+    titre: "Preferences"
+    recherche: "Search settings"
+    rubriques: ["Commonly Used" "Appearance" "Editor" "Files" "Explorer" "Comfort"]
+    langues: ["" "fr" "en" "es"]
+    noms_langues: ["System language" "Français" "English" "Español"]
+    aucun: "No setting matches."
+    retablir: "Default value"
+    moins: "Decrease"
+    plus: "Increase"
+    fichier: "config.toml"
+    aucun_change: "Nothing changed"
+    un_change: "1 setting changed"
+    n_changes: "\{n} settings changed"
+    tout: "Reset all"
+    vide: "# Nothing changed: the file stays empty."
+    ou: "The file is in ~/.config/vyron on Linux, ~/Library/Application Support/dev.vyron.VYRON on macOS and %APPDATA%\\vyron\\VYRON on Windows. Removing a line brings the default back."
+    reglages: [
+      {cle: "appearance.theme" rubrique: 1 titre: "Theme" aide: "The colors of the interface and the editor." sorte: "fixe" defaut: 0 min: 0 max: 0 pas: 0 div: 1 flottant: false fixe: "\"VYRON Dark\"" courant: true}
+      {cle: "appearance.locale" rubrique: 1 titre: "Interface language" aide: "The language of the interface; the system's by default." sorte: "choix" defaut: 0 min: 0 max: 3 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "appearance.ui_scale" rubrique: 1 titre: "Interface size" aide: "The size of the whole interface." sorte: "nombre" defaut: 100 min: 50 max: 300 pas: 5 div: 100 flottant: true fixe: "" courant: true}
+      {cle: "appearance.editor_font_size" rubrique: 1 titre: "Editor text size" aide: "The size of the text of the editor, in points." sorte: "nombre" defaut: 14 min: 8 max: 48 pas: 1 div: 1 flottant: true fixe: "" courant: true}
+      {cle: "editor.tab_size" rubrique: 2 titre: "Tab width" aide: "The width of a tab stop, in spaces." sorte: "nombre" defaut: 4 min: 1 max: 16 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.insert_spaces" rubrique: 2 titre: "Insert spaces" aide: "Tab inserts spaces instead of a tab character." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.line_numbers" rubrique: 2 titre: "Line numbers" aide: "Line numbers in the gutter." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_current_line" rubrique: 2 titre: "Highlight the current line" aide: "Highlights the line of the caret." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.cursor_blink" rubrique: 2 titre: "Blinking cursor" aide: "The caret of the editor blinks." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.minimap" rubrique: 2 titre: "Minimap" aide: "The whole file in small, on the right, with the names of its sections (// #region, // MARK:). A click goes there." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.indent_guides" rubrique: 2 titre: "Indentation guides" aide: "Vertical lines at each level of indentation." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.smooth_caret" rubrique: 2 titre: "Smooth caret" aide: "The caret glides to its new place." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.match_brackets" rubrique: 2 titre: "Matching Brackets" aide: "A frame around the bracket at the caret and the one that matches it." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Word Occurrences" aide: "The other places of the word under the caret are lit." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.auto_close" rubrique: 2 titre: "Close Pairs" aide: "Brackets, braces and quotes close by themselves; a selection is wrapped." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.inline_problems" rubrique: 2 titre: "Problems at the end of the line" aide: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.large_file_mb" rubrique: 3 titre: "Largest file to open (MB)" aide: "Larger files are not opened as text." sorte: "nombre" defaut: 64 min: 1 max: 4096 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.insert_final_newline" rubrique: 3 titre: "Final newline on save" aide: "Ends the file with a line break on save." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.trim_trailing_whitespace" rubrique: 3 titre: "Trim trailing whitespace" aide: "Removes the spaces at the end of lines on save." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.exclude" rubrique: 3 titre: "Hidden from the explorer" aide: "Names hidden from the explorer, one per line; * and ? are wildcards." sorte: "fixe" defaut: 0 min: 0 max: 0 pas: 0 div: 1 flottant: false fixe: "[\".git\", \"target\", \"node_modules\", \".DS_Store\", \"__pycache__\", \"*.vyron-tmp\"]" courant: true}
+      {cle: "explorer.file_nesting.enabled" rubrique: 4 titre: "File nesting" aide: "Puts related files under their parent: Cargo.lock under Cargo.toml, main.js under main.ts." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "explorer.file_nesting.expand" rubrique: 4 titre: "Expand nested files" aide: "Shows nested files as soon as a folder opens." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "comfort.break_every" rubrique: 5 titre: "Break every" aide: "Minutes of work before VYRON suggests a break; 0: never." sorte: "nombre" defaut: 50 min: 0 max: 480 pas: 5 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "comfort.break_length" rubrique: 5 titre: "Break length" aide: "In minutes." sorte: "nombre" defaut: 5 min: 1 max: 120 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "comfort.eye_rest" rubrique: 5 titre: "Eye rest" aide: "Every 20 minutes, a quiet reminder to look far away for 20 seconds." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+    ]
+  }
+  nouveautes: [
+    {icone: "telecharger" titre: "Test build" texte: "Linux, Windows and macOS, built on every change." chemin: "/download" ancre: "essayer"}
+    {icone: "eclair" titre: "Huge files" texte: "A million lines in 468 ms, and a clear limit." chemin: "/performance" ancre: "taille"}
+    {icone: "etincelle" titre: "Language servers" texte: "Live errors, help on hover, F12 and F2." chemin: "/features" ancre: "comprendre"}
+    {icone: "curseur" titre: "Several carets" texte: "Ctrl+D, Alt+click: write in ten places at once." chemin: "/features" ancre: "editeur"}
+    {icone: "branche" titre: "Git in the margin" texte: "Every change marked, before and after, undo." chemin: "/tools" ancre: "git-marge"}
+    {icone: "livre" titre: "F1 guide" texte: "Eight topics and every shortcut, with a search." chemin: "/faq" ancre: "guide"}
+  ]
   feuille: {
     label: "Interactive roadmap"
     phase: "Phase"
     terminee: "Done"
     en_cours: "In progress"
-    fait: "Already in VYRON"
     a_venir: "Upcoming"
     rapproche: "What it brings closer to the first version"
     prepare: "This phase prepares the next ones: its criteria are met further on."
@@ -323,6 +599,52 @@ en = {
     suivante: "Next"
     lecture: "▶ Play"
     pause: "❚❚ Pause"
+  }
+  apercu_eyebrow: "Phase 1 in progress"
+  apercu_titre: "The foundations already run."
+  apercu_lead: "A real screenshot of VYRON today, not a mock-up: nine Rust crates, an egui window, VYRON's own editing engine, and rust-analyzer underlining errors and suggesting what comes next."
+  apercu_img: "vyron-editor"
+  apercu_alt: "Screenshot of VYRON: the explorer of the project factures on the left, the file main.rs in the editor. After “lignes.”, rust-analyzer's list of suggestions is open (len, last, leak…) with the documentation of len beside it; an error is underlined with a red squiggle and its message is shown at the end of the line; the gutter shows in green the lines added since the last commit."
+  apercu_legende: "VYRON 0.1 on Linux, VYRON Dark theme, JetBrains Mono font, rust-analyzer running."
+  apercu_points: ["Open a folder or files, also by drag and drop" "36 kinds of colors for 23 languages, a minimap with the names of sections, indentation guides" "Edit, undo, redo; pairs that close by themselves, matching brackets, occurrences of the word under the caret" "Go to File (Ctrl+P), Go to Line, find and replace, find in the whole project" "Comment, duplicate, move up, move down and delete lines" "Save without ever leaving a half-written file; each file keeps its encoding and line endings" "Focus mode, suggested breaks and eye rest" "Command palette, searchable preferences, 35 themes, three languages" "Multiple cursors: Ctrl+D adds the next occurrence, Alt+click places a cursor" "Git in the editor: changed lines in the gutter, file status, diffs" "Built-in terminal" "Language servers: live errors, suggestions, go to definition, rename everywhere" "Help everywhere: F1 guide, every shortcut, tips" "Tested on every push, built for Linux, Windows and macOS"]
+  galerie_eyebrow: "In pictures"
+  galerie_titre: "What VYRON already does."
+  galerie_lead: "Four real screenshots of the current version, on a small Rust invoicing project."
+  galerie: {
+    label: "Screenshots of VYRON"
+    carrousel: "carousel"
+    choisir: "Choose a screenshot"
+    precedente: "Previous screenshot"
+    suivante: "Next screenshot"
+    images: [
+      {titre: "Git in the margin" legende: "Green bar: added lines, blue: changed lines, red triangle: a removed line. A click on a mark shows what was there at the last commit, and can undo it. On the left, the Git view and its commit." alt: "Screenshot of VYRON: the Git view on the left with the changed file main.rs and the Commit button; in the editor, green and blue bars and a red triangle in the margin, and a window open on a changed line, showing its content at the last commit with buttons to revert this change or see all the changes of the file." src: "/static/img/galerie-git-en-1280.webp" srcset: "/static/img/galerie-git-en-720.webp 720w, /static/img/galerie-git-en-1280.webp 1280w"}
+      {titre: "Built-in terminal" legende: "Ctrl+` opens the shell in the project folder: cargo run builds and runs the program without leaving the editor." alt: "Screenshot of VYRON: the file main.rs at the top and, at the bottom, the built-in terminal where cargo run has built the invoicing project and printed “À payer : 522 €”." src: "/static/img/galerie-terminal-en-1280.webp" srcset: "/static/img/galerie-terminal-en-720.webp 720w, /static/img/galerie-terminal-en-1280.webp 1280w"}
+      {titre: "Four carets" legende: "Ctrl+D four times on the word Ligne, then “Article” typed only once: it is written on all four lines. The status bar counts the carets." alt: "Screenshot of VYRON: four lines in a row where the same word Article has just been written by four carets at once; the status bar says “4 carets”." src: "/static/img/galerie-curseurs-en-1280.webp" srcset: "/static/img/galerie-curseurs-en-720.webp 720w, /static/img/galerie-curseurs-en-1280.webp 1280w"}
+      {titre: "The F1 guide" legende: "Eight topics, every action with its shortcut and a “Try it” button to try it right away." alt: "Screenshot of VYRON: the guide window opened by F1, with the list of topics on the left and, for the topic First steps, an explanation then six actions with their shortcut and a Try it button." src: "/static/img/galerie-guide-en-1280.webp" srcset: "/static/img/galerie-guide-en-720.webp 720w, /static/img/galerie-guide-en-1280.webp 1280w"}
+    ]
+  }
+  confort_eyebrow: "Comfort · Focus · Colors"
+  confort_titre: "An interface made for your long days."
+  confort_lead: "We spend hours in front of the screen: VYRON is designed so that those hours tire you less. An independent editor, which depends on no other program."
+  confort_alt: "Screenshot of VYRON's focus mode: only the code is left, in a centered column, with the name of the file at the top and the minimap on the right; documentation comments are in italics, type names in teal, the word TODO in yellow."
+  confort_legende: "Focus mode (Ctrl+Alt+Z): only the code is left."
+  confort_points: ["Islands with rounded corners on a darker base: only the code stands out" "Focus mode: a centered column, with no bars or panels" "A break suggested every 50 minutes, with a breathing circle" "Every 20 minutes, a reminder to look into the distance to rest your eyes" "VYRON Ember, a warm theme with little blue light for the evening, VYRON Contraste for eyes that need it and VYRON Prisme for color-blind eyes" "The theme is chosen right from the welcome screen"]
+  couleurs_titre: "36 kinds of colors, not just keywords."
+  couleurs_lead: "Every theme can change each of them in its [syntax] table."
+  pause: {
+    label: "The breaks of VYRON, to try"
+    intervalle: "A break every"
+    duree: "For"
+    pauses: "breaks in an 8-hour day"
+    repos: "of rest for the body"
+    yeux: "reminders to look into the distance"
+    invite: "A 20-second break, as in VYRON."
+    essayer: "Try a break"
+    inspirez: "Breathe in…"
+    expirez: "Breathe out…"
+    reprendre: "Resume"
+    fin: "Break over: welcome back to the code."
+    note: "In VYRON, these settings are in Preferences → Comfort; a moment without touching anything also counts as a break."
   }
   budget_eyebrow: "One frame, one keystroke"
   budget_titre: "Every keystroke fits in a frame."
@@ -339,7 +661,7 @@ en = {
     tient: "The keystroke fits in the frame."
     deborde: "The keystroke overflows the frame."
     marge: "headroom"
-    perdues: "dropped frame(s)"
+    perdues: "dropped frames:"
     taper: "Press a key"
     note: "Illustrative orders of magnitude, to show the principle: these are targets, not measurements."
   }
@@ -360,12 +682,12 @@ en = {
     signee: "signature verified, installed"
     retiree: "uninstalled"
     permissions: "Permissions"
-    aucune_permission: "No permission asked: a theme touches nothing."
+    aucune_permission: "No permissions requested: a theme touches nothing."
     accorde: "granted"
     refuse: "refused"
     execution_ok: "running in the sandbox"
     bloque: "blocked by the sandbox:"
-    journal: "Sandbox journal"
+    journal: "Sandbox log"
     descriptions: ["The language server of RYTHME: diagnostics, completion, navigation." "A dark theme with northern lights." "Syncs your settings with an online service." "Finds the TODO and FIXME of the whole project."]
     perm_textes: {"fs.read": "read the files of the project" "fs.write": "change the files of the project" "net.fetch": "reach the Internet" "process.spawn": "start a program"}
   }
@@ -388,34 +710,34 @@ es = {
     "/features": ["Funciones" "Funciones" "Todo lo que un IDE profesional debe hacer. Y más." "Una interfaz totalmente personalizable, un motor de edición independiente, búsqueda instantánea y proyectos que se configuran solos."]
     "/languages": ["Lenguajes" "Lenguajes" "Dieciocho lenguajes, uno nativo." "Rust, Python, TypeScript, C++, Go, Swift… y RYTHME, integrado de forma nativa. El motor que dirige los servidores de lenguaje está escrito en Rust."]
     "/tools": ["Herramientas" "Terminal · Git · Depurador" "Las herramientas de cada día, integradas de verdad." "Un terminal que orquesta tus shells, un Git completo escrito en Rust y un depurador profesional mediante el Debug Adapter Protocol."]
-    "/ai": ["IA" "Inteligencia artificial" "Una IA potente. Nunca obligatoria." "Un asistente que entiende todo el repositorio y un agente que lleva a cabo una tarea solo. Local o remota, sigue bajo tu control."]
+    "/ai": ["IA" "Inteligencia artificial" "Una IA potente. Nunca obligatoria." "Un asistente que entiende todo el repositorio y agentes que proponen cambios. Local o remota, sigue bajo tu control."]
     "/extensions": ["Extensiones" "Extensiones" "Un ecosistema propio, aislado por WebAssembly." "Cada extensión se ejecuta en un sandbox Wasmtime, con solo los permisos que concedes, y un SDK oficial en Rust para crearlas."]
     "/exclusives": ["Exclusivas" "Exclusivas" "Ocho funciones que nadie más tiene." "Project Graph, Code Timeline, Performance Observatory, Project Memory… lo que hace de VYRON mucho más que un editor."]
     "/architecture": ["Arquitectura" "100 % Rust" "Un solo lenguaje, de la interfaz al depurador." "Un monorepo de veinte crates con responsabilidades claras, dependencias auditadas y decisiones técnicas asumidas."]
     "/performance": ["Rendimiento" "Rendimiento" "Rápido, incluso con millones de líneas." "Objetivos medidos en máquinas de referencia: una interfaz en menos de dos segundos y una escritura sin latencia."]
     "/security": ["Seguridad" "Seguridad y privacidad" "Tus datos se quedan contigo." "Sin cuenta, sin conexión permanente, extensiones aisladas y ningún código enviado sin tu permiso."]
     "/download": ["Descargar" "Plataformas" "Pensado para el ordenador." "macOS Apple Silicon e Intel, Windows 10 y 11, Linux: una experiencia nativa en cada sistema de escritorio."]
-    "/roadmap": ["Hoja de ruta" "Hoja de ruta" "Diez fases, validadas una a una." "VYRON se construye paso a paso. Aquí está dónde se encuentra y lo que lo hará listo para una primera versión profesional."]
+    "/roadmap": ["Hoja de ruta" "Hoja de ruta" "Diez fases, validadas una a una." "VYRON se construye paso a paso. Aquí puedes ver dónde se encuentra y lo que hará que esté listo para una primera versión profesional."]
     "/faq": ["FAQ" "Preguntas frecuentes" "Tus preguntas, nuestras respuestas." "Qué es VYRON, qué no es y cómo se va a construir."]
     "/about": ["Acerca de" "Acerca de" "Un entorno. Un motor. Un ecosistema." "Por qué existe VYRON, en qué quiere convertirse y quién lo construye."]
   }
   faq: [
     ["¿Qué es VYRON?" "Un entorno de desarrollo integrado profesional, escrito exclusivamente en Rust, para macOS, Windows y Linux. Tiene su propio motor de edición, sus extensiones, su terminal, Git, un depurador y una inteligencia artificial integrada."]
-    ["¿Es una copia de VS Code?" "No. VS Code es la referencia, no el modelo: VYRON no reproduce su interfaz. Desarrolla su propio motor de edición, su propio sistema de extensiones, su propio análisis de código y su propio ecosistema."]
+    ["¿VYRON depende de otro editor?" "No. VYRON es su propio editor: no copia la interfaz de ningún otro ni necesita ningún otro programa. Desarrolla su propio motor de edición, su propio sistema de extensiones, su propio análisis de código y su propio ecosistema."]
     ["¿Por qué escribirlo todo en Rust?" "Por la velocidad, la estabilidad y el control de la memoria, sin recolector de basura. Todo el código de la aplicación es Rust, y las dependencias transitivas se auditan. Los compiladores, depuradores y herramientas de tus lenguajes siguen siendo utilizables."]
     ["¿En qué sistemas funcionará?" "macOS en Apple Silicon e Intel, Windows 10 y 11, y Linux. VYRON está hecho para el ordenador: iOS y Android no están previstos."]
     ["¿La inteligencia artificial es obligatoria?" "Nunca. Es opcional, eliges tu proveedor y tu modelo (Ollama, API compatibles con OpenAI, Anthropic, modelos locales…), y ningún código se envía a un servicio externo sin tu permiso explícito."]
     ["¿Hace falta una cuenta o una conexión?" "No. VYRON se usa sin cuenta obligatoria y sin conexión permanente. Las funciones locales funcionan sin conexión."]
     ["¿Qué lenguajes se admitirán?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS y SQL, con soporte avanzado, además de RYTHME, integrado de forma nativa. Los servidores de lenguaje (LSP) los dirige un motor en Rust."]
     ["¿Cómo funcionan las extensiones?" "Se compilan a WebAssembly y las aísla Wasmtime. Cada una declara sus permisos, están firmadas y verificadas, y un SDK oficial en Rust permite crearlas."]
-    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Quedan las extensiones, las funciones exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
-    ["¿Cuál será su licencia?" "La decisión sigue abierta: código abierto, propietaria y comercial, o doble licencia, comunitaria y profesional."]
+    ["¿Cuándo saldrá?" "VYRON está en la fase 1 de 10: los cimientos. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
+    ["¿Cuál es su licencia?" "Propietaria: todos los derechos reservados. El código fuente es público para leerlo, pero no se concede ninguna licencia de uso, copia o redistribución sin permiso por escrito."]
     ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
   faq_recherche: {placeholder: "Buscar una pregunta…" aucune: "Ninguna pregunta coincide." label: "Buscar en la FAQ" sur: "preguntas"}
   faq_plus: "¿Otra pregunta? Hazla en GitHub."
-  dl_etat_titre: "Todavía no hay versión estable."
-  dl_etat_texte: "Siete fases de diez están terminadas. Con cada cambio se compilan versiones de desarrollo para macOS, Windows y Linux, en GitHub Actions; los instaladores nativos y las actualizaciones llegarán con la puesta en producción."
+  dl_etat_titre: "Todavía no hay versión oficial."
+  dl_etat_texte: "VYRON está en la fase 1 de 10: los cimientos. Los instaladores nativos, firmados, y las actualizaciones llegarán en la fase 10. Mientras tanto, cada cambio produce una versión de prueba, justo debajo."
   dl_etapes_titre: "Mientras tanto"
   dl_etapes: [
     ["Sigue el repositorio" "Dale una estrella y activa las notificaciones en GitHub para ver avanzar cada fase."]
@@ -424,10 +746,31 @@ es = {
   ]
   dl_prevu_titre: "Lo previsto"
   dl_prevu: ["Instaladores nativos para cada sistema" "Actualizaciones integradas (vyron-update)" "Pruebas en las tres familias de sistemas" "Sin cuenta, uso sin conexión"]
+  vt_eyebrow: "Ya se puede probar"
+  vt_titre: "Una versión de prueba con cada cambio."
+  vt_lead: "Con cada envío al repositorio, la CI comprueba VYRON (formato, Clippy, pruebas que manejan la ventana) y después lo compila para cinco sistemas. Estas versiones no se instalan: se descomprimen y se ejecutan."
+  vt_compiler_titre: "O compílalo tú mismo"
+  vt_compiler_texte: "Solo necesitas Rust y rustup: la versión 1.100.1, la que indica el repositorio, se instala sola la primera vez."
+  vt_compiler: ["git clone https://github.com/maxlestage/VYRON.git" "cd VYRON" "cargo run --release -p vyron-app"]
+  vt_compiler_note: "Funciona también en distribuciones Linux más antiguas."
+  installer: {
+    label: "Instalar una versión de prueba"
+    choisir: "Tu sistema"
+    ouvrir: "Abrir las versiones de prueba en GitHub"
+    url: "https://github.com/maxlestage/VYRON/actions/workflows/ci.yml?query=is%3Asuccess"
+    general: "Para descargar necesitas una cuenta de GitHub, y cada versión queda disponible 30 días. VYRON sigue el idioma del sistema, o el elegido en Preferencias (Ctrl+,)."
+    systemes: [
+      {nom: "Linux" detail: "x86_64" fichier: "vyron-linux-x86_64.zip" poids: "11,6 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-linux-x86_64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-linux-x86_64.zip -d vyron" "./vyron/vyron"] note: "Necesita glibc 2.39 o más reciente: Ubuntu 24.04, Debian 13, Fedora 40 y posteriores (ldd --version la muestra). En una distribución más antigua, compila VYRON: se explica al lado."}
+      {nom: "Linux" detail: "ARM64" fichier: "vyron-linux-arm64.zip" poids: "11,1 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-linux-arm64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-linux-arm64.zip -d vyron" "./vyron/vyron"] note: "Necesita glibc 2.39 o más reciente: Ubuntu 24.04, Debian 13, Fedora 40 y posteriores (ldd --version la muestra). En una distribución más antigua, compila VYRON: se explica al lado."}
+      {nom: "Windows" detail: "x86_64" fichier: "vyron-windows-x86_64.zip" poids: "10,4 MB" invite: "PS>" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-windows-x86_64." "Descomprime y ejecuta:"] commandes: ["Expand-Archive vyron-windows-x86_64.zip vyron" ".\\vyron\\vyron.exe"] note: "Aún sin firmar: si aparece SmartScreen, elige «Más información» y luego «Ejecutar de todas formas»."}
+      {nom: "macOS" detail: "Apple Silicon" fichier: "vyron-macos-arm64.zip" poids: "8,8 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-macos-arm64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-macos-arm64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Aún sin firma de Apple: xattr -cr quita la cuarentena que macOS pone a lo descargado; sin ello, se niega a abrirlo."}
+      {nom: "macOS" detail: "Intel" fichier: "vyron-macos-x86_64.zip" poids: "9,2 MB" invite: "$" etapes: ["Abre la última ejecución correcta de CI y luego su parte Artifacts." "Descarga vyron-macos-x86_64." "Descomprime y ejecuta:"] commandes: ["unzip vyron-macos-x86_64.zip -d vyron" "xattr -cr vyron" "./vyron/vyron"] note: "Aún sin firma de Apple: xattr -cr quita la cuarentena que macOS pone a lo descargado; sin ello, se niega a abrirlo."}
+    ]
+  }
   projet_titre: "El proyecto"
   projet_texte: [
     "VYRON nació de una idea sencilla: un IDE profesional no debería ser un disfraz. Debería tener su propio motor, su propia arquitectura y su propia identidad técnica."
-    "El objetivo no es rehacer Visual Studio Code, sino convertirse en una verdadera alternativa: rápido, estable, personalizable, extensible y capaz de abrir tanto un proyecto pequeño como un repositorio de varios millones de líneas."
+    "El objetivo: un entorno completo e independiente, rápido, estable, personalizable, extensible y capaz de abrir tanto un proyecto pequeño como un repositorio de varios millones de líneas."
     "El proyecto lo dirige Maxime Nathan Lestage, que también crea Rythme, el lenguaje, y Facile, el framework web con el que está escrito este sitio."
   ]
   ambitions_titre: "Las ambiciones de VYRON"
@@ -478,12 +821,106 @@ es = {
     plein: "El grafo está lleno: empieza de nuevo para seguir."
     messages: ["Primer commit" "Renderizado GPU del editor" "Terminal: pestañas" "Arranque más rápido" "Terminal: paneles divididos" "Resaltado incremental" "Corregir el desplazamiento" "Pruebas del LSP" "Caché de índices" "Paleta de comandos" "Docs: atajos" "Tema Aurora"]
   }
+  marge_eyebrow: "Git en el editor"
+  marge_titre: "Cada cambio, en el margen."
+  marge_lead: "VYRON compara el archivo con el último commit mientras escribes. Una barra verde marca las líneas añadidas, una azul las cambiadas, un triángulo rojo las eliminadas. Toca una marca para ver el antes y el después, o deshacer solo ese cambio."
+  marge_points: ["Barra verde: líneas añadidas" "Barra azul: líneas cambiadas" "Triángulo rojo: líneas eliminadas" "El antes y el después en un clic" "Deshacer un solo cambio" "Alt+F5: cambio siguiente" "Estado de los archivos en el explorador" "Commit desde la vista Git (Ctrl+Mayús+G)"]
+  marge: {
+    label: "Git en el margen, como en VYRON"
+    fichier: "src/carrito.rs"
+    code_label: "El archivo, con sus cambios desde el último commit"
+    ajout: "Líneas añadidas: ver el cambio"
+    modif: "Líneas cambiadas: ver el antes y el después"
+    suppr: "Líneas eliminadas: ver lo que se quitó"
+    annuler: "Deshacer este cambio"
+    precedent: "Cambio anterior"
+    suivant: "Cambio siguiente"
+    fermer: "Cerrar"
+    placeholder: "Mensaje del commit"
+    valider: "Commit"
+    message_defaut: "El total cuenta las cantidades"
+    fait: "[main \{h}] \{m} · 1 archivo, +\{a} −\{r}"
+    rien: "Nada que confirmar: el margen está limpio."
+    annule: "Cambio deshecho: estas líneas vuelven al último commit."
+    aide: "Toca una marca de color, a la izquierda de los números"
+    rendre: "Restaurar el archivo"
+    empreintes: ["4f2a9c1" "b81e07d" "e5c3a62" "91d4f0b"]
+    segments: [
+      {sorte: "meme" avant: [] apres: ["/// El total del carrito, en céntimos." "pub fn total(articulos: &[Articulo]) -> u32 \{" "    let mut suma = 0;" "    for a in articulos \{"]}
+      {sorte: "modif" avant: ["        suma += a.precio;"] apres: ["        suma += a.precio * a.cantidad;"]}
+      {sorte: "meme" avant: [] apres: ["    \}"]}
+      {sorte: "ajout" avant: [] apres: ["    // Envío gratis desde 50 €." "    if suma < 5000 \{ suma += 490; \}"]}
+      {sorte: "suppr" avant: ["    println!(\"debug: \{suma\}\");"] apres: []}
+      {sorte: "meme" avant: [] apres: ["    suma" "\}"]}
+    ]
+  }
+  nouv_eyebrow: "Novedades de VYRON"
+  nouv_titre: "Recién llegado, para probar aquí."
+  nouv_lead: "Las últimas funciones de VYRON, cada una para probar: una demostración en tu navegador, o el propio VYRON."
+  nouv_essayer: "Probar"
+  reglages_eyebrow: "Preferencias"
+  reglages_titre: "Cada ajuste explicado, y un archivo legible."
+  reglages_lead: "En las preferencias de VYRON (Ctrl+,), cada ajuste dice para qué sirve y muestra su clave. Cambia uno aquí: al lado se escribe el archivo config.toml, que solo guarda lo que difiere de los valores por defecto."
+  reglages_points: ["Una búsqueda en todos los ajustes, por nombre, explicación o clave" "Los ajustes más usados reunidos arriba" "Un archivo TOML corto, que se puede leer, compartir y versionar" "Un proyecto puede tener sus propios ajustes en .vyron/settings.toml"]
+  reglages: {
+    label: "Preferencias de VYRON"
+    titre: "Preferencias"
+    recherche: "Buscar un ajuste"
+    rubriques: ["Más usados" "Apariencia" "Editor" "Archivos" "Explorador" "Comodidad"]
+    langues: ["" "fr" "en" "es"]
+    noms_langues: ["Idioma del sistema" "Français" "English" "Español"]
+    aucun: "Ningún ajuste coincide."
+    retablir: "Valor por defecto"
+    moins: "Disminuir"
+    plus: "Aumentar"
+    fichier: "config.toml"
+    aucun_change: "Nada cambiado"
+    un_change: "1 ajuste cambiado"
+    n_changes: "\{n} ajustes cambiados"
+    tout: "Restablecer todo"
+    vide: "# Nada ha cambiado: el archivo queda vacío."
+    ou: "El archivo está en ~/.config/vyron en Linux, ~/Library/Application Support/dev.vyron.VYRON en macOS y %APPDATA%\\vyron\\VYRON en Windows. Quitar una línea devuelve el valor por defecto."
+    reglages: [
+      {cle: "appearance.theme" rubrique: 1 titre: "Tema" aide: "Los colores de la interfaz y del editor." sorte: "fixe" defaut: 0 min: 0 max: 0 pas: 0 div: 1 flottant: false fixe: "\"VYRON Dark\"" courant: true}
+      {cle: "appearance.locale" rubrique: 1 titre: "Idioma de la interfaz" aide: "El idioma de la interfaz; el del sistema por defecto." sorte: "choix" defaut: 0 min: 0 max: 3 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "appearance.ui_scale" rubrique: 1 titre: "Tamaño de la interfaz" aide: "El tamaño de toda la interfaz." sorte: "nombre" defaut: 100 min: 50 max: 300 pas: 5 div: 100 flottant: true fixe: "" courant: true}
+      {cle: "appearance.editor_font_size" rubrique: 1 titre: "Tamaño del texto del editor" aide: "El tamaño del texto del editor, en puntos." sorte: "nombre" defaut: 14 min: 8 max: 48 pas: 1 div: 1 flottant: true fixe: "" courant: true}
+      {cle: "editor.tab_size" rubrique: 2 titre: "Ancho de tabulación" aide: "El ancho de una tabulación, en espacios." sorte: "nombre" defaut: 4 min: 1 max: 16 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.insert_spaces" rubrique: 2 titre: "Insertar espacios" aide: "Tab inserta espacios en lugar de una tabulación." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.line_numbers" rubrique: 2 titre: "Números de línea" aide: "Los números de línea en el margen." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_current_line" rubrique: 2 titre: "Resaltar la línea actual" aide: "Resalta la línea del cursor." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.cursor_blink" rubrique: 2 titre: "Cursor parpadeante" aide: "El cursor del editor parpadea." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.minimap" rubrique: 2 titre: "Minimapa" aide: "Todo el archivo en pequeño, a la derecha, con el nombre de sus secciones (// #region, // MARK:). Un clic lleva allí." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.indent_guides" rubrique: 2 titre: "Guías de sangría" aide: "Líneas verticales en cada nivel de sangría." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.smooth_caret" rubrique: 2 titre: "Cursor fluido" aide: "El cursor se desliza hasta su nuevo lugar." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "editor.match_brackets" rubrique: 2 titre: "Paréntesis emparejados" aide: "Un marco alrededor del paréntesis del cursor y del que le corresponde." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Apariciones de la palabra" aide: "Los demás lugares de la palabra bajo el cursor se iluminan." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.auto_close" rubrique: 2 titre: "Cerrar los pares" aide: "Paréntesis, corchetes, llaves y comillas se cierran solos; una selección queda envuelta." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.inline_problems" rubrique: 2 titre: "Problemas al final de la línea" aide: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.large_file_mb" rubrique: 3 titre: "Tamaño máximo de un archivo (MB)" aide: "Por encima, un archivo no se abre como texto." sorte: "nombre" defaut: 64 min: 1 max: 4096 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.insert_final_newline" rubrique: 3 titre: "Salto de línea final al guardar" aide: "Termina el archivo con un salto de línea al guardar." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.trim_trailing_whitespace" rubrique: 3 titre: "Quitar los espacios al final de línea" aide: "Quita los espacios al final de las líneas al guardar." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "files.exclude" rubrique: 3 titre: "Ocultos en el explorador" aide: "Nombres ocultos en el explorador, uno por línea; * y ? son comodines." sorte: "fixe" defaut: 0 min: 0 max: 0 pas: 0 div: 1 flottant: false fixe: "[\".git\", \"target\", \"node_modules\", \".DS_Store\", \"__pycache__\", \"*.vyron-tmp\"]" courant: true}
+      {cle: "explorer.file_nesting.enabled" rubrique: 4 titre: "Anidamiento de archivos" aide: "Coloca los archivos relacionados bajo su padre: Cargo.lock bajo Cargo.toml, main.js bajo main.ts." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "explorer.file_nesting.expand" rubrique: 4 titre: "Desplegar los archivos anidados" aide: "Muestra los archivos anidados en cuanto se abre una carpeta." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "comfort.break_every" rubrique: 5 titre: "Pausa cada" aide: "Minutos de trabajo antes de que VYRON proponga una pausa; 0: nunca." sorte: "nombre" defaut: 50 min: 0 max: 480 pas: 5 div: 1 flottant: false fixe: "" courant: true}
+      {cle: "comfort.break_length" rubrique: 5 titre: "Duración de la pausa" aide: "En minutos." sorte: "nombre" defaut: 5 min: 1 max: 120 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "comfort.eye_rest" rubrique: 5 titre: "Descanso visual" aide: "Cada 20 minutos, un aviso discreto: mirar a lo lejos durante 20 segundos." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+    ]
+  }
+  nouveautes: [
+    {icone: "telecharger" titre: "Versión de prueba" texte: "Linux, Windows y macOS, compilada con cada cambio." chemin: "/download" ancre: "essayer"}
+    {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en 468 ms, y un límite claro." chemin: "/performance" ancre: "taille"}
+    {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." chemin: "/features" ancre: "comprendre"}
+    {icone: "curseur" titre: "Varios cursores" texte: "Ctrl+D, Alt+clic: escribir en diez sitios a la vez." chemin: "/features" ancre: "editeur"}
+    {icone: "branche" titre: "Git en el margen" texte: "Cada cambio marcado, el antes y el después, deshacer." chemin: "/tools" ancre: "git-marge"}
+    {icone: "livre" titre: "Guía F1" texte: "Ocho temas y todos los atajos, con un buscador." chemin: "/faq" ancre: "guide"}
+  ]
   feuille: {
     label: "Hoja de ruta interactiva"
     phase: "Fase"
     terminee: "Terminada"
     en_cours: "En curso"
-    fait: "Ya en VYRON"
     a_venir: "Próximamente"
     rapproche: "Lo que acerca a la primera versión"
     prepare: "Esta fase prepara las siguientes: sus criterios se cumplen más adelante."
@@ -491,6 +928,52 @@ es = {
     suivante: "Siguiente"
     lecture: "▶ Recorrer"
     pause: "❚❚ Pausa"
+  }
+  apercu_eyebrow: "Fase 1 en curso"
+  apercu_titre: "Los cimientos ya funcionan."
+  apercu_lead: "Una captura real de VYRON hoy, no una maqueta: nueve crates de Rust, una ventana egui, el motor de edición propio de VYRON y rust-analyzer, que subraya los errores y propone lo que sigue."
+  apercu_img: "vyron-editor-es"
+  apercu_alt: "Captura de pantalla de VYRON: el explorador del proyecto factures a la izquierda, el archivo main.rs en el editor. Tras «lignes.», la lista de sugerencias de rust-analyzer está abierta (len, last, leak…) con la documentación de len al lado; un error está subrayado con una ondulación roja y su mensaje aparece al final de la línea; el margen muestra en verde las líneas añadidas desde el último commit."
+  apercu_legende: "VYRON 0.1 en Linux, tema VYRON Dark, fuente JetBrains Mono, rust-analyzer en marcha."
+  apercu_points: ["Abrir una carpeta o archivos, también arrastrando" "36 tipos de colores para 23 lenguajes, minimapa con el nombre de las secciones, guías de sangría" "Editar, deshacer, rehacer; pares que se cierran solos, paréntesis emparejados, apariciones de la palabra bajo el cursor" "Ir al archivo (Ctrl+P), ir a la línea, buscar y reemplazar, buscar en todo el proyecto" "Comentar, duplicar, subir, bajar y eliminar líneas" "Guardar sin dejar nunca un archivo a medio escribir; cada archivo conserva su codificación y sus finales de línea" "Modo concentración, pausas sugeridas y descanso de la vista" "Paleta de comandos, preferencias con búsqueda, 35 temas, tres idiomas" "Varios cursores: Ctrl+D añade la siguiente aparición, Alt+clic coloca un cursor" "Git en el editor: líneas modificadas en el margen, estado de los archivos, diferencias" "Terminal integrada" "Servidores de lenguaje: errores en directo, sugerencias, ir a la definición, renombrar en todas partes" "Ayuda en todas partes: guía F1, todos los atajos, consejos" "Probado en cada envío, compilado para Linux, Windows y macOS"]
+  galerie_eyebrow: "En imágenes"
+  galerie_titre: "Lo que VYRON ya hace."
+  galerie_lead: "Cuatro capturas reales de la versión actual, sobre un pequeño proyecto Rust de facturas."
+  galerie: {
+    label: "Capturas de pantalla de VYRON"
+    carrousel: "carrusel"
+    choisir: "Elegir una captura"
+    precedente: "Captura anterior"
+    suivante: "Captura siguiente"
+    images: [
+      {titre: "Git en el margen" legende: "Barra verde: líneas añadidas, azul: líneas cambiadas, triángulo rojo: una línea eliminada. Un clic en una marca muestra lo que había en el último commit, y puede deshacerlo. A la izquierda, la vista Git y su commit." alt: "Captura de pantalla de VYRON: la vista Git a la izquierda con el archivo main.rs modificado y el botón «Confirmar todo»; en el editor, barras verdes y azules y un triángulo rojo en el margen, y una ventana abierta sobre una línea modificada, que muestra su contenido en el último commit con los botones «Deshacer este cambio» y «Todas las diferencias del archivo»." src: "/static/img/galerie-git-es-1280.webp" srcset: "/static/img/galerie-git-es-720.webp 720w, /static/img/galerie-git-es-1280.webp 1280w"}
+      {titre: "Terminal integrado" legende: "Ctrl+` abre el shell en la carpeta del proyecto: cargo run compila y ejecuta el programa sin salir del editor." alt: "Captura de pantalla de VYRON: el archivo main.rs arriba y, abajo, el terminal integrado donde cargo run ha compilado el proyecto de facturas y mostrado «À payer : 522 €»." src: "/static/img/galerie-terminal-es-1280.webp" srcset: "/static/img/galerie-terminal-es-720.webp 720w, /static/img/galerie-terminal-es-1280.webp 1280w"}
+      {titre: "Cuatro cursores" legende: "Ctrl+D cuatro veces sobre la palabra Ligne, luego «Article» escrito una sola vez: se escribe en las cuatro líneas. La barra de estado cuenta los cursores." alt: "Captura de pantalla de VYRON: cuatro líneas seguidas donde la misma palabra Article acaba de escribirse con cuatro cursores a la vez; la barra de estado indica «4 cursores»." src: "/static/img/galerie-curseurs-es-1280.webp" srcset: "/static/img/galerie-curseurs-es-720.webp 720w, /static/img/galerie-curseurs-es-1280.webp 1280w"}
+      {titre: "La guía F1" legende: "Ocho temas, cada acción con su atajo y un botón «Probar» para probarla enseguida." alt: "Captura de pantalla de VYRON: la ventana de la guía abierta con F1, con la lista de temas a la izquierda y, para el tema Primeros pasos, una explicación y seis acciones con su atajo y un botón Probar." src: "/static/img/galerie-guide-es-1280.webp" srcset: "/static/img/galerie-guide-es-720.webp 720w, /static/img/galerie-guide-es-1280.webp 1280w"}
+    ]
+  }
+  confort_eyebrow: "Confort · Concentración · Colores"
+  confort_titre: "Una interfaz hecha para tus jornadas largas."
+  confort_lead: "Pasamos horas frente a la pantalla: VYRON está pensado para que esas horas cansen menos. Un editor independiente, que no depende de ningún otro programa."
+  confort_alt: "Captura de pantalla del modo concentración de VYRON: solo queda el código, en una columna centrada, con el nombre del archivo arriba y el minimapa a la derecha; los comentarios de documentación van en cursiva, los nombres de tipos en turquesa, la palabra TODO en amarillo."
+  confort_legende: "El modo concentración (Ctrl+Alt+Z): solo queda el código."
+  confort_points: ["Islas con esquinas redondeadas sobre un fondo más oscuro: solo destaca el código" "Modo concentración: una columna centrada, sin barras ni paneles" "Una pausa sugerida cada 50 minutos, con un círculo de respiración" "Cada 20 minutos, un aviso para mirar a lo lejos y descansar la vista" "VYRON Ember, un tema cálido con poca luz azul para la noche, VYRON Contraste para los ojos que lo necesitan y VYRON Prisme para los ojos daltónicos" "El tema se elige desde la pantalla de bienvenida"]
+  couleurs_titre: "36 tipos de colores, no solo palabras clave."
+  couleurs_lead: "Cada tema puede cambiar cada uno de ellos en su tabla [syntax]."
+  pause: {
+    label: "Las pausas de VYRON, para probar"
+    intervalle: "Una pausa cada"
+    duree: "Durante"
+    pauses: "pausas en una jornada de 8 h"
+    repos: "de descanso para el cuerpo"
+    yeux: "avisos para mirar a lo lejos"
+    invite: "Una pausa de 20 segundos, como en VYRON."
+    essayer: "Probar una pausa"
+    inspirez: "Inspira…"
+    expirez: "Exhala…"
+    reprendre: "Reanudar"
+    fin: "Pausa terminada: bienvenido de nuevo al código."
+    note: "En VYRON, estos ajustes están en Preferencias → Comodidad; un rato sin tocar nada también cuenta como pausa."
   }
   budget_eyebrow: "Un fotograma, una pulsación"
   budget_titre: "Cada pulsación cabe en un fotograma."
@@ -507,14 +990,14 @@ es = {
     tient: "La pulsación cabe en el fotograma."
     deborde: "La pulsación se sale del fotograma."
     marge: "margen"
-    perdues: "fotograma(s) perdido(s)"
+    perdues: "fotogramas perdidos:"
     taper: "Pulsar una tecla"
     note: "Órdenes de magnitud ilustrativos, para mostrar el principio: son objetivos, no mediciones."
   }
   timeline_eyebrow: "Code Timeline"
   timeline_titre: "Viaja atrás en la historia de un archivo."
   timeline_lead: "Desliza el control o pulsa reproducir: cada commit muestra lo que añadió y quitó, y las barras cuentan cómo creció el archivo."
-  timeline: {label: "Code Timeline de demostración" version: "Versión" curseur: "Versión del archivo" il_y_a: "hace" jours: "días" hier: "ayer" avant: "Antes" apres: "Después" lecture: "▶ Reproducir la historia" pause: "❚❚ Pausa"}
+  timeline: {label: "Code Timeline de demostración" version: "Versión" curseur: "Versión del archivo" il_y_a: "hace" jours: "días" hier: "ayer" avant: "Antes" apres: "Después" lecture: "▶ Reproducir el historial" pause: "❚❚ Pausa"}
   gestionnaire_eyebrow: "Tu turno"
   gestionnaire_titre: "Instala, permite, rechaza."
   gestionnaire_lead: "Un gestor de extensiones para probar, escrito en Rythme: la firma se verifica al instalar, y el sandbox bloquea todo lo que no hayas permitido."

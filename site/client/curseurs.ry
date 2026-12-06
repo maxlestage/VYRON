@@ -1,0 +1,144 @@
+# Several carets, as in the editor of VYRON: Ctrl+D adds a caret on the next
+# occurrence of the name under the caret, Ctrl+Shift+L on all of them,
+# Alt+click (here: touching a name) adds or removes one, and what is typed
+# is written at every caret at once. Escape goes back to one caret.
+
+type Message = Suivante | Toutes | UnSeul | Clic(pos) | Saisie(texte) | Touche(nom) | Valider | Rendre
+
+fn _depart(lignes mot) = match get(endroits(lignes mot) 0)
+  Some(o) -> [o]
+  None -> []
+end
+
+fn init(props) = {
+  t: props.textes
+  lignes: props.textes.code
+  mot: props.textes.mot
+  sel: _depart(props.textes.code props.textes.mot)
+  saisie: ""
+  note: None
+}
+
+fn _sorte(c) = if is_letter(c) or is_digit(c) or c == "_" then "w" else if c == " " then "e" else "p"
+
+# A line in pieces: [kind text start], kind among w (a word), e (spaces),
+# p (the rest) and c (a comment, to the end of the line).
+fn morceaux(ligne) = ligne.chars.enumerate.fold([]) { |acc [i c]|
+  n = len(acc)
+  dernier = if n > 0 then acc[n - 1] else ["" "" 0]
+  if dernier[0] == "c" then acc.take(n - 1) + [["c" dernier[1] + c dernier[2]]]
+  else if c == "/" and dernier[1] == "/" then acc.take(n - 1) + [["c" "//" dernier[2]]]
+  else do
+    s = _sorte(c)
+    if n > 0 and s != "p" and dernier[0] == s then acc.take(n - 1) + [[s dernier[1] + c dernier[2]]]
+    else acc + [[s c i]]
+  end
+}
+
+_mots_cles = ["fn" "let" "mut" "if" "else" "return" "as" "for" "in"]
+_types = ["f64" "u32" "i32" "bool" "String"]
+
+fn _nom(texte) = not is_digit(slice(texte 0 1)) and not _mots_cles.contains(texte) and not _types.contains(texte)
+
+# Every place where a name is written: [line start].
+fn endroits(lignes mot) = lignes.enumerate.fold([]) { |acc [k l]|
+  acc + morceaux(l).filter { |[s x _]| s == "w" and x == mot }.map { |[_ _ d]| [k d] }
+}
+
+fn _avant(a b) = a[0] < b[0] or (a[0] == b[0] and a[1] < b[1])
+
+fn _valide(mot) = len(mot) > 0 and _nom(mot) and mot.chars.all { |c| _sorte(c) == "w" }
+
+fn _ecrire(etat neuf) = do
+  ecart = len(neuf) - len(etat.mot)
+  lignes = etat.lignes.enumerate.map { |[k l]|
+    morceaux(l).fold("") { |acc [s x d]| acc + (if s == "w" and etat.sel.contains([k d]) then neuf else x) }
+  }
+  sel = etat.sel.map { |[k d]| [k d + ecart * len(etat.sel.filter { |[k2 d2]| k2 == k and d2 < d })] }
+  {..etat lignes: lignes mot: neuf sel: sel saisie: "" note: Some("✓ " + (etat.t.fait |> replace("\{n}" text(len(sel)))))}
+end
+
+fn update(etat message) = match message
+  Suivante -> do
+    reste = endroits(etat.lignes etat.mot).filter { |o| not etat.sel.contains(o) }
+    if len(reste) == 0 then {..etat note: Some(etat.t.deja)}
+    else do
+      dernier = etat.sel[len(etat.sel) - 1]
+      apres = reste.filter { |o| _avant(dernier o) }
+      suivant = if len(apres) > 0 then apres[0] else reste[0]
+      {..etat sel: etat.sel + [suivant] note: None}
+    end
+  end
+  Toutes -> {..etat sel: endroits(etat.lignes etat.mot) note: None}
+  UnSeul -> {..etat sel: etat.sel.take(1) saisie: "" note: None}
+  Clic(pos) -> do
+    k = pos[0]
+    d = pos[1]
+    x = pos[2]
+    if x != etat.mot then {..etat mot: x sel: [[k d]] saisie: "" note: None}
+    else if etat.sel.contains([k d]) then
+      (if len(etat.sel) > 1 then {..etat sel: etat.sel.filter { |o| o != [k d] } note: None} else etat)
+    else {..etat sel: etat.sel + [[k d]] note: None}
+  end
+  Saisie(texte) -> {..etat saisie: texte note: None}
+  Touche("Enter") -> update(etat Valider)
+  Touche("Escape") -> update(etat UnSeul)
+  Touche(_) -> etat
+  Valider -> do
+    neuf = trim(etat.saisie)
+    if neuf == "" or neuf == etat.mot then etat
+    else if not _valide(neuf) then {..etat note: Some(etat.t.invalide)}
+    else _ecrire(etat neuf)
+  end
+  Rendre -> init({textes: etat.t})
+end
+
+# ── Drawing ─────────────────────────────────────────────────────────────
+
+fn _morceau(etat k [s x d]) =
+  if s == "w" and _nom(x) then do
+    choisi = etat.sel.contains([k d])
+    vu = if choisi and trim(etat.saisie) != "" then trim(etat.saisie) else x
+    classe = if choisi then "cu-w on" else if x == etat.mot then "cu-w same" else "cu-w"
+    fragment([button({type: "button" class: classe tabindex: "-1" "aria-pressed": (if choisi then "true" else "false") on_click: Clic([k d x])}, [vu])] + (if choisi then [span({class: "cu-caret" "aria-hidden": "true"}, [])] else []))
+  end
+  else if s == "w" and _mots_cles.contains(x) then span({class: "tk-k"}, [x])
+  else if s == "w" and _types.contains(x) then span({class: "tk-t"}, [x])
+  else if s == "w" then span({class: "tk-n"}, [x])
+  else if s == "c" then span({class: "tk-c"}, [x])
+  else x
+
+fn _ligne(etat k ligne) = div({class: "ch-line"}, [
+  span({class: "ch-num" "aria-hidden": "true"}, ["{k + 1}"])
+  h("code", morceaux(ligne).map { |m| _morceau(etat k m) })
+])
+
+fn _touche(touches texte message) = button({type: "button" class: "ch-act" on_click: message}, touches.map { |x| h("kbd", [x]) } + [" " texte])
+
+fn view(etat) = do
+  t = etat.t
+  div({class: "chercher curseurs" role: "group" "aria-label": t.label}, [
+    div({class: "ch-bar"}, [
+      div({class: "ch-row"}, [
+        _touche(["Ctrl" "D"] t.suivante Suivante)
+        _touche(["Ctrl" t.maj "L"] t.toutes Toutes)
+        _touche([t.echap] t.un_seul UnSeul)
+        span({class: "ch-count cu-count" role: "status"}, [t.compte |> replace("\{n}" text(len(etat.sel)))])
+      ])
+      div({class: "ch-row"}, [
+        h("input" {type: "text" class: "ch-field" value: etat.saisie placeholder: t.ecrire "aria-label": t.ecrire autocomplete: "off" autocapitalize: "off" spellcheck: "false" on_input: Saisie on_keydown: Touche})
+        button({type: "button" class: "ch-act" on_click: Valider}, [t.valider])
+      ])
+    ])
+    div({class: "ch-code" "aria-label": t.code_label}, etat.lignes.enumerate.map { |[k l]| _ligne(etat k l) })
+    div({class: "ch-foot"}, [
+      match etat.note
+        Some(texte) -> span({role: "status"}, [texte])
+        None -> span([t.aide])
+      end
+      button({type: "button" class: "ch-reset" on_click: Rendre}, [t.rendre])
+    ])
+  ])
+end
+
+component = {name: "curseurs" init update view}

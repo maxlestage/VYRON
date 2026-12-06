@@ -19,7 +19,7 @@ fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
   ])
   div({class: "wrap hero-inner"}, [
     a({class: "badge" href: textes.lien(lang "/roadmap")}, [span({class: "badge-tag"}, [span({class: "pulse-dot"}, []) t.badge]) span([t.badge_texte]) icones.fleche])
-    p({class: "hero-over"}, [span({class: "typing"}, [t.hero_sur])])
+    p({class: "hero-over"}, [span({class: "typing" style: {"--n": len(t.hero_sur)}}, [t.hero_sur])])
     h1({class: "hero-title" id: "titre-heros"}, [
       span({class: "sr-only"}, ["VYRON — Code without limits."])
       span({class: "letters" "aria-hidden": "true" "data-text": "VYRON"} chars("VYRON").enumerate.map { |[i c]| span({style: {"--i": i}}, [c]) })
@@ -78,7 +78,7 @@ fn explorer(lang) = do
   ])
 end
 
-## Where VYRON stands: ten segments, done, being built or to come.
+## Where VYRON stands: ten segments, the first one being built.
 fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby": "titre-avancement"}, [
   div({class: "wrap"}, [
     a({class: "pb-card reveal" href: textes.lien(lang "/roadmap")}, [
@@ -87,13 +87,36 @@ fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby
         h2({class: "pb-title" id: "titre-avancement"}, [t.road_titre])
       ])
       ol({class: "pb-bar"} t.phases.enumerate.map { |[i [titre _]]|
-        e = textes.etats[i]
-        li({class: "pb-seg" + (if e == 2 then " done" else if e == 1 then " now" else "") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [text(i + 1) " · " titre])])
+        li({class: (if i == 0 then "pb-seg now" else "pb-seg") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [span({class: "pb-num"}, [text(i + 1)]) span({class: "pb-sep"}, [" · "]) titre])])
       })
       span({class: "pb-go"}, [t.road_eyebrow icones.fleche])
     ])
   ])
 ])
+
+## What VYRON has just learned, each with its demo on the site.
+fn nouveautes(lang) = do
+  c = contenu.contenu(lang)
+  section({class: "section section-news" id: "nouveautes" "aria-labelledby": "titre-nouveautes"}, [
+    div({class: "wrap"}, [
+      div({class: "section-intro center"}, [
+        span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.nouv_eyebrow])
+        h2({class: "section-title reveal" id: "titre-nouveautes" style: {"--i": 1}}, [c.nouv_titre])
+        p({class: "section-lead reveal" style: {"--i": 2}}, [c.nouv_lead])
+      ])
+      ul({class: "news-grid"} c.nouveautes.enumerate.map { |[i n]|
+        li({class: "reveal" style: {"--i": i}}, [
+          a({class: "news-card" href: textes.lien(lang n.chemin) + "#" + n.ancre}, [
+            span({class: "card-icon" "aria-hidden": "true"}, [icones.icone(n.icone)])
+            strong({class: "news-name"}, [n.titre])
+            span({class: "news-text"}, [n.texte])
+            span({class: "news-go"}, [c.nouv_essayer icones.fleche])
+          ])
+        ])
+      })
+    ])
+  ])
+end
 
 ## The page, in a language.
 fn page_accueil(lang) = do
@@ -116,6 +139,7 @@ fn page_accueil(lang) = do
     sections.vision(t)
     explorer(lang)
     avancement(t lang)
+    nouveautes(lang)
     sections.final(t)
   ])
 end
