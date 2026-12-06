@@ -60,6 +60,8 @@ pub const LOGS: &str = "\u{EB9D}";
 pub const TABLE: &str = "\u{EBB7}";
 /// Variables (`variable-group`): Env Inspector.
 pub const VARIABLES: &str = "\u{EBB8}";
+/// A beaker (`beaker`): Code Playground.
+pub const BEAKER: &str = "\u{EA79}";
 /// A calendar (`calendar`): Work Journal.
 pub const CALENDAR: &str = "\u{EAB0}";
 /// A regular expression (`regex`): Regex Lab.

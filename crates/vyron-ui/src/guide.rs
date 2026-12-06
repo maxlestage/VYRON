@@ -270,6 +270,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowWorkJournal],
     },
     Topic {
+        icon: icons::BEAKER,
+        title: |t| t.pg_title,
+        intro: |t| t.gi_code_playground,
+        commands: &[C::ShowCodePlayground],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

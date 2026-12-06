@@ -3824,3 +3824,76 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     h.get_by_label("Start the app");
     assert!(h.query_by_label("src/app.rs").is_none());
 }
+
+#[test]
+fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
+    let shell = vyron_insight::playground::runner(vyron_core::Language::Shell).unwrap();
+    if vyron_insight::playground::available(shell).is_none() {
+        return;
+    }
+    let dir = temp("playground");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("hello.sh"),
+        "echo \"hello $(cat)\"\necho oops >&2\nexit 2\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    h.state_mut().open_path(root.join("hello.sh"));
+    settle(&mut h);
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run();
+        while h.state().playground.running() && start.elapsed() < std::time::Duration::from_secs(20)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    // Nothing selected: the language of the file, and its example.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
+    h.run();
+    assert!(h.state().playground.open);
+    assert_eq!(h.state().playground.language, vyron_core::Language::Shell);
+    assert_eq!(h.state().playground.code, shell.example);
+    h.get_by_label("Ctrl+Enter runs the code.");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    wait(&mut h);
+    h.get_by_label("rope 4\ncaret 5\ncursor 6");
+    h.get_by_label_contains("Exit code 0 · ");
+    // Closed, then opened again with the whole file selected.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
+    h.run();
+    assert!(!h.state().playground.open);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
+    h.run();
+    assert!(
+        h.state()
+            .playground
+            .code
+            .starts_with("echo \"hello $(cat)\"")
+    );
+    h.get_by_label("Taken from the selection in hello.sh.");
+    h.state_mut().playground.input = "Ada".into();
+    h.get_by_label("Run").click();
+    wait(&mut h);
+    h.get_by_label("hello Ada");
+    h.get_by_label("oops");
+    h.get_all_by_label_contains("Exit code 2 · ")
+        .next()
+        .unwrap();
+    h.get_by_label("Last runs");
+    // Opened in a tab, in its language.
+    h.get_by_label("Open in a tab").click();
+    h.run();
+    assert!(!h.state().playground.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.buffer.text().starts_with("echo \"hello $(cat)\""));
+    assert_eq!(doc.language, vyron_core::Language::Shell);
+}

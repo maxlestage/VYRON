@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 148],
+    pub commands: [&'static str; 149],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2048,6 +2048,68 @@ pub struct Strings {
     pub jn_weekdays: &'static str,
     /// The day of today.
     pub jn_today: &'static str,
+    /// The title of the Code Playground.
+    pub cp_title: &'static str,
+    /// Under its title: the language, the program that runs it.
+    pub cp_summary: &'static str,
+    /// What the Code Playground does.
+    pub cp_intro: &'static str,
+    /// The choice of the language.
+    pub cp_language: &'static str,
+    /// The button that runs the code.
+    pub cp_run: &'static str,
+    /// The button that stops the code running.
+    pub cp_stop: &'static str,
+    /// Whether the code runs again after each change.
+    pub cp_live: &'static str,
+    /// The longest a run may take.
+    pub cp_limit: &'static str,
+    /// The title of what the program reads.
+    pub cp_input: &'static str,
+    /// The field of what the program reads.
+    pub cp_input_hint: &'static str,
+    /// The title of what the program printed.
+    pub cp_output: &'static str,
+    /// The title of what it printed as errors.
+    pub cp_errors: &'static str,
+    /// When the program printed nothing.
+    pub cp_nothing_printed: &'static str,
+    /// Before the first run: the shortcut that runs.
+    pub cp_press_run: &'static str,
+    /// While the code runs.
+    pub cp_running: &'static str,
+    /// How a run ended: its exit code, how long it ran.
+    pub cp_exited: &'static str,
+    /// How long it took to compile.
+    pub cp_compiled: &'static str,
+    /// When the compiler refused the code.
+    pub cp_not_compiled: &'static str,
+    /// When the run took too long.
+    pub cp_timed_out: &'static str,
+    /// When the run was stopped.
+    pub cp_stopped: &'static str,
+    /// When the program could not be started.
+    pub cp_not_started: &'static str,
+    /// When no program runs the language.
+    pub cp_missing: &'static str,
+    /// Next to a language that cannot run.
+    pub cp_not_installed: &'static str,
+    /// The button that puts the example back.
+    pub cp_example: &'static str,
+    /// The button that opens the code in a tab.
+    pub cp_open_tab: &'static str,
+    /// The button that copies the output.
+    pub cp_copy_output: &'static str,
+    /// The title of the last runs.
+    pub cp_runs: &'static str,
+    /// The lines an error points at.
+    pub cp_error_lines: &'static str,
+    /// When the code was taken from the editor.
+    pub cp_from_selection: &'static str,
+    /// A time in milliseconds.
+    pub cp_ms: &'static str,
+    /// A time in seconds.
+    pub cp_secs: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -2072,6 +2134,8 @@ pub struct Strings {
     pub gi_env_inspector: &'static str,
     /// The guide: the Work Journal.
     pub gi_work_journal: &'static str,
+    /// The guide: the Code Playground.
+    pub gi_code_playground: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2451,6 +2515,7 @@ pub static FR: Strings = Strings {
         "Data Viewer : les CSV et JSON en tableaux",
         "Env Inspector : les .env comparés au code",
         "Work Journal : vos journées de travail",
+        "Code Playground : essayer du code tout de suite",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3578,6 +3643,37 @@ Alt+Maj+glisser : sélection en colonne
     jn_forgotten: "Le journal est effacé.",
     jn_weekdays: "lun.,mar.,mer.,jeu.,ven.,sam.,dim.",
     jn_today: "Aujourd'hui",
+    cp_title: "Code Playground",
+    cp_summary: "{} · avec {}",
+    cp_intro: "Essayez un bout de code tout de suite, dans le langage de votre choix, sans créer de projet : il est lancé sur cet ordinateur, et ce qu'il affiche apparaît à droite.",
+    cp_language: "Langage",
+    cp_run: "Lancer",
+    cp_stop: "Arrêter",
+    cp_live: "Relancer à chaque modification",
+    cp_limit: "Durée maximale",
+    cp_input: "Entrée (stdin)",
+    cp_input_hint: "Ce que le programme lira…",
+    cp_output: "Sortie",
+    cp_errors: "Erreurs",
+    cp_nothing_printed: "Le programme n'a rien affiché.",
+    cp_press_run: "{} lance le code.",
+    cp_running: "En cours…",
+    cp_exited: "Code de sortie {} · {}",
+    cp_compiled: "compilé en {}",
+    cp_not_compiled: "Le compilateur a refusé le code.",
+    cp_timed_out: "Arrêté au bout de {} : trop long.",
+    cp_stopped: "Arrêté.",
+    cp_not_started: "Impossible de lancer {} : {}",
+    cp_missing: "{} n'est pas installé sur cet ordinateur : il faut l'un de ces programmes : {}.",
+    cp_not_installed: "pas installé",
+    cp_example: "Exemple",
+    cp_open_tab: "Ouvrir dans un onglet",
+    cp_copy_output: "Copier la sortie",
+    cp_runs: "Dernières exécutions",
+    cp_error_lines: "Lignes en cause : {}",
+    cp_from_selection: "Repris de la sélection de {}.",
+    cp_ms: "{} ms",
+    cp_secs: "{} s",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3590,6 +3686,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_data_viewer: "Data Viewer montre un fichier CSV, TSV, JSON ou JSON Lines comme un tableau : séparateur et en-tête devinés, colonnes typées (nombres, dates, oui/non, texte). Cliquez le nom d'une colonne pour la trier (les nombres comme des nombres) et voir ce qu'elle contient : cellules remplies, valeurs différentes, étendue, moyenne, répartition et valeurs les plus fréquentes. Filtrez les lignes par texte, cliquez une cellule pour la lire en entier. Le JSON qui n'est pas un tableau s'affiche en arbre, chaque valeur avec son chemin. Ouvrez-le avec Ctrl+Alt+D.",
     gi_env_inspector: "Env Inspector met les fichiers .env du projet côte à côte et les compare au code : chaque clé avec sa valeur dans chaque fichier (les secrets masqués), et où le code la lit — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose et scripts. Il signale les clés de l'exemple qui manquent à un fichier (et les ajoute), celles que le code lit sans qu'aucun fichier ne les définisse, celles qui ne servent plus, les références à des variables inconnues, les lignes illisibles, et surtout un .env que Git validerait (et l'ajoute à .gitignore). Ouvrez-le avec Ctrl+Alt+V.",
     gi_work_journal: "Work Journal tient le journal de vos journées, sans rien envoyer nulle part : chaque minute passée à modifier un fichier, chaque enregistrement, chaque tâche lancée, vos notes, et vos commits de Git. Il montre les quatre dernières semaines, le détail d'un jour, le nombre de jours d'affilée, et prépare le point du jour (ce qui a été fait la dernière fois, et vos notes) à coller dans le canal de l'équipe. Vous pouvez arrêter de noter, ou tout effacer, quand vous voulez.",
+    gi_code_playground: "Code Playground essaie un bout de code tout de suite, sans créer de projet ni de fichier : Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart ou Rythme, avec le programme déjà installé sur l'ordinateur. Mod+Entrée le lance ; la sortie, les erreurs, le code de sortie et la durée s'affichent à côté, et les lignes en cause sont surlignées dans le code. Il peut relancer le code à chaque modification, lui donner une entrée à lire, l'arrêter s'il dure trop. Ouvert avec du texte sélectionné, il reprend ce texte et son langage. Chaque langage garde son dernier essai d'une fois sur l'autre.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3830,6 +3927,7 @@ pub static EN: Strings = Strings {
         "Data Viewer: CSV and JSON as Tables",
         "Env Inspector: .env Files Checked Against the Code",
         "Work Journal: Your Days of Work",
+        "Code Playground: Try Code at Once",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -4957,6 +5055,37 @@ Escape: back to one caret",
     jn_forgotten: "The journal is erased.",
     jn_weekdays: "Mon,Tue,Wed,Thu,Fri,Sat,Sun",
     jn_today: "Today",
+    cp_title: "Code Playground",
+    cp_summary: "{} · with {}",
+    cp_intro: "Try a piece of code at once, in the language you choose, without making a project: it runs on this computer, and what it prints shows on the right.",
+    cp_language: "Language",
+    cp_run: "Run",
+    cp_stop: "Stop",
+    cp_live: "Run as you type",
+    cp_limit: "Time limit",
+    cp_input: "Input (stdin)",
+    cp_input_hint: "What the program will read…",
+    cp_output: "Output",
+    cp_errors: "Errors",
+    cp_nothing_printed: "The program printed nothing.",
+    cp_press_run: "{} runs the code.",
+    cp_running: "Running…",
+    cp_exited: "Exit code {} · {}",
+    cp_compiled: "compiled in {}",
+    cp_not_compiled: "The compiler refused the code.",
+    cp_timed_out: "Stopped after {}: too long.",
+    cp_stopped: "Stopped.",
+    cp_not_started: "Could not start {}: {}",
+    cp_missing: "{} is not installed on this computer: one of these programs is needed: {}.",
+    cp_not_installed: "not installed",
+    cp_example: "Example",
+    cp_open_tab: "Open in a tab",
+    cp_copy_output: "Copy the output",
+    cp_runs: "Last runs",
+    cp_error_lines: "Lines at fault: {}",
+    cp_from_selection: "Taken from the selection in {}.",
+    cp_ms: "{} ms",
+    cp_secs: "{} s",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -4969,6 +5098,7 @@ Escape: back to one caret",
     gi_data_viewer: "Data Viewer shows a CSV, TSV, JSON or JSON Lines file as a table: separator and header guessed, columns typed (numbers, dates, yes/no, text). Click the name of a column to sort it (numbers as numbers) and see what it holds: cells filled, different values, range, mean, spread and most frequent values. Filter the rows by text, click a cell to read it whole. JSON that is not a table shows as a tree, each value with its path. Open it with Ctrl+Alt+D.",
     gi_env_inspector: "Env Inspector puts the .env files of the project side by side and compares them with the code: each key with its value in each file (secrets masked), and where the code reads it — in JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose and scripts. It points out the keys of the example a file lacks (and adds them), those the code reads that no file defines, those no longer used, references to unknown variables, unreadable lines, and above all a .env Git would commit (and adds it to .gitignore). Open it with Ctrl+Alt+V.",
     gi_work_journal: "The Work Journal keeps the diary of your days, sending nothing anywhere: each minute spent changing a file, each save, each task run, your notes, and your Git commits. It shows the last four weeks, the detail of a day, the days in a row, and makes the stand-up (what was done last time, and your notes) to paste in the channel of the team. You can stop recording, or erase it all, whenever you like.",
+    gi_code_playground: "The Code Playground tries a piece of code at once, without making a project or a file: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart or Rythme, with the program already installed on the computer. Mod+Enter runs it; the output, the errors, the exit code and the time it took show beside it, and the lines at fault are marked in the code. It can run the code again after each change, give it input to read, stop it when it runs too long. Opened with text selected, it takes that text and its language. Each language keeps its last try from one time to the next.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -5209,6 +5339,7 @@ pub static ES: Strings = Strings {
         "Data Viewer: CSV y JSON como tablas",
         "Env Inspector: los .env comparados con el código",
         "Work Journal: tus días de trabajo",
+        "Code Playground: probar código al instante",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -6336,6 +6467,37 @@ Esc: volver a un solo cursor",
     jn_forgotten: "El diario está borrado.",
     jn_weekdays: "lun.,mar.,mié.,jue.,vie.,sáb.,dom.",
     jn_today: "Hoy",
+    cp_title: "Code Playground",
+    cp_summary: "{} · con {}",
+    cp_intro: "Prueba un trozo de código al instante, en el lenguaje que elijas, sin crear un proyecto: se ejecuta en este ordenador, y lo que muestra aparece a la derecha.",
+    cp_language: "Lenguaje",
+    cp_run: "Ejecutar",
+    cp_stop: "Detener",
+    cp_live: "Ejecutar mientras escribes",
+    cp_limit: "Tiempo máximo",
+    cp_input: "Entrada (stdin)",
+    cp_input_hint: "Lo que leerá el programa…",
+    cp_output: "Salida",
+    cp_errors: "Errores",
+    cp_nothing_printed: "El programa no mostró nada.",
+    cp_press_run: "{} ejecuta el código.",
+    cp_running: "En ejecución…",
+    cp_exited: "Código de salida {} · {}",
+    cp_compiled: "compilado en {}",
+    cp_not_compiled: "El compilador rechazó el código.",
+    cp_timed_out: "Detenido tras {}: demasiado largo.",
+    cp_stopped: "Detenido.",
+    cp_not_started: "No se pudo iniciar {}: {}",
+    cp_missing: "{} no está instalado en este ordenador: hace falta uno de estos programas: {}.",
+    cp_not_installed: "no instalado",
+    cp_example: "Ejemplo",
+    cp_open_tab: "Abrir en una pestaña",
+    cp_copy_output: "Copiar la salida",
+    cp_runs: "Últimas ejecuciones",
+    cp_error_lines: "Líneas implicadas: {}",
+    cp_from_selection: "Tomado de la selección de {}.",
+    cp_ms: "{} ms",
+    cp_secs: "{} s",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -6348,6 +6510,7 @@ Esc: volver a un solo cursor",
     gi_data_viewer: "Data Viewer muestra un archivo CSV, TSV, JSON o JSON Lines como una tabla: separador y cabecera adivinados, columnas con tipo (números, fechas, sí/no, texto). Haz clic en el nombre de una columna para ordenarla (los números como números) y ver lo que contiene: celdas llenas, valores distintos, rango, media, distribución y valores más frecuentes. Filtra las filas por texto, haz clic en una celda para leerla entera. El JSON que no es una tabla se muestra como árbol, cada valor con su ruta. Ábrelo con Ctrl+Alt+D.",
     gi_env_inspector: "Env Inspector pone los archivos .env del proyecto lado a lado y los compara con el código: cada clave con su valor en cada archivo (los secretos ocultos), y dónde la lee el código — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose y scripts. Señala las claves del ejemplo que le faltan a un archivo (y las añade), las que lee el código sin que ningún archivo las defina, las que ya no se usan, las referencias a variables desconocidas, las líneas ilegibles y, sobre todo, un .env que Git confirmaría (y lo añade a .gitignore). Ábrelo con Ctrl+Alt+V.",
     gi_work_journal: "Work Journal lleva el diario de tus días, sin enviar nada a ninguna parte: cada minuto dedicado a modificar un archivo, cada guardado, cada tarea lanzada, tus notas y tus commits de Git. Muestra las cuatro últimas semanas, el detalle de un día, los días seguidos, y prepara el resumen del día (lo que se hizo la última vez y tus notas) para pegar en el canal del equipo. Puedes dejar de anotar, o borrarlo todo, cuando quieras.",
+    gi_code_playground: "Code Playground prueba un trozo de código al instante, sin crear un proyecto ni un archivo: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart o Rythme, con el programa ya instalado en el ordenador. Mod+Intro lo ejecuta; la salida, los errores, el código de salida y la duración aparecen al lado, y las líneas implicadas se marcan en el código. Puede volver a ejecutar el código tras cada cambio, darle una entrada que leer, detenerlo si dura demasiado. Abierto con texto seleccionado, toma ese texto y su lenguaje. Cada lenguaje guarda su último intento de una vez para otra.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

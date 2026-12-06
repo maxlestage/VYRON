@@ -209,6 +209,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+A` (o *Herramientas › Work Journal*) lleva el diario de tus días, anotado mientras trabajas y guardado en tu ordenador — no se envía nada a ninguna parte. Cada minuto dedicado a modificar un archivo, cada guardado, cada tarea lanzada, tus notas y tus commits de Git (los firmados con tu dirección, en todas las ramas). Las cuatro últimas semanas se muestran con una barra por día; haz clic en una para ver su tiempo de edición, su primer y su último minuto, los archivos en los que más tiempo pasaste, sus commits, sus tareas y sus notas, con los días seguidos. El resumen del día se escribe solo — lo que hiciste la última vez, y luego hoy con tus notas — listo para pegar en el canal del equipo; *Copiar la semana* da la semana en Markdown. Desmarca *Anotar mi actividad* para parar, u *Olvidarlo todo* para borrarlo.
 
+### Code Playground
+
+`Ctrl+Alt+X` (o *Herramientas › Code Playground*) prueba un trozo de código al instante, sin crear un proyecto ni un archivo — Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart o Rythme, con el programa ya instalado en el ordenador (la lista dice cuáles faltan). `Ctrl+Intro` lo ejecuta: lo que muestra, sus errores, su código de salida y su duración (y el tiempo de compilación) aparecen al lado, y las líneas señaladas por los errores se marcan en el código. Dale una entrada que leer, deja que se vuelva a ejecutar mientras escribes, detenlo si dura demasiado (tiempo máximo a tu elección; los programas que lanzó también se detienen). Abierto con texto seleccionado, toma ese texto y su lenguaje; *Abrir en una pestaña* convierte la prueba en un documento. Cada lenguaje guarda su último intento de una vez para otra.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

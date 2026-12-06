@@ -209,6 +209,10 @@ Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnem
 
 `Ctrl+Alt+A` (ou *Outils › Work Journal*) tient le journal de vos journées, noté pendant que vous travaillez et gardé sur votre ordinateur — rien n'est envoyé nulle part. Chaque minute passée à modifier un fichier, chaque enregistrement, chaque tâche lancée, vos notes, et vos commits de Git (ceux signés de votre adresse, sur toutes les branches). Les quatre dernières semaines s'affichent en une barre par jour ; cliquez-en une pour voir son temps d'édition, sa première et sa dernière minute, les fichiers où vous avez passé le plus de temps, ses commits, ses tâches et ses notes, avec le nombre de jours d'affilée. Le point du jour est écrit pour vous — ce que vous avez fait la dernière fois, puis aujourd'hui avec vos notes — prêt à coller dans le canal de l'équipe ; *Copier la semaine* donne la semaine en Markdown. Décochez *Noter mon activité* pour arrêter, ou *Tout oublier* pour l'effacer.
 
+### Code Playground
+
+`Ctrl+Alt+X` (ou *Outils › Code Playground*) essaie un bout de code tout de suite, sans créer de projet ni de fichier — Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart ou Rythme, avec le programme déjà installé sur l'ordinateur (la liste dit lesquels manquent). `Ctrl+Entrée` le lance : ce qu'il affiche, ses erreurs, son code de sortie et sa durée (et le temps de compilation) s'affichent à côté, et les lignes visées par les erreurs sont surlignées dans le code. Donnez-lui une entrée à lire, laissez-le se relancer à chaque modification, arrêtez-le s'il dure trop (durée maximale au choix ; les programmes qu'il a lancés s'arrêtent aussi). Ouvert avec du texte sélectionné, il reprend ce texte et son langage ; *Ouvrir dans un onglet* fait de l'essai un document. Chaque langage garde son dernier essai d'une fois sur l'autre.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

@@ -226,6 +226,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+A` (or *Tools › Work Journal*) keeps the diary of your days, written down as you work and kept on your computer — nothing is sent anywhere. Each minute spent changing a file, each save, each task run, your notes, and your Git commits (those signed with your address, across every branch). The last four weeks show as a bar a day; click one to see its time of editing, its first and last minute, the files you spent most time on, its commits, its tasks and its notes, with the days in a row. The stand-up is written for you — what you did last time, then today with your notes — ready to paste in the channel of the team; *Copy the week* gives the week in Markdown. Untick *Record my activity* to stop, or *Forget everything* to erase it.
 
+### Code Playground
+
+`Ctrl+Alt+X` (or *Tools › Code Playground*) tries a piece of code at once, without making a project or a file — Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart or Rythme, with the program already installed on the computer (the list says which ones are missing). `Ctrl+Enter` runs it: what it prints, its errors, its exit code and the time it took (and how long it took to compile) show beside it, and the lines the errors point at are marked in the code. Give it input to read, let it run again as you type, stop it when it runs too long (time limit of your choice; the programs it starts stop too). Opened with text selected, it takes that text and its language; *Open in a tab* turns the try into a document. Each language keeps its last try from one time to the next.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

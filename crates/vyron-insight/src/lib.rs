@@ -25,6 +25,8 @@
 //!   reads (Env Inspector).
 //! - [`journal`]: what was done each day, kept on this computer (Work
 //!   Journal).
+//! - [`playground`]: a snippet of code run at once, in the language
+//!   chosen (Code Playground).
 
 pub mod build_flow;
 pub mod data;
@@ -38,6 +40,7 @@ pub mod logs;
 pub mod memory;
 pub mod observatory;
 pub mod pipeline;
+pub mod playground;
 pub mod radar;
 pub mod runs;
 pub mod secrets;

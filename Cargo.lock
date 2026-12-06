@@ -4529,6 +4529,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "ureq",
+ "vyron-core",
  "vyron-filesystem",
  "vyron-git",
  "yaml-rust2",
