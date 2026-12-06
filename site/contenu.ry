@@ -72,7 +72,7 @@ fr = {
     ["Faut-il un compte ou une connexion ?" "Non. VYRON s'utilise sans compte obligatoire et sans connexion permanente. Les fonctions locales marchent hors ligne."]
     ["Quels langages seront pris en charge ?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS et SQL, avec un support avancé, plus RYTHME, intégré nativement. Les serveurs de langage (LSP) sont pilotés par un moteur Rust."]
     ["Comment fonctionnent les extensions ?" "Elles sont compilées en WebAssembly et isolées par Wasmtime. Chacune déclare ses permissions, elles sont signées et vérifiées, et un SDK Rust officiel permet d'en créer."]
-    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph et Project Memory ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
+    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory et Visual Pipeline ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
     ["Quelle est sa licence ?" "Propriétaire : tous droits réservés. Le code source est public pour être lu, mais aucune licence d'utilisation, de copie ou de redistribution n'est accordée sans autorisation écrite."]
     ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
@@ -251,6 +251,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "pipeline" titre: "Visual Pipeline" texte: "La CI du projet en graphe, comme sur GitHub ou GitLab mais dans l'éditeur : chaque job relié à ceux qu'il attend, sa matrice, sa condition et ses étapes." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "cerveau" titre: "Project Memory" texte: "Les décisions et les points d'attention de l'équipe au bout des lignes qu'ils concernent, dans .vyron/memory.json, partagés par Git. L'assistant les lit avant de répondre." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "graphe" titre: "Project Graph" texte: "Chaque fichier relié à ceux qu'il utilise, en un graphe vivant : par fichier ou par dossier, et les cycles d'imports en rouge." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "flamme" titre: "Hotspots" texte: "Le projet en carte de chaleur : chaque fichier aussi grand que ses lignes, aussi rouge qu'il change souvent. Le code à simplifier d'abord saute aux yeux." chemin: "/exclusives" ancre: "exclusives"}
@@ -412,7 +413,7 @@ en = {
     ["Do I need an account or a connection?" "No. VYRON works with no mandatory account and no permanent connection. Local features work offline."]
     ["Which languages will be supported?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS and SQL, with advanced support, plus RYTHME, built in natively. Language servers (LSP) are driven by a Rust engine."]
     ["How do extensions work?" "They are compiled to WebAssembly and isolated by Wasmtime. Each one declares its permissions, they are signed and verified, and an official Rust SDK lets you build them."]
-    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph and Project Memory; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
+    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory and Visual Pipeline; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
     ["What is its license?" "Proprietary: all rights reserved. The source code is public to be read, but no license to use, copy or redistribute it is granted without written permission."]
     ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
   ]
@@ -591,6 +592,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "pipeline" titre: "Visual Pipeline" texte: "The CI of the project as a graph, as on GitHub or GitLab but in the editor: each job linked to those it waits for, its matrix, its condition and its steps." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "cerveau" titre: "Project Memory" texte: "The decisions and warnings of the team at the end of the lines they are about, in .vyron/memory.json, shared through Git. The assistant reads them before it answers." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "graphe" titre: "Project Graph" texte: "Each file linked to those it uses, in a living graph: by file or by folder, and import cycles in red." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "flamme" titre: "Hotspots" texte: "The project as a heat map: each file as big as its lines, as red as it changes often. The code to simplify first jumps out." chemin: "/exclusives" ancre: "exclusives"}
@@ -752,7 +754,7 @@ es = {
     ["¿Hace falta una cuenta o una conexión?" "No. VYRON se usa sin cuenta obligatoria y sin conexión permanente. Las funciones locales funcionan sin conexión."]
     ["¿Qué lenguajes se admitirán?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS y SQL, con soporte avanzado, además de RYTHME, integrado de forma nativa. Los servidores de lenguaje (LSP) los dirige un motor en Rust."]
     ["¿Cómo funcionan las extensiones?" "Se compilan a WebAssembly y las aísla Wasmtime. Cada una declara sus permisos, están firmadas y verificadas, y un SDK oficial en Rust permite crearlas."]
-    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph y Project Memory; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
+    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory y Visual Pipeline; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
     ["¿Cuál es su licencia?" "Propietaria: todos los derechos reservados. El código fuente es público para leerlo, pero no se concede ninguna licencia de uso, copia o redistribución sin permiso por escrito."]
     ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
@@ -931,6 +933,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "pipeline" titre: "Visual Pipeline" texte: "La CI del proyecto como grafo, como en GitHub o GitLab pero en el editor: cada job unido a los que espera, su matriz, su condición y sus pasos." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "cerveau" titre: "Project Memory" texte: "Las decisiones y los avisos del equipo al final de las líneas a las que se refieren, en .vyron/memory.json, compartidos por Git. El asistente los lee antes de responder." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "graphe" titre: "Project Graph" texte: "Cada archivo unido a los que usa, en un grafo vivo: por archivo o por carpeta, y los ciclos de imports en rojo." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "flamme" titre: "Hotspots" texte: "El proyecto como mapa de calor: cada archivo tan grande como sus líneas, tan rojo como lo que cambia. El código que hay que simplificar primero salta a la vista." chemin: "/exclusives" ancre: "exclusives"}

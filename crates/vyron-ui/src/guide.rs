@@ -198,6 +198,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowMemory, C::PinNote],
     },
     Topic {
+        icon: icons::PIPELINE,
+        title: |t| t.vp_title,
+        intro: |t| t.gi_pipeline,
+        commands: &[C::ShowPipeline],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

@@ -216,6 +216,8 @@ pub enum CommandId {
     ShowMemory,
     /// Writes an entry of Project Memory pinned to the line of the caret.
     PinNote,
+    /// Visual Pipeline: the continuous integration of the project (GitHub Actions,\nGitLab CI) drawn as a graph of its jobs.
+    ShowPipeline,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -300,7 +302,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 135] = [
+    pub const ALL: [CommandId; 136] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -398,6 +400,7 @@ impl CommandId {
         CommandId::ShowGraph,
         CommandId::ShowMemory,
         CommandId::PinNote,
+        CommandId::ShowPipeline,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -538,6 +541,7 @@ impl CommandId {
             CommandId::ShowGraph => "project.graph",
             CommandId::ShowMemory => "project.memory",
             CommandId::PinNote => "memory.pin",
+            CommandId::ShowPipeline => "project.pipeline",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

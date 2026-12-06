@@ -157,6 +157,10 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pou
 
 `Ctrl+Alt+M` (ou *Affichage › Project Memory*) garde ce que l'équipe doit savoir du projet : des notes, des décisions et des points d'attention, pour tout le projet ou épinglés à une ligne du code (`Ctrl+Alt+K` épingle une note à la ligne du curseur). Une entrée épinglée s'affiche au bout de sa ligne ; un clic l'ouvre. Elle suit sa ligne quand on écrit au-dessus, et la retrouve par son texte quand le fichier a changé ailleurs. Tout est écrit dans `.vyron/memory.json`, lisible, à committer pour le partager ; le fichier est relu quand il change (après un `git pull`). L'assistant et l'agent lisent les décisions et les points d'attention avant de répondre.
 
+### Visual Pipeline
+
+*Affichage › Visual Pipeline* lit l'intégration continue du projet — les workflows de GitHub Actions (et ceux de Forgejo et Gitea, écrits de la même façon) et `.gitlab-ci.yml` — et la dessine en graphe : chaque job est une carte, avec où il s'exécute et sa matrice (`×5`), reliée aux jobs qu'il attend (`needs`, ou les stages de GitLab, une colonne par stage). Choisir un job montre ses étapes, sa condition (`if`, `rules`), le workflow qu'il appelle ; « Ouvrir dans le fichier » va à sa ligne.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

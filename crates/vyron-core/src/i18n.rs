@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 135],
+    pub commands: [&'static str; 136],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1234,6 +1234,44 @@ pub struct Strings {
     pub pm_open_hint: &'static str,
     /// The guide: Project Memory.
     pub gi_memory: &'static str,
+    /// Visual Pipeline: its title.
+    pub vp_title: &'static str,
+    /// Visual Pipeline: how many workflows and jobs.
+    pub vp_summary: &'static str,
+    /// Visual Pipeline: how many jobs, with a single workflow.
+    pub vp_jobs: &'static str,
+    /// Visual Pipeline: no CI found.
+    pub vp_none: &'static str,
+    /// Visual Pipeline: a file cannot be read; why.
+    pub vp_error: &'static str,
+    /// Visual Pipeline: what starts a workflow.
+    pub vp_on: &'static str,
+    /// Visual Pipeline: where a job runs.
+    pub vp_runs_on: &'static str,
+    /// Visual Pipeline: how many times a matrix runs a job.
+    pub vp_matrix: &'static str,
+    /// Visual Pipeline: a matrix computed while the workflow runs.
+    pub vp_matrix_dynamic: &'static str,
+    /// Visual Pipeline: when a job runs.
+    pub vp_condition: &'static str,
+    /// Visual Pipeline: the jobs a job waits for.
+    pub vp_needs: &'static str,
+    /// Visual Pipeline: the workflow a job calls.
+    pub vp_calls: &'static str,
+    /// Visual Pipeline: the steps of a job.
+    pub vp_steps: &'static str,
+    /// Visual Pipeline: how many steps a job has.
+    pub vp_steps_count: &'static str,
+    /// Visual Pipeline: a job of one step.
+    pub vp_step_one: &'static str,
+    /// Visual Pipeline: opens a job in its file.
+    pub vp_open: &'static str,
+    /// Visual Pipeline: when no job is chosen.
+    pub vp_pick: &'static str,
+    /// Visual Pipeline: the stage of a job of GitLab.
+    pub vp_stage: &'static str,
+    /// The guide: Visual Pipeline.
+    pub gi_pipeline: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1600,6 +1638,7 @@ pub static FR: Strings = Strings {
         "Project Graph : le graphe du projet",
         "Project Memory : la mémoire du projet",
         "Project Memory : épingler une note à cette ligne",
+        "Visual Pipeline : la CI du projet en graphe",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2320,6 +2359,25 @@ Alt+Maj+glisser : sélection en colonne
     pm_saved_error: "La mémoire du projet n'a pas pu être enregistrée : {}",
     pm_open_hint: "Ouvrir dans Project Memory",
     gi_memory: "Project Memory garde ce que l'équipe doit savoir du projet : des notes, des décisions et des points d'attention, pour tout le projet ou épinglés à une ligne du code. Ils sont écrits dans .vyron/memory.json, à committer pour les partager. Une entrée épinglée s'affiche au bout de sa ligne et la suit quand le code bouge ; l'assistant et l'agent lisent les décisions et les points d'attention avant de répondre.",
+    vp_title: "Visual Pipeline",
+    vp_summary: "{} workflows · {} jobs",
+    vp_jobs: "{} jobs",
+    vp_none: "Aucune intégration continue trouvée : VYRON lit .github/workflows (et ceux de Forgejo et Gitea) et .gitlab-ci.yml.",
+    vp_error: "Ce fichier ne peut pas être lu : {}",
+    vp_on: "Déclenché par",
+    vp_runs_on: "S'exécute sur",
+    vp_matrix: "{} exécutions (matrice)",
+    vp_matrix_dynamic: "matrice calculée à l'exécution",
+    vp_condition: "Seulement si",
+    vp_needs: "Attend",
+    vp_calls: "Appelle",
+    vp_steps: "Étapes ({})",
+    vp_steps_count: "{} étapes",
+    vp_step_one: "1 étape",
+    vp_open: "Ouvrir dans le fichier",
+    vp_pick: "Choisissez un job pour voir ses étapes et ce qu'il attend.",
+    vp_stage: "Stage",
+    gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2547,6 +2605,7 @@ pub static EN: Strings = Strings {
         "Project Graph: Graph of the Project",
         "Project Memory: Memory of the Project",
         "Project Memory: Pin a Note to This Line",
+        "Visual Pipeline: CI of the Project as a Graph",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3267,6 +3326,25 @@ Escape: back to one caret",
     pm_saved_error: "The memory of the project could not be saved: {}",
     pm_open_hint: "Open in Project Memory",
     gi_memory: "Project Memory keeps what the team should know about the project: notes, decisions and warnings, for the whole project or pinned to a line of code. They are written in .vyron/memory.json, to commit to share them. A pinned entry shows at the end of its line and follows it as the code moves; the assistant and the agent read the decisions and warnings before they answer.",
+    vp_title: "Visual Pipeline",
+    vp_summary: "{} workflows · {} jobs",
+    vp_jobs: "{} jobs",
+    vp_none: "No continuous integration found: VYRON reads .github/workflows (and those of Forgejo and Gitea) and .gitlab-ci.yml.",
+    vp_error: "This file cannot be read: {}",
+    vp_on: "Triggered by",
+    vp_runs_on: "Runs on",
+    vp_matrix: "{} runs (matrix)",
+    vp_matrix_dynamic: "matrix computed at run time",
+    vp_condition: "Only when",
+    vp_needs: "Waits for",
+    vp_calls: "Calls",
+    vp_steps: "Steps ({})",
+    vp_steps_count: "{} steps",
+    vp_step_one: "1 step",
+    vp_open: "Open in the file",
+    vp_pick: "Pick a job to see its steps and what it waits for.",
+    vp_stage: "Stage",
+    gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -3494,6 +3572,7 @@ pub static ES: Strings = Strings {
         "Project Graph: el grafo del proyecto",
         "Project Memory: la memoria del proyecto",
         "Project Memory: anclar una nota a esta línea",
+        "Visual Pipeline: la CI del proyecto como grafo",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -4214,6 +4293,25 @@ Esc: volver a un solo cursor",
     pm_saved_error: "No se pudo guardar la memoria del proyecto: {}",
     pm_open_hint: "Abrir en Project Memory",
     gi_memory: "Project Memory guarda lo que el equipo debe saber del proyecto: notas, decisiones y avisos, para todo el proyecto o anclados a una línea del código. Se escriben en .vyron/memory.json, para hacer commit y compartirlos. Una entrada anclada se muestra al final de su línea y la sigue cuando el código se mueve; el asistente y el agente leen las decisiones y los avisos antes de responder.",
+    vp_title: "Visual Pipeline",
+    vp_summary: "{} workflows · {} jobs",
+    vp_jobs: "{} jobs",
+    vp_none: "No se encontró integración continua: VYRON lee .github/workflows (y los de Forgejo y Gitea) y .gitlab-ci.yml.",
+    vp_error: "No se puede leer este archivo: {}",
+    vp_on: "Se lanza con",
+    vp_runs_on: "Se ejecuta en",
+    vp_matrix: "{} ejecuciones (matriz)",
+    vp_matrix_dynamic: "matriz calculada al ejecutar",
+    vp_condition: "Solo si",
+    vp_needs: "Espera a",
+    vp_calls: "Llama a",
+    vp_steps: "Pasos ({})",
+    vp_steps_count: "{} pasos",
+    vp_step_one: "1 paso",
+    vp_open: "Abrir en el archivo",
+    vp_pick: "Elige un job para ver sus pasos y lo que espera.",
+    vp_stage: "Stage",
+    gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

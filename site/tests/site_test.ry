@@ -658,6 +658,12 @@ test "the site says where VYRON stands"
   assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
 end
 
+test "Visual Pipeline is in VYRON, on the news and the roadmap"
+  assert(client.get("/").body.contains("comme sur GitHub ou GitLab mais dans l") "French")
+  assert(client.get("/en/roadmap").body.contains("Visual Pipeline: the workflows of GitHub Actions") "English, on the roadmap")
+  assert(client.get("/es/").body.contains("cada job unido a los que espera") "Spanish")
+end
+
 test "Project Memory is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("au bout des lignes qu") "French")
   assert(client.get("/en/roadmap").body.contains("Project Memory: notes, decisions and warnings pinned") "English, on the roadmap")

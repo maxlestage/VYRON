@@ -6,10 +6,12 @@
 //! - [`graph`]: which file uses which (Project Graph).
 //! - [`memory`]: the notes, decisions and warnings of the team, pinned to
 //!   the project or to lines of its code (Project Memory).
+//! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline).
 
 pub mod graph;
 pub mod hotspots;
 pub mod memory;
+pub mod pipeline;
 pub mod radar;
 pub mod secrets;
 

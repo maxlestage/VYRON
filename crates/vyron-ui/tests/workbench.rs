@@ -2791,3 +2791,48 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     assert_eq!(h.state().memory.memory.entries.len(), 1);
     assert!(h.state().active_document().unwrap().pins.marks.is_empty());
 }
+
+#[test]
+fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
+    let dir = temp("pipeline");
+    std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    std::fs::write(
+        dir.join(".github/workflows/ci.yml"),
+        "name: CI\non: [push]\njobs:\n  test:\n    name: Tests\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Unit tests\n        run: cargo test\n  build:\n    needs: test\n    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-latest]\n    steps:\n      - run: cargo build\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(".gitlab-ci.yml"), "deploy:\n  script: [./go]\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowPipeline);
+    h.run();
+    h.run();
+    h.get_by_value("2 workflows · 3 jobs");
+    h.get_by_value("push");
+    // A job: its steps, what it waits for, where it runs.
+    h.get_by_label("build").click();
+    h.run();
+    h.run();
+    h.get_by_value("2 runs (matrix)");
+    h.get_by_value("‹matrix.os›");
+    h.get_by_value("Steps (1)");
+    h.get_by_value("Tests").click();
+    h.run();
+    h.run();
+    h.get_by_value("Unit tests");
+    h.get_by_value("actions/checkout@v4");
+    // The other workflow.
+    h.get_by_label("\u{EC6F} GitLab CI").click();
+    h.run();
+    h.get_by_label("deploy");
+    // Open in the file: at the line of the job.
+    h.get_by_label("deploy").click();
+    h.run();
+    h.get_by_label("Open in the file").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().pipeline.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with(".gitlab-ci.yml"));
+}
