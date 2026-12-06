@@ -167,6 +167,12 @@ Para un repositorio de GitHub, la ventana muestra también la última ejecución
 
 *Ver › Regex Lab* prueba una expresión regular mientras la escribes, en la selección o en el archivo abierto (o cualquier texto pegado): las coincidencias se resaltan en el texto, cada una se lista con su línea, su columna y sus grupos (con nombre o no, y los que no participaron), y un reemplazo (`$1`, `${nombre}`) se previsualiza sobre todo el texto. Las opciones `i`, `m`, `s` y `x` son botones. La pestaña *Explicación* lee la expresión pieza a pieza, en palabras («grupo de captura 1 «year»: exactamente 4 veces: un dígito»); la pestaña *Código* la escribe para Rust, JavaScript y Python, lista para copiar. *Buscar en el archivo* la pasa a la barra de búsqueda, con sus opciones. La sintaxis es la de la búsqueda de VYRON (el crate `regex`): sin lookaround ni referencias hacia atrás, a cambio de una búsqueda en tiempo lineal, sea cual sea el texto.
 
+### Cliente HTTP
+
+Los archivos `.http` y `.rest` —el formato de REST Client y de los IDE de JetBrains— se colorean, y cada petición tiene una pastilla **Enviar** al final de su línea (o `Ctrl+Alt+Intro` en el cursor). La respuesta aparece en la pestaña **HTTP** del panel inferior: su estado, su duración y su tamaño, el cuerpo (JSON sangrado y coloreado), las cabeceras, la petición tal como salió; se copia, se abre en una pestaña, se reenvía o se copia como comando `curl`. Las peticiones enviadas quedan en una lista.
+
+Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de `http-client.env.json` (con `http-client.private.env.json` encima, para los secretos que se quedan fuera de Git; `$shared` en todos), `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt 1 100}}`, `{{$processEnv NOMBRE}}`, y un cuerpo leído de un archivo (`< ./cuerpo.json`, o `<@` para rellenar sus variables). Una petición puede usar la respuesta de otra, nombrada con `# @name login`: `{{login.response.body.$.token}}`, `{{login.response.headers.Location}}`. Si aún no se envió, sale primero.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

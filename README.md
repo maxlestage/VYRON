@@ -184,6 +184,12 @@ For a repository on GitHub, the window also shows the last run of the workflow o
 
 *View › Regex Lab* tries a regular expression as you write it, on the selection or on the open file (or any text pasted in): the matches are highlighted in the text, each one is listed with its line, its column and its groups (named or not, and those that took no part), and a replacement (`$1`, `${name}`) is previewed on the whole text. The flags `i`, `m`, `s` and `x` are buttons. The *Explanation* tab reads the expression piece by piece, in words (“capture group 1 “year”: exactly 4 times: a digit”); the *Code* tab writes it for Rust, JavaScript and Python, ready to copy. *Find in the File* hands it to the search bar, flags included. The syntax is that of the search of VYRON (the `regex` crate): no lookaround and no backreference, in exchange for a search in linear time, whatever the text.
 
+### HTTP client
+
+The `.http` and `.rest` files — the format of REST Client and of the IDEs of JetBrains — are colored, and each request has a **Send** pill at the end of its line (or `Ctrl+Alt+Enter` at the caret). The response shows in the **HTTP** tab of the bottom panel: its status, its time and size, the body (JSON indented and colored), the headers, the request as it was sent; it can be copied, opened in a tab, sent again, or copied as a `curl` command. The requests sent are kept in a list.
+
+Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments of `http-client.env.json` (with `http-client.private.env.json` over it, for the secrets to keep out of Git; `$shared` in every one), `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt 1 100}}`, `{{$processEnv NAME}}`, and a body read from a file (`< ./body.json`, or `<@` to fill in its variables). A request may use the response of another, named with `# @name login`: `{{login.response.body.$.token}}`, `{{login.response.headers.Location}}`. If it was not sent yet, it is sent first.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

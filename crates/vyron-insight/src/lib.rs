@@ -11,6 +11,7 @@
 
 pub mod graph;
 pub mod hotspots;
+pub mod http;
 pub mod memory;
 pub mod pipeline;
 pub mod radar;

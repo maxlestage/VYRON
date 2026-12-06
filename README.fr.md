@@ -167,6 +167,12 @@ Pour un dépôt GitHub, la fenêtre montre aussi la dernière exécution du work
 
 *Affichage › Regex Lab* essaie une expression régulière pendant que vous l'écrivez, sur la sélection ou le fichier ouvert (ou tout texte collé) : les correspondances sont surlignées dans le texte, chacune est listée avec sa ligne, sa colonne et ses groupes (nommés ou non, et ceux qui n'ont pas participé), et un remplacement (`$1`, `${nom}`) est prévisualisé sur tout le texte. Les options `i`, `m`, `s` et `x` sont des boutons. L'onglet *Explication* lit l'expression morceau par morceau, en mots (« groupe capturé n° 1 « year » : exactement 4 fois : un chiffre ») ; l'onglet *Code* l'écrit pour Rust, JavaScript et Python, prête à copier. *Chercher dans le fichier* la confie à la barre de recherche, options comprises. La syntaxe est celle de la recherche de VYRON (la crate `regex`) : ni lookaround ni référence arrière, en échange d'une recherche en temps linéaire, quel que soit le texte.
 
+### Client HTTP
+
+Les fichiers `.http` et `.rest` — le format de REST Client et des IDE de JetBrains — sont colorés, et chaque requête a une pastille **Envoyer** au bout de sa ligne (ou `Ctrl+Alt+Entrée` au curseur). La réponse s'affiche dans l'onglet **HTTP** du panneau du bas : son état, sa durée et sa taille, le corps (JSON indenté et coloré), les en-têtes, la requête telle qu'elle est partie ; elle se copie, s'ouvre dans un onglet, se renvoie, ou se copie en commande `curl`. Les requêtes envoyées restent dans une liste.
+
+Les variables (`@hote = …`, `{{hote}}`) sont remplacées, comme les environnements de `http-client.env.json` (avec `http-client.private.env.json` par-dessus, pour les secrets à garder hors de Git ; `$shared` dans chacun), `{{$uuid}}`, `{{$timestamp}}`, `{{$isoTimestamp}}`, `{{$randomInt 1 100}}`, `{{$processEnv NOM}}`, et un corps lu dans un fichier (`< ./corps.json`, ou `<@` pour remplacer ses variables). Une requête peut utiliser la réponse d'une autre, nommée par `# @name login` : `{{login.response.body.$.token}}`, `{{login.response.headers.Location}}`. Si elle n'a pas encore été envoyée, elle part d'abord.
+
 ### Neovim, si vous le voulez
 
 VYRON a son propre éditeur et ne propose rien d'autre de lui-même. Mais si vous vivez dans Neovim, **Préférences › Neovim › Éditer avec Neovim** (ou `Ctrl+Alt+N`) remplace l'éditeur par **votre** Neovim, comme le fait Neovide :

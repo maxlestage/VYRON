@@ -113,6 +113,8 @@ pub const QUESTION: &str = "\u{EB32}";
 /// A trash can.
 pub const TRASH: &str = "\u{EA81}";
 pub const SEND: &str = "\u{EC0F}";
+/// Play: send, run.
+pub const PLAY: &str = "\u{EB2C}";
 pub const INSERT: &str = "\u{EC11}";
 pub const COPY: &str = "\u{EBCC}";
 pub const STOP: &str = "\u{EAD7}";

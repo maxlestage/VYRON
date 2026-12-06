@@ -970,7 +970,7 @@ fn syntax(language: Language) -> Option<Syntax> {
             constants: &["!important", "inherit", "initial", "none", "auto"],
             ..BASE
         },
-        L::Html | L::Markdown | L::PlainText => return None,
+        L::Html | L::Markdown | L::Http | L::PlainText => return None,
     })
 }
 
@@ -980,6 +980,7 @@ pub fn spans(text: &str, language: Language, state: State) -> (Vec<Span>, State)
     match language {
         Language::Markdown => return markdown(&c, state),
         Language::Html => return html(&c, state),
+        Language::Http => return http(&c, state),
         _ => {}
     }
     let Some(syntax) = syntax(language) else {
@@ -1912,6 +1913,101 @@ fn html(c: &[char], state: State) -> (Vec<Span>, State) {
     (out, State::NORMAL)
 }
 
+/// The methods of HTTP, at the start of a request line.
+const METHODS: [&str; 9] = [
+    "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT",
+];
+
+/// A line of a file of requests (`.http`, `.rest`): `###` and `#`
+/// comments, `@name = value`, the request line (its method, its address,
+/// its version), the headers; the rest — a body — read as JSON. The
+/// `{{variables}}` show wherever they are.
+fn http(c: &[char], state: State) -> (Vec<Span>, State) {
+    let n = c.len();
+    let lead = c.iter().take_while(|x| x.is_whitespace()).count();
+    let mut out = Vec::new();
+    let mut next = State::NORMAL;
+    let word_end = c[lead..]
+        .iter()
+        .position(|x| x.is_whitespace())
+        .map_or(n, |p| lead + p);
+    let word: String = c[lead..word_end].iter().collect();
+    let header = (lead == 0)
+        .then(|| c.iter().position(|&x| x == ':'))
+        .flatten()
+        .filter(|&colon| colon > 0 && c[..colon].iter().all(|&x| is_ident(x) || x == '-'));
+    if starts(c, lead, "#") || starts(c, lead, "//") {
+        out.extend(comment_spans(c, lead, n, Kind::Comment));
+        return (out, next);
+    } else if starts(c, lead, "@") {
+        let eq = c.iter().position(|&x| x == '=').unwrap_or(n);
+        let name_end = c[..eq]
+            .iter()
+            .rposition(|x| !x.is_whitespace())
+            .map_or(eq, |p| p + 1);
+        push(&mut out, lead, name_end, Kind::Variable);
+        push(&mut out, eq, (eq + 1).min(n), Kind::Operator);
+        push(&mut out, (eq + 1).min(n), n, Kind::String);
+    } else if METHODS.contains(&word.as_str()) {
+        push(&mut out, lead, word_end, Kind::Keyword);
+        let mut end = n;
+        if let Some(v) = (0..n).rev().find(|&i| starts(c, i, " HTTP/")) {
+            push(&mut out, v + 1, n, Kind::Constant);
+            end = v;
+        }
+        let from = (word_end..end)
+            .find(|&i| !c[i].is_whitespace())
+            .unwrap_or(end);
+        push(&mut out, from, end, Kind::Url);
+    } else if starts(c, lead, "https://") || starts(c, lead, "http://") {
+        push(&mut out, lead, n, Kind::Url);
+    } else if starts(c, lead, "?") || starts(c, lead, "&") {
+        push(&mut out, lead, lead + 1, Kind::Operator);
+        push(&mut out, lead + 1, n, Kind::Url);
+    } else if let Some(colon) = header {
+        push(&mut out, 0, colon, Kind::Property);
+        push(&mut out, colon, colon + 1, Kind::Punct);
+    } else if starts(c, lead, "<") && c.get(lead + 1).is_some_and(|x| *x == ' ' || *x == '@') {
+        // A body read from a file: `< ./body.json`.
+        push(&mut out, lead, lead + 2, Kind::Operator);
+        push(&mut out, lead + 2, n, Kind::String);
+    } else {
+        let line: String = c.iter().collect();
+        (out, next) = spans(&line, Language::Json, state);
+    }
+    // The variables, over what is under them.
+    let mut vars = Vec::new();
+    let mut i = 0;
+    while let Some(open) = (i..n).find(|&j| starts(c, j, "{{")) {
+        let Some(close) = find(c, open + 2, "}}") else {
+            break;
+        };
+        vars.push(open..close);
+        i = close;
+    }
+    if !vars.is_empty() {
+        let mut cut = Vec::new();
+        for s in out {
+            let mut from = s.start;
+            for v in vars.iter().filter(|v| v.start < s.end && v.end > s.start) {
+                push(&mut cut, from, v.start.max(from), s.kind);
+                from = v.end.min(s.end).max(from);
+            }
+            push(&mut cut, from, s.end, s.kind);
+        }
+        for v in vars {
+            cut.push(Span {
+                start: v.start,
+                end: v.end,
+                kind: Kind::Interpolation,
+            });
+        }
+        cut.sort_by_key(|s| s.start);
+        out = cut;
+    }
+    (out, next)
+}
+
 fn push(out: &mut Vec<Span>, start: usize, end: usize, kind: Kind) {
     if start >= end || kind == Kind::Text {
         return;
@@ -2268,6 +2364,47 @@ mod tests {
         );
         has("&amp;", Language::Html, "&amp;", Kind::Escape);
         assert!(kinds("plain words", Language::PlainText).is_empty());
+    }
+
+    #[test]
+    fn http() {
+        let h = Language::Http;
+        has("### Log in", h, "### Log in", Kind::Comment);
+        has("POST {{host}}/login HTTP/1.1", h, "POST", Kind::Keyword);
+        has(
+            "POST {{host}}/login HTTP/1.1",
+            h,
+            "{{host}}",
+            Kind::Interpolation,
+        );
+        has("POST {{host}}/login HTTP/1.1", h, "/login", Kind::Url);
+        has(
+            "POST {{host}}/login HTTP/1.1",
+            h,
+            "HTTP/1.1",
+            Kind::Constant,
+        );
+        has(
+            "Content-Type: application/json",
+            h,
+            "Content-Type",
+            Kind::Property,
+        );
+        has(
+            "Authorization: Bearer {{login.response.body.$.token}}",
+            h,
+            "{{login.response.body.$.token}}",
+            Kind::Interpolation,
+        );
+        has("@host = https://example.com", h, "@host", Kind::Variable);
+        has("  \"name\": \"{{user}}\",", h, "\"name\"", Kind::Property);
+        has(
+            "  \"name\": \"{{user}}\",",
+            h,
+            "{{user}}",
+            Kind::Interpolation,
+        );
+        has("  ?page=2", h, "page=2", Kind::Url);
     }
 
     #[test]

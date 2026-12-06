@@ -55,6 +55,8 @@ pub struct Options {
     pub suggestion_hint: &'static str,
     /// The tip of an entry of Project Memory at the end of its line.
     pub pin_hint: &'static str,
+    /// The pill at the end of the request lines of a file of HTTP requests.
+    pub http_send: &'static str,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -82,6 +84,8 @@ pub struct Output {
     pub folded: bool,
     /// An entry of Project Memory was clicked at the end of its line.
     pub pin: Option<u64>,
+    /// The pill of the request of this line was clicked: send it.
+    pub http: Option<usize>,
 }
 
 /// One line, laid out: tabs are drawn as spaces up to the next tab stop.
@@ -622,6 +626,14 @@ pub fn show(
         let mut fold_pills = Vec::new();
         let pins = std::mem::take(&mut doc.pins.marks);
         let mut pin_pills = Vec::new();
+        let http_lines: Vec<usize> = if doc.language == vyron_core::Language::Http {
+            let version = doc.buffer.version();
+            let buffer = &doc.buffer;
+            doc.http.lines(|| buffer.text(), version).to_vec()
+        } else {
+            Vec::new()
+        };
+        let mut http_pills = Vec::new();
         // The suggestion of the assistant, after the one caret.
         let ghost = doc
             .view
@@ -777,6 +789,30 @@ pub fn show(
                 );
                 tail += pill.width() + char_w * 0.6;
                 fold_pills.push((line, pill));
+            }
+
+            // A request of a file of HTTP requests: a pill to send it.
+            if http_lines.binary_search(&line).is_ok() {
+                let galley = painter.layout_no_wrap(
+                    format!("{}  {}", crate::icons::PLAY, options.http_send),
+                    FontId::proportional(options.font_size * 0.8),
+                    colors.success,
+                );
+                let pill = Rect::from_min_size(
+                    pos2(origin.x + tail + char_w * 2.0, y + 2.0),
+                    vec2(galley.size().x + char_w * 1.6, row - 4.0),
+                );
+                painter.rect_filled(pill, 6.0, mix(colors.background, colors.success, 0.14));
+                painter.galley(
+                    pos2(
+                        pill.min.x + char_w * 0.8,
+                        pill.center().y - galley.size().y / 2.0,
+                    ),
+                    galley,
+                    colors.success,
+                );
+                tail += pill.width() + char_w * 2.0;
+                http_pills.push((line, pill));
             }
 
             // The entries of Project Memory pinned to the line, in pills.
@@ -960,6 +996,15 @@ pub fn show(
         if let Some((area, details)) = blame_hover {
             ui.interact(area, id.with("blame"), Sense::hover())
                 .on_hover_text(details);
+        }
+        for (line, pill) in http_pills {
+            let r = ui
+                .interact(pill, id.with(("http-pill", line)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, options.http_send));
+            if r.clicked() {
+                output.http = Some(line);
+            }
         }
         for (pin, pill, title, body) in pin_pills {
             let mut r = ui

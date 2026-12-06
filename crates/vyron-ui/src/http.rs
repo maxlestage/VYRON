@@ -1,0 +1,515 @@
+//! The HTTP client: the requests of the `.http` and `.rest` files sent
+//! from the editor (a pill at the end of each request line, or
+//! `Ctrl+Alt+Enter`), their responses in the bottom panel
+//! (`vyron_insight::http`).
+
+use crate::look::{Palette, mix};
+use crate::modal::chip;
+use crate::workbench::{BottomView, Workbench};
+use egui::{Color32, ComboBox, FontId, Frame, Margin, RichText, ScrollArea, Ui};
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
+use std::time::SystemTime;
+use vyron_core::i18n::fill;
+use vyron_core::{Language, Strings};
+use vyron_insight::http::{self, Context, Ready, Response, Unready};
+
+/// The most exchanges kept.
+const KEPT: usize = 30;
+
+/// The lines of the requests of a document, read again when it changes.
+#[derive(Debug, Default)]
+pub struct DocHttp {
+    version: Option<u64>,
+    lines: Vec<usize>,
+}
+
+impl DocHttp {
+    /// The lines of its requests.
+    pub fn lines(&mut self, text: impl FnOnce() -> String, version: u64) -> &[usize] {
+        if self.version != Some(version) {
+            self.lines = http::parse(&text())
+                .requests
+                .iter()
+                .map(|r| r.line)
+                .collect();
+            self.version = Some(version);
+        }
+        &self.lines
+    }
+}
+
+/// A request sent, and its response.
+#[derive(Debug, Clone)]
+pub struct Exchange {
+    /// The file it was written in.
+    pub file: Option<PathBuf>,
+    /// Its name.
+    pub name: Option<String>,
+    /// What was sent.
+    pub ready: Ready,
+    /// The response, or why there is none; None while it is awaited.
+    pub result: Option<Result<Response, String>>,
+    /// When it was sent.
+    pub at: SystemTime,
+}
+
+/// What is shown of a response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// Its body.
+    #[default]
+    Body,
+    /// Its headers.
+    Headers,
+    /// The request, as it was sent.
+    Request,
+}
+
+/// The HTTP client.
+#[derive(Default)]
+pub struct HttpState {
+    /// The requests sent, the last one last.
+    pub history: Vec<Exchange>,
+    /// The one shown.
+    pub shown: usize,
+    /// The environment chosen.
+    pub env: Option<String>,
+    /// The environments of the last file sent from.
+    pub envs: Vec<String>,
+    /// What is shown of the response.
+    pub tab: Tab,
+    /// The last responses of the named requests, by file.
+    pub named: HashMap<Option<PathBuf>, HashMap<String, Response>>,
+    /// Why the last request could not be sent, or what is done first.
+    pub note: Option<(String, bool)>,
+    /// Requests that wait for the response of another: document, line.
+    waiting: Vec<(u64, usize)>,
+    pending: Option<Receiver<Result<Response, String>>>,
+}
+
+impl HttpState {
+    /// A request is on its way.
+    pub fn sending(&self) -> bool {
+        self.pending.is_some()
+    }
+}
+
+impl Workbench {
+    /// Sends the request at the caret of the document shown.
+    pub(crate) fn send_http_at_caret(&mut self) {
+        let Some(doc) = self.active_document() else {
+            return;
+        };
+        let line = doc.buffer.rope().char_to_line(doc.buffer.selection().head);
+        let id = doc.id;
+        self.send_http(id, line);
+    }
+
+    /// Sends the request of a document at a line; the one whose response it
+    /// uses first, if it was not sent yet.
+    pub(crate) fn send_http(&mut self, doc: u64, line: usize) {
+        let t = self.strings();
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let Some(d) = self.docs.iter().find(|d| d.id == doc) else {
+            return;
+        };
+        let file = http::parse(&d.buffer.text());
+        let path = d.path.clone();
+        self.http.note = None;
+        self.bottom = BottomView::Http;
+        if !self.settings.layout.bottom_panel {
+            self.change_settings(|s| s.layout.bottom_panel = true);
+        }
+        let state = &mut self.http;
+        let Some(request) = file.at(line).cloned() else {
+            state.note = Some((t.hc_no_request.to_owned(), true));
+            return;
+        };
+        if state.pending.is_some() {
+            return;
+        }
+        let dir = path.as_deref().and_then(|p| p.parent());
+        let envs = dir
+            .map(|d| http::environments(d, root.as_deref()))
+            .unwrap_or_default();
+        state.envs = envs.iter().map(|(n, _)| n.clone()).collect();
+        if state.env.as_ref().is_some_and(|e| !state.envs.contains(e)) {
+            state.env = None;
+        }
+        if state.env.is_none() {
+            state.env = state.envs.first().cloned();
+        }
+        let environment = state
+            .env
+            .as_ref()
+            .and_then(|e| envs.iter().find(|(n, _)| n == e))
+            .map(|(_, v)| v);
+        let no_responses = HashMap::new();
+        let responses = state.named.get(&path).unwrap_or(&no_responses);
+        let ctx = Context {
+            variables: &file.variables,
+            environment,
+            responses,
+            dir,
+        };
+        match http::resolve(&request, &ctx) {
+            Ok(ready) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                let sent = ready.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(http::send(&sent));
+                });
+                state.pending = Some(rx);
+                state.history.push(Exchange {
+                    file: path,
+                    name: request.handle().map(str::to_owned),
+                    ready,
+                    result: None,
+                    at: SystemTime::now(),
+                });
+                if state.history.len() > KEPT {
+                    state.history.remove(0);
+                }
+                state.shown = state.history.len() - 1;
+            }
+            Err(Unready::Needs(name)) => {
+                let first = file.named(&name).map(|r| r.line);
+                match first {
+                    Some(first) if state.waiting.len() < 5 && first != request.line => {
+                        state.waiting.push((doc, request.line));
+                        self.send_http(doc, first);
+                        if self.http.note.is_none() {
+                            self.http.note = Some((fill(t.hc_needs, &[&name]), false));
+                        }
+                    }
+                    _ => {
+                        state.note =
+                            Some((fill(t.hc_unknown, &[&format!("{name}.response")]), true));
+                    }
+                }
+            }
+            Err(Unready::Other(what)) => {
+                state.waiting.clear();
+                state.note = Some((fill(t.hc_unknown, &[&what]), true));
+            }
+        }
+    }
+
+    /// Takes the response, when it came; sends what waited for it.
+    pub(crate) fn http_poll(&mut self) {
+        let state = &mut self.http;
+        let Some(rx) = &state.pending else {
+            return;
+        };
+        let result = match rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("…".into()),
+        };
+        state.pending = None;
+        let Some(exchange) = state.history.last_mut() else {
+            return;
+        };
+        let ok = result.is_ok();
+        if let (Ok(response), Some(name)) = (&result, &exchange.name) {
+            state
+                .named
+                .entry(exchange.file.clone())
+                .or_default()
+                .insert(name.clone(), response.clone());
+        }
+        exchange.result = Some(result);
+        match state.waiting.pop() {
+            Some((doc, line)) if ok => self.send_http(doc, line),
+            _ => state.waiting.clear(),
+        }
+    }
+
+    /// Opens the body of the response shown in a new tab.
+    fn http_open_body(&mut self) {
+        let Some(Some(Ok(response))) = self
+            .http
+            .history
+            .get(self.http.shown)
+            .map(|e| e.result.clone())
+        else {
+            return;
+        };
+        let text = http::pretty(&response.body)
+            .unwrap_or_else(|| String::from_utf8_lossy(&response.body).into_owned());
+        let json = response.json().is_some();
+        self.new_document();
+        if let Some(doc) = self.active_document_mut() {
+            doc.buffer.insert(&text);
+            doc.buffer.set_caret(0, false);
+            if json {
+                doc.language = Language::Json;
+            }
+        }
+    }
+}
+
+/// The color of a status: green, blue, orange, red.
+pub fn status_color(status: u16, colors: &Palette) -> Color32 {
+    match status {
+        200..=299 => colors.success,
+        300..=399 => colors.info,
+        400..=499 => colors.warning,
+        _ => colors.error,
+    }
+}
+
+/// A size, as it can be read.
+fn size(bytes: usize, t: &Strings) -> String {
+    if bytes < 1024 {
+        fill(t.hc_bytes, &[&bytes])
+    } else if bytes < 1024 * 1024 {
+        fill(t.hc_kib, &[&format!("{:.1}", bytes as f64 / 1024.0)])
+    } else {
+        fill(
+            t.hc_mib,
+            &[&format!("{:.1}", bytes as f64 / 1024.0 / 1024.0)],
+        )
+    }
+}
+
+fn mono(ui: &mut Ui, text: &str) {
+    ui.add(
+        egui::Label::new(RichText::new(text).font(FontId::monospace(12.5)))
+            .selectable(true)
+            .wrap(),
+    );
+}
+
+/// The tab of the HTTP client, in the bottom panel.
+pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let mut open_body = false;
+    let mut resend = false;
+    let state = &mut wb.http;
+    if state.sending() {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
+    if let Some((note, error)) = &state.note {
+        ui.label(RichText::new(note).color(if *error {
+            colors.error
+        } else {
+            colors.text_muted
+        }));
+    }
+    let Some(exchange) = state.history.get(state.shown).cloned() else {
+        if state.note.is_none() {
+            ui.label(RichText::new(t.hc_empty).color(colors.text_muted));
+        }
+        return;
+    };
+    ui.horizontal(|ui| {
+        chip(ui, &exchange.ready.method, colors.accent, colors);
+        ui.add(
+            egui::Label::new(RichText::new(&exchange.ready.url).font(FontId::monospace(12.5)))
+                .truncate(),
+        );
+        match &exchange.result {
+            None => {
+                ui.spinner();
+                ui.label(RichText::new(t.hc_sending).color(colors.text_muted));
+            }
+            Some(Ok(r)) => {
+                let color = status_color(r.status, colors);
+                chip(ui, &format!("{} {}", r.status, r.reason), color, colors);
+                ui.label(
+                    RichText::new(format!(
+                        "{} · {}",
+                        fill(t.hc_ms, &[&r.elapsed.as_millis()]),
+                        size(r.body.len(), t)
+                    ))
+                    .color(colors.text_muted),
+                );
+            }
+            Some(Err(e)) => {
+                ui.label(RichText::new(fill(t.hc_failed, &[e])).color(colors.error));
+            }
+        }
+    });
+    ui.horizontal(|ui| {
+        let headers = match &exchange.result {
+            Some(Ok(r)) => r.headers.len(),
+            _ => 0,
+        };
+        for (tab, label) in [
+            (Tab::Body, t.hc_body.to_owned()),
+            (Tab::Headers, fill(t.hc_headers, &[&headers])),
+            (Tab::Request, t.hc_request.to_owned()),
+        ] {
+            if ui.selectable_label(state.tab == tab, label).clicked() {
+                state.tab = tab;
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if state.history.len() > 1 {
+                let label = |i: usize, e: &Exchange| {
+                    let status = match &e.result {
+                        Some(Ok(r)) => r.status.to_string(),
+                        Some(Err(_)) => "×".into(),
+                        None => "…".into(),
+                    };
+                    format!("{} · {} {}", i + 1, e.ready.method, status)
+                };
+                let current = label(state.shown, &exchange);
+                ComboBox::from_id_salt("vyron-http-history")
+                    .width(110.0)
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for (i, e) in state.history.iter().enumerate().rev() {
+                            let text = format!("{}  {}", label(i, e), e.ready.url);
+                            ui.selectable_value(&mut state.shown, i, text);
+                        }
+                    })
+                    .response
+                    .on_hover_text(t.hc_history);
+            }
+            if !state.envs.is_empty() {
+                let current = state.env.clone().unwrap_or_else(|| t.hc_no_env.to_owned());
+                ComboBox::from_id_salt("vyron-http-env")
+                    .width(90.0)
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        for env in state.envs.clone() {
+                            ui.selectable_value(&mut state.env, Some(env.clone()), env);
+                        }
+                    })
+                    .response
+                    .on_hover_text(t.hc_env);
+            }
+            if ui
+                .small_button(format!("{}  {}", crate::icons::REFRESH, t.hc_resend))
+                .clicked()
+            {
+                resend = true;
+            }
+            if ui
+                .small_button(format!("{}  {}", crate::icons::COPY, t.hc_copy_curl))
+                .clicked()
+            {
+                ui.ctx().copy_text(http::curl(&exchange.ready));
+            }
+            if let Some(Ok(r)) = &exchange.result
+                && !r.body.is_empty()
+            {
+                if ui.small_button(t.hc_open).clicked() {
+                    open_body = true;
+                }
+                if ui
+                    .small_button(format!("{}  {}", crate::icons::COPY, t.hc_copy_body))
+                    .clicked()
+                {
+                    ui.ctx()
+                        .copy_text(String::from_utf8_lossy(&r.body).into_owned());
+                }
+            }
+        });
+    });
+    ui.add_space(2.0);
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(6)
+        .inner_margin(Margin::same(6))
+        .show(ui, |ui| {
+            ScrollArea::both()
+                .id_salt("vyron-http-response")
+                .auto_shrink(false)
+                .show(ui, |ui| match state.tab {
+                    Tab::Body => match &exchange.result {
+                        Some(Ok(r)) => match http::pretty(&r.body) {
+                            Some(text) => {
+                                if r.cut {
+                                    ui.label(RichText::new(t.hc_cut).color(colors.warning));
+                                }
+                                if r.json().is_some() && text.len() < 256 * 1024 {
+                                    let job = crate::markdown::code_job(
+                                        &text,
+                                        Some(Language::Json),
+                                        12.5,
+                                        colors,
+                                    );
+                                    ui.add(egui::Label::new(job).selectable(true));
+                                } else {
+                                    mono(ui, &text);
+                                }
+                            }
+                            None => {
+                                ui.label(
+                                    RichText::new(fill(t.hc_binary, &[&size(r.body.len(), t)]))
+                                        .color(colors.text_muted),
+                                );
+                            }
+                        },
+                        Some(Err(e)) => {
+                            ui.label(RichText::new(e).color(colors.error));
+                        }
+                        None => {}
+                    },
+                    Tab::Headers => {
+                        if let Some(Ok(r)) = &exchange.result {
+                            ui.label(
+                                RichText::new(format!("{} {} {}", r.version, r.status, r.reason))
+                                    .font(FontId::monospace(12.5))
+                                    .color(status_color(r.status, colors)),
+                            );
+                            egui::Grid::new("vyron-http-headers")
+                                .num_columns(2)
+                                .spacing([16.0, 2.0])
+                                .show(ui, |ui| {
+                                    for (k, v) in &r.headers {
+                                        ui.label(
+                                            RichText::new(k)
+                                                .font(FontId::monospace(12.5))
+                                                .color(mix(colors.text, colors.accent, 0.5)),
+                                        );
+                                        mono(ui, v);
+                                        ui.end_row();
+                                    }
+                                });
+                        }
+                    }
+                    Tab::Request => {
+                        let r = &exchange.ready;
+                        let mut text = format!("{} {}\n", r.method, r.url);
+                        for (k, v) in &r.headers {
+                            text.push_str(&format!("{k}: {v}\n"));
+                        }
+                        if !r.body.is_empty() {
+                            text.push('\n');
+                            text.push_str(&String::from_utf8_lossy(&r.body));
+                        }
+                        mono(ui, &text);
+                    }
+                });
+        });
+    if open_body {
+        wb.http_open_body();
+    }
+    if resend {
+        let ready = exchange.ready.clone();
+        let state = &mut wb.http;
+        if !state.sending() {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let sent = ready.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(http::send(&sent));
+            });
+            state.pending = Some(rx);
+            state.history.push(Exchange {
+                result: None,
+                at: SystemTime::now(),
+                ..exchange
+            });
+            if state.history.len() > KEPT {
+                state.history.remove(0);
+            }
+            state.shown = state.history.len() - 1;
+        }
+    }
+}

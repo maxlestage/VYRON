@@ -2962,3 +2962,122 @@ fn regex_lab_tries_explains_and_hands_a_pattern_to_the_search() {
     assert_eq!(find.query, r"(?m)^fixed \d+");
     assert!(find.regex && !find.case_sensitive);
 }
+
+/// A server for one request after the other: each answer is made from
+/// what was asked (its head, its body); what it was asked is given back.
+fn http_server(
+    answers: usize,
+    answer: impl Fn(&str, &str) -> String + Send + 'static,
+) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let seen = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for _ in 0..answers {
+            let (stream, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let body = String::from_utf8(body).unwrap();
+            let reply = answer(&head, &body);
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+            seen.push(head);
+        }
+        seen
+    });
+    (port, seen)
+}
+
+#[test]
+fn http_client_sends_the_request_it_depends_on_first() {
+    let (port, seen) = http_server(2, |head, body| {
+        if head.starts_with("POST /login") {
+            assert_eq!(body, "{\"user\": \"ada\"}");
+            r#"{"token":"abc"}"#.into()
+        } else {
+            let auth = head
+                .lines()
+                .find(|l| l.to_ascii_lowercase().starts_with("authorization"))
+                .unwrap_or("")
+                .to_owned();
+            format!(r#"{{"name":"Ada","seen":"{}"}}"#, auth.trim())
+        }
+    });
+    let dir = temp("http-client");
+    std::fs::write(
+        dir.join("http-client.env.json"),
+        format!(r#"{{"local": {{"host": "127.0.0.1:{port}"}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("api.http"),
+        "### Log in\n# @name login\nPOST http://{{host}}/login\nContent-Type: application/json\n\n{\"user\": \"ada\"}\n\n### Me\nGET http://{{host}}/me\nAuthorization: Bearer {{login.response.body.$.token}}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("api.http")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    // A pill to send each request.
+    assert_eq!(h.get_all_by_label("Send").count(), 2);
+    // The second one, at the caret: it needs the token of the first.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        assert_eq!(doc.language, vyron_core::Language::Http);
+        let at = doc.buffer.rope().line_to_char(9);
+        doc.buffer.set_caret(at, false);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        let http = &h.state().http;
+        if http.history.len() == 2 && !http.sending() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    let seen = seen.join().unwrap();
+    assert!(seen[0].starts_with("POST /login"), "{seen:?}");
+    assert!(seen[1].starts_with("GET /me"), "{seen:?}");
+    let http = &h.state().http;
+    assert_eq!(http.env.as_deref(), Some("local"));
+    assert_eq!(http.history[0].name.as_deref(), Some("login"));
+    let me = http.history[1].result.as_ref().unwrap().as_ref().unwrap();
+    let auth = me.json().unwrap()["seen"]
+        .as_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert_eq!(auth, "authorization: bearer abc");
+    // The response, in the bottom panel.
+    h.get_by_value("200 OK");
+    h.get_by_label("Headers (3)");
+    h.get_by_label("Open in a Tab").click();
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.language, vyron_core::Language::Json);
+    assert!(doc.buffer.text().starts_with("{\n  \"name\": \"Ada\""));
+}

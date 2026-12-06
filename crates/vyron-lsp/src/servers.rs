@@ -352,7 +352,7 @@ pub fn for_language(language: Language) -> &'static [Server] {
             }];
             S
         }
-        Language::Sql | Language::PlainText => {
+        Language::Sql | Language::Http | Language::PlainText => {
             const S: &[Server] = &[];
             S
         }
@@ -385,6 +385,7 @@ pub fn language_id(language: Language) -> &'static str {
         Language::Yaml => "yaml",
         Language::Markdown => "markdown",
         Language::Shell => "shellscript",
+        Language::Http => "http",
         Language::PlainText => "plaintext",
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "vyron-insight"
-description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind (Code Radar, Hotspots, Project Graph, Project Memory)."
+description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind, its continuous integration, the requests of its .http files (Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, HTTP client)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -861,12 +861,15 @@ fn table(
     action
 }
 
-/// Shows a block of code, in the colors of its language.
-fn code(ui: &mut Ui, language: &str, text: &str, look: &Look) {
-    let colors = look.colors;
-    let font = FontId::monospace(13.0);
+/// A text of code laid out in the colors of its language.
+pub(crate) fn code_job(
+    text: &str,
+    lang: Option<vyron_core::Language>,
+    size: f32,
+    colors: &Palette,
+) -> LayoutJob {
+    let font = FontId::monospace(size);
     let mut job = LayoutJob::default();
-    let lang = highlight::fence_language(language);
     let mut state = State::NORMAL;
     for (n, line) in text.split('\n').enumerate() {
         if n > 0 {
@@ -900,6 +903,13 @@ fn code(ui: &mut Ui, language: &str, text: &str, look: &Look) {
         }
         piece(&mut job, at, chars.len(), colors.text);
     }
+    job
+}
+
+/// Shows a block of code, in the colors of its language.
+fn code(ui: &mut Ui, language: &str, text: &str, look: &Look) {
+    let colors = look.colors;
+    let job = code_job(text, highlight::fence_language(language), 13.0, colors);
     let galley = ui.fonts_mut(|f| f.layout_job(job));
     Frame::new()
         .fill(mix(colors.background, colors.text, 0.04))

@@ -110,6 +110,8 @@ pub enum BottomView {
     Debug,
     /// The log.
     Output,
+    /// The responses of the HTTP client.
+    Http,
 }
 
 /// A question waiting for an answer.
@@ -230,6 +232,8 @@ pub struct Workbench {
     pub pipeline: crate::pipeline::PipelineState,
     /// Regex Lab.
     pub regex_lab: crate::regex_lab::RegexLabState,
+    /// The HTTP client.
+    pub http: crate::http::HttpState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -367,6 +371,7 @@ impl Workbench {
             memory: Default::default(),
             pipeline: Default::default(),
             regex_lab: Default::default(),
+            http: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1022,6 +1027,7 @@ impl Workbench {
         self.ai_edit_poll();
         self.debug_poll();
         self.extensions_poll();
+        self.http_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1291,6 +1297,7 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::ShowPipeline => self.show_pipeline(),
             CommandId::ShowRegexLab => self.show_regex_lab(),
+            CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {

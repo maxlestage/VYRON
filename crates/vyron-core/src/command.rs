@@ -222,6 +222,9 @@ pub enum CommandId {
     /// Regex Lab: a regular expression tried on a text, its matches and groups,
     /// explained piece by piece.
     ShowRegexLab,
+    /// Send the request of a .http (or .rest) file at the caret, and show its response
+    /// in the bottom panel.
+    SendHttpRequest,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -306,7 +309,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 137] = [
+    pub const ALL: [CommandId; 138] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -406,6 +409,7 @@ impl CommandId {
         CommandId::PinNote,
         CommandId::ShowPipeline,
         CommandId::ShowRegexLab,
+        CommandId::SendHttpRequest,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -548,6 +552,7 @@ impl CommandId {
             CommandId::PinNote => "memory.pin",
             CommandId::ShowPipeline => "project.pipeline",
             CommandId::ShowRegexLab => "tools.regex_lab",
+            CommandId::SendHttpRequest => "http.send",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -643,6 +648,7 @@ impl CommandId {
             CommandId::ShowTimeline => "Mod+Alt+T",
             CommandId::ShowDependencies => "Mod+Alt+G",
             CommandId::ShowRadar => "Mod+Alt+R",
+            CommandId::SendHttpRequest => "Mod+Alt+Enter",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

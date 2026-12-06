@@ -210,6 +210,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowRegexLab],
     },
     Topic {
+        icon: icons::GLOBE,
+        title: |t| t.hc_title,
+        intro: |t| t.gi_http,
+        commands: &[C::SendHttpRequest],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

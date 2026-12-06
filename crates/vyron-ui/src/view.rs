@@ -414,6 +414,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::PinNote,
             CommandId::ShowPipeline,
             CommandId::ShowRegexLab,
+            CommandId::SendHttpRequest,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -1442,6 +1443,7 @@ fn badge(language: Language) -> &'static str {
         Language::Yaml => "YM",
         Language::Markdown => "MD",
         Language::Shell => ">_",
+        Language::Http => "HT",
         Language::PlainText => "··",
     }
 }
@@ -1855,6 +1857,7 @@ fn bottom_panel(
                         (BottomView::Problems, icons::WARNING, problems),
                         (BottomView::Debug, icons::DEBUG, t.debug.to_owned()),
                         (BottomView::Output, icons::OUTPUT, t.output.to_owned()),
+                        (BottomView::Http, icons::GLOBE, t.hc_title.to_owned()),
                     ],
                     colors,
                 );
@@ -1879,6 +1882,7 @@ fn bottom_panel(
                 BottomView::Terminal => crate::terminal::show(wb, ui, t, colors),
                 BottomView::Debug => crate::debug::view(wb, ui, t, colors),
                 BottomView::Problems => crate::lsp::problems_view(wb, ui, t, colors),
+                BottomView::Http => crate::http::view(wb, ui, t, colors),
                 BottomView::Output => {
                     let lines = wb.log.lines();
                     let font = egui::FontId::monospace(12.0);
@@ -1939,6 +1943,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         debug_line: None,
         suggestion_hint: wb.strings().inline_take,
         pin_hint: wb.strings().pm_open_hint,
+        http_send: wb.strings().hc_send,
     }
 }
 
@@ -1980,9 +1985,13 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     options.debug_line = wb.debug.line_in(&wb.docs[index]);
     let doc = &mut wb.docs[index];
     let label = doc.title();
+    let doc_id = doc.id;
     let out = editor::show(&mut left, doc, options, colors, &label);
     if let Some(id) = out.pin {
         wb.show_memory(Some(id));
+    }
+    if let Some(line) = out.http {
+        wb.send_http(doc_id, line);
     }
     crate::lsp::after_editor(wb, &mut left, index, &out);
     crate::inline::after_editor(wb, &left, index, &out);
@@ -2051,9 +2060,13 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     options.debug_line = wb.debug.line_in(&wb.docs[other]);
     let doc = &mut wb.docs[other];
     let label = doc.title();
+    let doc_id = doc.id;
     let out = editor::show(&mut side, doc, options, colors, &label);
     if let Some(id) = out.pin {
         wb.show_memory(Some(id));
+    }
+    if let Some(line) = out.http {
+        wb.send_http(doc_id, line);
     }
     if let Some(split) = wb.split.as_mut() {
         split.trade(&mut wb.docs[other]);

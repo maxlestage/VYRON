@@ -32,6 +32,8 @@ pub enum Language {
     Yaml,
     Markdown,
     Shell,
+    /// Requests to send, as written by REST Client and the IDEs of JetBrains.
+    Http,
     PlainText,
 }
 
@@ -77,6 +79,7 @@ impl Language {
             "yml" | "yaml" => Language::Yaml,
             "md" | "markdown" => Language::Markdown,
             "sh" | "bash" | "zsh" | "fish" | "ps1" => Language::Shell,
+            "http" | "rest" => Language::Http,
             _ => Language::PlainText,
         }
     }
@@ -101,7 +104,8 @@ impl Language {
             | Language::Rythme
             | Language::Toml
             | Language::Yaml
-            | Language::Shell => "#",
+            | Language::Shell
+            | Language::Http => "#",
             Language::Sql => "--",
             Language::Html | Language::Css | Language::Json | Language::Markdown => return None,
             Language::PlainText => return None,
@@ -134,6 +138,7 @@ impl Language {
             Language::Yaml => "YAML",
             Language::Markdown => "Markdown",
             Language::Shell => "Shell",
+            Language::Http => "HTTP",
             Language::PlainText => "Text",
         }
     }
@@ -164,6 +169,7 @@ impl Language {
             Language::Yaml => "yml",
             Language::Markdown => "md",
             Language::Shell => "$",
+            Language::Http => "http",
             Language::PlainText => "txt",
         }
     }
@@ -193,6 +199,7 @@ impl Language {
             Language::Yaml => 0.0,
             Language::Markdown => 200.0,
             Language::Shell => 120.0,
+            Language::Http => 160.0,
             Language::PlainText => 230.0,
         }
     }
