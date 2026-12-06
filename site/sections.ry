@@ -21,7 +21,7 @@ crates = ["app" "ui" "editor" "renderer" "core" "filesystem" "projects" "languag
 
 dossiers = ["extensions/" "themes/" "assets/" "resources/" "tests/" "benchmarks/" "documentation/" "scripts/"]
 
-fournisseurs = ["Ollama" "OpenAI API" "Anthropic" "llama.cpp" "LM Studio" "Mistral" "vLLM" "Custom"]
+fournisseurs = ["Ollama" "LM Studio" "OpenAI" "Anthropic" "Mistral AI" "Google Gemini" "OpenRouter" "Groq" "DeepSeek" "GitHub Models" "Pollinations" "Custom"]
 
 ## An element that appears when it scrolls into view, `i` steps after the others.
 fn _r(i) = {class: "reveal" style: {"--i": i}}
@@ -322,7 +322,8 @@ fn _etat_plateforme(t oui) = do
 end
 
 fn _etiquette_phase(t i) = do
-  etat = if i == 0 then t.en_cours else t.a_venir
+  e = textes.etats[i]
+  etat = if e == 2 then t.terminee else if e == 1 then t.en_cours else t.a_venir
   "{t.phase} {i + 1} · {etat}"
 end
 
@@ -333,7 +334,8 @@ fn feuille(t) = bloc("feuille-de-route" "" [
   ol({class: "roadmap"}, [
     li({class: "road-line" "aria-hidden": "true"}, [span([])])
     ..t.phases.enumerate.map { |[i [titre texte]]|
-      li({class: (if i == 0 then "phase now reveal" else "phase reveal")}, [
+      e = textes.etats[i]
+      li({class: "phase reveal" + (if e == 2 then " done" else if e == 1 then " now" else "")}, [
         span({class: "phase-dot"}, [text(i + 1)])
         div({class: "phase-card"}, [
           span({class: "phase-label"}, [_etiquette_phase(t i)])
@@ -349,11 +351,14 @@ fn feuille(t) = bloc("feuille-de-route" "" [
   ])
 ])
 
+## A criterion of a first professional version: met, or still to meet.
+fn _critere(i c) = if textes.atteints[i] then li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) else li({class: "reveal todo" style: {"--i": i % 6}}, [span({class: "box"}, []) c])
+
 ## The criteria of a first professional version, on their own.
 fn feuille_criteres(t) = bloc("criteres" "" [
   div({class: "criteria reveal"}, [
     h2({class: "sub-title" id: "titre-criteres"}, [t.criteres_titre])
-    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) })
+    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| _critere(i c) })
   ])
 ])
 

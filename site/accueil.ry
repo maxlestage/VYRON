@@ -78,7 +78,7 @@ fn explorer(lang) = do
   ])
 end
 
-## Where VYRON stands: ten segments, the first one being built.
+## Where VYRON stands: ten segments, done, being built or to come.
 fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby": "titre-avancement"}, [
   div({class: "wrap"}, [
     a({class: "pb-card reveal" href: textes.lien(lang "/roadmap")}, [
@@ -87,7 +87,8 @@ fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby
         h2({class: "pb-title" id: "titre-avancement"}, [t.road_titre])
       ])
       ol({class: "pb-bar"} t.phases.enumerate.map { |[i [titre _]]|
-        li({class: (if i == 0 then "pb-seg now" else "pb-seg") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [text(i + 1) " · " titre])])
+        e = textes.etats[i]
+        li({class: "pb-seg" + (if e == 2 then " done" else if e == 1 then " now" else "") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [text(i + 1) " · " titre])])
       })
       span({class: "pb-go"}, [t.road_eyebrow icones.fleche])
     ])

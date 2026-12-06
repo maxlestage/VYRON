@@ -38,7 +38,7 @@ site/
   tests/            the tests (facile test site)
 ```
 
-## The software (phase 1 — Foundations)
+## The software (7 phases of 10 done)
 
 VYRON itself is in `crates/`, in Rust (edition 2024, Rust 1.100), with an interface drawn by **egui**.
 
@@ -48,6 +48,12 @@ crates/
   vyron-editor      VYRON's own text engine: a balanced rope, selections, history
   vyron-settings    settings in TOML (user, then project), themes, recent folders
   vyron-filesystem  project tree, UTF-8 / UTF-16, LF / CRLF, atomic saves, a files thread
+  vyron-git         Git: repository state, changed lines, commit, branches, sync
+  vyron-lsp         language servers (LSP): errors, completion, definitions, renaming
+  vyron-terminal    the terminal: the shell in a pseudo-terminal, a complete VT emulator
+  vyron-dap         the debugger (DAP): lldb-dap, GDB, debugpy, Delve
+  vyron-ai          the assistant: providers, local models, tokens and prices
+  vyron-agent       the autonomous agent: tools confined to the project, every change undoable
   vyron-ui          the window: menus, explorer, tabs, editor, panels, palette, preferences
   vyron-app         the `vyron` program
 themes/             35 themes: 31 of VYRON, Ayu (Dark, Mirage, Light) and Dracula

@@ -137,3 +137,16 @@ end
 test "the server says it is well"
   assert_eq(client.get("/health").json.status "ok")
 end
+
+test "the site says where VYRON stands"
+  home = client.get("/").body
+  assert(home.contains("pb-seg done") "the phases done, on the home page")
+  assert(home.contains("pb-seg now") "the phase being built")
+  assert(home.contains("7 / 10") "how many phases are done")
+  roadmap = client.get("/roadmap").body
+  assert(roadmap.contains("Déjà dans VYRON") "what already works")
+  assert(roadmap.contains("li class=\"reveal todo\"") "the criteria still to meet")
+  assert(client.get("/en/roadmap").body.contains("Autonomous agent") "the agent, in English")
+  assert(client.get("/es/download").body.contains("7/10") "the download page knows it too")
+  assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
+end

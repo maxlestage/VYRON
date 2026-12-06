@@ -21,7 +21,7 @@ El sitio está escrito **únicamente en [Rythme](https://github.com/maxlestage/R
 - **PWA**: un manifiesto, un service worker, un modo sin conexión e iconos instalables.
 - **Un footer completo**: producto, funciones, desarrolladores, ecosistema, plataformas, páginas legales y selector de idioma.
 
-## El software (fase 1 — Fundamentos)
+## El software (7 fases de 10 terminadas)
 
 VYRON en sí está en `crates/`, en Rust (edición 2024, Rust 1.100), con una interfaz dibujada por **egui**.
 
@@ -31,6 +31,12 @@ crates/
   vyron-editor      el motor de texto propio de VYRON: una cuerda equilibrada, selecciones, historial
   vyron-settings    ajustes TOML (usuario, luego proyecto), temas, carpetas recientes
   vyron-filesystem  árbol del proyecto, UTF-8 / UTF-16, LF / CRLF, guardado atómico, hilo de archivos
+  vyron-git         Git: estado del repositorio, líneas cambiadas, confirmar, ramas, sincronizar
+  vyron-lsp         servidores de lenguaje (LSP): errores, autocompletado, definiciones, renombrado
+  vyron-terminal    el terminal: el shell en un pseudoterminal, un emulador VT completo
+  vyron-dap         el depurador (DAP): lldb-dap, GDB, debugpy, Delve
+  vyron-ai          el asistente: proveedores, modelos locales, tokens y precios
+  vyron-agent       el agente autónomo: herramientas limitadas al proyecto, cada cambio se puede deshacer
   vyron-ui          la ventana: menús, explorador, pestañas, editor, paneles, paleta, preferencias
   vyron-app         el programa `vyron`
 themes/             35 temas: 31 de VYRON, Ayu (Dark, Mirage, Light) y Dracula
