@@ -1,0 +1,1011 @@
+//! Build Flow: a Rust build drawn on a line of time — each crate, when it
+//! waited and when it compiled, what it let start — with its critical path
+//! lit up and what could make it shorter (`vyron_insight::build_flow`).
+
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText,
+    ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, Widget, pos2, vec2,
+};
+use std::collections::{HashSet, VecDeque};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_insight::build_flow::{self, Hint, Kind, Report, Unit};
+use vyron_insight::observatory::{self, Event, Run, duration};
+
+/// The height of a line of the chart.
+const ROW: f32 = 18.0;
+
+/// The width of the names, left of the chart.
+const NAMES: f32 = 190.0;
+
+/// What is built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Profile {
+    /// `cargo build`.
+    #[default]
+    Dev,
+    /// `cargo build --release`.
+    Release,
+    /// `cargo test --no-run`.
+    Tests,
+}
+
+impl Profile {
+    /// The command that builds it and writes its report.
+    pub fn command(self) -> &'static str {
+        match self {
+            Profile::Dev => "cargo build --timings",
+            Profile::Release => "cargo build --release --timings",
+            Profile::Tests => "cargo test --no-run --timings",
+        }
+    }
+}
+
+/// The build going on.
+struct Live {
+    run: Run,
+    output: VecDeque<String>,
+    started: Instant,
+    saved: Option<PathBuf>,
+    compiled: usize,
+}
+
+/// The Build Flow window.
+#[derive(Default)]
+pub struct BuildFlowState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The report shown.
+    pub report: Option<Report>,
+    /// What is built.
+    pub profile: Profile,
+    /// The unit chosen.
+    pub selected: Option<usize>,
+    /// Only the critical path is shown.
+    pub critical_only: bool,
+    /// The units that were up to date are shown too.
+    pub show_fresh: bool,
+    /// The units whose name has this in it.
+    pub filter: String,
+    /// Why there is no report.
+    pub error: Option<String>,
+    root: Option<PathBuf>,
+    live: Option<Live>,
+    critical: HashSet<usize>,
+}
+
+impl BuildFlowState {
+    /// Whether a build is running.
+    pub fn building(&self) -> bool {
+        self.live.is_some()
+    }
+
+    fn show(&mut self, report: Report) {
+        self.critical = report.critical_path().into_iter().collect();
+        if self.selected.is_some_and(|id| report.unit(id).is_none()) {
+            self.selected = None;
+        }
+        self.report = Some(report);
+        self.error = None;
+    }
+}
+
+impl Workbench {
+    /// Opens Build Flow, with the last report of the project.
+    pub(crate) fn show_build_flow(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let state = &mut self.build_flow;
+        state.open = true;
+        if state.root != root {
+            state.root = root;
+            state.report = None;
+            state.selected = None;
+        }
+        if state.report.is_none() && !state.building() {
+            self.build_flow_latest();
+        }
+    }
+
+    /// Reads the last report written for the project.
+    pub(crate) fn build_flow_latest(&mut self) {
+        let t = self.strings();
+        let state = &mut self.build_flow;
+        let Some(root) = state.root.clone() else {
+            state.error = Some(t.bf_no_folder.to_owned());
+            return;
+        };
+        if !build_flow::is_cargo(&root) {
+            state.error = Some(t.bf_not_cargo.to_owned());
+            return;
+        }
+        match build_flow::latest(&root).map(|p| build_flow::load(&p)) {
+            Some(Ok(report)) => state.show(report),
+            Some(Err(e)) => state.error = Some(fill(t.bf_unreadable, &[&e])),
+            None => {
+                state.report = None;
+                state.error = None;
+            }
+        }
+    }
+
+    /// Builds the project, and measures it.
+    pub(crate) fn build_flow_build(&mut self) {
+        let t = self.strings();
+        let state = &mut self.build_flow;
+        if state.building() {
+            return;
+        }
+        let Some(root) = state.root.clone() else {
+            state.error = Some(t.bf_no_folder.to_owned());
+            return;
+        };
+        match observatory::observe(state.profile.command(), &root) {
+            Ok(run) => {
+                state.error = None;
+                state.live = Some(Live {
+                    run,
+                    output: VecDeque::new(),
+                    started: Instant::now(),
+                    saved: None,
+                    compiled: 0,
+                });
+            }
+            Err(e) => state.error = Some(fill(t.bf_failed_start, &[&e])),
+        }
+    }
+
+    /// Takes what the build going on said.
+    pub(crate) fn build_flow_poll(&mut self) {
+        let t = self.strings();
+        let state = &mut self.build_flow;
+        let Some(live) = &mut state.live else {
+            return;
+        };
+        let mut done = None;
+        for event in live.run.events() {
+            match event {
+                Event::Output(line) => {
+                    if let Some(path) = build_flow::saved_to(&line) {
+                        live.saved = Some(path);
+                    }
+                    let trimmed = line.trim_start();
+                    if trimmed.starts_with("Compiling ") {
+                        live.compiled += 1;
+                    }
+                    if live.output.len() == 200 {
+                        live.output.pop_front();
+                    }
+                    live.output.push_back(line);
+                }
+                Event::Done(summary) => done = Some(Ok(summary)),
+                Event::Failed(e) => done = Some(Err(e)),
+                Event::Sample(_) => {}
+            }
+        }
+        let Some(done) = done else {
+            return;
+        };
+        let Some(live) = state.live.take() else {
+            return;
+        };
+        let summary = match done {
+            Ok(s) => s,
+            Err(e) => {
+                state.error = Some(e);
+                return;
+            }
+        };
+        if summary.stopped {
+            state.error = Some(t.bf_stopped.to_owned());
+            return;
+        }
+        let path = live
+            .saved
+            .or_else(|| state.root.as_deref().and_then(build_flow::latest));
+        match path.map(|p| build_flow::load(&p)) {
+            Some(Ok(report)) => {
+                state.show(report);
+                if !summary.ok() {
+                    state.error = Some(t.bf_build_failed.to_owned());
+                }
+            }
+            _ => {
+                let last = live
+                    .output
+                    .iter()
+                    .rev()
+                    .find(|l| l.trim_start().starts_with("error"))
+                    .cloned()
+                    .unwrap_or_default();
+                state.error = Some(fill(t.bf_no_report, &[&last]));
+            }
+        }
+    }
+}
+
+/// The color of a unit.
+fn color(unit: &Unit, colors: &Palette) -> Color32 {
+    match unit.kind {
+        Kind::Lib => colors.accent,
+        Kind::BuildScript | Kind::RunBuildScript => colors.warning,
+        Kind::Bin => colors.success,
+    }
+}
+
+/// Shows the window.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.build_flow.open {
+        return;
+    }
+    if wb.build_flow.building() {
+        ctx.request_repaint_after(Duration::from_millis(150));
+    }
+    let state = &mut wb.build_flow;
+    let subtitle = match (&state.live, &state.report) {
+        (Some(live), _) => fill(
+            t.bf_building,
+            &[&live.compiled, &duration(live.started.elapsed())],
+        ),
+        (None, Some(r)) => {
+            let mut parts = vec![];
+            if !r.profile.is_empty() {
+                parts.push(r.profile.clone());
+            }
+            if !r.rustc.is_empty() {
+                parts.push(r.rustc.clone());
+            }
+            parts.join(" · ")
+        }
+        _ => String::new(),
+    };
+    let mut action = None;
+    let header = modal::show(
+        ctx,
+        "vyron-build-flow",
+        t,
+        colors,
+        (crate::icons::BUILD_FLOW, t.bf_title, &subtitle),
+        (1180.0, 740.0),
+        None,
+        |ui| action = contents(ui, state, t, colors),
+    );
+    match action {
+        Some(Action::Build) => wb.build_flow_build(),
+        Some(Action::Stop) => {
+            if let Some(live) = &wb.build_flow.live {
+                live.run.stop();
+            }
+        }
+        Some(Action::Latest) => wb.build_flow_latest(),
+        None => {}
+    }
+    if header.close {
+        wb.build_flow.open = false;
+    }
+}
+
+enum Action {
+    Build,
+    Stop,
+    Latest,
+}
+
+fn contents(
+    ui: &mut Ui,
+    state: &mut BuildFlowState,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Action> {
+    let mut action = None;
+    let building = state.building();
+    ui.horizontal(|ui| {
+        for (profile, label) in [
+            (Profile::Dev, t.bf_dev),
+            (Profile::Release, t.bf_release),
+            (Profile::Tests, t.bf_tests),
+        ] {
+            let r = ui
+                .add_enabled(
+                    !building,
+                    egui::Button::selectable(state.profile == profile, label),
+                )
+                .on_hover_text(RichText::new(profile.command()).monospace());
+            if r.clicked() {
+                state.profile = profile;
+            }
+        }
+        ui.add_space(6.0);
+        let (icon, label, fill_color) = if building {
+            (crate::icons::STOP, t.bf_stop, colors.error)
+        } else {
+            (crate::icons::PLAY, t.bf_build, colors.accent)
+        };
+        let button = egui::Button::new(
+            RichText::new(format!("{icon}  {label}"))
+                .size(13.0)
+                .color(colors.accent_text),
+        )
+        .fill(fill_color)
+        .corner_radius(8)
+        .min_size(vec2(150.0, 26.0));
+        if ui
+            .add(button)
+            .on_hover_text(RichText::new(state.profile.command()).monospace())
+            .clicked()
+        {
+            action = Some(if building {
+                Action::Stop
+            } else {
+                Action::Build
+            });
+        }
+        if ui
+            .add_enabled(!building, egui::Button::new(t.bf_latest))
+            .clicked()
+        {
+            action = Some(Action::Latest);
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            TextEdit::singleline(&mut state.filter)
+                .hint_text(t.bf_filter)
+                .desired_width(180.0)
+                .ui(ui);
+            ui.checkbox(&mut state.critical_only, t.bf_critical_only);
+            ui.checkbox(&mut state.show_fresh, t.bf_show_fresh);
+        });
+    });
+    if let Some(e) = &state.error {
+        ui.add_space(4.0);
+        ui.label(RichText::new(e).size(12.0).color(colors.error));
+    }
+    ui.add_space(6.0);
+    if let Some(live) = &state.live {
+        progress(ui, live, t, colors);
+        return action;
+    }
+    let Some(report) = state.report.clone() else {
+        intro(ui, t, colors);
+        return action;
+    };
+    tiles(ui, &report, &state.critical, t, colors);
+    ui.add_space(8.0);
+    let height = ui.available_height();
+    let width = ui.available_width();
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui_with_layout(
+            vec2(width * 0.7, height),
+            Layout::top_down(Align::Min),
+            |ui| {
+                ui.set_min_width(width * 0.7);
+                chart(ui, state, &report, t, colors);
+            },
+        );
+        ui.separator();
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width(), height),
+            Layout::top_down(Align::Min),
+            |ui| side(ui, state, &report, t, colors),
+        );
+    });
+    action
+}
+
+/// Before the first build.
+fn intro(ui: &mut Ui, t: &Strings, colors: &Palette) {
+    ui.add_space(50.0);
+    ui.vertical_centered(|ui| {
+        ui.label(
+            RichText::new(crate::icons::BUILD_FLOW)
+                .size(42.0)
+                .color(mix(colors.surface, colors.accent, 0.6)),
+        );
+        ui.add_space(8.0);
+        ui.set_max_width(600.0);
+        ui.label(
+            RichText::new(t.bf_intro)
+                .size(13.0)
+                .color(colors.text_muted),
+        );
+    });
+}
+
+/// While it builds: how far it is, and what it says.
+fn progress(ui: &mut Ui, live: &Live, t: &Strings, colors: &Palette) {
+    ui.horizontal(|ui| {
+        ui.spinner();
+        ui.label(
+            RichText::new(fill(
+                t.bf_building,
+                &[&live.compiled, &duration(live.started.elapsed())],
+            ))
+            .size(13.0),
+        );
+    });
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(8)
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ScrollArea::vertical()
+                .id_salt("bf-output")
+                .auto_shrink([false, false])
+                .stick_to_bottom(true)
+                .show(ui, |ui| {
+                    for line in &live.output {
+                        ui.label(
+                            RichText::new(line)
+                                .monospace()
+                                .size(11.5)
+                                .color(colors.text),
+                        );
+                    }
+                });
+        });
+}
+
+/// A figure and what it is.
+fn tile(ui: &mut Ui, width: f32, label: &str, value: String, note: String, colors: &Palette) {
+    Frame::new()
+        .fill(colors.background)
+        .corner_radius(10)
+        .inner_margin(Margin::symmetric(10, 7))
+        .show(ui, |ui| {
+            ui.set_width(width - 20.0);
+            ui.vertical(|ui| {
+                ui.add(
+                    egui::Label::new(RichText::new(label).size(11.0).color(colors.text_muted))
+                        .truncate(),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(value).size(17.0).strong());
+                    if !note.is_empty() {
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(note).size(11.0).color(colors.text_muted),
+                            )
+                            .truncate(),
+                        );
+                    }
+                });
+            });
+        });
+}
+
+fn tiles(ui: &mut Ui, report: &Report, critical: &HashSet<usize>, t: &Strings, colors: &Palette) {
+    let secs = |s: f64| duration(Duration::from_secs_f64(s.max(0.0)));
+    let path_time: f64 = report
+        .critical_path()
+        .last()
+        .and_then(|id| report.unit(*id))
+        .map_or(0.0, Unit::end);
+    let fresh = report.units.len() - report.compiled();
+    let count = 5.0;
+    let width = (ui.available_width() - 8.0 * (count - 1.0)) / count;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        tile(
+            ui,
+            width,
+            t.bf_total,
+            secs(report.total),
+            String::new(),
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.bf_compiled,
+            report.compiled().to_string(),
+            fill(t.bf_fresh, &[&fresh]),
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.bf_critical,
+            fill(t.bf_crates, &[&critical.len()]),
+            secs(path_time),
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.bf_parallel,
+            format!("{:.1}", report.average_concurrency()),
+            report
+                .jobs
+                .map(|j| fill(t.bf_jobs, &[&j]))
+                .unwrap_or_default(),
+            colors,
+        );
+        tile(
+            ui,
+            width,
+            t.bf_peak,
+            report.peak_concurrency().to_string(),
+            String::new(),
+            colors,
+        );
+    });
+}
+
+/// The units shown, in the order they started.
+fn shown<'a>(state: &BuildFlowState, report: &'a Report) -> Vec<&'a Unit> {
+    let filter = state.filter.trim().to_lowercase();
+    report
+        .units
+        .iter()
+        .filter(|u| !state.critical_only || state.critical.contains(&u.id))
+        .filter(|u| state.show_fresh || u.duration > 0.0)
+        .filter(|u| filter.is_empty() || u.label().to_lowercase().contains(&filter))
+        .collect()
+}
+
+/// Seconds as a short mark of the axis, `step` apart.
+fn tick(s: f64, step: f64) -> String {
+    if s >= 60.0 {
+        format!("{}:{:02}", (s / 60.0) as u64, (s % 60.0) as u64)
+    } else if step < 1.0 {
+        format!("{s:.1} s")
+    } else {
+        format!("{s:.0} s")
+    }
+}
+
+/// The step between marks of the axis, for about `n` marks.
+fn step(total: f64, n: f64) -> f64 {
+    let raw = (total / n).max(0.1);
+    let pow = 10f64.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|m| m * pow)
+        .find(|s| *s >= raw)
+        .unwrap_or(10.0 * pow)
+}
+
+/// The line of time: a bar per unit, the concurrency under it.
+fn chart(ui: &mut Ui, state: &mut BuildFlowState, report: &Report, t: &Strings, colors: &Palette) {
+    let units = shown(state, report);
+    let total = report.total.max(0.1);
+    let full = ui.available_width();
+    let plot_w = (full - NAMES - 12.0).max(100.0);
+    let x_of = |left: f32, s: f64| left + NAMES + plot_w * (s / total).clamp(0.0, 1.0) as f32;
+    // The axis.
+    let (axis, _) = ui.allocate_exact_size(vec2(full, 16.0), Sense::hover());
+    let step = step(total, 8.0);
+    let mut s = 0.0;
+    while s <= total + 1e-9 {
+        let x = x_of(axis.left(), s);
+        ui.painter().text(
+            pos2(x, axis.center().y),
+            Align2::CENTER_CENTER,
+            tick(s, step),
+            FontId::proportional(10.0),
+            colors.text_muted,
+        );
+        s += step;
+    }
+    let selected = state.selected;
+    let chain: HashSet<usize> = selected
+        .map(|id| report.chain_to(id).into_iter().collect())
+        .unwrap_or_default();
+    let unblocked: HashSet<usize> = selected
+        .map(|id| report.unblocks(id).iter().map(|u| u.id).collect())
+        .unwrap_or_default();
+    let concurrency_h = 56.0;
+    let list_h = (ui.available_height() - concurrency_h - 24.0).max(ROW * 4.0);
+    let mut clicked = None;
+    let mut rows: Vec<(usize, Rect)> = Vec::new();
+    ScrollArea::vertical()
+        .id_salt("bf-rows")
+        .max_height(list_h)
+        .auto_shrink([false, false])
+        .show_rows(ui, ROW, units.len(), |ui, range| {
+            for unit in &units[range] {
+                let (row, response) = ui.allocate_exact_size(vec2(full, ROW), Sense::click());
+                let painter = ui.painter();
+                let critical = state.critical.contains(&unit.id);
+                let is_selected = selected == Some(unit.id);
+                let related = chain.contains(&unit.id) || unblocked.contains(&unit.id);
+                if is_selected {
+                    painter.rect_filled(row, 4.0, mix(colors.surface, colors.accent, 0.16));
+                } else if response.hovered() {
+                    painter.rect_filled(row, 4.0, mix(colors.surface, colors.text, 0.05));
+                }
+                // Its name.
+                let name_color = if critical {
+                    colors.text
+                } else {
+                    colors.text_muted
+                };
+                let galley =
+                    painter.layout_no_wrap(unit.label(), FontId::monospace(11.0), name_color);
+                let clip = Rect::from_min_size(row.min, vec2(NAMES - 6.0, ROW));
+                painter.with_clip_rect(clip).galley(
+                    pos2(row.left() + 4.0, row.center().y - galley.size().y / 2.0),
+                    galley,
+                    name_color,
+                );
+                // Its bar.
+                let base = color(unit, colors);
+                let dim = selected.is_some() && !is_selected && !related;
+                let strength = if dim { 0.35 } else { 1.0 };
+                let x0 = x_of(row.left(), unit.start);
+                let x1 = x_of(row.left(), unit.end()).max(x0 + 2.0);
+                let bar =
+                    Rect::from_min_max(pos2(x0, row.top() + 3.0), pos2(x1, row.bottom() - 3.0));
+                let codegen = mix(colors.surface, base, 0.9 * strength);
+                let frontend = mix(colors.surface, base, 0.5 * strength);
+                painter.rect_filled(bar, 3.0, codegen);
+                if let Some(f) = unit.frontend {
+                    let xf = x_of(row.left(), unit.start + f).clamp(x0, x1);
+                    let front = Rect::from_min_max(bar.min, pos2(xf, bar.bottom()));
+                    painter.rect_filled(
+                        front,
+                        CornerRadius {
+                            nw: 3,
+                            sw: 3,
+                            ne: 0,
+                            se: 0,
+                        },
+                        frontend,
+                    );
+                }
+                if critical {
+                    painter.rect_stroke(
+                        bar.expand(1.0),
+                        3.0,
+                        Stroke::new(1.5, colors.error),
+                        egui::StrokeKind::Outside,
+                    );
+                }
+                // Its time, after the bar when there is room.
+                if unit.duration >= 0.05 {
+                    painter.text(
+                        pos2(x1 + 4.0, row.center().y),
+                        Align2::LEFT_CENTER,
+                        duration(Duration::from_secs_f64(unit.duration)),
+                        FontId::proportional(10.0),
+                        if dim {
+                            mix(colors.surface, colors.text_muted, 0.5)
+                        } else {
+                            colors.text_muted
+                        },
+                    );
+                }
+                rows.push((unit.id, bar));
+                if response.clicked() {
+                    clicked = Some(unit.id);
+                }
+                response.on_hover_ui(|ui| unit_tip(ui, report, unit, t, colors));
+            }
+        });
+    // What the chosen unit waited for, and what it let start.
+    if let Some(id) = selected
+        && let Some((_, bar)) = rows.iter().find(|(i, _)| *i == id)
+    {
+        let painter = ui.painter();
+        if let Some(before) = report.released_by(id)
+            && let Some((_, from)) = rows.iter().find(|(i, _)| *i == before.id)
+        {
+            arrow(
+                painter,
+                from.right_center(),
+                bar.left_center(),
+                colors.error,
+            );
+        }
+        for next in report.unblocks(id) {
+            if let Some((_, to)) = rows.iter().find(|(i, _)| *i == next.id) {
+                arrow(painter, bar.right_center(), to.left_center(), colors.accent);
+            }
+        }
+    }
+    if let Some(id) = clicked {
+        state.selected = (state.selected != Some(id)).then_some(id);
+    }
+    if units.is_empty() {
+        ui.label(RichText::new(t.bf_none_shown).color(colors.text_muted));
+    }
+    ui.add_space(6.0);
+    concurrency(ui, report, full, plot_w, concurrency_h, t, colors);
+}
+
+/// A line from a unit to another.
+fn arrow(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: Color32) {
+    let mid = (from.x + to.x) / 2.0;
+    let points = vec![from, pos2(mid, from.y), pos2(mid, to.y), to];
+    painter.add(Shape::line(points, Stroke::new(1.4, color)));
+    painter.circle_filled(to, 2.5, color);
+}
+
+/// What a unit is, when it ran, what it waited for.
+fn unit_tip(ui: &mut Ui, report: &Report, unit: &Unit, t: &Strings, colors: &Palette) {
+    let secs = |s: f64| duration(Duration::from_secs_f64(s.max(0.0)));
+    ui.label(RichText::new(format!("{} {}", unit.label(), unit.version)).strong());
+    if unit.duration <= 0.0 {
+        ui.label(RichText::new(t.bf_up_to_date).color(colors.text_muted));
+        return;
+    }
+    ui.label(fill(
+        t.bf_tip_time,
+        &[&secs(unit.start), &secs(unit.end()), &secs(unit.duration)],
+    ));
+    if let Some(f) = unit.frontend {
+        ui.label(
+            RichText::new(fill(t.bf_tip_split, &[&secs(f), &secs(unit.duration - f)]))
+                .color(colors.text_muted),
+        );
+    }
+    if let Some(before) = report.released_by(unit.id) {
+        ui.label(fill(t.bf_tip_waited, &[&before.label()]));
+    }
+    let queued = report.queued(unit.id);
+    if queued >= 0.1 {
+        ui.label(RichText::new(fill(t.bf_tip_queued, &[&secs(queued)])).color(colors.warning));
+    }
+    let n = report.waiting_on(unit.id);
+    if n > 0 {
+        ui.label(fill(t.bf_tip_blocked, &[&n]));
+    }
+}
+
+/// How many units were compiling, and ready but waiting, along the build.
+fn concurrency(
+    ui: &mut Ui,
+    report: &Report,
+    full: f32,
+    plot_w: f32,
+    height: f32,
+    t: &Strings,
+    colors: &Palette,
+) {
+    let (rect, response) = ui.allocate_exact_size(vec2(full, height), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.text(
+        pos2(rect.left() + 4.0, rect.top() + 8.0),
+        Align2::LEFT_CENTER,
+        t.bf_concurrency,
+        FontId::proportional(10.5),
+        colors.text_muted,
+    );
+    let plot = Rect::from_min_size(pos2(rect.left() + NAMES, rect.top()), vec2(plot_w, height));
+    painter.rect_filled(plot, 6.0, colors.background);
+    let data = &report.concurrency;
+    if data.is_empty() {
+        return;
+    }
+    let total = report.total.max(0.1);
+    let top = data
+        .iter()
+        .map(|c| c.active + c.waiting)
+        .max()
+        .unwrap_or(1)
+        .max(report.jobs.unwrap_or(1))
+        .max(1) as f32;
+    let x = |s: f64| plot.left() + plot.width() * (s / total).clamp(0.0, 1.0) as f32;
+    let y = |n: f32| plot.bottom() - (plot.height() - 6.0) * (n / top);
+    // Steps: each value holds until the next one.
+    for (i, c) in data.iter().enumerate() {
+        let end = data.get(i + 1).map_or(total, |n| n.t);
+        let (x0, x1) = (x(c.t), x(end));
+        if x1 <= x0 {
+            continue;
+        }
+        let active = Rect::from_min_max(pos2(x0, y(c.active as f32)), pos2(x1, plot.bottom()));
+        painter.rect_filled(active, 0.0, mix(colors.background, colors.accent, 0.55));
+        if c.waiting > 0 {
+            let waiting = Rect::from_min_max(
+                pos2(x0, y((c.active + c.waiting) as f32)),
+                pos2(x1, active.top()),
+            );
+            painter.rect_filled(waiting, 0.0, mix(colors.background, colors.warning, 0.6));
+        }
+    }
+    if let Some(jobs) = report.jobs {
+        let yj = y(jobs as f32);
+        painter.line_segment(
+            [pos2(plot.left(), yj), pos2(plot.right(), yj)],
+            Stroke::new(1.0, mix(colors.background, colors.text_muted, 0.6)),
+        );
+    }
+    if let Some(at) = response.hover_pos()
+        && plot.contains(at)
+    {
+        let s = ((at.x - plot.left()) / plot.width()) as f64 * total;
+        if let Some(c) = data.iter().rev().find(|c| c.t <= s) {
+            response.on_hover_text(fill(
+                t.bf_concurrency_at,
+                &[
+                    &duration(Duration::from_secs_f64(s)),
+                    &c.active,
+                    &c.waiting,
+                    &c.inactive,
+                ],
+            ));
+        }
+    }
+}
+
+/// On the right: what to do, the slowest units, the one chosen.
+fn side(ui: &mut Ui, state: &mut BuildFlowState, report: &Report, t: &Strings, colors: &Palette) {
+    let secs = |s: f64| duration(Duration::from_secs_f64(s.max(0.0)));
+    ScrollArea::vertical()
+        .id_salt("bf-side")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if let Some(id) = state.selected
+                && let Some(unit) = report.unit(id)
+            {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(unit.label()).strong().monospace());
+                    chip(ui, &unit.version, color(unit, colors), colors);
+                });
+                if unit.duration > 0.0 {
+                    ui.label(fill(
+                        t.bf_tip_time,
+                        &[&secs(unit.start), &secs(unit.end()), &secs(unit.duration)],
+                    ));
+                } else {
+                    ui.label(RichText::new(t.bf_up_to_date).color(colors.text_muted));
+                }
+                let queued = report.queued(id);
+                if unit.duration > 0.0 && queued >= 0.1 {
+                    ui.label(
+                        RichText::new(fill(t.bf_tip_queued, &[&secs(queued)]))
+                            .size(11.5)
+                            .color(colors.warning),
+                    );
+                }
+                if !unit.features.is_empty() {
+                    ui.label(
+                        RichText::new(fill(t.bf_features, &[&unit.features.join(", ")]))
+                            .size(11.0)
+                            .color(colors.text_muted),
+                    );
+                }
+                let chain = report.chain_to(id);
+                if chain.len() > 1 {
+                    ui.label(
+                        RichText::new(fill(t.bf_chain, &[&(chain.len() - 1)]))
+                            .size(11.5)
+                            .color(colors.text_muted),
+                    );
+                    for step in &chain[..chain.len() - 1] {
+                        if let Some(u) = report.unit(*step)
+                            && ui
+                                .add(
+                                    egui::Label::new(
+                                        RichText::new(format!("↳ {}", u.label()))
+                                            .monospace()
+                                            .size(11.0),
+                                    )
+                                    .sense(Sense::click()),
+                                )
+                                .clicked()
+                        {
+                            state.selected = Some(u.id);
+                        }
+                    }
+                }
+                ui.separator();
+            }
+            let hints = report.hints();
+            ui.label(RichText::new(t.bf_hints).strong());
+            if hints.is_empty() {
+                ui.label(
+                    RichText::new(if report.compiled() == 0 {
+                        t.bf_all_fresh
+                    } else {
+                        t.bf_no_hint
+                    })
+                    .size(12.0)
+                    .color(colors.text_muted),
+                );
+            }
+            for hint in &hints {
+                let text = match hint {
+                    Hint::Split {
+                        unit,
+                        share,
+                        waiting,
+                    } => fill(
+                        t.bf_hint_split,
+                        &[
+                            &report.unit(*unit).map(Unit::label).unwrap_or_default(),
+                            &format!("{:.0}", share * 100.0),
+                            waiting,
+                        ],
+                    ),
+                    Hint::Codegen { share } => {
+                        fill(t.bf_hint_codegen, &[&format!("{:.0}", share * 100.0)])
+                    }
+                    Hint::BuildScripts { seconds, count } => {
+                        fill(t.bf_hint_scripts, &[count, &secs(*seconds)])
+                    }
+                    Hint::Idle { used, jobs } => {
+                        fill(t.bf_hint_idle, &[&format!("{:.0}", used * 100.0), jobs])
+                    }
+                };
+                Frame::new()
+                    .fill(mix(colors.surface, colors.warning, 0.08))
+                    .corner_radius(8)
+                    .inner_margin(Margin::symmetric(8, 6))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal_top(|ui| {
+                            ui.label(RichText::new(crate::icons::LIGHTBULB).color(colors.warning));
+                            ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap());
+                        });
+                    });
+                ui.add_space(4.0);
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new(t.bf_slowest).strong());
+            let slowest = report.slowest(8);
+            let most = slowest.first().map_or(1.0, |u| u.duration.max(0.001));
+            for unit in slowest {
+                let critical = state.critical.contains(&unit.id);
+                let r = ui
+                    .horizontal(|ui| {
+                        let (bar, _) = ui.allocate_exact_size(vec2(60.0, 6.0), Sense::hover());
+                        ui.painter().rect_filled(bar, 3.0, colors.background);
+                        let mut part = bar;
+                        part.set_width(bar.width() * (unit.duration / most) as f32);
+                        ui.painter().rect_filled(part, 3.0, color(unit, colors));
+                        ui.label(
+                            RichText::new(secs(unit.duration))
+                                .size(11.0)
+                                .color(colors.text_muted),
+                        );
+                        let mut name = RichText::new(unit.label()).monospace().size(11.5);
+                        if critical {
+                            name = name.color(colors.error);
+                        }
+                        ui.add(egui::Label::new(name).truncate().sense(Sense::click()))
+                    })
+                    .inner;
+                if r.clicked() {
+                    state.selected = Some(unit.id);
+                }
+            }
+            ui.add_space(8.0);
+            legend(ui, t, colors);
+        });
+}
+
+/// What the colors mean.
+fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
+    ui.horizontal_wrapped(|ui| {
+        for (c, label) in [
+            (colors.accent, t.bf_legend_lib),
+            (colors.warning, t.bf_legend_script),
+            (colors.success, t.bf_legend_bin),
+            (colors.error, t.bf_legend_critical),
+        ] {
+            ui.label(RichText::new("■").size(11.0).color(c));
+            ui.label(RichText::new(label).size(11.0).color(colors.text_muted));
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marks_the_axis_at_round_times() {
+        assert_eq!(step(10.0, 8.0), 2.0);
+        assert_eq!(step(100.0, 8.0), 20.0);
+        assert_eq!(step(3.0, 8.0), 0.5);
+        assert_eq!(tick(4.0, 1.0), "4 s");
+        assert_eq!(tick(0.4, 0.2), "0.4 s");
+        assert_eq!(tick(125.0, 20.0), "2:05");
+    }
+}

@@ -213,6 +213,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::regex_lab::window(wb, &ctx, t, &colors);
     crate::tours::window(wb, &ctx, t, &colors);
     crate::observatory::window(wb, &ctx, t, &colors);
+    crate::build_flow::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -401,25 +402,6 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         for c in [
             CommandId::ShowExplorer,
             CommandId::ShowOutline,
-            CommandId::AskAssistant,
-            CommandId::EditWithAssistant,
-            CommandId::FixWithAssistant,
-            CommandId::AskAgent,
-            CommandId::SuggestCode,
-            CommandId::ToggleInlineSuggestions,
-            CommandId::ShowExtensions,
-            CommandId::ShowDependencies,
-            CommandId::ShowRadar,
-            CommandId::ShowHotspots,
-            CommandId::ShowGraph,
-            CommandId::ShowMemory,
-            CommandId::PinNote,
-            CommandId::ShowPipeline,
-            CommandId::ShowRegexLab,
-            CommandId::SendHttpRequest,
-            CommandId::ShowTours,
-            CommandId::AddTourStep,
-            CommandId::ShowObservatory,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -453,6 +435,49 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
         ui.separator();
         for c in [CommandId::NextTab, CommandId::PreviousTab] {
+            item(ui, wb, t, c);
+        }
+    });
+    // The exclusive features, apart: the View menu stays short.
+    ui.menu_button(t.tools, |ui| {
+        ui.menu_button(t.menu_ai, |ui| {
+            for c in [
+                CommandId::AskAssistant,
+                CommandId::EditWithAssistant,
+                CommandId::FixWithAssistant,
+                CommandId::AskAgent,
+                CommandId::SuggestCode,
+                CommandId::ToggleInlineSuggestions,
+            ] {
+                item(ui, wb, t, c);
+            }
+        });
+        ui.separator();
+        for c in [
+            CommandId::ShowRadar,
+            CommandId::ShowHotspots,
+            CommandId::ShowGraph,
+            CommandId::ShowMemory,
+            CommandId::PinNote,
+            CommandId::ShowTours,
+            CommandId::AddTourStep,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [
+            CommandId::ShowPipeline,
+            CommandId::ShowObservatory,
+            CommandId::ShowBuildFlow,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [CommandId::ShowRegexLab, CommandId::SendHttpRequest] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [CommandId::ShowDependencies, CommandId::ShowExtensions] {
             item(ui, wb, t, c);
         }
     });

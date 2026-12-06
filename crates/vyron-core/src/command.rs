@@ -232,6 +232,8 @@ pub enum CommandId {
     AddTourStep,
     /// Opens the Performance Observatory: a command run under watch, what it costs.
     ShowObservatory,
+    /// Opens Build Flow: a Rust build crate by crate, and its critical path.
+    ShowBuildFlow,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -316,7 +318,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 141] = [
+    pub const ALL: [CommandId; 142] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -420,6 +422,7 @@ impl CommandId {
         CommandId::ShowTours,
         CommandId::AddTourStep,
         CommandId::ShowObservatory,
+        CommandId::ShowBuildFlow,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -566,6 +569,7 @@ impl CommandId {
             CommandId::ShowTours => "tours.show",
             CommandId::AddTourStep => "tours.add_step",
             CommandId::ShowObservatory => "tools.observatory",
+            CommandId::ShowBuildFlow => "tools.build_flow",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -665,6 +669,7 @@ impl CommandId {
             CommandId::ShowTours => "Mod+Alt+O",
             CommandId::AddTourStep => "Mod+Alt+J",
             CommandId::ShowObservatory => "Mod+Alt+E",
+            CommandId::ShowBuildFlow => "Mod+Alt+U",
             CommandId::ShowGraph => "Mod+Alt+P",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",

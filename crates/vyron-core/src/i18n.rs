@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 141],
+    pub commands: [&'static str; 142],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -692,6 +692,8 @@ pub struct Strings {
     pub gutter_help: &'static str,
     /// The Selection menu.
     pub menu_selection: &'static str,
+    /// Submenu of the Tools menu: the AI assistant.
+    pub menu_ai: &'static str,
     /// The Edit submenu that sorts, joins and changes the case of text.
     pub menu_transform: &'static str,
     /// The submenu of folding.
@@ -1588,6 +1590,106 @@ pub struct Strings {
     pub po_stopped: &'static str,
     /// The run failed: its exit code.
     pub po_failed: &'static str,
+    /// Title of the Build Flow window.
+    pub bf_title: &'static str,
+    /// When no folder is open.
+    pub bf_no_folder: &'static str,
+    /// When the project is not built with Cargo.
+    pub bf_not_cargo: &'static str,
+    /// The report could not be read: why.
+    pub bf_unreadable: &'static str,
+    /// Cargo could not be started: why.
+    pub bf_failed_start: &'static str,
+    /// The build was stopped.
+    pub bf_stopped: &'static str,
+    /// The build failed but wrote its report.
+    pub bf_build_failed: &'static str,
+    /// No report after the build: the last error.
+    pub bf_no_report: &'static str,
+    /// While building: crates compiled, elapsed time.
+    pub bf_building: &'static str,
+    /// Profile chip: debug build.
+    pub bf_dev: &'static str,
+    /// Profile chip: release build.
+    pub bf_release: &'static str,
+    /// Profile chip: tests build.
+    pub bf_tests: &'static str,
+    /// Button that stops the build.
+    pub bf_stop: &'static str,
+    /// Button that builds and measures.
+    pub bf_build: &'static str,
+    /// Button that reads the last report.
+    pub bf_latest: &'static str,
+    /// Hint of the filter field.
+    pub bf_filter: &'static str,
+    /// Checkbox: only the critical path.
+    pub bf_critical_only: &'static str,
+    /// What Build Flow does, before the first build.
+    pub bf_intro: &'static str,
+    /// Tile: total time.
+    pub bf_total: &'static str,
+    /// Tile: units compiled.
+    pub bf_compiled: &'static str,
+    /// Note: units up to date.
+    pub bf_fresh: &'static str,
+    /// Tile: the critical path.
+    pub bf_critical: &'static str,
+    /// How many crates.
+    pub bf_crates: &'static str,
+    /// Tile: average parallelism.
+    pub bf_parallel: &'static str,
+    /// Note: jobs of Cargo.
+    pub bf_jobs: &'static str,
+    /// Tile: most units at once.
+    pub bf_peak: &'static str,
+    /// When the filter hides everything.
+    pub bf_none_shown: &'static str,
+    /// A unit that was not compiled.
+    pub bf_up_to_date: &'static str,
+    /// When a unit ran: start, end, duration.
+    pub bf_tip_time: &'static str,
+    /// Frontend and code generation.
+    pub bf_tip_split: &'static str,
+    /// What a unit waited for.
+    pub bf_tip_waited: &'static str,
+    /// How many units waited for it.
+    pub bf_tip_blocked: &'static str,
+    /// Title of the concurrency chart.
+    pub bf_concurrency: &'static str,
+    /// Tooltip of the concurrency chart.
+    pub bf_concurrency_at: &'static str,
+    /// The features of a crate.
+    pub bf_features: &'static str,
+    /// How many units led to the chosen one.
+    pub bf_chain: &'static str,
+    /// Title of the suggestions.
+    pub bf_hints: &'static str,
+    /// When nothing was compiled.
+    pub bf_all_fresh: &'static str,
+    /// When there is nothing to suggest.
+    pub bf_no_hint: &'static str,
+    /// A heavy crate on the critical path: name, share, units waiting.
+    pub bf_hint_split: &'static str,
+    /// Code generation dominates the critical path.
+    pub bf_hint_codegen: &'static str,
+    /// Build scripts take a lot: count, time.
+    pub bf_hint_scripts: &'static str,
+    /// The jobs were idle: share used, jobs.
+    pub bf_hint_idle: &'static str,
+    /// Title of the slowest crates.
+    pub bf_slowest: &'static str,
+    /// Legend: libraries.
+    pub bf_legend_lib: &'static str,
+    /// Legend: build scripts.
+    pub bf_legend_script: &'static str,
+    /// Legend: programs and tests.
+    pub bf_legend_bin: &'static str,
+    /// Legend: critical path.
+    pub bf_legend_critical: &'static str,
+    /// Checkbox: show the units that were up to date.
+    pub bf_show_fresh: &'static str,
+    /// How long a unit waited for a free job.
+    pub bf_tip_queued: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -1598,6 +1700,8 @@ pub struct Strings {
     pub gi_tours: &'static str,
     /// Guide: the Performance Observatory.
     pub gi_observatory: &'static str,
+    /// Guide: Build Flow.
+    pub gi_build_flow: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1970,6 +2074,7 @@ pub static FR: Strings = Strings {
         "Code Tours : visites guidées du code",
         "Ajouter le curseur comme étape de la visite",
         "Performance Observatory : ce que coûte une commande",
+        "Build Flow : la compilation crate par crate",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2374,6 +2479,7 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
     menu_selection: "Sélection",
+    menu_ai: "Assistant IA",
     menu_transform: "Transformer",
     folding: "Repliage",
     carets_mouse_help: "Alt+clic : ajouter ou retirer un curseur
@@ -2867,11 +2973,62 @@ Alt+Maj+glisser : sélection en colonne
     po_ok: "Réussie",
     po_stopped: "Arrêtée",
     po_failed: "Échec (code {})",
+    bf_title: "Build Flow",
+    bf_no_folder: "Ouvrez le dossier d'un projet Rust.",
+    bf_not_cargo: "Build Flow lit les compilations de Cargo : ce dossier n'a pas de Cargo.toml.",
+    bf_unreadable: "Le rapport de compilation est illisible : {}",
+    bf_failed_start: "Impossible de lancer Cargo : {}",
+    bf_stopped: "Compilation arrêtée.",
+    bf_build_failed: "La compilation a échoué : voici jusqu'où elle est allée.",
+    bf_no_report: "Pas de rapport de compilation. {}",
+    bf_building: "{} crates compilées · {}",
+    bf_dev: "Debug",
+    bf_release: "Release",
+    bf_tests: "Tests",
+    bf_stop: "Arrêter",
+    bf_build: "Compiler et mesurer",
+    bf_latest: "Dernier rapport",
+    bf_filter: "Filtrer les crates",
+    bf_critical_only: "Chemin critique seulement",
+    bf_intro: "Compilez le projet depuis ici : chaque crate apparaît sur une ligne de temps, avec ce qu'elle attendait et ce qu'elle a permis de lancer. Le chemin critique — la chaîne de crates qui décide de la durée de la compilation — est mis en évidence, avec des pistes pour la raccourcir. Le dernier rapport de Cargo (cargo build --timings) s'ouvre aussi.",
+    bf_total: "Durée totale",
+    bf_compiled: "Compilées",
+    bf_fresh: "{} à jour",
+    bf_critical: "Chemin critique",
+    bf_crates: "{} crates",
+    bf_parallel: "Parallélisme moyen",
+    bf_jobs: "sur {} tâches",
+    bf_peak: "Au plus en même temps",
+    bf_none_shown: "Aucune crate ne correspond.",
+    bf_up_to_date: "À jour : rien à compiler.",
+    bf_tip_time: "De {} à {} · {}",
+    bf_tip_split: "Analyse {} · génération du code {}",
+    bf_tip_waited: "Attendait : {}",
+    bf_tip_blocked: "Unités qui l'attendaient : {}",
+    bf_concurrency: "En parallèle",
+    bf_concurrency_at: "À {} : {} en compilation · {} prêtes en attente · {} attendant leurs dépendances",
+    bf_features: "Features : {}",
+    bf_chain: "La chaîne qui y mène ({}) :",
+    bf_hints: "Pour compiler plus vite",
+    bf_all_fresh: "Tout était à jour : modifiez du code, ou mesurez une compilation complète après cargo clean.",
+    bf_no_hint: "Rien à signaler : la compilation est bien répartie.",
+    bf_hint_split: "{} prend {} % de la compilation, sur le chemin critique (unités qui en dépendent : {}) : la découper en plusieurs crates permettrait d'en compiler les morceaux en parallèle.",
+    bf_hint_codegen: "La génération du code fait {} % du chemin critique : en développement, un opt-level plus bas, plus de codegen-units ou un éditeur de liens plus rapide aideraient.",
+    bf_hint_scripts: "{} scripts de compilation prennent {} : vérifiez qu'ils ne se relancent pas pour rien (cargo:rerun-if-changed).",
+    bf_hint_idle: "Les tâches de Cargo n'ont été occupées qu'à {} % (sur {}) : les crates s'attendent les unes les autres, une chaîne de dépendances trop longue ralentit la compilation.",
+    bf_slowest: "Les plus lentes",
+    bf_legend_lib: "bibliothèque (clair : analyse)",
+    bf_legend_script: "script de compilation",
+    bf_legend_bin: "programme, test",
+    bf_legend_critical: "chemin critique",
+    bf_show_fresh: "Unités à jour",
+    bf_tip_queued: "Prête, mais a attendu {} une tâche libre de Cargo",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
     gi_tours: "Code Tours fait visiter le code d'un projet étape par étape : chaque étape ouvre son fichier, sélectionne sa ligne et explique, en Markdown, ce qu'il faut y voir. Pour en créer une, donnez-lui un titre, puis placez le curseur sur une ligne et ajoutez-la (Ctrl+Alt+J). Les visites sont écrites dans .tours/, au format de CodeTour, pour être partagées par Git ; une étape retrouve sa ligne quand le code a bougé.",
     gi_observatory: "Performance Observatory lance une commande du projet — une compilation, ses tests — et la mesure avec tous les processus qu'elle démarre : le processeur et la mémoire, dessinés instant par instant, ce qui est lu et écrit sur le disque, et les opérations les plus coûteuses (pour une compilation Rust, chaque crate). Chaque exécution est comparée à la précédente de la même commande : vous voyez tout de suite si elle est devenue plus lente ou plus gourmande. Ouvrez-le avec Ctrl+Alt+E.",
+    gi_build_flow: "Build Flow dessine une compilation Rust sur une ligne de temps : chaque crate, quand elle a attendu et quand elle a compilé (l'analyse en clair, la génération du code en foncé), ce qu'elle a permis de lancer, et le nombre de crates en parallèle. Le chemin critique, la chaîne de crates qui décide de la durée totale, est entouré en rouge ; cliquez une crate pour voir ce qu'elle attendait et ce qui l'attendait. Des pistes disent comment compiler plus vite. Compilez depuis la fenêtre (debug, release ou tests), ou ouvrez le dernier rapport de cargo build --timings. Ouvrez-le avec Ctrl+Alt+U.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3105,6 +3262,7 @@ pub static EN: Strings = Strings {
         "Code Tours: Guided Walks Through the Code",
         "Add the Caret as a Step of the Tour",
         "Performance Observatory: What a Command Costs",
+        "Build Flow: The Build Crate by Crate",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3509,6 +3667,7 @@ A click on a file shows its differences; a double click opens it. In the editor,
     hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
     gutter_help: "Changed since the last commit: click to see and revert",
     menu_selection: "Selection",
+    menu_ai: "AI Assistant",
     menu_transform: "Transform",
     folding: "Folding",
     carets_mouse_help: "Alt+click: add or remove a caret
@@ -4002,11 +4161,62 @@ Escape: back to one caret",
     po_ok: "Succeeded",
     po_stopped: "Stopped",
     po_failed: "Failed (code {})",
+    bf_title: "Build Flow",
+    bf_no_folder: "Open the folder of a Rust project.",
+    bf_not_cargo: "Build Flow reads the builds of Cargo: this folder has no Cargo.toml.",
+    bf_unreadable: "The build report cannot be read: {}",
+    bf_failed_start: "Could not run Cargo: {}",
+    bf_stopped: "Build stopped.",
+    bf_build_failed: "The build failed: here is how far it went.",
+    bf_no_report: "No build report. {}",
+    bf_building: "{} crates compiled · {}",
+    bf_dev: "Debug",
+    bf_release: "Release",
+    bf_tests: "Tests",
+    bf_stop: "Stop",
+    bf_build: "Build and measure",
+    bf_latest: "Last report",
+    bf_filter: "Filter crates",
+    bf_critical_only: "Critical path only",
+    bf_intro: "Build the project from here: each crate shows on a line of time, with what it waited for and what it let start. The critical path — the chain of crates that decides how long the build takes — is lit up, with ways to make it shorter. The last report of Cargo (cargo build --timings) opens too.",
+    bf_total: "Total time",
+    bf_compiled: "Compiled",
+    bf_fresh: "{} up to date",
+    bf_critical: "Critical path",
+    bf_crates: "{} crates",
+    bf_parallel: "Average parallelism",
+    bf_jobs: "of {} jobs",
+    bf_peak: "Most at once",
+    bf_none_shown: "No crate matches.",
+    bf_up_to_date: "Up to date: nothing to compile.",
+    bf_tip_time: "From {} to {} · {}",
+    bf_tip_split: "Analysis {} · code generation {}",
+    bf_tip_waited: "Waited for: {}",
+    bf_tip_blocked: "Units that waited for it: {}",
+    bf_concurrency: "In parallel",
+    bf_concurrency_at: "At {}: {} compiling · {} ready, waiting · {} waiting for their dependencies",
+    bf_features: "Features: {}",
+    bf_chain: "The chain that leads to it ({}):",
+    bf_hints: "To build faster",
+    bf_all_fresh: "Everything was up to date: change some code, or measure a full build after cargo clean.",
+    bf_no_hint: "Nothing to report: the build is well spread.",
+    bf_hint_split: "{} takes {} % of the build, on the critical path (units depending on it: {}): splitting it into several crates would let its parts compile in parallel.",
+    bf_hint_codegen: "Code generation is {} % of the critical path: in development, a lower opt-level, more codegen-units or a faster linker would help.",
+    bf_hint_scripts: "{} build scripts take {}: check they do not run again for nothing (cargo:rerun-if-changed).",
+    bf_hint_idle: "The jobs of Cargo were only {} % busy (of {}): the crates wait for each other, a long chain of dependencies slows the build.",
+    bf_slowest: "The slowest",
+    bf_legend_lib: "library (light: analysis)",
+    bf_legend_script: "build script",
+    bf_legend_bin: "program, test",
+    bf_legend_critical: "critical path",
+    bf_show_fresh: "Up-to-date units",
+    bf_tip_queued: "Ready, but waited {} for a free job of Cargo",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
     gi_tours: "Code Tours walks through the code of a project step by step: each step opens its file, selects its line and explains, in Markdown, what to see there. To make one, give it a title, then put the caret on a line and add it (Ctrl+Alt+J). Tours are written in .tours/, in the format of CodeTour, to be shared by Git; a step finds its line again when the code moved.",
     gi_observatory: "Performance Observatory runs a command of the project — a build, its tests — and measures it with every process it starts: the processor and the memory, drawn moment by moment, what is read and written on the disk, and the costliest operations (for a Rust build, each crate). Each run is compared with the previous run of the same command: you see at once whether it got slower or hungrier. Open it with Ctrl+Alt+E.",
+    gi_build_flow: "Build Flow draws a Rust build on a line of time: each crate, when it waited and when it compiled (analysis light, code generation dark), what it let start, and how many crates ran in parallel. The critical path, the chain of crates that decides the total time, is outlined in red; click a crate to see what it waited for and what waited for it. Hints say how to build faster. Build from the window (debug, release or tests), or open the last report of cargo build --timings. Open it with Ctrl+Alt+U.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -4240,6 +4450,7 @@ pub static ES: Strings = Strings {
         "Code Tours: recorridos guiados por el código",
         "Añadir el cursor como paso del recorrido",
         "Performance Observatory: lo que cuesta un comando",
+        "Build Flow: la compilación crate a crate",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -4644,6 +4855,7 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",
     menu_selection: "Selección",
+    menu_ai: "Asistente IA",
     menu_transform: "Transformar",
     folding: "Plegado",
     carets_mouse_help: "Alt+clic: añadir o quitar un cursor
@@ -5137,11 +5349,62 @@ Esc: volver a un solo cursor",
     po_ok: "Correcta",
     po_stopped: "Detenida",
     po_failed: "Fallida (código {})",
+    bf_title: "Build Flow",
+    bf_no_folder: "Abre la carpeta de un proyecto Rust.",
+    bf_not_cargo: "Build Flow lee las compilaciones de Cargo: esta carpeta no tiene Cargo.toml.",
+    bf_unreadable: "El informe de compilación no se puede leer: {}",
+    bf_failed_start: "No se pudo ejecutar Cargo: {}",
+    bf_stopped: "Compilación detenida.",
+    bf_build_failed: "La compilación falló: esto es hasta dónde llegó.",
+    bf_no_report: "No hay informe de compilación. {}",
+    bf_building: "{} crates compilados · {}",
+    bf_dev: "Debug",
+    bf_release: "Release",
+    bf_tests: "Pruebas",
+    bf_stop: "Detener",
+    bf_build: "Compilar y medir",
+    bf_latest: "Último informe",
+    bf_filter: "Filtrar crates",
+    bf_critical_only: "Solo la ruta crítica",
+    bf_intro: "Compila el proyecto desde aquí: cada crate aparece en una línea de tiempo, con lo que esperaba y lo que permitió empezar. La ruta crítica — la cadena de crates que decide cuánto dura la compilación — se resalta, con pistas para acortarla. El último informe de Cargo (cargo build --timings) también se abre.",
+    bf_total: "Duración total",
+    bf_compiled: "Compiladas",
+    bf_fresh: "{} al día",
+    bf_critical: "Ruta crítica",
+    bf_crates: "{} crates",
+    bf_parallel: "Paralelismo medio",
+    bf_jobs: "de {} tareas",
+    bf_peak: "Máximo a la vez",
+    bf_none_shown: "Ningún crate coincide.",
+    bf_up_to_date: "Al día: nada que compilar.",
+    bf_tip_time: "De {} a {} · {}",
+    bf_tip_split: "Análisis {} · generación de código {}",
+    bf_tip_waited: "Esperaba: {}",
+    bf_tip_blocked: "Unidades que lo esperaban: {}",
+    bf_concurrency: "En paralelo",
+    bf_concurrency_at: "A los {}: {} compilando · {} listas esperando · {} esperando sus dependencias",
+    bf_features: "Features: {}",
+    bf_chain: "La cadena que lleva a ella ({}):",
+    bf_hints: "Para compilar más rápido",
+    bf_all_fresh: "Todo estaba al día: modifica código, o mide una compilación completa tras cargo clean.",
+    bf_no_hint: "Nada que señalar: la compilación está bien repartida.",
+    bf_hint_split: "{} ocupa el {} % de la compilación, en la ruta crítica (unidades que dependen de él: {}): dividirlo en varios crates permitiría compilar sus partes en paralelo.",
+    bf_hint_codegen: "La generación de código es el {} % de la ruta crítica: en desarrollo, un opt-level más bajo, más codegen-units o un enlazador más rápido ayudarían.",
+    bf_hint_scripts: "{} scripts de compilación tardan {}: comprueba que no se vuelvan a ejecutar sin motivo (cargo:rerun-if-changed).",
+    bf_hint_idle: "Las tareas de Cargo solo estuvieron ocupadas al {} % (de {}): los crates se esperan unos a otros, una cadena de dependencias larga ralentiza la compilación.",
+    bf_slowest: "Las más lentas",
+    bf_legend_lib: "biblioteca (claro: análisis)",
+    bf_legend_script: "script de compilación",
+    bf_legend_bin: "programa, prueba",
+    bf_legend_critical: "ruta crítica",
+    bf_show_fresh: "Unidades al día",
+    bf_tip_queued: "Lista, pero esperó {} una tarea libre de Cargo",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
     gi_tours: "Code Tours recorre el código de un proyecto paso a paso: cada paso abre su archivo, selecciona su línea y explica, en Markdown, qué hay que ver ahí. Para crear uno, dale un título, pon el cursor en una línea y añádela (Ctrl+Alt+J). Los recorridos se escriben en .tours/, en el formato de CodeTour, para compartirlos con Git; un paso encuentra su línea aunque el código se haya movido.",
     gi_observatory: "Performance Observatory ejecuta un comando del proyecto — una compilación, sus pruebas — y lo mide con todos los procesos que inicia: el procesador y la memoria, dibujados instante a instante, lo que se lee y escribe en el disco, y las operaciones más costosas (en una compilación de Rust, cada crate). Cada ejecución se compara con la anterior del mismo comando: ves enseguida si se volvió más lenta o más exigente. Ábrelo con Ctrl+Alt+E.",
+    gi_build_flow: "Build Flow dibuja una compilación de Rust en una línea de tiempo: cada crate, cuándo esperó y cuándo compiló (el análisis en claro, la generación de código en oscuro), lo que permitió empezar, y cuántos crates iban en paralelo. La ruta crítica, la cadena de crates que decide la duración total, se rodea en rojo; haz clic en un crate para ver qué esperaba y qué lo esperaba. Unas pistas dicen cómo compilar más rápido. Compila desde la ventana (debug, release o pruebas), o abre el último informe de cargo build --timings. Ábrelo con Ctrl+Alt+U.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

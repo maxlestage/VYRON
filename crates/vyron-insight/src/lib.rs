@@ -10,9 +10,12 @@
 //!   and [`runs`]: how they went the last time they ran on GitHub.
 //! - [`http`]: the requests of its `.http` files (HTTP client).
 //! - [`tours`]: its guided walks through the code (Code Tours).
+//! - [`build_flow`]: how its Rust build went, crate by crate, and its
+//!   critical path (Build Flow).
 //! - [`observatory`]: what one of its commands costs, every process it
 //!   starts measured (Performance Observatory).
 
+pub mod build_flow;
 pub mod graph;
 pub mod hotspots;
 pub mod http;

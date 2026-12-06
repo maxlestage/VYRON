@@ -48,6 +48,8 @@ pub const PIPELINE: &str = "\u{EAFF}";
 pub const MAP: &str = "\u{EC05}";
 /// A pulse (`pulse`): Performance Observatory.
 pub const PULSE: &str = "\u{EB31}";
+/// A lightning bolt (`symbol-event`): Build Flow.
+pub const BUILD_FLOW: &str = "\u{EA86}";
 /// A regular expression (`regex`): Regex Lab.
 pub const REGEX: &str = "\u{EB38}";
 pub const BOOK: &str = "\u{EAA4}";

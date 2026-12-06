@@ -3233,3 +3233,75 @@ fn the_observatory_measures_a_command_and_compares_its_runs() {
     assert!(!h.state().observatory.open);
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn build_flow_draws_the_build_and_its_critical_path() {
+    // Not a Rust project: it says so.
+    let plain = temp("build-flow-plain");
+    let mut h = harness(Options::default(), vec![Some(plain.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::U);
+    h.run();
+    h.get_by_value("Build Flow reads the builds of Cargo: this folder has no Cargo.toml.");
+
+    // A Rust project, built before: its last report opens.
+    let dir = temp("build-flow");
+    std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
+    let timings = dir.join("target/cargo-timings");
+    std::fs::create_dir_all(&timings).unwrap();
+    std::fs::write(
+        timings.join("cargo-timing-20261206T120000Z.html"),
+        r#"<table><tr><td>Profile:</td><td>dev</td></tr>
+<tr><td>Max concurrency:</td><td>3 (jobs=4 ncpu=4)</td></tr>
+<tr><td>rustc:</td><td>rustc 1.97.0</td></tr></table>
+<script>
+DURATION = 6;
+const UNIT_DATA = [
+  {"i": 0, "name": "app", "version": "0.1.0", "mode": "todo", "target": " app \"bin\"", "features": [], "start": 5.0, "duration": 1.0, "unblocked_units": [], "unblocked_rmeta_units": [], "sections": null},
+  {"i": 1, "name": "geometry", "version": "0.1.0", "mode": "todo", "target": "", "features": [], "start": 0.1, "duration": 2.0, "unblocked_units": [], "unblocked_rmeta_units": [3], "sections": [["frontend", {"start": 0.0, "end": 0.5}], ["codegen", {"start": 0.5, "end": 2.0}]]},
+  {"i": 2, "name": "parser", "version": "0.1.0", "mode": "todo", "target": "", "features": [], "start": 0.1, "duration": 1.0, "unblocked_units": [0], "unblocked_rmeta_units": [], "sections": null},
+  {"i": 3, "name": "render", "version": "0.1.0", "mode": "todo", "target": "", "features": ["simd"], "start": 0.6, "duration": 4.4, "unblocked_units": [0], "unblocked_rmeta_units": [], "sections": [["frontend", {"start": 0.0, "end": 1.0}], ["codegen", {"start": 1.0, "end": 4.4}]]},
+  {"i": 4, "name": "serde", "version": "1.0.0", "mode": "todo", "target": "", "features": [], "start": 0.0, "duration": 0.0, "unblocked_units": [], "unblocked_rmeta_units": [], "sections": null}
+];
+const CONCURRENCY_DATA = [{"t": 0.1, "active": 3, "waiting": 0, "inactive": 1}, {"t": 5.0, "active": 1, "waiting": 0, "inactive": 0}];
+const CPU_USAGE = [];
+</script>"#,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowBuildFlow);
+    h.run();
+    let flow = &h.state().build_flow;
+    assert!(flow.open);
+    let report = flow.report.as_ref().expect("the last report");
+    assert_eq!(report.critical_path(), [1, 3, 0]);
+    h.get_by_value("dev · rustc 1.97.0");
+    h.get_by_value("Critical path");
+    h.get_by_value("3 crates");
+    // render is most of the build, on the critical path: split it.
+    h.get_by_value(
+        "render takes 73 % of the build, on the critical path (units depending on it: 1): splitting it into several crates would let its parts compile in parallel.",
+    );
+    // The slowest, and what one waited for.
+    h.get_by_label("render").click();
+    h.run();
+    assert_eq!(h.state().build_flow.selected, Some(3));
+    h.get_by_value("Features: simd");
+    h.get_by_value("The chain that leads to it (1):");
+    h.get_by_label("↳ geometry").click();
+    h.run();
+    assert_eq!(h.state().build_flow.selected, Some(1));
+    // The up-to-date crates are hidden, unless asked for.
+    assert!(!h.state().build_flow.show_fresh);
+    h.get_by_label("Up-to-date units").click();
+    h.run();
+    assert!(h.state().build_flow.show_fresh);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().build_flow.open);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&plain).ok();
+}

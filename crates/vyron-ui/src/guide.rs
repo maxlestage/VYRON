@@ -228,6 +228,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowObservatory],
     },
     Topic {
+        icon: icons::BUILD_FLOW,
+        title: |t| t.bf_title,
+        intro: |t| t.gi_build_flow,
+        commands: &[C::ShowBuildFlow],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

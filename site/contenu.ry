@@ -72,7 +72,7 @@ fr = {
     ["Faut-il un compte ou une connexion ?" "Non. VYRON s'utilise sans compte obligatoire et sans connexion permanente. Les fonctions locales marchent hors ligne."]
     ["Quels langages seront pris en charge ?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS et SQL, avec un support avancé, plus RYTHME, intégré nativement. Les serveurs de langage (LSP) sont pilotés par un moteur Rust."]
     ["Comment fonctionnent les extensions ?" "Elles sont compilées en WebAssembly et isolées par Wasmtime. Chacune déclare ses permissions, elles sont signées et vérifiées, et un SDK Rust officiel permet d'en créer."]
-    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, le client HTTP, Code Tours et Performance Observatory ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
+    ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, le client HTTP, Code Tours, Performance Observatory et Build Flow ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
     ["Quelle est sa licence ?" "Propriétaire : tous droits réservés. Le code source est public pour être lu, mais aucune licence d'utilisation, de copie ou de redistribution n'est accordée sans autorisation écrite."]
     ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
@@ -251,6 +251,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "flux" titre: "Build Flow" texte: "La compilation Rust sur une ligne de temps, crate par crate : le chemin critique en rouge, ce que chaque crate attendait, et des pistes pour compiler plus vite." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "pouls" titre: "Performance Observatory" texte: "Une compilation ou des tests lancés sous observation : le processeur et la mémoire instant par instant, les opérations les plus coûteuses (chaque crate d'une compilation Rust), et la comparaison avec l'exécution précédente." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "boussole" titre: "Code Tours" texte: "Une visite guidée du projet pour qui arrive : chaque étape ouvre son fichier, sélectionne sa ligne et explique ce qu'il faut y voir. Écrite dans .tours/, au format de CodeTour." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "globe" titre: "Client HTTP" texte: "Les requêtes des fichiers .http et .rest envoyées d'un clic au bout de leur ligne ; la réponse dans le panneau du bas. Une requête qui a besoin du jeton d'une autre l'envoie d'abord." chemin: "/exclusives" ancre: "exclusives"}
@@ -417,7 +418,7 @@ en = {
     ["Do I need an account or a connection?" "No. VYRON works with no mandatory account and no permanent connection. Local features work offline."]
     ["Which languages will be supported?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS and SQL, with advanced support, plus RYTHME, built in natively. Language servers (LSP) are driven by a Rust engine."]
     ["How do extensions work?" "They are compiled to WebAssembly and isolated by Wasmtime. Each one declares its permissions, they are signed and verified, and an official Rust SDK lets you build them."]
-    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, the HTTP client, Code Tours and Performance Observatory; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
+    ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, the HTTP client, Code Tours, Performance Observatory and Build Flow; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
     ["What is its license?" "Proprietary: all rights reserved. The source code is public to be read, but no license to use, copy or redistribute it is granted without written permission."]
     ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
   ]
@@ -596,6 +597,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "flux" titre: "Build Flow" texte: "The Rust build on a line of time, crate by crate: the critical path in red, what each crate waited for, and hints to build faster." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "pouls" titre: "Performance Observatory" texte: "A build or the tests run under watch: the processor and the memory moment by moment, the costliest operations (each crate of a Rust build), and the comparison with the previous run." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "boussole" titre: "Code Tours" texte: "A guided tour of the project for newcomers: each step opens its file, selects its line and explains what to see there. Written in .tours/, in the format of CodeTour." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "globe" titre: "HTTP Client" texte: "The requests of .http and .rest files sent with a click at the end of their line; the response in the bottom panel. A request that needs the token of another sends it first." chemin: "/exclusives" ancre: "exclusives"}
@@ -762,7 +764,7 @@ es = {
     ["¿Hace falta una cuenta o una conexión?" "No. VYRON se usa sin cuenta obligatoria y sin conexión permanente. Las funciones locales funcionan sin conexión."]
     ["¿Qué lenguajes se admitirán?" "Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Go, Swift, Kotlin, Dart, PHP, Ruby, HTML, CSS y SQL, con soporte avanzado, además de RYTHME, integrado de forma nativa. Los servidores de lenguaje (LSP) los dirige un motor en Rust."]
     ["¿Cómo funcionan las extensiones?" "Se compilan a WebAssembly y las aísla Wasmtime. Cada una declara sus permisos, están firmadas y verificadas, y un SDK oficial en Rust permite crearlas."]
-    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, el cliente HTTP, Code Tours y Performance Observatory; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
+    ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, el cliente HTTP, Code Tours, Performance Observatory y Build Flow; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
     ["¿Cuál es su licencia?" "Propietaria: todos los derechos reservados. El código fuente es público para leerlo, pero no se concede ninguna licencia de uso, copia o redistribución sin permiso por escrito."]
     ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
@@ -941,6 +943,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "flux" titre: "Build Flow" texte: "La compilación de Rust en una línea de tiempo, crate a crate: la ruta crítica en rojo, lo que esperaba cada crate, y pistas para compilar más rápido." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "pouls" titre: "Performance Observatory" texte: "Una compilación o las pruebas ejecutadas bajo observación: el procesador y la memoria instante a instante, las operaciones más costosas (cada crate de una compilación de Rust), y la comparación con la ejecución anterior." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "boussole" titre: "Code Tours" texte: "Un recorrido guiado del proyecto para quien llega: cada paso abre su archivo, selecciona su línea y explica qué hay que ver. Escrito en .tours/, en el formato de CodeTour." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "globe" titre: "Cliente HTTP" texte: "Las peticiones de los archivos .http y .rest enviadas con un clic al final de su línea; la respuesta en el panel inferior. Una petición que necesita el token de otra la envía primero." chemin: "/exclusives" ancre: "exclusives"}
