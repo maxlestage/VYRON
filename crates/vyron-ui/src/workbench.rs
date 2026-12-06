@@ -197,6 +197,8 @@ pub struct Workbench {
     pub(crate) right: RightView,
     /// The assistant.
     pub(crate) assistant: crate::ai::Assistant,
+    /// The debugger.
+    pub(crate) debug: crate::debug::Debugger,
     pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
     /// The search bar, while it is open.
@@ -318,6 +320,7 @@ impl Workbench {
             left: LeftView::Explorer,
             right: RightView::Outline,
             assistant: Default::default(),
+            debug: Default::default(),
             bottom: BottomView::Output,
             palette: None,
             find: None,
@@ -864,6 +867,7 @@ impl Workbench {
 
     fn remove(&mut self, index: usize) {
         let doc = self.docs.remove(index);
+        self.debug.keep(&doc);
         if let Some(path) = doc.path {
             let (line, column) = doc.buffer.caret_position();
             self.closed.retain(|(p, ..)| *p != path);
@@ -946,6 +950,7 @@ impl Workbench {
         self.poll_project();
         self.git_poll();
         self.assistant_poll();
+        self.debug_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -987,6 +992,7 @@ impl Workbench {
                         }
                         let id = self.new_id();
                         let mut doc = Document::from_file(id, path.clone(), decoded);
+                        doc.breakpoints = self.debug.restore(&path);
                         doc.buffer.indent = self.indent();
                         self.docs.push(doc);
                         self.stamp(id, &path);
@@ -1349,6 +1355,16 @@ impl Workbench {
                 }
             }
             CommandId::AskAssistant => self.ask_assistant(),
+            CommandId::StartDebugging
+            | CommandId::StopDebugging
+            | CommandId::RestartDebugging
+            | CommandId::PauseDebugging
+            | CommandId::StepOver
+            | CommandId::StepInto
+            | CommandId::StepOut
+            | CommandId::ToggleBreakpoint
+            | CommandId::RemoveAllBreakpoints
+            | CommandId::ShowDebugger => self.debug_command(command),
             CommandId::ShowOutline => {
                 self.right = RightView::Outline;
                 if !self.settings.layout.right_sidebar {

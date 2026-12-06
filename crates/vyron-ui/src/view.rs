@@ -421,6 +421,28 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
     });
+    ui.menu_button(t.debug, |ui| {
+        for c in [
+            CommandId::StartDebugging,
+            CommandId::PauseDebugging,
+            CommandId::StopDebugging,
+            CommandId::RestartDebugging,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [CommandId::StepOver, CommandId::StepInto, CommandId::StepOut] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [
+            CommandId::ToggleBreakpoint,
+            CommandId::RemoveAllBreakpoints,
+            CommandId::ShowDebugger,
+        ] {
+            item(ui, wb, t, c);
+        }
+    });
     ui.menu_button(t.menu_help, |ui| {
         item(ui, wb, t, CommandId::ShowGuide);
         item(ui, wb, t, CommandId::ShowShortcuts);
@@ -1810,7 +1832,7 @@ fn bottom_panel(
             ui.add_space(4.0);
             match wb.bottom {
                 BottomView::Terminal => crate::terminal::show(wb, ui, t, colors),
-                BottomView::Debug => coming(ui, t, 6, colors),
+                BottomView::Debug => crate::debug::view(wb, ui, t, colors),
                 BottomView::Problems => crate::lsp::problems_view(wb, ui, t, colors),
                 BottomView::Output => {
                     let lines = wb.log.lines();
@@ -1868,6 +1890,8 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         auto_close: settings.editor.auto_close,
         smooth_caret: settings.editor.smooth_caret,
         gutter_help: wb.strings().gutter_help,
+        breakpoint_help: wb.strings().breakpoint_help,
+        debug_line: None,
     }
 }
 
@@ -1904,6 +1928,8 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::git::update_hunks(doc);
     crate::git::update_blame(doc, blame, t);
     crate::lsp::before_editor(wb, &mut left, index);
+    let mut options = options;
+    options.debug_line = wb.debug.line_in(&wb.docs[index]);
     let doc = &mut wb.docs[index];
     let label = doc.title();
     let out = editor::show(&mut left, doc, options, colors, &label);
@@ -1969,6 +1995,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     crate::git::update_hunks(&mut wb.docs[other]);
     crate::lsp::before_editor(wb, &mut side, other);
+    options.debug_line = wb.debug.line_in(&wb.docs[other]);
     let doc = &mut wb.docs[other];
     let label = doc.title();
     let out = editor::show(&mut side, doc, options, colors, &label);

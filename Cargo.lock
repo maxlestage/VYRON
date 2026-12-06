@@ -3760,6 +3760,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-dap"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vyron-core",
+ "vyron-lsp",
+]
+
+[[package]]
 name = "vyron-editor"
 version = "0.1.0"
 dependencies = [
@@ -3818,6 +3827,7 @@ dependencies = [
  "tracing",
  "vyron-ai",
  "vyron-core",
+ "vyron-dap",
  "vyron-editor",
  "vyron-filesystem",
  "vyron-git",

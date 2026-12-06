@@ -153,6 +153,26 @@ pub enum CommandId {
     /// Opens the assistant and puts the keyboard in its question; the
     /// selection, or the active file, goes with it.
     AskAssistant,
+    /// Starts debugging the active file (built first when it must be), or lets the program go on when it is stopped.
+    StartDebugging,
+    /// Stops the program debugged.
+    StopDebugging,
+    /// Stops the program debugged and starts it again.
+    RestartDebugging,
+    /// Pauses the program debugged.
+    PauseDebugging,
+    /// Runs the line where the program stopped, without going into the functions it calls.
+    StepOver,
+    /// Goes into the function called on the line where the program stopped.
+    StepInto,
+    /// Runs until the function where the program stopped returns.
+    StepOut,
+    /// Puts a breakpoint on the line of the caret, or takes it away.
+    ToggleBreakpoint,
+    /// Takes away every breakpoint.
+    RemoveAllBreakpoints,
+    /// Shows the debugger in the bottom panel.
+    ShowDebugger,
     /// Refresh the tree of the project.
     RefreshExplorer,
     /// Show the Git view in the left sidebar.
@@ -235,7 +255,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 110] = [
+    pub const ALL: [CommandId; 120] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -307,6 +327,16 @@ impl CommandId {
         CommandId::ShowExplorer,
         CommandId::ShowOutline,
         CommandId::AskAssistant,
+        CommandId::StartDebugging,
+        CommandId::StopDebugging,
+        CommandId::RestartDebugging,
+        CommandId::PauseDebugging,
+        CommandId::StepOver,
+        CommandId::StepInto,
+        CommandId::StepOut,
+        CommandId::ToggleBreakpoint,
+        CommandId::RemoveAllBreakpoints,
+        CommandId::ShowDebugger,
         CommandId::RefreshExplorer,
         CommandId::ShowGit,
         CommandId::GitCommit,
@@ -422,6 +452,16 @@ impl CommandId {
             CommandId::ShowExplorer => "view.explorer",
             CommandId::ShowOutline => "view.outline",
             CommandId::AskAssistant => "assistant.ask",
+            CommandId::StartDebugging => "debug.start",
+            CommandId::StopDebugging => "debug.stop",
+            CommandId::RestartDebugging => "debug.restart",
+            CommandId::PauseDebugging => "debug.pause",
+            CommandId::StepOver => "debug.step_over",
+            CommandId::StepInto => "debug.step_into",
+            CommandId::StepOut => "debug.step_out",
+            CommandId::ToggleBreakpoint => "debug.toggle_breakpoint",
+            CommandId::RemoveAllBreakpoints => "debug.remove_breakpoints",
+            CommandId::ShowDebugger => "debug.show",
             CommandId::RefreshExplorer => "explorer.refresh",
             CommandId::ShowGit => "git.show",
             CommandId::GitCommit => "git.commit",
@@ -517,6 +557,14 @@ impl CommandId {
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             CommandId::AskAssistant => "Mod+L",
+            CommandId::StartDebugging => "F5",
+            CommandId::StopDebugging => "Shift+F5",
+            CommandId::RestartDebugging => "Mod+Shift+F5",
+            CommandId::PauseDebugging => "F6",
+            CommandId::StepOver => "F10",
+            CommandId::StepInto => "F11",
+            CommandId::StepOut => "Shift+F11",
+            CommandId::ToggleBreakpoint => "F9",
             CommandId::FocusLeftSide => "Mod+1",
             CommandId::FocusRightSide => "Mod+2",
             CommandId::Fold if cfg!(target_os = "macos") => "Mod+Alt+OpenBracket",

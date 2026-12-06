@@ -7,6 +7,7 @@
 pub mod ai;
 pub(crate) mod autosave;
 pub(crate) mod chrome;
+pub mod debug;
 pub(crate) mod disk;
 pub mod document;
 pub mod editor;
