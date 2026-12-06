@@ -170,6 +170,7 @@ fn a_command_refused_is_not_run_and_a_reply_without_action_ends() {
     let (endpoint, server) = model(vec![
         "```json\n{\"tool\":\"run\",\"command\":\"touch ran\"}\n```",
         "I could not run it.",
+        "Still nothing to run.",
         "The function subtracts instead of adding.",
     ]);
     let (answer, answers) = mpsc::channel();
@@ -188,8 +189,9 @@ fn a_command_refused_is_not_run_and_a_reply_without_action_ends() {
     let seen = server.join().unwrap();
     assert!(!root.join("ran").exists());
     assert!(seen[1].contains("refused"), "{}", seen[1]);
-    // Asked once more for an action, then the words are the answer.
+    // Asked twice more for an action, then the words are the answer.
     assert!(seen[2].contains("no action"), "{}", seen[2]);
+    assert!(seen[3].contains("no action"), "{}", seen[3]);
     assert_eq!(
         updates.last(),
         Some(&Update::End(

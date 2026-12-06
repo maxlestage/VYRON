@@ -112,8 +112,9 @@ pub(crate) fn diff_rows(old: &[&str], new: &[&str]) -> Vec<Row> {
         .collect()
 }
 
-/// Paints the lines of a change.
-pub(crate) fn paint_rows(ui: &mut Ui, rows: &[Row], colors: &Palette) {
+/// Paints the lines of a change; `whole`, without cutting them into
+/// several (in a scroll area that goes sideways).
+pub(crate) fn paint_rows(ui: &mut Ui, rows: &[Row], whole: bool, colors: &Palette) {
     ui.spacing_mut().item_spacing.y = 0.0;
     let font = FontId::monospace(12.5);
     for row in rows {
@@ -144,12 +145,18 @@ pub(crate) fn paint_rows(ui: &mut Ui, rows: &[Row], colors: &Palette) {
             .fill(fill.unwrap_or(egui::Color32::TRANSPARENT))
             .inner_margin(Margin::symmetric(4, 1));
         frame.show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.label(
+            // In a scroll area that goes sideways, the lines are as long as
+            // they are.
+            let width = ui.available_width();
+            if width.is_finite() {
+                ui.set_min_width(width);
+            }
+            let label = egui::Label::new(
                 RichText::new(format!("{sign} {}", text.replace('\t', "    ")))
                     .font(font.clone())
                     .color(color),
             );
+            ui.add(if whole { label.extend() } else { label });
         });
     }
 }
@@ -546,7 +553,7 @@ pub(crate) fn bar(
                 .id_salt("vyron-ai-edit-diff")
                 .max_height((area.height() - 110.0).clamp(80.0, 380.0))
                 .stick_to_bottom(true)
-                .show(ui, |ui| paint_rows(ui, &rows, colors));
+                .show(ui, |ui| paint_rows(ui, &rows, false, colors));
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(format!("+{added}  −{removed}"))

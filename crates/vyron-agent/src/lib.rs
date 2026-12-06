@@ -27,6 +27,9 @@ const OLD_RESULT: usize = 600;
 /// The steps whose results are kept in full.
 const RECENT: usize = 6;
 
+/// What the model is told when its reply has no action.
+const NUDGE: &str = "Your reply had no action block, so nothing was done. You act only by writing the block as text in your reply, for instance:\n```json\n{\"tool\":\"read_file\",\"path\":\"src/main.rs\"}\n```\nEvery tool is available. Write the next action now, or {\"tool\":\"finish\",\"summary\":\"...\"} if the work is done.";
+
 /// The most steps of a task, by how much the model thinks.
 pub fn steps_for(level: Level) -> usize {
     match level {
@@ -132,6 +135,8 @@ fn system(task: &Task) -> String {
         r#"You are the agent of VYRON, a code editor. You work alone in the project of the person to do what they ask, one action at a time, with the tools below.
 
 Each reply: one short sentence on what you do next, then exactly ONE action, as a JSON object in a ```json block. You then receive its result, and reply with the next action.
+
+You have no function calling here: you act by writing the block, as plain text in your reply. The editor reads it, does the action, and answers with what came of it. So every tool below is always available: never say you cannot act, write the block. Stop your reply right after the block: never guess its result.
 
 Tools:
 - {{"tool":"list_files","path":"src","depth":2}}: the files and folders under a folder ("." for the root).
@@ -288,13 +293,10 @@ pub fn run(
                 // A reply without an action: once, it is asked again; twice,
                 // it is the answer.
                 idle += 1;
-                if idle >= 2 && !said.is_empty() {
+                if idle >= 3 && !said.is_empty() {
                     break 'work Outcome::Done(said);
                 }
-                history.push(Message::new(
-                    Role::User,
-                    "Your reply had no action. Reply with exactly one action in a ```json block, or {\"tool\":\"finish\",\"summary\":\"...\"} if the work is done.",
-                ));
+                history.push(Message::new(Role::User, NUDGE));
                 continue;
             };
             idle = 0;
