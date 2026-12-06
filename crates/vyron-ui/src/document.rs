@@ -89,6 +89,8 @@ pub struct Document {
     pub git: crate::git::DocGit,
     /// Its breakpoints.
     pub breakpoints: crate::debug::Breakpoints,
+    /// The entries of Project Memory pinned to its lines.
+    pub pins: crate::memory::DocPins,
 }
 
 impl Document {
@@ -106,6 +108,7 @@ impl Document {
             view: View::default(),
             git: Default::default(),
             breakpoints: Default::default(),
+            pins: Default::default(),
         }
     }
 
@@ -126,6 +129,7 @@ impl Document {
             },
             git: Default::default(),
             breakpoints: Default::default(),
+            pins: Default::default(),
         }
     }
 

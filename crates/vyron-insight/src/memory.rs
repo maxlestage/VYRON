@@ -1,0 +1,382 @@
+//! Project Memory: what the team keeps in mind about a project — notes,
+//! decisions, warnings — written in `.vyron/memory.json`, at its root, to
+//! be committed with the code and shared.
+//!
+//! An entry can be pinned to a line of a file. It keeps the text of that
+//! line, so it finds it again when lines are added above it, in VYRON or
+//! anywhere else.
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// Where the memory of a project is, from its root.
+pub const FILE: &str = ".vyron/memory.json";
+
+/// What an entry is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// Something worth knowing.
+    #[default]
+    Note,
+    /// A choice that was made, and why.
+    Decision,
+    /// Something to be careful with.
+    Warning,
+}
+
+impl Kind {
+    /// Every kind, in the order they are shown.
+    pub const ALL: [Kind; 3] = [Kind::Note, Kind::Decision, Kind::Warning];
+
+    /// The name of the kind, in English, for the assistant.
+    pub fn english(self) -> &'static str {
+        match self {
+            Kind::Note => "Note",
+            Kind::Decision => "Decision",
+            Kind::Warning => "Warning",
+        }
+    }
+}
+
+/// The line an entry is pinned to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pin {
+    /// The file, from the root of the project, with `/`.
+    pub file: String,
+    /// Its line, from 1.
+    pub line: usize,
+    /// The text of the line, without the spaces around it: how the line is
+    /// found again when it moves.
+    #[serde(default)]
+    pub code: String,
+}
+
+/// A note, a decision or a warning.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// Its number: the millisecond it was written, so that two people never
+    /// give the same one.
+    pub id: u64,
+    /// What it is.
+    #[serde(default)]
+    pub kind: Kind,
+    /// What it says, in a line.
+    pub title: String,
+    /// The rest, if there is more to say.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub body: String,
+    /// The line it is about, if it is about one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<Pin>,
+    /// Who wrote it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub author: String,
+    /// When it was written, in seconds since 1970.
+    #[serde(default)]
+    pub time: i64,
+}
+
+fn first_version() -> u32 {
+    1
+}
+
+/// The memory of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Memory {
+    /// The version of the format.
+    #[serde(default = "first_version")]
+    pub version: u32,
+    /// The entries, oldest first.
+    #[serde(default)]
+    pub entries: Vec<Entry>,
+}
+
+impl Default for Memory {
+    fn default() -> Memory {
+        Memory {
+            version: first_version(),
+            entries: Vec::new(),
+        }
+    }
+}
+
+/// The file of the memory of a project.
+pub fn path(root: &Path) -> PathBuf {
+    root.join(FILE)
+}
+
+/// A file as the memory names it: from the root, with `/`. None outside the
+/// project.
+pub fn key(root: &Path, file: &Path) -> Option<String> {
+    let rel = file.strip_prefix(root).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// Finds the line of a pin again, from 0, in a text of `count` lines: the
+/// line it was at if its text is the same, else the nearest line with that
+/// text. None when no line has it any more.
+pub fn locate(pin: &Pin, count: usize, line: impl Fn(usize) -> String) -> Option<usize> {
+    if count == 0 {
+        return None;
+    }
+    let at = pin.line.saturating_sub(1).min(count - 1);
+    let wanted = pin.code.trim();
+    if wanted.is_empty() {
+        return Some(at);
+    }
+    let same = |i: usize| line(i).trim() == wanted;
+    if same(at) {
+        return Some(at);
+    }
+    for d in 1..count {
+        if d <= at && same(at - d) {
+            return Some(at - d);
+        }
+        if at + d < count && same(at + d) {
+            return Some(at + d);
+        }
+        if d > at && at + d >= count {
+            break;
+        }
+    }
+    None
+}
+
+impl Memory {
+    /// Reads the memory of a project; an empty one when it has none. An
+    /// error when the file cannot be read: it is then never written over.
+    pub fn load(root: &Path) -> Result<Memory, String> {
+        match std::fs::read_to_string(path(root)) {
+            Ok(text) if text.trim().is_empty() => Ok(Memory::default()),
+            Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Memory::default()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    /// Writes it, indented, so that it reads well in a diff.
+    pub fn save(&self, root: &Path) -> std::io::Result<()> {
+        let file = path(root);
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        text.push('\n');
+        // Written aside, then put in place: never half a file.
+        let aside = file.with_extension("json.part");
+        std::fs::write(&aside, text)?;
+        std::fs::rename(&aside, &file)
+    }
+
+    /// A number no entry has, from the time in milliseconds.
+    pub fn new_id(&self, now_ms: u64) -> u64 {
+        let mut id = now_ms;
+        while self.entries.iter().any(|e| e.id == id) {
+            id += 1;
+        }
+        id
+    }
+
+    /// An entry, by its number.
+    pub fn get(&self, id: u64) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == id)
+    }
+
+    /// An entry, by its number, to change it.
+    pub fn get_mut(&mut self, id: u64) -> Option<&mut Entry> {
+        self.entries.iter_mut().find(|e| e.id == id)
+    }
+
+    /// Takes an entry away. Whether there was one.
+    pub fn remove(&mut self, id: u64) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|e| e.id != id);
+        self.entries.len() != before
+    }
+
+    /// How many entries of a kind.
+    pub fn count(&self, kind: Kind) -> usize {
+        self.entries.iter().filter(|e| e.kind == kind).count()
+    }
+
+    /// The entries pinned to a file.
+    pub fn pinned_to<'a>(&'a self, file: &'a str) -> impl Iterator<Item = &'a Entry> + 'a {
+        self.entries
+            .iter()
+            .filter(move |e| e.pin.as_ref().is_some_and(|p| p.file == file))
+    }
+
+    /// Finds the lines of the pins again in the files as they are on the
+    /// disk; moves those that moved. Returns whether one moved, and the
+    /// entries whose line is gone (or whose file is).
+    pub fn check(&mut self, root: &Path) -> (bool, Vec<u64>) {
+        let mut texts: HashMap<String, Option<Vec<String>>> = HashMap::new();
+        let mut moved = false;
+        let mut lost = Vec::new();
+        for e in &mut self.entries {
+            let Some(pin) = &mut e.pin else { continue };
+            let lines = texts.entry(pin.file.clone()).or_insert_with(|| {
+                std::fs::read_to_string(root.join(&pin.file))
+                    .ok()
+                    .map(|t| t.lines().map(str::to_owned).collect())
+            });
+            let found = lines
+                .as_ref()
+                .and_then(|l| locate(pin, l.len(), |i| l[i].clone()));
+            match found {
+                Some(i) if i + 1 != pin.line => {
+                    pin.line = i + 1;
+                    moved = true;
+                }
+                Some(_) => {}
+                None => lost.push(e.id),
+            }
+        }
+        (moved, lost)
+    }
+
+    /// What the assistant is told of it: the warnings and decisions first,
+    /// then the notes, in `budget` characters at most. Empty when there is
+    /// nothing.
+    pub fn brief(&self, budget: usize) -> String {
+        if self.entries.is_empty() {
+            return String::new();
+        }
+        let mut text = String::from(
+            "The memory of the project: what its team wrote down to keep in mind. Follow its decisions and warnings.\n",
+        );
+        let order = [Kind::Warning, Kind::Decision, Kind::Note];
+        let mut entries: Vec<&Entry> = self.entries.iter().collect();
+        entries.sort_by_key(|e| order.iter().position(|k| *k == e.kind));
+        for e in entries {
+            let mut line = format!("- {}: {}", e.kind.english(), e.title.trim());
+            let body = e.body.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !body.is_empty() {
+                line.push_str(" — ");
+                line.push_str(&body);
+            }
+            if let Some(pin) = &e.pin {
+                line.push_str(&format!(" ({}:{})", pin.file, pin.line));
+            }
+            line.push('\n');
+            if text.chars().count() + line.chars().count() > budget {
+                break;
+            }
+            text.push_str(&line);
+        }
+        text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pin(line: usize, code: &str) -> Pin {
+        Pin {
+            file: "src/a.rs".into(),
+            line,
+            code: code.into(),
+        }
+    }
+
+    fn entry(id: u64, kind: Kind, title: &str, pin: Option<Pin>) -> Entry {
+        Entry {
+            id,
+            kind,
+            title: title.into(),
+            body: String::new(),
+            pin,
+            author: "Ada".into(),
+            time: 1_700_000_000,
+        }
+    }
+
+    #[test]
+    fn a_pin_finds_its_line_again_when_lines_move() {
+        let text = ["fn a() {}", "", "fn b() {}", "fn c() {}", "fn b() {}"];
+        let at = |p: &Pin| locate(p, text.len(), |i| text[i].to_owned());
+        assert_eq!(at(&pin(3, "fn b() {}")), Some(2), "where it was");
+        assert_eq!(at(&pin(1, "  fn c() {}  ")), Some(3), "moved down");
+        assert_eq!(at(&pin(5, "fn a() {}")), Some(0), "moved up");
+        assert_eq!(at(&pin(4, "fn b() {}")), Some(2), "the nearest of two");
+        assert_eq!(at(&pin(2, "fn gone() {}")), None, "gone");
+        assert_eq!(at(&pin(40, "")), Some(4), "a blank line stays put");
+        assert_eq!(locate(&pin(1, "x"), 0, |_| String::new()), None);
+    }
+
+    #[test]
+    fn the_memory_is_written_and_read_back_and_checks_its_pins() {
+        let root = std::env::temp_dir().join(format!("vyron-memory-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        assert_eq!(Memory::load(&root).unwrap(), Memory::default());
+
+        let mut m = Memory::default();
+        let id = m.new_id(5);
+        m.entries.push(entry(
+            id,
+            Kind::Decision,
+            "Keep it",
+            Some(pin(1, "let x = 1;")),
+        ));
+        let id2 = m.new_id(5);
+        assert_eq!(id2, 6, "never the same number");
+        m.entries
+            .push(entry(id2, Kind::Note, "Lost", Some(pin(2, "gone();"))));
+        m.entries
+            .push(entry(m.new_id(9), Kind::Warning, "Global", None));
+        m.save(&root).unwrap();
+        let text = std::fs::read_to_string(path(&root)).unwrap();
+        assert!(text.contains("\"kind\": \"decision\""), "{text}");
+        assert!(!text.contains("\"body\""), "no empty field: {text}");
+        assert_eq!(Memory::load(&root).unwrap(), m);
+
+        std::fs::write(root.join("src/a.rs"), "// new\n\nlet x = 1;\n").unwrap();
+        let (moved, lost) = m.check(&root);
+        assert!(moved);
+        assert_eq!(m.get(id).unwrap().pin.as_ref().unwrap().line, 3);
+        assert_eq!(lost, [id2]);
+        assert_eq!(m.pinned_to("src/a.rs").count(), 2);
+        assert_eq!(m.count(Kind::Warning), 1);
+        assert!(m.remove(id2) && !m.remove(id2));
+
+        std::fs::write(path(&root), "{ broken").unwrap();
+        assert!(
+            Memory::load(&root).is_err(),
+            "a broken file is never taken as empty"
+        );
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_assistant_reads_warnings_and_decisions_first() {
+        let mut m = Memory::default();
+        assert_eq!(m.brief(1000), "");
+        m.entries.push(entry(1, Kind::Note, "A note", None));
+        let mut d = entry(2, Kind::Decision, "Use SQLite", Some(pin(4, "db()")));
+        d.body = "Small,\n  no server.".into();
+        m.entries.push(d);
+        m.entries
+            .push(entry(3, Kind::Warning, "Never block the UI", None));
+        let brief = m.brief(1000);
+        let w = brief.find("Warning: Never").unwrap();
+        let d = brief
+            .find("Decision: Use SQLite — Small, no server. (src/a.rs:4)")
+            .unwrap();
+        let n = brief.find("Note: A note").unwrap();
+        assert!(w < d && d < n, "{brief}");
+        assert!(!m.brief(140).contains("A note"), "within the budget");
+        assert_eq!(
+            key(Path::new("/p"), Path::new("/p/src/a.rs")).unwrap(),
+            "src/a.rs"
+        );
+        assert_eq!(key(Path::new("/p"), Path::new("/q/a.rs")), None);
+    }
+}

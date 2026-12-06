@@ -4,9 +4,12 @@
 //!   age, and the secrets forgotten in it (Code Radar).
 //! - [`hotspots`]: the files that are big and change often (Hotspots).
 //! - [`graph`]: which file uses which (Project Graph).
+//! - [`memory`]: the notes, decisions and warnings of the team, pinned to
+//!   the project or to lines of its code (Project Memory).
 
 pub mod graph;
 pub mod hotspots;
+pub mod memory;
 pub mod radar;
 pub mod secrets;
 

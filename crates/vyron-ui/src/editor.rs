@@ -53,6 +53,8 @@ pub struct Options {
     pub debug_line: Option<usize>,
     /// The mark after a suggestion of the assistant: how to take it.
     pub suggestion_hint: &'static str,
+    /// The tip of an entry of Project Memory at the end of its line.
+    pub pin_hint: &'static str,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -78,6 +80,8 @@ pub struct Output {
     pub go_to: Option<usize>,
     /// A block was folded or opened.
     pub folded: bool,
+    /// An entry of Project Memory was clicked at the end of its line.
+    pub pin: Option<u64>,
 }
 
 /// One line, laid out: tabs are drawn as spaces up to the next tab stop.
@@ -213,6 +217,7 @@ pub fn show(
     // in a hidden line.
     doc.breakpoints
         .follow(doc.buffer.rope(), doc.buffer.version());
+    doc.pins.follow(doc.buffer.rope(), doc.buffer.version());
     reveal_carets(doc, tab);
     let mut folds = doc.view.folds.clone();
     let rows = folds.rows(lines);
@@ -615,6 +620,8 @@ pub fn show(
         let values = std::mem::take(&mut doc.view.inline_values);
         let mut blame_hover = None;
         let mut fold_pills = Vec::new();
+        let pins = std::mem::take(&mut doc.pins.marks);
+        let mut pin_pills = Vec::new();
         // The suggestion of the assistant, after the one caret.
         let ghost = doc
             .view
@@ -772,6 +779,36 @@ pub fn show(
                 fold_pills.push((line, pill));
             }
 
+            // The entries of Project Memory pinned to the line, in pills.
+            let first_pin = pins.partition_point(|p| p.line < line);
+            for p in pins[first_pin..].iter().take_while(|p| p.line == line) {
+                let color = crate::memory::kind_color(p.kind, colors);
+                let mut shown: String = p.title.chars().take(60).collect();
+                if p.title.chars().count() > 60 {
+                    shown.push('…');
+                }
+                let galley = painter.layout_no_wrap(
+                    format!("{}  {shown}", crate::memory::kind_icon(p.kind)),
+                    FontId::proportional(options.font_size * 0.8),
+                    mix(colors.background, color, 0.9),
+                );
+                let pill = Rect::from_min_size(
+                    pos2(origin.x + tail + char_w * 2.0, y + 2.0),
+                    vec2(galley.size().x + char_w * 1.6, row - 4.0),
+                );
+                painter.rect_filled(pill, 6.0, mix(colors.background, color, 0.13));
+                painter.galley(
+                    pos2(
+                        pill.min.x + char_w * 0.8,
+                        pill.center().y - galley.size().y / 2.0,
+                    ),
+                    galley,
+                    colors.text,
+                );
+                tail += pill.width() + char_w * 2.0;
+                pin_pills.push((p.id, pill, p.title.clone(), p.body.clone()));
+            }
+
             // The problems of the language server: a wave under their text,
             // and the first one written at the end of the line.
             let line_start = rope.line_to_char(line);
@@ -876,6 +913,7 @@ pub fn show(
         }
 
         doc.view.inline_values = values;
+        doc.pins.marks = pins;
 
         // The suggestion: its first line after the caret, the others under
         // it, over the text, in grey; a mark says Tab takes it.
@@ -922,6 +960,24 @@ pub fn show(
         if let Some((area, details)) = blame_hover {
             ui.interact(area, id.with("blame"), Sense::hover())
                 .on_hover_text(details);
+        }
+        for (pin, pill, title, body) in pin_pills {
+            let mut r = ui
+                .interact(pill, id.with(("pin-pill", pin)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
+            r = if body.is_empty() {
+                r.on_hover_text(options.pin_hint)
+            } else {
+                r.on_hover_ui(|ui| {
+                    ui.set_max_width(420.0);
+                    ui.label(body);
+                    ui.label(egui::RichText::new(options.pin_hint).small().weak());
+                })
+            };
+            if r.clicked() {
+                output.pin = Some(pin);
+            }
         }
         for (line, pill) in fold_pills {
             let r = ui

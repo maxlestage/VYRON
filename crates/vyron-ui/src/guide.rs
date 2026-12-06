@@ -192,6 +192,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowGraph],
     },
     Topic {
+        icon: icons::PINNED,
+        title: |t| t.pm_title,
+        intro: |t| t.gi_memory,
+        commands: &[C::ShowMemory, C::PinNote],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

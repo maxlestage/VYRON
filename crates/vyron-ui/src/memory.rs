@@ -1,0 +1,825 @@
+//! Project Memory: the notes, decisions and warnings of the team, kept in
+//! `.vyron/memory.json` (`vyron-insight`). Its window, and the pins shown
+//! at the end of their lines in the editor, which follow the code as it
+//! changes.
+
+use crate::document::Document;
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{Color32, Frame, Margin, RichText, ScrollArea, Stroke, Ui};
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_editor::Rope;
+use vyron_insight::memory::{self, Entry, FILE, Kind, Memory, Pin};
+
+/// The icon of a kind of entry.
+pub fn kind_icon(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Note => crate::icons::NOTE,
+        Kind::Decision => crate::icons::LAW,
+        Kind::Warning => crate::icons::WARNING,
+    }
+}
+
+/// The color of a kind of entry.
+pub fn kind_color(kind: Kind, colors: &Palette) -> Color32 {
+    match kind {
+        Kind::Note => colors.info,
+        Kind::Decision => colors.success,
+        Kind::Warning => colors.warning,
+    }
+}
+
+fn kind_name(kind: Kind, t: &Strings) -> &'static str {
+    match kind {
+        Kind::Note => t.pm_note,
+        Kind::Decision => t.pm_decision,
+        Kind::Warning => t.pm_warning,
+    }
+}
+
+/// An entry pinned to a line of an open document.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinMark {
+    /// The entry.
+    pub id: u64,
+    /// Its line, from 0.
+    pub line: usize,
+    /// What it is.
+    pub kind: Kind,
+    /// Its title.
+    pub title: String,
+    /// Its text.
+    pub body: String,
+}
+
+/// The entries pinned to the lines of a document; they follow its lines.
+#[derive(Debug, Default)]
+pub struct DocPins {
+    /// The pins, by line.
+    pub marks: Vec<PinMark>,
+    /// The version of the memory they come from (0: never read).
+    pub generation: u64,
+    rope: Option<Rope>,
+    version: u64,
+}
+
+impl DocPins {
+    /// Puts the pins found in a text, as it is now.
+    fn set(&mut self, mut marks: Vec<PinMark>, rope: &Rope, version: u64, generation: u64) {
+        marks.sort_by_key(|m| m.line);
+        self.marks = marks;
+        self.rope = Some(rope.clone());
+        self.version = version;
+        self.generation = generation;
+    }
+
+    /// Moves the pins with the changes of the text.
+    pub fn follow(&mut self, rope: &Rope, version: u64) {
+        if self.marks.is_empty() || self.rope.is_some() && self.version == version {
+            return;
+        }
+        if let Some(old) = self.rope.take()
+            && let Some(change) = crate::debug::moved_lines(&old, rope)
+        {
+            for m in &mut self.marks {
+                m.line = change.line(m.line);
+            }
+        }
+        let last = rope.len_lines().saturating_sub(1);
+        for m in &mut self.marks {
+            m.line = m.line.min(last);
+        }
+        self.rope = Some(rope.clone());
+        self.version = version;
+    }
+}
+
+/// An entry being written.
+#[derive(Debug, Clone, Default)]
+pub struct Form {
+    /// The entry changed; None for a new one.
+    pub id: Option<u64>,
+    /// What it is.
+    pub kind: Kind,
+    /// Its title.
+    pub title: String,
+    /// Its text.
+    pub body: String,
+    /// Its line.
+    pub pin: Option<Pin>,
+    focused: bool,
+}
+
+/// The Project Memory window, and the memory of the project open.
+#[derive(Default)]
+pub struct MemoryState {
+    /// Whether the window is open.
+    pub open: bool,
+    /// The root of the project, as the tree gives it.
+    pub root: Option<PathBuf>,
+    /// The same, with its links followed.
+    canonical: Option<PathBuf>,
+    /// The memory.
+    pub memory: Memory,
+    /// Why its file cannot be read: it is then never written over.
+    pub error: Option<String>,
+    /// Changes each time the memory does.
+    pub generation: u64,
+    stamp: Option<SystemTime>,
+    checked: Option<Instant>,
+    /// The kind shown; None for all.
+    pub filter: Option<Kind>,
+    /// The search.
+    pub search: String,
+    /// The entry being written.
+    pub form: Option<Form>,
+    /// The entries whose line is gone.
+    pub lost: HashSet<u64>,
+    /// The entry shown framed.
+    pub focus: Option<u64>,
+    /// The list scrolls to it, once.
+    scroll: bool,
+    /// The entry about to be deleted, once more clicked.
+    sure: Option<u64>,
+}
+
+impl MemoryState {
+    /// The file of an open document, as the memory names it.
+    fn key(&self, path: &Path) -> Option<String> {
+        let root = self.root.as_deref()?;
+        memory::key(root, path)
+            .or_else(|| memory::key(self.canonical.as_deref()?, path))
+            .or_else(|| {
+                memory::key(
+                    self.canonical.as_deref()?,
+                    &std::fs::canonicalize(path).ok()?,
+                )
+            })
+    }
+
+    /// The pins of a document, found in its text as it is.
+    fn pins_of(&self, doc: &Document) -> Vec<PinMark> {
+        let Some(key) = doc.path.as_deref().and_then(|p| self.key(p)) else {
+            return Vec::new();
+        };
+        let rope = doc.buffer.rope();
+        self.memory
+            .pinned_to(&key)
+            .filter_map(|e| {
+                let pin = e.pin.as_ref()?;
+                let line = memory::locate(pin, rope.len_lines(), |i| rope.line(i))?;
+                Some(PinMark {
+                    id: e.id,
+                    line,
+                    kind: e.kind,
+                    title: e.title.clone(),
+                    body: e.body.clone(),
+                })
+            })
+            .collect()
+    }
+}
+
+fn stamp(root: &Path) -> Option<SystemTime> {
+    std::fs::metadata(memory::path(root))
+        .and_then(|m| m.modified())
+        .ok()
+}
+
+fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
+impl Workbench {
+    /// Reads the memory of the project again.
+    fn memory_load(&mut self) {
+        let state = &mut self.memory;
+        state.generation += 1;
+        state.form = None;
+        state.lost.clear();
+        let Some(root) = state.root.clone() else {
+            state.memory = Memory::default();
+            state.error = None;
+            return;
+        };
+        state.stamp = stamp(&root);
+        match Memory::load(&root) {
+            Ok(m) => {
+                state.memory = m;
+                state.error = None;
+            }
+            Err(e) => {
+                state.memory = Memory::default();
+                state.error = Some(e);
+            }
+        }
+    }
+
+    /// Writes the memory; the pins of the documents are put again.
+    fn memory_write(&mut self) {
+        let state = &mut self.memory;
+        state.generation += 1;
+        let (Some(root), None) = (state.root.clone(), &state.error) else {
+            return;
+        };
+        match state.memory.save(&root) {
+            Ok(()) => state.stamp = stamp(&root),
+            Err(e) => {
+                let text = fill(self.strings().pm_saved_error, &[&e]);
+                self.say(Level::Error, text);
+            }
+        }
+    }
+
+    /// Each frame: the memory of the project open, read again when its file
+    /// changes; the pins of the open documents.
+    pub(crate) fn memory_poll(&mut self) {
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root != self.memory.root {
+            self.memory.canonical = root.as_deref().and_then(|r| std::fs::canonicalize(r).ok());
+            self.memory.root = root;
+            self.memory_load();
+        } else if let Some(root) = &self.memory.root
+            && self
+                .memory
+                .checked
+                .is_none_or(|at| at.elapsed() > Duration::from_secs(2))
+        {
+            // Changed by git, or by hand.
+            self.memory.checked = Some(Instant::now());
+            if stamp(root) != self.memory.stamp {
+                self.memory_load();
+            }
+        }
+        let generation = self.memory.generation;
+        for i in 0..self.docs.len() {
+            if self.docs[i].pins.generation != generation {
+                let marks = self.memory.pins_of(&self.docs[i]);
+                let doc = &mut self.docs[i];
+                let version = doc.buffer.version();
+                let rope = doc.buffer.rope().clone();
+                doc.pins.set(marks, &rope, version, generation);
+            }
+        }
+    }
+
+    /// A document was saved: its pins are written where their lines are now.
+    pub(crate) fn memory_saved(&mut self, index: usize) {
+        let Some(doc) = self.docs.get(index) else {
+            return;
+        };
+        if doc.pins.marks.is_empty() || self.memory.error.is_some() {
+            return;
+        }
+        let rope = doc.buffer.rope();
+        let mut changed = false;
+        for m in &doc.pins.marks {
+            let Some(pin) = self
+                .memory
+                .memory
+                .get_mut(m.id)
+                .and_then(|e| e.pin.as_mut())
+            else {
+                continue;
+            };
+            let code = rope.line(m.line).trim().to_owned();
+            if pin.line != m.line + 1 || pin.code != code {
+                pin.line = m.line + 1;
+                pin.code = code;
+                changed = true;
+            }
+        }
+        if changed {
+            self.memory_write();
+        }
+    }
+
+    /// Opens Project Memory, on an entry if one is given.
+    pub(crate) fn show_memory(&mut self, focus: Option<u64>) {
+        self.memory.open = true;
+        self.memory.focus = focus;
+        self.memory.scroll = focus.is_some();
+        self.memory.sure = None;
+        if let Some(root) = self.memory.root.clone()
+            && self.memory.error.is_none()
+        {
+            let (moved, lost) = self.memory.memory.check(&root);
+            // The lines of the open documents, maybe not saved, count too.
+            self.memory.lost = lost
+                .into_iter()
+                .filter(|id| {
+                    !self
+                        .docs
+                        .iter()
+                        .any(|d| d.pins.marks.iter().any(|m| m.id == *id))
+                })
+                .collect();
+            if moved {
+                self.memory_write();
+            }
+        }
+    }
+
+    /// Writes a new entry, pinned to the line of the caret.
+    pub(crate) fn pin_note(&mut self) {
+        let pin = self.active_document().and_then(|doc| {
+            let key = self.memory.key(doc.path.as_deref()?)?;
+            let rope = doc.buffer.rope();
+            let line = rope.char_to_line(doc.buffer.selection().head);
+            Some(Pin {
+                file: key,
+                line: line + 1,
+                code: rope.line(line).trim().to_owned(),
+            })
+        });
+        self.show_memory(None);
+        self.memory.form = Some(Form {
+            pin,
+            ..Form::default()
+        });
+    }
+}
+
+/// What is asked in the window, done once it is drawn.
+enum Ask {
+    Save(Form),
+    Delete(u64),
+    Goto(String, usize),
+}
+
+/// The window of Project Memory.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.memory.open {
+        return;
+    }
+    let subtitle = if wb.memory.root.is_some() && wb.memory.error.is_none() {
+        fill(t.pm_summary, &[&wb.memory.memory.entries.len()])
+    } else {
+        String::new()
+    };
+    let mut asks = Vec::new();
+    let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    let state = &mut wb.memory;
+    let header = modal::show(
+        ctx,
+        "vyron-memory",
+        t,
+        colors,
+        (crate::icons::PINNED, t.pm_title, &subtitle),
+        (860.0, 640.0),
+        Some(t.dg_reload),
+        |ui| {
+            if state.root.is_none() {
+                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                return;
+            }
+            if let Some(e) = &state.error {
+                ui.label(RichText::new(fill(t.pm_unreadable, &[&FILE, e])).color(colors.error));
+                return;
+            }
+            toolbar(ui, state, t, colors);
+            ui.add_space(6.0);
+            if let Some(form) = &mut state.form {
+                match form_ui(ui, form, t, colors) {
+                    Some(true) => {
+                        asks.push(Ask::Save(form.clone()));
+                    }
+                    Some(false) => state.form = None,
+                    None => {}
+                }
+                ui.add_space(8.0);
+            }
+            list(ui, state, t, colors, &mut asks);
+        },
+    );
+    let mut close = header.close;
+    if escape && wb.memory.form.is_some() {
+        // Escape gives up the entry being written, not the window.
+        wb.memory.form = None;
+        close = false;
+    }
+    if header.refresh {
+        wb.memory_load();
+        wb.show_memory(None);
+    }
+    for ask in asks {
+        match ask {
+            Ask::Save(form) => {
+                let author = wb
+                    .memory
+                    .root
+                    .as_deref()
+                    .and_then(vyron_git::user_name)
+                    .unwrap_or_default();
+                let m = &mut wb.memory.memory;
+                let title = form.title.trim().to_owned();
+                let body = form.body.trim().to_owned();
+                match form.id.and_then(|id| m.get_mut(id)) {
+                    Some(e) => {
+                        e.kind = form.kind;
+                        e.title = title;
+                        e.body = body;
+                        e.pin = form.pin;
+                    }
+                    None => {
+                        let id = m.new_id(now_ms());
+                        m.entries.push(Entry {
+                            id,
+                            kind: form.kind,
+                            title,
+                            body,
+                            pin: form.pin,
+                            author,
+                            time: now_secs(),
+                        });
+                        wb.memory.focus = Some(id);
+                        wb.memory.scroll = true;
+                    }
+                }
+                if let Some(id) = form.id {
+                    wb.memory.lost.remove(&id);
+                }
+                wb.memory.form = None;
+                wb.memory_write();
+            }
+            Ask::Delete(id) => {
+                wb.memory.memory.remove(id);
+                wb.memory_write();
+            }
+            Ask::Goto(file, line) => {
+                let root = wb.memory.root.clone().unwrap_or_default();
+                wb.memory.open = false;
+                wb.open_at(root.join(file), line.saturating_sub(1), 0);
+                return;
+            }
+        }
+    }
+    if close {
+        wb.memory.open = false;
+        wb.memory.form = None;
+        wb.memory.focus = None;
+        wb.focus_editor = true;
+    }
+}
+
+fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &Palette) {
+    ui.horizontal(|ui| {
+        let new = egui::Button::new(
+            RichText::new(format!("{}  {}", crate::icons::ADD, t.pm_new)).color(colors.accent_text),
+        )
+        .fill(colors.accent);
+        if ui.add_enabled(state.form.is_none(), new).clicked() {
+            state.form = Some(Form::default());
+        }
+        ui.separator();
+        let all = state.memory.entries.len();
+        if ui
+            .selectable_label(state.filter.is_none(), format!("{} {all}", t.pm_all))
+            .clicked()
+        {
+            state.filter = None;
+        }
+        for kind in Kind::ALL {
+            let n = state.memory.count(kind);
+            let text = RichText::new(format!("{} {} {n}", kind_icon(kind), kind_name(kind, t)))
+                .color(kind_color(kind, colors));
+            if ui
+                .selectable_label(state.filter == Some(kind), text)
+                .clicked()
+            {
+                state.filter = if state.filter == Some(kind) {
+                    None
+                } else {
+                    Some(kind)
+                };
+            }
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut state.search)
+                    .hint_text(t.pm_search)
+                    .desired_width(220.0),
+            );
+        });
+    });
+}
+
+/// The form of an entry: Some(true) to save it, Some(false) to give up.
+fn form_ui(ui: &mut Ui, form: &mut Form, t: &'static Strings, colors: &Palette) -> Option<bool> {
+    let mut done = None;
+    Frame::new()
+        .fill(mix(colors.surface, colors.background, 0.5))
+        .stroke(Stroke::new(1.0, mix(colors.border, colors.accent, 0.5)))
+        .corner_radius(10)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                for kind in Kind::ALL {
+                    let on = form.kind == kind;
+                    let color = if on {
+                        kind_color(kind, colors)
+                    } else {
+                        colors.text_muted
+                    };
+                    let text = RichText::new(format!("{} {}", kind_icon(kind), kind_name(kind, t)))
+                        .color(color);
+                    if ui.selectable_label(on, text).clicked() {
+                        form.kind = kind;
+                    }
+                }
+            });
+            ui.add_space(4.0);
+            let title = ui.add(
+                egui::TextEdit::singleline(&mut form.title)
+                    .hint_text(t.pm_title_hint)
+                    .desired_width(f32::INFINITY),
+            );
+            if !form.focused {
+                form.focused = true;
+                title.request_focus();
+            }
+            ui.add(
+                egui::TextEdit::multiline(&mut form.body)
+                    .hint_text(t.pm_body_hint)
+                    .desired_rows(3)
+                    .desired_width(f32::INFINITY),
+            );
+            ui.horizontal(|ui| {
+                match &form.pin {
+                    Some(pin) => {
+                        ui.label(RichText::new(crate::icons::PIN).color(colors.accent));
+                        ui.label(
+                            RichText::new(fill(
+                                t.pm_pinned,
+                                &[&format!("{}:{}", pin.file, pin.line)],
+                            ))
+                            .color(colors.text_muted),
+                        );
+                        if !pin.code.is_empty() {
+                            let code: String = pin.code.chars().take(60).collect();
+                            ui.label(
+                                RichText::new(code)
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(colors.text_muted),
+                            );
+                        }
+                        if ui.small_button(t.pm_unpin).clicked() {
+                            form.pin = None;
+                        }
+                    }
+                    None => {
+                        ui.label(RichText::new(t.pm_whole).color(colors.text_muted));
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let ready = !form.title.trim().is_empty();
+                    let enter = title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if ui.add_enabled(ready, egui::Button::new(t.save)).clicked() || ready && enter
+                    {
+                        done = Some(true);
+                    }
+                    if ui.button(t.cancel).clicked() {
+                        done = Some(false);
+                    }
+                });
+            });
+        });
+    done
+}
+
+/// Whether an entry matches the search, in its title, text, file or author.
+fn matches(e: &Entry, search: &str) -> bool {
+    let words: Vec<String> = search.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return true;
+    }
+    let mut text = format!("{} {} {}", e.title, e.body, e.author).to_lowercase();
+    if let Some(pin) = &e.pin {
+        text.push(' ');
+        text.push_str(&pin.file.to_lowercase());
+    }
+    words.iter().all(|w| text.contains(w.as_str()))
+}
+
+fn list(
+    ui: &mut Ui,
+    state: &mut MemoryState,
+    t: &'static Strings,
+    colors: &Palette,
+    asks: &mut Vec<Ask>,
+) {
+    if state.memory.entries.is_empty() {
+        if state.form.is_none() {
+            ui.label(RichText::new(t.pm_empty).color(colors.text_muted));
+        }
+        return;
+    }
+    // The newest first.
+    let shown: Vec<&Entry> = state
+        .memory
+        .entries
+        .iter()
+        .rev()
+        .filter(|e| state.filter.is_none_or(|k| e.kind == k) && matches(e, &state.search))
+        .collect();
+    if shown.is_empty() {
+        ui.label(RichText::new(t.pm_no_match).color(colors.text_muted));
+        return;
+    }
+    let now = now_secs();
+    let focus = state.focus;
+    let scroll = std::mem::take(&mut state.scroll);
+    let mut edit = None;
+    ScrollArea::vertical()
+        .id_salt("vyron-memory-list")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for e in shown {
+                let color = kind_color(e.kind, colors);
+                let focused = focus == Some(e.id);
+                let card = Frame::new()
+                    .fill(mix(colors.surface, colors.background, 0.45))
+                    .stroke(Stroke::new(
+                        1.0,
+                        if focused {
+                            colors.accent
+                        } else {
+                            mix(colors.border, color, 0.25)
+                        },
+                    ))
+                    .corner_radius(10)
+                    .inner_margin(Margin::symmetric(12, 8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(kind_icon(e.kind)).size(15.0).color(color));
+                            ui.add(
+                                egui::Label::new(RichText::new(&e.title).strong().size(13.5))
+                                    .wrap(),
+                            );
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if state.sure == Some(e.id) {
+                                        let b = egui::Button::new(
+                                            RichText::new(t.pm_delete_sure).color(colors.error),
+                                        );
+                                        if ui.add(b).clicked() {
+                                            asks.push(Ask::Delete(e.id));
+                                        }
+                                    } else if crate::chrome::icon_button(
+                                        ui,
+                                        crate::icons::TRASH,
+                                        t.pm_delete,
+                                        22.0,
+                                        false,
+                                        colors,
+                                    )
+                                    .clicked()
+                                    {
+                                        state.sure = Some(e.id);
+                                    }
+                                    if crate::chrome::icon_button(
+                                        ui,
+                                        crate::icons::EDIT,
+                                        t.pm_edit,
+                                        22.0,
+                                        false,
+                                        colors,
+                                    )
+                                    .clicked()
+                                    {
+                                        edit = Some(e.id);
+                                    }
+                                },
+                            );
+                        });
+                        if !e.body.is_empty() {
+                            ui.add(
+                                egui::Label::new(RichText::new(&e.body).color(colors.text)).wrap(),
+                            );
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            match &e.pin {
+                                Some(pin) => {
+                                    let link = ui.link(
+                                        RichText::new(format!(
+                                            "{} {}:{}",
+                                            crate::icons::PIN,
+                                            pin.file,
+                                            pin.line
+                                        ))
+                                        .size(12.0),
+                                    );
+                                    if link.clicked() {
+                                        asks.push(Ask::Goto(pin.file.clone(), pin.line));
+                                    }
+                                    if state.lost.contains(&e.id) {
+                                        chip(ui, t.pm_lost, colors.warning, colors)
+                                            .on_hover_text(t.pm_lost_help);
+                                    }
+                                }
+                                None => {
+                                    ui.label(
+                                        RichText::new(t.pm_whole)
+                                            .size(12.0)
+                                            .color(colors.text_muted),
+                                    );
+                                }
+                            }
+                            let mut by = String::new();
+                            if !e.author.is_empty() {
+                                by.push_str(&e.author);
+                                by.push_str(" · ");
+                            }
+                            if e.time > 0 {
+                                by.push_str(&crate::git::ago(t, (now - e.time).max(0)));
+                            }
+                            ui.label(RichText::new(by).size(12.0).color(colors.text_muted));
+                        });
+                    })
+                    .response;
+                if focused && scroll {
+                    card.scroll_to_me(Some(egui::Align::Center));
+                }
+                ui.add_space(6.0);
+            }
+        });
+    if let Some(id) = edit
+        && let Some(e) = state.memory.get(id)
+    {
+        state.form = Some(Form {
+            id: Some(id),
+            kind: e.kind,
+            title: e.title.clone(),
+            body: e.body.clone(),
+            pin: e.pin.clone(),
+            focused: false,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pins_follow_the_lines_and_stay_in_the_text() {
+        let mut pins = DocPins::default();
+        let before = Rope::from("a\nb\nc\nd\n");
+        let mark = |line| PinMark {
+            id: line as u64,
+            line,
+            kind: Kind::Note,
+            title: String::new(),
+            body: String::new(),
+        };
+        pins.set(vec![mark(2), mark(0)], &before, 1, 1);
+        assert_eq!(pins.marks[0].line, 0, "sorted by line");
+        pins.follow(&Rope::from("new\nnew\na\nb\nc\nd\n"), 2);
+        // Lines put before a line move it down, the first one too.
+        assert_eq!(
+            pins.marks.iter().map(|m| m.line).collect::<Vec<_>>(),
+            [2, 4]
+        );
+        pins.follow(&Rope::from("x"), 3);
+        assert!(pins.marks.iter().all(|m| m.line == 0), "never past the end");
+    }
+
+    #[test]
+    fn the_search_looks_at_every_part_of_an_entry() {
+        let e = Entry {
+            id: 1,
+            kind: Kind::Decision,
+            title: "Use SQLite".into(),
+            body: "No server.".into(),
+            pin: Some(Pin {
+                file: "src/db.rs".into(),
+                line: 3,
+                code: String::new(),
+            }),
+            author: "Ada".into(),
+            time: 0,
+        };
+        assert!(matches(&e, ""));
+        assert!(matches(&e, "sqlite server"));
+        assert!(matches(&e, "DB.RS ada"));
+        assert!(!matches(&e, "postgres"));
+    }
+}

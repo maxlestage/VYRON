@@ -224,6 +224,8 @@ pub struct Workbench {
     pub hotspots: crate::hotspots::HotspotsState,
     /// Project Graph.
     pub graph: crate::project_graph::GraphState,
+    /// Project Memory.
+    pub memory: crate::memory::MemoryState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -358,6 +360,7 @@ impl Workbench {
             radar: Default::default(),
             hotspots: Default::default(),
             graph: Default::default(),
+            memory: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1093,6 +1096,7 @@ impl Workbench {
                             self.docs[i].buffer.mark_saved();
                         }
                         self.stamp(document, &path);
+                        self.memory_saved(i);
                         if !self.auto_save.quiet.remove(&document) {
                             let title = self.docs[i].title();
                             self.say(Level::Info, fill(t.saved, &[&title]));
@@ -1277,6 +1281,8 @@ impl Workbench {
             CommandId::ShowRadar => self.show_radar(),
             CommandId::ShowHotspots => self.show_hotspots(),
             CommandId::ShowGraph => self.show_graph(),
+            CommandId::ShowMemory => self.show_memory(None),
+            CommandId::PinNote => self.pin_note(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
             CommandId::RevertChange => {
@@ -1601,6 +1607,7 @@ impl Workbench {
         self.radar_poll();
         self.hotspots_poll();
         self.graph_poll();
+        self.memory_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);

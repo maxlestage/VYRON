@@ -208,6 +208,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::radar::window(wb, &ctx, t, &colors);
     crate::hotspots::window(wb, &ctx, t, &colors);
     crate::project_graph::window(wb, &ctx, t, &colors);
+    crate::memory::window(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -407,6 +408,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowRadar,
             CommandId::ShowHotspots,
             CommandId::ShowGraph,
+            CommandId::ShowMemory,
+            CommandId::PinNote,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -1931,6 +1934,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         breakpoint_help: wb.strings().breakpoint_help,
         debug_line: None,
         suggestion_hint: wb.strings().inline_take,
+        pin_hint: wb.strings().pm_open_hint,
     }
 }
 
@@ -1973,6 +1977,9 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let doc = &mut wb.docs[index];
     let label = doc.title();
     let out = editor::show(&mut left, doc, options, colors, &label);
+    if let Some(id) = out.pin {
+        wb.show_memory(Some(id));
+    }
     crate::lsp::after_editor(wb, &mut left, index, &out);
     crate::inline::after_editor(wb, &left, index, &out);
     crate::find::bar(wb, &mut left, editor_rect, options.minimap, t, colors);
@@ -2041,6 +2048,9 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let doc = &mut wb.docs[other];
     let label = doc.title();
     let out = editor::show(&mut side, doc, options, colors, &label);
+    if let Some(id) = out.pin {
+        wb.show_memory(Some(id));
+    }
     if let Some(split) = wb.split.as_mut() {
         split.trade(&mut wb.docs[other]);
     }

@@ -2683,3 +2683,111 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("lone.js"));
 }
+
+#[test]
+fn project_memory_keeps_notes_pinned_to_lines_that_move() {
+    let dir = temp("memory");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {\n    start();\n}\n").unwrap();
+    // Written by someone else: the line moved since.
+    std::fs::write(
+        dir.join(".vyron/memory.json"),
+        r#"{"version":1,"entries":[
+            {"id":1,"kind":"decision","title":"Start before the window","body":"The window needs the engine.","pin":{"file":"src/main.rs","line":1,"code":"start();"},"author":"Ada","time":1700000000},
+            {"id":2,"kind":"warning","title":"Never block the interface"}
+        ]}"#,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.run();
+    // The entry is found at its line, shown at its end.
+    let pins = &h.state().active_document().unwrap().pins.marks;
+    assert_eq!(pins.len(), 1);
+    assert_eq!(pins[0].line, 1);
+    h.get_by_label("Start before the window");
+    // The assistant is told about it, the warnings first.
+    let brief = h.state().memory.memory.brief(6000);
+    assert!(
+        brief.find("Warning: Never block").unwrap()
+            < brief.find("Decision: Start before the window").unwrap()
+    );
+
+    // A new note, pinned to the line of the caret.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(0, false);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::K);
+    h.run();
+    h.run();
+    assert!(h.state().memory.open);
+    h.get_by_value("Pinned to src/main.rs:1");
+    h.event(Event::Text("Keep main small".into()));
+    h.run();
+    h.get_by_label("Save").click();
+    h.run();
+    h.run();
+    let text = std::fs::read_to_string(dir.join(".vyron/memory.json")).unwrap();
+    assert!(text.contains("\"title\": \"Keep main small\""), "{text}");
+    assert!(text.contains("\"code\": \"fn main() {\""), "{text}");
+    // The search keeps what matches.
+    h.get_by_value("3 entries · in .vyron/memory.json");
+    h.state_mut().memory.search = "engine".into();
+    h.run();
+    // In the window and at the end of its line; the other one only at
+    // the end of its line.
+    assert_eq!(h.get_all_by_label("Start before the window").count(), 2);
+    assert_eq!(h.get_all_by_label("Keep main small").count(), 1);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().memory.open);
+
+    // Lines come above: the pins follow, and are written where they are
+    // once the file is saved.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.set_caret(0, false);
+        doc.buffer.insert("// The program.\n\n");
+    }
+    h.run();
+    let lines: Vec<usize> = h
+        .state()
+        .active_document()
+        .unwrap()
+        .pins
+        .marks
+        .iter()
+        .map(|m| m.line)
+        .collect();
+    assert_eq!(lines, [2, 3]);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    h.run();
+    let m = vyron_insight::memory::Memory::load(&dir).unwrap();
+    let line_of = |id: u64| m.get(id).unwrap().pin.as_ref().unwrap().line;
+    assert_eq!(line_of(1), 4);
+    let note = m
+        .entries
+        .iter()
+        .find(|e| e.title == "Keep main small")
+        .unwrap();
+    assert_eq!(line_of(note.id), 3);
+
+    // Changed elsewhere (a pull): read again.
+    std::fs::write(
+        dir.join(".vyron/memory.json"),
+        r#"{"entries":[{"id":9,"title":"Only this one"}]}"#,
+    )
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    h.run();
+    assert_eq!(h.state().memory.memory.entries.len(), 1);
+    assert!(h.state().active_document().unwrap().pins.marks.is_empty());
+}

@@ -4423,6 +4423,8 @@ name = "vyron-insight"
 version = "0.1.0"
 dependencies = [
  "regex",
+ "serde",
+ "serde_json",
  "vyron-filesystem",
  "vyron-git",
 ]

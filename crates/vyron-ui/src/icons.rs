@@ -30,6 +30,10 @@ pub const GRAPH: &str = "\u{EBB9}";
 pub const NOTE: &str = "\u{EB26}";
 /// A pin (`pinned`): a note on a line.
 pub const PINNED: &str = "\u{EBA0}";
+/// A pin (`pin`): an entry of Project Memory at the end of its line.
+pub const PIN: &str = "\u{EB2B}";
+/// The scales of justice (`law`): a decision of Project Memory.
+pub const LAW: &str = "\u{EB12}";
 /// An action (`github-action`): Visual Pipeline.
 pub const PIPELINE: &str = "\u{EAFF}";
 /// A map (`map`): Code Tours.

@@ -183,6 +183,16 @@ pub fn init(dir: &Path) -> Result<(), GitError> {
     run(c).map(|_| ())
 }
 
+/// The name the person signs their commits with, in `dir`: `user.name`
+/// of the configuration of git. None when it is not set.
+pub fn user_name(dir: &Path) -> Option<String> {
+    let mut c = git(dir);
+    c.args(["config", "user.name"]);
+    let out = run(c).ok()?;
+    let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!name.is_empty()).then_some(name)
+}
+
 /// A repository.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repo {

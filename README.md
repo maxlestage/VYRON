@@ -170,6 +170,10 @@ A language server reads your code like the compiler does. VYRON starts one for e
 
 `Ctrl+Alt+P` (or *View › Project Graph*) reads the code — `mod` and `use` in Rust (from one crate of the workspace to another too), `import`, `export … from` and `require` in JavaScript and TypeScript, `import` and `from … import` in Python, the packages of the module in Go, `#include "…"` in C and C++ — and draws the project as a graph: each file is a dot, as big as its lines, coloured by its folder, linked to the files it uses. Forces lay it out on their own; drag to move, scroll to zoom. Picking a file (click or search) shows what it uses and what uses it; a double-click opens it. “Folders” groups the graph by folder. Import cycles (in JavaScript, TypeScript, Python, Go and C, where they cause trouble) are listed and drawn in red.
 
+### Project Memory
+
+`Ctrl+Alt+M` (or *View › Project Memory*) keeps what the team should know about the project: notes, decisions and warnings, for the whole project or pinned to a line of code (`Ctrl+Alt+K` pins a note to the line of the caret). A pinned entry shows at the end of its line; a click opens it. It follows its line as you write above it, and finds it again by its text when the file changed elsewhere. Everything is written in `.vyron/memory.json`, readable, to commit to share it; the file is read again when it changes (after a `git pull`). The assistant and the agent read the decisions and warnings before they answer.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

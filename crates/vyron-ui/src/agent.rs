@@ -71,6 +71,9 @@ pub(crate) struct Run {
     root: PathBuf,
 }
 
+/// The most characters of Project Memory told to the model.
+pub(crate) const MEMORY_BUDGET: usize = 6000;
+
 impl Run {
     /// Still at work.
     pub(crate) fn running(&self) -> bool {
@@ -124,7 +127,11 @@ impl Workbench {
             let text: String = turn.text.chars().take(1500).collect();
             before.push_str(&format!("{who}: {text}\n\n"));
         }
-        let mut extra = String::new();
+        // What the team wrote down to keep in mind (Project Memory).
+        let mut extra = self.memory.memory.brief(MEMORY_BUDGET);
+        if !extra.is_empty() {
+            extra.push('\n');
+        }
         if !before.is_empty() {
             extra.push_str("Earlier in this conversation:\n");
             extra.push_str(&before);

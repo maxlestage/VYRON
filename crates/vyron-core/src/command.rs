@@ -212,6 +212,10 @@ pub enum CommandId {
     /// Project Graph: which file of the project uses which, drawn as a graph,
     /// with the circles of files that use each other.
     ShowGraph,
+    /// Project Memory: the notes, decisions and warnings of the team, kept in\n`.vyron/memory.json` and pinned to lines of the code.
+    ShowMemory,
+    /// Writes an entry of Project Memory pinned to the line of the caret.
+    PinNote,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -296,7 +300,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 133] = [
+    pub const ALL: [CommandId; 135] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -392,6 +396,8 @@ impl CommandId {
         CommandId::ShowDependencies,
         CommandId::ShowRadar,
         CommandId::ShowGraph,
+        CommandId::ShowMemory,
+        CommandId::PinNote,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -530,6 +536,8 @@ impl CommandId {
             CommandId::ShowDependencies => "project.dependencies",
             CommandId::ShowRadar => "project.radar",
             CommandId::ShowGraph => "project.graph",
+            CommandId::ShowMemory => "project.memory",
+            CommandId::PinNote => "memory.pin",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",
@@ -626,6 +634,8 @@ impl CommandId {
             CommandId::ShowDependencies => "Mod+Alt+G",
             CommandId::ShowRadar => "Mod+Alt+R",
             CommandId::ShowGraph => "Mod+Alt+P",
+            CommandId::ShowMemory => "Mod+Alt+M",
+            CommandId::PinNote => "Mod+Alt+K",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
             // Alt+\ writes a character on a Mac.

@@ -30,6 +30,7 @@ pub mod look;
 pub mod lsp;
 pub mod markdown;
 pub mod matching;
+pub mod memory;
 pub mod modal;
 pub(crate) mod nav;
 pub(crate) mod nvim;

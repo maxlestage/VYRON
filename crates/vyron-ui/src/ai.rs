@@ -463,6 +463,12 @@ impl Workbench {
         };
         let mut provider = provider;
         let mut system = t.ai_system.to_owned();
+        // What the team wrote down to keep in mind (Project Memory).
+        let memory = self.memory.memory.brief(crate::agent::MEMORY_BUDGET);
+        if !memory.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&memory);
+        }
         let hint = t.ai_level_hints[provider.level.index()];
         let mut messages = vec![];
         messages.extend(

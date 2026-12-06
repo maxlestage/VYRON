@@ -92,32 +92,19 @@ impl Breakpoints {
         }
         if let Some(old) = self.rope.take()
             && !self.marks.is_empty()
+            && let Some(change) = moved_lines(&old, rope)
         {
-            let prefix = old.common_prefix(rope);
-            let shortest = old.len_chars().min(rope.len_chars());
-            let suffix = old.common_suffix(rope).min(shortest - prefix);
-            let from = old.char_to_line(prefix);
-            let old_end = old.char_to_line(old.len_chars() - suffix);
-            let new_end = rope.char_to_line(rope.len_chars() - suffix);
-            if old_end != new_end {
-                let mut moved: Vec<Mark> = self
-                    .marks
-                    .iter()
-                    .map(|&m| {
-                        let line = if m.line <= from {
-                            m.line
-                        } else if m.line <= old_end {
-                            from.min(new_end)
-                        } else {
-                            m.line + new_end - old_end
-                        };
-                        Mark { line, ..m }
-                    })
-                    .collect();
-                moved.dedup_by_key(|m| m.line);
-                self.marks = moved;
-                self.dirty = true;
-            }
+            let mut moved: Vec<Mark> = self
+                .marks
+                .iter()
+                .map(|&m| Mark {
+                    line: change.line(m.line),
+                    ..m
+                })
+                .collect();
+            moved.dedup_by_key(|m| m.line);
+            self.marks = moved;
+            self.dirty = true;
         }
         let lines = rope.len_lines();
         let before = self.marks.len();
@@ -126,6 +113,50 @@ impl Breakpoints {
         self.rope = Some(rope.clone());
         self.version = version;
     }
+}
+
+/// How lines moved between two versions of a text: the first line of the
+/// change, and where the change ended before and ends now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Moved {
+    from: usize,
+    old_end: usize,
+    new_end: usize,
+    /// Lines were only put before the line `from`: it moves down whole.
+    before: bool,
+}
+
+impl Moved {
+    /// Where a line is now: those below the change move with it; those of
+    /// lines taken away go to the first line of the change.
+    pub(crate) fn line(self, line: usize) -> usize {
+        if self.before && line >= self.from {
+            line + self.new_end - self.old_end
+        } else if line <= self.from {
+            line
+        } else if line <= self.old_end {
+            self.from.min(self.new_end)
+        } else {
+            line + self.new_end - self.old_end
+        }
+    }
+}
+
+/// How lines moved from `old` to `new`; None when no line came or went.
+pub(crate) fn moved_lines(old: &Rope, new: &Rope) -> Option<Moved> {
+    let prefix = old.common_prefix(new);
+    let shortest = old.len_chars().min(new.len_chars());
+    let suffix = old.common_suffix(new).min(shortest - prefix);
+    let from = old.char_to_line(prefix);
+    let old_end = old.char_to_line(old.len_chars() - suffix);
+    let new_end = new.char_to_line(new.len_chars() - suffix);
+    let before = old.len_chars() - suffix == prefix && old.line_to_char(from) == prefix;
+    (old_end != new_end).then_some(Moved {
+        from,
+        old_end,
+        new_end,
+        before: before && new_end > old_end,
+    })
 }
 
 /// A line of the console.

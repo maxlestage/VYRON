@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 133],
+    pub commands: [&'static str; 135],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1186,6 +1186,54 @@ pub struct Strings {
     pub pg_open: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
+    /// Project Memory: its title.
+    pub pm_title: &'static str,
+    /// Project Memory: how many entries, and where they are kept.
+    pub pm_summary: &'static str,
+    /// Project Memory: the button that writes a new entry.
+    pub pm_new: &'static str,
+    /// Project Memory: the filter that shows every entry.
+    pub pm_all: &'static str,
+    /// Project Memory: an entry that is a note.
+    pub pm_note: &'static str,
+    /// Project Memory: an entry that is a decision.
+    pub pm_decision: &'static str,
+    /// Project Memory: an entry that is a warning.
+    pub pm_warning: &'static str,
+    /// Project Memory: the search field.
+    pub pm_search: &'static str,
+    /// Project Memory: the hint of the title of an entry.
+    pub pm_title_hint: &'static str,
+    /// Project Memory: the hint of the text of an entry.
+    pub pm_body_hint: &'static str,
+    /// Project Memory: the line an entry is pinned to.
+    pub pm_pinned: &'static str,
+    /// Project Memory: the button that takes the pin of an entry away.
+    pub pm_unpin: &'static str,
+    /// Project Memory: an entry about the whole project.
+    pub pm_whole: &'static str,
+    /// Project Memory: the line of an entry is no longer in its file.
+    pub pm_lost: &'static str,
+    /// Project Memory: what to do when the line of an entry is lost.
+    pub pm_lost_help: &'static str,
+    /// Project Memory: the button that edits an entry.
+    pub pm_edit: &'static str,
+    /// Project Memory: the button that deletes an entry.
+    pub pm_delete: &'static str,
+    /// Project Memory: the button that confirms the deletion.
+    pub pm_delete_sure: &'static str,
+    /// Project Memory: when it has no entry yet.
+    pub pm_empty: &'static str,
+    /// Project Memory: when no entry matches the search.
+    pub pm_no_match: &'static str,
+    /// Project Memory: the file cannot be read; its path and why.
+    pub pm_unreadable: &'static str,
+    /// Project Memory: the file cannot be written; why.
+    pub pm_saved_error: &'static str,
+    /// Project Memory: the tip of a pin at the end of a line.
+    pub pm_open_hint: &'static str,
+    /// The guide: Project Memory.
+    pub gi_memory: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -1550,6 +1598,8 @@ pub static FR: Strings = Strings {
         "Dependency Guardian : les dépendances du projet",
         "Code Radar : les TODO et les secrets du projet",
         "Project Graph : le graphe du projet",
+        "Project Memory : la mémoire du projet",
+        "Project Memory : épingler une note à cette ligne",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -2246,6 +2296,30 @@ Alt+Maj+glisser : sélection en colonne
     pg_fit: "Recentrer",
     pg_open: "Ouvrir",
     gi_graph: "Project Graph lit le code du projet — mod et use en Rust (d'une crate à l'autre aussi), import et require en JavaScript et TypeScript, import en Python, les paquets du module en Go, #include en C et C++ — et le dessine en graphe : chaque fichier est un point, aussi gros que ses lignes, relié à ceux qu'il utilise. Choisissez-en un pour voir ce qu'il utilise et qui l'utilise ; « Dossiers » regroupe les fichiers par dossier. Les cycles, des fichiers qui s'utilisent en cercle, sont en rouge.",
+    pm_title: "Project Memory",
+    pm_summary: "{} entrées · dans .vyron/memory.json",
+    pm_new: "Nouvelle entrée",
+    pm_all: "Toutes",
+    pm_note: "Note",
+    pm_decision: "Décision",
+    pm_warning: "Attention",
+    pm_search: "Chercher dans la mémoire",
+    pm_title_hint: "En une ligne : ce qu'il faut garder en tête",
+    pm_body_hint: "Pourquoi, comment, liens… (facultatif)",
+    pm_pinned: "Épinglée à {}",
+    pm_unpin: "Détacher de la ligne",
+    pm_whole: "Tout le projet",
+    pm_lost: "ligne introuvable",
+    pm_lost_help: "Le texte de cette ligne n'est plus dans le fichier : modifiez l'entrée ou épinglez-la de nouveau.",
+    pm_edit: "Modifier",
+    pm_delete: "Supprimer",
+    pm_delete_sure: "Supprimer vraiment ?",
+    pm_empty: "Rien pour l'instant. Notez les décisions, les points d'attention et les notes que l'équipe doit garder en tête : ils sont enregistrés dans .vyron/memory.json, à committer avec le code. « Épingler une note à cette ligne » en attache une à la ligne du curseur, et l'assistant les lit.",
+    pm_no_match: "Aucune entrée ne correspond.",
+    pm_unreadable: "{} ne peut pas être lu : {}. Corrigez-le, puis rechargez.",
+    pm_saved_error: "La mémoire du projet n'a pas pu être enregistrée : {}",
+    pm_open_hint: "Ouvrir dans Project Memory",
+    gi_memory: "Project Memory garde ce que l'équipe doit savoir du projet : des notes, des décisions et des points d'attention, pour tout le projet ou épinglés à une ligne du code. Ils sont écrits dans .vyron/memory.json, à committer pour les partager. Une entrée épinglée s'affiche au bout de sa ligne et la suit quand le code bouge ; l'assistant et l'agent lisent les décisions et les points d'attention avant de répondre.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -2471,6 +2545,8 @@ pub static EN: Strings = Strings {
         "Dependency Guardian: Project Dependencies",
         "Code Radar: TODOs and Secrets of the Project",
         "Project Graph: Graph of the Project",
+        "Project Memory: Memory of the Project",
+        "Project Memory: Pin a Note to This Line",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -3167,6 +3243,30 @@ Escape: back to one caret",
     pg_fit: "Fit",
     pg_open: "Open",
     gi_graph: "Project Graph reads the code of the project — mod and use in Rust (from one crate to another too), import and require in JavaScript and TypeScript, import in Python, the packages of the module in Go, #include in C and C++ — and draws it as a graph: each file is a dot, as big as its lines, linked to those it uses. Pick one to see what it uses and what uses it; “Folders” groups files by folder. Cycles, files that use each other in a circle, are in red.",
+    pm_title: "Project Memory",
+    pm_summary: "{} entries · in .vyron/memory.json",
+    pm_new: "New entry",
+    pm_all: "All",
+    pm_note: "Note",
+    pm_decision: "Decision",
+    pm_warning: "Warning",
+    pm_search: "Search the memory",
+    pm_title_hint: "In a line: what to keep in mind",
+    pm_body_hint: "Why, how, links… (optional)",
+    pm_pinned: "Pinned to {}",
+    pm_unpin: "Unpin from the line",
+    pm_whole: "Whole project",
+    pm_lost: "line not found",
+    pm_lost_help: "The text of this line is no longer in the file: edit the entry or pin it again.",
+    pm_edit: "Edit",
+    pm_delete: "Delete",
+    pm_delete_sure: "Really delete?",
+    pm_empty: "Nothing yet. Write down the decisions, warnings and notes the team should keep in mind: they are saved in .vyron/memory.json, to commit with the code. “Pin a Note to This Line” attaches one to the line of the caret, and the assistant reads them.",
+    pm_no_match: "No entry matches.",
+    pm_unreadable: "{} cannot be read: {}. Fix it, then reload.",
+    pm_saved_error: "The memory of the project could not be saved: {}",
+    pm_open_hint: "Open in Project Memory",
+    gi_memory: "Project Memory keeps what the team should know about the project: notes, decisions and warnings, for the whole project or pinned to a line of code. They are written in .vyron/memory.json, to commit to share them. A pinned entry shows at the end of its line and follows it as the code moves; the assistant and the agent read the decisions and warnings before they answer.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -3392,6 +3492,8 @@ pub static ES: Strings = Strings {
         "Dependency Guardian: dependencias del proyecto",
         "Code Radar: los TODO y los secretos del proyecto",
         "Project Graph: el grafo del proyecto",
+        "Project Memory: la memoria del proyecto",
+        "Project Memory: anclar una nota a esta línea",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -4088,6 +4190,30 @@ Esc: volver a un solo cursor",
     pg_fit: "Encuadrar",
     pg_open: "Abrir",
     gi_graph: "Project Graph lee el código del proyecto — mod y use en Rust (de un crate a otro también), import y require en JavaScript y TypeScript, import en Python, los paquetes del módulo en Go, #include en C y C++ — y lo dibuja como un grafo: cada archivo es un punto, tan grande como sus líneas, unido a los que usa. Elige uno para ver lo que usa y quién lo usa; «Carpetas» agrupa los archivos por carpeta. Los ciclos, archivos que se usan en círculo, aparecen en rojo.",
+    pm_title: "Project Memory",
+    pm_summary: "{} entradas · en .vyron/memory.json",
+    pm_new: "Nueva entrada",
+    pm_all: "Todas",
+    pm_note: "Nota",
+    pm_decision: "Decisión",
+    pm_warning: "Atención",
+    pm_search: "Buscar en la memoria",
+    pm_title_hint: "En una línea: lo que hay que tener presente",
+    pm_body_hint: "Por qué, cómo, enlaces… (opcional)",
+    pm_pinned: "Anclada a {}",
+    pm_unpin: "Desanclar de la línea",
+    pm_whole: "Todo el proyecto",
+    pm_lost: "línea no encontrada",
+    pm_lost_help: "El texto de esta línea ya no está en el archivo: edita la entrada o vuelve a anclarla.",
+    pm_edit: "Editar",
+    pm_delete: "Eliminar",
+    pm_delete_sure: "¿Eliminar de verdad?",
+    pm_empty: "Nada por ahora. Anota las decisiones, los avisos y las notas que el equipo debe tener presentes: se guardan en .vyron/memory.json, para hacer commit con el código. «Anclar una nota a esta línea» une una a la línea del cursor, y el asistente las lee.",
+    pm_no_match: "Ninguna entrada coincide.",
+    pm_unreadable: "No se puede leer {}: {}. Corrígelo y vuelve a cargar.",
+    pm_saved_error: "No se pudo guardar la memoria del proyecto: {}",
+    pm_open_hint: "Abrir en Project Memory",
+    gi_memory: "Project Memory guarda lo que el equipo debe saber del proyecto: notas, decisiones y avisos, para todo el proyecto o anclados a una línea del código. Se escriben en .vyron/memory.json, para hacer commit y compartirlos. Una entrada anclada se muestra al final de su línea y la sigue cuando el código se mueve; el asistente y el agente leen las decisiones y los avisos antes de responder.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",
