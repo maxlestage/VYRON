@@ -254,6 +254,8 @@ pub struct Workbench {
     pub work_journal: crate::work_journal::WorkJournalState,
     /// The Code Playground.
     pub playground: crate::code_playground::PlaygroundState,
+    /// Unicode Guard.
+    pub unicode_guard: crate::unicode_guard::UnicodeGuardState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -405,6 +407,7 @@ impl Workbench {
             env_inspector: Default::default(),
             work_journal: Default::default(),
             playground: Default::default(),
+            unicode_guard: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1078,6 +1081,7 @@ impl Workbench {
         self.work_journal_poll();
         self.journal_tick();
         self.playground_poll();
+        self.unicode_guard_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1358,6 +1362,7 @@ impl Workbench {
             CommandId::ShowEnvInspector => self.show_env_inspector(),
             CommandId::ShowWorkJournal => self.show_work_journal(),
             CommandId::ShowCodePlayground => self.show_code_playground(),
+            CommandId::ShowUnicodeGuard => self.show_unicode_guard(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 149],
+    pub commands: [&'static str; 150],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2110,6 +2110,50 @@ pub struct Strings {
     pub cp_ms: &'static str,
     /// A time in seconds.
     pub cp_secs: &'static str,
+    /// Unicode Guard: title.
+    pub ug_title: &'static str,
+    /// Unicode Guard: how many findings, in how many files, of how many read.
+    pub ug_summary: &'static str,
+    /// Unicode Guard: what it does.
+    pub ug_intro: &'static str,
+    /// Unicode Guard: nothing found.
+    pub ug_none: &'static str,
+    /// Unicode Guard: the gravest findings.
+    pub ug_critical: &'static str,
+    /// Unicode Guard: grave findings.
+    pub ug_high: &'static str,
+    /// Unicode Guard: slips.
+    pub ug_low: &'static str,
+    /// Unicode Guard: how many files were read.
+    pub ug_files: &'static str,
+    /// Unicode Guard: show every finding.
+    pub ug_all: &'static str,
+    /// Unicode Guard: what a bidirectional control does.
+    pub ug_bidi: &'static str,
+    /// Unicode Guard: a character that takes no room.
+    pub ug_invisible: &'static str,
+    /// Unicode Guard: a letter of another alphabet; {} is the Latin one.
+    pub ug_lookalike: &'static str,
+    /// Unicode Guard: a space that is not the usual one.
+    pub ug_space: &'static str,
+    /// Unicode Guard: a control character.
+    pub ug_control: &'static str,
+    /// Unicode Guard: what the fix does: take the character out.
+    pub ug_remove: &'static str,
+    /// Unicode Guard: what the fix does: write {} instead.
+    pub ug_replace: &'static str,
+    /// Unicode Guard: put one finding right.
+    pub ug_fix: &'static str,
+    /// Unicode Guard: put the findings of a file right.
+    pub ug_fix_file: &'static str,
+    /// Unicode Guard: put every finding shown right.
+    pub ug_fix_all: &'static str,
+    /// Unicode Guard: {} characters put right in {} files.
+    pub ug_fixed: &'static str,
+    /// Unicode Guard: {} is open with unsaved changes, so it is left as it is.
+    pub ug_unsaved: &'static str,
+    /// Unicode Guard: not every file was read.
+    pub ug_cut: &'static str,
     /// The guide: Visual Pipeline.
     pub gi_pipeline: &'static str,
     /// The guide on Regex Lab.
@@ -2136,6 +2180,8 @@ pub struct Strings {
     pub gi_work_journal: &'static str,
     /// The guide: the Code Playground.
     pub gi_code_playground: &'static str,
+    /// Guide: Unicode Guard.
+    pub gi_unicode_guard: &'static str,
     /// The guide: Code Radar.
     pub gi_radar: &'static str,
     /// The two texts compared are the same.
@@ -2516,6 +2562,7 @@ pub static FR: Strings = Strings {
         "Env Inspector : les .env comparés au code",
         "Work Journal : vos journées de travail",
         "Code Playground : essayer du code tout de suite",
+        "Unicode Guard : les caractères qui ne sont pas ce qu'ils paraissent",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -3674,6 +3721,28 @@ Alt+Maj+glisser : sélection en colonne
     cp_from_selection: "Repris de la sélection de {}.",
     cp_ms: "{} ms",
     cp_secs: "{} s",
+    ug_title: "Unicode Guard",
+    ug_summary: "{} caractères suspects dans {} fichiers · {} fichiers lus",
+    ug_intro: "Les caractères du code qui ne sont pas ce qu'ils paraissent : ceux qui retournent le texte (Trojan Source), ceux qu'on ne voit pas, les lettres d'un autre alphabet déguisées en lettres latines, les espaces qui n'en sont pas. Chacun se corrige d'un clic.",
+    ug_none: "Aucun caractère suspect : le code est bien ce qu'il paraît.",
+    ug_critical: "Critiques",
+    ug_high: "Élevés",
+    ug_low: "Faibles",
+    ug_files: "Fichiers lus",
+    ug_all: "Tout",
+    ug_bidi: "Change le sens du texte : le code exécuté n'est pas celui affiché (Trojan Source)",
+    ug_invisible: "Invisible : il ne prend aucune place à l'écran",
+    ug_lookalike: "Ressemble à la lettre latine « {} », mais n'en est pas une",
+    ug_space: "Pas une espace ordinaire",
+    ug_control: "Caractère de contrôle",
+    ug_remove: "Retirer",
+    ug_replace: "Remplacer par « {} »",
+    ug_fix: "Corriger",
+    ug_fix_file: "Corriger ce fichier",
+    ug_fix_all: "Tout corriger",
+    ug_fixed: "{} caractères corrigés dans {} fichiers.",
+    ug_unsaved: "{} a des modifications non enregistrées : enregistrez-le d'abord.",
+    ug_cut: "Seuls les 30 000 premiers fichiers ont été lus.",
     gi_pipeline: "Visual Pipeline lit l'intégration continue du projet — les workflows de GitHub Actions, Forgejo et Gitea, et .gitlab-ci.yml — et la dessine : chaque job est une carte, reliée aux jobs qu'il attend, colonne après colonne. Choisissez-en un pour voir ses étapes, où il s'exécute, sa matrice et sa condition, puis ouvrez-le dans son fichier. Pour un dépôt GitHub, chaque carte montre aussi comment le job s'est passé lors de la dernière exécution sur votre branche, avec sa durée et un lien vers son journal ; tant qu'elle tourne, elle est relue toutes les 30 secondes.",
     gi_regex: "Regex Lab essaie une expression régulière sur un texte pendant que vous l'écrivez : les correspondances sont surlignées, chaque groupe est listé, le remplacement est prévisualisé, et l'expression est expliquée morceau par morceau en français. Le texte de test est pris dans la sélection ou le fichier ouvert ; l'expression se copie en Rust, JavaScript ou Python, ou part directement dans la recherche du fichier.",
     gi_http: "Le client HTTP envoie les requêtes des fichiers .http et .rest, au format de REST Client et des IDE de JetBrains : « Envoyer » au bout de chaque requête, ou Ctrl+Alt+Entrée au curseur. La réponse s'affiche dans le panneau du bas — état, durée, corps JSON mis en forme, en-têtes — et la requête se copie en cURL. Les variables (@hôte = …), les environnements de http-client.env.json (les secrets dans http-client.private.env.json, hors de Git) et les valeurs comme {{$uuid}} sont remplacés ; une requête qui utilise la réponse d'une autre ({{login.response.body.$.token}}) l'envoie d'abord.",
@@ -3687,6 +3756,7 @@ Alt+Maj+glisser : sélection en colonne
     gi_env_inspector: "Env Inspector met les fichiers .env du projet côte à côte et les compare au code : chaque clé avec sa valeur dans chaque fichier (les secrets masqués), et où le code la lit — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose et scripts. Il signale les clés de l'exemple qui manquent à un fichier (et les ajoute), celles que le code lit sans qu'aucun fichier ne les définisse, celles qui ne servent plus, les références à des variables inconnues, les lignes illisibles, et surtout un .env que Git validerait (et l'ajoute à .gitignore). Ouvrez-le avec Ctrl+Alt+V.",
     gi_work_journal: "Work Journal tient le journal de vos journées, sans rien envoyer nulle part : chaque minute passée à modifier un fichier, chaque enregistrement, chaque tâche lancée, vos notes, et vos commits de Git. Il montre les quatre dernières semaines, le détail d'un jour, le nombre de jours d'affilée, et prépare le point du jour (ce qui a été fait la dernière fois, et vos notes) à coller dans le canal de l'équipe. Vous pouvez arrêter de noter, ou tout effacer, quand vous voulez.",
     gi_code_playground: "Code Playground essaie un bout de code tout de suite, sans créer de projet ni de fichier : Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart ou Rythme, avec le programme déjà installé sur l'ordinateur. Mod+Entrée le lance ; la sortie, les erreurs, le code de sortie et la durée s'affichent à côté, et les lignes en cause sont surlignées dans le code. Il peut relancer le code à chaque modification, lui donner une entrée à lire, l'arrêter s'il dure trop. Ouvert avec du texte sélectionné, il reprend ce texte et son langage. Chaque langage garde son dernier essai d'une fois sur l'autre.",
+    gi_unicode_guard: "Unicode Guard lit tout le projet à la recherche des caractères qui ne sont pas ce qu'ils paraissent. Les contrôles bidirectionnels (Trojan Source) sont critiques : ils font afficher un code différent de celui qui s'exécute. Les caractères invisibles et les lettres cyrilliques ou grecques glissées dans un mot latin (un « а » cyrillique dans « pаssword ») sont élevés. Les espaces insécables et les caractères de contrôle sont faibles. Chaque trouvaille montre sa ligne, le caractère rendu visible, son nom et sa correction : le retirer, ou le remplacer par la bonne lettre ou une espace ordinaire. Corrigez-en un, un fichier ou tout d'un coup ; les fichiers ouverts avec des modifications non enregistrées ne sont pas touchés. Un indicateur d'ordre des octets en début de fichier et les emojis composés ne sont pas signalés.",
     gi_radar: "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne.",
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
@@ -3928,6 +3998,7 @@ pub static EN: Strings = Strings {
         "Env Inspector: .env Files Checked Against the Code",
         "Work Journal: Your Days of Work",
         "Code Playground: Try Code at Once",
+        "Unicode Guard: Characters That Are Not What They Look Like",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -5086,6 +5157,28 @@ Escape: back to one caret",
     cp_from_selection: "Taken from the selection in {}.",
     cp_ms: "{} ms",
     cp_secs: "{} s",
+    ug_title: "Unicode Guard",
+    ug_summary: "{} odd characters in {} files · {} files read",
+    ug_intro: "The characters of the code that are not what they look like: those that turn the text around (Trojan Source), those that cannot be seen, letters of another alphabet dressed as Latin ones, spaces that are not spaces. Each is put right in one click.",
+    ug_none: "No odd character: the code is what it looks like.",
+    ug_critical: "Critical",
+    ug_high: "High",
+    ug_low: "Low",
+    ug_files: "Files read",
+    ug_all: "All",
+    ug_bidi: "Changes the direction of the text: the code run is not the code shown (Trojan Source)",
+    ug_invisible: "Invisible: it takes no room on screen",
+    ug_lookalike: "Looks like the Latin letter “{}”, but is not",
+    ug_space: "Not a normal space",
+    ug_control: "Control character",
+    ug_remove: "Remove",
+    ug_replace: "Replace with “{}”",
+    ug_fix: "Fix",
+    ug_fix_file: "Fix this file",
+    ug_fix_all: "Fix all",
+    ug_fixed: "{} characters put right in {} files.",
+    ug_unsaved: "{} has unsaved changes: save it first.",
+    ug_cut: "Only the first 30,000 files were read.",
     gi_pipeline: "Visual Pipeline reads the continuous integration of the project — the workflows of GitHub Actions, Forgejo and Gitea, and .gitlab-ci.yml — and draws it: each job is a card, linked to the jobs it waits for, column after column. Pick one to see its steps, where it runs, its matrix and its condition, then open it in its file. For a repository on GitHub, each card also shows how the job went in the last run on your branch, with its duration and a link to its log; while it runs, it is read again every 30 seconds.",
     gi_regex: "Regex Lab tries a regular expression on a text as you write it: matches are highlighted, every group is listed, the replacement is previewed, and the expression is explained piece by piece in plain words. The test text comes from the selection or the open file; the expression can be copied as Rust, JavaScript or Python, or sent straight to the search of the file.",
     gi_http: "The HTTP client sends the requests of .http and .rest files, in the format of REST Client and the IDEs of JetBrains: “Send” at the end of each request, or Ctrl+Alt+Enter at the caret. The response shows in the bottom panel — status, time, JSON body indented, headers — and the request can be copied as cURL. Variables (@host = …), the environments of http-client.env.json (secrets in http-client.private.env.json, out of Git) and values such as {{$uuid}} are filled in; a request that uses the response of another ({{login.response.body.$.token}}) sends it first.",
@@ -5099,6 +5192,7 @@ Escape: back to one caret",
     gi_env_inspector: "Env Inspector puts the .env files of the project side by side and compares them with the code: each key with its value in each file (secrets masked), and where the code reads it — in JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose and scripts. It points out the keys of the example a file lacks (and adds them), those the code reads that no file defines, those no longer used, references to unknown variables, unreadable lines, and above all a .env Git would commit (and adds it to .gitignore). Open it with Ctrl+Alt+V.",
     gi_work_journal: "The Work Journal keeps the diary of your days, sending nothing anywhere: each minute spent changing a file, each save, each task run, your notes, and your Git commits. It shows the last four weeks, the detail of a day, the days in a row, and makes the stand-up (what was done last time, and your notes) to paste in the channel of the team. You can stop recording, or erase it all, whenever you like.",
     gi_code_playground: "The Code Playground tries a piece of code at once, without making a project or a file: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart or Rythme, with the program already installed on the computer. Mod+Enter runs it; the output, the errors, the exit code and the time it took show beside it, and the lines at fault are marked in the code. It can run the code again after each change, give it input to read, stop it when it runs too long. Opened with text selected, it takes that text and its language. Each language keeps its last try from one time to the next.",
+    gi_unicode_guard: "Unicode Guard reads the whole project for the characters that are not what they look like. Bidirectional controls (Trojan Source) are critical: they make the code shown differ from the code run. Invisible characters and Cyrillic or Greek letters slipped into a Latin word (a Cyrillic “а” in “pаssword”) are high. No-break spaces and control characters are low. Each finding shows its line, the character made visible, its name and its fix: take it out, or replace it with the right letter or a normal space. Fix one, a file, or all at once; files open with unsaved changes are left alone. A byte order mark at the start of a file and composed emoji are not reported.",
     gi_radar: "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line.",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
@@ -5340,6 +5434,7 @@ pub static ES: Strings = Strings {
         "Env Inspector: los .env comparados con el código",
         "Work Journal: tus días de trabajo",
         "Code Playground: probar código al instante",
+        "Unicode Guard: caracteres que no son lo que parecen",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -6498,6 +6593,28 @@ Esc: volver a un solo cursor",
     cp_from_selection: "Tomado de la selección de {}.",
     cp_ms: "{} ms",
     cp_secs: "{} s",
+    ug_title: "Unicode Guard",
+    ug_summary: "{} caracteres sospechosos en {} archivos · {} archivos leídos",
+    ug_intro: "Los caracteres del código que no son lo que parecen: los que dan la vuelta al texto (Trojan Source), los que no se ven, las letras de otro alfabeto disfrazadas de latinas, los espacios que no lo son. Cada uno se corrige con un clic.",
+    ug_none: "Ningún carácter sospechoso: el código es lo que parece.",
+    ug_critical: "Críticos",
+    ug_high: "Altos",
+    ug_low: "Bajos",
+    ug_files: "Archivos leídos",
+    ug_all: "Todo",
+    ug_bidi: "Cambia el sentido del texto: el código ejecutado no es el que se muestra (Trojan Source)",
+    ug_invisible: "Invisible: no ocupa sitio en pantalla",
+    ug_lookalike: "Parece la letra latina «{}», pero no lo es",
+    ug_space: "No es un espacio normal",
+    ug_control: "Carácter de control",
+    ug_remove: "Quitar",
+    ug_replace: "Sustituir por «{}»",
+    ug_fix: "Corregir",
+    ug_fix_file: "Corregir este archivo",
+    ug_fix_all: "Corregir todo",
+    ug_fixed: "{} caracteres corregidos en {} archivos.",
+    ug_unsaved: "{} tiene cambios sin guardar: guárdalo primero.",
+    ug_cut: "Solo se leyeron los primeros 30 000 archivos.",
     gi_pipeline: "Visual Pipeline lee la integración continua del proyecto — los workflows de GitHub Actions, Forgejo y Gitea, y .gitlab-ci.yml — y la dibuja: cada job es una tarjeta, unida a los jobs que espera, columna tras columna. Elige uno para ver sus pasos, dónde se ejecuta, su matriz y su condición, y ábrelo en su archivo. Para un repositorio de GitHub, cada tarjeta muestra también cómo fue el job en la última ejecución en tu rama, con su duración y un enlace a su registro; mientras se ejecuta, se vuelve a leer cada 30 segundos.",
     gi_regex: "Regex Lab prueba una expresión regular en un texto mientras la escribes: las coincidencias se resaltan, cada grupo se lista, el reemplazo se previsualiza y la expresión se explica pieza a pieza en palabras sencillas. El texto de prueba sale de la selección o del archivo abierto; la expresión se copia en Rust, JavaScript o Python, o pasa directamente a la búsqueda del archivo.",
     gi_http: "El cliente HTTP envía las peticiones de los archivos .http y .rest, en el formato de REST Client y de los IDE de JetBrains: «Enviar» al final de cada petición, o Ctrl+Alt+Intro en el cursor. La respuesta aparece en el panel inferior —estado, duración, cuerpo JSON formateado, cabeceras— y la petición se copia como cURL. Las variables (@host = …), los entornos de http-client.env.json (los secretos en http-client.private.env.json, fuera de Git) y valores como {{$uuid}} se rellenan; una petición que usa la respuesta de otra ({{login.response.body.$.token}}) la envía primero.",
@@ -6511,6 +6628,7 @@ Esc: volver a un solo cursor",
     gi_env_inspector: "Env Inspector pone los archivos .env del proyecto lado a lado y los compara con el código: cada clave con su valor en cada archivo (los secretos ocultos), y dónde la lee el código — en JavaScript, Python, Rust, Go, Ruby, PHP, C#, Docker Compose y scripts. Señala las claves del ejemplo que le faltan a un archivo (y las añade), las que lee el código sin que ningún archivo las defina, las que ya no se usan, las referencias a variables desconocidas, las líneas ilegibles y, sobre todo, un .env que Git confirmaría (y lo añade a .gitignore). Ábrelo con Ctrl+Alt+V.",
     gi_work_journal: "Work Journal lleva el diario de tus días, sin enviar nada a ninguna parte: cada minuto dedicado a modificar un archivo, cada guardado, cada tarea lanzada, tus notas y tus commits de Git. Muestra las cuatro últimas semanas, el detalle de un día, los días seguidos, y prepara el resumen del día (lo que se hizo la última vez y tus notas) para pegar en el canal del equipo. Puedes dejar de anotar, o borrarlo todo, cuando quieras.",
     gi_code_playground: "Code Playground prueba un trozo de código al instante, sin crear un proyecto ni un archivo: Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart o Rythme, con el programa ya instalado en el ordenador. Mod+Intro lo ejecuta; la salida, los errores, el código de salida y la duración aparecen al lado, y las líneas implicadas se marcan en el código. Puede volver a ejecutar el código tras cada cambio, darle una entrada que leer, detenerlo si dura demasiado. Abierto con texto seleccionado, toma ese texto y su lenguaje. Cada lenguaje guarda su último intento de una vez para otra.",
+    gi_unicode_guard: "Unicode Guard lee todo el proyecto en busca de los caracteres que no son lo que parecen. Los controles bidireccionales (Trojan Source) son críticos: hacen que el código mostrado no sea el que se ejecuta. Los caracteres invisibles y las letras cirílicas o griegas metidas en una palabra latina (una «а» cirílica en «pаssword») son altos. Los espacios de no separación y los caracteres de control son bajos. Cada hallazgo muestra su línea, el carácter hecho visible, su nombre y su corrección: quitarlo, o sustituirlo por la letra correcta o un espacio normal. Corrige uno, un archivo o todo a la vez; los archivos abiertos con cambios sin guardar no se tocan. Una marca de orden de bytes al inicio de un archivo y los emojis compuestos no se señalan.",
     gi_radar: "Code Radar lee todo el proyecto y reúne las notas dejadas en los comentarios (TODO, FIXME, HACK, XXX, BUG), con quién las escribió y cuándo, según Git: las más antiguas suelen ser las más olvidadas. También busca los secretos olvidados en el código (claves de servicios, tokens, claves privadas, contraseñas en claro) y dice si ya están en Git. Un clic abre la línea.",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",

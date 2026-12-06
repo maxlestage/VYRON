@@ -213,6 +213,10 @@ Las variables (`@host = …`, `{{host}}`) se rellenan, igual que los entornos de
 
 `Ctrl+Alt+X` (o *Herramientas › Code Playground*) prueba un trozo de código al instante, sin crear un proyecto ni un archivo — Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart o Rythme, con el programa ya instalado en el ordenador (la lista dice cuáles faltan). `Ctrl+Intro` lo ejecuta: lo que muestra, sus errores, su código de salida y su duración (y el tiempo de compilación) aparecen al lado, y las líneas señaladas por los errores se marcan en el código. Dale una entrada que leer, deja que se vuelva a ejecutar mientras escribes, detenlo si dura demasiado (tiempo máximo a tu elección; los programas que lanzó también se detienen). Abierto con texto seleccionado, toma ese texto y su lenguaje; *Abrir en una pestaña* convierte la prueba en un documento. Cada lenguaje guarda su último intento de una vez para otra.
 
+### Unicode Guard
+
+`Ctrl+Alt+I` (o *Herramientas › Unicode Guard*) lee todo el proyecto en busca de los caracteres que no son lo que parecen. Los controles bidireccionales (*Trojan Source*: el código mostrado no es el que se ejecuta) son críticos; los caracteres invisibles (espacio de ancho cero, uniones, guion suave…) y las letras cirílicas o griegas metidas en una palabra latina (una `а` cirílica en `pаssword`) son altos; los espacios de no separación o tipográficos y los caracteres de control son bajos. Cada hallazgo muestra su lugar, su punto de código y su nombre, y su línea con el carácter hecho visible; un clic abre el archivo ahí. *Corregir* quita el carácter o escribe la letra correcta o un espacio normal, para un hallazgo, un archivo o todos; los archivos abiertos con cambios sin guardar no se tocan. El texto escrito en cirílico o griego, una marca de orden de bytes al inicio de un archivo y los emojis compuestos no se señalan.
+
 ### Neovim, si lo quieres
 
 VYRON tiene su propio editor y no propone nada más por sí mismo. Pero si vives en Neovim, **Preferencias › Neovim › Editar con Neovim** (o `Ctrl+Alt+N`) sustituye el editor por **tu** Neovim, como hace Neovide:

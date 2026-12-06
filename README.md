@@ -230,6 +230,10 @@ Variables (`@host = …`, `{{host}}`) are filled in, and so are the environments
 
 `Ctrl+Alt+X` (or *Tools › Code Playground*) tries a piece of code at once, without making a project or a file — Python, JavaScript, TypeScript, Rust, Go, Ruby, PHP, shell, C, C++, Java, C#, Swift, Dart or Rythme, with the program already installed on the computer (the list says which ones are missing). `Ctrl+Enter` runs it: what it prints, its errors, its exit code and the time it took (and how long it took to compile) show beside it, and the lines the errors point at are marked in the code. Give it input to read, let it run again as you type, stop it when it runs too long (time limit of your choice; the programs it starts stop too). Opened with text selected, it takes that text and its language; *Open in a tab* turns the try into a document. Each language keeps its last try from one time to the next.
 
+### Unicode Guard
+
+`Ctrl+Alt+I` (or *Tools › Unicode Guard*) reads the whole project for the characters that are not what they look like. Bidirectional controls (*Trojan Source*: the code shown is not the code run) are critical; invisible characters (zero width space, joiners, soft hyphen…) and Cyrillic or Greek letters slipped into a Latin word (a Cyrillic `а` in `pаssword`) are high; no-break and typographic spaces and control characters are low. Each finding shows its place, its code point and name, and its line with the character made visible; a click opens the file there. *Fix* takes the character out or writes the right letter or a normal space, for one finding, a file or all of them; files open with unsaved changes are left alone. Text written in Cyrillic or Greek, a byte order mark at the start of a file and composed emoji are not reported.
+
 ### Neovim, if you want it
 
 VYRON has its own editor and offers nothing else by itself. But if you live in Neovim, **Preferences › Neovim › Edit with Neovim** (or `Ctrl+Alt+N`) replaces the editor with **your** Neovim, as Neovide does:

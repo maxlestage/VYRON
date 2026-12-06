@@ -271,9 +271,15 @@ const TOPICS: &[Topic] = &[
     },
     Topic {
         icon: icons::BEAKER,
-        title: |t| t.pg_title,
+        title: |t| t.cp_title,
         intro: |t| t.gi_code_playground,
         commands: &[C::ShowCodePlayground],
+    },
+    Topic {
+        icon: icons::WHITESPACE,
+        title: |t| t.ug_title,
+        intro: |t| t.gi_unicode_guard,
+        commands: &[C::ShowUnicodeGuard],
     },
     Topic {
         icon: icons::EXTENSIONS,

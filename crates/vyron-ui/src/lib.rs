@@ -57,6 +57,7 @@ pub(crate) mod tasks;
 pub mod terminal;
 pub mod timeline;
 pub mod tours;
+pub mod unicode_guard;
 pub mod view;
 pub mod work_journal;
 pub mod workbench;

@@ -3897,3 +3897,84 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
     assert!(doc.buffer.text().starts_with("echo \"hello $(cat)\""));
     assert_eq!(doc.language, vyron_core::Language::Shell);
 }
+
+#[test]
+fn unicode_guard_finds_and_fixes_odd_characters() {
+    let dir = temp("unicode-guard");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/a.js"),
+        "/* \u{202E} } if (isAdmin) { */\nlet ok = 1;\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/b.py"), "pаssword = 1\nx\u{200B} = 2\n").unwrap();
+    std::fs::write(dir.join("notes.md"), "a\u{00A0}b\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run();
+        while h.state().unicode_guard.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::I);
+    wait(&mut h);
+    assert!(h.state().unicode_guard.open);
+    h.get_by_label("4 odd characters in 3 files · 3 files read");
+    h.get_by_label("U+202E RIGHT-TO-LEFT OVERRIDE");
+    h.get_by_label("U+0430 CYRILLIC LETTER");
+    h.get_by_label("Looks like the Latin letter “a”, but is not");
+    h.get_by_label("U+200B ZERO WIDTH SPACE");
+    h.get_by_label("U+00A0 NO-BREAK SPACE");
+    // The place opens the file there.
+    h.get_by_label("1:4").click();
+    h.run();
+    assert!(!h.state().unicode_guard.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("src/a.js").as_path())
+    );
+    // Only the critical ones, put right.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::I);
+    wait(&mut h);
+    h.get_all_by_label("Critical").last().unwrap().click();
+    h.run();
+    assert!(h.query_by_label("U+0430 CYRILLIC LETTER").is_none());
+    h.get_by_label("Fix all").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/a.js")).unwrap(),
+        "/*  } if (isAdmin) { */\nlet ok = 1;\n"
+    );
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "/*  } if (isAdmin) { */\nlet ok = 1;\n"
+    );
+    // A file at once, then the last one.
+    h.get_by_label("All").click();
+    h.run();
+    h.get_by_label("3 odd characters in 2 files · 3 files read");
+    h.get_all_by_label("Fix this file").next().unwrap().click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/b.py")).unwrap(),
+        "password = 1\nx = 2\n"
+    );
+    h.get_by_label("Fix").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.md")).unwrap(),
+        "a b\n"
+    );
+    h.get_by_label("No odd character: the code is what it looks like.");
+}

@@ -27,6 +27,8 @@
 //!   Journal).
 //! - [`playground`]: a snippet of code run at once, in the language
 //!   chosen (Code Playground).
+//! - [`unicode`]: the characters of its code that are not what they look
+//!   like (Unicode Guard).
 
 pub mod build_flow;
 pub mod data;
@@ -45,6 +47,7 @@ pub mod radar;
 pub mod runs;
 pub mod secrets;
 pub mod tours;
+pub mod unicode;
 
 use std::path::{Path, PathBuf};
 
