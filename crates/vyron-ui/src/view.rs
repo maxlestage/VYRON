@@ -385,6 +385,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowExplorer,
             CommandId::ShowOutline,
             CommandId::AskAssistant,
+            CommandId::EditWithAssistant,
             CommandId::ToggleLeftSidebar,
             CommandId::ToggleRightSidebar,
             CommandId::ToggleBottomPanel,
@@ -1935,6 +1936,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let out = editor::show(&mut left, doc, options, colors, &label);
     crate::lsp::after_editor(wb, &mut left, index, &out);
     crate::find::bar(wb, &mut left, editor_rect, options.minimap, t, colors);
+    crate::ai_edit::bar(wb, &mut left, editor_rect, t, colors);
     if preview {
         let right = Rect::from_min_max(pos2(editor_rect.max.x, rect.min.y), rect.max);
         markdown_preview(wb, ui, index, right, t, colors);

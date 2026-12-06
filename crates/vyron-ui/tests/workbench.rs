@@ -1617,3 +1617,92 @@ fn a_key_pasted_in_the_settings_is_saved_and_tested() {
             .is_some()
     );
 }
+
+#[test]
+fn the_assistant_rewrites_the_selected_lines_once_accepted() {
+    let (endpoint, seen) =
+        model_server("Here:\n```rust\n    let total = 1;\n    let twice = total * 2;\n```\n");
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    let before = "fn main() {\n    let x = 1;\n}\n";
+    h.event(Event::Paste(before.into()));
+    h.run();
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(14, 22);
+    // Mod+Shift+I: the bar, the keyboard in its instruction.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::I);
+    h.run();
+    h.run();
+    h.event(Event::Text("Rename x and double it".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    loop {
+        h.run();
+        let accept = h.query(egui_kittest::kittest::by().label_contains("Accept"));
+        if accept.is_some_and(|a| !egui_kittest::kittest::NodeT::accesskit_node(&a).is_disabled()) {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "no change came"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // The change, line by line; the document as it was until accepted.
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("−     let x = 1;"))
+            .is_some()
+    );
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("+     let twice = total * 2;"))
+            .is_some()
+    );
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("+2  −1"))
+            .is_some()
+    );
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
+    let chat = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.starts_with("POST /v1/chat/completions"))
+        .cloned()
+        .unwrap();
+    assert!(chat.contains("Rename x and double it"), "{chat}");
+    assert!(chat.contains("Lines 2 to 2, to rewrite"), "{chat}");
+
+    h.get(egui_kittest::kittest::by().label_contains("Accept"))
+        .click();
+    h.run();
+    let after = "fn main() {\n    let total = 1;\n    let twice = total * 2;\n}\n";
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), after);
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Accept"))
+            .is_none()
+    );
+    // One undo takes it all back.
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
+
+    // Escape leaves the document as it is.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::I);
+    h.run();
+    h.run();
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Describe the"))
+            .is_none()
+    );
+}

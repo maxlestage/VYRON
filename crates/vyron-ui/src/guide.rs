@@ -110,6 +110,7 @@ const TOPICS: &[Topic] = &[
             C::GoToSymbol,
             C::ShowOutline,
             C::AskAssistant,
+            C::EditWithAssistant,
             C::GoBack,
             C::GoForward,
             C::FindReferences,

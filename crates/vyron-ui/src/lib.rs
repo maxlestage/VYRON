@@ -5,6 +5,7 @@
 //! and handles what happened; the application only gives it a window.
 
 pub mod ai;
+mod ai_edit;
 pub(crate) mod autosave;
 pub(crate) mod chrome;
 pub mod debug;
