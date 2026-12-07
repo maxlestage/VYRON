@@ -51,6 +51,7 @@ pub mod log_lens;
 pub mod logo;
 pub mod look;
 pub mod lsp;
+pub mod macros;
 pub mod markdown;
 pub mod matching;
 pub mod memory;

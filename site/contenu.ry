@@ -262,6 +262,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "eclair" titre: "Macros clavier" texte: "Ctrl+Maj+Alt+R enregistre ce que vous tapez dans l'éditeur, Ctrl+Maj+Alt+P le rejoue touche après touche : la même retouche sur vingt lignes en un raccourci." chemin: "/features" ancre: "editeur"}
     {icone: "horloge" titre: "Historique du presse-papiers" texte: "Ctrl+Maj+Alt+V liste les 30 dernières copies faites dans VYRON pour en recoller une ; elles restent en mémoire, jamais sur le disque." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Colonnes au clavier" texte: "Ctrl+Maj+Alt+flèches dessinent une sélection en colonne, Maj+Alt+I met un curseur au bout de chaque ligne, et Ctrl+Alt+= ou Ctrl+Alt+- change de 1 le nombre sous chaque curseur." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Tout le fichier sur une bande" texte: "Au bord droit de l'éditeur, une fine bande montre tout le fichier : les changements depuis le dernier commit, les résultats de la recherche, les erreurs et les curseurs. Un clic y amène l'éditeur." chemin: "/features" ancre: "editeur"}
@@ -666,6 +667,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "eclair" titre: "Keyboard macros" texte: "Ctrl+Shift+Alt+R records what you type in the editor, Ctrl+Shift+Alt+P plays it again key after key: the same touch-up on twenty lines in one shortcut." chemin: "/features" ancre: "editeur"}
     {icone: "horloge" titre: "Clipboard history" texte: "Ctrl+Shift+Alt+V lists the last 30 copies made in VYRON to paste one again; they stay in memory, never on the disk." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Columns from the keyboard" texte: "Ctrl+Shift+Alt+arrows draw a selection in columns, Shift+Alt+I puts a caret at the end of each line, and Ctrl+Alt+= or Ctrl+Alt+- changes the number at each caret by one." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "The whole file on one strip" texte: "At the right edge of the editor, a thin strip shows the whole file: the changes since the last commit, the search matches, the errors and the carets. A click takes the editor there." chemin: "/features" ancre: "editeur"}
@@ -1070,6 +1072,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "eclair" titre: "Macros de teclado" texte: "Ctrl+Mayús+Alt+R graba lo que escribes en el editor, Ctrl+Mayús+Alt+P lo reproduce tecla tras tecla: el mismo retoque en veinte líneas con un atajo." chemin: "/features" ancre: "editeur"}
     {icone: "horloge" titre: "Historial del portapapeles" texte: "Ctrl+Mayús+Alt+V muestra las 30 últimas copias hechas en VYRON para volver a pegar una; se quedan en memoria, nunca en el disco." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Columnas con el teclado" texte: "Ctrl+Mayús+Alt+flechas dibujan una selección en columna, Mayús+Alt+I pone un cursor al final de cada línea, y Ctrl+Alt+= o Ctrl+Alt+- cambia en 1 el número de cada cursor." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Todo el archivo en una franja" texte: "En el borde derecho del editor, una franja fina muestra todo el archivo: los cambios desde el último commit, los resultados de la búsqueda, los errores y los cursores. Un clic lleva el editor ahí." chemin: "/features" ancre: "editeur"}

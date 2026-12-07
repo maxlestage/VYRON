@@ -354,6 +354,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::PasteFromHistory);
         ui.separator();
+        item(ui, wb, t, CommandId::ToggleMacroRecording);
+        item(ui, wb, t, CommandId::PlayMacro);
+        ui.separator();
         for c in [
             CommandId::Find,
             CommandId::Replace,
@@ -893,6 +896,23 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     crate::lsp::show_problems(wb);
                 }
                 crate::lsp::status_item(wb, ui, t, colors);
+                if wb.macros.is_recording() {
+                    let r = ui
+                        .add(
+                            Button::new(small(format!("●  {}", t.macro_status), colors.error))
+                                .frame(false),
+                        )
+                        .on_hover_text(fill(
+                            t.macro_recording,
+                            &[&wb
+                                .keymap
+                                .label(CommandId::ToggleMacroRecording)
+                                .unwrap_or_default()],
+                        ));
+                    if r.clicked() {
+                        wb.queue.push(CommandId::ToggleMacroRecording);
+                    }
+                }
                 match &wb.message {
                     Some(m) => {
                         let (icon, color) = match m.level {

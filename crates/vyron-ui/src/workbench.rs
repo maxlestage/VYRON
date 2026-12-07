@@ -207,6 +207,8 @@ pub struct Workbench {
     pub(crate) palette: Option<PaletteState>,
     /// The last copies made in VYRON, in memory only.
     pub clipboard: crate::clipboard::History,
+    /// The keyboard macro: being recorded, the last one, playing.
+    pub macros: crate::macros::Macros,
     /// The search bar, while it is open.
     pub(crate) find: Option<crate::find::FindState>,
     /// A change asked of the assistant, in the editor.
@@ -473,6 +475,7 @@ impl Workbench {
             bottom: BottomView::Output,
             palette: None,
             clipboard: crate::clipboard::History::default(),
+            macros: crate::macros::Macros::default(),
             find: None,
             find_last: None,
             files: Default::default(),
@@ -1419,6 +1422,34 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::ToggleMacroRecording => {
+                let keys = |c| self.keymap.label(c).unwrap_or_default().to_owned();
+                if self.macros.is_recording() {
+                    let n = self.macros.stop();
+                    let text = fill(
+                        self.strings().macro_saved,
+                        &[&n, &keys(CommandId::PlayMacro)],
+                    );
+                    self.say(Level::Info, text);
+                } else {
+                    // The light of the status bar says it, and how to stop.
+                    self.macros.start();
+                    self.message = None;
+                }
+            }
+            CommandId::PlayMacro => {
+                if self.active.is_some() && self.macros.play() {
+                    self.focus_editor = true;
+                } else if !self.macros.is_recording() {
+                    let keys = self
+                        .keymap
+                        .label(CommandId::ToggleMacroRecording)
+                        .unwrap_or_default()
+                        .to_owned();
+                    let text = fill(self.strings().macro_none, &[&keys]);
+                    self.say(Level::Info, text);
+                }
+            }
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Clipboard);
@@ -1964,6 +1995,7 @@ impl Workbench {
         self.lsp_tick(&ctx);
         self.apply_look(&ctx);
         self.handle_window(&ctx);
+        self.macro_tick(&ctx);
         self.handle_shortcuts(&ctx);
         self.comfort_tick(&ctx);
         let focused = ctx.input(|i| i.focused);
@@ -2066,6 +2098,34 @@ impl Workbench {
         for path in dropped {
             self.open_path(path);
         }
+    }
+
+    /// Plays the next key of a macro, or records the keys of the frame
+    /// while the editor has the keyboard.
+    fn macro_tick(&mut self, ctx: &egui::Context) {
+        if let Some(step) = self.macros.next_step() {
+            ctx.input_mut(|i| i.events.extend(step));
+            ctx.request_repaint();
+            return;
+        }
+        if !self.macros.is_recording() {
+            return;
+        }
+        let editor = self
+            .active_document()
+            .map(|d| crate::editor::id(d.id, self.pane));
+        if editor.is_none() || ctx.memory(|m| m.focused()) != editor {
+            return;
+        }
+        let skip: Vec<egui::KeyboardShortcut> = self
+            .keymap
+            .bindings()
+            .iter()
+            .filter(|(c, _)| matches!(c, CommandId::ToggleMacroRecording | CommandId::PlayMacro))
+            .map(|(_, s)| *s)
+            .collect();
+        let events = ctx.input(|i| i.events.clone());
+        self.macros.record(&events, &skip);
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {

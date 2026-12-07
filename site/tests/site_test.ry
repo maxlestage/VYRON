@@ -1089,3 +1089,9 @@ test "the clipboard history is in the news, in three languages"
   assert(client.get("/en/").body.contains("Clipboard history") "English")
   assert(client.get("/es/").body.contains("Historial del portapapeles") "Spanish")
 end
+
+test "the keyboard macros are in the news, in three languages"
+  assert(client.get("/").body.contains("Macros clavier") "French")
+  assert(client.get("/en/").body.contains("Keyboard macros") "English")
+  assert(client.get("/es/").body.contains("Macros de teclado") "Spanish")
+end

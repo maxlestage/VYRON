@@ -162,6 +162,10 @@ pub enum CommandId {
     DecrementNumber,
     /// Paste one of the last copies, chosen in a list.
     PasteFromHistory,
+    /// Start or stop recording the keys typed in the editor.
+    ToggleMacroRecording,
+    /// Play the keys recorded again.
+    PlayMacro,
     /// Remove the spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
     /// Fold the block around the caret.
@@ -476,7 +480,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 216] = [
+    pub const ALL: [CommandId; 218] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -553,6 +557,8 @@ impl CommandId {
         CommandId::IncrementNumber,
         CommandId::DecrementNumber,
         CommandId::PasteFromHistory,
+        CommandId::ToggleMacroRecording,
+        CommandId::PlayMacro,
         CommandId::TrimTrailingWhitespace,
         CommandId::Fold,
         CommandId::Unfold,
@@ -789,6 +795,8 @@ impl CommandId {
             CommandId::IncrementNumber => "edit.increment_number",
             CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::PasteFromHistory => "edit.paste_from_history",
+            CommandId::ToggleMacroRecording => "edit.toggle_macro_recording",
+            CommandId::PlayMacro => "edit.play_macro",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
             CommandId::Fold => "editor.fold",
             CommandId::Unfold => "editor.unfold",
@@ -1049,6 +1057,8 @@ impl CommandId {
             CommandId::IncrementNumber => "Mod+Alt+Equals",
             CommandId::DecrementNumber => "Mod+Alt+Minus",
             CommandId::PasteFromHistory => "Mod+Shift+Alt+V",
+            CommandId::ToggleMacroRecording => "Mod+Shift+Alt+R",
+            CommandId::PlayMacro => "Mod+Shift+Alt+P",
             CommandId::NextChange => "Alt+F5",
             CommandId::PreviousChange => "Alt+Shift+F5",
             CommandId::ToggleBookmark => "Mod+F2",

@@ -6653,3 +6653,43 @@ fn an_older_copy_is_pasted_from_the_history() {
     // Used again, it goes back on top.
     assert_eq!(h.state().clipboard.items().next().unwrap(), "alpha");
 }
+
+#[test]
+fn a_keyboard_macro_is_recorded_then_played_again() {
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("New File").click();
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("one\ntwo\nthree");
+    doc.buffer.set_caret(0, false);
+    let macro_keys = Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT;
+    h.key_press_modifiers(macro_keys, Key::R);
+    h.run();
+    assert!(h.state().macros.is_recording());
+    // At the end of the line, a `;`, then down to the next line.
+    h.key_press(Key::End);
+    h.event(Event::Text(";".into()));
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.key_press_modifiers(macro_keys, Key::R);
+    h.run();
+    assert!(!h.state().macros.is_recording());
+    assert_eq!(h.state().macros.keys(), 2);
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "one;\ntwo\nthree"
+    );
+    // Twice: the two lines left.
+    for _ in 0..2 {
+        h.key_press_modifiers(macro_keys, Key::P);
+        h.run();
+        for _ in 0..4 {
+            h.run();
+        }
+    }
+    assert!(!h.state().macros.is_playing());
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "one;\ntwo;\nthree;"
+    );
+}

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 216],
+    pub commands: [&'static str; 218],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -608,6 +608,14 @@ pub struct Strings {
     pub clipboard_lines: &'static str,
     /// Forget every copy of the history.
     pub clipboard_clear: &'static str,
+    /// A macro is being recorded; {} is the shortcut that stops it.
+    pub macro_recording: &'static str,
+    /// A macro was recorded: how many keys, and the shortcut that plays it.
+    pub macro_saved: &'static str,
+    /// No macro to play; {} is the shortcut that records one.
+    pub macro_none: &'static str,
+    /// The status bar, while a macro is being recorded.
+    pub macro_status: &'static str,
     /// What a name of branch cannot hold.
     pub branch_bad_name: &'static str,
     /// After checking a branch out ({} its name).
@@ -5091,6 +5099,8 @@ pub static FR: Strings = Strings {
         "Augmenter le nombre",
         "Diminuer le nombre",
         "Coller depuis l'historique",
+        "Enregistrer une macro",
+        "Rejouer la macro",
         "Retirer les espaces de fin de ligne",
         "Replier",
         "Déplier",
@@ -5553,6 +5563,10 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
     clipboard_clear: "Effacer l'historique des copies",
+    macro_recording: "Macro : tapez, puis {} pour arrêter.",
+    macro_saved: "Macro enregistrée : {} touches. {} pour la rejouer.",
+    macro_none: "Aucune macro à rejouer : {} pour en enregistrer une.",
+    macro_status: "Macro en cours",
     branch_bad_name: "Un nom de branche ne contient ni espace, ni ~ ^ : ? * [ \\, ni « .. ».",
     branch_switched: "Branche « {} »",
     branch_created: "Branche « {} » créée",
@@ -7877,6 +7891,8 @@ pub static EN: Strings = Strings {
         "Increment Number",
         "Decrement Number",
         "Paste from History",
+        "Record Macro",
+        "Play Macro",
         "Trim Trailing Whitespace",
         "Fold",
         "Unfold",
@@ -8339,6 +8355,10 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
     clipboard_clear: "Clear the history of copies",
+    macro_recording: "Macro: type, then {} to stop.",
+    macro_saved: "Macro recorded: {} keys. {} to play it.",
+    macro_none: "No macro to play: {} to record one.",
+    macro_status: "Recording macro",
     branch_bad_name: "A branch name holds no space, no ~ ^ : ? * [ \\, no “..”.",
     branch_switched: "On branch “{}”",
     branch_created: "Branch “{}” created",
@@ -10663,6 +10683,8 @@ pub static ES: Strings = Strings {
         "Aumentar el número",
         "Disminuir el número",
         "Pegar desde el historial",
+        "Grabar una macro",
+        "Reproducir la macro",
         "Quitar espacios al final de línea",
         "Plegar",
         "Desplegar",
@@ -11125,6 +11147,10 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",
     clipboard_clear: "Borrar el historial de copias",
+    macro_recording: "Macro: escribe y luego {} para parar.",
+    macro_saved: "Macro grabada: {} teclas. {} para reproducirla.",
+    macro_none: "No hay ninguna macro: {} para grabar una.",
+    macro_status: "Grabando macro",
     branch_bad_name: "Un nombre de rama no lleva espacios, ni ~ ^ : ? * [ \\, ni «..».",
     branch_switched: "En la rama «{}»",
     branch_created: "Rama «{}» creada",
