@@ -8,6 +8,9 @@ use vyron_filesystem::{Decoded, Encoding, LineEnding};
 /// What the editor remembers of a document between two frames.
 #[derive(Debug, Clone, Default)]
 pub struct View {
+    /// The word spelled wrong under the last right click, and what it may
+    /// have meant.
+    pub spell_menu: Option<crate::spell::Menu>,
     /// The widest line seen so far, in points: the width to scroll.
     pub max_width: f32,
     /// The height of the editor at the last frame, for Page Up and Page Down.

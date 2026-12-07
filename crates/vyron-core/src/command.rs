@@ -289,6 +289,8 @@ pub enum CommandId {
     ShowGameStudio,
     /// Opens the Model Studio: files of model weights read and checked, the memory a model needs, data sets checked, training curves read, new model projects.
     ShowModelStudio,
+    /// Opens the Security Toolkit: one's own hosts, certificates, domains and passwords checked, as in the toolbox of a security distribution, without attacks.
+    ShowSecurityToolkit,
     /// The assistant explains the selection, or the file.
     ExplainWithAi,
     /// The assistant writes the documentation comments of the selection, or the file; the change is shown first.
@@ -299,6 +301,10 @@ pub enum CommandId {
     OptimizeWithAi,
     /// The assistant makes the selection, or the file, simpler; the change is shown first.
     SimplifyWithAi,
+    /// Has the model correct the spelling, grammar and punctuation of the prose of the selection or the file, in its own language, without touching the code.
+    ProofreadWithAi,
+    /// Turns the spell checker of the editor on or off.
+    ToggleSpellCheck,
     /// The assistant writes the message of the next commit from the changes.
     WriteCommitMessage,
     /// AI Shell: a sentence becomes a shell command, and the terminal is explained.
@@ -395,7 +401,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 176] = [
+    pub const ALL: [CommandId; 179] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -523,11 +529,14 @@ impl CommandId {
         CommandId::ShowSecurityLab,
         CommandId::ShowGameStudio,
         CommandId::ShowModelStudio,
+        CommandId::ShowSecurityToolkit,
         CommandId::ExplainWithAi,
         CommandId::DocumentWithAi,
         CommandId::TestsWithAi,
         CommandId::OptimizeWithAi,
         CommandId::SimplifyWithAi,
+        CommandId::ProofreadWithAi,
+        CommandId::ToggleSpellCheck,
         CommandId::WriteCommitMessage,
         CommandId::ShowAiShell,
         CommandId::ShowAiReview,
@@ -585,6 +594,7 @@ impl CommandId {
                 | CommandId::ShowSecretHistory
                 | CommandId::ShowThreatModel
                 | CommandId::ShowSecurityLab
+                | CommandId::ShowSecurityToolkit
         )
     }
 
@@ -718,11 +728,14 @@ impl CommandId {
             CommandId::ShowSecurityLab => "tools.security_lab",
             CommandId::ShowGameStudio => "tools.game_studio",
             CommandId::ShowModelStudio => "tools.model_studio",
+            CommandId::ShowSecurityToolkit => "tools.security_toolkit",
             CommandId::ExplainWithAi => "assistant.explain",
             CommandId::DocumentWithAi => "assistant.document",
             CommandId::TestsWithAi => "assistant.tests",
             CommandId::OptimizeWithAi => "assistant.optimize",
             CommandId::SimplifyWithAi => "assistant.simplify",
+            CommandId::ProofreadWithAi => "ai.proofread",
+            CommandId::ToggleSpellCheck => "editor.toggle_spell_check",
             CommandId::WriteCommitMessage => "git.ai_message",
             CommandId::ShowAiShell => "tools.ai_shell",
             CommandId::ShowAiReview => "tools.ai_review",

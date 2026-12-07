@@ -40,6 +40,8 @@ pub enum CodeAction {
     Optimize,
     /// Made simpler, doing the same.
     Simplify,
+    /// Its spelling, grammar and punctuation corrected.
+    Proofread,
 }
 
 /// AI Shell.
@@ -216,6 +218,7 @@ impl Workbench {
             CodeAction::Tests => t.ax_tests,
             CodeAction::Optimize => t.ax_optimize,
             CodeAction::Simplify => t.ax_simplify,
+            CodeAction::Proofread => t.ax_proofread,
             CodeAction::Explain => return,
         };
         self.edit_with_instruction(instruction.to_owned());

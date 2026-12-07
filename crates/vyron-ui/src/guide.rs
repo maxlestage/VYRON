@@ -60,6 +60,7 @@ const TOPICS: &[Topic] = &[
             C::MoveLineUp,
             C::MoveLineDown,
             C::DeleteLine,
+            C::ToggleSpellCheck,
             C::SortLinesAscending,
             C::JoinLines,
             C::Uppercase,
@@ -354,6 +355,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowSecurityLab],
     },
     Topic {
+        icon: icons::SHIELD,
+        title: |t| t.tk_title,
+        intro: |t| t.gi_security_toolkit,
+        commands: &[C::ShowSecurityToolkit],
+    },
+    Topic {
         icon: icons::SPARKLE,
         title: |t| t.menu_ai,
         intro: |t| t.gi_ai_tools,
@@ -363,6 +370,7 @@ const TOPICS: &[Topic] = &[
             C::TestsWithAi,
             C::OptimizeWithAi,
             C::SimplifyWithAi,
+            C::ProofreadWithAi,
             C::WriteCommitMessage,
             C::ShowAiShell,
             C::ShowAiReview,

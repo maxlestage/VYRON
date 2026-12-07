@@ -232,6 +232,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::decoder::window(wb, &ctx, t, &colors);
     crate::web_security::window(wb, &ctx, t, &colors);
     crate::security_lab::window(wb, &ctx, t, &colors);
+    crate::security_toolkit::window(wb, &ctx, t, &colors);
     crate::model_studio::window(wb, &ctx, t, &colors);
     crate::secret_history::window(wb, &ctx, t, &colors);
     crate::threat_model::window(wb, &ctx, t, &colors);
@@ -366,6 +367,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::MoveLineUp,
             CommandId::MoveLineDown,
             CommandId::DeleteLine,
+            CommandId::ToggleSpellCheck,
         ] {
             item(ui, wb, t, c);
         }
@@ -484,6 +486,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::TestsWithAi,
                 CommandId::OptimizeWithAi,
                 CommandId::SimplifyWithAi,
+                CommandId::ProofreadWithAi,
                 CommandId::WriteCommitMessage,
             ] {
                 item(ui, wb, t, c);
@@ -534,6 +537,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowSecretHistory,
             CommandId::ShowThreatModel,
             CommandId::ShowSecurityLab,
+            CommandId::ShowSecurityToolkit,
             CommandId::ShowGameStudio,
             CommandId::ShowModelStudio,
         ] {
@@ -746,6 +750,8 @@ fn work_ring(ui: &mut Ui, done: f32, colors: &Palette) -> egui::Response {
 
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let mut open_editor_settings = false;
+    let mut open_ai_settings = false;
+    let mut chosen_locale: Option<Locale> = None;
     egui::Panel::bottom("vyron-status")
         .exact_size(28.0)
         .resizable(false)
@@ -893,6 +899,44 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                             wb.queue.push(CommandId::TakeBreak);
                         }
                     });
+                    // The model that helps, and the language: one click to
+                    // change either.
+                    let entry = vyron_ai::find(&wb.settings.ai.provider);
+                    let r = ui
+                        .add(
+                            Button::new(small(format!(
+                                "{}  {}",
+                                icons::SPARKLE,
+                                crate::ai::provider_name(entry, t)
+                            )))
+                            .frame(false),
+                        )
+                        .on_hover_text(t.wl_ai_hint);
+                    if r.clicked() {
+                        open_ai_settings = true;
+                    }
+                    let current = wb.settings.locale();
+                    ui.menu_button(
+                        small(format!(
+                            "{}  {}",
+                            icons::GLOBE,
+                            match current {
+                                Locale::Fr => "FR",
+                                Locale::En => "EN",
+                                Locale::Es => "ES",
+                            }
+                        )),
+                        |ui| {
+                            for l in Locale::ALL {
+                                if ui.selectable_label(l == current, l.native_name()).clicked() {
+                                    chosen_locale = Some(l);
+                                    ui.close();
+                                }
+                            }
+                        },
+                    )
+                    .response
+                    .on_hover_text(t.interface_language);
                     if let Some(until) = wb.comfort.eye_until {
                         let left = (until - wb.now).max(0.0).ceil() as u32;
                         ui.label(
@@ -943,6 +987,12 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
         });
     if open_editor_settings {
         wb.preferences = Some(Preferences::new(&wb.user).on(Category::Editor));
+    }
+    if open_ai_settings {
+        open_assistant_settings(wb);
+    }
+    if let Some(l) = chosen_locale {
+        wb.change_settings(|s| s.appearance.locale = Some(l));
     }
 }
 
@@ -2094,6 +2144,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         suggestion_hint: wb.strings().inline_take,
         pin_hint: wb.strings().pm_open_hint,
         http_send: wb.strings().hc_send,
+        spell: settings.editor.spell_check,
     }
 }
 
@@ -2148,6 +2199,10 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     crate::lsp::after_editor(wb, &mut left, index, &out);
     crate::inline::after_editor(wb, &left, index, &out);
+    if let Some(word) = &out.spell_add {
+        wb.spell_add(word);
+    }
+    wb.autocorrect(index, out.typed);
     crate::find::bar(wb, &mut left, editor_rect, options.minimap, t, colors);
     crate::ai_edit::bar(wb, &mut left, editor_rect, t, colors);
     if preview {
@@ -2225,6 +2280,10 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     if let Some(line) = out.http {
         wb.send_http(doc_id, line);
     }
+    if let Some(word) = &out.spell_add {
+        wb.spell_add(word);
+    }
+    wb.autocorrect(other, out.typed);
     if let Some(split) = wb.split.as_mut() {
         split.trade(&mut wb.docs[other]);
     }
@@ -2833,6 +2892,8 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 {
                     wb.queue.push(CommandId::ShowGuide);
                 }
+                ui.add_space(8.0);
+                language_and_ai(wb, ui, t, colors);
             });
             ui.add_space(22.0);
             ui.horizontal(|ui| {
@@ -2864,6 +2925,49 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
             });
             ui.add_space(24.0);
         });
+}
+
+/// The language of the interface and the model that helps everywhere, at
+/// first sight: one click to change either.
+fn language_and_ai(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let current = wb.settings.locale();
+    let entry = vyron_ai::find(&wb.settings.ai.provider);
+    let mut ai = fill(t.wl_ai, &[&crate::ai::provider_name(entry, t)]);
+    if entry.free {
+        ai = format!("{ai} · {}", t.ai_free);
+    }
+    let ai = format!("{}  {ai}", icons::SPARKLE);
+    let width = |ui: &Ui, s: &str| {
+        ui.painter()
+            .layout_no_wrap(s.to_owned(), strong(11.5), colors.text)
+            .size()
+            .x
+    };
+    let total: f32 = Locale::ALL
+        .iter()
+        .map(|l| width(ui, l.native_name()) + 26.0)
+        .sum::<f32>()
+        + width(ui, &ai)
+        + 60.0;
+    ui.horizontal(|ui| {
+        ui.add_space(((ui.available_width() - total) / 2.0).max(0.0));
+        ui.spacing_mut().item_spacing.x = 6.0;
+        ui.label(RichText::new(icons::GLOBE).color(colors.text_muted))
+            .on_hover_text(t.interface_language);
+        for l in Locale::ALL {
+            if filter_chip(ui, l.native_name(), l == current, colors) && l != current {
+                wb.change_settings(|s| s.appearance.locale = Some(l));
+            }
+        }
+        ui.add_space(14.0);
+        let r = ui
+            .add(Button::new(RichText::new(ai).size(11.5).color(colors.accent)).corner_radius(11.0))
+            .on_hover_text(t.wl_ai_hint)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if r.clicked() {
+            open_assistant_settings(wb);
+        }
+    });
 }
 
 /// The first steps, as large tiles: new file, open a folder, find anything.
@@ -4394,6 +4498,47 @@ fn settings_rows(
         t.d_inline_blame,
         "editor.inline_blame",
         |ui| toggle(ui, &mut d.editor.inline_blame, colors, t.l_inline_blame),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_spell_check,
+        t.d_spell_check,
+        "editor.spell_check",
+        |ui| toggle(ui, &mut d.editor.spell_check, colors, t.l_spell_check),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_spell_languages,
+        t.d_spell_languages,
+        "editor.spell_languages",
+        |ui| {
+            // Those in use, chosen or not: a change makes the choice.
+            let used = crate::spell::languages(d);
+            ui.horizontal(|ui| {
+                for lang in vyron_insight::spell::Lang::ALL {
+                    let mut on = used.contains(&lang);
+                    if ui.checkbox(&mut on, lang.native_name()).changed() {
+                        let mut chosen: Vec<String> =
+                            used.iter().map(|l| l.code().to_owned()).collect();
+                        chosen.retain(|c| c != lang.code());
+                        if on {
+                            chosen.push(lang.code().to_owned());
+                        }
+                        d.editor.spell_languages = chosen;
+                    }
+                }
+            });
+        },
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_autocorrect,
+        t.d_autocorrect,
+        "editor.autocorrect",
+        |ui| toggle(ui, &mut d.editor.autocorrect, colors, t.l_autocorrect),
     );
     rows.row(
         ui,

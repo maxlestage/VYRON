@@ -1,0 +1,1466 @@
+//! Security Toolkit: the everyday tools of a security distribution, in
+//! one window and in plain words (`vyron-insight`'s `toolkit`). Which
+//! ports of a machine answer and what should not; how well a server's
+//! HTTPS is set up; whether a domain's mail can be forged; the names
+//! under a domain that certificate logs give away; how strong a password
+//! is and whether it has leaked; what a hash is, and the checksums of a
+//! file. Each finding says what to do, and the model explains how to fix
+//! it, never how to attack.
+//!
+//! Ports of a machine other than this computer are tried only once the
+//! user says it is theirs, or that they may test it.
+
+use crate::ai_job::AiJob;
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
+use std::net::IpAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use std::time::Duration;
+use vyron_core::i18n::fill;
+use vyron_core::{Language, Strings};
+use vyron_insight::toolkit::{
+    self, Finding, Level, dns, hashes, passwords, ports, subdomains, tls,
+};
+
+/// The tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// The ports of a machine.
+    #[default]
+    Ports,
+    /// The TLS of a server.
+    Tls,
+    /// The DNS and mail of a domain.
+    Dns,
+    /// The names under a domain.
+    Subdomains,
+    /// Passwords.
+    Passwords,
+    /// Hashes and checksums.
+    Hashes,
+}
+
+/// The names found under a domain, and their addresses.
+pub type Names = Vec<(String, Vec<IpAddr>)>;
+
+/// A port tried, and what answered.
+type Tried = (u16, Option<ports::Open>);
+
+/// The Security Toolkit window.
+pub struct ToolkitState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The tab shown.
+    pub tab: Tab,
+    /// The machine, server or domain.
+    pub target: String,
+    /// The user says the machine is theirs, or that they may test it.
+    pub allowed: bool,
+    /// The ports to try.
+    pub ports: String,
+    /// The ports that answered.
+    pub open_ports: Vec<ports::Open>,
+    /// How many were tried, of how many.
+    pub tried: (usize, usize),
+    /// What the TLS of the server is.
+    pub tls: Option<Result<tls::Report, String>>,
+    /// What the DNS of the domain says.
+    pub dns: Option<Result<dns::Domain, String>>,
+    /// The names under the domain.
+    pub names: Option<Result<Names, String>>,
+    /// The password measured: kept in memory only, never saved.
+    pub password: String,
+    /// Whether it is shown.
+    pub reveal: bool,
+    /// How many times it leaked, for its SHA-1.
+    pub pwned: Option<(String, Result<u64, String>)>,
+    /// A password made at random.
+    pub generated: String,
+    /// Its length.
+    pub length: usize,
+    /// Whether it has symbols.
+    pub symbols: bool,
+    /// A hash to recognise.
+    pub hash: String,
+    /// A text or file whose checksums are computed.
+    pub sums: Option<(String, hashes::Sums)>,
+    /// The checksum expected.
+    pub expected: String,
+    /// The text whose checksums are computed.
+    pub sum_text: String,
+    /// What the model answers.
+    pub ai: Option<AiJob>,
+    focus: bool,
+    scan: Option<(Receiver<Tried>, Arc<AtomicBool>)>,
+    tls_job: Option<Receiver<Result<tls::Report, String>>>,
+    dns_job: Option<Receiver<Result<dns::Domain, String>>>,
+    names_job: Option<Receiver<Result<Names, String>>>,
+    pwned_job: Option<(String, Receiver<Result<u64, String>>)>,
+}
+
+impl Default for ToolkitState {
+    fn default() -> Self {
+        ToolkitState {
+            open: false,
+            tab: Tab::Ports,
+            target: String::new(),
+            allowed: false,
+            ports: "top".into(),
+            open_ports: Vec::new(),
+            tried: (0, 0),
+            tls: None,
+            dns: None,
+            names: None,
+            password: String::new(),
+            reveal: false,
+            pwned: None,
+            generated: String::new(),
+            length: 20,
+            symbols: true,
+            hash: String::new(),
+            sums: None,
+            expected: String::new(),
+            sum_text: String::new(),
+            ai: None,
+            focus: false,
+            scan: None,
+            tls_job: None,
+            dns_job: None,
+            names_job: None,
+            pwned_job: None,
+        }
+    }
+}
+
+impl ToolkitState {
+    /// The host typed.
+    pub fn host(&self) -> String {
+        toolkit::host_of(&self.target)
+    }
+
+    /// Whether the ports are being tried.
+    pub fn scanning(&self) -> bool {
+        self.scan.is_some()
+    }
+
+    /// Whether something runs in the background.
+    pub fn busy(&self) -> bool {
+        self.scan.is_some()
+            || self.tls_job.is_some()
+            || self.dns_job.is_some()
+            || self.names_job.is_some()
+            || self.pwned_job.is_some()
+    }
+
+    /// Whether the ports may be tried: a host, and this computer or a
+    /// machine the user said they may test.
+    pub fn may_scan(&self) -> bool {
+        let host = self.host();
+        toolkit::valid_host(&host)
+            && ports::parse(&self.ports).is_some()
+            && (toolkit::is_loopback(&host) || self.allowed)
+    }
+
+    /// What was found in the tab shown.
+    pub fn findings(&self) -> Vec<Finding> {
+        match self.tab {
+            Tab::Ports => {
+                let public = !toolkit::is_loopback(&self.host());
+                let mut f: Vec<Finding> = self
+                    .open_ports
+                    .iter()
+                    .filter_map(|o| ports::risk(o.port, public))
+                    .collect();
+                f.sort_by_key(|f| f.level);
+                f
+            }
+            Tab::Tls => match &self.tls {
+                Some(Ok(r)) => tls::findings(r, now()),
+                _ => Vec::new(),
+            },
+            Tab::Dns => match &self.dns {
+                Some(Ok(d)) => dns::findings(d),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// The title and advice of a finding.
+pub fn texts(t: &Strings, id: &str) -> (&'static str, &'static str) {
+    match id {
+        "p_telnet" => (t.tk_p_telnet, t.tk_pa_telnet),
+        "p_ftp" => (t.tk_p_ftp, t.tk_pa_ftp),
+        "p_smb" => (t.tk_p_smb, t.tk_pa_smb),
+        "p_vnc" => (t.tk_p_vnc, t.tk_pa_vnc),
+        "p_docker" => (t.tk_p_docker, t.tk_pa_docker),
+        "p_database" => (t.tk_p_database, t.tk_pa_database),
+        "p_remote_desktop" => (t.tk_p_remote_desktop, t.tk_pa_remote_desktop),
+        "p_cluster" => (t.tk_p_cluster, t.tk_pa_cluster),
+        "p_internal" => (t.tk_p_internal, t.tk_pa_internal),
+        "p_mail_clear" => (t.tk_p_mail_clear, t.tk_pa_mail_clear),
+        "p_http" => (t.tk_p_http, t.tk_pa_http),
+        "p_ssh" => (t.tk_p_ssh, t.tk_pa_ssh),
+        "p_dev" => (t.tk_p_dev, t.tk_pa_dev),
+        "tls_untrusted" => (t.tk_tls_untrusted, t.tk_tlsa_untrusted),
+        "tls_trusted" => (t.tk_tls_trusted, ""),
+        "tls_expired" => (t.tk_tls_expired, t.tk_tlsa_expired),
+        "tls_expiring" => (t.tk_tls_expiring, t.tk_tlsa_expired),
+        "tls_valid" => (t.tk_tls_valid, ""),
+        "tls_not_yet" => (t.tk_tls_not_yet, t.tk_tlsa_not_yet),
+        "tls_weak_key" => (t.tk_tls_weak_key, t.tk_tlsa_weak_key),
+        "tls_weak_signature" => (t.tk_tls_weak_signature, t.tk_tlsa_weak_signature),
+        "tls_self_signed" => (t.tk_tls_self_signed, t.tk_tlsa_self_signed),
+        "tls_old_versions" => (t.tk_tls_old_versions, t.tk_tlsa_old_versions),
+        "tls_no_13" => (t.tk_tls_no_13, t.tk_tlsa_no_13),
+        "dns_no_mx" => (t.tk_dns_no_mx, t.tk_dnsa_no_mx),
+        "spf_missing" => (t.tk_spf_missing, t.tk_spfa_missing),
+        "spf_ok" => (t.tk_spf_ok, ""),
+        "spf_soft" => (t.tk_spf_soft, t.tk_spfa_soft),
+        "spf_open" => (t.tk_spf_open, t.tk_spfa_open),
+        "spf_lookups" => (t.tk_spf_lookups, t.tk_spfa_lookups),
+        "spf_many" => (t.tk_spf_many, t.tk_spfa_many),
+        "dmarc_missing" => (t.tk_dmarc_missing, t.tk_dmarca_missing),
+        "dmarc_ok" => (t.tk_dmarc_ok, ""),
+        "dmarc_none" => (t.tk_dmarc_none, t.tk_dmarca_none),
+        "dmarc_no_reports" => (t.tk_dmarc_no_reports, t.tk_dmarca_no_reports),
+        "dkim_unknown" => (t.tk_dkim_unknown, t.tk_dkima_unknown),
+        "dkim_ok" => (t.tk_dkim_ok, ""),
+        "mta_sts_missing" => (t.tk_mta_sts_missing, t.tk_mta_stsa_missing),
+        "caa_missing" => (t.tk_caa_missing, t.tk_caaa_missing),
+        "caa_ok" => (t.tk_caa_ok, ""),
+        "dnssec_ok" => (t.tk_dnssec_ok, ""),
+        "dnssec_off" => (t.tk_dnssec_off, t.tk_dnsseca_off),
+        _ => ("", ""),
+    }
+}
+
+/// What weakens a password, in words.
+pub fn warning_text(t: &Strings, id: &str) -> &'static str {
+    match id {
+        "short" => t.tk_pw_short,
+        "common" => t.tk_pw_common,
+        "word_digits" => t.tk_pw_word_digits,
+        "sequence" => t.tk_pw_sequence,
+        "repeat" => t.tk_pw_repeat,
+        "date" => t.tk_pw_date,
+        "one_kind" => t.tk_pw_one_kind,
+        _ => "",
+    }
+}
+
+/// A time, in words: `3 hours`, `centuries`.
+pub fn duration_text(t: &Strings, seconds: f64) -> String {
+    let units: [(f64, &str); 5] = [
+        (60.0, t.tk_minutes),
+        (3600.0, t.tk_hours),
+        (86_400.0, t.tk_days),
+        (31_557_600.0, t.tk_years),
+        (f64::INFINITY, ""),
+    ];
+    if seconds < 1.0 {
+        return t.tk_instant.to_owned();
+    }
+    if seconds < 60.0 {
+        return fill(t.tk_seconds, &[&(seconds.round() as u64)]);
+    }
+    if seconds > 31_557_600.0 * 1000.0 {
+        return t.tk_centuries.to_owned();
+    }
+    let mut best = (60.0, t.tk_minutes);
+    for (size, name) in units {
+        if seconds >= size && !name.is_empty() {
+            best = (size, name);
+        }
+    }
+    fill(best.1, &[&((seconds / best.0).round() as u64)])
+}
+
+fn level_colour(level: Level, colors: &Palette) -> Color32 {
+    match level {
+        Level::Bad => colors.error,
+        Level::Warn => colors.warning,
+        Level::Info => colors.info,
+        Level::Good => colors.success,
+    }
+}
+
+fn level_text(t: &Strings, level: Level) -> &'static str {
+    match level {
+        Level::Bad => t.tk_bad,
+        Level::Warn => t.tk_warn,
+        Level::Info => t.sl_info,
+        Level::Good => t.tk_good,
+    }
+}
+
+fn score_text(t: &Strings, score: u8) -> &'static str {
+    match score {
+        0 => t.tk_score_0,
+        1 => t.tk_score_1,
+        2 => t.tk_score_2,
+        3 => t.tk_score_3,
+        _ => t.tk_score_4,
+    }
+}
+
+/// What the tab shown found, in Markdown: for the model and the editor.
+/// Passwords never go in it.
+pub fn report(s: &ToolkitState, t: &Strings) -> String {
+    let mut out = String::new();
+    let host = s.host();
+    match s.tab {
+        Tab::Ports => {
+            out.push_str(&format!("# {} — {host}\n\n", t.tk_tab_ports));
+            for o in &s.open_ports {
+                out.push_str(&format!(
+                    "- {}/tcp {} {}\n",
+                    o.port,
+                    o.service,
+                    o.banner
+                        .as_deref()
+                        .map(|b| format!("— `{}`", b.replace('`', "'")))
+                        .unwrap_or_default()
+                ));
+            }
+        }
+        Tab::Tls => {
+            out.push_str(&format!("# {} — {host}\n\n", t.tk_tab_tls));
+            if let Some(Ok(r)) = &s.tls {
+                out.push_str(&format!(
+                    "- {}: {} · {}\n",
+                    t.tk_protocol, r.protocol, r.cipher
+                ));
+                for (v, a) in &r.versions {
+                    let said = match a {
+                        Some(true) => t.tk_accepted,
+                        Some(false) => t.tk_refused,
+                        None => "?",
+                    };
+                    out.push_str(&format!("- {v}: {said}\n"));
+                }
+                for c in &r.chain {
+                    out.push_str(&format!(
+                        "- {} ← {} ({} {}, {})\n",
+                        c.subject, c.issuer, c.key, c.bits, c.signature
+                    ));
+                }
+            }
+        }
+        Tab::Dns => {
+            out.push_str(&format!("# {} — {host}\n\n", t.tk_tab_dns));
+            if let Some(Ok(d)) = &s.dns {
+                for (k, v) in [
+                    ("MX", &d.mx),
+                    ("SPF", &d.spf),
+                    ("DMARC", &d.dmarc),
+                    ("CAA", &d.caa),
+                    ("NS", &d.ns),
+                ] {
+                    for r in v {
+                        out.push_str(&format!("- {k}: `{r}`\n"));
+                    }
+                }
+                for (sel, _) in &d.dkim {
+                    out.push_str(&format!("- DKIM: {sel}\n"));
+                }
+                out.push_str(&format!("- DNSSEC: {}\n", d.dnssec));
+            }
+        }
+        Tab::Subdomains => {
+            out.push_str(&format!("# {} — {host}\n\n", t.tk_tab_subdomains));
+            if let Some(Ok(names)) = &s.names {
+                for (n, ips) in names.iter().take(300) {
+                    let ips: Vec<String> = ips.iter().map(|i| i.to_string()).collect();
+                    out.push_str(&format!("- {n} {}\n", ips.join(", ")));
+                }
+            }
+        }
+        Tab::Passwords | Tab::Hashes => {}
+    }
+    let findings = s.findings();
+    if !findings.is_empty() {
+        out.push('\n');
+        for f in findings {
+            let (title, advice) = texts(t, f.id);
+            out.push_str(&format!("## {} — {title}\n\n", level_text(t, f.level)));
+            if !f.detail.is_empty() {
+                out.push_str(&format!("`{}`\n\n", f.detail.replace('`', "'")));
+            }
+            if !advice.is_empty() {
+                out.push_str(&format!("{advice}\n\n"));
+            }
+        }
+    }
+    out
+}
+
+fn spawn<T: Send + 'static>(
+    name: &str,
+    repaint: &Arc<std::sync::OnceLock<egui::Context>>,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Receiver<T> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let repaint = repaint.clone();
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let _ = tx.send(work());
+            if let Some(ctx) = repaint.get() {
+                ctx.request_repaint();
+            }
+        })
+        .ok();
+    rx
+}
+
+#[derive(Default)]
+struct Asked {
+    scan: bool,
+    stop: bool,
+    tls: bool,
+    dns: bool,
+    names: bool,
+    pwned: bool,
+    ai: bool,
+    to_editor: bool,
+    report: bool,
+    file: bool,
+    copy: Option<String>,
+}
+
+impl Workbench {
+    /// Opens the Security Toolkit.
+    pub(crate) fn show_security_toolkit(&mut self) {
+        let s = &mut self.security_toolkit;
+        s.open = true;
+        s.focus = true;
+        if s.target.is_empty() && !self.security_lab.url.trim().is_empty() {
+            s.target = toolkit::host_of(&self.security_lab.url);
+        }
+    }
+
+    fn start_scan(&mut self) {
+        let s = &mut self.security_toolkit;
+        if !s.may_scan() || s.scanning() {
+            return;
+        }
+        let host = s.host();
+        let Some(list) = ports::parse(&s.ports) else {
+            return;
+        };
+        let Some(address) = ports::resolve(&host) else {
+            self.say(
+                vyron_core::log::Level::Error,
+                fill(self.strings().tk_unknown_host, &[&host]),
+            );
+            return;
+        };
+        let s = &mut self.security_toolkit;
+        s.open_ports.clear();
+        s.tried = (0, list.len());
+        s.ai = None;
+        // Politer with machines elsewhere.
+        let options = ports::Options {
+            workers: if toolkit::is_private(&host) { 64 } else { 24 },
+            ..ports::Options::default()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-toolkit-ports".into())
+            .spawn(move || {
+                let tx = std::sync::Mutex::new(tx);
+                ports::scan(address, &host, &list, options, &flag, &|port, open| {
+                    if let Ok(tx) = tx.lock() {
+                        let _ = tx.send((port, open));
+                    }
+                    if let Some(ctx) = repaint.get() {
+                        ctx.request_repaint();
+                    }
+                });
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        self.security_toolkit.scan = Some((rx, stop));
+    }
+
+    fn start_tls(&mut self) {
+        let s = &mut self.security_toolkit;
+        let host = s.host();
+        if !toolkit::valid_host(&host) || s.tls_job.is_some() {
+            return;
+        }
+        let port = toolkit::port_of(&s.target).unwrap_or(443);
+        s.tls = None;
+        s.ai = None;
+        s.tls_job = Some(spawn("vyron-toolkit-tls", &self.repaint, move || {
+            tls::check(&host, port, Duration::from_secs(8))
+        }));
+    }
+
+    fn start_dns(&mut self) {
+        let s = &mut self.security_toolkit;
+        let host = s.host();
+        if !toolkit::valid_host(&host) || s.dns_job.is_some() || host.parse::<IpAddr>().is_ok() {
+            return;
+        }
+        s.dns = None;
+        s.ai = None;
+        s.dns_job = Some(spawn("vyron-toolkit-dns", &self.repaint, move || {
+            dns::lookup(&host)
+        }));
+    }
+
+    fn start_names(&mut self) {
+        let s = &mut self.security_toolkit;
+        let host = s.host();
+        if !toolkit::valid_host(&host) || s.names_job.is_some() || host.parse::<IpAddr>().is_ok() {
+            return;
+        }
+        s.names = None;
+        s.ai = None;
+        s.names_job = Some(spawn("vyron-toolkit-names", &self.repaint, move || {
+            let names = subdomains::find(&host)?;
+            // Which still answer: a few at a time.
+            let names: Vec<String> = names.into_iter().take(400).collect();
+            let resolved: Names = std::thread::scope(|scope| {
+                let chunks: Vec<_> = names
+                    .chunks(names.len().div_ceil(16).max(1))
+                    .map(|chunk| {
+                        scope.spawn(move || {
+                            chunk
+                                .iter()
+                                .map(|n| (n.clone(), subdomains::resolve(n)))
+                                .collect::<Names>()
+                        })
+                    })
+                    .collect();
+                chunks
+                    .into_iter()
+                    .flat_map(|h| h.join().unwrap_or_default())
+                    .collect()
+            });
+            Ok(resolved)
+        }));
+    }
+
+    fn start_pwned(&mut self) {
+        let s = &mut self.security_toolkit;
+        if s.password.is_empty() || s.pwned_job.is_some() {
+            return;
+        }
+        let pw = s.password.clone();
+        let key = passwords::sha1_hex(&pw);
+        s.pwned = None;
+        let rx = spawn("vyron-toolkit-pwned", &self.repaint, move || {
+            passwords::pwned(&pw)
+        });
+        self.security_toolkit.pwned_job = Some((key, rx));
+    }
+
+    fn checksum_file(&mut self) {
+        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let Some(path) = self.dialogs.open_file(folder.as_deref()) else {
+            return;
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                self.security_toolkit.sums = Some((name, hashes::sums(&bytes)));
+            }
+            Err(e) => self.say(
+                vyron_core::log::Level::Error,
+                format!("{}: {e}", path.display()),
+            ),
+        }
+    }
+
+    /// Takes what the tools found, and what the model answers.
+    pub(crate) fn security_toolkit_poll(&mut self) {
+        let s = &mut self.security_toolkit;
+        let mut ended = false;
+        if let Some((rx, _)) = &s.scan {
+            loop {
+                match rx.try_recv() {
+                    Ok((_, open)) => {
+                        s.tried.0 += 1;
+                        if let Some(o) = open {
+                            s.open_ports.push(o);
+                            s.open_ports.sort_by_key(|o| o.port);
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        ended = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if ended {
+            s.scan = None;
+        }
+        if let Some(rx) = &s.tls_job
+            && let Ok(r) = rx.try_recv()
+        {
+            s.tls = Some(r);
+            s.tls_job = None;
+        }
+        if let Some(rx) = &s.dns_job
+            && let Ok(r) = rx.try_recv()
+        {
+            s.dns = Some(r);
+            s.dns_job = None;
+        }
+        if let Some(rx) = &s.names_job
+            && let Ok(r) = rx.try_recv()
+        {
+            s.names = Some(r);
+            s.names_job = None;
+        }
+        if let Some((key, rx)) = &s.pwned_job
+            && let Ok(r) = rx.try_recv()
+        {
+            s.pwned = Some((key.clone(), r));
+            s.pwned_job = None;
+        }
+        if let Some(job) = &mut s.ai {
+            job.poll();
+        }
+    }
+
+    fn ask_toolkit_ai(&mut self) {
+        let t = self.strings();
+        let q = report(&self.security_toolkit, t);
+        let job = self.ask_ai(t.tk_ai_system, q);
+        self.security_toolkit.ai = Some(job);
+    }
+}
+
+/// The window.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.security_toolkit.open {
+        return;
+    }
+    let mut asked = Asked::default();
+    let state = &mut wb.security_toolkit;
+    let header = modal::show(
+        ctx,
+        "vyron-security-toolkit",
+        t,
+        colors,
+        (crate::icons::SHIELD, t.tk_title, t.tk_subtitle),
+        (1120.0, 820.0),
+        None,
+        |ui| {
+            ui.horizontal(|ui| {
+                for (tab, label) in [
+                    (Tab::Ports, t.tk_tab_ports),
+                    (Tab::Tls, t.tk_tab_tls),
+                    (Tab::Dns, t.tk_tab_dns),
+                    (Tab::Subdomains, t.tk_tab_subdomains),
+                    (Tab::Passwords, t.tk_tab_passwords),
+                    (Tab::Hashes, t.tk_tab_hashes),
+                ] {
+                    if ui.selectable_label(state.tab == tab, label).clicked() && state.tab != tab {
+                        state.tab = tab;
+                        state.ai = None;
+                    }
+                }
+            });
+            ui.separator();
+            match state.tab {
+                Tab::Ports => ports_tab(ui, state, t, colors, &mut asked),
+                Tab::Tls => tls_tab(ui, state, t, colors, &mut asked),
+                Tab::Dns => dns_tab(ui, state, t, colors, &mut asked),
+                Tab::Subdomains => names_tab(ui, state, t, colors, &mut asked),
+                Tab::Passwords => passwords_tab(ui, state, t, colors, &mut asked),
+                Tab::Hashes => hashes_tab(ui, state, t, colors, &mut asked),
+            }
+        },
+    );
+    if asked.scan {
+        wb.start_scan();
+    }
+    if asked.stop
+        && let Some((_, flag)) = &wb.security_toolkit.scan
+    {
+        flag.store(true, Ordering::Relaxed);
+    }
+    if asked.tls {
+        wb.start_tls();
+    }
+    if asked.dns {
+        wb.start_dns();
+    }
+    if asked.names {
+        wb.start_names();
+    }
+    if asked.pwned {
+        wb.start_pwned();
+    }
+    if asked.file {
+        wb.checksum_file();
+    }
+    if asked.ai {
+        wb.ask_toolkit_ai();
+    }
+    if let Some(text) = asked.copy {
+        ctx.copy_text(text);
+        wb.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
+    }
+    if asked.report {
+        let text = report(&wb.security_toolkit, t);
+        wb.security_toolkit.open = false;
+        wb.open_scratch(&text, Language::Markdown);
+    }
+    if asked.to_editor
+        && let Some(job) = &wb.security_toolkit.ai
+    {
+        let text = job.answer.clone();
+        wb.security_toolkit.open = false;
+        wb.open_scratch(&text, Language::Markdown);
+    }
+    if header.close {
+        let s = &mut wb.security_toolkit;
+        s.open = false;
+        // The password is not kept once the window is closed.
+        s.password.clear();
+        s.pwned = None;
+        if let Some(job) = &mut s.ai {
+            job.stop();
+        }
+        wb.focus_editor = true;
+    }
+}
+
+fn intro(ui: &mut Ui, text: &str, colors: &Palette) {
+    ui.add(egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted)).wrap());
+    ui.add_space(6.0);
+}
+
+/// The field of the machine or domain, and the button of the tab.
+fn target_row(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &Strings,
+    colors: &Palette,
+    hint: &str,
+    extra: impl FnOnce(&mut Ui, &mut ToolkitState) -> bool,
+) -> bool {
+    let mut go = false;
+    ui.horizontal(|ui| {
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut s.target)
+                .hint_text(hint)
+                .font(egui::TextStyle::Monospace)
+                .desired_width(340.0),
+        );
+        if std::mem::take(&mut s.focus) {
+            r.request_focus();
+        }
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        go = extra(ui, s) || enter;
+        let host = s.host();
+        if !s.target.trim().is_empty() && !toolkit::valid_host(&host) {
+            ui.label(RichText::new(t.tk_invalid_target).color(colors.warning));
+        }
+    });
+    go
+}
+
+/// The findings, each with its advice.
+fn findings_list(ui: &mut Ui, findings: &[Finding], t: &Strings, colors: &Palette) {
+    for f in findings {
+        let (title, advice) = texts(t, f.id);
+        let color = level_colour(f.level, colors);
+        Frame::new()
+            .fill(mix(colors.background, color, 0.07))
+            .corner_radius(6)
+            .inner_margin(Margin::symmetric(10, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    chip(ui, level_text(t, f.level), color, colors);
+                    ui.label(RichText::new(title).strong().color(colors.text));
+                    if !f.detail.is_empty() && f.detail.chars().count() < 60 {
+                        ui.label(
+                            RichText::new(&f.detail)
+                                .monospace()
+                                .color(colors.text_muted),
+                        );
+                    }
+                });
+                if !f.detail.is_empty() && f.detail.chars().count() >= 60 {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(&f.detail)
+                                .monospace()
+                                .size(11.0)
+                                .color(colors.text_muted),
+                        )
+                        .wrap(),
+                    );
+                }
+                if !advice.is_empty() {
+                    ui.add(
+                        egui::Label::new(RichText::new(advice).size(12.0).color(colors.text))
+                            .wrap(),
+                    );
+                }
+            });
+        ui.add_space(4.0);
+    }
+}
+
+/// The buttons of the model and the report, and its answer.
+fn ai_row(
+    ui: &mut Ui,
+    s: &ToolkitState,
+    ready: bool,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.add_space(6.0);
+    let busy = crate::ai_tools::writing(s.ai.as_ref());
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(
+                ready && !busy,
+                egui::Button::new(format!("{}  {}", crate::icons::SPARKLE, t.tk_ai)),
+            )
+            .clicked()
+        {
+            asked.ai = true;
+        }
+        if ui
+            .add_enabled(
+                ready,
+                egui::Button::new(format!("{}  {}", crate::icons::SAVE, t.sl_report)),
+            )
+            .clicked()
+        {
+            asked.report = true;
+        }
+        if s.ai
+            .as_ref()
+            .is_some_and(|j| j.done && !j.answer.is_empty())
+            && ui.button(t.ms_to_editor).clicked()
+        {
+            asked.to_editor = true;
+        }
+    });
+    if let Some(job) = &s.ai {
+        ui.add_space(4.0);
+        crate::ai_tools::answer(ui, job, t, colors);
+    }
+}
+
+fn ports_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_ports_intro, colors);
+    let go = target_row(ui, s, t, colors, t.tk_host_hint, |ui, s| {
+        let l = ui.label(t.tk_ports);
+        ui.add(egui::TextEdit::singleline(&mut s.ports).desired_width(150.0))
+            .labelled_by(l.id)
+            .on_hover_text(t.tk_ports_hint);
+        if s.scanning() {
+            ui.spinner();
+            ui.label(
+                RichText::new(fill(t.tk_scanning, &[&s.tried.0, &s.tried.1]))
+                    .color(colors.text_muted),
+            );
+            if ui
+                .button(format!("{}  {}", crate::icons::STOP, t.sl_stop))
+                .clicked()
+            {
+                asked.stop = true;
+            }
+            false
+        } else {
+            ui.add_enabled(
+                s.may_scan(),
+                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.tk_scan)),
+            )
+            .clicked()
+        }
+    });
+    if go && s.may_scan() && !s.scanning() {
+        asked.scan = true;
+    }
+    if !s.ports.trim().is_empty() && ports::parse(&s.ports).is_none() {
+        ui.label(RichText::new(t.tk_bad_ports).color(colors.warning));
+    }
+    let host = s.host();
+    if toolkit::valid_host(&host) && !toolkit::is_loopback(&host) {
+        let color = if s.allowed {
+            colors.text
+        } else {
+            colors.warning
+        };
+        ui.checkbox(&mut s.allowed, RichText::new(t.sl_allowed).color(color));
+    }
+    if s.tried.1 == 0 {
+        return;
+    }
+    ui.add_space(6.0);
+    ui.label(
+        RichText::new(fill(t.tk_open_ports, &[&s.open_ports.len(), &s.tried.0]))
+            .strong()
+            .color(colors.text),
+    );
+    ScrollArea::vertical()
+        .id_salt("vyron-toolkit-ports")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            egui::Grid::new("vyron-toolkit-ports-grid")
+                .striped(true)
+                .num_columns(3)
+                .show(ui, |ui| {
+                    for o in &s.open_ports {
+                        ui.label(
+                            RichText::new(format!("{}/tcp", o.port))
+                                .monospace()
+                                .strong(),
+                        );
+                        ui.label(o.service);
+                        ui.label(
+                            RichText::new(o.banner.as_deref().unwrap_or(""))
+                                .monospace()
+                                .size(11.0)
+                                .color(colors.text_muted),
+                        );
+                        ui.end_row();
+                    }
+                });
+            if s.open_ports.is_empty() && !s.scanning() {
+                ui.label(RichText::new(t.tk_no_open).color(colors.success));
+            }
+            ui.add_space(6.0);
+            findings_list(ui, &s.findings(), t, colors);
+            ai_row(
+                ui,
+                s,
+                !s.open_ports.is_empty() && !s.scanning(),
+                t,
+                colors,
+                asked,
+            );
+        });
+}
+
+fn tls_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_tls_intro, colors);
+    let running = s.tls_job.is_some();
+    let go = target_row(ui, s, t, colors, t.tk_server_hint, |ui, s| {
+        if running {
+            ui.spinner();
+            false
+        } else {
+            ui.add_enabled(
+                toolkit::valid_host(&s.host()),
+                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.tk_check)),
+            )
+            .clicked()
+        }
+    });
+    if go && !running {
+        asked.tls = true;
+    }
+    let Some(result) = &s.tls else { return };
+    ScrollArea::vertical()
+        .id_salt("vyron-toolkit-tls")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            match result {
+                Err(e) => {
+                    ui.label(RichText::new(e).color(colors.error));
+                }
+                Ok(r) => {
+                    ui.add_space(4.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(t.tk_protocol).strong());
+                        ui.label(
+                            RichText::new(format!("{} · {}", r.protocol, r.cipher)).monospace(),
+                        );
+                    });
+                    ui.horizontal_wrapped(|ui| {
+                        for (v, a) in &r.versions {
+                            let (text, color) = match (a, *v) {
+                                (Some(true), "TLS 1.0" | "TLS 1.1") => {
+                                    (t.tk_accepted, colors.error)
+                                }
+                                (Some(true), _) => (t.tk_accepted, colors.success),
+                                (Some(false), "TLS 1.3") => (t.tk_refused, colors.warning),
+                                (Some(false), _) => (t.tk_refused, colors.text_muted),
+                                (None, _) => ("?", colors.text_muted),
+                            };
+                            chip(ui, &format!("{v}: {text}"), color, colors);
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(t.tk_chain).strong());
+                    for (i, c) in r.chain.iter().enumerate() {
+                        Frame::new()
+                            .fill(mix(colors.background, colors.accent, 0.04))
+                            .corner_radius(6)
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.label(
+                                    RichText::new(format!("{}. {}", i + 1, c.subject)).strong(),
+                                );
+                                ui.label(
+                                    RichText::new(fill(t.tk_issued_by, &[&c.issuer]))
+                                        .color(colors.text_muted),
+                                );
+                                let until = jiff::Timestamp::from_second(c.not_after)
+                                    .map(|ts| ts.strftime("%Y-%m-%d").to_string())
+                                    .unwrap_or_default();
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} {until} · {} {} · {}",
+                                        t.tk_valid_until, c.key, c.bits, c.signature
+                                    ))
+                                    .monospace()
+                                    .size(11.0),
+                                );
+                                if !c.names.is_empty() {
+                                    let shown: Vec<&str> =
+                                        c.names.iter().take(12).map(String::as_str).collect();
+                                    let more = c.names.len().saturating_sub(12);
+                                    let text = if more > 0 {
+                                        format!("{} (+{more})", shown.join(", "))
+                                    } else {
+                                        shown.join(", ")
+                                    };
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(text).size(11.0).color(colors.text_muted),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                                ui.label(
+                                    RichText::new(&c.sha256)
+                                        .monospace()
+                                        .size(10.0)
+                                        .color(colors.text_muted),
+                                );
+                            });
+                        ui.add_space(3.0);
+                    }
+                    ui.add_space(6.0);
+                    findings_list(ui, &s.findings(), t, colors);
+                }
+            }
+            ai_row(ui, s, result.is_ok(), t, colors, asked);
+        });
+}
+
+fn dns_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_dns_intro, colors);
+    let running = s.dns_job.is_some();
+    let go = target_row(ui, s, t, colors, t.tk_domain_hint, |ui, s| {
+        if running {
+            ui.spinner();
+            false
+        } else {
+            ui.add_enabled(
+                toolkit::valid_host(&s.host()),
+                egui::Button::new(format!("{}  {}", crate::icons::SEARCH, t.tk_check)),
+            )
+            .clicked()
+        }
+    });
+    if go && !running {
+        asked.dns = true;
+    }
+    let Some(result) = &s.dns else { return };
+    ScrollArea::vertical()
+        .id_salt("vyron-toolkit-dns")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            match result {
+                Err(e) => {
+                    ui.label(RichText::new(e).color(colors.error));
+                }
+                Ok(d) => {
+                    egui::Grid::new("vyron-toolkit-dns-grid")
+                        .striped(true)
+                        .num_columns(2)
+                        .show(ui, |ui| {
+                            let dkim: Vec<String> = d
+                                .dkim
+                                .iter()
+                                .map(|(s, _)| format!("{s}._domainkey"))
+                                .collect();
+                            let mta: Vec<String> = d.mta_sts.iter().cloned().collect();
+                            let rpt: Vec<String> = d.tls_rpt.iter().cloned().collect();
+                            for (k, v) in [
+                                ("A", &d.a),
+                                ("AAAA", &d.aaaa),
+                                ("NS", &d.ns),
+                                ("MX", &d.mx),
+                                ("SPF", &d.spf),
+                                ("DMARC", &d.dmarc),
+                                ("DKIM", &dkim),
+                                ("CAA", &d.caa),
+                                ("MTA-STS", &mta),
+                                ("TLS-RPT", &rpt),
+                            ] {
+                                ui.label(RichText::new(k).strong());
+                                if v.is_empty() {
+                                    ui.label(RichText::new("—").color(colors.text_muted));
+                                } else {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(v.join("\n")).monospace().size(11.0),
+                                        )
+                                        .wrap(),
+                                    );
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    ui.add_space(6.0);
+                    findings_list(ui, &s.findings(), t, colors);
+                }
+            }
+            ai_row(ui, s, result.is_ok(), t, colors, asked);
+        });
+}
+
+fn names_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_names_intro, colors);
+    let running = s.names_job.is_some();
+    let go = target_row(ui, s, t, colors, t.tk_domain_hint, |ui, s| {
+        if running {
+            ui.spinner();
+            ui.label(RichText::new(t.tk_searching).color(colors.text_muted));
+            false
+        } else {
+            ui.add_enabled(
+                toolkit::valid_host(&s.host()),
+                egui::Button::new(format!("{}  {}", crate::icons::SEARCH, t.tk_find)),
+            )
+            .clicked()
+        }
+    });
+    if go && !running {
+        asked.names = true;
+    }
+    let Some(result) = &s.names else { return };
+    match result {
+        Err(e) => {
+            ui.label(RichText::new(e).color(colors.error));
+        }
+        Ok(names) => {
+            let live = names.iter().filter(|(_, ips)| !ips.is_empty()).count();
+            ui.label(RichText::new(fill(t.tk_found_names, &[&names.len(), &live])).strong());
+            ScrollArea::vertical()
+                .id_salt("vyron-toolkit-names")
+                .max_height(ui.available_height() - 120.0)
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    egui::Grid::new("vyron-toolkit-names-grid")
+                        .striped(true)
+                        .num_columns(3)
+                        .show(ui, |ui| {
+                            for (name, ips) in names {
+                                ui.label(RichText::new(name).monospace());
+                                if ips.is_empty() {
+                                    chip(ui, t.tk_gone, colors.text_muted, colors);
+                                } else {
+                                    chip(ui, t.tk_live, colors.success, colors);
+                                }
+                                let ips: Vec<String> =
+                                    ips.iter().take(3).map(|i| i.to_string()).collect();
+                                ui.label(
+                                    RichText::new(ips.join(", "))
+                                        .monospace()
+                                        .size(11.0)
+                                        .color(colors.text_muted),
+                                );
+                                ui.end_row();
+                            }
+                        });
+                });
+        }
+    }
+    ai_row(
+        ui,
+        s,
+        matches!(result, Ok(n) if !n.is_empty()),
+        t,
+        colors,
+        asked,
+    );
+}
+
+fn passwords_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_pw_intro, colors);
+    ui.horizontal(|ui| {
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut s.password)
+                .password(!s.reveal)
+                .hint_text(t.tk_pw_hint)
+                .desired_width(340.0),
+        );
+        if std::mem::take(&mut s.focus) {
+            r.request_focus();
+        }
+        ui.checkbox(&mut s.reveal, t.tk_show);
+        let running = s.pwned_job.is_some();
+        if running {
+            ui.spinner();
+        } else if ui
+            .add_enabled(
+                !s.password.is_empty(),
+                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.tk_pwned_check)),
+            )
+            .on_hover_text(t.tk_pwned_privacy)
+            .clicked()
+        {
+            asked.pwned = true;
+        }
+    });
+    if !s.password.is_empty() {
+        let st = passwords::strength(&s.password);
+        let color = match st.score {
+            0 => colors.error,
+            1 => mix(colors.error, colors.warning, 0.5),
+            2 => colors.warning,
+            3 => mix(colors.warning, colors.success, 0.6),
+            _ => colors.success,
+        };
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(220.0, 8.0), egui::Sense::hover());
+            ui.painter()
+                .rect_filled(rect, 4.0, mix(colors.background, colors.text_muted, 0.2));
+            let mut done = rect;
+            done.set_width(rect.width() * (f32::from(st.score) + 1.0) / 5.0);
+            ui.painter().rect_filled(done, 4.0, color);
+            ui.label(RichText::new(score_text(t, st.score)).strong().color(color));
+            ui.label(
+                RichText::new(fill(t.tk_bits, &[&(st.bits.round() as u64)]))
+                    .color(colors.text_muted),
+            );
+        });
+        ui.label(fill(t.tk_offline, &[&duration_text(t, st.offline)]));
+        ui.label(fill(t.tk_online, &[&duration_text(t, st.online)]));
+        for w in &st.warnings {
+            ui.label(RichText::new(format!("• {}", warning_text(t, w))).color(colors.warning));
+        }
+        let key = passwords::sha1_hex(&s.password);
+        if let Some((for_key, result)) = &s.pwned
+            && *for_key == key
+        {
+            match result {
+                Ok(0) => {
+                    ui.label(RichText::new(t.tk_not_pwned).strong().color(colors.success));
+                }
+                Ok(n) => {
+                    ui.label(
+                        RichText::new(fill(t.tk_pwned, &[n]))
+                            .strong()
+                            .color(colors.error),
+                    );
+                }
+                Err(e) => {
+                    ui.label(RichText::new(e).color(colors.error));
+                }
+            }
+        }
+    }
+    ui.add_space(12.0);
+    ui.label(RichText::new(t.tk_generate_title).strong());
+    ui.horizontal(|ui| {
+        let l = ui.label(t.tk_length);
+        ui.add(egui::DragValue::new(&mut s.length).range(8..=128))
+            .labelled_by(l.id);
+        ui.checkbox(&mut s.symbols, t.tk_symbols);
+        if ui.button(t.tk_generate).clicked() {
+            s.generated = passwords::generate(s.length, s.symbols);
+        }
+        if ui.button(t.tk_passphrase).clicked() {
+            s.generated = passwords::passphrase(5);
+        }
+    });
+    if !s.generated.is_empty() {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(&s.generated).monospace().size(14.0).strong());
+            if ui
+                .button(crate::icons::COPY)
+                .on_hover_text(t.tk_copy)
+                .clicked()
+            {
+                asked.copy = Some(s.generated.clone());
+            }
+            if ui.button(t.tk_measure).clicked() {
+                s.password = s.generated.clone();
+            }
+        });
+    }
+}
+
+fn hashes_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_hash_intro, colors);
+    let r = ui.add(
+        egui::TextEdit::singleline(&mut s.hash)
+            .hint_text(t.tk_hash_hint)
+            .font(egui::TextStyle::Monospace)
+            .desired_width(f32::INFINITY),
+    );
+    if std::mem::take(&mut s.focus) {
+        r.request_focus();
+    }
+    if !s.hash.trim().is_empty() {
+        let guesses = hashes::identify(&s.hash);
+        if guesses.is_empty() {
+            ui.label(RichText::new(t.tk_hash_unknown).color(colors.text_muted));
+        }
+        ui.horizontal_wrapped(|ui| {
+            for g in &guesses {
+                let color = if g.for_passwords {
+                    colors.success
+                } else {
+                    colors.warning
+                };
+                chip(ui, g.name, color, colors);
+            }
+        });
+        if let Some(g) = guesses.first() {
+            let text = if g.name == "JWT" {
+                t.tk_hash_jwt
+            } else if g.for_passwords {
+                t.tk_hash_strong
+            } else {
+                t.tk_hash_weak
+            };
+            ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap());
+        }
+    }
+    ui.add_space(12.0);
+    ui.label(RichText::new(t.tk_sums_title).strong());
+    ui.horizontal(|ui| {
+        if ui
+            .button(format!("{}  {}", crate::icons::FOLDER, t.tk_choose_file))
+            .clicked()
+        {
+            asked.file = true;
+        }
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut s.sum_text)
+                .hint_text(t.tk_sum_text_hint)
+                .desired_width(320.0),
+        );
+        if r.changed() {
+            s.sums = (!s.sum_text.is_empty())
+                .then(|| (String::new(), hashes::sums(s.sum_text.as_bytes())));
+        }
+    });
+    ui.add(
+        egui::TextEdit::singleline(&mut s.expected)
+            .hint_text(t.tk_expected_hint)
+            .font(egui::TextStyle::Monospace)
+            .desired_width(f32::INFINITY),
+    );
+    if let Some((name, sums)) = &s.sums {
+        if !name.is_empty() {
+            ui.label(RichText::new(name).strong());
+        }
+        egui::Grid::new("vyron-toolkit-sums")
+            .num_columns(3)
+            .show(ui, |ui| {
+                for (k, v) in [
+                    ("MD5", &sums.md5),
+                    ("SHA-1", &sums.sha1),
+                    ("SHA-256", &sums.sha256),
+                    ("SHA-512", &sums.sha512),
+                ] {
+                    ui.label(RichText::new(k).strong());
+                    ui.add(egui::Label::new(RichText::new(v).monospace().size(11.0)).truncate());
+                    if ui
+                        .small_button(crate::icons::COPY)
+                        .on_hover_text(t.tk_copy)
+                        .clicked()
+                    {
+                        asked.copy = Some(v.clone());
+                    }
+                    ui.end_row();
+                }
+            });
+        if !s.expected.trim().is_empty() {
+            match hashes::matches(sums, &s.expected) {
+                Some(which) => {
+                    ui.label(
+                        RichText::new(fill(t.tk_match, &[&which]))
+                            .strong()
+                            .color(colors.success),
+                    );
+                }
+                None => {
+                    ui.label(RichText::new(t.tk_no_match).strong().color(colors.error));
+                }
+            }
+        }
+    }
+}

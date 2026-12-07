@@ -118,6 +118,15 @@ pub struct EditorSettings {
     pub sticky_scroll: bool,
     /// Formats the document with its language server before saving it.
     pub format_on_save: bool,
+    /// The words of prose spelled wrong are underlined: the text of
+    /// Markdown and plain text files, the comments and sentences of code.
+    pub spell_check: bool,
+    /// The languages of the spell checker, by code: `fr`, `en`, `es`.
+    /// Empty: the language of the interface, and English.
+    pub spell_languages: Vec<String>,
+    /// An obvious typing mistake (one letter away from a word) is fixed as
+    /// the next space or punctuation is typed, in Markdown and plain text.
+    pub autocorrect: bool,
 }
 
 impl Default for EditorSettings {
@@ -139,6 +148,9 @@ impl Default for EditorSettings {
             inline_blame: true,
             sticky_scroll: true,
             format_on_save: false,
+            spell_check: true,
+            spell_languages: Vec::new(),
+            autocorrect: true,
         }
     }
 }

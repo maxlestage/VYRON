@@ -57,7 +57,7 @@ test "a page has its hero, its title and the pages around it"
   assert(page.contains("ph-scene scene-ai") "what floats behind the title")
   assert_eq(client.get("/static/og/ai-en.jpg").status 200)
   assert(page.contains("<h1 class=\"ph-title\"") "the title of the page")
-  assert(page.contains("An assistant that understands the whole repository") "English texts")
+  assert(page.contains("Free by default, paid if you pick another model") "English texts")
   assert(page.contains("rel=\"prev\"") "the previous page")
   assert(page.contains("rel=\"next\"") "the next page")
   assert(page.contains("href=\"/en/tools\"") "the page before")
@@ -68,7 +68,9 @@ test "the questions are answered"
   assert(page.contains("\"FAQPage\"") "the questions, for search engines")
   assert(client.get("/en/tools").body.contains("\"BreadcrumbList\"") "where a page is")
   assert(page.contains("¿Qué es VYRON?") "Spanish questions")
-  assert_eq(len(page.split("class=\"faq-toggle\"")) - 1 11)
+  assert_eq(len(page.split("class=\"faq-toggle\"")) - 1 13)
+  assert(page.contains("¿La IA es gratis?") "the free AI is explained")
+  assert(page.contains("¿En qué idiomas está la interfaz?") "and the languages of the interface")
   assert(page.contains("data-component=\"faq\"") "the questions can be searched")
 end
 
@@ -913,4 +915,13 @@ test "Security Lab and Model Studio are on the site, in three languages"
   assert(client.get("/en/roadmap").body.contains("Security Lab: your site audited without attacks") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Crea, entrena y entiende tus modelos de IA") "Spanish, among the exclusives")
   assert(client.get("/en/faq").body.contains("Threat Model, Security Lab, Model Studio") "the FAQ knows them")
+end
+
+test "Security Toolkit, the spell checker and the language picker are on the site, in three languages"
+  assert(client.get("/").body.contains("esprit de Kali en défense") "French, on the news")
+  assert(client.get("/en").body.contains("Spell checker in French, English and Spanish") "English, on the news")
+  assert(client.get("/es").body.contains("Tu idioma, tu IA, desde el inicio") "Spanish, on the news")
+  assert(client.get("/en/roadmap").body.contains("Security Toolkit: ports, TLS, DNS and e-mail") "English, on the roadmap")
+  assert(client.get("/exclusives").body.contains("une distribution de sécurité, en plus simple") "French, among the exclusives")
+  assert(client.get("/es/faq").body.contains("Security Toolkit, el corrector ortográfico") "the FAQ knows them")
 end

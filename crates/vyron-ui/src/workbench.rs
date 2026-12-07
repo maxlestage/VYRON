@@ -276,6 +276,10 @@ pub struct Workbench {
     pub web_security: crate::web_security::WebSecurityState,
     /// The Security Lab window.
     pub security_lab: crate::security_lab::SecurityLabState,
+    /// The Security Toolkit window.
+    pub security_toolkit: crate::security_toolkit::ToolkitState,
+    /// The languages the spell checker was last set to.
+    pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
     /// The Model Studio window.
     pub model_studio: crate::model_studio::ModelStudioState,
     /// Secret History: the secrets of the Git history.
@@ -450,6 +454,8 @@ impl Workbench {
             decoder: Default::default(),
             web_security: Default::default(),
             security_lab: Default::default(),
+            security_toolkit: Default::default(),
+            spell_langs: Vec::new(),
             model_studio: Default::default(),
             secret_history: Default::default(),
             threat_model: Default::default(),
@@ -1155,6 +1161,8 @@ impl Workbench {
         self.decoder_poll();
         self.web_security_poll();
         self.security_lab_poll();
+        self.security_toolkit_poll();
+        self.spell_sync();
         self.model_studio_poll();
         self.secret_history_poll();
         self.threat_model_poll();
@@ -1472,6 +1480,11 @@ impl Workbench {
             CommandId::TestsWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Tests),
             CommandId::OptimizeWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Optimize),
             CommandId::SimplifyWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Simplify),
+            CommandId::ProofreadWithAi => {
+                self.ai_code_action(crate::ai_tools::CodeAction::Proofread)
+            }
+            CommandId::ToggleSpellCheck => self.toggle_spell_check(),
+            CommandId::ShowSecurityToolkit => self.show_security_toolkit(),
             CommandId::WriteCommitMessage => self.ai_commit_message(),
             CommandId::ShowAiShell => self.show_ai_shell(),
             CommandId::ShowAiReview => self.show_ai_review(),

@@ -59,6 +59,8 @@ pub struct Options {
     pub pin_hint: &'static str,
     /// The pill at the end of the request lines of a file of HTTP requests.
     pub http_send: &'static str,
+    /// The words of prose spelled wrong are underlined.
+    pub spell: bool,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -67,7 +69,7 @@ pub fn id(doc: u64, pane: usize) -> Id {
 }
 
 /// What happened in the editor during a frame.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Output {
     /// The text changed.
     pub changed: bool,
@@ -90,10 +92,12 @@ pub struct Output {
     pub http: Option<usize>,
     /// A command chosen in the menu of a right click.
     pub command: Option<vyron_core::CommandId>,
+    /// A word to add to one's own dictionary.
+    pub spell_add: Option<String>,
 }
 
 /// The commands of the menu of a right click in the editor.
-pub const MENU: [vyron_core::CommandId; 9] = {
+pub const MENU: [vyron_core::CommandId; 10] = {
     use vyron_core::CommandId as C;
     [
         C::GoToDefinition,
@@ -105,6 +109,7 @@ pub const MENU: [vyron_core::CommandId; 9] = {
         C::OptimizeWithAi,
         C::SimplifyWithAi,
         C::ShowAiTranslate,
+        C::ProofreadWithAi,
     ]
 };
 
@@ -282,8 +287,50 @@ pub fn show(
         let response = ui
             .interact(rect, id, Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Text);
+        // A right click on a word spelled wrong: its suggestions first.
+        if response.secondary_clicked() {
+            doc.view.spell_menu = None;
+            if options.spell
+                && let Some(pos) = response.interact_pointer_pos()
+            {
+                let r = (((pos.y - rect.min.y) / row).floor().max(0.0) as usize).min(rows - 1);
+                let line = folds.line_of(r);
+                let rope = doc.buffer.rope();
+                let text = rope.line(line);
+                let state = doc
+                    .view
+                    .highlight
+                    .start_of(line, language, |i| rope.line(i));
+                let (spans, _) = highlight::spans(&text, language, state);
+                let laid = lay_out(ui, &text, tab, &font, colors, &[]);
+                let column = laid.column_at(pos.x - rect.min.x - gutter);
+                doc.view.spell_menu =
+                    crate::spell::menu_at(&text, &spans, language, column, rope.line_to_char(line));
+            }
+        }
+        let mut spell_fix: Option<(std::ops::Range<usize>, String)> = None;
         if let Some(t) = options.strings {
+            let spell_menu = doc.view.spell_menu.clone();
             response.context_menu(|ui| {
+                if let Some(m) = &spell_menu {
+                    if m.suggestions.is_empty() {
+                        ui.label(egui::RichText::new(t.sp_no_suggestion).weak());
+                    }
+                    for s in m.suggestions.iter().take(6) {
+                        if ui.button(egui::RichText::new(s).strong()).clicked() {
+                            spell_fix = Some((m.range.clone(), s.clone()));
+                            ui.close();
+                        }
+                    }
+                    if ui
+                        .button(vyron_core::i18n::fill(t.sp_add, &[&m.word]))
+                        .clicked()
+                    {
+                        output.spell_add = Some(m.word.clone());
+                        ui.close();
+                    }
+                    ui.separator();
+                }
                 for (i, c) in MENU.iter().enumerate() {
                     if i == 2 {
                         ui.separator();
@@ -294,6 +341,18 @@ pub fn show(
                     }
                 }
             });
+        }
+        if let Some((range, with)) = spell_fix {
+            // Only if the word is still there.
+            let rope = doc.buffer.rope();
+            let still = doc.view.spell_menu.as_ref().is_some_and(|m| {
+                range.end <= rope.len_chars() && rope.slice(range.start, range.end) == m.word
+            });
+            if still {
+                doc.buffer.apply_edits(&[(range, with)]);
+                output.changed = true;
+            }
+            doc.view.spell_menu = None;
         }
         doc.view.page_height = viewport.height();
         let origin = pos2(rect.min.x + gutter, rect.min.y);
@@ -936,6 +995,24 @@ pub fn show(
                         FontId::proportional(options.font_size * 0.82),
                         mix(colors.background, color, 0.75),
                     );
+                }
+            }
+
+            // The words of prose spelled wrong: a dotted wave.
+            if options.spell {
+                for r in crate::spell::mistakes(&text, &spans, language) {
+                    let (x0, x1) = (origin.x + laid.x_of(r.start), origin.x + laid.x_of(r.end));
+                    let base = y + row - 2.0;
+                    let mut points = Vec::new();
+                    let mut x = x0;
+                    let mut up = true;
+                    while x < x1 {
+                        points.push(pos2(x, if up { base - 1.0 } else { base + 1.0 }));
+                        x += 2.5;
+                        up = !up;
+                    }
+                    points.push(pos2(x1, base));
+                    painter.add(egui::Shape::line(points, Stroke::new(1.0, colors.info)));
                 }
             }
 

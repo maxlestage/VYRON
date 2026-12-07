@@ -5568,3 +5568,232 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
     h.key_press(Key::Escape);
     h.run();
 }
+
+#[test]
+fn words_spelled_wrong_are_underlined_fixed_and_learnt() {
+    let dir = temp("spell");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, format!("{}\n", "wrold ".repeat(60))).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    // The dictionaries are read in the background.
+    let start = std::time::Instant::now();
+    while !vyron_insight::spell::is_ready(vyron_insight::spell::Lang::En) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    let line = "wrold ".repeat(60);
+    assert_eq!(
+        vyron_ui::spell::mistakes(&line, &[], vyron_core::Language::PlainText).len(),
+        60
+    );
+
+    // A right click on one: what it may have meant, first in the menu.
+    let area = h
+        .get_by_role_and_label(Role::MultilineTextInput, "notes.txt")
+        .rect();
+    let right_click = |h: &mut Harness<'static, Workbench>, x: f32| {
+        let pos = egui::pos2(x, area.min.y + 8.0);
+        h.event(Event::PointerMoved(pos));
+        h.run();
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            h.run();
+        }
+    };
+    right_click(&mut h, area.min.x + 250.0);
+    h.get_by_label("world").click();
+    h.run();
+    let fixed = text(&h);
+    assert_eq!(fixed.matches("world").count(), 1, "{fixed}");
+    assert_eq!(fixed.matches("wrold").count(), 59);
+
+    // Kept in one's own dictionary: no longer a mistake.
+    right_click(&mut h, area.min.x + 330.0);
+    h.get_by_label("Add “wrold” to dictionary").click();
+    h.run();
+    h.get_by_label_contains("added to your dictionary");
+    assert!(vyron_ui::spell::mistakes(&line, &[], vyron_core::Language::PlainText).is_empty());
+
+    // An obvious typo fixed as one types, and Undo brings it back.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(fixed.len(), false);
+    h.get_by_role_and_label(Role::MultilineTextInput, "notes.txt")
+        .focus();
+    h.event(Event::Text("I recieve".into()));
+    h.event(Event::Text(" ".into()));
+    h.run();
+    assert!(text(&h).ends_with("\nI receive "), "{}", text(&h));
+    h.get_by_label_contains("corrected to");
+
+    // Off: nothing changes as one types.
+    h.state_mut().run(CommandId::ToggleSpellCheck);
+    h.run();
+    assert!(!h.state().settings().editor.spell_check);
+    h.event(Event::Text("teh".into()));
+    h.event(Event::Text(" ".into()));
+    h.run();
+    assert!(text(&h).ends_with("I receive teh "), "{}", text(&h));
+}
+
+#[test]
+fn security_toolkit_has_a_title_for_every_finding() {
+    for strings in [
+        &vyron_core::i18n::FR,
+        &vyron_core::i18n::EN,
+        &vyron_core::i18n::ES,
+    ] {
+        for id in vyron_insight::toolkit::IDS {
+            let (title, advice) = vyron_ui::security_toolkit::texts(strings, id);
+            assert!(!title.is_empty(), "{id}");
+            let good = id.ends_with("_ok") || ["tls_trusted", "tls_valid"].contains(&id);
+            assert!(good || advice.len() > 40, "{id}");
+        }
+        for w in vyron_insight::toolkit::PASSWORD_WARNINGS {
+            assert!(
+                !vyron_ui::security_toolkit::warning_text(strings, w).is_empty(),
+                "{w}"
+            );
+        }
+    }
+    let t = &vyron_core::i18n::EN;
+    assert_eq!(
+        vyron_ui::security_toolkit::duration_text(t, 0.2),
+        "instantly"
+    );
+    assert_eq!(
+        vyron_ui::security_toolkit::duration_text(t, 7200.0),
+        "2 hours"
+    );
+    assert_eq!(
+        vyron_ui::security_toolkit::duration_text(t, 1e30),
+        "centuries"
+    );
+}
+
+#[test]
+fn security_toolkit_scans_measures_and_recognises() {
+    // A service of this computer, that says what it is.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            use std::io::Write;
+            let _ = s.write_all(b"220 demo-ftpd ready\r\n");
+        }
+    });
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    h.get_by_label("Security Toolkit");
+    // A machine elsewhere waits for the user to say it is theirs.
+    h.state_mut().security_toolkit.target = "server.example.com".into();
+    h.run();
+    h.get_by_label_contains("This site is mine");
+    assert!(!h.state().security_toolkit.may_scan());
+    h.state_mut().security_toolkit.allowed = true;
+    assert!(h.state().security_toolkit.may_scan());
+    h.state_mut().security_toolkit.allowed = false;
+    // This computer: no question asked.
+    h.state_mut().security_toolkit.target = "127.0.0.1".into();
+    h.state_mut().security_toolkit.ports = format!("{port},1");
+    h.run();
+    assert!(h.state().security_toolkit.may_scan());
+    h.get_by_label(&format!("{}  Scan", vyron_ui::icons::SHIELD))
+        .click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().security_toolkit.scanning()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(2);
+    let open = &h.state().security_toolkit.open_ports;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].port, port);
+    h.get_by_label("220 demo-ftpd ready");
+    h.get_by_label_contains("1 open ports out of 2 tried");
+
+    // A password measured, never kept.
+    h.get_by_label("Passwords").click();
+    h.run();
+    h.state_mut().security_toolkit.password = "Soleil2024".into();
+    h.run();
+    h.get_by_label("Very weak");
+    h.get_by_label_contains("Contains a year");
+    h.get_by_label("Password").click();
+    h.run();
+    let made = h.state().security_toolkit.generated.clone();
+    assert_eq!(made.chars().count(), 20);
+    h.get_by_label("Measure").click();
+    h.run();
+    h.get_by_label("Very strong");
+
+    // Hashes recognised, checksums compared.
+    h.get_by_label("Hashes").click();
+    h.run();
+    h.state_mut().security_toolkit.hash = "5f4dcc3b5aa765d61d8327deb882cf99".into();
+    h.run();
+    h.get_by_label("MD5");
+    h.get_by_label_contains("never for passwords");
+    h.state_mut().security_toolkit.sums =
+        Some((String::new(), vyron_insight::toolkit::hashes::sums(b"abc")));
+    h.state_mut().security_toolkit.expected =
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into();
+    h.run();
+    h.get_by_label_contains("Matches (SHA-256)");
+
+    // The tools can be turned off.
+    h.state_mut()
+        .change_settings(|s| s.layout.security_tools = false);
+    h.state_mut().security_toolkit.open = false;
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run_steps(2);
+    assert!(!h.state().security_toolkit.open);
+}
+
+#[test]
+fn the_language_and_the_model_are_chosen_at_first_sight() {
+    let mut h = harness(Options::default(), vec![]);
+    // The model that helps: free by default, one click from its settings.
+    h.get_by_label_contains("AI: Pollinations · free");
+    h.get_by_label("Español").click();
+    h.run();
+    assert_eq!(h.state().settings().locale(), Locale::Es);
+    h.get_by_label_contains("IA: Pollinations · gratis");
+    h.get_by_label("Français").click();
+    h.run();
+    assert_eq!(h.state().settings().locale(), Locale::Fr);
+    h.get_by_label_contains("IA : Pollinations · gratuit")
+        .click();
+    h.run();
+    assert!(
+        !h.query_all_by_label("Fournisseur")
+            .collect::<Vec<_>>()
+            .is_empty()
+    );
+    // In a document: the status bar says both, and changes the language.
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("New File").click();
+    h.run();
+    h.get_by_label(&format!("{}  Pollinations", vyron_ui::icons::SPARKLE));
+    h.get_by_label(&format!("{}  EN", vyron_ui::icons::GLOBE))
+        .click();
+    h.run();
+    h.get_by_label("Español").click();
+    h.run();
+    assert_eq!(h.state().settings().locale(), Locale::Es);
+}

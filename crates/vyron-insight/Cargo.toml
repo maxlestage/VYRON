@@ -25,6 +25,12 @@ md-5.workspace = true
 sha1.workspace = true
 sha2.workspace = true
 png.workspace = true
+spellbook.workspace = true
+flate2.workspace = true
+rustls.workspace = true
+rustls-platform-verifier.workspace = true
+x509-parser.workspace = true
+getrandom.workspace = true
 
 [lints]
 workspace = true

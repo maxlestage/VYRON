@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 176],
+    pub commands: [&'static str; 179],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -823,6 +823,368 @@ pub struct Strings {
     pub detect_indentation: &'static str,
     /// Settings: what detecting the indentation does.
     pub d_detect_indentation: &'static str,
+    /// The model that helps; {} is the provider.
+    pub wl_ai: &'static str,
+    /// Hover of the AI chip.
+    pub wl_ai_hint: &'static str,
+    /// A word added to one's own dictionary; {} is the word.
+    pub sp_added: &'static str,
+    /// The spell checker turned on.
+    pub sp_on: &'static str,
+    /// The spell checker turned off.
+    pub sp_off: &'static str,
+    /// A typo fixed while typing; {} the word typed, {} what it became.
+    pub sp_corrected: &'static str,
+    /// Menu item: add a word to one's own dictionary; {} is the word.
+    pub sp_add: &'static str,
+    /// No suggestion for a word spelled wrong.
+    pub sp_no_suggestion: &'static str,
+    /// The AI instruction to proofread.
+    pub ax_proofread: &'static str,
+    /// Setting label.
+    pub l_spell_check: &'static str,
+    /// Setting description.
+    pub d_spell_check: &'static str,
+    /// Setting label.
+    pub l_spell_languages: &'static str,
+    /// Setting description.
+    pub d_spell_languages: &'static str,
+    /// Setting label.
+    pub l_autocorrect: &'static str,
+    /// Window title.
+    pub tk_title: &'static str,
+    /// Window subtitle.
+    pub tk_subtitle: &'static str,
+    /// Tab.
+    pub tk_tab_ports: &'static str,
+    /// Tab.
+    pub tk_tab_tls: &'static str,
+    /// Tab.
+    pub tk_tab_dns: &'static str,
+    /// Tab.
+    pub tk_tab_subdomains: &'static str,
+    /// Tab.
+    pub tk_tab_passwords: &'static str,
+    /// Tab.
+    pub tk_tab_hashes: &'static str,
+    /// Intro of the ports tab.
+    pub tk_ports_intro: &'static str,
+    /// Hint of the host field.
+    pub tk_host_hint: &'static str,
+    /// Label.
+    pub tk_ports: &'static str,
+    /// Hover of the ports field.
+    pub tk_ports_hint: &'static str,
+    /// The ports cannot be read.
+    pub tk_bad_ports: &'static str,
+    /// Button.
+    pub tk_scan: &'static str,
+    /// Progress; {} tried, {} in all.
+    pub tk_scanning: &'static str,
+    /// Summary; {} open, {} tried.
+    pub tk_open_ports: &'static str,
+    /// No open port.
+    pub tk_no_open: &'static str,
+    /// {} is a host that has no address.
+    pub tk_unknown_host: &'static str,
+    /// The host typed is not one.
+    pub tk_invalid_target: &'static str,
+    /// Level.
+    pub tk_bad: &'static str,
+    /// Level.
+    pub tk_warn: &'static str,
+    /// Level.
+    pub tk_good: &'static str,
+    /// Button.
+    pub tk_ai: &'static str,
+    /// AI instruction.
+    pub tk_ai_system: &'static str,
+    /// Finding.
+    pub tk_p_telnet: &'static str,
+    /// Advice.
+    pub tk_pa_telnet: &'static str,
+    /// Finding.
+    pub tk_p_ftp: &'static str,
+    /// Advice.
+    pub tk_pa_ftp: &'static str,
+    /// Finding.
+    pub tk_p_smb: &'static str,
+    /// Advice.
+    pub tk_pa_smb: &'static str,
+    /// Finding.
+    pub tk_p_vnc: &'static str,
+    /// Advice.
+    pub tk_pa_vnc: &'static str,
+    /// Finding.
+    pub tk_p_docker: &'static str,
+    /// Advice.
+    pub tk_pa_docker: &'static str,
+    /// Finding.
+    pub tk_p_database: &'static str,
+    /// Advice.
+    pub tk_pa_database: &'static str,
+    /// Finding.
+    pub tk_p_remote_desktop: &'static str,
+    /// Advice.
+    pub tk_pa_remote_desktop: &'static str,
+    /// Finding.
+    pub tk_p_cluster: &'static str,
+    /// Advice.
+    pub tk_pa_cluster: &'static str,
+    /// Finding.
+    pub tk_p_internal: &'static str,
+    /// Advice.
+    pub tk_pa_internal: &'static str,
+    /// Finding.
+    pub tk_p_mail_clear: &'static str,
+    /// Advice.
+    pub tk_pa_mail_clear: &'static str,
+    /// Finding.
+    pub tk_p_http: &'static str,
+    /// Advice.
+    pub tk_pa_http: &'static str,
+    /// Finding.
+    pub tk_p_ssh: &'static str,
+    /// Advice.
+    pub tk_pa_ssh: &'static str,
+    /// Finding.
+    pub tk_p_dev: &'static str,
+    /// Advice.
+    pub tk_pa_dev: &'static str,
+    /// Intro of the TLS tab.
+    pub tk_tls_intro: &'static str,
+    /// Hint.
+    pub tk_server_hint: &'static str,
+    /// Button.
+    pub tk_check: &'static str,
+    /// Label.
+    pub tk_protocol: &'static str,
+    /// A version is accepted.
+    pub tk_accepted: &'static str,
+    /// A version is refused.
+    pub tk_refused: &'static str,
+    /// Label.
+    pub tk_chain: &'static str,
+    /// {} is the issuer.
+    pub tk_issued_by: &'static str,
+    /// Label.
+    pub tk_valid_until: &'static str,
+    /// Finding.
+    pub tk_tls_untrusted: &'static str,
+    /// Advice.
+    pub tk_tlsa_untrusted: &'static str,
+    /// Finding.
+    pub tk_tls_trusted: &'static str,
+    /// Finding.
+    pub tk_tls_expired: &'static str,
+    /// Advice.
+    pub tk_tlsa_expired: &'static str,
+    /// Finding.
+    pub tk_tls_expiring: &'static str,
+    /// Finding.
+    pub tk_tls_valid: &'static str,
+    /// Finding.
+    pub tk_tls_not_yet: &'static str,
+    /// Advice.
+    pub tk_tlsa_not_yet: &'static str,
+    /// Finding.
+    pub tk_tls_weak_key: &'static str,
+    /// Advice.
+    pub tk_tlsa_weak_key: &'static str,
+    /// Finding.
+    pub tk_tls_weak_signature: &'static str,
+    /// Advice.
+    pub tk_tlsa_weak_signature: &'static str,
+    /// Finding.
+    pub tk_tls_self_signed: &'static str,
+    /// Advice.
+    pub tk_tlsa_self_signed: &'static str,
+    /// Finding.
+    pub tk_tls_old_versions: &'static str,
+    /// Advice.
+    pub tk_tlsa_old_versions: &'static str,
+    /// Finding.
+    pub tk_tls_no_13: &'static str,
+    /// Advice.
+    pub tk_tlsa_no_13: &'static str,
+    /// Intro of the DNS tab.
+    pub tk_dns_intro: &'static str,
+    /// Hint.
+    pub tk_domain_hint: &'static str,
+    /// Finding.
+    pub tk_dns_no_mx: &'static str,
+    /// Advice.
+    pub tk_dnsa_no_mx: &'static str,
+    /// Finding.
+    pub tk_spf_missing: &'static str,
+    /// Advice.
+    pub tk_spfa_missing: &'static str,
+    /// Finding.
+    pub tk_spf_ok: &'static str,
+    /// Finding.
+    pub tk_spf_soft: &'static str,
+    /// Advice.
+    pub tk_spfa_soft: &'static str,
+    /// Finding.
+    pub tk_spf_open: &'static str,
+    /// Advice.
+    pub tk_spfa_open: &'static str,
+    /// Finding.
+    pub tk_spf_lookups: &'static str,
+    /// Advice.
+    pub tk_spfa_lookups: &'static str,
+    /// Finding.
+    pub tk_spf_many: &'static str,
+    /// Advice.
+    pub tk_spfa_many: &'static str,
+    /// Finding.
+    pub tk_dmarc_missing: &'static str,
+    /// Advice.
+    pub tk_dmarca_missing: &'static str,
+    /// Finding.
+    pub tk_dmarc_ok: &'static str,
+    /// Finding.
+    pub tk_dmarc_none: &'static str,
+    /// Advice.
+    pub tk_dmarca_none: &'static str,
+    /// Finding.
+    pub tk_dmarc_no_reports: &'static str,
+    /// Advice.
+    pub tk_dmarca_no_reports: &'static str,
+    /// Finding.
+    pub tk_dkim_unknown: &'static str,
+    /// Advice.
+    pub tk_dkima_unknown: &'static str,
+    /// Finding.
+    pub tk_dkim_ok: &'static str,
+    /// Finding.
+    pub tk_mta_sts_missing: &'static str,
+    /// Advice.
+    pub tk_mta_stsa_missing: &'static str,
+    /// Finding.
+    pub tk_caa_missing: &'static str,
+    /// Advice.
+    pub tk_caaa_missing: &'static str,
+    /// Finding.
+    pub tk_caa_ok: &'static str,
+    /// Finding.
+    pub tk_dnssec_ok: &'static str,
+    /// Finding.
+    pub tk_dnssec_off: &'static str,
+    /// Advice.
+    pub tk_dnsseca_off: &'static str,
+    /// Intro of the subdomains tab.
+    pub tk_names_intro: &'static str,
+    /// Button.
+    pub tk_find: &'static str,
+    /// Progress.
+    pub tk_searching: &'static str,
+    /// {} names, {} still answering.
+    pub tk_found_names: &'static str,
+    /// Chip.
+    pub tk_live: &'static str,
+    /// Chip.
+    pub tk_gone: &'static str,
+    /// Intro of the passwords tab.
+    pub tk_pw_intro: &'static str,
+    /// Hint.
+    pub tk_pw_hint: &'static str,
+    /// Checkbox.
+    pub tk_show: &'static str,
+    /// Button.
+    pub tk_pwned_check: &'static str,
+    /// Hover.
+    pub tk_pwned_privacy: &'static str,
+    /// {} is how many times.
+    pub tk_pwned: &'static str,
+    /// Not leaked.
+    pub tk_not_pwned: &'static str,
+    /// Score.
+    pub tk_score_0: &'static str,
+    /// Score.
+    pub tk_score_1: &'static str,
+    /// Score.
+    pub tk_score_2: &'static str,
+    /// Score.
+    pub tk_score_3: &'static str,
+    /// Score.
+    pub tk_score_4: &'static str,
+    /// {} bits of entropy.
+    pub tk_bits: &'static str,
+    /// {} is a duration.
+    pub tk_offline: &'static str,
+    /// {} is a duration.
+    pub tk_online: &'static str,
+    /// Duration.
+    pub tk_instant: &'static str,
+    /// {} seconds.
+    pub tk_seconds: &'static str,
+    /// {} minutes.
+    pub tk_minutes: &'static str,
+    /// {} hours.
+    pub tk_hours: &'static str,
+    /// {} days.
+    pub tk_days: &'static str,
+    /// {} years.
+    pub tk_years: &'static str,
+    /// Duration.
+    pub tk_centuries: &'static str,
+    /// Warning.
+    pub tk_pw_short: &'static str,
+    /// Warning.
+    pub tk_pw_common: &'static str,
+    /// Warning.
+    pub tk_pw_word_digits: &'static str,
+    /// Warning.
+    pub tk_pw_sequence: &'static str,
+    /// Warning.
+    pub tk_pw_repeat: &'static str,
+    /// Warning.
+    pub tk_pw_date: &'static str,
+    /// Warning.
+    pub tk_pw_one_kind: &'static str,
+    /// Title.
+    pub tk_generate_title: &'static str,
+    /// Label.
+    pub tk_length: &'static str,
+    /// Checkbox.
+    pub tk_symbols: &'static str,
+    /// Button.
+    pub tk_generate: &'static str,
+    /// Button.
+    pub tk_passphrase: &'static str,
+    /// Hover.
+    pub tk_copy: &'static str,
+    /// Button.
+    pub tk_measure: &'static str,
+    /// Intro of the hashes tab.
+    pub tk_hash_intro: &'static str,
+    /// Hint.
+    pub tk_hash_hint: &'static str,
+    /// Not recognised.
+    pub tk_hash_unknown: &'static str,
+    /// Advice.
+    pub tk_hash_strong: &'static str,
+    /// Advice.
+    pub tk_hash_weak: &'static str,
+    /// Advice.
+    pub tk_hash_jwt: &'static str,
+    /// Title.
+    pub tk_sums_title: &'static str,
+    /// Button.
+    pub tk_choose_file: &'static str,
+    /// Hint.
+    pub tk_sum_text_hint: &'static str,
+    /// Hint.
+    pub tk_expected_hint: &'static str,
+    /// {} is the algorithm.
+    pub tk_match: &'static str,
+    /// No match.
+    pub tk_no_match: &'static str,
+    /// Guide.
+    pub gi_security_toolkit: &'static str,
+    /// Setting description.
+    pub d_autocorrect: &'static str,
     /// Guide: Model Studio.
     pub gi_model_studio: &'static str,
     /// Model Studio title.
@@ -4478,11 +4840,14 @@ pub static FR: Strings = Strings {
         "Security Lab : auditer son site web, simplement",
         "Game Studio : créer et faire vivre un jeu vidéo",
         "Model Studio : créer, entraîner et vérifier des modèles d'IA",
+        "Security Toolkit : ports, TLS, DNS et mots de passe",
         "IA : expliquer ce code",
         "IA : documenter ce code",
         "IA : écrire les tests de ce code",
         "IA : rendre ce code plus rapide",
         "IA : simplifier ce code",
+        "IA : corriger l'orthographe et la grammaire",
+        "Activer ou désactiver le correcteur orthographique",
         "IA : écrire le message de commit",
         "AI Shell : une phrase devient une commande",
         "AI Review : la relecture IA de vos changements",
@@ -4655,7 +5020,7 @@ pub static FR: Strings = Strings {
     gt_comfort: "Confort",
     gt_all: "Tous les raccourcis",
     gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un, un clic droit crée, renomme ou met à la corbeille. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez.",
-    gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez.",
+    gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez. Les fautes d'orthographe de la prose sont soulignées en français, anglais et espagnol : clic droit pour les suggestions.",
     gi_carets: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur.
 
 À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne.",
@@ -4975,6 +5340,187 @@ Alt+Maj+glisser : sélection en colonne
     d_insert_spaces: "Tab insère des espaces plutôt qu'une tabulation.",
     detect_indentation: "Détecter l'indentation",
     d_detect_indentation: "Chaque fichier ouvert garde son indentation (tabulations ou espaces, et combien), lue dans ses lignes, plutôt que les deux réglages ci-dessus.",
+    wl_ai: "IA : {}",
+    wl_ai_hint: "Le modèle qui vous aide partout dans VYRON : gratuit et sans clé par défaut. Cliquez pour en choisir un autre, local (Ollama, LM Studio) ou payant (OpenAI, Anthropic, Mistral…).",
+    sp_added: "« {} » ajouté à votre dictionnaire.",
+    sp_on: "Correcteur orthographique activé.",
+    sp_off: "Correcteur orthographique désactivé.",
+    sp_corrected: "« {} » corrigé en « {} ».",
+    sp_add: "Ajouter « {} » au dictionnaire",
+    sp_no_suggestion: "Aucune suggestion",
+    ax_proofread: "Corrigez l'orthographe, la grammaire et la ponctuation du texte (prose, commentaires et phrases seulement), dans sa propre langue (français, anglais, espagnol…). Ne touchez ni au code, ni au sens, ni au ton.",
+    l_spell_check: "Correcteur orthographique",
+    d_spell_check: "Souligne les mots mal orthographiés de la prose : fichiers Markdown et texte, commentaires et phrases du code. Clic droit pour les suggestions.",
+    l_spell_languages: "Langues du correcteur",
+    d_spell_languages: "Aucune cochée : la langue de l'interface et l'anglais. Un mot juste dans l'une des langues cochées est accepté.",
+    l_autocorrect: "Correction automatique",
+    tk_title: "Security Toolkit",
+    tk_subtitle: "Les outils d'une distribution de sécurité, simples et défensifs",
+    tk_tab_ports: "Ports",
+    tk_tab_tls: "HTTPS / TLS",
+    tk_tab_dns: "DNS et e-mail",
+    tk_tab_subdomains: "Sous-domaines",
+    tk_tab_passwords: "Mots de passe",
+    tk_tab_hashes: "Empreintes",
+    tk_ports_intro: "Quels ports de votre machine ou de votre serveur répondent depuis le réseau, le service derrière chacun et ce qu'il dit de lui-même, et ceux qui ne devraient pas être joignables. Des connexions TCP complètes, quelques-unes à la fois : comme le scan de base des outils habituels, sans rien de plus.",
+    tk_host_hint: "machine ou adresse : localhost, 192.168.1.20, mon-serveur.fr",
+    tk_ports: "Ports",
+    tk_ports_hint: "top (les 100 plus courants), 1-1024, 22,80,443, ou un mélange : top,8443. Au plus 5000.",
+    tk_bad_ports: "Ports illisibles : top, 1-1024 ou 22,80,443 (5000 au plus).",
+    tk_scan: "Scanner",
+    tk_scanning: "{} / {} ports essayés…",
+    tk_open_ports: "{} ports ouverts sur {} essayés",
+    tk_no_open: "Aucun port ouvert parmi ceux essayés.",
+    tk_unknown_host: "« {} » n'a pas d'adresse : vérifiez le nom.",
+    tk_invalid_target: "Ce n'est pas un nom de machine ou une adresse.",
+    tk_bad: "À corriger",
+    tk_warn: "À vérifier",
+    tk_good: "Bon",
+    tk_ai: "Expliquer et corriger avec l'IA",
+    tk_ai_system: "Vous êtes un expert en sécurité défensive qui aide un administrateur à protéger ses propres machines, serveurs et domaines. On vous donne ce qu'un outil de vérification a trouvé (ports ouverts, configuration TLS, DNS et e-mail, sous-domaines). Expliquez en Markdown, du plus urgent au moins urgent, ce que chaque point expose et comment le corriger concrètement : pare-feu (ufw, firewalld, nftables, groupes de sécurité du cloud), configuration des services (nginx, Apache, OpenSSH, Postfix, bases de données), enregistrements DNS prêts à copier. Restez défensif : ne donnez jamais de charge d'attaque, d'exploit ni d'étapes pour s'introduire. Répondez en français.",
+    tk_p_telnet: "Telnet ouvert",
+    tk_pa_telnet: "Telnet envoie tout en clair, mots de passe compris. Arrêtez-le et utilisez SSH à la place.",
+    tk_p_ftp: "FTP ouvert",
+    tk_pa_ftp: "FTP transmet identifiants et fichiers en clair. Passez à SFTP (avec SSH) ou FTPS, et désactivez l'accès anonyme.",
+    tk_p_smb: "Partage Windows (SMB) joignable",
+    tk_pa_smb: "SMB n'a rien à faire sur Internet : c'est la porte d'entrée de nombreux rançongiciels. Fermez 139 et 445 au pare-feu, gardez-les pour le réseau local, désactivez SMBv1.",
+    tk_p_vnc: "Bureau à distance VNC joignable",
+    tk_pa_vnc: "VNC est souvent mal chiffré et faiblement protégé. Fermez-le au pare-feu et passez par un VPN ou un tunnel SSH.",
+    tk_p_docker: "API Docker sans chiffrement",
+    tk_pa_docker: "Le port 2375 donne le contrôle total de la machine à qui le joint. Fermez-le ; si l'accès distant est nécessaire, utilisez 2376 avec TLS et certificats clients, ou un contexte SSH.",
+    tk_p_database: "Base de données joignable depuis le réseau",
+    tk_pa_database: "Une base de données ne devrait écouter que sur localhost ou un réseau privé. Liez-la à 127.0.0.1 (bind-address, listen_addresses, bind), fermez le port au pare-feu et exigez un mot de passe et TLS.",
+    tk_p_remote_desktop: "Bureau à distance Windows joignable",
+    tk_pa_remote_desktop: "RDP et WinRM exposés attirent les essais de mots de passe en masse. Placez-les derrière un VPN ou une passerelle, activez NLA et le verrouillage de compte.",
+    tk_p_cluster: "Service d'infrastructure joignable",
+    tk_pa_cluster: "API Kubernetes, kubelet, etcd, Consul ou Vault : exposés, ils donnent les clés de l'infrastructure. Limitez-les au réseau interne et exigez une authentification forte.",
+    tk_p_internal: "Service réservé au réseau interne",
+    tk_pa_internal: "RPC, LDAP, NFS, SNMP, rsync, X11 ou AJP n'ont pas à être joignables de l'extérieur. Fermez-les au pare-feu ou liez-les à l'interface interne.",
+    tk_p_mail_clear: "Messagerie sans chiffrement",
+    tk_pa_mail_clear: "Vérifiez que STARTTLS est proposé et exigé pour l'authentification, et préférez les ports chiffrés (465, 587, 993, 995).",
+    tk_p_http: "HTTP sans chiffrement",
+    tk_pa_http: "Normal s'il ne fait que rediriger vers HTTPS. Sinon, redirigez tout vers HTTPS et ajoutez HSTS (voir Web Security Check).",
+    tk_p_ssh: "SSH ouvert",
+    tk_pa_ssh: "Bien, s'il est bien réglé : connexion par clés seulement (PasswordAuthentication no), pas de connexion root, fail2ban ou équivalent, version à jour.",
+    tk_p_dev: "Serveur de développement ou console d'administration joignable",
+    tk_pa_dev: "Les serveurs de développement et les consoles (Jupyter, Kibana, RabbitMQ…) ne sont pas faits pour être publics. Liez-les à 127.0.0.1 ou protégez-les par une authentification et un pare-feu.",
+    tk_tls_intro: "Comment le HTTPS (ou tout TLS) de votre serveur est réglé : certificat reconnu et jusqu'à quand, chaîne, clé et signature, versions du protocole acceptées (les anciennes aussi), protocole et chiffrement négociés. Ajoutez :port pour un autre port que 443.",
+    tk_server_hint: "serveur : example.com, mail.example.com:993",
+    tk_check: "Vérifier",
+    tk_protocol: "Protocole négocié",
+    tk_accepted: "acceptée",
+    tk_refused: "refusée",
+    tk_chain: "Chaîne de certificats",
+    tk_issued_by: "Émis par {}",
+    tk_valid_until: "Valide jusqu'au",
+    tk_tls_untrusted: "Certificat non reconnu",
+    tk_tlsa_untrusted: "Les navigateurs afficheront une alerte. Utilisez un certificat d'une autorité reconnue (Let's Encrypt est gratuit), pour le bon nom, et envoyez la chaîne complète (fullchain).",
+    tk_tls_trusted: "Certificat reconnu",
+    tk_tls_expired: "Certificat expiré",
+    tk_tlsa_expired: "Renouvelez-le et automatisez le renouvellement (certbot, acme.sh, Caddy, Traefik) ; le nombre est en jours.",
+    tk_tls_expiring: "Certificat bientôt expiré",
+    tk_tls_valid: "Certificat valide (jours restants)",
+    tk_tls_not_yet: "Certificat pas encore valide",
+    tk_tlsa_not_yet: "Sa date de début est dans le futur : vérifiez l'horloge du serveur et la date d'émission.",
+    tk_tls_weak_key: "Clé trop faible",
+    tk_tlsa_weak_key: "Une clé RSA de moins de 2048 bits (ou EC de moins de 256) se casse. Générez une nouvelle clé (ECDSA P-256 ou RSA 3072) et un nouveau certificat.",
+    tk_tls_weak_signature: "Signature SHA-1 ou MD5",
+    tk_tlsa_weak_signature: "Ces signatures peuvent être falsifiées. Faites réémettre le certificat avec SHA-256 ou mieux.",
+    tk_tls_self_signed: "Certificat auto-signé",
+    tk_tlsa_self_signed: "Acceptable en développement, pas en production : personne ne peut vérifier que le serveur est le bon. Utilisez une autorité reconnue.",
+    tk_tls_old_versions: "Anciennes versions de TLS acceptées",
+    tk_tlsa_old_versions: "TLS 1.0 et 1.1 sont obsolètes et vulnérables. N'acceptez que TLS 1.2 et 1.3 (nginx : ssl_protocols TLSv1.2 TLSv1.3;).",
+    tk_tls_no_13: "TLS 1.3 non pris en charge",
+    tk_tlsa_no_13: "TLS 1.3 est plus rapide et plus sûr. Activez-le : il suffit en général d'une version récente d'OpenSSL et du serveur web.",
+    tk_dns_intro: "Ce que dit le DNS de votre domaine, et si quelqu'un peut envoyer des e-mails en son nom : adresses, serveurs de noms et de messagerie, SPF, DMARC, DKIM, CAA, MTA-STS, et si les réponses sont signées (DNSSEC). Demandé à des résolveurs publics en HTTPS.",
+    tk_domain_hint: "domaine : example.com",
+    tk_dns_no_mx: "Le domaine ne reçoit pas d'e-mail",
+    tk_dnsa_no_mx: "S'il n'envoie pas non plus d'e-mail, dites-le pour qu'on ne puisse pas l'usurper : « v=spf1 -all » et « v=DMARC1; p=reject; ».",
+    tk_spf_missing: "Pas d'enregistrement SPF",
+    tk_spfa_missing: "Sans SPF, n'importe quel serveur peut envoyer des e-mails en votre nom. Ajoutez un TXT « v=spf1 include:<votre fournisseur> -all ».",
+    tk_spf_ok: "SPF strict",
+    tk_spf_soft: "SPF permissif (~all)",
+    tk_spfa_soft: "« ~all » marque les faux comme suspects sans les refuser. Une fois DMARC en place et vos expéditeurs listés, passez à « -all ».",
+    tk_spf_open: "SPF ouvert à tous",
+    tk_spfa_open: "« +all », « ?all » ou aucun « all » : SPF ne protège rien. Terminez l'enregistrement par « -all » (ou « ~all » le temps de vérifier).",
+    tk_spf_lookups: "SPF dépasse 10 requêtes DNS",
+    tk_spfa_lookups: "Au-delà de 10 include/a/mx, SPF échoue et vos vrais e-mails peuvent être rejetés. Retirez les fournisseurs inutiles ou remplacez des include par des plages ip4/ip6.",
+    tk_spf_many: "Plusieurs enregistrements SPF",
+    tk_spfa_many: "Un domaine ne doit avoir qu'un seul SPF, sinon il est ignoré. Fusionnez-les en un seul.",
+    tk_dmarc_missing: "Pas de DMARC",
+    tk_dmarca_missing: "DMARC dit aux messageries quoi faire des faux. Commencez par un TXT sur _dmarc : « v=DMARC1; p=none; rua=mailto:dmarc@votre-domaine », puis passez à quarantine puis reject.",
+    tk_dmarc_ok: "DMARC appliqué",
+    tk_dmarc_none: "DMARC en observation seulement",
+    tk_dmarca_none: "« p=none » observe sans protéger. Une fois les rapports propres, passez à « p=quarantine » puis « p=reject ».",
+    tk_dmarc_no_reports: "DMARC sans rapports",
+    tk_dmarca_no_reports: "Ajoutez « rua=mailto:… » pour recevoir les rapports et voir qui envoie en votre nom.",
+    tk_dkim_unknown: "Aucune clé DKIM trouvée",
+    tk_dkima_unknown: "Aucune des clés aux noms courants n'existe. Si votre fournisseur en utilise un autre, c'est peut-être bon ; sinon activez la signature DKIM chez lui.",
+    tk_dkim_ok: "Clés DKIM trouvées",
+    tk_mta_sts_missing: "Pas de MTA-STS",
+    tk_mta_stsa_missing: "MTA-STS oblige les autres serveurs à vous écrire en TLS, sans possibilité de rétrogradation. Utile si vous recevez des e-mails sensibles.",
+    tk_caa_missing: "Pas d'enregistrement CAA",
+    tk_caaa_missing: "CAA dit quelles autorités ont le droit d'émettre vos certificats. Ajoutez par exemple « 0 issue \"letsencrypt.org\" ».",
+    tk_caa_ok: "CAA en place",
+    tk_dnssec_ok: "Réponses signées (DNSSEC)",
+    tk_dnssec_off: "DNSSEC désactivé",
+    tk_dnsseca_off: "Sans DNSSEC, des réponses DNS falsifiées peuvent détourner vos visiteurs. Activez-le chez votre registraire et votre hébergeur DNS (souvent un seul bouton).",
+    tk_names_intro: "Les noms sous votre domaine que les journaux publics de certificats (Certificate Transparency) dévoilent : chaque certificat émis y est écrit, lisible par tous. Serveurs de test oubliés, anciennes pages d'administration : ce qu'un attaquant listerait en premier, listé pour vous en premier, avec ceux qui répondent encore.",
+    tk_find: "Chercher",
+    tk_searching: "Lecture des journaux de certificats…",
+    tk_found_names: "{} noms, dont {} répondent encore",
+    tk_live: "répond",
+    tk_gone: "sans adresse",
+    tk_pw_intro: "La force d'un mot de passe, estimée d'après ce que les programmes de devinette essaient en premier, et s'il a déjà fuité. Il reste en mémoire, n'est jamais enregistré ni envoyé à l'IA, et seuls les 5 premiers caractères de son empreinte SHA-1 quittent l'ordinateur (Have I Been Pwned, k-anonymat).",
+    tk_pw_hint: "mot de passe à mesurer",
+    tk_show: "Afficher",
+    tk_pwned_check: "A-t-il fuité ?",
+    tk_pwned_privacy: "Seuls les 5 premiers caractères de son SHA-1 sont envoyés : le mot de passe ne quitte jamais l'ordinateur.",
+    tk_pwned: "Trouvé {} fois dans des fuites : ne l'utilisez plus nulle part.",
+    tk_not_pwned: "Absent des fuites connues.",
+    tk_score_0: "Très faible",
+    tk_score_1: "Faible",
+    tk_score_2: "Moyen",
+    tk_score_3: "Fort",
+    tk_score_4: "Très fort",
+    tk_bits: "≈ {} bits d'entropie",
+    tk_offline: "Deviné hors ligne (hachage rapide, carte graphique) : {}",
+    tk_online: "Deviné en ligne (10 essais par seconde) : {}",
+    tk_instant: "immédiatement",
+    tk_seconds: "{} secondes",
+    tk_minutes: "{} minutes",
+    tk_hours: "{} heures",
+    tk_days: "{} jours",
+    tk_years: "{} ans",
+    tk_centuries: "des siècles",
+    tk_pw_short: "Trop court : visez 14 caractères ou plus.",
+    tk_pw_common: "Mot de passe courant, essayé en premier (même avec des chiffres ou des @ à la place des a).",
+    tk_pw_word_digits: "Un mot suivi de chiffres : c'est le premier motif essayé.",
+    tk_pw_sequence: "Contient une suite (abcd, 1234, azerty).",
+    tk_pw_repeat: "Des caractères répétés.",
+    tk_pw_date: "Contient une année : les dates sont essayées tôt.",
+    tk_pw_one_kind: "Une seule sorte de caractères : mélangez, ou allongez.",
+    tk_generate_title: "Générer",
+    tk_length: "Longueur",
+    tk_symbols: "Symboles",
+    tk_generate: "Mot de passe",
+    tk_passphrase: "Phrase de passe",
+    tk_copy: "Copier",
+    tk_measure: "Mesurer",
+    tk_hash_intro: "Le type d'une empreinte (hash) et si elle convient pour stocker des mots de passe, puis les sommes de contrôle d'un fichier ou d'un texte, comparées à celle attendue (pour vérifier un téléchargement).",
+    tk_hash_hint: "collez une empreinte : 5f4dcc3b…, $2b$12$…, $argon2id$…",
+    tk_hash_unknown: "Format non reconnu.",
+    tk_hash_strong: "Lent et salé : fait pour stocker des mots de passe. Gardez un coût suffisant (bcrypt 12+, Argon2id).",
+    tk_hash_weak: "Rapide et sans sel : très bien pour vérifier un fichier, à proscrire pour des mots de passe (des milliards d'essais par seconde). Utilisez Argon2id ou bcrypt.",
+    tk_hash_jwt: "C'est un jeton JWT, pas une empreinte : ouvrez-le dans le Decoder pour lire son contenu et vérifier son algorithme.",
+    tk_sums_title: "Sommes de contrôle",
+    tk_choose_file: "Choisir un fichier…",
+    tk_sum_text_hint: "ou tapez un texte",
+    tk_expected_hint: "somme attendue (collez celle du site de téléchargement)",
+    tk_match: "Identique ({}) : le fichier est intact.",
+    tk_no_match: "Aucune somme ne correspond : fichier modifié ou corrompu, ne l'utilisez pas.",
+    gi_security_toolkit: "Security Toolkit réunit les outils de tous les jours d'une distribution de sécurité, en plus simple et toujours du côté de la défense : scan des ports de votre machine ou serveur (services, bannières, ce qui ne devrait pas être exposé), vérification HTTPS/TLS (certificat, chaîne, versions anciennes), DNS et e-mail (SPF, DMARC, DKIM, CAA, DNSSEC, MTA-STS), sous-domaines dévoilés par les journaux de certificats, force et fuite d'un mot de passe sans qu'il quitte l'ordinateur, générateur de mots de passe et phrases de passe, reconnaissance d'empreintes et sommes de contrôle. Chaque constat dit quoi faire, et l'IA explique comment corriger, jamais comment attaquer. Les ports d'une autre machine que la vôtre ne sont essayés qu'une fois que vous avez confirmé en avoir le droit.",
+    d_autocorrect: "Dans les fichiers Markdown et texte, corrige à la frappe les fautes évidentes (une lettre en trop, en moins, inversée) après un espace ou une ponctuation. Ctrl+Z annule.",
     gi_model_studio: "Model Studio vous aide à créer, entraîner et comprendre des modèles d'IA sans quitter VYRON. Un fichier de modèle (safetensors, GGUF, PyTorch, ONNX, Keras) se lit sans rien exécuter : format, paramètres, couches, architecture, types numériques, métadonnées, et surtout s'il contient du code qui s'exécuterait au chargement (pickle). Le calculateur dit la mémoire qu'il faut pour faire répondre ou entraîner un modèle (complet, LoRA, QLoRA) selon la précision et le contexte, comparée à celle de cet ordinateur. Un jeu de données JSONL ou CSV est vérifié : forme, exemples en double ou invalides, rôles, longueurs, données personnelles, exemples partagés entre entraînement et évaluation. Les courbes d'un entraînement se dessinent, avec un diagnostic (surapprentissage, divergence, plateau, NaN). Un projet complet naît en un clic : Modelfile Ollama, fine-tuning LoRA, PyTorch ou scikit-learn. L'IA rédige la fiche du modèle, explique le jeu de données ou ce que disent les courbes.",
     ms_title: "Model Studio",
     ms_subtitle: "Créer, entraîner et comprendre des modèles d'IA",
@@ -6890,11 +7436,14 @@ pub static EN: Strings = Strings {
         "Security Lab: Audit Your Own Web Site, Simply",
         "Game Studio: Make and Grow a Video Game",
         "Model Studio: Make, Train and Check AI Models",
+        "Security Toolkit: Ports, TLS, DNS and Passwords",
         "AI: Explain This Code",
         "AI: Document This Code",
         "AI: Write Tests for This Code",
         "AI: Make This Code Faster",
         "AI: Simplify This Code",
+        "AI: Proofread Spelling and Grammar",
+        "Toggle Spell Checker",
         "AI: Write the Commit Message",
         "AI Shell: a Sentence Becomes a Command",
         "AI Review: Your Changes Reviewed by AI",
@@ -7067,7 +7616,7 @@ pub static EN: Strings = Strings {
     gt_comfort: "Comfort",
     gt_all: "Every shortcut",
     gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one, a right click creates, renames or moves to the trash. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for.",
-    gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want.",
+    gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want. Spelling mistakes in prose are underlined in French, English and Spanish: right-click for suggestions.",
     gi_carets: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret.
 
 With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column.",
@@ -7387,6 +7936,187 @@ Escape: back to one caret",
     d_insert_spaces: "Tab inserts spaces instead of a tab character.",
     detect_indentation: "Detect indentation",
     d_detect_indentation: "Each file opened keeps its own indentation (tabs or spaces, and how many), read from its lines, rather than the two settings above.",
+    wl_ai: "AI: {}",
+    wl_ai_hint: "The model that helps you everywhere in VYRON: free and without a key by default. Click to choose another, local (Ollama, LM Studio) or paid (OpenAI, Anthropic, Mistral…).",
+    sp_added: "“{}” added to your dictionary.",
+    sp_on: "Spell checker on.",
+    sp_off: "Spell checker off.",
+    sp_corrected: "“{}” corrected to “{}”.",
+    sp_add: "Add “{}” to dictionary",
+    sp_no_suggestion: "No suggestions",
+    ax_proofread: "Fix the spelling, grammar and punctuation of the text (prose, comments and sentences only), in its own language (French, English, Spanish…). Do not touch the code, the meaning or the tone.",
+    l_spell_check: "Spell checker",
+    d_spell_check: "Underlines the words spelled wrong in prose: Markdown and text files, the comments and sentences of code. Right-click for suggestions.",
+    l_spell_languages: "Spell-check languages",
+    d_spell_languages: "None ticked: the language of the interface and English. A word right in any ticked language is accepted.",
+    l_autocorrect: "Autocorrect",
+    tk_title: "Security Toolkit",
+    tk_subtitle: "The tools of a security distribution, simple and defensive",
+    tk_tab_ports: "Ports",
+    tk_tab_tls: "HTTPS / TLS",
+    tk_tab_dns: "DNS & e-mail",
+    tk_tab_subdomains: "Subdomains",
+    tk_tab_passwords: "Passwords",
+    tk_tab_hashes: "Hashes",
+    tk_ports_intro: "Which ports of your machine or server answer from the network, the service behind each and what it says of itself, and which should not be reachable. Full TCP connections, a few at a time: like the basic scan of the usual tools, and nothing more.",
+    tk_host_hint: "machine or address: localhost, 192.168.1.20, my-server.com",
+    tk_ports: "Ports",
+    tk_ports_hint: "top (the 100 most common), 1-1024, 22,80,443, or a mix: top,8443. 5000 at most.",
+    tk_bad_ports: "Ports not understood: top, 1-1024 or 22,80,443 (5000 at most).",
+    tk_scan: "Scan",
+    tk_scanning: "{} / {} ports tried…",
+    tk_open_ports: "{} open ports out of {} tried",
+    tk_no_open: "No open port among those tried.",
+    tk_unknown_host: "“{}” has no address: check the name.",
+    tk_invalid_target: "This is not a host name or an address.",
+    tk_bad: "To fix",
+    tk_warn: "To check",
+    tk_good: "Good",
+    tk_ai: "Explain and fix with AI",
+    tk_ai_system: "You are a defensive security expert helping an administrator protect their own machines, servers and domains. You are given what a checking tool found (open ports, TLS setup, DNS and e-mail, subdomains). Explain in Markdown, most urgent first, what each point exposes and how to fix it concretely: firewall (ufw, firewalld, nftables, cloud security groups), service configuration (nginx, Apache, OpenSSH, Postfix, databases), DNS records ready to copy. Stay defensive: never give attack payloads, exploits or steps to break in. Answer in English.",
+    tk_p_telnet: "Telnet open",
+    tk_pa_telnet: "Telnet sends everything in clear text, passwords included. Stop it and use SSH instead.",
+    tk_p_ftp: "FTP open",
+    tk_pa_ftp: "FTP sends credentials and files in clear text. Move to SFTP (over SSH) or FTPS, and turn anonymous access off.",
+    tk_p_smb: "Windows sharing (SMB) reachable",
+    tk_pa_smb: "SMB has no business on the Internet: it is how many ransomware attacks get in. Close 139 and 445 at the firewall, keep them for the local network, turn SMBv1 off.",
+    tk_p_vnc: "VNC remote desktop reachable",
+    tk_pa_vnc: "VNC is often poorly encrypted and weakly protected. Close it at the firewall and go through a VPN or an SSH tunnel.",
+    tk_p_docker: "Docker API without encryption",
+    tk_pa_docker: "Port 2375 gives full control of the machine to whoever reaches it. Close it; if remote access is needed, use 2376 with TLS and client certificates, or an SSH context.",
+    tk_p_database: "Database reachable from the network",
+    tk_pa_database: "A database should only listen on localhost or a private network. Bind it to 127.0.0.1 (bind-address, listen_addresses, bind), close the port at the firewall and require a password and TLS.",
+    tk_p_remote_desktop: "Windows remote desktop reachable",
+    tk_pa_remote_desktop: "Exposed RDP and WinRM attract mass password guessing. Put them behind a VPN or a gateway, turn on NLA and account lockout.",
+    tk_p_cluster: "Infrastructure service reachable",
+    tk_pa_cluster: "Kubernetes API, kubelet, etcd, Consul or Vault: exposed, they hand over the keys of the infrastructure. Limit them to the internal network and require strong authentication.",
+    tk_p_internal: "Service meant for the internal network",
+    tk_pa_internal: "RPC, LDAP, NFS, SNMP, rsync, X11 or AJP need not be reachable from outside. Close them at the firewall or bind them to the internal interface.",
+    tk_p_mail_clear: "Mail without encryption",
+    tk_pa_mail_clear: "Check that STARTTLS is offered and required for authentication, and prefer the encrypted ports (465, 587, 993, 995).",
+    tk_p_http: "HTTP without encryption",
+    tk_pa_http: "Fine if it only redirects to HTTPS. Otherwise, redirect everything to HTTPS and add HSTS (see Web Security Check).",
+    tk_p_ssh: "SSH open",
+    tk_pa_ssh: "Fine if well set up: key-only login (PasswordAuthentication no), no root login, fail2ban or similar, an up-to-date version.",
+    tk_p_dev: "Development server or admin console reachable",
+    tk_pa_dev: "Development servers and consoles (Jupyter, Kibana, RabbitMQ…) are not made to be public. Bind them to 127.0.0.1 or protect them with authentication and a firewall.",
+    tk_tls_intro: "How your server's HTTPS (or any TLS) is set up: certificate trusted and until when, chain, key and signature, protocol versions accepted (old ones too), protocol and cipher agreed. Add :port for a port other than 443.",
+    tk_server_hint: "server: example.com, mail.example.com:993",
+    tk_check: "Check",
+    tk_protocol: "Protocol agreed",
+    tk_accepted: "accepted",
+    tk_refused: "refused",
+    tk_chain: "Certificate chain",
+    tk_issued_by: "Issued by {}",
+    tk_valid_until: "Valid until",
+    tk_tls_untrusted: "Certificate not trusted",
+    tk_tlsa_untrusted: "Browsers will show a warning. Use a certificate from a trusted authority (Let's Encrypt is free), for the right name, and send the full chain (fullchain).",
+    tk_tls_trusted: "Certificate trusted",
+    tk_tls_expired: "Certificate expired",
+    tk_tlsa_expired: "Renew it and automate renewal (certbot, acme.sh, Caddy, Traefik); the number is in days.",
+    tk_tls_expiring: "Certificate expiring soon",
+    tk_tls_valid: "Certificate valid (days left)",
+    tk_tls_not_yet: "Certificate not yet valid",
+    tk_tlsa_not_yet: "Its start date is in the future: check the server's clock and the issue date.",
+    tk_tls_weak_key: "Key too weak",
+    tk_tlsa_weak_key: "An RSA key under 2048 bits (or EC under 256) can be broken. Generate a new key (ECDSA P-256 or RSA 3072) and a new certificate.",
+    tk_tls_weak_signature: "SHA-1 or MD5 signature",
+    tk_tlsa_weak_signature: "These signatures can be forged. Have the certificate reissued with SHA-256 or better.",
+    tk_tls_self_signed: "Self-signed certificate",
+    tk_tlsa_self_signed: "Fine for development, not for production: nobody can check the server is the right one. Use a trusted authority.",
+    tk_tls_old_versions: "Old TLS versions accepted",
+    tk_tlsa_old_versions: "TLS 1.0 and 1.1 are obsolete and vulnerable. Accept only TLS 1.2 and 1.3 (nginx: ssl_protocols TLSv1.2 TLSv1.3;).",
+    tk_tls_no_13: "TLS 1.3 not supported",
+    tk_tlsa_no_13: "TLS 1.3 is faster and safer. Turn it on: a recent OpenSSL and web server are usually all it takes.",
+    tk_dns_intro: "What your domain's DNS says, and whether someone can send e-mail in its name: addresses, name and mail servers, SPF, DMARC, DKIM, CAA, MTA-STS, and whether answers are signed (DNSSEC). Asked of public resolvers over HTTPS.",
+    tk_domain_hint: "domain: example.com",
+    tk_dns_no_mx: "The domain receives no e-mail",
+    tk_dnsa_no_mx: "If it sends no e-mail either, say so, so that it cannot be spoofed: “v=spf1 -all” and “v=DMARC1; p=reject;”.",
+    tk_spf_missing: "No SPF record",
+    tk_spfa_missing: "Without SPF, any server can send e-mail in your name. Add a TXT “v=spf1 include:<your provider> -all”.",
+    tk_spf_ok: "Strict SPF",
+    tk_spf_soft: "Lenient SPF (~all)",
+    tk_spfa_soft: "“~all” marks forgeries as suspicious without refusing them. Once DMARC is in place and your senders listed, move to “-all”.",
+    tk_spf_open: "SPF open to everyone",
+    tk_spfa_open: "“+all”, “?all” or no “all”: SPF protects nothing. End the record with “-all” (or “~all” while you check).",
+    tk_spf_lookups: "SPF exceeds 10 DNS lookups",
+    tk_spfa_lookups: "Beyond 10 include/a/mx, SPF fails and your real e-mail may be rejected. Remove unused providers or replace includes with ip4/ip6 ranges.",
+    tk_spf_many: "Several SPF records",
+    tk_spfa_many: "A domain must have one SPF only, or it is ignored. Merge them into one.",
+    tk_dmarc_missing: "No DMARC",
+    tk_dmarca_missing: "DMARC tells mailboxes what to do with forgeries. Start with a TXT on _dmarc: “v=DMARC1; p=none; rua=mailto:dmarc@your-domain”, then move to quarantine, then reject.",
+    tk_dmarc_ok: "DMARC enforced",
+    tk_dmarc_none: "DMARC in monitoring only",
+    tk_dmarca_none: "“p=none” watches without protecting. Once the reports are clean, move to “p=quarantine” then “p=reject”.",
+    tk_dmarc_no_reports: "DMARC without reports",
+    tk_dmarca_no_reports: "Add “rua=mailto:…” to receive reports and see who sends in your name.",
+    tk_dkim_unknown: "No DKIM key found",
+    tk_dkima_unknown: "None of the keys with common names exists. If your provider uses another name, it may be fine; otherwise turn on DKIM signing there.",
+    tk_dkim_ok: "DKIM keys found",
+    tk_mta_sts_missing: "No MTA-STS",
+    tk_mta_stsa_missing: "MTA-STS forces other servers to write to you over TLS, with no downgrade. Useful if you receive sensitive e-mail.",
+    tk_caa_missing: "No CAA record",
+    tk_caaa_missing: "CAA says which authorities may issue your certificates. Add for instance “0 issue \"letsencrypt.org\"”.",
+    tk_caa_ok: "CAA in place",
+    tk_dnssec_ok: "Signed answers (DNSSEC)",
+    tk_dnssec_off: "DNSSEC off",
+    tk_dnsseca_off: "Without DNSSEC, forged DNS answers can divert your visitors. Turn it on at your registrar and DNS host (often a single button).",
+    tk_names_intro: "The names under your domain that public certificate logs (Certificate Transparency) give away: every certificate issued is written there, for anyone to read. Forgotten test servers, old admin pages: what an attacker would list first, listed for you first, with those that still answer.",
+    tk_find: "Search",
+    tk_searching: "Reading certificate logs…",
+    tk_found_names: "{} names, {} still answering",
+    tk_live: "answers",
+    tk_gone: "no address",
+    tk_pw_intro: "A password's strength, estimated from what guessing programs try first, and whether it has already leaked. It stays in memory, is never saved nor sent to the AI, and only the first 5 characters of its SHA-1 leave the computer (Have I Been Pwned, k-anonymity).",
+    tk_pw_hint: "password to measure",
+    tk_show: "Show",
+    tk_pwned_check: "Has it leaked?",
+    tk_pwned_privacy: "Only the first 5 characters of its SHA-1 are sent: the password never leaves the computer.",
+    tk_pwned: "Found {} times in leaks: do not use it anywhere any more.",
+    tk_not_pwned: "Not in any known leak.",
+    tk_score_0: "Very weak",
+    tk_score_1: "Weak",
+    tk_score_2: "Fair",
+    tk_score_3: "Strong",
+    tk_score_4: "Very strong",
+    tk_bits: "≈ {} bits of entropy",
+    tk_offline: "Guessed offline (fast hash, graphics card): {}",
+    tk_online: "Guessed online (10 tries a second): {}",
+    tk_instant: "instantly",
+    tk_seconds: "{} seconds",
+    tk_minutes: "{} minutes",
+    tk_hours: "{} hours",
+    tk_days: "{} days",
+    tk_years: "{} years",
+    tk_centuries: "centuries",
+    tk_pw_short: "Too short: aim for 14 characters or more.",
+    tk_pw_common: "A common password, tried first (even with digits or @ instead of a).",
+    tk_pw_word_digits: "A word followed by digits: the first pattern tried.",
+    tk_pw_sequence: "Contains a sequence (abcd, 1234, qwerty).",
+    tk_pw_repeat: "Repeated characters.",
+    tk_pw_date: "Contains a year: dates are tried early.",
+    tk_pw_one_kind: "Only one kind of character: mix them, or make it longer.",
+    tk_generate_title: "Generate",
+    tk_length: "Length",
+    tk_symbols: "Symbols",
+    tk_generate: "Password",
+    tk_passphrase: "Passphrase",
+    tk_copy: "Copy",
+    tk_measure: "Measure",
+    tk_hash_intro: "What kind of hash a string is and whether it is fit to store passwords, then the checksums of a file or a text, compared with the one expected (to check a download).",
+    tk_hash_hint: "paste a hash: 5f4dcc3b…, $2b$12$…, $argon2id$…",
+    tk_hash_unknown: "Format not recognised.",
+    tk_hash_strong: "Slow and salted: made to store passwords. Keep the cost high enough (bcrypt 12+, Argon2id).",
+    tk_hash_weak: "Fast and unsalted: fine to check a file, never for passwords (billions of guesses a second). Use Argon2id or bcrypt.",
+    tk_hash_jwt: "This is a JWT token, not a hash: open it in the Decoder to read it and check its algorithm.",
+    tk_sums_title: "Checksums",
+    tk_choose_file: "Choose a file…",
+    tk_sum_text_hint: "or type a text",
+    tk_expected_hint: "expected checksum (paste the one from the download site)",
+    tk_match: "Matches ({}): the file is intact.",
+    tk_no_match: "No checksum matches: the file was changed or corrupted, do not use it.",
+    gi_security_toolkit: "Security Toolkit gathers the everyday tools of a security distribution, simpler and always on the side of defence: port scan of your machine or server (services, banners, what should not be exposed), HTTPS/TLS check (certificate, chain, old versions), DNS and e-mail (SPF, DMARC, DKIM, CAA, DNSSEC, MTA-STS), subdomains given away by certificate logs, password strength and leaks without the password leaving the computer, password and passphrase generator, hash recognition and checksums. Each finding says what to do, and the AI explains how to fix it, never how to attack. Ports of a machine other than yours are tried only once you confirm you may.",
+    d_autocorrect: "In Markdown and text files, fixes obvious typos (a letter extra, missing or swapped) as you type, after a space or punctuation. Ctrl+Z undoes it.",
     gi_model_studio: "Model Studio helps you make, train and understand AI models without leaving VYRON. A model file (safetensors, GGUF, PyTorch, ONNX, Keras) is read without running anything: format, parameters, layers, architecture, number types, metadata, and above all whether it holds code that would run when loaded (pickle). The calculator tells the memory needed to run or train a model (full, LoRA, QLoRA) for a precision and a context, against this computer's. A JSONL or CSV dataset is checked: shape, duplicate or invalid examples, roles, lengths, personal data, examples shared between training and evaluation. A training run's curves are drawn, with a diagnosis (overfitting, divergence, plateau, NaN). A complete project is born in one click: an Ollama Modelfile, LoRA fine-tuning, PyTorch or scikit-learn. The AI writes the model card, explains the dataset or what the curves say.",
     ms_title: "Model Studio",
     ms_subtitle: "Make, train and understand AI models",
@@ -9302,11 +10032,14 @@ pub static ES: Strings = Strings {
         "Security Lab: auditar tu propio sitio web, simplemente",
         "Game Studio: crear y hacer crecer un videojuego",
         "Model Studio: crear, entrenar y comprobar modelos de IA",
+        "Security Toolkit: puertos, TLS, DNS y contraseñas",
         "IA: explicar este código",
         "IA: documentar este código",
         "IA: escribir las pruebas de este código",
         "IA: hacer este código más rápido",
         "IA: simplificar este código",
+        "IA: corregir la ortografía y la gramática",
+        "Activar o desactivar el corrector ortográfico",
         "IA: escribir el mensaje de commit",
         "AI Shell: una frase se convierte en un comando",
         "AI Review: la revisión IA de tus cambios",
@@ -9479,7 +10212,7 @@ pub static ES: Strings = Strings {
     gt_comfort: "Comodidad",
     gt_all: "Todos los atajos",
     gi_start: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno, un clic derecho crea, renombra o mueve a la papelera. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas.",
-    gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras.",
+    gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras. Las faltas de ortografía de la prosa se subrayan en francés, inglés y español: clic derecho para las sugerencias.",
     gi_carets: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor.
 
 Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna.",
@@ -9799,6 +10532,187 @@ Esc: volver a un solo cursor",
     d_insert_spaces: "Tab inserta espacios en lugar de una tabulación.",
     detect_indentation: "Detectar la sangría",
     d_detect_indentation: "Cada archivo abierto conserva su propia sangría (tabulaciones o espacios, y cuántos), leída de sus líneas, en lugar de los dos ajustes de arriba.",
+    wl_ai: "IA: {}",
+    wl_ai_hint: "El modelo que te ayuda en todo VYRON: gratuito y sin clave por defecto. Haz clic para elegir otro, local (Ollama, LM Studio) o de pago (OpenAI, Anthropic, Mistral…).",
+    sp_added: "«{}» añadido a tu diccionario.",
+    sp_on: "Corrector ortográfico activado.",
+    sp_off: "Corrector ortográfico desactivado.",
+    sp_corrected: "«{}» corregido a «{}».",
+    sp_add: "Añadir «{}» al diccionario",
+    sp_no_suggestion: "Sin sugerencias",
+    ax_proofread: "Corrige la ortografía, la gramática y la puntuación del texto (prosa, comentarios y frases solamente), en su propio idioma (francés, inglés, español…). No toques el código, ni el sentido, ni el tono.",
+    l_spell_check: "Corrector ortográfico",
+    d_spell_check: "Subraya las palabras mal escritas de la prosa: archivos Markdown y de texto, comentarios y frases del código. Clic derecho para las sugerencias.",
+    l_spell_languages: "Idiomas del corrector",
+    d_spell_languages: "Ninguno marcado: el idioma de la interfaz y el inglés. Se acepta una palabra correcta en cualquiera de los idiomas marcados.",
+    l_autocorrect: "Corrección automática",
+    tk_title: "Security Toolkit",
+    tk_subtitle: "Las herramientas de una distribución de seguridad, simples y defensivas",
+    tk_tab_ports: "Puertos",
+    tk_tab_tls: "HTTPS / TLS",
+    tk_tab_dns: "DNS y correo",
+    tk_tab_subdomains: "Subdominios",
+    tk_tab_passwords: "Contraseñas",
+    tk_tab_hashes: "Hashes",
+    tk_ports_intro: "Qué puertos de tu máquina o servidor responden desde la red, el servicio detrás de cada uno y lo que dice de sí mismo, y cuáles no deberían ser accesibles. Conexiones TCP completas, unas pocas a la vez: como el escaneo básico de las herramientas habituales, y nada más.",
+    tk_host_hint: "máquina o dirección: localhost, 192.168.1.20, mi-servidor.es",
+    tk_ports: "Puertos",
+    tk_ports_hint: "top (los 100 más comunes), 1-1024, 22,80,443, o una mezcla: top,8443. 5000 como máximo.",
+    tk_bad_ports: "Puertos no válidos: top, 1-1024 o 22,80,443 (5000 como máximo).",
+    tk_scan: "Escanear",
+    tk_scanning: "{} / {} puertos probados…",
+    tk_open_ports: "{} puertos abiertos de {} probados",
+    tk_no_open: "Ningún puerto abierto entre los probados.",
+    tk_unknown_host: "«{}» no tiene dirección: revisa el nombre.",
+    tk_invalid_target: "No es un nombre de máquina ni una dirección.",
+    tk_bad: "A corregir",
+    tk_warn: "A revisar",
+    tk_good: "Bien",
+    tk_ai: "Explicar y corregir con IA",
+    tk_ai_system: "Eres un experto en seguridad defensiva que ayuda a un administrador a proteger sus propias máquinas, servidores y dominios. Se te da lo que encontró una herramienta de verificación (puertos abiertos, configuración TLS, DNS y correo, subdominios). Explica en Markdown, de lo más urgente a lo menos, lo que expone cada punto y cómo corregirlo de forma concreta: cortafuegos (ufw, firewalld, nftables, grupos de seguridad de la nube), configuración de servicios (nginx, Apache, OpenSSH, Postfix, bases de datos), registros DNS listos para copiar. Mantente defensivo: nunca des cargas de ataque, exploits ni pasos para entrar. Responde en español.",
+    tk_p_telnet: "Telnet abierto",
+    tk_pa_telnet: "Telnet envía todo en claro, contraseñas incluidas. Detenlo y usa SSH en su lugar.",
+    tk_p_ftp: "FTP abierto",
+    tk_pa_ftp: "FTP transmite credenciales y archivos en claro. Pasa a SFTP (con SSH) o FTPS, y desactiva el acceso anónimo.",
+    tk_p_smb: "Compartición de Windows (SMB) accesible",
+    tk_pa_smb: "SMB no tiene nada que hacer en Internet: es la puerta de entrada de muchos ransomware. Cierra 139 y 445 en el cortafuegos, déjalos para la red local y desactiva SMBv1.",
+    tk_p_vnc: "Escritorio remoto VNC accesible",
+    tk_pa_vnc: "VNC suele estar mal cifrado y débilmente protegido. Ciérralo en el cortafuegos y pasa por una VPN o un túnel SSH.",
+    tk_p_docker: "API de Docker sin cifrado",
+    tk_pa_docker: "El puerto 2375 da el control total de la máquina a quien lo alcance. Ciérralo; si necesitas acceso remoto, usa 2376 con TLS y certificados de cliente, o un contexto SSH.",
+    tk_p_database: "Base de datos accesible desde la red",
+    tk_pa_database: "Una base de datos solo debería escuchar en localhost o en una red privada. Vincúlala a 127.0.0.1 (bind-address, listen_addresses, bind), cierra el puerto en el cortafuegos y exige contraseña y TLS.",
+    tk_p_remote_desktop: "Escritorio remoto de Windows accesible",
+    tk_pa_remote_desktop: "RDP y WinRM expuestos atraen intentos masivos de contraseñas. Ponlos detrás de una VPN o una pasarela, activa NLA y el bloqueo de cuentas.",
+    tk_p_cluster: "Servicio de infraestructura accesible",
+    tk_pa_cluster: "API de Kubernetes, kubelet, etcd, Consul o Vault: expuestos, entregan las llaves de la infraestructura. Limítalos a la red interna y exige autenticación fuerte.",
+    tk_p_internal: "Servicio pensado para la red interna",
+    tk_pa_internal: "RPC, LDAP, NFS, SNMP, rsync, X11 o AJP no deben ser accesibles desde fuera. Ciérralos en el cortafuegos o vincúlalos a la interfaz interna.",
+    tk_p_mail_clear: "Correo sin cifrado",
+    tk_pa_mail_clear: "Comprueba que STARTTLS se ofrece y se exige para la autenticación, y prefiere los puertos cifrados (465, 587, 993, 995).",
+    tk_p_http: "HTTP sin cifrado",
+    tk_pa_http: "Está bien si solo redirige a HTTPS. Si no, redirige todo a HTTPS y añade HSTS (ver Web Security Check).",
+    tk_p_ssh: "SSH abierto",
+    tk_pa_ssh: "Bien si está bien configurado: solo inicio con claves (PasswordAuthentication no), sin acceso root, fail2ban o similar, versión actualizada.",
+    tk_p_dev: "Servidor de desarrollo o consola de administración accesible",
+    tk_pa_dev: "Los servidores de desarrollo y las consolas (Jupyter, Kibana, RabbitMQ…) no están hechos para ser públicos. Vincúlalos a 127.0.0.1 o protégelos con autenticación y cortafuegos.",
+    tk_tls_intro: "Cómo está configurado el HTTPS (o cualquier TLS) de tu servidor: certificado reconocido y hasta cuándo, cadena, clave y firma, versiones del protocolo aceptadas (también las antiguas), protocolo y cifrado negociados. Añade :puerto para otro puerto que no sea 443.",
+    tk_server_hint: "servidor: example.com, mail.example.com:993",
+    tk_check: "Comprobar",
+    tk_protocol: "Protocolo negociado",
+    tk_accepted: "aceptada",
+    tk_refused: "rechazada",
+    tk_chain: "Cadena de certificados",
+    tk_issued_by: "Emitido por {}",
+    tk_valid_until: "Válido hasta",
+    tk_tls_untrusted: "Certificado no reconocido",
+    tk_tlsa_untrusted: "Los navegadores mostrarán una alerta. Usa un certificado de una autoridad reconocida (Let's Encrypt es gratuito), para el nombre correcto, y envía la cadena completa (fullchain).",
+    tk_tls_trusted: "Certificado reconocido",
+    tk_tls_expired: "Certificado caducado",
+    tk_tlsa_expired: "Renuévalo y automatiza la renovación (certbot, acme.sh, Caddy, Traefik); el número está en días.",
+    tk_tls_expiring: "Certificado a punto de caducar",
+    tk_tls_valid: "Certificado válido (días restantes)",
+    tk_tls_not_yet: "Certificado aún no válido",
+    tk_tlsa_not_yet: "Su fecha de inicio está en el futuro: revisa el reloj del servidor y la fecha de emisión.",
+    tk_tls_weak_key: "Clave demasiado débil",
+    tk_tlsa_weak_key: "Una clave RSA de menos de 2048 bits (o EC de menos de 256) se puede romper. Genera una clave nueva (ECDSA P-256 o RSA 3072) y un certificado nuevo.",
+    tk_tls_weak_signature: "Firma SHA-1 o MD5",
+    tk_tlsa_weak_signature: "Estas firmas pueden falsificarse. Haz reemitir el certificado con SHA-256 o superior.",
+    tk_tls_self_signed: "Certificado autofirmado",
+    tk_tlsa_self_signed: "Aceptable en desarrollo, no en producción: nadie puede comprobar que el servidor es el correcto. Usa una autoridad reconocida.",
+    tk_tls_old_versions: "Versiones antiguas de TLS aceptadas",
+    tk_tlsa_old_versions: "TLS 1.0 y 1.1 están obsoletos y son vulnerables. Acepta solo TLS 1.2 y 1.3 (nginx: ssl_protocols TLSv1.2 TLSv1.3;).",
+    tk_tls_no_13: "TLS 1.3 no admitido",
+    tk_tlsa_no_13: "TLS 1.3 es más rápido y seguro. Actívalo: normalmente basta con una versión reciente de OpenSSL y del servidor web.",
+    tk_dns_intro: "Lo que dice el DNS de tu dominio, y si alguien puede enviar correos en su nombre: direcciones, servidores de nombres y de correo, SPF, DMARC, DKIM, CAA, MTA-STS, y si las respuestas están firmadas (DNSSEC). Consultado a resolutores públicos por HTTPS.",
+    tk_domain_hint: "dominio: example.com",
+    tk_dns_no_mx: "El dominio no recibe correo",
+    tk_dnsa_no_mx: "Si tampoco envía correo, dilo para que no puedan suplantarlo: «v=spf1 -all» y «v=DMARC1; p=reject;».",
+    tk_spf_missing: "Sin registro SPF",
+    tk_spfa_missing: "Sin SPF, cualquier servidor puede enviar correos en tu nombre. Añade un TXT «v=spf1 include:<tu proveedor> -all».",
+    tk_spf_ok: "SPF estricto",
+    tk_spf_soft: "SPF permisivo (~all)",
+    tk_spfa_soft: "«~all» marca las falsificaciones como sospechosas sin rechazarlas. Con DMARC en marcha y tus remitentes listados, pasa a «-all».",
+    tk_spf_open: "SPF abierto a todos",
+    tk_spfa_open: "«+all», «?all» o ningún «all»: SPF no protege nada. Termina el registro con «-all» (o «~all» mientras compruebas).",
+    tk_spf_lookups: "SPF supera 10 consultas DNS",
+    tk_spfa_lookups: "Más de 10 include/a/mx y SPF falla, y tus correos reales pueden ser rechazados. Quita proveedores que no uses o sustituye include por rangos ip4/ip6.",
+    tk_spf_many: "Varios registros SPF",
+    tk_spfa_many: "Un dominio solo debe tener un SPF, si no se ignora. Fusiónalos en uno.",
+    tk_dmarc_missing: "Sin DMARC",
+    tk_dmarca_missing: "DMARC indica a los buzones qué hacer con las falsificaciones. Empieza con un TXT en _dmarc: «v=DMARC1; p=none; rua=mailto:dmarc@tu-dominio», luego pasa a quarantine y después a reject.",
+    tk_dmarc_ok: "DMARC aplicado",
+    tk_dmarc_none: "DMARC solo en observación",
+    tk_dmarca_none: "«p=none» observa sin proteger. Cuando los informes estén limpios, pasa a «p=quarantine» y luego a «p=reject».",
+    tk_dmarc_no_reports: "DMARC sin informes",
+    tk_dmarca_no_reports: "Añade «rua=mailto:…» para recibir informes y ver quién envía en tu nombre.",
+    tk_dkim_unknown: "Ninguna clave DKIM encontrada",
+    tk_dkima_unknown: "No existe ninguna clave con los nombres habituales. Si tu proveedor usa otro nombre, puede estar bien; si no, activa la firma DKIM en él.",
+    tk_dkim_ok: "Claves DKIM encontradas",
+    tk_mta_sts_missing: "Sin MTA-STS",
+    tk_mta_stsa_missing: "MTA-STS obliga a otros servidores a escribirte por TLS, sin posibilidad de degradación. Útil si recibes correos sensibles.",
+    tk_caa_missing: "Sin registro CAA",
+    tk_caaa_missing: "CAA indica qué autoridades pueden emitir tus certificados. Añade por ejemplo «0 issue \"letsencrypt.org\"».",
+    tk_caa_ok: "CAA configurado",
+    tk_dnssec_ok: "Respuestas firmadas (DNSSEC)",
+    tk_dnssec_off: "DNSSEC desactivado",
+    tk_dnsseca_off: "Sin DNSSEC, respuestas DNS falsificadas pueden desviar a tus visitantes. Actívalo en tu registrador y en tu proveedor DNS (a menudo un solo botón).",
+    tk_names_intro: "Los nombres bajo tu dominio que revelan los registros públicos de certificados (Certificate Transparency): cada certificado emitido queda escrito allí, a la vista de todos. Servidores de prueba olvidados, antiguas páginas de administración: lo que un atacante listaría primero, listado primero para ti, con los que aún responden.",
+    tk_find: "Buscar",
+    tk_searching: "Leyendo los registros de certificados…",
+    tk_found_names: "{} nombres, {} aún responden",
+    tk_live: "responde",
+    tk_gone: "sin dirección",
+    tk_pw_intro: "La fuerza de una contraseña, estimada según lo que los programas de adivinanza prueban primero, y si ya se ha filtrado. Se queda en memoria, nunca se guarda ni se envía a la IA, y solo los 5 primeros caracteres de su SHA-1 salen del ordenador (Have I Been Pwned, k-anonimato).",
+    tk_pw_hint: "contraseña a medir",
+    tk_show: "Mostrar",
+    tk_pwned_check: "¿Se ha filtrado?",
+    tk_pwned_privacy: "Solo se envían los 5 primeros caracteres de su SHA-1: la contraseña nunca sale del ordenador.",
+    tk_pwned: "Encontrada {} veces en filtraciones: no la uses en ningún sitio.",
+    tk_not_pwned: "No aparece en filtraciones conocidas.",
+    tk_score_0: "Muy débil",
+    tk_score_1: "Débil",
+    tk_score_2: "Regular",
+    tk_score_3: "Fuerte",
+    tk_score_4: "Muy fuerte",
+    tk_bits: "≈ {} bits de entropía",
+    tk_offline: "Adivinada sin conexión (hash rápido, tarjeta gráfica): {}",
+    tk_online: "Adivinada en línea (10 intentos por segundo): {}",
+    tk_instant: "al instante",
+    tk_seconds: "{} segundos",
+    tk_minutes: "{} minutos",
+    tk_hours: "{} horas",
+    tk_days: "{} días",
+    tk_years: "{} años",
+    tk_centuries: "siglos",
+    tk_pw_short: "Demasiado corta: apunta a 14 caracteres o más.",
+    tk_pw_common: "Contraseña común, probada primero (incluso con números o @ en lugar de a).",
+    tk_pw_word_digits: "Una palabra seguida de números: es el primer patrón que se prueba.",
+    tk_pw_sequence: "Contiene una secuencia (abcd, 1234, qwerty).",
+    tk_pw_repeat: "Caracteres repetidos.",
+    tk_pw_date: "Contiene un año: las fechas se prueban pronto.",
+    tk_pw_one_kind: "Un solo tipo de caracteres: mézclalos o alárgala.",
+    tk_generate_title: "Generar",
+    tk_length: "Longitud",
+    tk_symbols: "Símbolos",
+    tk_generate: "Contraseña",
+    tk_passphrase: "Frase de contraseña",
+    tk_copy: "Copiar",
+    tk_measure: "Medir",
+    tk_hash_intro: "Qué tipo de hash es una cadena y si sirve para guardar contraseñas, y las sumas de comprobación de un archivo o un texto, comparadas con la esperada (para verificar una descarga).",
+    tk_hash_hint: "pega un hash: 5f4dcc3b…, $2b$12$…, $argon2id$…",
+    tk_hash_unknown: "Formato no reconocido.",
+    tk_hash_strong: "Lento y con sal: hecho para guardar contraseñas. Mantén un coste suficiente (bcrypt 12+, Argon2id).",
+    tk_hash_weak: "Rápido y sin sal: bien para verificar un archivo, nunca para contraseñas (miles de millones de intentos por segundo). Usa Argon2id o bcrypt.",
+    tk_hash_jwt: "Es un token JWT, no un hash: ábrelo en el Decoder para leerlo y comprobar su algoritmo.",
+    tk_sums_title: "Sumas de comprobación",
+    tk_choose_file: "Elegir un archivo…",
+    tk_sum_text_hint: "o escribe un texto",
+    tk_expected_hint: "suma esperada (pega la del sitio de descarga)",
+    tk_match: "Coincide ({}): el archivo está intacto.",
+    tk_no_match: "Ninguna suma coincide: archivo modificado o dañado, no lo uses.",
+    gi_security_toolkit: "Security Toolkit reúne las herramientas de todos los días de una distribución de seguridad, más simples y siempre del lado de la defensa: escaneo de puertos de tu máquina o servidor (servicios, banners, lo que no debería estar expuesto), comprobación HTTPS/TLS (certificado, cadena, versiones antiguas), DNS y correo (SPF, DMARC, DKIM, CAA, DNSSEC, MTA-STS), subdominios revelados por los registros de certificados, fuerza y filtración de una contraseña sin que salga del ordenador, generador de contraseñas y frases de contraseña, reconocimiento de hashes y sumas de comprobación. Cada hallazgo dice qué hacer, y la IA explica cómo corregir, nunca cómo atacar. Los puertos de una máquina que no sea la tuya solo se prueban cuando confirmas que puedes.",
+    d_autocorrect: "En los archivos Markdown y de texto, corrige al escribir los errores evidentes (una letra de más, de menos o invertida) tras un espacio o una puntuación. Ctrl+Z lo deshace.",
     gi_model_studio: "Model Studio te ayuda a crear, entrenar y entender modelos de IA sin salir de VYRON. Un archivo de modelo (safetensors, GGUF, PyTorch, ONNX, Keras) se lee sin ejecutar nada: formato, parámetros, capas, arquitectura, tipos numéricos, metadatos y, sobre todo, si contiene código que se ejecutaría al cargarlo (pickle). La calculadora dice la memoria necesaria para hacer responder o entrenar un modelo (completo, LoRA, QLoRA) según la precisión y el contexto, comparada con la de este ordenador. Un conjunto de datos JSONL o CSV se comprueba: forma, ejemplos duplicados o no válidos, roles, longitudes, datos personales, ejemplos compartidos entre entrenamiento y evaluación. Las curvas de un entrenamiento se dibujan, con un diagnóstico (sobreajuste, divergencia, meseta, NaN). Un proyecto completo nace con un clic: Modelfile de Ollama, ajuste fino LoRA, PyTorch o scikit-learn. La IA redacta la ficha del modelo, explica el conjunto de datos o lo que dicen las curvas.",
     ms_title: "Model Studio",
     ms_subtitle: "Crear, entrenar y entender modelos de IA",
