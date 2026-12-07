@@ -3366,7 +3366,7 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
         let start = std::time::Instant::now();
         while h.state().workspaces.reading() && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -3485,7 +3485,7 @@ fn the_knowledge_map_tells_who_knows_what() {
     h.run();
     let start = std::time::Instant::now();
     while h.state().knowledge.reading() && start.elapsed() < std::time::Duration::from_secs(10) {
-        h.run();
+        h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run();
@@ -3636,7 +3636,7 @@ fn the_data_viewer_shows_a_csv_as_a_table_and_json_as_a_tree() {
         while h.state().data_viewer.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -3704,11 +3704,11 @@ fn the_env_inspector_compares_env_files_with_the_code() {
     let root = std::fs::canonicalize(&dir).unwrap();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        h.run();
+        h.run_steps(2);
         while h.state().env_inspector.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -3806,11 +3806,11 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     assert!(written.contains(r#""file":"src/app.rs""#), "{written}");
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        h.run();
+        h.run_steps(2);
         while h.state().work_journal.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -3871,10 +3871,10 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
     settle(&mut h);
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        h.run();
+        h.run_steps(2);
         while h.state().playground.running() && start.elapsed() < std::time::Duration::from_secs(20)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -3940,11 +3940,11 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     let root = std::fs::canonicalize(&dir).unwrap();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        h.run();
+        h.run_steps(2);
         while h.state().unicode_guard.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -4040,7 +4040,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
         let start = std::time::Instant::now();
         while h.state().test_radar.running() && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -4108,11 +4108,11 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     let root = std::fs::canonicalize(&dir).unwrap();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        h.run();
+        h.run_steps(2);
         while h.state().color_studio.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -4195,10 +4195,10 @@ fn changelog_writer_writes_the_notes_of_the_next_release() {
     let root = std::fs::canonicalize(&dir).unwrap();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        h.run();
+        h.run_steps(2);
         while h.state().changelog.reading() && start.elapsed() < std::time::Duration::from_secs(10)
         {
-            h.run();
+            h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         h.run();
@@ -4282,9 +4282,9 @@ fn repo_weight_finds_what_makes_the_repository_heavy() {
     settle(&mut h);
     h.state_mut().run(CommandId::ShowRepoWeight);
     let start = std::time::Instant::now();
-    h.run();
+    h.run_steps(2);
     while h.state().repo_weight.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
-        h.run();
+        h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run();
