@@ -212,6 +212,8 @@ pub struct Workbench {
     /// A suggestion of the assistant after the caret: waiting, asked or
     /// shown.
     pub(crate) inline: Option<crate::inline::Inline>,
+    /// The snippets of the user and of the project, read again now and then.
+    pub(crate) snippets: crate::snippets::Cache,
     /// The extensions: those installed, the catalog, a command running.
     pub(crate) extensions: crate::extensions::Extensions,
     /// Neovim as the editor, when the user asks for it.
@@ -419,6 +421,7 @@ impl Workbench {
             assistant: Default::default(),
             ai_edit: None,
             inline: None,
+            snippets: Default::default(),
             extensions,
             nvim: Default::default(),
             timeline: Default::default(),

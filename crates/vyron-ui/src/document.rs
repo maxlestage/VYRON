@@ -57,6 +57,8 @@ pub struct View {
     pub conflicts: crate::conflict::Conflicts,
     /// The tag the caret is in the name of, linked to its pair.
     pub linked: crate::emmet::Linked,
+    /// The snippet being filled, Tab going through its places.
+    pub snippet: crate::snippets::Session,
 }
 
 /// What a drag of the mouse does.

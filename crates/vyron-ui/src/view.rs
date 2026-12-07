@@ -2184,6 +2184,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::git::update_blame(doc, blame, t);
     crate::lsp::before_editor(wb, &mut left, index);
     crate::inline::before_editor(wb, &mut left, index);
+    crate::snippets::before_editor(wb, &mut left, index, options.pane);
     crate::emmet::before_editor(wb, &mut left, index, options.pane);
     let mut options = options;
     options.debug_line = wb.debug.line_in(&wb.docs[index]);
@@ -2201,6 +2202,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         wb.send_http(doc_id, line);
     }
     crate::emmet::after_editor(wb, index);
+    crate::snippets::after_editor(wb, index);
     crate::lsp::after_editor(wb, &mut left, index, &out);
     crate::inline::after_editor(wb, &left, index, &out);
     if let Some(word) = &out.spell_add {
@@ -2271,6 +2273,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     crate::git::update_hunks(&mut wb.docs[other]);
     crate::lsp::before_editor(wb, &mut side, other);
+    crate::snippets::before_editor(wb, &mut side, other, options.pane);
     crate::emmet::before_editor(wb, &mut side, other, options.pane);
     options.debug_line = wb.debug.line_in(&wb.docs[other]);
     let doc = &mut wb.docs[other];
@@ -2290,6 +2293,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         wb.spell_add(word);
     }
     crate::emmet::after_editor(wb, other);
+    crate::snippets::after_editor(wb, other);
     wb.autocorrect(other, out.typed);
     if let Some(split) = wb.split.as_mut() {
         split.trade(&mut wb.docs[other]);
@@ -4486,6 +4490,14 @@ fn settings_rows(
     rows.row(ui, C::Editor, t.l_emmet, t.d_emmet, "editor.emmet", |ui| {
         toggle(ui, &mut d.editor.emmet, colors, t.l_emmet)
     });
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_snippets,
+        t.d_snippets,
+        "editor.snippets",
+        |ui| toggle(ui, &mut d.editor.snippets, colors, t.l_snippets),
+    );
     rows.row(
         ui,
         C::Editor,

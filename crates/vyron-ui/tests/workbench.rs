@@ -6203,3 +6203,96 @@ fn the_selection_grows_and_shrinks_by_steps_of_code() {
         (1, 17)
     );
 }
+
+#[test]
+fn a_snippet_is_written_from_its_prefix_and_its_places_filled_with_tab() {
+    let dir = temp("snippets");
+    std::fs::create_dir_all(dir.join(".vscode")).unwrap();
+    std::fs::write(
+        dir.join(".vscode/team.code-snippets"),
+        r#"{ "Hello": { "scope": "rust", "prefix": "hey", "body": "println!(\"Hello ${1:Nora} from $TM_FILENAME_BASE\");$0" } }"#,
+    )
+    .unwrap();
+    let file = dir.join("main.rs");
+    std::fs::write(&file, "").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    let selected = |h: &Harness<'static, Workbench>| {
+        h.state().active_document().unwrap().buffer.selected_text()
+    };
+    // `fn` then Tab: the name is selected.
+    h.event(Event::Text("fn".into()));
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(text(&h), "fn name() {\n    \n}");
+    assert_eq!(selected(&h), "name");
+    h.event(Event::Text("greet".into()));
+    h.run();
+    // Tab: on to the parameters, then the body.
+    h.key_press(Key::Tab);
+    h.run();
+    h.event(Event::Text("who: &str".into()));
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(text(&h), "fn greet(who: &str) {\n    \n}");
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.caret_position(),
+        (1, 4)
+    );
+    // The snippet of the project, with its variable.
+    h.event(Event::Text("hey".into()));
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(selected(&h), "Nora");
+    assert!(text(&h).contains("    println!(\"Hello Nora from main\");\n}"));
+    // Shift+Tab stays on the first place; Escape leaves; Tab indents again.
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    h.run();
+    assert_eq!(selected(&h), "Nora");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(
+        !h.state()
+            .active_document()
+            .unwrap()
+            .view
+            .snippet
+            .is_active()
+    );
+}
+
+#[test]
+fn a_place_used_twice_is_typed_once() {
+    let dir = temp("snippets-mirror");
+    let file = dir.join("app.js");
+    std::fs::write(&file, "").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    h.event(Event::Text("for".into()));
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    h.event(Event::Text("k".into()));
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "for (let k = 0; k < items.length; k++) {\n    \n}"
+    );
+    h.key_press(Key::Tab);
+    h.run();
+    h.event(Event::Text("users".into()));
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "for (let k = 0; k < users.length; k++) {\n    \n}"
+    );
+}

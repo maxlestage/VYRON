@@ -17,6 +17,7 @@ pub mod log;
 pub mod regex_lab;
 pub mod search;
 pub mod shortcut;
+pub mod snippet;
 pub mod tags;
 
 pub use command::CommandId;

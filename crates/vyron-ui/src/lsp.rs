@@ -1120,11 +1120,16 @@ impl Workbench {
             .edit
             .as_ref()
             .map_or(item.insert.as_str(), |e| e.text.as_str());
-        let (text, stop) = if item.snippet {
-            proto::expand_snippet(raw)
-        } else {
-            let n = raw.chars().count();
-            (raw.to_owned(), n..n)
+        // A snippet keeps its places: Tab goes from one to the next.
+        let snippet = item
+            .snippet
+            .then(|| vyron_core::snippet::expand(raw, &|_| None));
+        let (text, stop) = match &snippet {
+            Some(e) => (e.text.clone(), 0..0),
+            None => {
+                let n = raw.chars().count();
+                (raw.to_owned(), n..n)
+            }
         };
         // Other edits (an import at the top) go first; they move the word.
         let mut shift = 0isize;
@@ -1139,7 +1144,19 @@ impl Workbench {
         }
         let start = (start as isize + shift).max(0) as usize;
         let end = (end as isize + shift).max(0) as usize;
-        doc.buffer.replace_with_caret(start..end, &text, stop.end);
+        if let Some(e) = snippet {
+            let rope = doc.buffer.rope();
+            let line_start = rope.line_to_char(rope.char_to_line(start));
+            let indent: String = rope
+                .slice(line_start, start)
+                .chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect();
+            let e = vyron_core::snippet::indent(e, &indent, &doc.buffer.indent_unit());
+            crate::snippets::start(doc, start..end, e);
+        } else {
+            doc.buffer.replace_with_caret(start..end, &text, stop.end);
+        }
         if !stop.is_empty() {
             // The first value to give is selected: typing replaces it.
             doc.buffer.set_caret(start + stop.start, false);

@@ -109,6 +109,9 @@ pub struct EditorSettings {
     pub auto_close: bool,
     /// An Emmet abbreviation before the caret becomes HTML or CSS on Tab.
     pub emmet: bool,
+    /// A prefix then Tab writes its snippet (`fn`, `for`, `test`…), and Tab
+    /// goes through its places to fill.
+    pub snippets: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
     /// and `</` finishes the tag left open; the name of a tag changed
     /// changes the name of its pair.
@@ -151,6 +154,7 @@ impl Default for EditorSettings {
             highlight_occurrences: true,
             auto_close: true,
             emmet: true,
+            snippets: true,
             close_tags: true,
             inline_problems: true,
             inline_blame: true,

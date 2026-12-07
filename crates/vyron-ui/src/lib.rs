@@ -71,6 +71,7 @@ pub mod security_lab;
 pub mod security_scanner;
 pub mod security_toolkit;
 pub(crate) mod session;
+mod snippets;
 pub mod spell;
 pub(crate) mod split;
 pub(crate) mod tasks;
