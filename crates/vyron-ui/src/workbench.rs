@@ -1548,6 +1548,8 @@ impl Workbench {
             CommandId::GoToImplementation => self.lsp_goto(crate::lsp::Goto::Implementation),
             CommandId::ShowIncomingCalls => self.lsp_calls(true),
             CommandId::ShowOutgoingCalls => self.lsp_calls(false),
+            CommandId::ShowSupertypes => self.lsp_types(true),
+            CommandId::ShowSubtypes => self.lsp_types(false),
             CommandId::OpenLink => {
                 if let Some(index) = self.active {
                     let at = self.docs[index].buffer.selection().head;

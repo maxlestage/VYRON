@@ -743,3 +743,80 @@ fn code_lenses_with_rust_analyzer() {
     h.get_by_label_contains("impl Shape for Square");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn type_hierarchy_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-types-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("shapes.cpp");
+    std::fs::write(
+        &file,
+        "struct Shape { virtual double area() const = 0; };\nstruct Named { const char* name; };\nstruct Circle : Shape, Named { double r; double area() const override { return 3.14 * r * r; } };\nstruct Square : Shape { double s; double area() const override { return s * s; } };\nint main() { Circle c; return (int)c.area(); }\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    until(&mut h, "the server", |wb| {
+        wb.active_document().unwrap().view.inlay.version.is_some()
+    });
+    let caret_at = |h: &mut Harness<'static, Workbench>, line: usize, column: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, column);
+        doc.buffer.set_caret(at, false);
+    };
+    let wait = |h: &mut Harness<'static, Workbench>, label: &str| {
+        for _ in 0..200 {
+            h.run_steps(2);
+            if h.query_by_label_contains(label).is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        h.get_by_label_contains(label);
+    };
+    // What Circle derives from: Shape and Named.
+    caret_at(&mut h, 2, 9);
+    h.state_mut().run(CommandId::ShowSupertypes);
+    wait(&mut h, "Supertypes of “Circle” (2)");
+    h.get_by_label_contains("Named — struct Named");
+    // What derives from Shape: Circle and Square; a click goes there.
+    h.key_press(Key::Escape);
+    h.run();
+    caret_at(&mut h, 0, 9);
+    h.state_mut().run(CommandId::ShowSubtypes);
+    wait(&mut h, "Subtypes of “Shape” (2)");
+    h.get_by_label_contains("Square — struct Square").click();
+    let caret = |wb: &Workbench| wb.active_document().unwrap().buffer.caret_position();
+    until(&mut h, "the subtype", |wb| caret(wb) == (3, 7));
+    // Nothing derives from Square.
+    h.state_mut().run(CommandId::ShowSubtypes);
+    for _ in 0..200 {
+        h.run_steps(2);
+        if h.state()
+            .message()
+            .is_some_and(|m| m.text.contains("Nothing extends or implements “Square”"))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(
+        h.state()
+            .message()
+            .unwrap()
+            .text
+            .contains("Nothing extends or implements “Square”")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

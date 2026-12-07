@@ -452,6 +452,10 @@ pub enum CommandId {
     ShowIncomingCalls,
     /// Lists the functions the one at the caret calls.
     ShowOutgoingCalls,
+    /// Lists the types that the type at the caret extends or implements.
+    ShowSupertypes,
+    /// Lists the types that extend or implement the type at the caret.
+    ShowSubtypes,
     /// Follows the link at the caret: a web address in the browser, a file at its line.
     OpenLink,
     /// Turns word wrap on or off: the long lines go on over several rows.
@@ -502,7 +506,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 229] = [
+    pub const ALL: [CommandId; 231] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -709,6 +713,8 @@ impl CommandId {
         CommandId::FindReferences,
         CommandId::ShowIncomingCalls,
         CommandId::ShowOutgoingCalls,
+        CommandId::ShowSupertypes,
+        CommandId::ShowSubtypes,
         CommandId::OpenLink,
         CommandId::ToggleWordWrap,
         CommandId::RenameSymbol,
@@ -958,6 +964,8 @@ impl CommandId {
             CommandId::FindReferences => "editor.references",
             CommandId::ShowIncomingCalls => "editor.incoming_calls",
             CommandId::ShowOutgoingCalls => "editor.outgoing_calls",
+            CommandId::ShowSupertypes => "editor.supertypes",
+            CommandId::ShowSubtypes => "editor.subtypes",
             CommandId::OpenLink => "editor.open_link",
             CommandId::ToggleWordWrap => "editor.word_wrap",
             CommandId::RenameSymbol => "editor.rename",

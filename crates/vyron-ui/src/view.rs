@@ -440,6 +440,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::FindReferences,
             CommandId::ShowIncomingCalls,
             CommandId::ShowOutgoingCalls,
+            CommandId::ShowSupertypes,
+            CommandId::ShowSubtypes,
         ] {
             item(ui, wb, t, c);
         }

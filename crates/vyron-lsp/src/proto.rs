@@ -227,6 +227,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "inlayHint": {},
                 "documentHighlight": {},
                 "callHierarchy": {},
+                "typeHierarchy": {},
                 "codeLens": {},
                 "semanticTokens": {
                     "requests": { "full": true },
@@ -630,6 +631,8 @@ pub struct Capabilities {
     pub document_highlight: bool,
     /// It finds the calls of a function, and what it calls.
     pub call_hierarchy: bool,
+    /// Whether it gives the supertypes and subtypes of a type.
+    pub type_hierarchy: bool,
     /// It colors the names of a whole document by what they are: its
     /// legend.
     pub semantic_tokens: Option<Legend>,
@@ -983,6 +986,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
         implementation: offered(c, "implementationProvider"),
         document_highlight: offered(c, "documentHighlightProvider"),
         call_hierarchy: offered(c, "callHierarchyProvider"),
+        type_hierarchy: offered(c, "typeHierarchyProvider"),
         semantic_tokens: c
             .get("semanticTokensProvider")
             .filter(|p| offered(p, "full"))
@@ -1512,6 +1516,28 @@ pub struct Call {
     pub place: Location,
 }
 
+/// Reads the answer to `typeHierarchy/supertypes` or
+/// `typeHierarchy/subtypes`: each type and where it is defined.
+pub fn type_list(result: &Value) -> Vec<Call> {
+    let Some(list) = result.as_array() else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|item| {
+            Some(Call {
+                name: item.get("name")?.as_str()?.to_owned(),
+                place: Location {
+                    path: item.get("uri").and_then(Value::as_str).and_then(path)?,
+                    range: item
+                        .get("selectionRange")
+                        .or_else(|| item.get("range"))
+                        .and_then(range)?,
+                },
+            })
+        })
+        .collect()
+}
+
 /// Reads the answer to `callHierarchy/incomingCalls` (`incoming`) or
 /// `callHierarchy/outgoingCalls`.
 pub fn call_list(result: &Value, incoming: bool) -> Vec<Call> {
@@ -1879,6 +1905,30 @@ mod tests {
         assert_eq!(list[0].place.path, PathBuf::from("/p/a.c"));
         let caps = capabilities(&json!({ "capabilities": { "callHierarchyProvider": true } }));
         assert!(caps.call_hierarchy);
+    }
+
+    #[test]
+    fn reads_the_supertypes_of_a_type() {
+        let pos = |l: u64, c: u64| json!({ "line": l, "character": c });
+        let list = type_list(&json!([
+            { "name": "Shape", "kind": 11, "uri": "file:///p/shape.ts",
+              "range": { "start": pos(0, 0), "end": pos(9, 1) },
+              "selectionRange": { "start": pos(0, 17), "end": pos(0, 22) } },
+            { "name": "broken" },
+        ]));
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].name, "Shape");
+        assert_eq!(list[0].place.path, PathBuf::from("/p/shape.ts"));
+        assert_eq!(
+            list[0].place.range.start,
+            Position {
+                line: 0,
+                character: 17
+            }
+        );
+        assert!(type_list(&Value::Null).is_empty());
+        let caps = capabilities(&json!({ "capabilities": { "typeHierarchyProvider": true } }));
+        assert!(caps.type_hierarchy);
     }
 
     #[test]

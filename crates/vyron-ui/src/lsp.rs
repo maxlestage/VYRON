@@ -172,6 +172,15 @@ enum Pending {
         incoming: bool,
         name: String,
     },
+    /// The type at the caret, to ask its supertypes (`true`) or subtypes.
+    TypeItem {
+        supertypes: bool,
+    },
+    /// The supertypes of a type, or its subtypes.
+    Types {
+        supertypes: bool,
+        name: String,
+    },
     /// The action that organizes the imports of a document.
     OrganizeImports,
     /// The symbols of the project for what was typed.
@@ -1248,6 +1257,45 @@ impl Workbench {
                     self.lsp_show_named_places(title, &named, enc);
                 }
             }
+            Pending::TypeItem { supertypes } => match proto::call_item(&v) {
+                Some((name, item)) => {
+                    let method = if supertypes {
+                        "typeHierarchy/supertypes"
+                    } else {
+                        "typeHierarchy/subtypes"
+                    };
+                    self.lsp_request(
+                        s,
+                        method,
+                        proto::calls(&item),
+                        Pending::Types { supertypes, name },
+                    );
+                }
+                None => self.say(Level::Info, t.lsp_no_type.to_owned()),
+            },
+            Pending::Types { supertypes, name } => {
+                let found = proto::type_list(&v);
+                if found.is_empty() {
+                    let text = if supertypes {
+                        t.lsp_no_supertypes
+                    } else {
+                        t.lsp_no_subtypes
+                    };
+                    self.say(Level::Info, fill(text, &[&name]));
+                } else {
+                    let title = if supertypes {
+                        t.lsp_supertypes_of
+                    } else {
+                        t.lsp_subtypes_of
+                    };
+                    let title = fill(title, &[&name, &found.len()]);
+                    let named: Vec<(&proto::Location, Option<&str>)> = found
+                        .iter()
+                        .map(|c| (&c.place, Some(c.name.as_str())))
+                        .collect();
+                    self.lsp_show_named_places(title, &named, enc);
+                }
+            }
             Pending::References { name } => {
                 let found = proto::locations(&v);
                 if found.is_empty() {
@@ -1952,6 +2000,31 @@ impl Workbench {
             "textDocument/prepareCallHierarchy",
             params,
             Pending::CallItem { incoming },
+        );
+    }
+
+    /// Lists the types the type at the caret extends or implements
+    /// (`supertypes`), or those that extend or implement it.
+    pub(crate) fn lsp_types(&mut self, supertypes: bool) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.type_hierarchy {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_types, &[&name]));
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::at(&path, to_lsp(doc, at, enc));
+        self.lsp_request(
+            s,
+            "textDocument/prepareTypeHierarchy",
+            params,
+            Pending::TypeItem { supertypes },
         );
     }
 

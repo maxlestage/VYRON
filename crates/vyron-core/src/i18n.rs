@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 229],
+    pub commands: [&'static str; 231],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -452,6 +452,18 @@ pub struct Strings {
     pub lsp_incoming_of: &'static str,
     /// The title of what a function calls: its name, how many.
     pub lsp_outgoing_of: &'static str,
+    /// A server that has no type hierarchy.
+    pub lsp_cannot_types: &'static str,
+    /// No type at the caret.
+    pub lsp_no_type: &'static str,
+    /// A type without supertypes.
+    pub lsp_no_supertypes: &'static str,
+    /// A type without subtypes.
+    pub lsp_no_subtypes: &'static str,
+    /// The title of the supertypes.
+    pub lsp_supertypes_of: &'static str,
+    /// The title of the subtypes.
+    pub lsp_subtypes_of: &'static str,
     /// The server cannot format part of a file (its name).
     pub lsp_cannot_format_range: &'static str,
     /// Nothing to organize in the imports.
@@ -5631,6 +5643,8 @@ pub static FR: Strings = Strings {
         "Trouver toutes les utilisations",
         "Afficher les appels entrants",
         "Afficher les appels sortants",
+        "Afficher les types parents",
+        "Afficher les types enfants",
         "Ouvrir le lien sous le curseur",
         "Retour à la ligne automatique",
         "Renommer le symbole",
@@ -5890,6 +5904,12 @@ pub static FR: Strings = Strings {
     lsp_no_outgoing: "« {} » n'appelle aucune fonction.",
     lsp_incoming_of: "Appels de « {} » ({})",
     lsp_outgoing_of: "Ce qu'appelle « {} » ({})",
+    lsp_cannot_types: "{} ne sait pas montrer la hiérarchie des types pour ce fichier.",
+    lsp_no_type: "Placez le curseur sur le nom d'un type : classe, interface, trait, struct.",
+    lsp_no_supertypes: "« {} » n'étend ni n'implémente rien.",
+    lsp_no_subtypes: "Rien n'étend ni n'implémente « {} ».",
+    lsp_supertypes_of: "Types parents de « {} » ({})",
+    lsp_subtypes_of: "Types enfants de « {} » ({})",
     lsp_cannot_format_range: "{} ne sait pas mettre en forme une partie du fichier ; « Mettre en forme le document » reste possible.",
     lsp_no_organize: "Le serveur ne propose pas de rangement des imports pour ce fichier (ils sont peut-être déjà en ordre).",
     lsp_page: "Page du projet",
@@ -8635,6 +8655,8 @@ pub static EN: Strings = Strings {
         "Find All References",
         "Show Incoming Calls",
         "Show Outgoing Calls",
+        "Show Supertypes",
+        "Show Subtypes",
         "Open Link at Caret",
         "Toggle Word Wrap",
         "Rename Symbol",
@@ -8894,6 +8916,12 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_no_outgoing: "“{}” calls no function.",
     lsp_incoming_of: "Calls of “{}” ({})",
     lsp_outgoing_of: "What “{}” calls ({})",
+    lsp_cannot_types: "{} cannot show the type hierarchy for this file.",
+    lsp_no_type: "Put the caret on the name of a type: class, interface, trait, struct.",
+    lsp_no_supertypes: "“{}” extends or implements nothing.",
+    lsp_no_subtypes: "Nothing extends or implements “{}”.",
+    lsp_supertypes_of: "Supertypes of “{}” ({})",
+    lsp_subtypes_of: "Subtypes of “{}” ({})",
     lsp_cannot_format_range: "{} cannot format part of a file; Format Document still can.",
     lsp_no_organize: "The server offers no way to organize the imports of this file (they may be in order already).",
     lsp_page: "Project page",
@@ -11639,6 +11667,8 @@ pub static ES: Strings = Strings {
         "Buscar todos los usos",
         "Mostrar las llamadas entrantes",
         "Mostrar las llamadas salientes",
+        "Mostrar los supertipos",
+        "Mostrar los subtipos",
         "Abrir el enlace bajo el cursor",
         "Ajuste de línea automático",
         "Renombrar el símbolo",
@@ -11898,6 +11928,12 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_no_outgoing: "«{}» no llama a ninguna función.",
     lsp_incoming_of: "Llamadas a «{}» ({})",
     lsp_outgoing_of: "Lo que llama «{}» ({})",
+    lsp_cannot_types: "{} no sabe mostrar la jerarquía de tipos para este archivo.",
+    lsp_no_type: "Pon el cursor sobre el nombre de un tipo: clase, interfaz, trait, struct.",
+    lsp_no_supertypes: "«{}» no extiende ni implementa nada.",
+    lsp_no_subtypes: "Nada extiende ni implementa «{}».",
+    lsp_supertypes_of: "Supertipos de «{}» ({})",
+    lsp_subtypes_of: "Subtipos de «{}» ({})",
     lsp_cannot_format_range: "{} no sabe formatear una parte del archivo; «Formatear el documento» sigue disponible.",
     lsp_no_organize: "El servidor no propone ordenar las importaciones de este archivo (quizá ya estén en orden).",
     lsp_page: "Página del proyecto",

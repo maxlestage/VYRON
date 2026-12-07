@@ -133,6 +133,8 @@ const TOPICS: &[Topic] = &[
             C::GoToImplementation,
             C::ShowIncomingCalls,
             C::ShowOutgoingCalls,
+            C::ShowSupertypes,
+            C::ShowSubtypes,
             C::OpenLink,
             C::GoToSymbol,
             C::ShowOutline,
