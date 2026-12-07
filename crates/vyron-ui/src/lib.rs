@@ -39,6 +39,7 @@ pub mod git;
 pub mod git_history;
 pub mod guardian;
 pub mod guide;
+pub mod hex_view;
 pub mod highlight;
 pub mod hotspots;
 pub mod http;

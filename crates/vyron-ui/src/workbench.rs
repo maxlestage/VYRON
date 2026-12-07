@@ -280,6 +280,8 @@ pub struct Workbench {
     pub compare: crate::compare::CompareState,
     /// The image viewer.
     pub image: crate::image_view::ImageState,
+    /// The hex viewer.
+    pub hex: crate::hex_view::HexState,
     /// The largest side of a texture.
     pub(crate) image_largest: usize,
     /// Port Monitor: the ports listening and their processes.
@@ -474,6 +476,7 @@ impl Workbench {
             git_history: Default::default(),
             compare: Default::default(),
             image: Default::default(),
+            hex: Default::default(),
             image_largest: 2048,
             port_monitor: Default::default(),
             database: Default::default(),
@@ -636,6 +639,7 @@ impl Workbench {
             || self.git.is_busy()
             || self.git_history.reading()
             || self.image.loading()
+            || self.hex.searching()
             || self.search.is_busy()
             || self.timeline.loading()
             || self.guardian.checking()
@@ -1265,7 +1269,7 @@ impl Workbench {
                         );
                         self.say(Level::Warn, text);
                     }
-                    Err(ReadError::Binary) => self.say(Level::Warn, fill(t.file_binary, &[&name])),
+                    Err(ReadError::Binary) => self.hex_open(path.clone()),
                     Err(ReadError::Io(e)) => {
                         self.say(Level::Error, fill(t.file_error, &[&name, &e]))
                     }
@@ -1518,6 +1522,7 @@ impl Workbench {
             CommandId::CompareWithSaved => self.compare_with_saved(),
             CommandId::CompareWithClipboard => self.compare_with_clipboard(),
             CommandId::CompareWithFile => self.compare_with_file(),
+            CommandId::OpenInHexViewer => self.hex_open_active(),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),

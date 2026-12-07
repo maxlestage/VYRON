@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 228],
+    pub commands: [&'static str; 229],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -872,6 +872,32 @@ pub struct Strings {
     pub img_previous: &'static str,
     /// The next picture in the folder.
     pub img_next: &'static str,
+    /// The title of the hex viewer.
+    pub hex_title: &'static str,
+    /// A size in bytes.
+    pub hex_bytes: &'static str,
+    /// Before the offset field.
+    pub hex_goto: &'static str,
+    /// Before the search field.
+    pub hex_find: &'static str,
+    /// The hint of the search field.
+    pub hex_find_hint: &'static str,
+    /// Find the next one.
+    pub hex_find_next: &'static str,
+    /// While searching.
+    pub hex_searching: &'static str,
+    /// Where it was found.
+    pub hex_found: &'static str,
+    /// Nothing found.
+    pub hex_not_found: &'static str,
+    /// The title of the data inspector.
+    pub hex_inspector: &'static str,
+    /// Before a byte is chosen.
+    pub hex_inspector_help: &'static str,
+    /// The offset of the byte chosen.
+    pub hex_offset: &'static str,
+    /// A byte in binary.
+    pub hex_binary: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -5584,6 +5610,7 @@ pub static FR: Strings = Strings {
         "Comparer avec la version enregistrée",
         "Comparer avec le presse-papiers",
         "Comparer avec un fichier…",
+        "Ouvrir dans la visionneuse hexadécimale",
         "Extensions : Afficher les extensions",
         "Extensions : Installer depuis un dossier…",
         "Neovim : éditer avec Neovim (ou revenir)",
@@ -6081,6 +6108,19 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     img_light: "Clair",
     img_previous: "Image précédente (←)",
     img_next: "Image suivante (→)",
+    hex_title: "Hexadécimal",
+    hex_bytes: "{} octets",
+    hex_goto: "Aller à",
+    hex_find: "Chercher",
+    hex_find_hint: "DE AD BE EF ou du texte",
+    hex_find_next: "Suivant",
+    hex_searching: "Recherche…",
+    hex_found: "Trouvé à {}",
+    hex_not_found: "Introuvable dans le fichier.",
+    hex_inspector: "Ce que valent ces octets",
+    hex_inspector_help: "Cliquez sur un octet : il s'affiche en nombres de toutes tailles, en petit et grand boutiste, et en caractère. Les flèches se déplacent.",
+    hex_offset: "Position",
+    hex_binary: "Binaire",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -8574,6 +8614,7 @@ pub static EN: Strings = Strings {
         "Compare with Saved",
         "Compare with Clipboard",
         "Compare with File…",
+        "Open in Hex Viewer",
         "Extensions: Show Extensions",
         "Extensions: Install from Folder…",
         "Neovim: Edit with Neovim (or Go Back)",
@@ -9071,6 +9112,19 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     img_light: "Light",
     img_previous: "Previous Picture (←)",
     img_next: "Next Picture (→)",
+    hex_title: "Hex",
+    hex_bytes: "{} bytes",
+    hex_goto: "Go to",
+    hex_find: "Find",
+    hex_find_hint: "DE AD BE EF or text",
+    hex_find_next: "Next",
+    hex_searching: "Searching…",
+    hex_found: "Found at {}",
+    hex_not_found: "Not found in the file.",
+    hex_inspector: "What these bytes mean",
+    hex_inspector_help: "Click a byte: it is shown as numbers of every size, little and big endian, and as a character. The arrows move.",
+    hex_offset: "Offset",
+    hex_binary: "Binary",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11564,6 +11618,7 @@ pub static ES: Strings = Strings {
         "Comparar con lo guardado",
         "Comparar con el portapapeles",
         "Comparar con un archivo…",
+        "Abrir en el visor hexadecimal",
         "Extensiones: Mostrar las extensiones",
         "Extensiones: Instalar desde una carpeta…",
         "Neovim: editar con Neovim (o volver)",
@@ -12061,6 +12116,19 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     img_light: "Claro",
     img_previous: "Imagen anterior (←)",
     img_next: "Imagen siguiente (→)",
+    hex_title: "Hexadecimal",
+    hex_bytes: "{} bytes",
+    hex_goto: "Ir a",
+    hex_find: "Buscar",
+    hex_find_hint: "DE AD BE EF o texto",
+    hex_find_next: "Siguiente",
+    hex_searching: "Buscando…",
+    hex_found: "Encontrado en {}",
+    hex_not_found: "No se encuentra en el archivo.",
+    hex_inspector: "Lo que valen estos bytes",
+    hex_inspector_help: "Haz clic en un byte: se muestra como números de todos los tamaños, little y big endian, y como carácter. Las flechas se mueven.",
+    hex_offset: "Posición",
+    hex_binary: "Binario",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

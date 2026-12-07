@@ -45,6 +45,8 @@ pub(crate) enum FileAction {
     Compare(PathBuf),
     /// Compare the document being edited with this file.
     CompareWithActive(PathBuf),
+    /// Show the file byte by byte.
+    Hex(PathBuf),
 }
 
 /// The menu of a row of the explorer: `path` is the file or the folder,
@@ -95,6 +97,11 @@ pub(crate) fn menu(
             ui,
             t.cmp_with_active,
             FileAction::CompareWithActive(path.to_path_buf()),
+        );
+        item(
+            ui,
+            t.command(vyron_core::CommandId::OpenInHexViewer),
+            FileAction::Hex(path.to_path_buf()),
         );
     }
     ui.separator();
@@ -161,6 +168,7 @@ impl Workbench {
             FileAction::Timeline(path) => self.show_timeline_of(path),
             FileAction::Compare(path) => self.compare_pick(path),
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
+            FileAction::Hex(path) => self.hex_open(path),
         }
     }
 

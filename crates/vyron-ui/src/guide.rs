@@ -201,6 +201,7 @@ const TOPICS: &[Topic] = &[
             C::CompareWithSaved,
             C::CompareWithClipboard,
             C::CompareWithFile,
+            C::OpenInHexViewer,
         ],
     },
     Topic {

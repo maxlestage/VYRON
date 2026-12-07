@@ -315,10 +315,14 @@ fn refuses_binary_and_large_files() {
     std::fs::write(dir.join("big.log"), vec![b'a'; 2 * 1024 * 1024]).unwrap();
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().change_settings(|s| s.files.large_file_mb = 1);
+    // A binary file opens in the hex viewer, not as text.
     h.state_mut().open_path(dir.join("data.bin"));
     settle(&mut h);
     assert!(h.state().documents().is_empty());
-    assert!(h.state().message().unwrap().text.contains("binary"));
+    assert!(h.state().hex.is_open());
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().hex.is_open());
     // A broken picture goes to the viewer, which says it cannot read it.
     h.state_mut().open_path(dir.join("image.png"));
     settle(&mut h);
@@ -7306,4 +7310,63 @@ fn a_picture_opens_in_the_image_viewer() {
     h.get_by_role_and_label(Role::Button, "Close").click();
     h.run();
     assert!(!h.state().image.is_open());
+}
+
+#[test]
+fn a_binary_file_is_shown_byte_by_byte() {
+    let dir = temp("hex");
+    let mut data = vec![0u8; 4096];
+    data[..4].copy_from_slice(b"\x7fELF");
+    data[0x1F0..0x1F4].copy_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
+    data[0x300..0x305].copy_from_slice(b"hello");
+    std::fs::write(dir.join("program.bin"), &data).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("program.bin"));
+    settle(&mut h);
+    assert!(h.state().hex.is_open());
+    h.get_by_label_contains("4096 bytes");
+    h.get_by_label_contains("00000000  7F 45 4C 46");
+    h.get_by_label_contains("Click a byte");
+
+    // To an offset typed in hex.
+    h.state_mut().hex.goto = "0x1F0".into();
+    h.get_all_by_role(Role::TextInput).next().unwrap().click();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().hex.selected, Some(0x1F0));
+    h.get_by_label("0x1F0  (496)");
+    h.get_by_label("3735928559");
+
+    // Bytes then text are found after the byte chosen.
+    h.state_mut().hex.selected = Some(0);
+    h.state_mut().hex.query = "DE AD BE EF".into();
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    settle(&mut h);
+    assert_eq!(h.state().hex.selected, Some(0x1F0));
+    h.get_by_label("Found at 0x1F0");
+    h.state_mut().hex.query = "hello".into();
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    settle(&mut h);
+    assert_eq!(h.state().hex.selected, Some(0x300));
+    h.state_mut().hex.query = "nowhere".into();
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    settle(&mut h);
+    h.get_by_label("Not found in the file.");
+    // The arrows move the byte chosen.
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().hex.selected, Some(0x310));
+
+    // A text file can be opened in it too.
+    std::fs::write(dir.join("notes.txt"), "abc").unwrap();
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+    h.state_mut().open_path(dir.join("notes.txt"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::OpenInHexViewer);
+    h.run();
+    h.get_by_label_contains("3 bytes");
 }

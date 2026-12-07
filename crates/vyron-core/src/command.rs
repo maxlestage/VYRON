@@ -406,6 +406,8 @@ pub enum CommandId {
     CompareWithClipboard,
     /// Compares the document being edited with another file of the project.
     CompareWithFile,
+    /// Shows the file being edited byte by byte.
+    OpenInHexViewer,
     /// Shows the extensions in the left sidebar: those installed and the
     /// catalog.
     ShowExtensions,
@@ -500,7 +502,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 228] = [
+    pub const ALL: [CommandId; 229] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -686,6 +688,7 @@ impl CommandId {
         CommandId::CompareWithSaved,
         CommandId::CompareWithClipboard,
         CommandId::CompareWithFile,
+        CommandId::OpenInHexViewer,
         CommandId::ShowExtensions,
         CommandId::InstallExtension,
         CommandId::ToggleNeovim,
@@ -934,6 +937,7 @@ impl CommandId {
             CommandId::CompareWithSaved => "file.compare_saved",
             CommandId::CompareWithClipboard => "file.compare_clipboard",
             CommandId::CompareWithFile => "file.compare_file",
+            CommandId::OpenInHexViewer => "file.hex",
             CommandId::ShowExtensions => "extensions.show",
             CommandId::InstallExtension => "extensions.install_folder",
             CommandId::ToggleNeovim => "view.neovim",
