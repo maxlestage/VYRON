@@ -380,6 +380,8 @@ pub enum CommandId {
     ShowHotspots,
     /// Put back the lines of the last commit in place of the block at the caret.
     RevertChange,
+    /// Stages the changed block under the caret only: the rest of the file stays out of the next commit.
+    StageChange,
     /// Read the state of the repository again.
     GitRefresh,
     /// Lists the branches, to check one out.
@@ -423,6 +425,8 @@ pub enum CommandId {
     TriggerSuggest,
     /// Goes to where the name at the caret is defined.
     GoToDefinition,
+    /// Shows the definition of the name at the caret in a card under the line, without leaving the file.
+    PeekDefinition,
     /// Goes to where the type of the name at the caret is defined.
     GoToTypeDefinition,
     /// Goes to the implementations of the trait, interface or method at the
@@ -480,7 +484,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 218] = [
+    pub const ALL: [CommandId; 220] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -653,6 +657,7 @@ impl CommandId {
         CommandId::ShowAiTranslate,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
+        CommandId::StageChange,
         CommandId::GitRefresh,
         CommandId::GitSwitchBranch,
         CommandId::GitCreateBranch,
@@ -673,6 +678,7 @@ impl CommandId {
         CommandId::RerunLastTask,
         CommandId::TriggerSuggest,
         CommandId::GoToDefinition,
+        CommandId::PeekDefinition,
         CommandId::GoToTypeDefinition,
         CommandId::GoToImplementation,
         CommandId::FindReferences,
@@ -891,6 +897,7 @@ impl CommandId {
             CommandId::ShowAiTranslate => "tools.ai_translate",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
+            CommandId::StageChange => "git.stage_change",
             CommandId::GitRefresh => "git.refresh",
             CommandId::GitSwitchBranch => "git.switch_branch",
             CommandId::GitCreateBranch => "git.create_branch",
@@ -911,6 +918,7 @@ impl CommandId {
             CommandId::RerunLastTask => "tasks.rerun",
             CommandId::TriggerSuggest => "editor.suggest",
             CommandId::GoToDefinition => "editor.definition",
+            CommandId::PeekDefinition => "editor.peek_definition",
             CommandId::GoToTypeDefinition => "editor.type_definition",
             CommandId::GoToImplementation => "editor.implementation",
             CommandId::FindReferences => "editor.references",
@@ -1070,6 +1078,7 @@ impl CommandId {
             CommandId::RunBuildTask => "Mod+Shift+B",
             CommandId::TriggerSuggest => "Ctrl+Space",
             CommandId::GoToDefinition => "F12",
+            CommandId::PeekDefinition => "Alt+F12",
             CommandId::GoToImplementation => "Mod+F12",
             CommandId::FindReferences => "Shift+F12",
             CommandId::ShowIncomingCalls => "Shift+Alt+H",

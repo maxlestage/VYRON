@@ -1103,3 +1103,12 @@ test "a server for every language is in the news, in three languages"
   assert(client.get("/languages").body.contains("Soixante-trois langages") "the languages page says how many")
   assert(client.get("/en/languages").body.contains("Terraform") "the servers are listed")
 end
+
+test "the peek and staging one change are in the news, in three languages"
+  assert(client.get("/").body.contains("Aperçu de la définition") "French")
+  assert(client.get("/").body.contains("Indexer un seul changement") "French")
+  assert(client.get("/en/").body.contains("Peek definition") "English")
+  assert(client.get("/en/").body.contains("Stage one change") "English")
+  assert(client.get("/es/").body.contains("Vistazo a la definición") "Spanish")
+  assert(client.get("/es/").body.contains("Preparar un solo cambio") "Spanish")
+end

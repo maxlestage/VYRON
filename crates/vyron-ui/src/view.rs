@@ -430,6 +430,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         for c in [
             CommandId::GoToDefinition,
+            CommandId::PeekDefinition,
             CommandId::GoToTypeDefinition,
             CommandId::GoToImplementation,
             CommandId::FindReferences,

@@ -112,10 +112,11 @@ pub struct Output {
 }
 
 /// The commands of the menu of a right click in the editor.
-pub const MENU: [vyron_core::CommandId; 13] = {
+pub const MENU: [vyron_core::CommandId; 14] = {
     use vyron_core::CommandId as C;
     [
         C::GoToDefinition,
+        C::PeekDefinition,
         C::GoToTypeDefinition,
         C::GoToImplementation,
         C::FindReferences,

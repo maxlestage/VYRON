@@ -505,6 +505,28 @@ impl Workbench {
         self.git.action = Some(Job::start(move |_| work(&repo), wake));
     }
 
+    /// Stages one changed block of the active document, and only it.
+    pub(crate) fn stage_hunk(&mut self, index: usize) {
+        let t = self.strings();
+        let Some(d) = self.active_document() else {
+            return;
+        };
+        let (Some(path), Some(h)) = (d.path.clone(), d.git.hunks.get(index).cloned()) else {
+            return;
+        };
+        let text = d.buffer.text();
+        let done = t.hunk_staged;
+        self.git_action(move |r| {
+            r.stage_lines(&path, &text, h.new.clone()).map(|staged| {
+                if staged {
+                    done.to_owned()
+                } else {
+                    String::new()
+                }
+            })
+        });
+    }
+
     /// Stages files.
     pub(crate) fn git_stage(&mut self, paths: Vec<PathBuf>) {
         self.git_action(move |r| r.stage(&paths).map(|_| String::new()));
@@ -1384,6 +1406,7 @@ pub fn hunk_card(
     };
     let mut close = false;
     let mut revert = false;
+    let mut stage = false;
     let mut diff = false;
     let r = egui::Area::new(Id::unique("vyron-hunk-card"))
         .order(egui::Order::Foreground)
@@ -1439,6 +1462,14 @@ pub fn hunk_card(
                         {
                             revert = true;
                         }
+                        if path.is_some()
+                            && ui
+                                .button(format!("{}  {}", icons::CHECK, t.hunk_stage))
+                                .on_hover_text(t.hunk_stage_help)
+                                .clicked()
+                        {
+                            stage = true;
+                        }
                         if path.is_some() && ui.button(t.hunk_diff).clicked() {
                             diff = true;
                         }
@@ -1456,6 +1487,10 @@ pub fn hunk_card(
                 .input(|i| i.pointer.hover_pos())
                 .is_some_and(|p| !r.response.rect.contains(p) && p.x > at.x + 12.0)
     {
+        close = true;
+    }
+    if stage {
+        wb.stage_hunk(index);
         close = true;
     }
     let Some(d) = wb.active_document_mut() else {

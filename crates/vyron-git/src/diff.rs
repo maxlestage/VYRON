@@ -29,6 +29,33 @@ pub struct Hunk {
     pub new: Range<usize>,
 }
 
+/// The lines of `base` with the blocks of `now` that touch `lines` (lines of
+/// `now`) taken in, and no other: to stage one change of a file. `None` when
+/// no block touches them.
+pub fn take_blocks<T: PartialEq + Clone>(
+    base: &[T],
+    now: &[T],
+    lines: Range<usize>,
+) -> Option<Vec<T>> {
+    let touches = |h: &Hunk| {
+        if h.new.is_empty() || lines.is_empty() {
+            // Lines removed sit between two lines: touching is enough.
+            h.new.start <= lines.end.max(lines.start) && lines.start <= h.new.end
+        } else {
+            h.new.start < lines.end && lines.start < h.new.end
+        }
+    };
+    let taken: Vec<Hunk> = diff_lines(base, now).into_iter().filter(touches).collect();
+    if taken.is_empty() {
+        return None;
+    }
+    let mut out = base.to_vec();
+    for h in taken.iter().rev() {
+        out.splice(h.old.clone(), now[h.new.clone()].iter().cloned());
+    }
+    Some(out)
+}
+
 /// The most edits looked for line by line; past that, one block.
 const MAX_EDITS: usize = 1200;
 
@@ -277,5 +304,28 @@ mod tests {
                 DiffLine::Skipped(2),
             ]
         );
+    }
+
+    #[test]
+    fn takes_one_block_and_leaves_the_others() {
+        let base = ["a", "b", "c", "d", "e"];
+        let now = ["a", "B", "c", "d", "e", "f"];
+        // Only the line changed at 1: the one added at the end stays out.
+        assert_eq!(
+            take_blocks(&base, &now, 1..2).unwrap(),
+            ["a", "B", "c", "d", "e"]
+        );
+        assert_eq!(
+            take_blocks(&base, &now, 5..6).unwrap(),
+            ["a", "b", "c", "d", "e", "f"]
+        );
+        assert_eq!(
+            take_blocks(&base, &now, 3..4),
+            None,
+            "nothing changed there"
+        );
+        // Removed lines, between two lines.
+        let gone = ["a", "b", "e"];
+        assert_eq!(take_blocks(&base, &gone, 2..2).unwrap(), ["a", "b", "e"]);
     }
 }

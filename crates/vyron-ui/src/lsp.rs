@@ -121,6 +121,29 @@ pub(crate) enum Goto {
     Implementation,
 }
 
+/// The definition of a name, shown in a card under its line.
+pub(crate) struct Peek {
+    /// The document it was asked from: the card goes with it.
+    pub doc: u64,
+    /// The line of the caret then: moving away closes the card.
+    pub from_line: usize,
+    /// Where on the screen the card goes.
+    pub at: egui::Pos2,
+    /// The file of the definition.
+    pub path: PathBuf,
+    /// Where the definition starts, as the server said it.
+    pub position: proto::Position,
+    /// The first line shown, and the lines.
+    pub first: usize,
+    pub text: String,
+    /// The language of the file, for its colors.
+    pub language: Language,
+    /// How many other definitions there are.
+    pub others: usize,
+    /// How the server counts columns.
+    pub encoding: Encoding,
+}
+
 /// What a request was for.
 #[derive(Debug, Clone)]
 enum Pending {
@@ -133,6 +156,10 @@ enum Pending {
         range: Range<usize>,
     },
     Definition,
+    /// The definition, to show in a card rather than go there.
+    Peek {
+        doc: u64,
+    },
     /// Where a type is defined, or the implementations of a trait.
     Goto(Goto),
     /// The function at the caret, to ask its calls (`true`) or what it
@@ -359,6 +386,8 @@ pub(crate) struct LspState {
     /// The word under the pointer, and since when.
     resting: Option<(u64, Range<usize>, f64)>,
     pub signature: Option<Signature>,
+    /// The definition shown in a card (Alt+F12).
+    pub peek: Option<Peek>,
     pub rename: Option<RenameBox>,
     pub places: Option<Places>,
     /// The symbols of a document, for Go to Symbol.
@@ -1032,6 +1061,52 @@ impl Workbench {
                     }
                 }
             }
+            Pending::Peek { doc } => {
+                let found = proto::locations(&v);
+                let Some(l) = found.first() else {
+                    self.say(Level::Info, t.lsp_no_definition.to_owned());
+                    return;
+                };
+                let text = self
+                    .docs
+                    .iter()
+                    .find(|d| d.is_file(&l.path))
+                    .map(|d| d.buffer.text())
+                    .or_else(|| {
+                        std::fs::metadata(&l.path)
+                            .ok()
+                            .filter(|m| m.len() < 8 << 20)
+                            .and_then(|_| std::fs::read_to_string(&l.path).ok())
+                    })
+                    .unwrap_or_default();
+                let line = l.range.start.line;
+                let first = line.saturating_sub(PEEK_BEFORE);
+                let shown: Vec<&str> = text
+                    .lines()
+                    .skip(first)
+                    .take(PEEK_BEFORE + PEEK_AFTER)
+                    .collect();
+                let from_line = self
+                    .active
+                    .filter(|&i| self.docs[i].id == doc)
+                    .map(|i| self.docs[i].buffer.caret_position().0);
+                if let Some(from_line) = from_line
+                    && !shown.is_empty()
+                {
+                    self.lsp.peek = Some(Peek {
+                        doc,
+                        from_line,
+                        at: self.lsp_caret_anchor,
+                        path: l.path.clone(),
+                        position: l.range.start,
+                        first,
+                        text: shown.join("\n"),
+                        language: Language::from_path(&l.path),
+                        others: found.len() - 1,
+                        encoding: enc,
+                    });
+                }
+            }
             Pending::OrganizeImports => {
                 let actions = proto::code_actions(&v);
                 let action = actions
@@ -1623,6 +1698,20 @@ impl Workbench {
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::at(&path, to_lsp(doc, at, enc));
         self.lsp_request(s, "textDocument/definition", params, Pending::Definition);
+    }
+
+    /// Shows the definition of the name at the caret in a card.
+    pub(crate) fn lsp_peek(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::at(&path, to_lsp(doc, at, enc));
+        let pending = Pending::Peek { doc: doc.id };
+        self.lsp_request(s, "textDocument/definition", params, pending);
     }
 
     /// Goes to the type of the name at the caret, or to the
@@ -2711,6 +2800,7 @@ pub(crate) fn draw(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
     completion_menu(wb, ctx, t, colors, font_size, screen);
     hover_card(wb, ctx, t, colors, font_size, screen);
     signature_card(wb, ctx, colors, font_size);
+    peek_card(wb, ctx, t, colors, font_size, screen);
     rename_box(wb, ctx, t, colors);
     places_window(wb, ctx, t, colors);
     install_window(wb, ctx, t, colors);
@@ -2999,6 +3089,141 @@ fn signature_card(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette, fon
             });
         });
     let _ = r;
+}
+
+/// The lines shown before the definition, and from it.
+const PEEK_BEFORE: usize = 3;
+const PEEK_AFTER: usize = 22;
+
+/// The card of Alt+F12: the code of the definition, under the line.
+fn peek_card(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &Strings,
+    colors: &Palette,
+    font_size: f32,
+    screen: Rect,
+) {
+    let Some(peek) = &wb.lsp.peek else {
+        return;
+    };
+    // The card goes with its line: another document or another line, and
+    // it is gone.
+    let here = wb
+        .active_document()
+        .filter(|d| d.id == peek.doc)
+        .map(|d| d.buffer.caret_position().0);
+    if here != Some(peek.from_line) {
+        wb.lsp.peek = None;
+        return;
+    }
+    let (mut open, mut close) = (false, false);
+    let width = (screen.width() * 0.6).clamp(360.0, 760.0);
+    let at = egui::pos2(
+        peek.at
+            .x
+            .min(screen.right() - width - 12.0)
+            .max(screen.left() + 8.0),
+        peek.at.y + 4.0,
+    );
+    let size = font_size * 0.92;
+    let r = egui::Area::new(Id::unique("vyron-peek"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(at)
+        .show(ctx, |ui| {
+            popup_frame(colors).show(ui, |ui| {
+                ui.set_width(width);
+                ui.horizontal(|ui| {
+                    let name = peek
+                        .path
+                        .file_name()
+                        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+                    ui.label(
+                        RichText::new(format!("{name}:{}", peek.position.line + 1))
+                            .strong()
+                            .color(colors.text),
+                    )
+                    .on_hover_text(peek.path.display().to_string());
+                    if peek.others > 0 {
+                        ui.label(
+                            RichText::new(fill(t.peek_others, &[&peek.others]))
+                                .size(11.5)
+                                .color(colors.text_muted),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(egui::Button::new(RichText::new(icons::CLOSE)).frame(false))
+                            .on_hover_text(t.close)
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                        if ui
+                            .button(t.peek_open)
+                            .on_hover_text(t.peek_open_help)
+                            .clicked()
+                        {
+                            open = true;
+                        }
+                    });
+                });
+                ui.add_space(4.0);
+                let job = crate::markdown::code_job(&peek.text, Some(peek.language), size, colors);
+                let galley = ui.fonts_mut(|f| f.layout_job(job));
+                let target = peek.position.line - peek.first;
+                ScrollArea::both()
+                    .max_height(size * 1.45 * 14.0)
+                    .show(ui, |ui| {
+                        let numbers = (0..galley.rows.len())
+                            .map(|i| format!("{:>4}", peek.first + i + 1))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        ui.horizontal_top(|ui| {
+                            ui.label(
+                                RichText::new(numbers)
+                                    .font(FontId::monospace(size))
+                                    .color(colors.text_muted),
+                            );
+                            let (rect, _) =
+                                ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+                            if let Some(row) = galley.rows.get(target) {
+                                let band = Rect::from_min_size(
+                                    egui::pos2(rect.left() - 4.0, rect.top() + row.min_y()),
+                                    egui::vec2(width, row.height()),
+                                );
+                                ui.painter().rect_filled(
+                                    band,
+                                    3.0,
+                                    mix(colors.background, colors.accent, 0.16),
+                                );
+                            }
+                            ui.painter().galley(rect.min, galley.clone(), colors.text);
+                        });
+                    });
+                ui.label(
+                    RichText::new(t.peek_keys)
+                        .size(11.0)
+                        .color(colors.text_muted),
+                );
+            });
+        });
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape))
+        || (ctx.input(|i| i.pointer.any_pressed())
+            && ctx
+                .input(|i| i.pointer.interact_pos())
+                .is_some_and(|p| !r.response.rect.contains(p)))
+    {
+        close = true;
+    }
+    if open {
+        let peek = wb.lsp.peek.take();
+        if let Some(p) = peek {
+            wb.lsp_open_location(&p.path, p.position, p.encoding);
+        }
+    } else if close {
+        wb.lsp.peek = None;
+    }
 }
 
 fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Palette) {

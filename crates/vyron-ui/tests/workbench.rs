@@ -6718,3 +6718,55 @@ fn a_language_without_its_server_offers_to_install_it() {
         0
     );
 }
+
+#[test]
+fn one_change_is_staged_from_the_margin() {
+    let dir = temp("stage-change");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "first"]).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("a.txt")).unwrap());
+    settle(&mut h);
+    // Two changes: the first line, and a line at the end.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.event(Event::Text("ONE".into()));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("four".into()));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    settle(&mut h);
+    h.state_mut().run(CommandId::StageChange);
+    settle(&mut h);
+    assert_eq!(
+        git(&["show", ":a.txt"]).as_deref(),
+        Some("ONE\ntwo\nthree\n"),
+        "only the first change is staged"
+    );
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("change staged"), "{said}");
+    // The file itself is not touched.
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "one\ntwo\nthree\n"
+    );
+}

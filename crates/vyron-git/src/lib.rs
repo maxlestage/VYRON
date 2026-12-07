@@ -12,7 +12,7 @@ pub mod diff;
 pub mod worktree;
 
 pub use blame::{Blame, Commit};
-pub use diff::{DiffLine, Hunk, HunkKind, diff_lines, unified};
+pub use diff::{DiffLine, Hunk, HunkKind, diff_lines, take_blocks, unified};
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -167,6 +167,33 @@ fn run(mut command: Command) -> Result<Output, GitError> {
             message = String::from_utf8_lossy(&out.stdout).into_owned();
         }
         Err(GitError::Failed(message))
+    }
+}
+
+/// Runs git with `input` on its standard input.
+fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| GitError::Missing(e.to_string()))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input)
+            .map_err(|e| GitError::Failed(e.to_string()))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| GitError::Failed(e.to_string()))?;
+    if out.status.success() {
+        Ok(out)
+    } else {
+        Err(GitError::Failed(
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ))
     }
 }
 
@@ -330,6 +357,71 @@ impl Repo {
         let mut c = self.command();
         c.args(["add", "-A"]);
         run(c).map(|_| ())
+    }
+
+    /// The text of a file as it is staged, or `None` if it is not.
+    pub fn index_text(&self, path: &Path) -> Option<String> {
+        let rel = self.relative(path)?;
+        let mut c = self.command();
+        c.args(["show", &format!(":{}", slash(&rel))]);
+        let out = run(c).ok()?;
+        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+    }
+
+    /// Stages the changes of `text` (the file as it is in the editor) that
+    /// touch `lines`, and only them: the rest of the file stays as it is
+    /// staged. Returns whether there was something to stage there.
+    pub fn stage_lines(
+        &self,
+        path: &Path,
+        text: &str,
+        lines: std::ops::Range<usize>,
+    ) -> Result<bool, GitError> {
+        let rel = self
+            .relative(path)
+            .ok_or_else(|| GitError::Failed(path.display().to_string()))?;
+        let staged = self.index_text(path);
+        let base = staged.clone().unwrap_or_default();
+        let split = |t: &str| -> Vec<String> {
+            t.split('\n')
+                .map(|l| l.strip_suffix('\r').unwrap_or(l).to_owned())
+                .collect()
+        };
+        let (old, now) = (split(&base), split(text));
+        let old = if staged.is_none() { Vec::new() } else { old };
+        let Some(lines) = take_blocks(&old, &now, lines) else {
+            return Ok(false);
+        };
+        let crlf = if staged.is_some() {
+            base.contains("\r\n")
+        } else {
+            text.contains("\r\n")
+        };
+        let joined = lines.join(if crlf { "\r\n" } else { "\n" });
+        // Its mode stays: an executable stays one.
+        let mut c = self.command();
+        c.args(["ls-files", "-s", "--", &slash(&rel)]);
+        let mode = run(c)
+            .ok()
+            .and_then(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .split_whitespace()
+                    .next()
+                    .map(str::to_owned)
+            })
+            .unwrap_or_else(|| "100644".to_owned());
+        let mut c = self.command();
+        c.args(["hash-object", "-w", "--stdin", "--path", &slash(&rel)]);
+        let out = run_with_input(c, joined.as_bytes())?;
+        let hash = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        let mut c = self.command();
+        c.args([
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("{mode},{hash},{}", slash(&rel)),
+        ]);
+        run(c).map(|_| true)
     }
 
     /// Takes files out of the next commit; their changes stay in the files.
@@ -936,6 +1028,27 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         assert_eq!(s.files[0].unstaged, Some(Change::Modified));
         repo.discard(&[PathBuf::from("a.txt")]).unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\n");
+        assert!(repo.status().unwrap().files.is_empty());
+        // One change staged, the other left out.
+        let edited = "ONE\ntwo\nthree\n";
+        std::fs::write(&file, edited).unwrap();
+        assert!(repo.stage_lines(&file, edited, 0..1).unwrap());
+        assert_eq!(repo.index_text(&file).as_deref(), Some("ONE\ntwo\n"));
+        assert!(
+            !repo.stage_lines(&file, edited, 1..2).unwrap(),
+            "nothing there"
+        );
+        assert!(repo.stage_lines(&file, edited, 2..3).unwrap());
+        assert_eq!(repo.index_text(&file).as_deref(), Some(edited));
+        // A file not yet followed is staged as it is.
+        let fresh = repo.root().join("new.txt");
+        std::fs::write(&fresh, "hello\n").unwrap();
+        assert!(repo.stage_lines(&fresh, "hello\n", 0..1).unwrap());
+        assert_eq!(repo.index_text(&fresh).as_deref(), Some("hello\n"));
+        repo.unstage(&[PathBuf::from("a.txt"), PathBuf::from("new.txt")], false)
+            .unwrap();
+        std::fs::remove_file(&fresh).unwrap();
+        repo.discard(&[PathBuf::from("a.txt")]).unwrap();
         assert!(repo.status().unwrap().files.is_empty());
         // The history of a file, through a rename.
         let commit = |message: &str| {

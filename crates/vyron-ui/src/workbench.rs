@@ -1502,6 +1502,7 @@ impl Workbench {
                 self.lsp_complete(None, true);
             }
             CommandId::GoToDefinition => self.lsp_definition(None),
+            CommandId::PeekDefinition => self.lsp_peek(),
             CommandId::GoToSymbolInProject => self.lsp_project_symbols(),
             CommandId::GoToTypeDefinition => self.lsp_goto(crate::lsp::Goto::TypeDefinition),
             CommandId::GoToImplementation => self.lsp_goto(crate::lsp::Goto::Implementation),
@@ -1640,6 +1641,18 @@ impl Workbench {
                     if let Some(i) = hit {
                         crate::git::revert_hunk(d, i);
                     }
+                }
+            }
+            CommandId::StageChange => {
+                let hit = self.active_document_mut().and_then(|d| {
+                    crate::git::update_hunks(d);
+                    let (line, _) = d.buffer.caret_position();
+                    d.git.hunks.iter().position(|h| {
+                        h.new.contains(&line) || h.new.is_empty() && h.new.start == line
+                    })
+                });
+                if let Some(i) = hit {
+                    self.stage_hunk(i);
                 }
             }
             CommandId::SingleCaret => {
