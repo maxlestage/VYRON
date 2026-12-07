@@ -86,6 +86,9 @@ pub struct EditorSettings {
     pub tab_size: usize,
     /// Spaces instead of tab characters.
     pub insert_spaces: bool,
+    /// Each file opened keeps its own indentation (tabs or spaces, how
+    /// many), read from its lines, instead of the two settings above.
+    pub detect_indentation: bool,
     /// Line numbers in the gutter.
     pub line_numbers: bool,
     /// A background on the line of the caret.
@@ -122,6 +125,7 @@ impl Default for EditorSettings {
         EditorSettings {
             tab_size: 4,
             insert_spaces: true,
+            detect_indentation: true,
             line_numbers: true,
             highlight_current_line: true,
             cursor_blink: true,

@@ -38,8 +38,11 @@ pub enum Kind {
     FunctionDef,
     /// A method called: `.push(`.
     Method,
-    /// A field: `.len`, a key `name =`, `"name":`.
+    /// A field: `.len`, a property `color:` in CSS.
     Property,
+    /// A key of a data or configuration file: `"name":` in JSON, `name:`
+    /// in YAML, `name =` in TOML.
+    Key,
     /// A parameter where it is declared: `fn run(path: &Path)`.
     Parameter,
     /// A new variable: `let total`, `$HOME`.
@@ -88,7 +91,7 @@ pub enum Kind {
 
 impl Kind {
     /// Every kind, in the order of [`Kind::key`] (for the themes).
-    pub const ALL: [Kind; 36] = [
+    pub const ALL: [Kind; 37] = [
         Kind::Text,
         Kind::Keyword,
         Kind::Control,
@@ -125,6 +128,7 @@ impl Kind {
         Kind::Url,
         Kind::Code,
         Kind::Quote,
+        Kind::Key,
     ];
 
     /// The name of the kind in the `[syntax]` table of a theme.
@@ -166,6 +170,7 @@ impl Kind {
             Kind::Url => "url",
             Kind::Code => "code",
             Kind::Quote => "quote",
+            Kind::Key => "key",
         }
     }
 
@@ -3325,7 +3330,7 @@ impl Lexer {
                 let j = j.min(n);
                 let close = if ch == '"' { "\"" } else { "'" };
                 if self.s.key.is_some_and(|k| key_after(&self.c, j, k)) {
-                    self.push(i, j, Kind::Property);
+                    self.push(i, j, Kind::Key);
                 } else {
                     let prefix = self.prefix(i);
                     self.string(i, j, close, false, prefix);
@@ -3531,7 +3536,7 @@ impl Lexer {
         let keyword = is(s.keywords);
         let mut end = end;
         let kind = if s.key.is_some_and(|k| key_after(c, end, k)) && !keyword && !s.css {
-            Kind::Property
+            Kind::Key
         } else if s.css {
             if key_after(c, end, ':') && self.depth > 0 {
                 Kind::Property
@@ -4469,12 +4474,7 @@ mod tests {
             "resource",
             Kind::Keyword,
         );
-        has(
-            "  bucket = var.name",
-            Language::Hcl,
-            "bucket",
-            Kind::Property,
-        );
+        has("  bucket = var.name", Language::Hcl, "bucket", Kind::Key);
         has(
             "add_executable(app main.c)",
             Language::CMake,
@@ -4482,7 +4482,7 @@ mod tests {
             Kind::Keyword,
         );
         has("[core]", Language::Ini, "[core]", Kind::Type);
-        has("editor = vim", Language::Ini, "editor", Kind::Property);
+        has("editor = vim", Language::Ini, "editor", Kind::Key);
         has(
             "Get-Item $Path -Force",
             Language::PowerShell,
@@ -4574,19 +4574,14 @@ mod tests {
             "@app.route",
             Kind::Attribute,
         );
-        has("name = \"vyron\"", Language::Toml, "name", Kind::Property);
+        has("name = \"vyron\"", Language::Toml, "name", Kind::Key);
         has(
             "[workspace.package]",
             Language::Toml,
             "[workspace.package]",
             Kind::Type,
         );
-        has(
-            "  \"key\": true,",
-            Language::Json,
-            "\"key\"",
-            Kind::Property,
-        );
+        has("  \"key\": true,", Language::Json, "\"key\"", Kind::Key);
         has("  \"key\": true,", Language::Json, "true", Kind::Constant);
         has(
             "a { color: #ff00aa; }",
@@ -4721,7 +4716,7 @@ mod tests {
             Kind::Interpolation,
         );
         has("@host = https://example.com", h, "@host", Kind::Variable);
-        has("  \"name\": \"{{user}}\",", h, "\"name\"", Kind::Property);
+        has("  \"name\": \"{{user}}\",", h, "\"name\"", Kind::Key);
         has(
             "  \"name\": \"{{user}}\",",
             h,

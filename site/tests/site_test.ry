@@ -517,7 +517,8 @@ test "the preferences of VYRON can be tried on the features, in three languages"
   assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
   ["fr" "en" "es"].each { |l|
     t = contenu.contenu(l).reglages
-    assert_eq(len(t.reglages) 25)
+    assert_eq(len(t.reglages) 26)
+    assert(t.reglages.any { |r| r.cle == "editor.detect_indentation" and r.defaut == 1 } "the indentation read from each file")
     assert_eq(len(t.rubriques) 6)
     assert(t.reglages.any { |r| r.cle == "files.large_file_mb" and r.defaut == 64 and r.max == 4096 } "the limit of the size of a file")
   }
@@ -898,4 +899,10 @@ test "the encrypted connections of Database Studio are on the site"
   assert(client.get("/exclusives").body.contains("Connexions chiffrées (TLS), leur état affiché") "French, among the exclusives")
   assert(client.get("/en/roadmap").body.contains("Databases: encrypted (TLS) and verified connections") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("cada motor probado contra servidores reales") "Spanish, among the exclusives")
+end
+
+test "readable JSON is in the news, in three languages"
+  assert(client.get("/").body.contains("JSON lisible, sans serveur") "in French")
+  assert(client.get("/en").body.contains("Readable JSON, no server") "in English")
+  assert(client.get("/es").body.contains("JSON legible, sin servidor") "in Spanish")
 end

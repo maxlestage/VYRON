@@ -182,6 +182,7 @@ pub const SYNTAX_NAMES: &[&str] = &[
     "url",
     "code",
     "quote",
+    "key",
 ];
 
 #[derive(Debug, Deserialize)]

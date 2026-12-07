@@ -359,6 +359,10 @@ pub enum CommandId {
     CodeAction,
     /// Formats the document with its language server.
     FormatDocument,
+    /// Compacts a JSON document onto one line (built-in, no server needed).
+    JsonMinify,
+    /// Copies the JSON path of the value under the caret, like users[1].name.
+    CopyJsonPath,
     /// Shows the help of the name at the caret.
     ShowHover,
     /// Goes to the next error or warning of the document.
@@ -387,7 +391,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 172] = [
+    pub const ALL: [CommandId; 174] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -548,6 +552,8 @@ impl CommandId {
         CommandId::RenameSymbol,
         CommandId::CodeAction,
         CommandId::FormatDocument,
+        CommandId::JsonMinify,
+        CommandId::CopyJsonPath,
         CommandId::ShowHover,
         CommandId::NextProblem,
         CommandId::PreviousProblem,
@@ -725,6 +731,8 @@ impl CommandId {
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",
+            CommandId::JsonMinify => "json.minify",
+            CommandId::CopyJsonPath => "json.copy_path",
             CommandId::ShowHover => "editor.hover",
             CommandId::NextProblem => "editor.next_problem",
             CommandId::PreviousProblem => "editor.previous_problem",

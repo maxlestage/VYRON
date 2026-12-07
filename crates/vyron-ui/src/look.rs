@@ -60,7 +60,7 @@ pub struct Palette {
     /// Information.
     pub info: Color32,
     /// The colors of the code, in the order of [`Kind::ALL`](crate::highlight::Kind::ALL).
-    pub code: [Color32; 36],
+    pub code: [Color32; 37],
 }
 
 impl Palette {
@@ -92,13 +92,18 @@ impl Palette {
             warning: color(c.warning),
             success: color(c.success),
             info: color(c.info),
-            code: [Color32::TRANSPARENT; 36],
+            code: [Color32::TRANSPARENT; 37],
         };
         for (i, kind) in crate::highlight::Kind::ALL.iter().enumerate() {
-            p.code[i] = theme
-                .syntax
-                .get(kind.key())
-                .map_or_else(|| p.derived(*kind), |c| color(*c));
+            let own = theme.syntax.get(kind.key());
+            // The keys of data files take the color of the functions of
+            // the theme, unless it gives them one: clearly apart from the
+            // text and the strings, in every theme.
+            let own = match kind {
+                crate::highlight::Kind::Key => own.or_else(|| theme.syntax.get("function")),
+                _ => own,
+            };
+            p.code[i] = own.map_or_else(|| p.derived(*kind), |c| color(*c));
         }
         p
     }
@@ -148,6 +153,7 @@ impl Palette {
             K::Macro => mix(self.accent, self.error, 0.5),
             K::Punct => mix(self.text, self.text_muted, 0.5),
             K::Property => mix(self.info, self.success, 0.35),
+            K::Key => mix(self.info, self.accent, 0.42),
             K::Tag => mix(self.error, self.accent, 0.3),
             K::Heading => self.accent,
             K::Emphasis => self.warning,

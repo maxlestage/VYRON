@@ -37,6 +37,7 @@ pub mod hotspots;
 pub mod http;
 pub mod icons;
 pub(crate) mod inline;
+mod json_tools;
 pub mod keys;
 pub mod knowledge;
 pub mod log_lens;

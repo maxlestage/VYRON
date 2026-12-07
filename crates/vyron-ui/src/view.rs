@@ -2180,6 +2180,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(halves[chosen]));
     side.set_clip_rect(halves[chosen]);
     breadcrumbs(wb, &mut side, colors);
+    crate::json_tools::crammed_banner(wb, &mut side, t, colors);
     active_editor(wb, &mut side, t, colors);
 
     // The other side: its name, and its editor with its own state.
@@ -2370,6 +2371,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     split_editors(wb, ui, t, colors);
                 } else {
                     breadcrumbs(wb, ui, colors);
+                    crate::json_tools::crammed_banner(wb, ui, t, colors);
                     active_editor(wb, ui, t, colors);
                 }
             });
@@ -2595,6 +2597,7 @@ fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>) -> Option<TabAction> 
 
 /// Where the active document is: project › folders › file.
 fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
+    let json_path = wb.json_path();
     let Some(doc) = wb.active_document() else {
         return;
     };
@@ -2698,6 +2701,45 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                 break;
             }
         }
+    }
+    // In JSON, the path of the value under the caret: a click copies it.
+    let mut copy_path = false;
+    if let Some(path) = json_path.filter(|p| !p.is_empty() && x < rect.right() - 80.0) {
+        let muted = mix(colors.text_muted, colors.background, 0.3);
+        painter.text(
+            pos2(x + 8.0, y),
+            Align2::CENTER_CENTER,
+            icons::CHEVRON_RIGHT,
+            FontId::proportional(11.0),
+            muted,
+        );
+        x += 16.0;
+        let room = (rect.right() - 40.0 - x).max(40.0);
+        let mut shown = path.clone();
+        let font = FontId::monospace(11.5);
+        let tint = colors.syntax(crate::highlight::Kind::Key);
+        let mut g = painter.layout_no_wrap(shown.clone(), font.clone(), tint);
+        while g.size().x > room && shown.chars().count() > 2 {
+            // The end of a long path is what tells most: keep it.
+            let cut = shown.chars().count() / 5 + 1;
+            shown = format!("…{}", shown.chars().skip(cut + 1).collect::<String>());
+            g = painter.layout_no_wrap(shown.clone(), font.clone(), tint);
+        }
+        painter.galley(pos2(x, y - g.size().y / 2.0), g.clone(), tint);
+        let area = Rect::from_min_max(pos2(x, rect.top()), pos2(x + g.size().x, rect.bottom()));
+        let t = wb.strings();
+        let r = ui.interact(area, Id::unique("vyron-json-path"), Sense::click());
+        r.widget_info(|| WidgetInfo::labeled(Role::Link, true, &path));
+        if r.on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(format!("{path}\n{}", t.json_path_hint))
+            .clicked()
+        {
+            copy_path = true;
+        }
+    }
+    if copy_path {
+        wb.json_copy_path();
+        return;
     }
     if let Some(i) = go {
         wb.outline_go(i);
@@ -4220,6 +4262,21 @@ fn settings_rows(
         t.d_insert_spaces,
         "editor.insert_spaces",
         |ui| toggle(ui, &mut d.editor.insert_spaces, colors, t.insert_spaces),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.detect_indentation,
+        t.d_detect_indentation,
+        "editor.detect_indentation",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.detect_indentation,
+                colors,
+                t.detect_indentation,
+            )
+        },
     );
     rows.row(
         ui,

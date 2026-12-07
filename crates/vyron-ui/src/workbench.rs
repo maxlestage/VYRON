@@ -340,6 +340,8 @@ pub struct Workbench {
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
+    /// JSON checked and formatted without a server.
+    pub(crate) json: crate::json_tools::JsonState,
     /// The guide (F1), while it is open.
     pub(crate) guide: Option<crate::guide::GuideState>,
     /// The first tip shown on the welcome screen.
@@ -488,6 +490,7 @@ impl Workbench {
             trashing: None,
             tasks: Default::default(),
             lsp: Default::default(),
+            json: Default::default(),
             guide: None,
             tip: 0,
             lsp_caret_anchor: egui::Pos2::ZERO,
@@ -655,12 +658,9 @@ impl Workbench {
         if explorer_changed && self.tree.is_some() {
             self.refresh_explorer();
         }
-        let indent = Indent {
-            tab_size: self.settings.editor.tab_size,
-            insert_spaces: self.settings.editor.insert_spaces,
-        };
-        for doc in &mut self.docs {
-            doc.buffer.indent = indent;
+        for i in 0..self.docs.len() {
+            let indent = self.indent_of(&self.docs[i]);
+            self.docs[i].buffer.indent = indent;
         }
         self.keymap_mac = None;
         self.nvim_find();
@@ -821,6 +821,19 @@ impl Workbench {
         }
     }
 
+    /// The indentation of a document: its own, read from its lines, or
+    /// that of the settings.
+    pub(crate) fn indent_of(&self, doc: &Document) -> Indent {
+        let settings = self.indent();
+        if !self.settings.editor.detect_indentation || doc.path.is_none() {
+            return settings;
+        }
+        let rope = doc.buffer.rope();
+        let lines = rope.len_lines().min(2000);
+        let head = rope.slice(0, rope.line_to_char(lines)).to_string();
+        Indent::detect(&head, settings).unwrap_or(settings)
+    }
+
     /// A new document without a file.
     pub fn new_document(&mut self) {
         self.untitled += 1;
@@ -878,6 +891,9 @@ impl Workbench {
         self.auto_save.quiet.remove(&id);
         if self.lsp.format_saves.contains_key(&id) {
             return true; // Already formatting, then saving.
+        }
+        if self.settings.editor.format_on_save && self.json_format_before_save(index) {
+            return self.write(index, true);
         }
         if self.settings.editor.format_on_save && self.lsp_format_before_save(index) {
             return true;
@@ -1178,7 +1194,7 @@ impl Workbench {
                         let id = self.new_id();
                         let mut doc = Document::from_file(id, path.clone(), decoded);
                         doc.breakpoints = self.debug.restore(&path);
-                        doc.buffer.indent = self.indent();
+                        doc.buffer.indent = self.indent_of(&doc);
                         self.docs.push(doc);
                         self.stamp(id, &path);
                         self.activate(self.docs.len() - 1);
@@ -1380,7 +1396,13 @@ impl Workbench {
             CommandId::FindReferences => self.lsp_references(),
             CommandId::RenameSymbol => self.lsp_start_rename(),
             CommandId::CodeAction => self.lsp_code_actions(),
-            CommandId::FormatDocument => self.lsp_format(),
+            CommandId::FormatDocument => {
+                if !self.json_format() {
+                    self.lsp_format();
+                }
+            }
+            CommandId::JsonMinify => self.json_minify(),
+            CommandId::CopyJsonPath => self.json_copy_path(),
             CommandId::ShowHover => self.lsp_hover_at_caret(),
             CommandId::NextProblem => self.lsp_next_problem(true),
             CommandId::PreviousProblem => self.lsp_next_problem(false),
@@ -1790,6 +1812,7 @@ impl Workbench {
         self.auto_save(&ctx);
         self.check_disk(&ctx);
         self.lsp_format_timeouts(&ctx);
+        self.json_poll();
         self.outline_tick(&ctx);
         self.track_navigation();
         self.update_title(&ctx);

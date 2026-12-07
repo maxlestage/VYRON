@@ -10,6 +10,7 @@
 
 pub mod command;
 pub mod i18n;
+pub mod json;
 pub mod language;
 pub mod log;
 pub mod regex_lab;

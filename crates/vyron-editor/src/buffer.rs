@@ -52,6 +52,67 @@ impl Default for Indent {
     }
 }
 
+impl Indent {
+    /// How a text is indented, read from its first lines: tabs or spaces,
+    /// and how many spaces a level. Nothing when the text does not say (no
+    /// line indented); `fallback` gives what the text leaves open (the
+    /// width of a tab when it is indented with tabs).
+    pub fn detect(text: &str, fallback: Indent) -> Option<Indent> {
+        let mut tabs = 0usize;
+        let mut spaced = 0usize;
+        // How often each step between a line and a more indented one.
+        let mut steps = [0usize; 9];
+        let mut previous = 0usize;
+        let mut in_string = false;
+        for line in text.lines().take(2000) {
+            // Lines inside a multi-line string say nothing.
+            if line.matches("\"\"\"").count() % 2 == 1 || line.matches("```").count() % 2 == 1 {
+                in_string = !in_string;
+                continue;
+            }
+            if in_string || line.trim().is_empty() {
+                continue;
+            }
+            if line.starts_with('\t') {
+                tabs += 1;
+                previous = 0;
+                continue;
+            }
+            let width = line.len() - line.trim_start_matches(' ').len();
+            let rest = &line[width..];
+            // ` * ` inside a block comment is one space off on purpose.
+            if rest.starts_with('*') && width % 2 == 1 {
+                continue;
+            }
+            if width > 0 {
+                spaced += 1;
+            }
+            if width > previous && width - previous <= 8 {
+                steps[width - previous] += 1;
+            }
+            previous = width;
+        }
+        if tabs == 0 && spaced == 0 {
+            return None;
+        }
+        if tabs > spaced {
+            return Some(Indent {
+                tab_size: fallback.tab_size,
+                insert_spaces: false,
+            });
+        }
+        // The most frequent step; 2, 4 and 8 first when they tie.
+        let best = [2usize, 4, 8, 3, 6, 5, 7, 1]
+            .into_iter()
+            .max_by_key(|&n| (steps[n], std::cmp::Reverse(n == 1)))
+            .filter(|&n| steps[n] > 0)?;
+        Some(Indent {
+            tab_size: best,
+            insert_spaces: true,
+        })
+    }
+}
+
 /// What the last change was, to group typing into one step of the history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -1646,6 +1707,35 @@ mod tests {
             t.insert(r.start, '[');
         }
         t.into_iter().collect()
+    }
+
+    #[test]
+    fn reads_how_a_text_is_indented() {
+        let fallback = Indent::default();
+        let two = "{\n  \"a\": {\n    \"b\": 1\n  },\n  \"c\": [\n    1\n  ]\n}\n";
+        assert_eq!(
+            Indent::detect(two, fallback),
+            Some(Indent {
+                tab_size: 2,
+                insert_spaces: true
+            })
+        );
+        let four = "fn main() {\n    if x {\n        y();\n    }\n}\n";
+        assert_eq!(Indent::detect(four, fallback).map(|i| i.tab_size), Some(4));
+        let tabs = "fn main() {\n\tif x {\n\t\ty();\n\t}\n}\n";
+        assert_eq!(
+            Indent::detect(tabs, fallback),
+            Some(Indent {
+                tab_size: 4,
+                insert_spaces: false
+            })
+        );
+        // Nothing indented: nothing to say.
+        assert_eq!(Indent::detect("{\"a\":1,\"b\":[1,2]}", fallback), None);
+        assert_eq!(Indent::detect("", fallback), None);
+        // The stars of a block comment do not count.
+        let doc = "/**\n * Doc.\n * More.\n */\nfn a() {\n  b();\n}\n";
+        assert_eq!(Indent::detect(doc, fallback).map(|i| i.tab_size), Some(2));
     }
 
     #[test]

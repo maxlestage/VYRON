@@ -69,7 +69,7 @@ What works today: open a folder or files (also by drag and drop), browse the pro
 VYRON is its own editor: it needs no other program and imports nothing from one. Its interface is made for those who spend their days in front of a screen.
 
 - **Islands**: the explorer, the editor and the panels float on a darker base, with rounded corners and soft borders; the title and status bars melt into it, so only the code stands out.
-- **35 themes**, each with its 36 colors of code, chosen right from the welcome screen (filter All, Dark, Light):
+- **35 themes**, each with its 37 colors of code, chosen right from the welcome screen (filter All, Dark, Light):
   - VYRON's own: Dark, Light (on warm paper), **Ember** (warm, with little blue light, for the evening), Aurora, **Abyss** (the deep sea, blue and calm), **Nebula** (violet and rose), **Sylve** (a forest at night), **Dune** (sand and terracotta, light), **Sakura** (pale pink, light), **Nuit** (ink blue and a silver moon), **Aube** (a peach sky, light), **Néon** (signs in pink, cyan and lime on black), **Papier** (black ink on paper, very few colors, light), **Forêt** (pines and autumn leaves), **Océan** (teal and coral), **Carbone** and **Graphite** (neutral grays, with a teal or amber accent), **Ardoise** (blue slate and lavender), **Crépuscule** (plum and a setting sun), **Givre** (pale blue, light), **Contraste** (the strongest contrast, for eyes that need it), **Volcan** (basalt and lava), **Cacao** (chocolate and caramel), **Bordeaux** (wine and old gold), **Phosphore** (the green of an old terminal), **Encre** (almost no colors, for reading at night), **Prisme** (colors that color-blind eyes tell apart too, after the palette of Okabe and Ito), **Lavande**, **Menthe**, **Corail** and **Brume** (light);
   - **Ayu** Dark, Mirage and Light, by Ike Ku, and **Dracula**, by Zeno Rocha, with their original colors under the MIT license (the notice is in each file of `themes/`).
   A test checks that the text and every color of code can be read on the background of each theme.
@@ -150,6 +150,10 @@ A language server reads your code like the compiler does. VYRON starts one for e
 - **Code actions** (`Ctrl+.`): what the server offers at the caret or for the selection, the fixes of the problems there first: import a name, add a missing `;`, extract a function, organize imports… Its changes are applied, as one step to undo in each file.
 - **Back and forward** (`Alt+←`, `Alt+→`; `Ctrl+-`, `Ctrl+Shift+-` on macOS; or the side buttons of the mouse): after a definition, a symbol, a line, another file, a click further down, back to where the caret was. Typing is not a jump.
 - When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
+
+### JSON, with no server
+
+VYRON reads JSON itself, with nothing to install. A file crammed on one line (an API response, a log) opens with a banner: **Format** spreads it out, one key a line; **Open as a table** shows it in the Data Viewer. `Shift+Alt+F` formats (keys in their order, numbers and strings as written, comments of `tsconfig.json`, `.jsonc` and editor settings kept), *JSON: Minify* puts it back on one line, and undo takes either back in one step. Mistakes show as you type, where they are and in plain words: a missing comma, `True` or `undefined`, single quotes, a key without quotes, a comma too many, a key given twice (a warning: only the last counts). The breadcrumbs end with the path of the value under the caret (`users[3].address.city`); a click copies it, like *JSON: Copy Path*. Keys have a colour of their own. Each file keeps its own indentation, read from its lines (*Detect indentation* in the preferences).
 
 ### Extensions
 
@@ -312,7 +316,7 @@ VYRON has its own editor and offers nothing else by itself. But if you live in N
 
 ### The colors of the code
 
-Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), in JetBrains Mono, with **36 kinds of colors**: keywords that declare and keywords that steer, functions where they are defined and where they are called, methods, fields, parameters, new variables, namespaces, constants, numbers, escapes and interpolations inside strings (`{name}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO`s and links in comments, macros, attributes, lifetimes, tags, and brackets colored by how deep they are. Comments, documentation and parameters are in italics. In Markdown, code blocks take the colors of their language.
+Code is colored for 23 languages (Rust, Python, JavaScript / TypeScript, C / C++ / C#, Java, Kotlin, Swift, Dart, Go, PHP, Ruby, HTML, CSS, SQL, TOML, JSON, YAML, Markdown, shell, RYTHME…), in JetBrains Mono, with **37 kinds of colors**: keywords that declare and keywords that steer, functions where they are defined and where they are called, methods, fields, keys of JSON, YAML and TOML, parameters, new variables, namespaces, constants, numbers, escapes and interpolations inside strings (`{name}`, `${a}`, `$x`, `#{a}`, `%d`), documentation, `TODO`s and links in comments, macros, attributes, lifetimes, tags, and brackets colored by how deep they are. Comments, documentation and parameters are in italics. In Markdown, code blocks take the colors of their language.
 
 Every theme can change each of these colors in its `[syntax]` table (`keyword`, `function_definition`, `parameter`, `interpolation`, `bracket1`…).
 

@@ -286,12 +286,12 @@ fn apercu_phase1(lang) = do
   ])
 end
 
-## The 36 kinds of colors of the code, with their colors in VYRON Dark:
+## The 37 kinds of colors of the code, with their colors in VYRON Dark:
 ## the key in the `[syntax]` table of a theme, and whether it is in italics.
-couleurs_code = [["text" "#d9dcec" false] ["keyword" "#b69bff" false] ["control" "#ff7eb6" false] ["operator" "#89ddff" false] ["punctuation" "#7c84a3" false] ["bracket1" "#f2c46d" false] ["bracket2" "#c49bff" false] ["bracket3" "#5fd0e8" false] ["type" "#5fe0c8" false] ["builtin" "#ff9e8a" true] ["function" "#7fb3ff" false] ["function_definition" "#7cf8ff" false] ["method" "#8ec0ff" false] ["property" "#b4bdf5" false] ["parameter" "#ffb97a" true] ["variable" "#e8d3ff" false] ["namespace" "#9fa9cf" false] ["constant" "#ff9a5c" false] ["number" "#f78c6c" false] ["string" "#a6e07a" false] ["escape" "#7cf8ff" false] ["interpolation" "#f2c46d" false] ["comment" "#646b8a" true] ["doc_comment" "#7d87ad" true] ["todo" "#ffd36e" false] ["macro" "#ff8ad8" false] ["attribute" "#c4a7ff" false] ["lifetime" "#ff8fb1" false] ["tag" "#ff7a93" false] ["heading" "#a594ff" false] ["emphasis" "#f2c46d" true] ["strong" "#ff9a5c" false] ["link" "#7cf8ff" false] ["url" "#6fa8dc" false] ["code" "#a6e07a" false] ["quote" "#8a91b0" true]]
+couleurs_code = [["text" "#d9dcec" false] ["keyword" "#b69bff" false] ["control" "#ff7eb6" false] ["operator" "#89ddff" false] ["punctuation" "#7c84a3" false] ["bracket1" "#f2c46d" false] ["bracket2" "#c49bff" false] ["bracket3" "#5fd0e8" false] ["type" "#5fe0c8" false] ["builtin" "#ff9e8a" true] ["function" "#7fb3ff" false] ["function_definition" "#7cf8ff" false] ["method" "#8ec0ff" false] ["property" "#b4bdf5" false] ["key" "#7fb3ff" false] ["parameter" "#ffb97a" true] ["variable" "#e8d3ff" false] ["namespace" "#9fa9cf" false] ["constant" "#ff9a5c" false] ["number" "#f78c6c" false] ["string" "#a6e07a" false] ["escape" "#7cf8ff" false] ["interpolation" "#f2c46d" false] ["comment" "#646b8a" true] ["doc_comment" "#7d87ad" true] ["todo" "#ffd36e" false] ["macro" "#ff8ad8" false] ["attribute" "#c4a7ff" false] ["lifetime" "#ff8fb1" false] ["tag" "#ff7a93" false] ["heading" "#a594ff" false] ["emphasis" "#f2c46d" true] ["strong" "#ff9a5c" false] ["link" "#7cf8ff" false] ["url" "#6fa8dc" false] ["code" "#a6e07a" false] ["quote" "#8a91b0" true]]
 
 ## Comfort: a real screenshot of focus mode, what VYRON does for long
-## days, and the 36 kinds of colors of the code.
+## days, and the 37 kinds of colors of the code.
 fn confort(lang) = do
   c = contenu.contenu(lang)
   sections.bloc("confort" "section-try" [

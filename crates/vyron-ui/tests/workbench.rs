@@ -758,6 +758,98 @@ fn format_on_save_never_holds_a_save_back() {
 }
 
 #[test]
+fn json_is_checked_formatted_and_followed_without_a_server() {
+    let dir = temp("json");
+    let file = dir.join("data.json");
+    let users: Vec<String> = (0..40)
+        .map(|i| format!("{{\"id\":{i},\"name\":\"User {i}\",\"tags\":[\"a\",\"b\"],\"address\":{{\"city\":\"Lyon\"}}}}"))
+        .collect();
+    let crammed = format!("{{\"users\":[{}],\"empty\":{{}}}}", users.join(","));
+    std::fs::write(&file, &crammed).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+
+    // One long line: a banner offers to format it, the status bar says
+    // that VYRON reads JSON itself, and nothing is wrong.
+    h.get_by_label_contains("crammed onto very few lines");
+    h.get_by_label_contains("Built-in JSON");
+    assert_eq!(h.state().problem_counts(), (0, 0));
+
+    h.get_by_label("Format").click();
+    h.run();
+    let formatted = text(&h);
+    assert!(
+        formatted.starts_with("{\n    \"users\": [\n        {\n            \"id\": 0,"),
+        "{formatted}"
+    );
+    assert!(formatted.contains("\"empty\": {}\n}\n"), "{formatted}");
+    assert!(
+        h.query_by_label_contains("crammed onto very few lines")
+            .is_none()
+    );
+
+    // The path of the value under the caret, in the breadcrumbs and copied.
+    let at = formatted.find("\"Lyon\"").unwrap() + 2;
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(at, false);
+    h.run();
+    h.get_by_label("users[0].address.city");
+    h.state_mut().run(CommandId::CopyJsonPath);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert_eq!(said, "Path copied: users[0].address.city");
+
+    // Back on one line, then the formatting undone in one step.
+    h.state_mut().run(CommandId::JsonMinify);
+    h.run();
+    assert_eq!(text(&h), crammed);
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), formatted);
+
+    // A mistake shows at once, where it is; formatting says where too.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(Event::Text("{\"a\": True, \"a\": 1}".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (1, 0));
+    h.state_mut().run(CommandId::FormatDocument);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(
+        said.starts_with("JSON, line 1: Unknown word: True"),
+        "{said}"
+    );
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.selection().head,
+        6
+    );
+
+    // Fixed: the duplicate key stays as a warning, and the save formats.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(Event::Text("{\"a\": true, \"a\": 1}".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 1));
+    h.state_mut()
+        .change_settings(|s| s.editor.format_on_save = true);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        "{\n    \"a\": true,\n    \"a\": 1\n}\n"
+    );
+
+    // Closed: its problems go with it.
+    h.state_mut().run(CommandId::CloseTab);
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 0));
+}
+
+#[test]
 fn lines_are_sorted_joined_and_cleaned() {
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().run(CommandId::NewFile);

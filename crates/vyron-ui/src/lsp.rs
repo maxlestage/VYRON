@@ -291,6 +291,28 @@ impl LspState {
         }
         (e, w)
     }
+
+    /// Puts the problems of a file found without a server (none: no
+    /// more), so that the marks of the editor follow.
+    pub(crate) fn set_diagnostics(&mut self, path: PathBuf, list: Vec<Diagnostic>) {
+        self.generation += 1;
+        self.changed.insert(path.clone(), self.generation);
+        if list.is_empty() {
+            self.diagnostics.remove(&path);
+        } else {
+            self.diagnostics.insert(path, list);
+        }
+    }
+
+    /// Whether a running server serves a file (and formats it, if asked).
+    pub(crate) fn serves(&self, path: &Path, formatting: bool) -> bool {
+        self.by_path
+            .get(path)
+            .and_then(|&s| self.servers.get(s))
+            .is_some_and(|s| {
+                !matches!(s.state, ServerState::Failed(_)) && (!formatting || s.caps.formatting)
+            })
+    }
 }
 
 // ── Positions ──────────────────────────────────────────────────────────
@@ -2585,8 +2607,14 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
         .as_ref()
         .and_then(|p| wb.lsp.by_path.get(p))
         .and_then(|&s| wb.lsp.servers.get(s));
+    let served = server.is_some();
     let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
     let (text, color, hint) = match server {
+        None if language == Language::Json => (
+            format!("{}  {}", icons::CHECK, t.json_status),
+            colors.text_muted,
+            t.json_status_help.to_owned(),
+        ),
         None => (
             format!(
                 "{}  {}",
@@ -2628,7 +2656,7 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
     let r = ui
         .add(egui::Button::new(small(text, color)).frame(false))
         .on_hover_text(hint);
-    if r.clicked() {
+    if r.clicked() && (served || language != Language::Json) {
         wb.lsp.help = Some(language);
     }
 }
