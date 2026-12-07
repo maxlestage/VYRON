@@ -519,7 +519,7 @@ test "the preferences of VYRON can be tried on the features, in three languages"
   assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
   ["fr" "en" "es"].each { |l|
     t = contenu.contenu(l).reglages
-    assert_eq(len(t.reglages) 30)
+    assert_eq(len(t.reglages) 31)
     assert(t.reglages.any { |r| r.cle == "editor.detect_indentation" and r.defaut == 1 } "the indentation read from each file")
     assert(t.reglages.any { |r| r.cle == "editor.emmet" and r.defaut == 1 } "Emmet, on by default")
     assert(t.reglages.any { |r| r.cle == "editor.close_tags" and r.defaut == 1 } "the tags closed, on by default")
@@ -1031,4 +1031,13 @@ test "the calls of a function are in the news, in three languages"
   assert(client.get("/").body.contains("Qui appelle cette fonction") "French")
   assert(client.get("/en/").body.contains("Who calls this function") "English")
   assert(client.get("/es/").body.contains("Quién llama a esta función") "Spanish")
+end
+
+test "semantic highlighting is a setting and in the news, in three languages"
+  assert(client.get("/").body.contains("Coloration sémantique") "French")
+  assert(client.get("/en/").body.contains("Semantic highlighting") "English")
+  assert(client.get("/es/").body.contains("Coloreado semántico") "Spanish")
+  ["fr" "en" "es"].each { |l|
+    assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.semantic_highlighting" } l)
+  }
 end

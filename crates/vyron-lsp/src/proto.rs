@@ -220,9 +220,123 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "inlayHint": {},
                 "documentHighlight": {},
                 "callHierarchy": {},
+                "semanticTokens": {
+                    "requests": { "full": true },
+                    "tokenTypes": TOKEN_TYPES,
+                    "tokenModifiers": TOKEN_MODIFIERS,
+                    "formats": ["relative"],
+                    "overlappingTokenSupport": false,
+                    "multilineTokenSupport": false,
+                },
             },
         },
     })
+}
+
+/// The kinds of names the client knows, for semantic tokens.
+const TOKEN_TYPES: [&str; 23] = [
+    "namespace",
+    "type",
+    "class",
+    "enum",
+    "interface",
+    "struct",
+    "typeParameter",
+    "parameter",
+    "variable",
+    "property",
+    "enumMember",
+    "event",
+    "function",
+    "method",
+    "macro",
+    "keyword",
+    "modifier",
+    "comment",
+    "string",
+    "number",
+    "regexp",
+    "operator",
+    "decorator",
+];
+
+/// What the client knows can be said of a name, for semantic tokens.
+const TOKEN_MODIFIERS: [&str; 10] = [
+    "declaration",
+    "definition",
+    "readonly",
+    "static",
+    "deprecated",
+    "abstract",
+    "async",
+    "modification",
+    "documentation",
+    "defaultLibrary",
+];
+
+/// How a server names the kinds of tokens and what is said of them: the
+/// legend of its semantic tokens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Legend {
+    /// The kinds, by their number.
+    pub types: Vec<String>,
+    /// What is said of a token, by the number of its bit.
+    pub modifiers: Vec<String>,
+}
+
+/// A name as the server sees it: where it is on its line, what it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemanticToken {
+    /// The line, from 0.
+    pub line: usize,
+    /// Where it starts on the line, in the units of the server.
+    pub start: usize,
+    /// How long it is, in the units of the server.
+    pub length: usize,
+    /// Its kind: `parameter`, `function`, `type`…
+    pub kind: String,
+    /// What is said of it: `declaration`, `readonly`, `mutable`…
+    pub modifiers: Vec<String>,
+}
+
+/// Reads the answer to `textDocument/semanticTokens/full`: numbers five by
+/// five, each token placed from the one before.
+pub fn semantic_tokens(result: &Value, legend: &Legend) -> Vec<SemanticToken> {
+    let Some(data) = result.get("data").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    let numbers: Vec<usize> = data
+        .iter()
+        .map(|n| n.as_u64().unwrap_or(0) as usize)
+        .collect();
+    let mut out = Vec::with_capacity(numbers.len() / 5);
+    let (mut line, mut start) = (0usize, 0usize);
+    for t in numbers.as_chunks::<5>().0 {
+        if t[0] > 0 {
+            line += t[0];
+            start = t[1];
+        } else {
+            start += t[1];
+        }
+        let Some(kind) = legend.types.get(t[3]) else {
+            continue;
+        };
+        let modifiers = legend
+            .modifiers
+            .iter()
+            .enumerate()
+            .filter(|(bit, _)| *bit < usize::BITS as usize && t[4] & (1 << bit) != 0)
+            .map(|(_, m)| m.clone())
+            .collect();
+        out.push(SemanticToken {
+            line,
+            start,
+            length: t[2],
+            kind: kind.clone(),
+            modifiers,
+        });
+    }
+    out
 }
 
 /// A document opened.
@@ -500,6 +614,9 @@ pub struct Capabilities {
     pub document_highlight: bool,
     /// It finds the calls of a function, and what it calls.
     pub call_hierarchy: bool,
+    /// It colors the names of a whole document by what they are: its
+    /// legend.
+    pub semantic_tokens: Option<Legend>,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -557,6 +674,26 @@ pub fn capabilities(result: &Value) -> Capabilities {
         implementation: offered(c, "implementationProvider"),
         document_highlight: offered(c, "documentHighlightProvider"),
         call_hierarchy: offered(c, "callHierarchyProvider"),
+        semantic_tokens: c
+            .get("semanticTokensProvider")
+            .filter(|p| offered(p, "full"))
+            .and_then(|p| {
+                let names = |key: &str| -> Vec<String> {
+                    p.pointer(&format!("/legend/{key}"))
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|n| Some(n.as_str()?.to_owned()))
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                let legend = Legend {
+                    types: names("tokenTypes"),
+                    modifiers: names("tokenModifiers"),
+                };
+                (!legend.types.is_empty()).then_some(legend)
+            }),
         server,
     }
 }
@@ -1346,6 +1483,37 @@ fn plain(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_semantic_tokens() {
+        let caps = capabilities(&json!({ "capabilities": { "semanticTokensProvider": {
+            "legend": { "tokenTypes": ["variable", "parameter", "function"],
+                        "tokenModifiers": ["declaration", "readonly", "mutable"] },
+            "full": { "delta": true } } } }));
+        let legend = caps.semantic_tokens.unwrap();
+        assert_eq!(legend.types.len(), 3);
+        // Line 0: `fn` at 3 (declaration), `x` at 6 (parameter); line 2:
+        // `y` at 4 (readonly, mutable variable).
+        let v = json!({ "data": [0, 3, 2, 2, 1, 0, 3, 1, 1, 0, 2, 4, 1, 0, 6, 0, 2, 1, 9, 0] });
+        let list = semantic_tokens(&v, &legend);
+        assert_eq!(list.len(), 3, "an unknown kind is left out");
+        assert_eq!((list[0].line, list[0].start, list[0].length), (0, 3, 2));
+        assert_eq!(list[0].kind, "function");
+        assert_eq!(list[0].modifiers, ["declaration"]);
+        assert_eq!(
+            (list[1].line, list[1].start, list[1].kind.as_str()),
+            (0, 6, "parameter")
+        );
+        assert_eq!((list[2].line, list[2].start), (2, 4));
+        assert_eq!(list[2].modifiers, ["readonly", "mutable"]);
+        assert!(semantic_tokens(&Value::Null, &legend).is_empty());
+        let none = capabilities(&json!({ "capabilities": { "semanticTokensProvider": {
+            "legend": { "tokenTypes": ["variable"], "tokenModifiers": [] }, "range": true } } }));
+        assert!(
+            none.semantic_tokens.is_none(),
+            "the whole document is needed"
+        );
+    }
+
     #[test]
     fn reads_the_calls_of_a_function() {
         let item = json!({ "name": "add", "kind": 12, "uri": "file:///p/a.c",

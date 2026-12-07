@@ -63,6 +63,8 @@ pub struct View {
     pub inlay: crate::inlay::Hints,
     /// The other places of the symbol under the caret.
     pub symbol_marks: crate::symbol_marks::Marks,
+    /// The colors the language server gave the names.
+    pub semantic: crate::semantic::Semantic,
 }
 
 /// What a drag of the mouse does.

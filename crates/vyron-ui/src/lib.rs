@@ -72,6 +72,7 @@ pub mod secret_history;
 pub mod security_lab;
 pub mod security_scanner;
 pub mod security_toolkit;
+pub mod semantic;
 pub(crate) mod session;
 mod snippets;
 pub mod spell;

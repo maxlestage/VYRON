@@ -587,3 +587,49 @@ fn calls_of_a_function_with_clangd() {
     h.get_by_label_contains("twice — int twice(int x)");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn semantic_highlighting_with_clangd() {
+    use vyron_ui::highlight::Kind;
+    let dir = std::env::temp_dir().join(format!("vyron-ui-semantic-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.cpp");
+    // `count` is a parameter: where it is used too, not only declared.
+    std::fs::write(
+        &file,
+        "struct Basket { int size; };\nint twice(int count) {\n  return count * 2;\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    until(&mut h, "the colors", |wb| {
+        wb.active_document().unwrap().view.semantic.version.is_some()
+    });
+    let colors = &h.state().active_document().unwrap().view.semantic;
+    let line2 = colors.of_line(2);
+    assert!(
+        line2
+            .iter()
+            .any(|s| (s.start, s.end, s.kind) == (9, 14, Kind::Parameter)),
+        "{line2:?}"
+    );
+    let line0 = colors.of_line(0);
+    assert!(
+        line0
+            .iter()
+            .any(|s| (s.start, s.end, s.kind) == (7, 13, Kind::Type)),
+        "{line0:?}"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

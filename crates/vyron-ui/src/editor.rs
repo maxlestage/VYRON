@@ -63,6 +63,8 @@ pub struct Options {
     pub spell: bool,
     /// What the language server worked out is written in the text.
     pub inlay_hints: bool,
+    /// The language server colors the names by what they are.
+    pub semantic: bool,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -301,6 +303,30 @@ pub fn show(
             .map(|s| doc.buffer.rope().char_to_line(s.head))
             .collect(),
         _ => Vec::new(),
+    };
+    // The colors of the server; while the text has changed since they
+    // came, only when no line was added or removed, and not on the lines
+    // of the carets.
+    let semantic = options.semantic.then(|| doc.view.semantic.clone());
+    let semantic_lines: Vec<usize> = doc
+        .buffer
+        .selections()
+        .iter()
+        .map(|s| doc.buffer.rope().char_to_line(s.head))
+        .collect();
+    let version = doc.buffer.version();
+    let lines_now = doc.buffer.rope().len_lines();
+    let colored = |line: usize, spans: Vec<highlight::Span>| -> Vec<highlight::Span> {
+        match &semantic {
+            Some(s) => match s.version {
+                Some((v, _)) if v == version => crate::semantic::overlay(&spans, &s.of_line(line)),
+                Some((_, n)) if n == lines_now && !semantic_lines.contains(&line) => {
+                    crate::semantic::overlay(&spans, &s.of_line(line))
+                }
+                _ => spans,
+            },
+            None => spans,
+        }
     };
     let hints_of = |line: usize| -> &[crate::inlay::Hint] {
         match &inlay {
@@ -832,6 +858,7 @@ pub fn show(
             let (spans, next) = highlight::spans(&text, language, state);
             doc.view.highlight.note(line + 1, next);
             state = next;
+            let spans = colored(line, spans);
             let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
             doc.view.max_width = doc.view.max_width.max(laid.galley.size().x);
 
@@ -1503,6 +1530,7 @@ pub fn show(
                     .start_of(line, language, |i| rope.line(i));
                 let text = rope.line(line);
                 let (spans, _) = highlight::spans(&text, language, state);
+                let spans = colored(line, spans);
                 let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
                 painter.galley(
                     pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),

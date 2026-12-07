@@ -115,6 +115,9 @@ pub struct EditorSettings {
     /// What the language server worked out, written in grey in the text:
     /// types, names of parameters.
     pub inlay_hints: bool,
+    /// The language server colors the names by what they are: parameters,
+    /// fields, types, functions, over the colors of the syntax.
+    pub semantic_highlighting: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
     /// and `</` finishes the tag left open; the name of a tag changed
     /// changes the name of its pair.
@@ -159,6 +162,7 @@ impl Default for EditorSettings {
             emmet: true,
             snippets: true,
             inlay_hints: true,
+            semantic_highlighting: true,
             close_tags: true,
             inline_problems: true,
             inline_blame: true,

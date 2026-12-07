@@ -1918,6 +1918,10 @@ pub struct Strings {
     pub l_inlay_hints: &'static str,
     /// Description of the inlay hints setting.
     pub d_inlay_hints: &'static str,
+    /// The setting of semantic coloring.
+    pub l_semantic: &'static str,
+    /// What semantic coloring does.
+    pub d_semantic: &'static str,
     /// Label of the setting that closes the tags.
     pub l_close_tags: &'static str,
     /// Description of the setting that closes the tags.
@@ -6192,6 +6196,8 @@ Alt+Maj+glisser : sélection en colonne
     d_snippets: "Un préfixe puis Tab écrit son snippet (fn, for, test, main…), et Tab passe d'un champ à remplir au suivant, Maj+Tab revient. Les vôtres : snippets/ à côté des réglages, .vyron/snippets/ ou .vscode/*.code-snippets du projet, au format de VS Code.",
     l_inlay_hints: "Indications dans le code",
     d_inlay_hints: "Le serveur de langage écrit en gris, dans le texte, ce qu'il a déduit : le type d'une variable, le nom des paramètres d'un appel. Rien n'est ajouté au fichier.",
+    l_semantic: "Coloration sémantique",
+    d_semantic: "Le serveur de langage colore chaque nom selon ce qu'il est : paramètre, champ, type, fonction, macro, par-dessus la coloration de la syntaxe.",
     l_close_tags: "Fermer les balises",
     d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro et PHP, > après <div écrit </div> derrière le curseur, et </ termine la balise restée ouverte. Changer le nom d'une balise change celui de sa paire.",
     welcome_tips: "Astuces",
@@ -8947,6 +8953,8 @@ Escape: back to one caret",
     d_snippets: "A prefix then Tab writes its snippet (fn, for, test, main…), and Tab goes from one place to fill to the next, Shift+Tab back. Your own: snippets/ beside the settings, or .vyron/snippets/ and .vscode/*.code-snippets of the project, in the format of VS Code.",
     l_inlay_hints: "Inlay hints",
     d_inlay_hints: "The language server writes in grey, in the text, what it worked out: the type of a variable, the names of the parameters of a call. Nothing is added to the file.",
+    l_semantic: "Semantic highlighting",
+    d_semantic: "The language server colors each name by what it is: parameter, field, type, function, macro, over the coloring of the syntax.",
     l_close_tags: "Close Tags",
     d_close_tags: "In HTML, XML, JSX, Vue, Svelte, Astro and PHP, > after <div writes </div> after the caret, and </ finishes the tag left open. Changing the name of a tag changes the name of its pair.",
     welcome_tips: "Tips",
@@ -11702,6 +11710,8 @@ Esc: volver a un solo cursor",
     d_snippets: "Un prefijo y luego Tab escribe su fragmento (fn, for, test, main…), y Tab pasa de un campo por rellenar al siguiente, Mayús+Tab vuelve. Los tuyos: snippets/ junto a los ajustes, o .vyron/snippets/ y .vscode/*.code-snippets del proyecto, en el formato de VS Code.",
     l_inlay_hints: "Indicaciones en el código",
     d_inlay_hints: "El servidor de lenguaje escribe en gris, en el texto, lo que ha deducido: el tipo de una variable, el nombre de los parámetros de una llamada. No se añade nada al archivo.",
+    l_semantic: "Coloreado semántico",
+    d_semantic: "El servidor de lenguaje colorea cada nombre según lo que es: parámetro, campo, tipo, función, macro, por encima del coloreado de la sintaxis.",
     l_close_tags: "Cerrar las etiquetas",
     d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro y PHP, > después de <div escribe </div> tras el cursor, y </ termina la etiqueta que quedó abierta. Cambiar el nombre de una etiqueta cambia el de su pareja.",
     welcome_tips: "Consejos",

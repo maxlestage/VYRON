@@ -2176,6 +2176,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         http_send: wb.strings().hc_send,
         spell: settings.editor.spell_check,
         inlay_hints: settings.editor.inlay_hints,
+        semantic: settings.editor.semantic_highlighting,
     }
 }
 
@@ -4589,6 +4590,21 @@ fn settings_rows(
         t.d_inlay_hints,
         "editor.inlay_hints",
         |ui| toggle(ui, &mut d.editor.inlay_hints, colors, t.l_inlay_hints),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_semantic,
+        t.d_semantic,
+        "editor.semantic_highlighting",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.semantic_highlighting,
+                colors,
+                t.l_semantic,
+            )
+        },
     );
     rows.row(
         ui,

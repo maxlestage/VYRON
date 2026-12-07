@@ -189,6 +189,12 @@ enum Pending {
         version: u64,
         enc: Encoding,
     },
+    /// The colors of the names of a document, at a version.
+    Semantic {
+        doc: u64,
+        version: u64,
+        enc: Encoding,
+    },
     /// The places of the symbol under the caret, for a place of it.
     Marks {
         doc: u64,
@@ -702,6 +708,11 @@ impl Workbench {
                                         d.view.inlay.waiting = false;
                                     }
                                 }
+                                Pending::Semantic { doc, .. } => {
+                                    if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
+                                        d.view.semantic.waiting = false;
+                                    }
+                                }
                                 // The words spelled the same stay shown.
                                 Pending::Marks { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
@@ -1068,6 +1079,46 @@ impl Workbench {
                     })
                     .collect();
                 d.view.inlay.answered(version, list);
+                ctx.request_repaint();
+            }
+            Pending::Semantic { doc, version, enc } => {
+                let Some(legend) = self.lsp.servers[s].caps.semantic_tokens.clone() else {
+                    return;
+                };
+                let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
+                    return;
+                };
+                if d.buffer.version() != version {
+                    d.view.semantic.waiting = false;
+                    return;
+                }
+                let rope = d.buffer.rope();
+                let lines = rope.len_lines();
+                let mut list = Vec::new();
+                let mut line_text: Option<(usize, String, usize)> = None;
+                for tok in proto::semantic_tokens(&v, &legend) {
+                    if tok.line >= lines {
+                        break;
+                    }
+                    let Some(kind) = crate::semantic::kind_of(&tok.kind, &tok.modifiers) else {
+                        continue;
+                    };
+                    if line_text.as_ref().is_none_or(|(l, _, _)| *l != tok.line) {
+                        let text = rope.line(tok.line).to_string();
+                        let len = text.trim_end_matches(['\n', '\r']).chars().count();
+                        line_text = Some((tok.line, text, len));
+                    }
+                    let (_, text, len) = line_text.as_ref().expect("set above");
+                    let start = enc.from_server(text, tok.start).min(*len);
+                    let end = enc.from_server(text, tok.start + tok.length).min(*len);
+                    if start < end {
+                        list.push(crate::semantic::Token {
+                            line: tok.line,
+                            span: crate::highlight::Span { start, end, kind },
+                        });
+                    }
+                }
+                d.view.semantic.answered(version, lines, list);
                 ctx.request_repaint();
             }
             Pending::Marks {
@@ -1697,6 +1748,29 @@ impl Workbench {
             enc: self.lsp.servers[s].encoding(),
         };
         self.lsp_request(s, "textDocument/inlayHint", params, pending);
+        true
+    }
+
+    /// Asks the colors of the names of a document shown; false when no
+    /// server can answer.
+    pub(crate) fn lsp_semantic_request(&mut self, index: usize) -> bool {
+        if self.active != Some(index) {
+            return false;
+        }
+        let Some((index, s)) = self.lsp_active(false) else {
+            return false;
+        };
+        if self.lsp.servers[s].caps.semantic_tokens.is_none() {
+            return false;
+        }
+        let doc = &self.docs[index];
+        let params = proto::document(&doc.path.clone().unwrap_or_default());
+        let pending = Pending::Semantic {
+            doc: doc.id,
+            version: doc.buffer.version(),
+            enc: self.lsp.servers[s].encoding(),
+        };
+        self.lsp_request(s, "textDocument/semanticTokens/full", params, pending);
         true
     }
 
