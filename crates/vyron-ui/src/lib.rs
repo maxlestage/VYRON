@@ -58,6 +58,7 @@ pub mod memory;
 pub mod modal;
 pub mod model_studio;
 pub(crate) mod nav;
+mod notebook;
 pub(crate) mod nvim;
 pub(crate) mod nvim_view;
 pub mod observatory;

@@ -766,6 +766,68 @@ pub struct Strings {
     pub peek_open_help: &'static str,
     /// The keys of the card.
     pub peek_keys: &'static str,
+    /// Runs every cell of code of the notebook.
+    pub nb_run_all: &'static str,
+    /// Stops the Python of the notebook.
+    pub nb_stop: &'static str,
+    /// What stopping does.
+    pub nb_stop_help: &'static str,
+    /// Clears the outputs of every cell.
+    pub nb_clear: &'static str,
+    /// Adds a cell of code after the selected one.
+    pub nb_add_code: &'static str,
+    /// Adds a cell of text after the selected one.
+    pub nb_add_text: &'static str,
+    /// Shows the JSON of the notebook.
+    pub nb_json: &'static str,
+    /// What the JSON button shows.
+    pub nb_json_help: &'static str,
+    /// Over the JSON of a notebook.
+    pub nb_json_shown: &'static str,
+    /// Shows the cells of a notebook again.
+    pub nb_cells: &'static str,
+    /// The Python of the notebook waits.
+    pub nb_ready: &'static str,
+    /// The Python of the notebook runs a cell.
+    pub nb_busy: &'static str,
+    /// Before the first run.
+    pub nb_not_started: &'static str,
+    /// No Python found.
+    pub nb_no_python: &'static str,
+    /// A notebook in another language.
+    pub nb_other_language: &'static str,
+    /// A notebook that does not read.
+    pub nb_unreadable: &'static str,
+    /// The label of a cell of text.
+    pub nb_text: &'static str,
+    /// The label of a raw cell.
+    pub nb_raw: &'static str,
+    /// An empty cell of text.
+    pub nb_empty_text: &'static str,
+    /// Runs one cell.
+    pub nb_run: &'static str,
+    /// Moves a cell up.
+    pub nb_up: &'static str,
+    /// Moves a cell down.
+    pub nb_down: &'static str,
+    /// Deletes a cell.
+    pub nb_delete: &'static str,
+    /// Turns a cell into code.
+    pub nb_to_code: &'static str,
+    /// Turns a cell into text.
+    pub nb_to_text: &'static str,
+    /// The keys of a notebook.
+    pub nb_keys: &'static str,
+    /// The Python stopped by itself.
+    pub nb_stopped: &'static str,
+    /// The Python was stopped.
+    pub nb_restarted: &'static str,
+    /// While cells run.
+    pub nb_wait: &'static str,
+    /// Hint (and accessible name) of an empty code cell of a notebook.
+    pub nb_code_hint: &'static str,
+    /// Hint (and accessible name) of a text cell of a notebook being written.
+    pub nb_text_hint: &'static str,
     /// See the file's diff.
     pub hunk_diff: &'static str,
     /// Keys of the changes.
@@ -5678,6 +5740,37 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     peek_open: "Ouvrir",
     peek_open_help: "Ouvre le fichier à la définition, comme F12.",
     peek_keys: "Échap ou une autre ligne ferme l'aperçu · F12 va à la définition",
+    nb_run_all: "Tout exécuter",
+    nb_stop: "Arrêter",
+    nb_stop_help: "Arrête le Python : ce qui tourne s'interrompt et les variables sont perdues. La prochaine exécution en relance un.",
+    nb_clear: "Effacer les sorties",
+    nb_add_code: "Code",
+    nb_add_text: "Texte",
+    nb_json: "JSON",
+    nb_json_help: "Le fichier tel qu'il est écrit : le notebook en JSON.",
+    nb_json_shown: "Ce notebook est affiché en JSON.",
+    nb_cells: "Voir les cellules",
+    nb_ready: "Python prêt · {}",
+    nb_busy: "Python exécute… · {}",
+    nb_not_started: "Python démarre à la première exécution.",
+    nb_no_python: "Pas de Python sur cet ordinateur : installez-le pour exécuter les cellules.",
+    nb_other_language: "Ce notebook est en {} : VYRON exécute le Python ; vous pouvez le lire et le modifier.",
+    nb_unreadable: "Ce notebook ne se lit pas : {}",
+    nb_text: "Texte",
+    nb_raw: "Brut",
+    nb_empty_text: "Texte vide : double-cliquez pour écrire.",
+    nb_run: "Exécuter la cellule (Ctrl+Entrée)",
+    nb_up: "Monter",
+    nb_down: "Descendre",
+    nb_delete: "Supprimer la cellule",
+    nb_to_code: "En faire du code",
+    nb_to_text: "En faire du texte",
+    nb_keys: "Maj+Entrée exécute et passe à la suivante · Ctrl+Entrée exécute · double-clic sur un texte pour l'écrire, Échap pour le voir",
+    nb_stopped: "Le Python du notebook s'est arrêté : ses variables sont perdues ; la prochaine exécution en relance un.",
+    nb_restarted: "Python arrêté : la prochaine exécution repart de zéro.",
+    nb_wait: "Attendez la fin de l'exécution pour changer les cellules.",
+    nb_code_hint: "Code Python",
+    nb_text_hint: "Texte en Markdown",
     hunk_diff: "Toutes les différences du fichier",
     hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
@@ -8487,6 +8580,37 @@ A click on a file shows its differences; a double click opens it. In the editor,
     peek_open: "Open",
     peek_open_help: "Opens the file at the definition, like F12.",
     peek_keys: "Escape or another line closes the peek · F12 goes to the definition",
+    nb_run_all: "Run All",
+    nb_stop: "Stop",
+    nb_stop_help: "Stops the Python: what runs is interrupted and the variables are lost. The next run starts a new one.",
+    nb_clear: "Clear Outputs",
+    nb_add_code: "Code",
+    nb_add_text: "Text",
+    nb_json: "JSON",
+    nb_json_help: "The file as it is written: the notebook in JSON.",
+    nb_json_shown: "This notebook is shown as JSON.",
+    nb_cells: "Show the Cells",
+    nb_ready: "Python ready · {}",
+    nb_busy: "Python running… · {}",
+    nb_not_started: "Python starts at the first run.",
+    nb_no_python: "No Python on this computer: install it to run the cells.",
+    nb_other_language: "This notebook is in {}: VYRON runs Python; you can read and edit it.",
+    nb_unreadable: "This notebook does not read: {}",
+    nb_text: "Text",
+    nb_raw: "Raw",
+    nb_empty_text: "Empty text: double-click to write.",
+    nb_run: "Run the Cell (Ctrl+Enter)",
+    nb_up: "Move Up",
+    nb_down: "Move Down",
+    nb_delete: "Delete the Cell",
+    nb_to_code: "Make It Code",
+    nb_to_text: "Make It Text",
+    nb_keys: "Shift+Enter runs and goes to the next · Ctrl+Enter runs · double-click a text to write it, Escape to see it",
+    nb_stopped: "The Python of the notebook stopped: its variables are lost; the next run starts a new one.",
+    nb_restarted: "Python stopped: the next run starts afresh.",
+    nb_wait: "Wait for the run to end to change the cells.",
+    nb_code_hint: "Python code",
+    nb_text_hint: "Markdown text",
     hunk_diff: "All Changes in File",
     hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
     gutter_help: "Changed since the last commit: click to see and revert",
@@ -11296,6 +11420,37 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     peek_open: "Abrir",
     peek_open_help: "Abre el archivo en la definición, como F12.",
     peek_keys: "Escape u otra línea cierra el vistazo · F12 va a la definición",
+    nb_run_all: "Ejecutar todo",
+    nb_stop: "Detener",
+    nb_stop_help: "Detiene el Python: lo que se ejecuta se interrumpe y las variables se pierden. La próxima ejecución arranca uno nuevo.",
+    nb_clear: "Borrar las salidas",
+    nb_add_code: "Código",
+    nb_add_text: "Texto",
+    nb_json: "JSON",
+    nb_json_help: "El archivo tal como está escrito: el notebook en JSON.",
+    nb_json_shown: "Este notebook se muestra en JSON.",
+    nb_cells: "Ver las celdas",
+    nb_ready: "Python listo · {}",
+    nb_busy: "Python ejecutando… · {}",
+    nb_not_started: "Python arranca en la primera ejecución.",
+    nb_no_python: "No hay Python en este ordenador: instálalo para ejecutar las celdas.",
+    nb_other_language: "Este notebook está en {}: VYRON ejecuta Python; puedes leerlo y editarlo.",
+    nb_unreadable: "Este notebook no se lee: {}",
+    nb_text: "Texto",
+    nb_raw: "Sin formato",
+    nb_empty_text: "Texto vacío: haz doble clic para escribir.",
+    nb_run: "Ejecutar la celda (Ctrl+Intro)",
+    nb_up: "Subir",
+    nb_down: "Bajar",
+    nb_delete: "Eliminar la celda",
+    nb_to_code: "Convertir en código",
+    nb_to_text: "Convertir en texto",
+    nb_keys: "Mayús+Intro ejecuta y pasa a la siguiente · Ctrl+Intro ejecuta · doble clic en un texto para escribirlo, Escape para verlo",
+    nb_stopped: "El Python del notebook se detuvo: sus variables se pierden; la próxima ejecución arranca uno nuevo.",
+    nb_restarted: "Python detenido: la próxima ejecución empieza de cero.",
+    nb_wait: "Espera a que termine la ejecución para cambiar las celdas.",
+    nb_code_hint: "Código Python",
+    nb_text_hint: "Texto en Markdown",
     hunk_diff: "Todas las diferencias del archivo",
     hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",

@@ -6770,3 +6770,74 @@ fn one_change_is_staged_from_the_margin() {
         "one\ntwo\nthree\n"
     );
 }
+
+#[test]
+fn a_notebook_shows_its_cells_runs_them_and_saves() {
+    let dir = temp("notebook");
+    let path = dir.join("sales.ipynb");
+    std::fs::write(
+        &path,
+        r##"{
+ "cells": [
+  {"cell_type": "markdown", "id": "a", "metadata": {}, "source": ["# Sales of Nora"]},
+  {"cell_type": "code", "id": "b", "metadata": {}, "execution_count": null,
+   "outputs": [], "source": ["print(6 * 7)"]}
+ ],
+ "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
+ "nbformat": 4,
+ "nbformat_minor": 5
+}
+"##,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut()
+        .open_path(std::fs::canonicalize(&path).unwrap());
+    settle(&mut h);
+    // The cells, not the JSON: the title is drawn, the toolbar is there.
+    assert!(h.query_by_label_contains("Sales of Nora").is_some());
+    assert!(h.query_by_label_contains("Run All").is_some());
+    // A text cell more, after the selected one, then saved: the file is
+    // still a notebook.
+    h.get_by_label(&format!("{}  Text", vyron_ui::icons::ADD))
+        .click();
+    settle(&mut h);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let cells = saved["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 3);
+    assert_eq!(cells[1]["cell_type"], "markdown");
+    assert_eq!(cells[2]["source"][0], "print(6 * 7)");
+    assert_eq!(saved["nbformat"], 4);
+    assert_eq!(saved["metadata"]["kernelspec"]["name"], "python3");
+
+    // With a Python on this machine, the code runs and its output is kept.
+    let python = ["python3", "python"].into_iter().any(|p| {
+        std::process::Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    });
+    if !python {
+        return;
+    }
+    h.get_by_label_contains("Run All").click();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(30)
+        && h.query_by_label_contains("42").is_none()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        h.run();
+    }
+    assert!(h.query_by_label_contains("42").is_some(), "the cell ran");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let code = &saved["cells"][2];
+    assert_eq!(code["execution_count"], 1);
+    assert_eq!(code["outputs"][0]["output_type"], "stream");
+    assert_eq!(code["outputs"][0]["text"][0], "42\n");
+}

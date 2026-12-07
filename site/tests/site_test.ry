@@ -1112,3 +1112,9 @@ test "the peek and staging one change are in the news, in three languages"
   assert(client.get("/es/").body.contains("Vistazo a la definición") "Spanish")
   assert(client.get("/es/").body.contains("Preparar un solo cambio") "Spanish")
 end
+
+test "the notebooks are in the news, in three languages"
+  assert(client.get("/").body.contains("Les notebooks Jupyter") "French")
+  assert(client.get("/en/").body.contains("Jupyter notebooks") "English")
+  assert(client.get("/es/").body.contains("Los notebooks de Jupyter") "Spanish")
+end

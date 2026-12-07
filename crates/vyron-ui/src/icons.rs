@@ -106,6 +106,8 @@ pub const GAME: &str = "\u{F11B}";
 pub const LIGHTBULB: &str = "\u{EA61}";
 /// A chevron pointing down.
 pub const CHEVRON_DOWN: &str = "\u{EAB4}";
+/// An arrow up.
+pub const CHEVRON_UP: &str = "\u{EAB7}";
 /// An eye: rest for the eyes.
 pub const EYE: &str = "\u{EA70}";
 /// A tree: the outline of a document.

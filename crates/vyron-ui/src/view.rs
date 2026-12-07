@@ -2531,8 +2531,13 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 } else {
                     breadcrumbs(wb, ui, colors);
                     crate::json_tools::crammed_banner(wb, ui, t, colors);
-                    crate::lsp::install_banner(wb, ui, t, colors);
-                    active_editor(wb, ui, t, colors);
+                    if wb.notebook_shown() {
+                        crate::notebook::show(wb, ui, t, colors);
+                    } else {
+                        crate::notebook::json_banner(wb, ui, t, colors);
+                        crate::lsp::install_banner(wb, ui, t, colors);
+                        active_editor(wb, ui, t, colors);
+                    }
                 }
             });
         });

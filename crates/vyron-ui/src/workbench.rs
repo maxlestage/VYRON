@@ -254,6 +254,8 @@ pub struct Workbench {
     pub log_lens: crate::log_lens::LogLensState,
     /// The Data Viewer.
     pub data_viewer: crate::data_viewer::DataViewerState,
+    /// The notebooks open, by document.
+    pub(crate) notebooks: std::collections::HashMap<u64, crate::notebook::NotebookView>,
     /// The Env Inspector.
     pub env_inspector: crate::env_inspector::EnvInspectorState,
     /// The Work Journal.
@@ -449,6 +451,7 @@ impl Workbench {
             knowledge: Default::default(),
             log_lens: Default::default(),
             data_viewer: Default::default(),
+            notebooks: Default::default(),
             env_inspector: Default::default(),
             work_journal: Default::default(),
             playground: Default::default(),
@@ -909,6 +912,7 @@ impl Workbench {
         if self.docs[index].path.is_none() {
             return self.save_as(index);
         }
+        self.notebook_flush(index);
         let path = self.docs[index].path.clone();
         self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
         let id = self.docs[index].id;
@@ -2006,6 +2010,7 @@ impl Workbench {
         self.pipeline_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
+        self.notebook_tick(&ctx);
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.macro_tick(&ctx);

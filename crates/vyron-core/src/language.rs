@@ -224,7 +224,7 @@ impl Language {
             "sql" => Language::Sql,
             "ry" => Language::Rythme,
             "toml" => Language::Toml,
-            "json" | "jsonc" | "webmanifest" => Language::Json,
+            "json" | "jsonc" | "webmanifest" | "ipynb" => Language::Json,
             "yml" | "yaml" => Language::Yaml,
             "md" | "markdown" => Language::Markdown,
             "sh" | "bash" | "zsh" | "fish" => Language::Shell,

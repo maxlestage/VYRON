@@ -83,6 +83,7 @@ pub mod memory;
 pub mod ml_data;
 pub mod ml_runs;
 pub mod models;
+pub mod notebook;
 pub mod observatory;
 pub mod pipeline;
 pub mod playground;
