@@ -160,6 +160,8 @@ pub enum CommandId {
     IncrementNumber,
     /// Take one from the number at each caret.
     DecrementNumber,
+    /// Paste one of the last copies, chosen in a list.
+    PasteFromHistory,
     /// Remove the spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
     /// Fold the block around the caret.
@@ -474,7 +476,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 215] = [
+    pub const ALL: [CommandId; 216] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -550,6 +552,7 @@ impl CommandId {
         CommandId::Lowercase,
         CommandId::IncrementNumber,
         CommandId::DecrementNumber,
+        CommandId::PasteFromHistory,
         CommandId::TrimTrailingWhitespace,
         CommandId::Fold,
         CommandId::Unfold,
@@ -785,6 +788,7 @@ impl CommandId {
             CommandId::Lowercase => "edit.lowercase",
             CommandId::IncrementNumber => "edit.increment_number",
             CommandId::DecrementNumber => "edit.decrement_number",
+            CommandId::PasteFromHistory => "edit.paste_from_history",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
             CommandId::Fold => "editor.fold",
             CommandId::Unfold => "editor.unfold",
@@ -1044,6 +1048,7 @@ impl CommandId {
             CommandId::CaretsAtLineEnds => "Shift+Alt+I",
             CommandId::IncrementNumber => "Mod+Alt+Equals",
             CommandId::DecrementNumber => "Mod+Alt+Minus",
+            CommandId::PasteFromHistory => "Mod+Shift+Alt+V",
             CommandId::NextChange => "Alt+F5",
             CommandId::PreviousChange => "Alt+Shift+F5",
             CommandId::ToggleBookmark => "Mod+F2",

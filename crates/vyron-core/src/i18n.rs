@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 215],
+    pub commands: [&'static str; 216],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -600,6 +600,14 @@ pub struct Strings {
     pub branch_new_hint: &'static str,
     /// The line that makes a branch ({} its name).
     pub branch_create_named: &'static str,
+    /// The hint of the palette of the copies.
+    pub clipboard_hint: &'static str,
+    /// The palette of the copies, with nothing copied yet.
+    pub clipboard_empty: &'static str,
+    /// How many lines a copy has.
+    pub clipboard_lines: &'static str,
+    /// Forget every copy of the history.
+    pub clipboard_clear: &'static str,
     /// What a name of branch cannot hold.
     pub branch_bad_name: &'static str,
     /// After checking a branch out ({} its name).
@@ -5082,6 +5090,7 @@ pub static FR: Strings = Strings {
         "Mettre en minuscules",
         "Augmenter le nombre",
         "Diminuer le nombre",
+        "Coller depuis l'historique",
         "Retirer les espaces de fin de ligne",
         "Replier",
         "Déplier",
@@ -5540,6 +5549,10 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     branch_current: "actuelle",
     branch_new_hint: "Nom de la nouvelle branche",
     branch_create_named: "Créer la branche « {} »",
+    clipboard_hint: "Rechercher dans les dernières copies",
+    clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
+    clipboard_lines: "{} lignes",
+    clipboard_clear: "Effacer l'historique des copies",
     branch_bad_name: "Un nom de branche ne contient ni espace, ni ~ ^ : ? * [ \\, ni « .. ».",
     branch_switched: "Branche « {} »",
     branch_created: "Branche « {} » créée",
@@ -7863,6 +7876,7 @@ pub static EN: Strings = Strings {
         "Lowercase",
         "Increment Number",
         "Decrement Number",
+        "Paste from History",
         "Trim Trailing Whitespace",
         "Fold",
         "Unfold",
@@ -8321,6 +8335,10 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     branch_current: "current",
     branch_new_hint: "Name of the new branch",
     branch_create_named: "Create branch “{}”",
+    clipboard_hint: "Search the last copies",
+    clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
+    clipboard_lines: "{} lines",
+    clipboard_clear: "Clear the history of copies",
     branch_bad_name: "A branch name holds no space, no ~ ^ : ? * [ \\, no “..”.",
     branch_switched: "On branch “{}”",
     branch_created: "Branch “{}” created",
@@ -10644,6 +10662,7 @@ pub static ES: Strings = Strings {
         "Pasar a minúsculas",
         "Aumentar el número",
         "Disminuir el número",
+        "Pegar desde el historial",
         "Quitar espacios al final de línea",
         "Plegar",
         "Desplegar",
@@ -11102,6 +11121,10 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     branch_current: "actual",
     branch_new_hint: "Nombre de la nueva rama",
     branch_create_named: "Crear la rama «{}»",
+    clipboard_hint: "Busca en las últimas copias",
+    clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
+    clipboard_lines: "{} líneas",
+    clipboard_clear: "Borrar el historial de copias",
     branch_bad_name: "Un nombre de rama no lleva espacios, ni ~ ^ : ? * [ \\, ni «..».",
     branch_switched: "En la rama «{}»",
     branch_created: "Rama «{}» creada",

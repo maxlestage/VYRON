@@ -1083,3 +1083,9 @@ test "the columns from the keyboard are in the news, in three languages"
   assert(client.get("/en/").body.contains("Columns from the keyboard") "English")
   assert(client.get("/es/").body.contains("Columnas con el teclado") "Spanish")
 end
+
+test "the clipboard history is in the news, in three languages"
+  assert(client.get("/").body.contains("Historique du presse-papiers") "French")
+  assert(client.get("/en/").body.contains("Clipboard history") "English")
+  assert(client.get("/es/").body.contains("Historial del portapapeles") "Spanish")
+end

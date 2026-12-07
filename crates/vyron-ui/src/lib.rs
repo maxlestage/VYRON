@@ -15,6 +15,7 @@ mod bookmarks;
 pub mod build_flow;
 pub mod changelog_writer;
 pub(crate) mod chrome;
+pub mod clipboard;
 pub mod code_playground;
 pub mod color_studio;
 mod conflict;

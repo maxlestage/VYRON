@@ -205,6 +205,8 @@ pub struct Workbench {
     pub(crate) debug: crate::debug::Debugger,
     pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
+    /// The last copies made in VYRON, in memory only.
+    pub clipboard: crate::clipboard::History,
     /// The search bar, while it is open.
     pub(crate) find: Option<crate::find::FindState>,
     /// A change asked of the assistant, in the editor.
@@ -470,6 +472,7 @@ impl Workbench {
             debug: Default::default(),
             bottom: BottomView::Output,
             palette: None,
+            clipboard: crate::clipboard::History::default(),
             find: None,
             find_last: None,
             files: Default::default(),
@@ -1416,6 +1419,11 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::PasteFromHistory => {
+                if self.active.is_some() {
+                    self.open_palette(crate::palette::Mode::Clipboard);
+                }
+            }
             CommandId::IncrementNumber | CommandId::DecrementNumber => {
                 let by = if command == CommandId::IncrementNumber {
                     1
@@ -1963,6 +1971,19 @@ impl Workbench {
         crate::view::draw(self, ui);
         for command in std::mem::take(&mut self.queue) {
             self.run(command);
+        }
+        // Every copy of the frame goes to the history.
+        let copied: Vec<String> = ctx.output(|o| {
+            o.commands
+                .iter()
+                .filter_map(|c| match c {
+                    egui::OutputCommand::CopyText(t) => Some(t.clone()),
+                    _ => None,
+                })
+                .collect()
+        });
+        for text in copied {
+            self.clipboard.push(&text);
         }
         if let Some(m) = &mut self.message {
             let now = ctx.input(|i| i.time);

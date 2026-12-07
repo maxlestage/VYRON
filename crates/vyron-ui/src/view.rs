@@ -352,6 +352,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         ui.separator();
+        item(ui, wb, t, CommandId::PasteFromHistory);
+        ui.separator();
         for c in [
             CommandId::Find,
             CommandId::Replace,
@@ -3534,6 +3536,9 @@ enum Choice {
     Action(usize),
     Branch(usize),
     NewBranch(String),
+    /// A copy of the history, to paste.
+    Clip(usize),
+    ClearClipboard,
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -3795,6 +3800,44 @@ fn palette_items(
             }
             (items, None)
         }
+        Mode::Clipboard => {
+            if wb.clipboard.is_empty() {
+                return (Vec::new(), Some(t.clipboard_empty.to_owned()));
+            }
+            let shown: Vec<(usize, String, usize)> = wb
+                .clipboard
+                .items()
+                .enumerate()
+                .map(|(i, text)| {
+                    let (first, lines) = crate::clipboard::preview(text);
+                    (i, first, lines)
+                })
+                .collect();
+            let mut items: Vec<Item> = filter(&state.query, &shown, |(_, first, _)| first.as_str())
+                .into_iter()
+                .map(|(i, first, lines)| Item {
+                    category: format!("{}", i + 1),
+                    name: first.clone(),
+                    detail: if *lines > 1 {
+                        fill(t.clipboard_lines, &[lines])
+                    } else {
+                        String::new()
+                    },
+                    keys: None,
+                    choice: Choice::Clip(*i),
+                })
+                .collect();
+            if state.query.trim().is_empty() {
+                items.push(Item {
+                    category: "×".into(),
+                    name: t.clipboard_clear.to_owned(),
+                    detail: String::new(),
+                    keys: None,
+                    choice: Choice::ClearClipboard,
+                });
+            }
+            (items, None)
+        }
         Mode::NewBranch => {
             let name = state.query.trim();
             if name.is_empty() {
@@ -3886,6 +3929,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Actions => t.actions_hint,
         Mode::Branches => t.branches_hint,
         Mode::NewBranch => t.branch_new_hint,
+        Mode::Clipboard => t.clipboard_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -4097,6 +4141,15 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::Action(i) => wb.lsp_run_action(i),
             Choice::Branch(i) => wb.git_switch(i),
             Choice::NewBranch(name) => wb.git_create_branch(name),
+            Choice::Clip(i) => {
+                if let Some(text) = wb.clipboard.take(i)
+                    && let Some(d) = wb.active_document_mut()
+                {
+                    d.buffer.paste(&text);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            Choice::ClearClipboard => wb.clipboard.clear(),
             Choice::Extension(id, command) => wb.run_extension(&id, &command),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {

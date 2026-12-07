@@ -6618,3 +6618,38 @@ fn columns_line_ends_and_numbers_from_the_keyboard() {
         "let a = 10; // n\nlet b = 11; // n\nlet c = 12; // n"
     );
 }
+
+#[test]
+fn an_older_copy_is_pasted_from_the_history() {
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("New File").click();
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("alpha beta");
+    doc.buffer.select(0, 5);
+    h.event(Event::Copy);
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.select(6, 10);
+    h.event(Event::Cut);
+    h.run();
+    let firsts: Vec<String> = h.state().clipboard.items().cloned().collect();
+    assert_eq!(firsts, ["beta", "alpha"]);
+    // The list, then the second copy: "alpha", pasted at the caret.
+    h.key_press_modifiers(
+        Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT,
+        Key::V,
+    );
+    h.run();
+    assert!(h.state().palette_is_open());
+    assert!(h.get_all_by_label_contains("alpha").count() >= 1);
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "alpha alpha"
+    );
+    // Used again, it goes back on top.
+    assert_eq!(h.state().clipboard.items().next().unwrap(), "alpha");
+}

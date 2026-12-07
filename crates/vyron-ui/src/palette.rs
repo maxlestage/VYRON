@@ -102,6 +102,8 @@ pub enum Mode {
     Branches,
     /// The name of a new branch.
     NewBranch,
+    /// The last copies, to paste one.
+    Clipboard,
 }
 
 /// The state of the palette while it is open.
