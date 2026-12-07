@@ -110,6 +110,14 @@ pub enum Mode {
     Clipboard,
     /// The file to compare the document with.
     CompareWith,
+    /// Reopen or save with an encoding.
+    EncodingAction,
+    /// The encoding to read the file again in.
+    ReopenEncoding,
+    /// The encoding to save the file in.
+    SaveEncoding,
+    /// The line endings of the file.
+    LineEnding,
 }
 
 /// The state of the palette while it is open.

@@ -1184,3 +1184,9 @@ test "writing markdown is in the news, in three languages"
   assert(client.get("/en/").body.contains("Writing Markdown") "English")
   assert(client.get("/es/").body.contains("Escribir en Markdown") "Spanish")
 end
+
+test "encodings are in the news, in three languages"
+  assert(client.get("/").body.contains("Encodages et fins de ligne") "French")
+  assert(client.get("/en/").body.contains("Encodings and line endings") "English")
+  assert(client.get("/es/").body.contains("Codificaciones y finales de l") "Spanish")
+end

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 243],
+    pub commands: [&'static str; 246],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -920,6 +920,58 @@ pub struct Strings {
     pub md_toolbar: &'static str,
     /// Help of the Markdown bar setting.
     pub d_md_toolbar: &'static str,
+    /// The palette, asking what to do with the encoding.
+    pub enc_action_hint: &'static str,
+    /// The palette, listing the encodings.
+    pub enc_hint: &'static str,
+    /// The palette, listing the line endings.
+    pub eol_hint: &'static str,
+    /// Beside the encoding or line ending in use.
+    pub enc_current: &'static str,
+    /// Beside the encoding the bytes look written in.
+    pub enc_guessed: &'static str,
+    /// An encoding of Unicode.
+    pub enc_unicode: &'static str,
+    /// Region of an encoding.
+    pub enc_western: &'static str,
+    /// Region of an encoding.
+    pub enc_central: &'static str,
+    /// Region of an encoding.
+    pub enc_cyrillic: &'static str,
+    /// Region of an encoding.
+    pub enc_greek: &'static str,
+    /// Region of an encoding.
+    pub enc_turkish: &'static str,
+    /// Region of an encoding.
+    pub enc_baltic: &'static str,
+    /// Region of an encoding.
+    pub enc_hebrew: &'static str,
+    /// Region of an encoding.
+    pub enc_arabic: &'static str,
+    /// Region of an encoding.
+    pub enc_vietnamese: &'static str,
+    /// Region of an encoding.
+    pub enc_thai: &'static str,
+    /// Region of an encoding.
+    pub enc_japanese: &'static str,
+    /// Region of an encoding.
+    pub enc_chinese_simplified: &'static str,
+    /// Region of an encoding.
+    pub enc_chinese_traditional: &'static str,
+    /// Region of an encoding.
+    pub enc_korean: &'static str,
+    /// A file read again in another encoding: file, encoding.
+    pub enc_reopened: &'static str,
+    /// Reopening would lose changes: file.
+    pub enc_dirty: &'static str,
+    /// A character the encoding cannot write: file, encoding, character.
+    pub enc_unwritable: &'static str,
+    /// Line endings changed: the new ones.
+    pub eol_set: &'static str,
+    /// Hover on the encoding in the status bar.
+    pub enc_tip: &'static str,
+    /// Hover on the line endings in the status bar.
+    pub eol_tip: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -5684,6 +5736,9 @@ pub static FR: Strings = Strings {
         "Markdown : citation",
         "Markdown : aligner ou insérer un tableau",
         "Markdown : table des matières",
+        "Rouvrir avec un encodage…",
+        "Enregistrer avec un encodage…",
+        "Changer les fins de ligne…",
         "Aperçu web en direct",
         "Arrêter l'aperçu web",
         "Faire une pause",
@@ -6168,6 +6223,32 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     md_preview: "Aperçu",
     md_toolbar: "Barre d'écriture Markdown",
     d_md_toolbar: "Au-dessus d'un fichier Markdown, des boutons pour le gras, l'italique, les liens, les titres, les listes, les tableaux et la table des matières.",
+    enc_action_hint: "Que faire de l'encodage du fichier ?",
+    enc_hint: "Choisissez un encodage",
+    eol_hint: "Choisissez les fins de ligne",
+    enc_current: "actuel",
+    enc_guessed: "deviné d'après le contenu",
+    enc_unicode: "Unicode : tous les caractères",
+    enc_western: "Europe de l'Ouest",
+    enc_central: "Europe centrale",
+    enc_cyrillic: "Cyrillique",
+    enc_greek: "Grec",
+    enc_turkish: "Turc",
+    enc_baltic: "Balte",
+    enc_hebrew: "Hébreu",
+    enc_arabic: "Arabe",
+    enc_vietnamese: "Vietnamien",
+    enc_thai: "Thaï",
+    enc_japanese: "Japonais",
+    enc_chinese_simplified: "Chinois simplifié",
+    enc_chinese_traditional: "Chinois traditionnel",
+    enc_korean: "Coréen",
+    enc_reopened: "{} rouvert en {}.",
+    enc_dirty: "Enregistrez ou annulez d'abord vos modifications de {} : le rouvrir les perdrait.",
+    enc_unwritable: "{} n'a pas été enregistré : {} ne sait pas écrire « {} ». Enregistrez-le en UTF-8 (cliquez sur l'encodage dans la barre d'état) ou retirez ce caractère.",
+    eol_set: "Fins de ligne {} : enregistrez pour les écrire.",
+    enc_tip: "Encodage du fichier : cliquez pour le changer",
+    eol_tip: "Fins de ligne du fichier : cliquez pour les changer",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -8713,6 +8794,9 @@ pub static EN: Strings = Strings {
         "Markdown: Quote",
         "Markdown: Format or Insert Table",
         "Markdown: Table of Contents",
+        "Reopen with Encoding…",
+        "Save with Encoding…",
+        "Change Line Endings…",
         "Live Preview",
         "Stop Live Preview",
         "Take a Break",
@@ -9197,6 +9281,32 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     md_preview: "Preview",
     md_toolbar: "Markdown writing bar",
     d_md_toolbar: "Above a Markdown file, buttons for bold, italics, links, titles, lists, tables and the table of contents.",
+    enc_action_hint: "What to do with the encoding of the file?",
+    enc_hint: "Pick an encoding",
+    eol_hint: "Pick the line endings",
+    enc_current: "current",
+    enc_guessed: "guessed from the content",
+    enc_unicode: "Unicode: every character",
+    enc_western: "Western European",
+    enc_central: "Central European",
+    enc_cyrillic: "Cyrillic",
+    enc_greek: "Greek",
+    enc_turkish: "Turkish",
+    enc_baltic: "Baltic",
+    enc_hebrew: "Hebrew",
+    enc_arabic: "Arabic",
+    enc_vietnamese: "Vietnamese",
+    enc_thai: "Thai",
+    enc_japanese: "Japanese",
+    enc_chinese_simplified: "Simplified Chinese",
+    enc_chinese_traditional: "Traditional Chinese",
+    enc_korean: "Korean",
+    enc_reopened: "{} reopened in {}.",
+    enc_dirty: "Save or undo your changes to {} first: reopening it would lose them.",
+    enc_unwritable: "{} was not saved: {} cannot write “{}”. Save it in UTF-8 (click the encoding in the status bar) or remove that character.",
+    eol_set: "{} line endings: save to write them.",
+    enc_tip: "Encoding of the file: click to change it",
+    eol_tip: "Line endings of the file: click to change them",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11742,6 +11852,9 @@ pub static ES: Strings = Strings {
         "Markdown: cita",
         "Markdown: alinear o insertar una tabla",
         "Markdown: índice",
+        "Reabrir con codificación…",
+        "Guardar con codificación…",
+        "Cambiar finales de línea…",
         "Vista previa web en vivo",
         "Detener la vista previa web",
         "Tomar una pausa",
@@ -12226,6 +12339,32 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     md_preview: "Vista previa",
     md_toolbar: "Barra de escritura Markdown",
     d_md_toolbar: "Encima de un archivo Markdown, botones para negrita, cursiva, enlaces, títulos, listas, tablas y el índice.",
+    enc_action_hint: "¿Qué hacer con la codificación del archivo?",
+    enc_hint: "Elige una codificación",
+    eol_hint: "Elige los finales de línea",
+    enc_current: "actual",
+    enc_guessed: "deducido del contenido",
+    enc_unicode: "Unicode: todos los caracteres",
+    enc_western: "Europa occidental",
+    enc_central: "Europa central",
+    enc_cyrillic: "Cirílico",
+    enc_greek: "Griego",
+    enc_turkish: "Turco",
+    enc_baltic: "Báltico",
+    enc_hebrew: "Hebreo",
+    enc_arabic: "Árabe",
+    enc_vietnamese: "Vietnamita",
+    enc_thai: "Tailandés",
+    enc_japanese: "Japonés",
+    enc_chinese_simplified: "Chino simplificado",
+    enc_chinese_traditional: "Chino tradicional",
+    enc_korean: "Coreano",
+    enc_reopened: "{} reabierto en {}.",
+    enc_dirty: "Guarda o deshaz primero tus cambios en {}: reabrirlo los perdería.",
+    enc_unwritable: "{} no se guardó: {} no puede escribir «{}». Guárdalo en UTF-8 (haz clic en la codificación de la barra de estado) o quita ese carácter.",
+    eol_set: "Finales de línea {}: guarda para escribirlos.",
+    enc_tip: "Codificación del archivo: haz clic para cambiarla",
+    eol_tip: "Finales de línea del archivo: haz clic para cambiarlos",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

@@ -133,7 +133,12 @@ impl Workbench {
         let t = self.strings();
         let d = self.docs.get_mut(index)?;
         let path = d.path.clone()?;
-        match vyron_filesystem::read_text(&path, limit) {
+        let read = if d.encoding_chosen {
+            vyron_filesystem::read_text_as(&path, limit, d.encoding)
+        } else {
+            vyron_filesystem::read_text(&path, limit)
+        };
+        match read {
             Ok(decoded) => {
                 let changed = decoded.text != d.buffer.text();
                 if changed {
@@ -145,6 +150,7 @@ impl Workbench {
                 d.buffer.mark_saved();
                 d.encoding = decoded.encoding;
                 d.line_ending = decoded.line_ending;
+                d.format_changed = false;
                 let id = d.id;
                 self.stamp(id, &path);
                 if changed {

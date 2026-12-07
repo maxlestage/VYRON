@@ -23,8 +23,9 @@ pub mod text;
 pub mod tree;
 pub mod worker;
 
+pub use encoding_rs;
 pub use exclude::Exclude;
-pub use io::{ReadError, read_text, write_atomic};
+pub use io::{ReadError, read_bytes, read_text, read_text_as, write_atomic};
 pub use nesting::Nesting;
 pub use text::{Decoded, Encoding, LineEnding};
 pub use tree::{Entry, FileTree, Folder};

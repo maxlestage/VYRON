@@ -82,6 +82,9 @@ const TOPICS: &[Topic] = &[
             C::MarkdownLink,
             C::MarkdownTable,
             C::MarkdownTableOfContents,
+            C::ReopenWithEncoding,
+            C::SaveWithEncoding,
+            C::ChangeLineEnding,
         ],
     },
     Topic {

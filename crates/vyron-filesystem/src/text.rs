@@ -17,6 +17,61 @@ pub enum Encoding {
     Utf16Le,
     /// UTF-16, big endian, with its byte order mark.
     Utf16Be,
+    /// An encoding older than Unicode, one byte or a few for each
+    /// character: Windows-1252, Shift_JIS, GBK…
+    Legacy(&'static encoding_rs::Encoding),
+}
+
+/// The encodings older than Unicode a file can be reopened or saved in,
+/// the most used first in each part of the world.
+pub const LEGACY: [&encoding_rs::Encoding; 26] = [
+    encoding_rs::WINDOWS_1252,
+    encoding_rs::ISO_8859_15,
+    encoding_rs::MACINTOSH,
+    encoding_rs::WINDOWS_1250,
+    encoding_rs::ISO_8859_2,
+    encoding_rs::WINDOWS_1251,
+    encoding_rs::KOI8_R,
+    encoding_rs::KOI8_U,
+    encoding_rs::IBM866,
+    encoding_rs::ISO_8859_5,
+    encoding_rs::WINDOWS_1253,
+    encoding_rs::ISO_8859_7,
+    encoding_rs::WINDOWS_1254,
+    encoding_rs::WINDOWS_1257,
+    encoding_rs::ISO_8859_4,
+    encoding_rs::WINDOWS_1255,
+    encoding_rs::WINDOWS_1256,
+    encoding_rs::WINDOWS_1258,
+    encoding_rs::WINDOWS_874,
+    encoding_rs::SHIFT_JIS,
+    encoding_rs::EUC_JP,
+    encoding_rs::GBK,
+    encoding_rs::GB18030,
+    encoding_rs::BIG5,
+    encoding_rs::EUC_KR,
+    encoding_rs::ISO_8859_6,
+];
+
+impl Encoding {
+    /// Every encoding a file can be reopened or saved in: the four of
+    /// Unicode, then the older ones.
+    pub fn all() -> Vec<Encoding> {
+        [
+            Encoding::Utf8,
+            Encoding::Utf8Bom,
+            Encoding::Utf16Le,
+            Encoding::Utf16Be,
+        ]
+        .into_iter()
+        .chain(LEGACY.into_iter().map(Encoding::Legacy))
+        .collect()
+    }
+
+    /// Whether it writes every character there is (one of Unicode).
+    pub fn is_unicode(self) -> bool {
+        !matches!(self, Encoding::Legacy(_))
+    }
 }
 
 impl fmt::Display for Encoding {
@@ -26,7 +81,23 @@ impl fmt::Display for Encoding {
             Encoding::Utf8Bom => "UTF-8 BOM",
             Encoding::Utf16Le => "UTF-16 LE",
             Encoding::Utf16Be => "UTF-16 BE",
+            Encoding::Legacy(e) => return f.write_str(&legacy_name(e)),
         })
+    }
+}
+
+/// The name of an older encoding as people write it: "Windows-1252",
+/// "GB18030", "Shift_JIS".
+fn legacy_name(e: &'static encoding_rs::Encoding) -> String {
+    let name = e.name();
+    if let Some(rest) = name.strip_prefix("windows-") {
+        format!("Windows-{rest}")
+    } else if name == "gb18030" {
+        "GB18030".to_owned()
+    } else if name == "macintosh" {
+        "Mac Roman".to_owned()
+    } else {
+        name.to_owned()
     }
 }
 
@@ -79,23 +150,72 @@ pub struct Binary;
 /// How many bytes are looked at to tell a binary file.
 const SNIFF: usize = 8192;
 
-/// Reads bytes as text.
+/// Reads bytes as text, its encoding found from its byte order mark or,
+/// with none, from the bytes themselves.
 pub fn decode(bytes: &[u8]) -> Result<Decoded, Binary> {
-    let (text, encoding, lossy) = if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        let (text, lossy) = utf8(rest);
-        (text, Encoding::Utf8Bom, lossy)
-    } else if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-        let (text, lossy) = utf16(rest, u16::from_le_bytes);
-        (text, Encoding::Utf16Le, lossy)
-    } else if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-        let (text, lossy) = utf16(rest, u16::from_be_bytes);
-        (text, Encoding::Utf16Be, lossy)
+    match bom(bytes) {
+        Some(encoding) => Ok(decode_as(bytes, encoding)),
+        None if bytes[..bytes.len().min(SNIFF)].contains(&0) => Err(Binary),
+        None => Ok(decode_as(bytes, guess(bytes))),
+    }
+}
+
+/// The encoding a byte order mark at the start of the bytes names.
+fn bom(bytes: &[u8]) -> Option<Encoding> {
+    if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        Some(Encoding::Utf8Bom)
+    } else if bytes.starts_with(&[0xFF, 0xFE]) {
+        Some(Encoding::Utf16Le)
+    } else if bytes.starts_with(&[0xFE, 0xFF]) {
+        Some(Encoding::Utf16Be)
     } else {
-        if bytes[..bytes.len().min(SNIFF)].contains(&0) {
-            return Err(Binary);
+        None
+    }
+}
+
+/// The encoding the bytes are most likely written in. UTF-8 when they are
+/// UTF-8, or nearly (a stray byte in a file of accents stays a mistake to
+/// see, not a reason to read every accent wrong); else the older encoding
+/// their letters fit best.
+pub fn guess(bytes: &[u8]) -> Encoding {
+    if let Some(encoding) = bom(bytes) {
+        return encoding;
+    }
+    let (mut valid, mut invalid) = (0usize, 0usize);
+    for chunk in bytes.utf8_chunks() {
+        valid += chunk.valid().chars().filter(|c| !c.is_ascii()).count();
+        invalid += usize::from(!chunk.invalid().is_empty());
+    }
+    if invalid == 0 || valid > invalid {
+        return Encoding::Utf8;
+    }
+    let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Deny);
+    detector.feed(bytes, true);
+    match detector.guess(None, chardetng::Utf8Detection::Deny) {
+        e if e == encoding_rs::UTF_8 => Encoding::Utf8,
+        e => Encoding::Legacy(e),
+    }
+}
+
+/// Reads bytes as text in the encoding asked, whatever they are; a byte
+/// order mark of that encoding is left out.
+pub fn decode_as(bytes: &[u8], encoding: Encoding) -> Decoded {
+    let (text, lossy) = match encoding {
+        Encoding::Utf8 | Encoding::Utf8Bom => {
+            utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes))
         }
-        let (text, lossy) = utf8(bytes);
-        (text, Encoding::Utf8, lossy)
+        Encoding::Utf16Le => utf16(
+            bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes),
+            u16::from_le_bytes,
+        ),
+        Encoding::Utf16Be => utf16(
+            bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes),
+            u16::from_be_bytes,
+        ),
+        Encoding::Legacy(e) => {
+            let (text, errors) = e.decode_without_bom_handling(bytes);
+            (text.into_owned(), errors)
+        }
     };
     let crlf = text.matches("\r\n").count();
     let lf = text.matches('\n').count() - crlf;
@@ -111,12 +231,12 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, Binary> {
     } else {
         text
     };
-    Ok(Decoded {
+    Decoded {
         text,
         encoding,
         line_ending,
         lossy,
-    })
+    }
 }
 
 fn utf8(bytes: &[u8]) -> (String, bool) {
@@ -159,7 +279,23 @@ pub fn encode(text: &str, encoding: Encoding, line_ending: LineEnding) -> Vec<u8
             .into_iter()
             .chain(text.encode_utf16().flat_map(u16::to_be_bytes))
             .collect(),
+        Encoding::Legacy(e) => e.encode(&text).0.into_owned(),
     }
+}
+
+/// The first character of the text the encoding cannot write, if any:
+/// saved, it would become `&#…;`.
+pub fn unwritable(text: &str, encoding: Encoding) -> Option<char> {
+    let Encoding::Legacy(e) = encoding else {
+        return None;
+    };
+    if !e.encode(text).2 {
+        return None;
+    }
+    let mut buf = [0u8; 4];
+    text.chars()
+        .filter(|c| !c.is_ascii())
+        .find(|c| e.encode(c.encode_utf8(&mut buf)).2)
 }
 
 /// What the settings ask to do to a text before it is saved.
@@ -218,9 +354,51 @@ mod tests {
     #[test]
     fn binary_and_invalid_bytes() {
         assert_eq!(decode(b"\x89PNG\r\n\x1a\n\0\0\0"), Err(Binary));
-        let d = decode(b"ok \xFF\xFE!").unwrap();
+        // Mostly UTF-8, one stray byte: still UTF-8, the byte marked.
+        let mut bytes = "été à ok — fin ".as_bytes().to_vec();
+        bytes.push(0xFF);
+        let d = decode(&bytes).unwrap();
+        assert_eq!(d.encoding, Encoding::Utf8);
         assert!(d.lossy);
         assert!(d.text.contains('\u{FFFD}'));
+    }
+
+    #[test]
+    fn older_encodings_are_guessed_and_kept() {
+        let latin = b"Le caf\xE9 est pr\xEAt, la for\xEAt \xE9t\xE9 comme l'\xE9l\xE8ve.\r\n";
+        let d = decode(latin).unwrap();
+        assert_eq!(d.encoding, Encoding::Legacy(encoding_rs::WINDOWS_1252));
+        assert_eq!(d.encoding.to_string(), "Windows-1252");
+        assert!(d.text.starts_with("Le café est prêt"));
+        assert!(!d.lossy);
+        assert_eq!(encode(&d.text, d.encoding, d.line_ending), latin);
+        let japanese = encoding_rs::SHIFT_JIS
+            .encode("日本語のテキストです。これはテストです。")
+            .0;
+        let d = decode(&japanese).unwrap();
+        assert_eq!(d.encoding, Encoding::Legacy(encoding_rs::SHIFT_JIS));
+        assert_eq!(d.text, "日本語のテキストです。これはテストです。");
+    }
+
+    #[test]
+    fn reopened_and_saved_in_another_encoding() {
+        let bytes = "Ça coûte 5 €\n".as_bytes();
+        let d = decode_as(bytes, Encoding::Legacy(encoding_rs::WINDOWS_1252));
+        assert_eq!(d.text, "Ã‡a coÃ»te 5 â‚¬\n");
+        let d = decode_as(b"\xEF\xBB\xBFbom", Encoding::Utf8);
+        assert_eq!(d.text, "bom");
+        let latin = Encoding::Legacy(encoding_rs::WINDOWS_1252);
+        assert_eq!(unwritable("Ça coûte 5 €", latin), None);
+        assert_eq!(unwritable("Ça coûte 5 € 😀", latin), Some('😀'));
+        assert_eq!(unwritable("😀", Encoding::Utf8), None);
+        assert_eq!(encode("é€", latin, LineEnding::Lf), b"\xE9\x80");
+        let all = Encoding::all();
+        assert_eq!(all.len(), 30);
+        assert!(all.iter().all(|e| !e.to_string().is_empty()));
+        assert_eq!(
+            Encoding::Legacy(encoding_rs::GB18030).to_string(),
+            "GB18030"
+        );
     }
 
     #[test]

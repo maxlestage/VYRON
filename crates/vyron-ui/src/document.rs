@@ -106,6 +106,12 @@ pub struct Document {
     pub encoding: Encoding,
     /// The line endings of its file.
     pub line_ending: LineEnding,
+    /// Whether its encoding was chosen, not guessed: the file is read
+    /// again in it.
+    pub encoding_chosen: bool,
+    /// Whether its encoding or its line endings changed since it was
+    /// saved: it has something to save.
+    pub format_changed: bool,
     /// Its language.
     pub language: Language,
     /// The version being saved, while it is.
@@ -134,6 +140,8 @@ impl Document {
             buffer: Buffer::new(""),
             encoding: Encoding::Utf8,
             line_ending: LineEnding::native(),
+            encoding_chosen: false,
+            format_changed: false,
             language: Language::PlainText,
             saving: None,
             view: View::default(),
@@ -155,6 +163,8 @@ impl Document {
             buffer: Buffer::new(&decoded.text),
             encoding: decoded.encoding,
             line_ending: decoded.line_ending,
+            encoding_chosen: false,
+            format_changed: false,
             saving: None,
             view: View {
                 scroll_to_caret: true,
@@ -181,7 +191,9 @@ impl Document {
 
     /// Whether it has changes that are not saved.
     pub fn is_dirty(&self) -> bool {
-        self.buffer.is_dirty() || (self.path.is_none() && !self.buffer.rope().is_empty())
+        self.buffer.is_dirty()
+            || self.format_changed
+            || (self.path.is_none() && !self.buffer.rope().is_empty())
     }
 
     /// Whether it is the document of a file.

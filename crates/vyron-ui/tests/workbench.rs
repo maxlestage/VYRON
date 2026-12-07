@@ -1326,7 +1326,8 @@ fn changes_are_put_aside_and_brought_back() {
     h.state_mut().run(CommandId::GitStashes);
     h.run();
     h.key_press(Key::Enter);
-    h.run();
+    // Git works with a spinner meanwhile: steps, not a settled frame.
+    h.run_steps(2);
     settle(&mut h);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "zero\none\n");
     assert!(dir.join("new.txt").exists());
@@ -7440,4 +7441,75 @@ fn markdown_is_written_with_its_bar() {
         .change_settings(|s| s.editor.markdown_toolbar = false);
     h.run();
     assert!(h.query_by_label("Markdown: Bold").is_none());
+}
+
+#[test]
+fn files_keep_their_encoding_and_change_it_on_demand() {
+    let dir = temp("encodings");
+    let latin = b"Le caf\xE9 est pr\xEAt, la for\xEAt \xE9t\xE9 comme l'\xE9l\xE8ve.\r\n";
+    std::fs::write(dir.join("latin.txt"), latin).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("latin.txt"));
+    settle(&mut h);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    // Guessed, shown, and written back the way it was.
+    assert!(text(&h).starts_with("Le café est prêt"));
+    h.get_by_label("Windows-1252");
+    h.get_by_label("CRLF");
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = doc.buffer.position_at(0, 2);
+    doc.buffer.set_caret(at, false);
+    h.run();
+    h.event(Event::Text(" bon".into()));
+    h.run();
+    assert!(text(&h).starts_with("Le bon café"), "{}", text(&h));
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let saved = std::fs::read(dir.join("latin.txt")).unwrap();
+    assert!(saved.starts_with(b"Le bon caf\xE9"), "{saved:?}");
+    assert!(saved.ends_with(b"\xE9l\xE8ve.\r\n"));
+
+    // A character the encoding cannot write: nothing is saved.
+    h.event(Event::Text("😀".into()));
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(std::fs::read(dir.join("latin.txt")).unwrap(), saved);
+    assert!(h.state().active_document().unwrap().is_dirty());
+    // Saved in UTF-8 instead, from the status bar.
+    h.get_by_label("Windows-1252").click();
+    h.run();
+    h.get_by_label("Save with Encoding").click();
+    settle(&mut h);
+    h.get_by_label("UTF-8").click();
+    settle(&mut h);
+    let utf8 = std::fs::read_to_string(dir.join("latin.txt")).unwrap();
+    assert!(utf8.starts_with("Le bon😀 café"), "{utf8}");
+    assert!(!h.state().active_document().unwrap().is_dirty());
+
+    // Read again as something else, then line endings changed.
+    h.get_by_label("UTF-8").click();
+    h.run();
+    h.get_by_label("Reopen with Encoding").click();
+    settle(&mut h);
+    // Every encoding listed, the older ones too.
+    h.get_by_label("Windows-1252").click();
+    settle(&mut h);
+    assert!(text(&h).starts_with("Le bonðŸ˜€ cafÃ©"), "{}", text(&h));
+    h.get_by_label("CRLF").click();
+    h.run();
+    h.get_by_label("LF").click();
+    settle(&mut h);
+    assert!(h.state().active_document().unwrap().is_dirty());
+    h.state_mut().run(CommandId::ReopenWithEncoding);
+    settle(&mut h);
+    h.get_by_label("UTF-8").click();
+    settle(&mut h);
+    // Refused: the change of line endings would be lost.
+    assert!(text(&h).starts_with("Le bonð"));
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let bytes = std::fs::read(dir.join("latin.txt")).unwrap();
+    assert!(!bytes.contains(&b'\r'));
 }

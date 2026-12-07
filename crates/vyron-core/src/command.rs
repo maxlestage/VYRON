@@ -514,6 +514,12 @@ pub enum CommandId {
     MarkdownTable,
     /// Inserts a table of contents linking the titles, or updates the one there is.
     MarkdownTableOfContents,
+    /// Reads the file again in the encoding chosen.
+    ReopenWithEncoding,
+    /// Saves the file in the encoding chosen.
+    SaveWithEncoding,
+    /// Chooses the line endings the file is saved with (LF or CRLF).
+    ChangeLineEnding,
     /// Serves the project on this computer and opens the page of the file in the browser,\nreloaded as it is written.
     LivePreview,
     /// Stops the Live Preview.
@@ -530,7 +536,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 243] = [
+    pub const ALL: [CommandId; 246] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -768,6 +774,9 @@ impl CommandId {
         CommandId::MarkdownQuote,
         CommandId::MarkdownTable,
         CommandId::MarkdownTableOfContents,
+        CommandId::ReopenWithEncoding,
+        CommandId::SaveWithEncoding,
+        CommandId::ChangeLineEnding,
         CommandId::LivePreview,
         CommandId::StopLivePreview,
         CommandId::TakeBreak,
@@ -1031,6 +1040,9 @@ impl CommandId {
             CommandId::MarkdownQuote => "markdown.quote",
             CommandId::MarkdownTable => "markdown.table",
             CommandId::MarkdownTableOfContents => "markdown.toc",
+            CommandId::ReopenWithEncoding => "files.reopen_with_encoding",
+            CommandId::SaveWithEncoding => "files.save_with_encoding",
+            CommandId::ChangeLineEnding => "files.change_line_ending",
             CommandId::LivePreview => "view.live_preview",
             CommandId::StopLivePreview => "view.stop_live_preview",
             CommandId::TakeBreak => "comfort.break",

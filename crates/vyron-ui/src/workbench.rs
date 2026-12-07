@@ -284,6 +284,9 @@ pub struct Workbench {
     pub hex: crate::hex_view::HexState,
     /// The largest side of a texture.
     pub(crate) image_largest: usize,
+    /// The encoding the file of the shown document looks written in, worked
+    /// out when "Reopen with Encoding" opens.
+    pub(crate) encoding_guess: Option<vyron_filesystem::Encoding>,
     /// Port Monitor: the ports listening and their processes.
     pub port_monitor: crate::port_monitor::PortMonitorState,
     /// Database Studio: the databases of the project.
@@ -478,6 +481,7 @@ impl Workbench {
             image: Default::default(),
             hex: Default::default(),
             image_largest: 2048,
+            encoding_guess: None,
             port_monitor: Default::default(),
             database: Default::default(),
             security: Default::default(),
@@ -971,6 +975,11 @@ impl Workbench {
             .as_ref()
             .filter(|_| self.settings.files.local_history)
             .map(|p| p.history.clone());
+        // An older encoding that cannot write a character: nothing is lost
+        // in silence.
+        if self.cannot_write(index, self.docs[index].encoding) {
+            return false;
+        }
         let doc = &mut self.docs[index];
         let text = doc.buffer.text();
         let tidy = vyron_filesystem::text::tidy(&text, trim, final_newline);
@@ -1289,6 +1298,7 @@ impl Workbench {
                     Ok(()) => {
                         if self.docs[i].buffer.version() == version {
                             self.docs[i].buffer.mark_saved();
+                            self.docs[i].format_changed = false;
                             // Written as typed: the pages read the file again.
                             self.live_saved(i);
                         }
@@ -1521,6 +1531,9 @@ impl Workbench {
             CommandId::ShowGitHistory => self.show_git_history(),
             CommandId::CompareWithSaved => self.compare_with_saved(),
             CommandId::CompareWithClipboard => self.compare_with_clipboard(),
+            CommandId::ReopenWithEncoding
+            | CommandId::SaveWithEncoding
+            | CommandId::ChangeLineEnding => self.encoding_command(command),
             CommandId::CompareWithFile => self.compare_with_file(),
             CommandId::OpenInHexViewer => self.hex_open_active(),
             CommandId::MarkdownBold

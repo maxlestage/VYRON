@@ -29,6 +29,7 @@ pub(crate) mod disk;
 pub mod document;
 pub mod editor;
 mod emmet;
+mod encodings;
 pub mod env_inspector;
 mod extensions;
 pub(crate) mod files;

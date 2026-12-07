@@ -818,6 +818,7 @@ fn work_ring(ui: &mut Ui, done: f32, colors: &Palette) -> egui::Response {
 
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let mut open_editor_settings = false;
+    let mut open_mode = None;
     let mut open_ai_settings = false;
     let mut chosen_locale: Option<Locale> = None;
     egui::Panel::bottom("vyron-status")
@@ -1049,10 +1050,24 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     let r = ui.label(language);
                     let name = doc.language.name();
                     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
-                    let r = ui.label(small(doc.line_ending.to_string()));
                     let eol = doc.line_ending.to_string();
+                    let r = ui
+                        .add(egui::Label::new(small(eol.clone())).sense(Sense::click()))
+                        .on_hover_text(t.eol_tip)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
                     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &eol));
-                    ui.label(small(doc.encoding.to_string()));
+                    if r.clicked() {
+                        open_mode = Some(crate::palette::Mode::LineEnding);
+                    }
+                    let encoding = doc.encoding.to_string();
+                    let r = ui
+                        .add(egui::Label::new(small(encoding.clone())).sense(Sense::click()))
+                        .on_hover_text(t.enc_tip)
+                        .on_hover_cursor(egui::CursorIcon::PointingHand);
+                    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &encoding));
+                    if r.clicked() {
+                        open_mode = Some(crate::palette::Mode::EncodingAction);
+                    }
                     let indent = doc.buffer.indent;
                     let indent = if indent.insert_spaces {
                         fill(t.spaces, &[&indent.tab_size])
@@ -1082,6 +1097,9 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
         });
     if open_editor_settings {
         wb.preferences = Some(Preferences::new(&wb.user).on(Category::Editor));
+    }
+    if let Some(mode) = open_mode {
+        wb.open_palette(mode);
     }
     if open_ai_settings {
         open_assistant_settings(wb);
@@ -3616,6 +3634,10 @@ enum Choice {
     /// A copy of the history, to paste.
     Clip(usize),
     ClearClipboard,
+    /// An encoding: to read the file again in, or (true) to save it in.
+    Encoding(vyron_filesystem::Encoding, bool),
+    /// Line endings for the file.
+    LineEnding(vyron_filesystem::LineEnding),
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -3877,6 +3899,79 @@ fn palette_items(
             }
             (items, None)
         }
+        Mode::EncodingAction => {
+            let items = [CommandId::ReopenWithEncoding, CommandId::SaveWithEncoding]
+                .into_iter()
+                .map(|c| Item {
+                    category: String::new(),
+                    name: t.command(c).trim_end_matches('…').to_owned(),
+                    detail: String::new(),
+                    keys: None,
+                    choice: Choice::Command(c),
+                })
+                .collect();
+            (items, None)
+        }
+        Mode::ReopenEncoding | Mode::SaveEncoding => {
+            let save = state.mode == Mode::SaveEncoding;
+            let current = wb.active_document().map(|d| d.encoding);
+            let guess = (!save).then_some(wb.encoding_guess).flatten();
+            let all: Vec<(vyron_filesystem::Encoding, String)> = vyron_filesystem::Encoding::all()
+                .into_iter()
+                .map(|e| (e, e.to_string()))
+                .collect();
+            let mut items: Vec<Item> = filter(&state.query, &all, |(_, name)| name.as_str())
+                .into_iter()
+                .map(|(e, name)| {
+                    let mut detail = crate::encodings::region(*e, t).to_owned();
+                    if Some(*e) == current {
+                        detail = format!("{detail} · {}", t.enc_current);
+                    }
+                    if Some(*e) == guess && guess != current {
+                        detail = format!("{detail} · {}", t.enc_guessed);
+                    }
+                    Item {
+                        category: String::new(),
+                        name: name.clone(),
+                        detail,
+                        keys: None,
+                        choice: Choice::Encoding(*e, save),
+                    }
+                })
+                .collect();
+            // The guess first, when it is not the encoding already used.
+            if state.query.trim().is_empty()
+                && let Some(g) = guess.filter(|g| Some(*g) != current)
+                && let Some(at) = items
+                    .iter()
+                    .position(|i| i.choice == Choice::Encoding(g, false))
+            {
+                let item = items.remove(at);
+                items.insert(0, item);
+            }
+            (items, None)
+        }
+        Mode::LineEnding => {
+            let current = wb.active_document().map(|d| d.line_ending);
+            let items = [
+                vyron_filesystem::LineEnding::Lf,
+                vyron_filesystem::LineEnding::Crlf,
+            ]
+            .into_iter()
+            .map(|e| Item {
+                category: String::new(),
+                name: e.to_string(),
+                detail: if Some(e) == current {
+                    format!("{} · {}", crate::encodings::systems(e), t.enc_current)
+                } else {
+                    crate::encodings::systems(e).to_owned()
+                },
+                keys: None,
+                choice: Choice::LineEnding(e),
+            })
+            .collect();
+            (items, None)
+        }
         Mode::Clipboard => {
             if wb.clipboard.is_empty() {
                 return (Vec::new(), Some(t.clipboard_empty.to_owned()));
@@ -4052,6 +4147,9 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Stashes => t.git_stashes_hint,
         Mode::Clipboard => t.clipboard_hint,
         Mode::CompareWith => t.cmp_file_hint,
+        Mode::EncodingAction => t.enc_action_hint,
+        Mode::ReopenEncoding | Mode::SaveEncoding => t.enc_hint,
+        Mode::LineEnding => t.eol_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -4064,7 +4162,9 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             ui.painter()
                 .rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(70));
         });
-    egui::Area::new(Id::unique("vyron-palette"))
+    // A window of its own for each mode: the size of the last one (two
+    // lines) is not kept for the next, longer list.
+    egui::Area::new(Id::unique(("vyron-palette", format!("{:?}", state.mode))))
         .order(Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 64.0))
         .show(ctx, |ui| {
@@ -4121,7 +4221,12 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                         });
                         ui.add_space(6.0);
                     }
-                    ScrollArea::vertical().max_height(380.0).show(ui, |ui| {
+                    // A list of its own for each mode: the size of the
+                    // last one (two lines) is not kept for the next.
+                    let list = ScrollArea::vertical()
+                        .max_height(380.0)
+                        .id_salt(("vyron-palette-list", format!("{:?}", state.mode)));
+                    list.show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         for (i, item) in found.iter().enumerate() {
                             let selected = i == state.selected;
@@ -4275,6 +4380,9 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                 }
             }
             Choice::ClearClipboard => wb.clipboard.clear(),
+            Choice::Encoding(e, false) => wb.reopen_with_encoding(e),
+            Choice::Encoding(e, true) => wb.save_with_encoding(e),
+            Choice::LineEnding(e) => wb.set_line_ending(e),
             Choice::Extension(id, command) => wb.run_extension(&id, &command),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {

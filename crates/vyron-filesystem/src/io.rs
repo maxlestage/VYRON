@@ -34,14 +34,28 @@ impl std::error::Error for ReadError {}
 
 /// Reads a text file of at most `limit` bytes.
 pub fn read_text(path: &Path, limit: u64) -> Result<Decoded, ReadError> {
+    text::decode(&read_bytes(path, limit)?).map_err(|_| ReadError::Binary)
+}
+
+/// Reads a file of at most `limit` bytes as text in the encoding asked,
+/// whatever its bytes are.
+pub fn read_text_as(
+    path: &Path,
+    limit: u64,
+    encoding: text::Encoding,
+) -> Result<Decoded, ReadError> {
+    Ok(text::decode_as(&read_bytes(path, limit)?, encoding))
+}
+
+/// The bytes of a file of at most `limit` bytes.
+pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>, ReadError> {
     let size = std::fs::metadata(path)
         .map_err(|e| ReadError::Io(e.to_string()))?
         .len();
     if size > limit {
         return Err(ReadError::TooLarge { size });
     }
-    let bytes = std::fs::read(path).map_err(|e| ReadError::Io(e.to_string()))?;
-    text::decode(&bytes).map_err(|_| ReadError::Binary)
+    std::fs::read(path).map_err(|e| ReadError::Io(e.to_string()))
 }
 
 /// Writes a file atomically: the bytes go into a file beside it, which then
