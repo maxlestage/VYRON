@@ -174,6 +174,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "configuration": true,
                 "workspaceFolders": true,
                 "workspaceEdit": { "documentChanges": true },
+                "fileOperations": { "willRename": true, "didRename": true },
                 "semanticTokens": { "refreshSupport": true },
                 "inlayHint": { "refreshSupport": true },
             },
@@ -621,6 +622,182 @@ pub struct Capabilities {
     pub semantic_tokens: Option<Legend>,
     /// Its name and version.
     pub server: Option<String>,
+    /// The files whose renaming it wants to hear of first, to change
+    /// what points to them (`workspace/willRenameFiles`).
+    pub will_rename: Vec<FileFilter>,
+    /// The files whose renaming it wants to hear of after.
+    pub did_rename: Vec<FileFilter>,
+}
+
+/// Whether a filter takes files, folders or both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileKind {
+    /// Only files.
+    File,
+    /// Only folders.
+    Folder,
+}
+
+/// Files a server cares about, from its `fileOperations`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileFilter {
+    /// The pattern, `**/*.{ts,tsx}`.
+    pub glob: String,
+    /// Files, folders, or both (`None`).
+    pub kind: Option<FileKind>,
+    /// Letters of any case match.
+    pub ignore_case: bool,
+}
+
+impl FileFilter {
+    /// Whether `path` (a folder when `folder`) is one of its files.
+    pub fn matches(&self, path: &Path, folder: bool) -> bool {
+        match self.kind {
+            Some(FileKind::File) if folder => return false,
+            Some(FileKind::Folder) if !folder => return false,
+            _ => {}
+        }
+        let mut text = path.to_string_lossy().replace('\\', "/");
+        let mut glob = self.glob.clone();
+        if self.ignore_case {
+            text = text.to_lowercase();
+            glob = glob.to_lowercase();
+        }
+        let text: Vec<char> = text.chars().collect();
+        expand(&glob).iter().any(|g| {
+            let g: Vec<char> = g.chars().collect();
+            glob_match(&g, &text)
+        })
+    }
+}
+
+/// Whether one of `filters` takes `path`.
+pub fn filters_match(filters: &[FileFilter], path: &Path, folder: bool) -> bool {
+    filters.iter().any(|f| f.matches(path, folder))
+}
+
+/// `a{b,c}d` as `abd` and `acd` (braces in braces too).
+fn expand(glob: &str) -> Vec<String> {
+    let chars: Vec<char> = glob.chars().collect();
+    let Some(open) = chars.iter().position(|c| *c == '{') else {
+        return vec![glob.to_owned()];
+    };
+    let mut depth = 0;
+    let mut parts = Vec::new();
+    let mut start = open + 1;
+    for (i, c) in chars.iter().enumerate().skip(open) {
+        match c {
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    parts.push(chars[start..i].iter().collect::<String>());
+                    let before: String = chars[..open].iter().collect();
+                    let after: String = chars[i + 1..].iter().collect();
+                    return parts
+                        .iter()
+                        .flat_map(|p| expand(&format!("{before}{p}{after}")))
+                        .collect();
+                }
+            }
+            ',' if depth == 1 => {
+                parts.push(chars[start..i].iter().collect::<String>());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    // A brace never closed: as it is written.
+    vec![glob.to_owned()]
+}
+
+/// A glob of the protocol: `**` any folders, `*` and `?` within one name,
+/// `[a-z]` and `[!a-z]` one character.
+fn glob_match(p: &[char], s: &[char]) -> bool {
+    match p.first() {
+        None => s.is_empty(),
+        Some('*') if p.get(1) == Some(&'*') => {
+            let rest = &p[2..];
+            if rest.first() == Some(&'/') && glob_match(&rest[1..], s) {
+                return true;
+            }
+            (0..=s.len()).any(|i| glob_match(rest, &s[i..]))
+        }
+        Some('*') => {
+            for i in 0..=s.len() {
+                if glob_match(&p[1..], &s[i..]) {
+                    return true;
+                }
+                if s.get(i) == Some(&'/') {
+                    break;
+                }
+            }
+            false
+        }
+        Some('?') => s.first().is_some_and(|c| *c != '/') && glob_match(&p[1..], &s[1..]),
+        Some('[') => {
+            let Some(end) = p.iter().skip(1).position(|c| *c == ']').map(|e| e + 1) else {
+                return s.first() == Some(&'[') && glob_match(&p[1..], &s[1..]);
+            };
+            let Some(&c) = s.first() else {
+                return false;
+            };
+            let mut set = &p[1..end];
+            let negated = matches!(set.first(), Some('!' | '^'));
+            if negated {
+                set = &set[1..];
+            }
+            let mut found = false;
+            let mut i = 0;
+            while i < set.len() {
+                if i + 2 < set.len() && set[i + 1] == '-' {
+                    found |= (set[i]..=set[i + 2]).contains(&c);
+                    i += 3;
+                } else {
+                    found |= set[i] == c;
+                    i += 1;
+                }
+            }
+            found != negated && c != '/' && glob_match(&p[end + 1..], &s[1..])
+        }
+        Some(c) => s.first() == Some(c) && glob_match(&p[1..], &s[1..]),
+    }
+}
+
+fn file_filters(v: Option<&Value>) -> Vec<FileFilter> {
+    v.and_then(|o| o.get("filters"))
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter(|f| {
+                    f.get("scheme")
+                        .and_then(Value::as_str)
+                        .is_none_or(|s| s == "file")
+                })
+                .filter_map(|f| {
+                    let p = f.get("pattern")?;
+                    Some(FileFilter {
+                        glob: p.get("glob")?.as_str()?.to_owned(),
+                        kind: match p.get("matches").and_then(Value::as_str) {
+                            Some("file") => Some(FileKind::File),
+                            Some("folder") => Some(FileKind::Folder),
+                            _ => None,
+                        },
+                        ignore_case: p.pointer("/options/ignoreCase") == Some(&Value::Bool(true)),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The parameters of `workspace/willRenameFiles` and `didRenameFiles`.
+pub fn rename_files(renames: &[(PathBuf, PathBuf)]) -> Value {
+    let files: Vec<Value> = renames
+        .iter()
+        .map(|(from, to)| json!({ "oldUri": uri(from), "newUri": uri(to) }))
+        .collect();
+    json!({ "files": files })
 }
 
 fn offered(v: &Value, key: &str) -> bool {
@@ -697,6 +874,8 @@ pub fn capabilities(result: &Value) -> Capabilities {
                 (!legend.types.is_empty()).then_some(legend)
             }),
         server,
+        will_rename: file_filters(c.pointer("/workspace/fileOperations/willRename")),
+        did_rename: file_filters(c.pointer("/workspace/fileOperations/didRename")),
     }
 }
 
@@ -1688,6 +1867,44 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn file_filters_say_which_renames_a_server_hears_of() {
+        let caps = capabilities(
+            &json!({ "capabilities": { "workspace": { "fileOperations": {
+            "willRename": { "filters": [
+                { "scheme": "file", "pattern": { "glob": "**/*.{ts,tsx,js}", "matches": "file" } },
+                { "scheme": "file", "pattern": { "glob": "**", "matches": "folder" } },
+                { "scheme": "untitled", "pattern": { "glob": "**" } },
+            ] },
+            "didRename": { "filters": [
+                { "pattern": { "glob": "**/SRC/[a-c]?.RS", "options": { "ignoreCase": true } } },
+            ] },
+        } } } }),
+        );
+        assert_eq!(caps.will_rename.len(), 2, "only the files of the disk");
+        let will = |p: &str, folder| filters_match(&caps.will_rename, Path::new(p), folder);
+        assert!(will("/home/nora/app/src/util.ts", false));
+        assert!(will("/home/nora/app/src/view.tsx", false));
+        assert!(will("C:\\nora\\app\\main.js", false));
+        assert!(!will("/home/nora/app/src/util.py", false));
+        assert!(will("/home/nora/app/src", true), "any folder");
+        assert!(!will("/home/nora/app/README.md", false));
+        let did = |p: &str| filters_match(&caps.did_rename, Path::new(p), false);
+        assert!(did("/x/src/ab.rs"));
+        assert!(did("/x/Src/Cz.RS"));
+        assert!(!did("/x/src/db.rs"), "d is not in [a-c]");
+        assert!(!did("/x/src/a/b.rs"), "? is one character, not a folder");
+        assert!(!glob_match(
+            &['*', '.', 'r', 's'],
+            &"a/b.rs".chars().collect::<Vec<_>>()
+        ));
+        assert_eq!(expand("a{b,c{d,e}}f"), ["abf", "acdf", "acef"]);
+        assert_eq!(
+            rename_files(&[(PathBuf::from("/a/x.ts"), PathBuf::from("/a/y.ts"))]),
+            json!({ "files": [{ "oldUri": "file:///a/x.ts", "newUri": "file:///a/y.ts" }] })
+        );
+    }
 
     #[test]
     fn columns() {

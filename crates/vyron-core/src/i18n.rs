@@ -842,6 +842,12 @@ pub struct Strings {
     pub live_status: &'static str,
     /// Hover text of the status bar item: folder, address, pages listening.
     pub live_status_help: &'static str,
+    /// Said while the language servers say what refers to a file being renamed.
+    pub lsp_file_rename_asking: &'static str,
+    /// A file renamed, and the places that referred to it changed: name, changes, files.
+    pub lsp_file_renamed: &'static str,
+    /// A file renamed, and the places in one file that referred to it changed: name, changes.
+    pub lsp_file_renamed_one: &'static str,
     /// See the file's diff.
     pub hunk_diff: &'static str,
     /// Keys of the changes.
@@ -5794,6 +5800,9 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     live_not_running: "Aucun aperçu web ne tourne.",
     live_status: "En direct :{}",
     live_status_help: "Aperçu web de {} sur {} · pages ouvertes : {}\nClic : ouvrir dans le navigateur · clic droit : arrêter",
+    lsp_file_rename_asking: "Renommage : le serveur de langage cherche ce qui y fait référence…",
+    lsp_file_renamed: "{} renommé : {} références mises à jour dans {} fichiers.",
+    lsp_file_renamed_one: "{} renommé : {} références mises à jour.",
     hunk_diff: "Toutes les différences du fichier",
     hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
@@ -8643,6 +8652,9 @@ A click on a file shows its differences; a double click opens it. In the editor,
     live_not_running: "No Live Preview is running.",
     live_status: "Live :{}",
     live_status_help: "Live Preview of {} at {} · pages open: {}\nClick: open in the browser · right click: stop",
+    lsp_file_rename_asking: "Renaming: the language server looks for what refers to it…",
+    lsp_file_renamed: "{} renamed: {} references updated in {} files.",
+    lsp_file_renamed_one: "{} renamed: {} references updated.",
     hunk_diff: "All Changes in File",
     hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
     gutter_help: "Changed since the last commit: click to see and revert",
@@ -11492,6 +11504,9 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     live_not_running: "No hay ninguna vista previa web en marcha.",
     live_status: "En vivo :{}",
     live_status_help: "Vista previa web de {} en {} · páginas abiertas: {}\nClic: abrir en el navegador · clic derecho: detener",
+    lsp_file_rename_asking: "Renombrando: el servidor de lenguaje busca lo que hace referencia a él…",
+    lsp_file_renamed: "{} renombrado: {} referencias actualizadas en {} archivos.",
+    lsp_file_renamed_one: "{} renombrado: {} referencias actualizadas.",
     hunk_diff: "Todas las diferencias del archivo",
     hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",

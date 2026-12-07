@@ -177,7 +177,13 @@ impl Workbench {
         let result = match &b.what {
             Naming::File(_) => ops::create_file(&to),
             Naming::Folder(_) => ops::create_folder(&to),
-            Naming::Rename(from) => ops::rename(from, &to),
+            Naming::Rename(from) => {
+                // The servers first change what refers to it, then it moves.
+                if !self.lsp_will_rename(from, &to) {
+                    self.rename_path(from, &to);
+                }
+                return;
+            }
         };
         if let Err(e) = result {
             let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
@@ -198,19 +204,32 @@ impl Workbench {
                     self.read_dirs(read.into_iter().collect());
                 }
             }
-            Naming::Rename(from) => {
-                // The documents of the file, or of the files in the folder,
-                // follow it.
-                for d in &mut self.docs {
-                    if let Some(p) = d.path.as_ref().and_then(|p| ops::moved(p, from, &to)) {
-                        d.set_path(p);
-                    }
-                }
-                self.explorer_changed(from);
-                self.explorer_changed(&to);
-                self.git_refresh();
+            Naming::Rename(_) => {}
+        }
+    }
+
+    /// Renames a file or a folder; its documents follow it. False when it
+    /// could not.
+    pub(crate) fn rename_path(&mut self, from: &Path, to: &Path) -> bool {
+        if let Err(e) = ops::rename(from, to) {
+            let t = self.strings();
+            let root = self.root();
+            let text = fill(t.ex_failed, &[&shown(to, root.as_deref()), &e]);
+            self.say(Level::Error, text);
+            return false;
+        }
+        // The documents of the file, or of the files in the folder, follow
+        // it.
+        for d in &mut self.docs {
+            if let Some(p) = d.path.as_ref().and_then(|p| ops::moved(p, from, to)) {
+                d.set_path(p);
             }
         }
+        self.explorer_changed(from);
+        self.explorer_changed(to);
+        self.git_refresh();
+        self.lsp_did_rename(from, to);
+        true
     }
 
     /// Reads again the folder where something appeared or went away, and

@@ -182,6 +182,8 @@ enum Pending {
         name: String,
     },
     Rename,
+    /// What refers to a file about to be renamed.
+    WillRename,
     Format {
         doc: u64,
         version: u64,
@@ -420,9 +422,34 @@ pub(crate) struct LspState {
     last_completion: Option<(usize, i64)>,
     /// Where the pointer clicked: no card there until it moves.
     clicked_at: Option<Pos2>,
+    /// A file renamed in the explorer, waiting for what refers to it.
+    file_rename: Option<FileRename>,
 }
 
+/// The changes of a `WorkspaceEdit`, by file.
+type WorkspaceEdits = Vec<(PathBuf, Vec<TextEdit>)>;
+
+/// A file or a folder to rename once the servers said what refers to it.
+pub(crate) struct FileRename {
+    from: PathBuf,
+    to: PathBuf,
+    /// The servers not answered yet.
+    waiting: usize,
+    /// What they asked to change, with how each counts columns.
+    edits: Vec<(Encoding, WorkspaceEdits)>,
+    since: std::time::Instant,
+}
+
+/// How long the servers have to answer before the file is renamed all the
+/// same.
+const WILL_RENAME_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
 impl LspState {
+    /// A file waits for the servers before it is renamed.
+    pub(crate) fn renaming_file(&self) -> bool {
+        self.file_rename.is_some()
+    }
+
     /// The errors and warnings of every file.
     pub fn counts(&self) -> (usize, usize) {
         let mut e = 0;
@@ -814,6 +841,14 @@ impl Workbench {
         if self.lsp.servers.iter().any(|s| !s.progress.is_empty()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
+        // A server that does not answer does not keep the file from moving.
+        if let Some(r) = &self.lsp.file_rename {
+            if r.since.elapsed() >= WILL_RENAME_WAIT {
+                self.lsp_finish_file_rename();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+            }
+        }
     }
 
     fn lsp_handle(&mut self, s: usize, message: Incoming, ctx: &egui::Context) {
@@ -848,6 +883,7 @@ impl Workbench {
                             // Formatting failed: the save goes on all the same.
                             match p {
                                 Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
+                                Pending::WillRename => self.lsp_will_rename_answered(None),
                                 Pending::ProjectSymbols { query } => {
                                     if let Some(p) = &mut self.lsp.project_symbols {
                                         p.list.clear();
@@ -1198,6 +1234,10 @@ impl Workbench {
                     self.lsp_show_places(title, &found, enc);
                 }
             }
+            Pending::WillRename => {
+                let edits = proto::workspace_edit(&v);
+                self.lsp_will_rename_answered(Some((enc, edits)));
+            }
             Pending::Rename => {
                 let edits = proto::workspace_edit(&v);
                 if edits.is_empty() {
@@ -1403,6 +1443,102 @@ impl Workbench {
             }
         }
         ctx.request_repaint();
+    }
+
+    /// Before `from` is renamed `to`: asks the servers that care what
+    /// refers to it (imports, `mod`), to change it with the name. False
+    /// when none does: rename at once.
+    pub(crate) fn lsp_will_rename(&mut self, from: &Path, to: &Path) -> bool {
+        if self.lsp.file_rename.is_some() {
+            return false;
+        }
+        let folder = from.is_dir();
+        let asked: Vec<usize> = (0..self.lsp.servers.len())
+            .filter(|&s| {
+                let server = &self.lsp.servers[s];
+                matches!(server.state, ServerState::Ready)
+                    && server.client.is_some()
+                    && proto::filters_match(&server.caps.will_rename, from, folder)
+            })
+            .collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let params = proto::rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
+        for &s in &asked {
+            self.lsp_request(
+                s,
+                "workspace/willRenameFiles",
+                params.clone(),
+                Pending::WillRename,
+            );
+        }
+        self.lsp.file_rename = Some(FileRename {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            waiting: asked.len(),
+            edits: Vec::new(),
+            since: std::time::Instant::now(),
+        });
+        let t = self.strings();
+        self.say(Level::Info, t.lsp_file_rename_asking.to_owned());
+        true
+    }
+
+    fn lsp_will_rename_answered(&mut self, edits: Option<(Encoding, WorkspaceEdits)>) {
+        let Some(r) = &mut self.lsp.file_rename else {
+            return;
+        };
+        r.edits.extend(edits);
+        r.waiting = r.waiting.saturating_sub(1);
+        if r.waiting == 0 {
+            self.lsp_finish_file_rename();
+        }
+    }
+
+    /// The servers answered (or took too long): what refers to the file
+    /// changes, then the file is renamed.
+    fn lsp_finish_file_rename(&mut self) {
+        let Some(r) = self.lsp.file_rename.take() else {
+            return;
+        };
+        // Answers coming later are too late.
+        self.lsp
+            .pending
+            .retain(|_, p| !matches!(p, Pending::WillRename));
+        let mut changes = 0;
+        let mut files = 0;
+        for (enc, edits) in &r.edits {
+            let (c, f) = self.lsp_apply_workspace(edits, *enc);
+            changes += c;
+            files += f;
+        }
+        if self.rename_path(&r.from, &r.to) && changes > 0 {
+            let t = self.strings();
+            let name =
+                r.to.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let text = if files == 1 {
+                fill(t.lsp_file_renamed_one, &[&name, &changes])
+            } else {
+                fill(t.lsp_file_renamed, &[&name, &changes, &files])
+            };
+            self.say(Level::Info, text);
+        }
+    }
+
+    /// `from` was renamed `to`: the servers that care hear of it.
+    pub(crate) fn lsp_did_rename(&mut self, from: &Path, to: &Path) {
+        let folder = to.is_dir();
+        let params = proto::rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
+        for server in &self.lsp.servers {
+            if matches!(server.state, ServerState::Ready)
+                && proto::filters_match(&server.caps.did_rename, to, folder)
+                && let Some(c) = &server.client
+            {
+                c.notify("workspace/didRenameFiles", params.clone());
+            }
+        }
     }
 
     /// Applies a `WorkspaceEdit`: in the open documents, or in the files.

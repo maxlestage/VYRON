@@ -1124,3 +1124,9 @@ test "the live preview is in the news, in three languages"
   assert(client.get("/en/").body.contains("Live Preview") "English")
   assert(client.get("/es/").body.contains("Vista previa web en vivo") "Spanish")
 end
+
+test "renaming a file with its imports is in the news, in three languages"
+  assert(client.get("/").body.contains("Renommer un fichier, ses imports suivent") "French")
+  assert(client.get("/en/").body.contains("Rename a file, its imports follow") "English")
+  assert(client.get("/es/").body.contains("Renombra un archivo, sus imports siguen") "Spanish")
+end

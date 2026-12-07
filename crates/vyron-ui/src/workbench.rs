@@ -630,6 +630,7 @@ impl Workbench {
             || self.graph.reading()
             || self.secret_history.reading()
             || self.threat_model.reading()
+            || self.lsp.renaming_file()
     }
 
     /// Files being read or written by the files thread.
