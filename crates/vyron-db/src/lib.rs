@@ -723,7 +723,16 @@ impl Conn {
                 }
                 Ok(postgres_plan(&text))
             }
-            Conn::Mysql(c) => Ok(mysql_plan(&mysql_run(c, &format!("EXPLAIN {sql}"), 200)?)),
+            // The plan as a table, asked by name: the newest MySQL draws
+            // a tree when not told; MariaDB only knows the table.
+            Conn::Mysql(c) => {
+                Ok(mysql_plan(
+                    &match mysql_run(c, &format!("EXPLAIN FORMAT=TRADITIONAL {sql}"), 200) {
+                        Ok(rows) => rows,
+                        Err(_) => mysql_run(c, &format!("EXPLAIN {sql}"), 200)?,
+                    },
+                ))
+            }
         }
     }
 }
@@ -1515,8 +1524,39 @@ pub fn mysql_default(default: &str, extra: &str, mariadb: bool) -> Option<String
     )
 }
 
-/// The steps of a MySQL plan, from the rows of `EXPLAIN`.
+/// The steps of a MySQL plan drawn as a tree (`-> Table scan on t`), one
+/// step a line, as deep as it is indented.
+fn mysql_tree_plan(text: &str) -> Vec<Step> {
+    text.lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|line| {
+            let indent = line.len() - line.trim_start().len();
+            let detail = line.trim().trim_start_matches("->").trim().to_owned();
+            let table = detail
+                .strip_prefix("Table scan on ")
+                .and_then(|rest| rest.split_whitespace().next())
+                .map(|t| t.trim_matches('`').to_owned());
+            Step {
+                depth: indent / 4,
+                full_scan: table.is_some(),
+                table,
+                detail,
+            }
+        })
+        .collect()
+}
+
+/// The steps of a MySQL plan, from the rows of `EXPLAIN`: a table, or a
+/// tree in a single cell.
 pub fn mysql_plan(rows: &Rows) -> Vec<Step> {
+    if rows.columns.len() == 1 {
+        let text: Vec<String> = rows
+            .rows
+            .iter()
+            .filter_map(|r| r.first().map(Value::shown))
+            .collect();
+        return mysql_tree_plan(&text.join("\n"));
+    }
     let at = |name: &str| {
         rows.columns
             .iter()
@@ -1794,6 +1834,28 @@ mod tests {
         let started = Instant::now();
         assert!(Conn::open(&Source::Mysql("mysql://u:p@127.0.0.1:1/x".into()), true).is_err());
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn reads_mysql_plans_drawn_as_trees() {
+        let rows = Rows {
+            columns: vec!["EXPLAIN".into()],
+            rows: vec![vec![Value::Text(
+                "-> Nested loop inner join  (cost=1.1 rows=2)\n    \
+                 -> Table scan on orders  (cost=0.45 rows=2)\n    \
+                 -> Single-row index lookup on c using PRIMARY (id=orders.customer)\n"
+                    .into(),
+            )]],
+            ..Rows::default()
+        };
+        let plan = mysql_plan(&rows);
+        assert_eq!(plan.len(), 3);
+        assert_eq!((plan[0].depth, plan[0].full_scan), (0, false));
+        assert_eq!(plan[1].depth, 1);
+        assert!(plan[1].full_scan);
+        assert_eq!(plan[1].table.as_deref(), Some("orders"));
+        assert!(plan[2].detail.starts_with("Single-row index lookup on c"));
+        assert!(!plan[2].full_scan);
     }
 
     #[test]
