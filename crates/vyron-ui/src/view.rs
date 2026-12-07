@@ -390,7 +390,19 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::Lowercase);
             item(ui, wb, t, CommandId::TitleCase);
             ui.separator();
+            for c in [
+                CommandId::SnakeCase,
+                CommandId::CamelCase,
+                CommandId::PascalCase,
+                CommandId::KebabCase,
+                CommandId::ConstantCase,
+            ] {
+                item(ui, wb, t, c);
+            }
+            ui.separator();
             item(ui, wb, t, CommandId::TrimTrailingWhitespace);
+            item(ui, wb, t, CommandId::IndentWithSpaces);
+            item(ui, wb, t, CommandId::IndentWithTabs);
         });
         ui.menu_button(t.folding, |ui| {
             for c in [
@@ -2178,6 +2190,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         inlay_hints: settings.editor.inlay_hints,
         semantic: settings.editor.semantic_highlighting,
         word_wrap: settings.editor.word_wrap,
+        render_whitespace: settings.editor.render_whitespace,
     }
 }
 
@@ -4614,6 +4627,21 @@ fn settings_rows(
         t.d_word_wrap,
         "editor.word_wrap",
         |ui| toggle(ui, &mut d.editor.word_wrap, colors, t.l_word_wrap),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_render_whitespace,
+        t.d_render_whitespace,
+        "editor.render_whitespace",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.render_whitespace,
+                colors,
+                t.l_render_whitespace,
+            )
+        },
     );
     rows.row(
         ui,

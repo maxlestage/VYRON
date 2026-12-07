@@ -519,7 +519,8 @@ test "the preferences of VYRON can be tried on the features, in three languages"
   assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
   ["fr" "en" "es"].each { |l|
     t = contenu.contenu(l).reglages
-    assert_eq(len(t.reglages) 32)
+    assert_eq(len(t.reglages) 33)
+    assert(t.reglages.any { |r| r.cle == "editor.render_whitespace" and r.defaut == 0 } "whitespace everywhere, off by default")
     assert(t.reglages.any { |r| r.cle == "editor.word_wrap" and r.defaut == 0 } "word wrap, off by default")
     assert(t.reglages.any { |r| r.cle == "editor.detect_indentation" and r.defaut == 1 } "the indentation read from each file")
     assert(t.reglages.any { |r| r.cle == "editor.emmet" and r.defaut == 1 } "Emmet, on by default")
@@ -1056,4 +1057,10 @@ test "word wrap is a setting and in the news, in three languages"
   ["fr" "en" "es"].each { |l|
     assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.word_wrap" } l)
   }
+end
+
+test "the cases of names are in the news, in three languages"
+  assert(client.get("/").body.contains("Noms dans toutes les casses") "French")
+  assert(client.get("/en/").body.contains("Names in every case") "English")
+  assert(client.get("/es/").body.contains("Nombres en todas las formas") "Spanish")
 end

@@ -68,6 +68,8 @@ pub struct Options {
     pub semantic: bool,
     /// The lines longer than the editor is wide go on over several rows.
     pub word_wrap: bool,
+    /// The spaces and tabs are drawn everywhere, not only where selected.
+    pub render_whitespace: bool,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -1080,6 +1082,7 @@ pub fn show(
             Vec::new()
         };
         let lit = mix(colors.background, colors.accent, 0.16);
+        let blank = mix(colors.background, colors.text_muted, 0.5);
         let link = if ui.input(|i| i.modifiers.command) {
             doc.view.link.clone()
         } else {
@@ -1182,6 +1185,8 @@ pub fn show(
             let len = laid.len;
             let end = start + len;
             let from = selections.partition_point(|s| s.range().end < start);
+            // The characters selected on the line.
+            let mut picked = Vec::new();
             for s in &selections[from..] {
                 let range = s.range();
                 if range.start > end {
@@ -1190,6 +1195,7 @@ pub fn show(
                 if !range.is_empty() && range.end > start {
                     let a = range.start.max(start) - start;
                     let b = range.end.min(end) - start;
+                    picked.push(a..b);
                     let pieces = laid.pieces(a, b);
                     let n = pieces.len();
                     for (i, (x0, mut x1, dy)) in pieces.into_iter().enumerate() {
@@ -1212,6 +1218,35 @@ pub fn show(
                         pos2(at.x - 1.0, at.y),
                         pos2(at.x + 1.0, at.y + row),
                     ));
+                }
+            }
+
+            // The spaces and tabs: dots and arrows, everywhere or where
+            // selected.
+            if options.render_whitespace || !picked.is_empty() {
+                for (c, ch) in text.chars().enumerate() {
+                    if !matches!(ch, ' ' | '\t')
+                        || !options.render_whitespace && !picked.iter().any(|r| r.contains(&c))
+                    {
+                        continue;
+                    }
+                    let Some(&(x0, x1, dy)) = laid.pieces(c, c + 1).first() else {
+                        continue;
+                    };
+                    let (x0, x1, mid) = (origin.x + x0, origin.x + x1, y + dy + row / 2.0);
+                    if ch == ' ' {
+                        painter.circle_filled(pos2((x0 + x1) / 2.0, mid), 1.2, blank);
+                    } else {
+                        let (a, b) = (
+                            x0 + char_w * 0.25,
+                            (x1 - char_w * 0.25).max(x0 + char_w * 0.6),
+                        );
+                        let stroke = Stroke::new(1.0, blank);
+                        painter.line_segment([pos2(a, mid), pos2(b, mid)], stroke);
+                        let head = (row * 0.16).min(char_w * 0.35);
+                        painter.line_segment([pos2(b - head, mid - head), pos2(b, mid)], stroke);
+                        painter.line_segment([pos2(b - head, mid + head), pos2(b, mid)], stroke);
+                    }
                 }
             }
 

@@ -1444,6 +1444,32 @@ impl Workbench {
                     }
                 }
             }
+            CommandId::SnakeCase
+            | CommandId::CamelCase
+            | CommandId::PascalCase
+            | CommandId::KebabCase
+            | CommandId::ConstantCase => {
+                use vyron_editor::Case;
+                let case = match command {
+                    CommandId::SnakeCase => Case::Snake,
+                    CommandId::CamelCase => Case::Camel,
+                    CommandId::PascalCase => Case::Pascal,
+                    CommandId::KebabCase => Case::Kebab,
+                    _ => Case::Constant,
+                };
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.code_case(case);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::IndentWithSpaces | CommandId::IndentWithTabs => {
+                let spaces = command == CommandId::IndentWithSpaces;
+                if let Some(d) = self.active_document_mut() {
+                    let n = d.buffer.convert_indentation(spaces);
+                    let t = self.strings();
+                    self.say(Level::Info, fill(t.indent_converted, &[&n.to_string()]));
+                }
+            }
             CommandId::ToggleWordWrap => {
                 let on = !self.settings.editor.word_wrap;
                 self.change_settings(|s| s.editor.word_wrap = on);

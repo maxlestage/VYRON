@@ -6548,3 +6548,33 @@ fn word_wrap_cuts_the_long_lines_to_the_editor() {
         None
     );
 }
+
+#[test]
+fn names_change_case_and_indentation_turns_into_tabs() {
+    let dir = project();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let total_price = 1;\n}\n",
+    )
+    .unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main);
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = doc.buffer.position_at(1, 10);
+    doc.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::CamelCase);
+    settle(&mut h);
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "fn main() {\n    let totalPrice = 1;\n}\n"
+    );
+    h.state_mut().run(CommandId::IndentWithTabs);
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "fn main() {\n\tlet totalPrice = 1;\n}\n");
+    assert!(!doc.buffer.indent.insert_spaces);
+}

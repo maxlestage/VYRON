@@ -1699,6 +1699,56 @@ impl Buffer {
         self.each(false, |b, _| b.recase_one(title));
     }
 
+    /// Each name of the selections (or the word of each caret) written in
+    /// the case of code asked: `snake_case`, `camelCase`, `PascalCase`,
+    /// `kebab-case` or `CONSTANT_CASE`.
+    pub fn code_case(&mut self, case: Case) {
+        let f: fn(&str) -> String = match case {
+            Case::Snake => |t| recase_names(t, |w| join_words(w, "_", false, false)),
+            Case::Camel => |t| recase_names(t, |w| join_words(w, "", true, false)),
+            Case::Pascal => |t| recase_names(t, |w| join_words(w, "", true, true)),
+            Case::Kebab => |t| recase_names(t, |w| join_words(w, "-", false, false)),
+            Case::Constant => {
+                |t| recase_names(t, |w| join_words(w, "_", false, false).to_uppercase())
+            }
+        };
+        self.each(false, |b, _| b.recase_one(f));
+    }
+
+    /// The indentation of every line made of spaces only, or of tabs and
+    /// the spaces left over; new lines are indented the same way from then
+    /// on. Returns how many lines changed.
+    pub fn convert_indentation(&mut self, spaces: bool) -> usize {
+        let tab = self.indent.tab_size.max(1);
+        let mut edits = Vec::new();
+        for l in 0..self.rope.len_lines() {
+            let line = self.rope.line(l);
+            let lead: Vec<char> = line
+                .chars()
+                .take_while(|c| matches!(c, ' ' | '\t'))
+                .collect();
+            if lead.is_empty() {
+                continue;
+            }
+            let mut width = 0;
+            for &c in &lead {
+                width += if c == '\t' { tab - width % tab } else { 1 };
+            }
+            let new = if spaces {
+                " ".repeat(width)
+            } else {
+                "\t".repeat(width / tab) + &" ".repeat(width % tab)
+            };
+            if new.chars().ne(lead.iter().copied()) {
+                let start = self.rope.line_to_char(l);
+                edits.push((start..start + lead.len(), new));
+            }
+        }
+        self.apply_edits(&edits);
+        self.indent.insert_spaces = spaces;
+        edits.len()
+    }
+
     /// Puts each selection (or the line of each caret) between `open` and
     /// `close`, or takes them away when it is between them already.
     pub fn toggle_block_comment(&mut self, open: &str, close: &str) {
@@ -1901,9 +1951,163 @@ fn title(text: &str) -> String {
     out
 }
 
+/// The cases of the names of code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Case {
+    /// `total_price`
+    Snake,
+    /// `totalPrice`
+    Camel,
+    /// `TotalPrice`
+    Pascal,
+    /// `total-price`
+    Kebab,
+    /// `TOTAL_PRICE`
+    Constant,
+}
+
+/// The words of a name: `parseHTTPRequest_v2` is `parse`, `HTTP`,
+/// `Request`, `v2`.
+fn name_words(name: &[char]) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    for (i, &c) in name.iter().enumerate() {
+        if c == '_' || c == '-' {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word));
+            }
+            continue;
+        }
+        if !word.is_empty() && c.is_uppercase() {
+            let before = name[i - 1];
+            let next_small = name.get(i + 1).is_some_and(|n| n.is_lowercase());
+            if before.is_lowercase() || before.is_numeric() || before.is_uppercase() && next_small {
+                words.push(std::mem::take(&mut word));
+            }
+        }
+        word.push(c);
+    }
+    if !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
+/// Words joined by `sep`, in small letters; with `capitals`, each word
+/// after the first (or every word, with `first_too`) starting with a
+/// capital.
+fn join_words(words: &[String], sep: &str, capitals: bool, first_too: bool) -> String {
+    words
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            let small = w.to_lowercase();
+            if capitals && (i > 0 || first_too) {
+                let mut chars = small.chars();
+                chars
+                    .next()
+                    .map(|c| c.to_uppercase().chain(chars).collect())
+                    .unwrap_or_default()
+            } else {
+                small
+            }
+        })
+        .collect::<Vec<String>>()
+        .join(sep)
+}
+
+/// Each name of a text written again by `join`, from its words; the
+/// underscores around a name (`_private`, `__init__`) and all else stay.
+fn recase_names(text: &str, join: fn(&[String]) -> String) -> String {
+    let c: Vec<char> = text.chars().collect();
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < c.len() {
+        if !part(c[i]) {
+            out.push(c[i]);
+            i += 1;
+            continue;
+        }
+        // A `-` between two letters or digits is in the name (`kebab-case`).
+        let mut j = i;
+        while j < c.len()
+            && (part(c[j])
+                || c[j] == '-'
+                    && j > i
+                    && c[j - 1].is_alphanumeric()
+                    && c.get(j + 1).is_some_and(|n| n.is_alphanumeric()))
+        {
+            j += 1;
+        }
+        let name = &c[i..j];
+        let lead = name.iter().take_while(|c| **c == '_').count();
+        let trail = name[lead..].iter().rev().take_while(|c| **c == '_').count();
+        let core = &name[lead..name.len() - trail];
+        out.extend(&name[..lead]);
+        if !core.is_empty() {
+            out.push_str(&join(&name_words(core)));
+        }
+        out.extend(&name[name.len() - trail..]);
+        i = j;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_change_case() {
+        let case = |text: &str, case: Case| {
+            let mut b = Buffer::new(text);
+            b.select_all();
+            b.code_case(case);
+            b.text()
+        };
+        let text = "parseHTTPRequest_v2 total_price(_private, user-name) MAX_SIZE";
+        assert_eq!(
+            case(text, Case::Snake),
+            "parse_http_request_v2 total_price(_private, user_name) max_size"
+        );
+        assert_eq!(
+            case(text, Case::Camel),
+            "parseHttpRequestV2 totalPrice(_private, userName) maxSize"
+        );
+        assert_eq!(
+            case(text, Case::Pascal),
+            "ParseHttpRequestV2 TotalPrice(_Private, UserName) MaxSize"
+        );
+        assert_eq!(
+            case(text, Case::Kebab),
+            "parse-http-request-v2 total-price(_private, user-name) max-size"
+        );
+        assert_eq!(
+            case(text, Case::Constant),
+            "PARSE_HTTP_REQUEST_V2 TOTAL_PRICE(_PRIVATE, USER_NAME) MAX_SIZE"
+        );
+        // A minus between spaces stays; with the caret, the word under it.
+        assert_eq!(case("a - b", Case::Pascal), "A - B");
+        let mut b = with_caret("let nora|Petit = 1;");
+        b.code_case(Case::Snake);
+        assert_eq!(b.text(), "let nora_petit = 1;");
+    }
+
+    #[test]
+    fn indentation_becomes_spaces_or_tabs() {
+        let mut b = Buffer::new("fn a() {\n\tif x {\n\t  \ty();\n\t}\n}\n");
+        b.indent.tab_size = 4;
+        assert_eq!(b.convert_indentation(true), 3);
+        assert_eq!(b.text(), "fn a() {\n    if x {\n        y();\n    }\n}\n");
+        assert!(b.indent.insert_spaces);
+        let mut b = Buffer::new("a\n      b\n    c\n");
+        assert_eq!(b.convert_indentation(false), 2);
+        assert_eq!(b.text(), "a\n\t  b\n\tc\n");
+        assert!(!b.indent.insert_spaces);
+        b.undo();
+        assert_eq!(b.text(), "a\n      b\n    c\n");
+    }
 
     fn with_caret(text: &str) -> Buffer {
         // `|` marks the caret.

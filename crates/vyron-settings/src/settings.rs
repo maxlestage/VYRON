@@ -121,6 +121,9 @@ pub struct EditorSettings {
     /// The lines longer than the editor is wide go on over several rows,
     /// cut after a space; nothing scrolls to the side.
     pub word_wrap: bool,
+    /// The spaces and tabs are drawn, as dots and arrows, everywhere; they
+    /// always are in the text selected.
+    pub render_whitespace: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
     /// and `</` finishes the tag left open; the name of a tag changed
     /// changes the name of its pair.
@@ -167,6 +170,7 @@ impl Default for EditorSettings {
             inlay_hints: true,
             semantic_highlighting: true,
             word_wrap: false,
+            render_whitespace: false,
             close_tags: true,
             inline_problems: true,
             inline_blame: true,

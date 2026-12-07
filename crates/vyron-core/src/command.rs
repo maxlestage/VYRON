@@ -120,6 +120,20 @@ pub enum CommandId {
     GoToBracket,
     /// The first letter of each word in capitals.
     TitleCase,
+    /// Writes each name selected, or the word of the caret, in snake_case.
+    SnakeCase,
+    /// Writes each name selected, or the word of the caret, in camelCase.
+    CamelCase,
+    /// Writes each name selected, or the word of the caret, in PascalCase.
+    PascalCase,
+    /// Writes each name selected, or the word of the caret, in kebab-case.
+    KebabCase,
+    /// Writes each name selected, or the word of the caret, in CONSTANT_CASE.
+    ConstantCase,
+    /// Turns the indentation of every line into spaces; new lines follow.
+    IndentWithSpaces,
+    /// Turns the indentation of every line into tabs; new lines follow.
+    IndentWithTabs,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -446,7 +460,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 201] = [
+    pub const ALL: [CommandId; 208] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -502,6 +516,13 @@ impl CommandId {
         CommandId::ToggleBlockComment,
         CommandId::GoToBracket,
         CommandId::TitleCase,
+        CommandId::SnakeCase,
+        CommandId::CamelCase,
+        CommandId::PascalCase,
+        CommandId::KebabCase,
+        CommandId::ConstantCase,
+        CommandId::IndentWithSpaces,
+        CommandId::IndentWithTabs,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -723,6 +744,13 @@ impl CommandId {
             CommandId::ToggleBlockComment => "edit.block_comment",
             CommandId::GoToBracket => "go.bracket",
             CommandId::TitleCase => "edit.title_case",
+            CommandId::SnakeCase => "edit.snake_case",
+            CommandId::CamelCase => "edit.camel_case",
+            CommandId::PascalCase => "edit.pascal_case",
+            CommandId::KebabCase => "edit.kebab_case",
+            CommandId::ConstantCase => "edit.constant_case",
+            CommandId::IndentWithSpaces => "edit.indent_with_spaces",
+            CommandId::IndentWithTabs => "edit.indent_with_tabs",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",

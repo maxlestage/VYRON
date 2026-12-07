@@ -12,5 +12,5 @@ pub mod buffer;
 pub mod grow;
 pub mod rope;
 
-pub use buffer::{Buffer, Indent, Selection};
+pub use buffer::{Buffer, Case, Indent, Selection};
 pub use rope::Rope;
