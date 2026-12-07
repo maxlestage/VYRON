@@ -378,3 +378,63 @@ fn type_definition_and_implementation_with_clangd() {
     until(&mut h, "the implementation", |wb| caret(wb).0 == 5);
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs pyright-langserver"]
+fn symbols_of_the_project_with_pyright() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-project-symbols-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("shop.py"),
+        "class Basket:\n    def add_item(self, item):\n        pass\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.py"), "print('Nora Petit')\n").unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![dir.join("main.py")],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    // The server needs a moment to start: Ctrl+T until the palette opens.
+    let start = Instant::now();
+    while !h.state().palette_is_open() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "the server did not start"
+        );
+        h.key_press_modifiers(egui::Modifiers::COMMAND, Key::T);
+        h.run();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    h.event(Event::Text("Baske".into()));
+    let start = Instant::now();
+    while h.query_by_label("Basket").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(60), "no symbol came");
+        h.state_mut().wait_until_idle();
+        h.run();
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    h.key_press(Key::Enter);
+    until(&mut h, "shop.py", |wb| {
+        wb.active_document()
+            .and_then(|d| d.path.as_ref())
+            .is_some_and(|p| p.ends_with("shop.py"))
+    });
+    assert_eq!(
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .caret_position()
+            .0,
+        0
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

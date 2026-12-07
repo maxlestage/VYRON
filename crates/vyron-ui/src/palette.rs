@@ -94,6 +94,8 @@ pub enum Mode {
     Tasks,
     /// The symbols of the document (Go to Symbol).
     Symbols,
+    /// The symbols of the whole project, searched by the language server.
+    ProjectSymbols,
     /// What the language server offers to do at the caret.
     Actions,
     /// The branches of the repository.

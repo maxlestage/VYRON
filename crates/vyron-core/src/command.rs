@@ -52,6 +52,8 @@ pub enum CommandId {
     GoToLine,
     /// Lists the functions, types… of the document, to go to one.
     GoToSymbol,
+    /// Searches the functions, types… of the whole project, to go to one.
+    GoToSymbolInProject,
     /// Go back where the caret was before the last jump.
     GoBack,
     /// Go forward again, after going back.
@@ -432,7 +434,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 194] = [
+    pub const ALL: [CommandId; 195] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -454,6 +456,7 @@ impl CommandId {
         CommandId::GoToFile,
         CommandId::GoToLine,
         CommandId::GoToSymbol,
+        CommandId::GoToSymbolInProject,
         CommandId::GoBack,
         CommandId::GoForward,
         CommandId::NextChange,
@@ -668,6 +671,7 @@ impl CommandId {
             CommandId::GoToFile => "go.file",
             CommandId::GoToLine => "go.line",
             CommandId::GoToSymbol => "go.symbol",
+            CommandId::GoToSymbolInProject => "go.project_symbol",
             CommandId::GoBack => "go.back",
             CommandId::GoForward => "go.forward",
             CommandId::NextChange => "go.next_change",
@@ -864,6 +868,7 @@ impl CommandId {
             CommandId::GoToFile => "Mod+P",
             CommandId::GoToLine => "Ctrl+G",
             CommandId::GoToSymbol => "Mod+R",
+            CommandId::GoToSymbolInProject => "Mod+T",
             // On a Mac, Option+arrow moves by word: Control+minus, as Xcode.
             CommandId::GoBack if cfg!(target_os = "macos") => "Ctrl+Minus",
             CommandId::GoBack => "Alt+Left",

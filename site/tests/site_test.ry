@@ -1008,3 +1008,9 @@ test "the inlay hints are in the news and the settings, in three languages"
     assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.inlay_hints" and r.defaut == 1 } "the setting")
   }
 end
+
+test "the symbols of the project are in the news, in three languages"
+  assert(client.get("/").body.contains("Symboles de tout le projet") "French")
+  assert(client.get("/en/").body.contains("Symbols of the whole project") "English")
+  assert(client.get("/es/").body.contains("Símbolos de todo el proyecto") "Spanish")
+end

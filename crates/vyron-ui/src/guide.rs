@@ -102,6 +102,7 @@ const TOPICS: &[Topic] = &[
             C::ReplaceInProject,
             C::GoToFile,
             C::GoToLine,
+            C::GoToSymbolInProject,
             C::GoToBracket,
             C::NextTab,
             C::PreviousTab,

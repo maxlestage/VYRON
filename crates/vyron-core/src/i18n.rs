@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 194],
+    pub commands: [&'static str; 195],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -376,6 +376,14 @@ pub struct Strings {
     pub symbols_loading: &'static str,
     /// The file has no symbol.
     pub symbols_none: &'static str,
+    /// Hint of the palette of the symbols of the project.
+    pub project_symbols_hint: &'static str,
+    /// No symbol of that name in the project.
+    pub project_symbols_none: &'static str,
+    /// Shown before anything is typed.
+    pub project_symbols_type: &'static str,
+    /// The server cannot search the symbols of the project (its name).
+    pub lsp_cannot_search_symbols: &'static str,
     /// The server offers no code actions ({} its name).
     pub lsp_cannot_act: &'static str,
     /// The field of the palette, listing the code actions.
@@ -4984,6 +4992,7 @@ pub static FR: Strings = Strings {
         "Aller au fichier…",
         "Aller à la ligne…",
         "Aller au symbole…",
+        "Aller au symbole dans le projet…",
         "Revenir en arrière",
         "Aller en avant",
         "Aller au changement suivant",
@@ -5328,6 +5337,10 @@ pub static FR: Strings = Strings {
     symbols_hint: "Nom d'une fonction, d'un type… du fichier",
     symbols_loading: "Lecture des symboles du fichier…",
     symbols_none: "Aucun symbole dans ce fichier.",
+    project_symbols_hint: "Nom d'une fonction, d'un type… dans tout le projet",
+    project_symbols_none: "Aucun symbole de ce nom dans le projet.",
+    project_symbols_type: "Tapez quelques lettres du nom cherché : le serveur de langage cherche dans tout le projet.",
+    lsp_cannot_search_symbols: "{} ne sait pas chercher les symboles du projet.",
     lsp_cannot_act: "{} ne propose pas d'actions sur le code.",
     actions_hint: "Que faire ici ? Corrections, refactorisations…",
     actions_loading: "Le serveur cherche ce qu'il peut faire ici…",
@@ -7722,6 +7735,7 @@ pub static EN: Strings = Strings {
         "Go to File…",
         "Go to Line…",
         "Go to Symbol…",
+        "Go to Symbol in Project…",
         "Go Back",
         "Go Forward",
         "Go to Next Change",
@@ -8066,6 +8080,10 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     symbols_hint: "Name of a function, a type… of the file",
     symbols_loading: "Reading the symbols of the file…",
     symbols_none: "No symbol in this file.",
+    project_symbols_hint: "Name of a function, a type… in the whole project",
+    project_symbols_none: "No symbol of that name in the project.",
+    project_symbols_type: "Type a few letters of the name: the language server looks through the whole project.",
+    lsp_cannot_search_symbols: "{} cannot search the symbols of the project.",
     lsp_cannot_act: "{} offers no code actions.",
     actions_hint: "What to do here? Fixes, refactorings…",
     actions_loading: "The server is looking for what it can do here…",
@@ -10460,6 +10478,7 @@ pub static ES: Strings = Strings {
         "Ir al archivo…",
         "Ir a la línea…",
         "Ir al símbolo…",
+        "Ir al símbolo en el proyecto…",
         "Volver atrás",
         "Ir adelante",
         "Ir al cambio siguiente",
@@ -10804,6 +10823,10 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     symbols_hint: "Nombre de una función, un tipo… del archivo",
     symbols_loading: "Leyendo los símbolos del archivo…",
     symbols_none: "Ningún símbolo en este archivo.",
+    project_symbols_hint: "Nombre de una función, de un tipo… en todo el proyecto",
+    project_symbols_none: "Ningún símbolo con ese nombre en el proyecto.",
+    project_symbols_type: "Escribe unas letras del nombre: el servidor de lenguaje busca en todo el proyecto.",
+    lsp_cannot_search_symbols: "{} no sabe buscar los símbolos del proyecto.",
     lsp_cannot_act: "{} no ofrece acciones sobre el código.",
     actions_hint: "¿Qué hacer aquí? Correcciones, refactorizaciones…",
     actions_loading: "El servidor busca lo que puede hacer aquí…",

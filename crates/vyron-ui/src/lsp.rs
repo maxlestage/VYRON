@@ -135,6 +135,10 @@ enum Pending {
     Definition,
     /// Where a type is defined, or the implementations of a trait.
     Goto(Goto),
+    /// The symbols of the project for what was typed.
+    ProjectSymbols {
+        query: String,
+    },
     References {
         name: String,
     },
@@ -193,6 +197,20 @@ pub(crate) struct Symbols {
     pub enc: Encoding,
     /// None while the server reads them.
     pub list: Option<Vec<proto::Symbol>>,
+}
+
+/// The symbols of the project, searched as the name is typed.
+pub(crate) struct ProjectSymbols {
+    /// The server asked.
+    pub server: usize,
+    /// How it counts columns.
+    pub enc: Encoding,
+    /// What the list answers.
+    pub answered: Option<String>,
+    /// What was asked, while its answer is awaited.
+    pub asked: Option<String>,
+    /// What was found, best first as the server sorts them.
+    pub list: Vec<proto::ProjectSymbol>,
 }
 
 /// The list of completion.
@@ -275,6 +293,8 @@ pub(crate) struct LspState {
     pub places: Option<Places>,
     /// The symbols of a document, for Go to Symbol.
     pub symbols: Option<Symbols>,
+    /// The symbols of the project found for what is typed in the palette.
+    pub project_symbols: Option<ProjectSymbols>,
     /// The outline of the active document.
     pub outline: Option<crate::outline::Outline>,
     /// The code actions at the caret.
@@ -651,6 +671,13 @@ impl Workbench {
                             // Formatting failed: the save goes on all the same.
                             match p {
                                 Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
+                                Pending::ProjectSymbols { query } => {
+                                    if let Some(p) = &mut self.lsp.project_symbols {
+                                        p.list.clear();
+                                        p.answered = Some(query);
+                                        p.asked = None;
+                                    }
+                                }
                                 Pending::Inlay { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
                                         d.view.inlay.waiting = false;
@@ -832,6 +859,14 @@ impl Workbench {
                         let title = t.lsp_definitions.to_owned();
                         self.lsp_show_places(title, &found, enc);
                     }
+                }
+            }
+            Pending::ProjectSymbols { query } => {
+                if let Some(p) = &mut self.lsp.project_symbols {
+                    p.list = proto::project_symbols(&v);
+                    p.answered = Some(query);
+                    p.asked = None;
+                    ctx.request_repaint();
                 }
             }
             Pending::Goto(goto) => {
@@ -1389,6 +1424,72 @@ impl Workbench {
             Pending::Symbols { doc: id },
         );
         self.open_palette(Mode::Symbols);
+    }
+
+    /// Opens the palette that searches the symbols of the whole project.
+    pub(crate) fn lsp_project_symbols(&mut self) {
+        use crate::palette::Mode;
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::ProjectSymbols)
+        {
+            self.palette = None;
+            return;
+        }
+        let Some((_, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.workspace_symbols {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_search_symbols, &[&name]));
+            return;
+        }
+        self.lsp.project_symbols = Some(ProjectSymbols {
+            server: s,
+            enc: self.lsp.servers[s].encoding(),
+            answered: None,
+            asked: None,
+            list: Vec::new(),
+        });
+        self.open_palette(Mode::ProjectSymbols);
+    }
+
+    /// Asks the server for the symbols named like `query`, unless that is
+    /// what the list answers already or an answer is awaited (the next
+    /// question goes once it comes).
+    pub(crate) fn lsp_project_symbols_ask(&mut self, query: &str) {
+        let Some(p) = &self.lsp.project_symbols else {
+            return;
+        };
+        if p.asked.is_some() || p.answered.as_deref() == Some(query) {
+            return;
+        }
+        let s = p.server;
+        if s >= self.lsp.servers.len() || self.lsp.servers[s].client.is_none() {
+            return;
+        }
+        if let Some(p) = &mut self.lsp.project_symbols {
+            p.asked = Some(query.to_owned());
+        }
+        let params = serde_json::json!({ "query": query });
+        let pending = Pending::ProjectSymbols {
+            query: query.to_owned(),
+        };
+        self.lsp_request(s, "workspace/symbol", params, pending);
+    }
+
+    /// Goes to a symbol of the project found in the palette.
+    pub(crate) fn lsp_go_to_project_symbol(&mut self, i: usize) {
+        let Some(p) = &self.lsp.project_symbols else {
+            return;
+        };
+        let Some(symbol) = p.list.get(i).cloned() else {
+            return;
+        };
+        let enc = p.enc;
+        self.lsp_open_location(&symbol.path, symbol.at, enc);
     }
 
     /// Asks the symbols of a document for its outline, quietly; the way its

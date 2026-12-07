@@ -406,6 +406,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         item(ui, wb, t, CommandId::GoToFile);
         item(ui, wb, t, CommandId::GoToLine);
         item(ui, wb, t, CommandId::GoToSymbol);
+        item(ui, wb, t, CommandId::GoToSymbolInProject);
         ui.separator();
         for c in [
             CommandId::GoToDefinition,
@@ -3498,6 +3499,7 @@ enum Choice {
     Line(usize, usize),
     Task(usize),
     Symbol(usize),
+    ProjectSymbol(usize),
     Action(usize),
     Branch(usize),
     NewBranch(String),
@@ -3638,6 +3640,58 @@ fn palette_items(
                         detail,
                         keys: None,
                         choice: Choice::Symbol(i),
+                    }
+                })
+                .collect();
+            (items, None)
+        }
+        Mode::ProjectSymbols => {
+            let query = state.query.trim().to_owned();
+            wb.lsp_project_symbols_ask(&query);
+            let Some(p) = &wb.lsp.project_symbols else {
+                return (Vec::new(), None);
+            };
+            if query.is_empty() && p.list.is_empty() {
+                return (Vec::new(), Some(t.project_symbols_type.to_owned()));
+            }
+            if p.answered.is_none() {
+                return (Vec::new(), Some(t.symbols_loading.to_owned()));
+            }
+            if p.list.is_empty() {
+                return (Vec::new(), Some(t.project_symbols_none.to_owned()));
+            }
+            let root = wb.tree().map(|t| t.root().to_path_buf());
+            let items = p
+                .list
+                .iter()
+                .enumerate()
+                .take(200)
+                .map(|(i, s)| {
+                    let kind = (s.kind as usize)
+                        .checked_sub(1)
+                        .and_then(|k| t.symbol_kinds.get(k))
+                        .copied()
+                        .unwrap_or_default();
+                    let file = root
+                        .as_deref()
+                        .and_then(|r| s.path.strip_prefix(r).ok())
+                        .unwrap_or(&s.path)
+                        .to_string_lossy()
+                        .into_owned();
+                    let mut detail = format!("{file}:{}", s.at.line + 1);
+                    if !s.container.is_empty() {
+                        detail = format!("{}  {detail}", s.container);
+                    }
+                    Item {
+                        category: if kind.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{kind}:")
+                        },
+                        name: s.name.clone(),
+                        detail,
+                        keys: None,
+                        choice: Choice::ProjectSymbol(i),
                     }
                 })
                 .collect();
@@ -3797,6 +3851,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Line => t.command(CommandId::GoToLine),
         Mode::Tasks => t.tasks_hint,
         Mode::Symbols => t.symbols_hint,
+        Mode::ProjectSymbols => t.project_symbols_hint,
         Mode::Actions => t.actions_hint,
         Mode::Branches => t.branches_hint,
         Mode::NewBranch => t.branch_new_hint,
@@ -4007,6 +4062,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                 }
             }
             Choice::Symbol(i) => wb.lsp_go_to_symbol(i),
+            Choice::ProjectSymbol(i) => wb.lsp_go_to_project_symbol(i),
             Choice::Action(i) => wb.lsp_run_action(i),
             Choice::Branch(i) => wb.git_switch(i),
             Choice::NewBranch(name) => wb.git_create_branch(name),

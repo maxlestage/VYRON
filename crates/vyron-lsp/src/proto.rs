@@ -170,6 +170,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
             "window": { "workDoneProgress": true, "showMessage": {} },
             "workspace": {
                 "applyEdit": true,
+                "symbol": { "symbolKind": { "valueSet": (1..=26).collect::<Vec<u8>>() } },
                 "configuration": true,
                 "workspaceFolders": true,
                 "workspaceEdit": { "documentChanges": true },
@@ -294,6 +295,51 @@ pub fn execute_command(command: &str, arguments: &Value) -> Value {
     v
 }
 
+/// A symbol of the project, found by its name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectSymbol {
+    /// Its name.
+    pub name: String,
+    /// Its kind, as the protocol numbers them (12 a function…).
+    pub kind: u64,
+    /// What it is in: a type, a module.
+    pub container: String,
+    /// Its file.
+    pub path: PathBuf,
+    /// Where it is in the file (the start, when the server gives no range).
+    pub at: Position,
+}
+
+/// Reads the answer to `workspace/symbol`: `SymbolInformation` or
+/// `WorkspaceSymbol`, whose location may have no range.
+pub fn project_symbols(result: &Value) -> Vec<ProjectSymbol> {
+    result
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| {
+                    let location = s.get("location")?;
+                    Some(ProjectSymbol {
+                        name: s.get("name")?.as_str()?.to_owned(),
+                        kind: s.get("kind").and_then(Value::as_u64).unwrap_or(0),
+                        container: s
+                            .get("containerName")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_owned(),
+                        path: path(location.get("uri")?.as_str()?)?,
+                        at: location
+                            .get("range")
+                            .and_then(range)
+                            .map(|r| r.start)
+                            .unwrap_or_default(),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// The hints of a range of a document: types, names of parameters.
 pub fn inlay_hints(path: &Path, range: Range) -> Value {
     json!({
@@ -391,6 +437,8 @@ pub struct Capabilities {
     pub resolve_actions: bool,
     /// It gives hints to show in the text.
     pub inlay_hints: bool,
+    /// It searches the symbols of the whole project.
+    pub workspace_symbols: bool,
     /// It finds where types are defined.
     pub type_definition: bool,
     /// It finds implementations.
@@ -446,6 +494,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
         resolve_actions: c.pointer("/codeActionProvider/resolveProvider")
             == Some(&Value::Bool(true)),
         inlay_hints: offered(c, "inlayHintProvider"),
+        workspace_symbols: offered(c, "workspaceSymbolProvider"),
         type_definition: offered(c, "typeDefinitionProvider"),
         implementation: offered(c, "implementationProvider"),
         server,
@@ -1377,5 +1426,26 @@ mod tests {
             &json!({ "capabilities": { "inlayHintProvider": { "resolveProvider": false } } }),
         );
         assert!(caps.inlay_hints);
+    }
+
+    #[test]
+    fn project_symbols_with_or_without_a_range() {
+        let v = json!([
+            { "name": "Basket", "kind": 5, "containerName": "shop", "location": { "uri": "file:///p/shop.py", "range": { "start": { "line": 3, "character": 6 }, "end": { "line": 3, "character": 12 } } } },
+            { "name": "total", "kind": 12, "location": { "uri": "file:///p/shop.py" } },
+            { "name": "broken" },
+        ]);
+        let list = project_symbols(&v);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].container, "shop");
+        assert_eq!(
+            list[0].at,
+            Position {
+                line: 3,
+                character: 6
+            }
+        );
+        assert_eq!(list[1].at, Position::default());
+        assert_eq!(list[1].path, PathBuf::from("/p/shop.py"));
     }
 }
