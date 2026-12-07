@@ -2203,6 +2203,24 @@ fn handle(
     {
         return;
     }
+    // Home and End go first to the ends of the row of a wrapped line.
+    if let (
+        Event::Key {
+            key: key @ (Key::Home | Key::End),
+            pressed: true,
+            modifiers,
+            ..
+        },
+        Some(cols),
+    ) = (event, wrap)
+        && !modifiers.alt
+        && !modifiers.ctrl
+        && !modifiers.command
+        && doc.buffer.caret_count() == 1
+        && row_edge(doc, cols, modifiers.shift, *key == Key::End)
+    {
+        return;
+    }
     doc.view.wrap_goal = None;
     let b = &mut doc.buffer;
     match event {
@@ -2360,6 +2378,37 @@ fn move_wrapped(doc: &mut Document, rows: &Rows, cols: usize, extend: bool, down
     let at = rope.line_to_char(to_line) + c;
     doc.buffer.set_caret(at, extend);
     doc.view.wrap_goal = Some((doc.buffer.selection().head, goal));
+    true
+}
+
+/// Moves the one caret to the start or the end of its row, on a wrapped
+/// line, unless it is there already: the usual Home and End do then.
+fn row_edge(doc: &mut Document, cols: usize, extend: bool, end: bool) -> bool {
+    let tab = doc.buffer.indent.tab_size.max(1);
+    let (line, col) = doc.buffer.caret_position();
+    let rope = doc.buffer.rope();
+    if rope.line_len(line) <= cols {
+        return false;
+    }
+    let chars: Vec<char> = rope.line(line).chars().collect();
+    let (breaks, _) = crate::wrap::breaks(&chars, tab, cols);
+    let k = breaks.partition_point(|b| *b <= col);
+    let to = if end {
+        // The last character of the row: the next one starts the next row.
+        match breaks.get(k) {
+            Some(next) => next - 1,
+            None => return false,
+        }
+    } else if k > 0 {
+        breaks[k - 1]
+    } else {
+        return false;
+    };
+    if to == col {
+        return false;
+    }
+    let at = rope.line_to_char(line) + to;
+    doc.buffer.set_caret(at, extend);
     true
 }
 
@@ -2585,5 +2634,14 @@ mod tests {
         doc.buffer
             .set_caret(doc.buffer.rope().line_to_char(2), false);
         assert!(!move_wrapped(&mut doc, &rows, 20, false, true));
+        // Home and End: the ends of the row first, then the usual ones.
+        doc.buffer.set_caret(line_1 + 21 + 5, false);
+        assert!(row_edge(&mut doc, 20, false, true));
+        assert_eq!(doc.buffer.caret_position(), (1, 39));
+        assert!(!row_edge(&mut doc, 20, false, true));
+        assert!(row_edge(&mut doc, 20, true, false));
+        assert_eq!(doc.buffer.caret_position(), (1, 21));
+        assert_eq!(doc.buffer.selection().range().len(), 18);
+        assert!(!row_edge(&mut doc, 20, false, false));
     }
 }
