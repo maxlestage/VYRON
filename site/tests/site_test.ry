@@ -519,7 +519,7 @@ test "the preferences of VYRON can be tried on the features, in three languages"
   assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
   ["fr" "en" "es"].each { |l|
     t = contenu.contenu(l).reglages
-    assert_eq(len(t.reglages) 29)
+    assert_eq(len(t.reglages) 30)
     assert(t.reglages.any { |r| r.cle == "editor.detect_indentation" and r.defaut == 1 } "the indentation read from each file")
     assert(t.reglages.any { |r| r.cle == "editor.emmet" and r.defaut == 1 } "Emmet, on by default")
     assert(t.reglages.any { |r| r.cle == "editor.close_tags" and r.defaut == 1 } "the tags closed, on by default")
@@ -998,4 +998,13 @@ test "the lines from the keyboard are in the news, in three languages"
   assert(client.get("/").body.contains("Les lignes au clavier") "French")
   assert(client.get("/en/").body.contains("Lines from the keyboard") "English")
   assert(client.get("/es/").body.contains("Las líneas con el teclado") "Spanish")
+end
+
+test "the inlay hints are in the news and the settings, in three languages"
+  assert(client.get("/").body.contains("Indications dans le code") "French")
+  assert(client.get("/en/").body.contains("Inlay hints") "English")
+  assert(client.get("/es/").body.contains("Indicaciones en el código") "Spanish")
+  ["fr" "en" "es"].each { |l|
+    assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.inlay_hints" and r.defaut == 1 } "the setting")
+  }
 end

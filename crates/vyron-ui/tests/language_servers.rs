@@ -280,3 +280,57 @@ fn the_outline_follows_the_caret_with_pyright() {
     h.run();
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn inlay_hints_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-inlay-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.cpp");
+    std::fs::write(
+        &file,
+        "int add(int left, int right) { return left + right; }\nint main() {\n  auto total = add(1, 2);\n  return total;\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    let hints = |wb: &Workbench| -> Vec<(usize, usize, String)> {
+        wb.active_document()
+            .unwrap()
+            .view
+            .inlay
+            .list
+            .iter()
+            .map(|h| (h.line, h.column, h.text.trim().to_owned()))
+            .collect()
+    };
+    until(&mut h, "the hints", |wb| hints(wb).len() >= 3);
+    let list = hints(h.state());
+    assert!(list.contains(&(2, 19, "left:".to_owned())), "{list:?}");
+    assert!(list.contains(&(2, 22, "right:".to_owned())), "{list:?}");
+    assert!(
+        list.iter()
+            .any(|(l, c, t)| (*l, *c) == (2, 12) && t.contains("int")),
+        "{list:?}"
+    );
+    // Written in the text, they move what follows on the screen, not in
+    // the file: a click after them lands where it is aimed.
+    assert!(!std::fs::read_to_string(&file).unwrap().contains("left:"));
+    // A change of the text: asked again for the new version.
+    h.event(Event::Text("// x\n".into()));
+    let version = h.state().active_document().unwrap().buffer.version();
+    until(&mut h, "new hints", |wb| {
+        wb.active_document().unwrap().view.inlay.version == Some(version)
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}

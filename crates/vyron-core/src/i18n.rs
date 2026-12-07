@@ -1882,6 +1882,10 @@ pub struct Strings {
     pub l_snippets: &'static str,
     /// Description of the snippets setting.
     pub d_snippets: &'static str,
+    /// Label of the inlay hints setting.
+    pub l_inlay_hints: &'static str,
+    /// Description of the inlay hints setting.
+    pub d_inlay_hints: &'static str,
     /// Label of the setting that closes the tags.
     pub l_close_tags: &'static str,
     /// Description of the setting that closes the tags.
@@ -5278,7 +5282,7 @@ pub static FR: Strings = Strings {
 
 Étendre la sélection l'élargit d'un cran à chaque appui : le mot, la chaîne, les parenthèses, la ligne, tout le fichier.",
     gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi). Un marque-page retient une ligne où revenir, dans n'importe quel fichier : il suit le texte quand vous écrivez au-dessus, et reste là d'une session à l'autre.",
-    gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
+    gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer. Le type d'une variable et le nom des paramètres s'écrivent en gris dans le texte, sans toucher au fichier.",
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation. Après une fusion, les conflits sont colorés (en vert votre côté, en bleu ce qui arrive) et une barre sous le texte garde l'un, l'autre, les deux, la base, ou les fusionne avec l'IA.",
     gt_timeline: "Code Timeline",
     gi_timeline: "Chaque fichier a son histoire : les commits Git qui l'ont changé (même quand il a été renommé) et chaque enregistrement, gardé sur cet ordinateur. Code Timeline les aligne sur une frise, avec la taille de chaque version au-dessus. Choisissez-en une avec la souris ou ← → : vous voyez ce qui a changé depuis, ou depuis la version précédente, et « Remettre cette version » la replace dans l'éditeur (annuler la retire).",
@@ -6131,6 +6135,8 @@ Alt+Maj+glisser : sélection en colonne
     d_emmet: "En HTML, JSX, Vue, Svelte, Astro et PHP, une abréviation suivie de Tab devient du HTML : ul>li.item$*3, nav>a{Accueil}+a{Contact}, ! pour une page entière. En CSS, m10 devient margin: 10px; et df display: flex;.",
     l_snippets: "Snippets",
     d_snippets: "Un préfixe puis Tab écrit son snippet (fn, for, test, main…), et Tab passe d'un champ à remplir au suivant, Maj+Tab revient. Les vôtres : snippets/ à côté des réglages, .vyron/snippets/ ou .vscode/*.code-snippets du projet, au format de VS Code.",
+    l_inlay_hints: "Indications dans le code",
+    d_inlay_hints: "Le serveur de langage écrit en gris, dans le texte, ce qu'il a déduit : le type d'une variable, le nom des paramètres d'un appel. Rien n'est ajouté au fichier.",
     l_close_tags: "Fermer les balises",
     d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro et PHP, > après <div écrit </div> derrière le curseur, et </ termine la balise restée ouverte. Changer le nom d'une balise change celui de sa paire.",
     welcome_tips: "Astuces",
@@ -8008,7 +8014,7 @@ With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a colu
 
 Expand Selection takes it one step out at each press: the word, the string, the brackets, the line, the whole file.",
     gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too). A bookmark keeps a line to come back to, in any file: it follows the text as you write above it, and stays from one session to the next.",
-    gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install.",
+    gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install. The type of a variable and the names of the parameters are written in grey in the text, without touching the file.",
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit. After a merge, conflicts are coloured (green your side, blue what comes in) and a bar under the text keeps one, the other, both, the base, or merges them with AI.",
     gt_timeline: "Code Timeline",
     gi_timeline: "Every file has a story: the Git commits that changed it (even after a rename) and every save, kept on this computer. The Code Timeline lines them up, with the size of each version above it. Pick one with the mouse or ← →: you see what changed since, or since the version before, and “Put this version back” brings it into the editor (undo takes it out).",
@@ -8861,6 +8867,8 @@ Escape: back to one caret",
     d_emmet: "In HTML, JSX, Vue, Svelte, Astro and PHP, an abbreviation followed by Tab becomes HTML: ul>li.item$*3, nav>a{Home}+a{Contact}, ! for a whole page. In CSS, m10 becomes margin: 10px; and df display: flex;.",
     l_snippets: "Snippets",
     d_snippets: "A prefix then Tab writes its snippet (fn, for, test, main…), and Tab goes from one place to fill to the next, Shift+Tab back. Your own: snippets/ beside the settings, or .vyron/snippets/ and .vscode/*.code-snippets of the project, in the format of VS Code.",
+    l_inlay_hints: "Inlay hints",
+    d_inlay_hints: "The language server writes in grey, in the text, what it worked out: the type of a variable, the names of the parameters of a call. Nothing is added to the file.",
     l_close_tags: "Close Tags",
     d_close_tags: "In HTML, XML, JSX, Vue, Svelte, Astro and PHP, > after <div writes </div> after the caret, and </ finishes the tag left open. Changing the name of a tag changes the name of its pair.",
     welcome_tips: "Tips",
@@ -10738,7 +10746,7 @@ Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar seleccion
 
 Expandir la selección la amplía un paso en cada pulsación: la palabra, la cadena, los paréntesis, la línea, todo el archivo.",
     gi_search: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona). Un marcador guarda una línea a la que volver, en cualquier archivo: sigue el texto cuando escribes encima y se queda de una sesión a otra.",
-    gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
+    gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar. El tipo de una variable y el nombre de los parámetros se escriben en gris en el texto, sin tocar el archivo.",
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación. Tras una fusión, los conflictos se colorean (en verde tu lado, en azul lo que llega) y una barra bajo el texto conserva uno, el otro, ambos, la base, o los fusiona con la IA.",
     gt_timeline: "Code Timeline",
     gi_timeline: "Cada archivo tiene su historia: los commits de Git que lo cambiaron (incluso tras renombrarlo) y cada guardado, conservado en este ordenador. Code Timeline los alinea, con el tamaño de cada versión encima. Elige una con el ratón o ← →: ves lo que cambió desde entonces, o desde la versión anterior, y «Restaurar esta versión» la devuelve al editor (deshacer la quita).",
@@ -11591,6 +11599,8 @@ Esc: volver a un solo cursor",
     d_emmet: "En HTML, JSX, Vue, Svelte, Astro y PHP, una abreviatura seguida de Tab se convierte en HTML: ul>li.item$*3, nav>a{Inicio}+a{Contacto}, ! para una página entera. En CSS, m10 se convierte en margin: 10px; y df en display: flex;.",
     l_snippets: "Fragmentos",
     d_snippets: "Un prefijo y luego Tab escribe su fragmento (fn, for, test, main…), y Tab pasa de un campo por rellenar al siguiente, Mayús+Tab vuelve. Los tuyos: snippets/ junto a los ajustes, o .vyron/snippets/ y .vscode/*.code-snippets del proyecto, en el formato de VS Code.",
+    l_inlay_hints: "Indicaciones en el código",
+    d_inlay_hints: "El servidor de lenguaje escribe en gris, en el texto, lo que ha deducido: el tipo de una variable, el nombre de los parámetros de una llamada. No se añade nada al archivo.",
     l_close_tags: "Cerrar las etiquetas",
     d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro y PHP, > después de <div escribe </div> tras el cursor, y </ termina la etiqueta que quedó abierta. Cambiar el nombre de una etiqueta cambia el de su pareja.",
     welcome_tips: "Consejos",

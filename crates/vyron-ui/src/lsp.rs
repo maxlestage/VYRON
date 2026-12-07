@@ -156,6 +156,12 @@ enum Pending {
     Resolve,
     /// A command run on the server: its answer says nothing to show.
     Command,
+    /// The inlay hints of a document, at a version.
+    Inlay {
+        doc: u64,
+        version: u64,
+        enc: Encoding,
+    },
 }
 
 /// What the server offers to do at the caret, for the palette.
@@ -634,6 +640,11 @@ impl Workbench {
                             // Formatting failed: the save goes on all the same.
                             match p {
                                 Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
+                                Pending::Inlay { doc, .. } => {
+                                    if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
+                                        d.view.inlay.waiting = false;
+                                    }
+                                }
                                 // Asked again at the next pause.
                                 Pending::Outline { doc, .. } => {
                                     if let Some(o) = &mut self.lsp.outline
@@ -883,6 +894,36 @@ impl Workbench {
                     symbols.list = Some(proto::symbols(&v));
                     ctx.request_repaint();
                 }
+            }
+            Pending::Inlay { doc, version, enc } => {
+                let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
+                    return;
+                };
+                if d.buffer.version() != version {
+                    // The text changed: asked again at the next pause.
+                    d.view.inlay.waiting = false;
+                    return;
+                }
+                let rope = d.buffer.rope();
+                let lines = rope.len_lines();
+                let list = proto::inlay_hint_list(&v)
+                    .into_iter()
+                    .filter(|h| h.position.line < lines)
+                    .map(|h| {
+                        let line = h.position.line;
+                        let text = rope.line(line);
+                        let column = enc
+                            .from_server(&text, h.position.character)
+                            .min(text.chars().count());
+                        crate::inlay::Hint {
+                            line,
+                            column,
+                            text: crate::inlay::text(&h.label, h.padding_left, h.padding_right),
+                        }
+                    })
+                    .collect();
+                d.view.inlay.answered(version, list);
+                ctx.request_repaint();
             }
             Pending::Outline { doc, version } => {
                 if let Some(o) = &mut self.lsp.outline
@@ -1309,6 +1350,44 @@ impl Workbench {
         let params = proto::document(&doc.path.clone().unwrap_or_default());
         self.lsp_request(s, "textDocument/documentSymbol", params, pending);
         Some(self.lsp.servers[s].encoding())
+    }
+
+    /// Asks the inlay hints of a document, quietly. Returns false if no
+    /// server can answer now.
+    pub(crate) fn lsp_inlay_request(&mut self, index: usize) -> bool {
+        if self.active != Some(index) {
+            return false;
+        }
+        let Some((index, s)) = self.lsp_active(false) else {
+            return false;
+        };
+        if !self.lsp.servers[s].caps.inlay_hints {
+            return false;
+        }
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let last = rope.len_lines().saturating_sub(1);
+        let text = rope.line(last);
+        let end = proto::Position {
+            line: last,
+            character: self.lsp.servers[s]
+                .encoding()
+                .to_server(&text, text.chars().count()),
+        };
+        let params = proto::inlay_hints(
+            &doc.path.clone().unwrap_or_default(),
+            proto::Range {
+                start: proto::Position::default(),
+                end,
+            },
+        );
+        let pending = Pending::Inlay {
+            doc: doc.id,
+            version: doc.buffer.version(),
+            enc: self.lsp.servers[s].encoding(),
+        };
+        self.lsp_request(s, "textDocument/inlayHint", params, pending);
+        true
     }
 
     /// Puts the caret on a symbol of the list.

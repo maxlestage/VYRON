@@ -59,6 +59,8 @@ pub struct View {
     pub linked: crate::emmet::Linked,
     /// The snippet being filled, Tab going through its places.
     pub snippet: crate::snippets::Session,
+    /// What the language server worked out, shown in the text.
+    pub inlay: crate::inlay::Hints,
 }
 
 /// What a drag of the mouse does.

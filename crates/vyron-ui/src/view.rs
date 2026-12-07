@@ -2163,6 +2163,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         pin_hint: wb.strings().pm_open_hint,
         http_send: wb.strings().hc_send,
         spell: settings.editor.spell_check,
+        inlay_hints: settings.editor.inlay_hints,
     }
 }
 
@@ -4513,6 +4514,14 @@ fn settings_rows(
         t.d_snippets,
         "editor.snippets",
         |ui| toggle(ui, &mut d.editor.snippets, colors, t.l_snippets),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_inlay_hints,
+        t.d_inlay_hints,
+        "editor.inlay_hints",
+        |ui| toggle(ui, &mut d.editor.inlay_hints, colors, t.l_inlay_hints),
     );
     rows.row(
         ui,

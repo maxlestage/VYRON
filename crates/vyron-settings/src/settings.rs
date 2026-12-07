@@ -112,6 +112,9 @@ pub struct EditorSettings {
     /// A prefix then Tab writes its snippet (`fn`, `for`, `test`…), and Tab
     /// goes through its places to fill.
     pub snippets: bool,
+    /// What the language server worked out, written in grey in the text:
+    /// types, names of parameters.
+    pub inlay_hints: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
     /// and `</` finishes the tag left open; the name of a tag changed
     /// changes the name of its pair.
@@ -155,6 +158,7 @@ impl Default for EditorSettings {
             auto_close: true,
             emmet: true,
             snippets: true,
+            inlay_hints: true,
             close_tags: true,
             inline_problems: true,
             inline_blame: true,

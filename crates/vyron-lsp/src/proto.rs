@@ -213,6 +213,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                     "symbolKind": { "valueSet": (1..=26).collect::<Vec<u8>>() },
                 },
                 "publishDiagnostics": { "relatedInformation": false },
+                "inlayHint": {},
             },
         },
     })
@@ -291,6 +292,62 @@ pub fn execute_command(command: &str, arguments: &Value) -> Value {
     v
 }
 
+/// The hints of a range of a document: types, names of parameters.
+pub fn inlay_hints(path: &Path, range: Range) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path) },
+        "range": { "start": position_json(range.start), "end": position_json(range.end) },
+    })
+}
+
+/// A hint a server shows in the text: `: i32` after a name, `count:`
+/// before an argument.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlayHint {
+    /// Where, in the units of the server.
+    pub position: Position,
+    /// What it says.
+    pub label: String,
+    /// A space before it.
+    pub padding_left: bool,
+    /// A space after it.
+    pub padding_right: bool,
+}
+
+/// Reads the answer to `textDocument/inlayHint`, in the order of the text.
+pub fn inlay_hint_list(result: &Value) -> Vec<InlayHint> {
+    let mut list: Vec<InlayHint> = result
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|h| {
+                    let label = match h.get("label")? {
+                        Value::String(s) => s.clone(),
+                        Value::Array(parts) => parts
+                            .iter()
+                            .filter_map(|p| p.get("value")?.as_str())
+                            .collect(),
+                        _ => return None,
+                    };
+                    // One line, and not a whole page of it.
+                    let label: String = label.replace(['\n', '\r'], " ").chars().take(80).collect();
+                    if label.trim().is_empty() {
+                        return None;
+                    }
+                    Some(InlayHint {
+                        position: position(h.get("position")?)?,
+                        label,
+                        padding_left: h.get("paddingLeft") == Some(&Value::Bool(true)),
+                        padding_right: h.get("paddingRight") == Some(&Value::Bool(true)),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by_key(|h| h.position);
+    list
+}
+
 /// Formatting a whole document.
 pub fn formatting(path: &Path, tab_size: usize, spaces: bool) -> Value {
     json!({
@@ -330,6 +387,8 @@ pub struct Capabilities {
     pub code_actions: bool,
     /// It works out the changes of an action once it is chosen.
     pub resolve_actions: bool,
+    /// It gives hints to show in the text.
+    pub inlay_hints: bool,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -380,6 +439,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
         code_actions: offered(c, "codeActionProvider"),
         resolve_actions: c.pointer("/codeActionProvider/resolveProvider")
             == Some(&Value::Bool(true)),
+        inlay_hints: offered(c, "inlayHintProvider"),
         server,
     }
 }
@@ -1283,5 +1343,31 @@ mod tests {
         assert_eq!(b[1], Block::Rule);
         assert_eq!(b[2], Block::Text("Returns one byte.".into()));
         assert_eq!(b[3], Block::Text("Panics\nNever.".into()));
+    }
+
+    #[test]
+    fn inlay_hints_are_read_in_order() {
+        let v = json!([
+            { "position": { "line": 2, "character": 9 }, "label": [{ "value": "count" }, { "value": ":" }], "kind": 2, "paddingRight": true },
+            { "position": { "line": 0, "character": 5 }, "label": ": Vec<i32>", "kind": 1 },
+            { "position": { "line": 1, "character": 0 }, "label": "  " },
+        ]);
+        let list = inlay_hint_list(&v);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].label, ": Vec<i32>");
+        assert_eq!(
+            list[0].position,
+            Position {
+                line: 0,
+                character: 5
+            }
+        );
+        assert_eq!(list[1].label, "count:");
+        assert!(list[1].padding_right && !list[1].padding_left);
+        assert!(inlay_hint_list(&Value::Null).is_empty());
+        let caps = capabilities(
+            &json!({ "capabilities": { "inlayHintProvider": { "resolveProvider": false } } }),
+        );
+        assert!(caps.inlay_hints);
     }
 }

@@ -61,6 +61,8 @@ pub struct Options {
     pub http_send: &'static str,
     /// The words of prose spelled wrong are underlined.
     pub spell: bool,
+    /// What the language server worked out is written in the text.
+    pub inlay_hints: bool,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -154,6 +156,7 @@ fn lay_out(
     font: &FontId,
     colors: &Palette,
     spans: &[Span],
+    hints: &[crate::inlay::Hint],
 ) -> Line {
     let italic = FontId::new(font.size, FontFamily::Name(MONO_ITALIC_FAMILY.into()));
     let mut job = LayoutJob::default();
@@ -175,10 +178,33 @@ fn lay_out(
         job.append(piece, 0.0, format);
         piece.clear();
     };
+    // A hint: smaller, grey, on a light background; the caret before it
+    // stays before it.
+    let hint_format = TextFormat {
+        font_id: FontId::new(font.size * 0.88, font.family.clone()),
+        color: colors.text_muted,
+        background: colors.surface_alt,
+        valign: egui::Align::Center,
+        ..Default::default()
+    };
+    let mut hints = hints.iter().peekable();
     let mut columns = Vec::with_capacity(text.len() + 1);
+    // The column in the galley, hints counted, and the column of the text
+    // alone, for the tab stops.
     let mut col = 0;
+    let mut text_col = 0;
     let mut s = 0;
     for (i, c) in text.chars().enumerate() {
+        let mut hinted = false;
+        while let Some(h) = hints.next_if(|h| h.column <= i) {
+            if !hinted {
+                columns.push(col);
+                hinted = true;
+            }
+            flush(&mut job, &mut piece, kind);
+            job.append(&h.text, 0.0, hint_format.clone());
+            col += h.text.chars().count();
+        }
         while s < spans.len() && spans[s].end <= i {
             s += 1;
         }
@@ -190,18 +216,26 @@ fn lay_out(
             flush(&mut job, &mut piece, kind);
             kind = k;
         }
-        columns.push(col);
+        if !hinted {
+            columns.push(col);
+        }
         if c == '\t' {
-            let width = tab_size - col % tab_size.max(1);
+            let width = tab_size - text_col % tab_size.max(1);
             piece.extend(std::iter::repeat_n(' ', width));
             col += width;
+            text_col += width;
         } else {
             piece.push(c);
             col += 1;
+            text_col += 1;
         }
     }
     flush(&mut job, &mut piece, kind);
     columns.push(col);
+    // The hints after the last character.
+    for h in hints {
+        job.append(&h.text, 0.0, hint_format.clone());
+    }
     if job.sections.is_empty() {
         job.append("", 0.0, TextFormat::simple(font.clone(), colors.text));
     }
@@ -253,6 +287,24 @@ pub fn show(
     reveal_carets(doc, tab);
     let mut folds = doc.view.folds.clone();
     let rows = folds.rows(lines);
+    // The hints of the server; while the text has changed since they came,
+    // none on the lines of the carets, where they would be out of place.
+    let inlay = options.inlay_hints.then(|| doc.view.inlay.clone());
+    let stale_lines: Vec<usize> = match &inlay {
+        Some(h) if h.version != Some(doc.buffer.version()) => doc
+            .buffer
+            .selections()
+            .iter()
+            .map(|s| doc.buffer.rope().char_to_line(s.head))
+            .collect(),
+        _ => Vec::new(),
+    };
+    let hints_of = |line: usize| -> &[crate::inlay::Hint] {
+        match &inlay {
+            Some(h) if !stale_lines.contains(&line) => h.of_lines(line, line),
+            _ => &[],
+        }
+    };
 
     let full = ui.available_rect_before_wrap();
     ui.painter().rect_filled(full, 0.0, colors.background);
@@ -305,7 +357,7 @@ pub fn show(
                     .highlight
                     .start_of(line, language, |i| rope.line(i));
                 let (spans, _) = highlight::spans(&text, language, state);
-                let laid = lay_out(ui, &text, tab, &font, colors, &[]);
+                let laid = lay_out(ui, &text, tab, &font, colors, &[], hints_of(line));
                 let column = laid.column_at(pos.x - rect.min.x - gutter);
                 doc.view.spell_menu =
                     crate::spell::menu_at(&text, &spans, language, column, rope.line_to_char(line));
@@ -399,7 +451,7 @@ pub fn show(
         let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
             let line = line_at(pos.y);
             let text = doc.buffer.rope().line(line);
-            let laid = lay_out(ui, &text, tab, &font, colors, &[]);
+            let laid = lay_out(ui, &text, tab, &font, colors, &[], hints_of(line));
             let column = laid.column_at(pos.x - origin.x);
             doc.buffer.rope().line_to_char(line) + column
         };
@@ -766,7 +818,7 @@ pub fn show(
             let (spans, next) = highlight::spans(&text, language, state);
             doc.view.highlight.note(line + 1, next);
             state = next;
-            let laid = lay_out(ui, &text, tab, &font, colors, &spans);
+            let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
             doc.view.max_width = doc.view.max_width.max(laid.galley.size().x);
 
             // Indentation guides.
@@ -1419,7 +1471,7 @@ pub fn show(
                     .start_of(line, language, |i| rope.line(i));
                 let text = rope.line(line);
                 let (spans, _) = highlight::spans(&text, language, state);
-                let laid = lay_out(ui, &text, tab, &font, colors, &spans);
+                let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
                 painter.galley(
                     pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),
                     laid.galley,
@@ -1857,4 +1909,69 @@ pub(crate) fn carets_out_of_folds(doc: &mut Document) {
     };
     doc.buffer.set_caret(at, false);
     doc.view.scroll_to_caret = true;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hints_move_the_text_on_screen_not_the_columns() {
+        let themes = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&themes.all()[0]);
+        let font = FontId::monospace(14.0);
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            {
+                let hint = crate::inlay::Hint {
+                    line: 0,
+                    column: 5,
+                    text: ": i32".into(),
+                };
+                let plain = lay_out(ui, "let x = 1;", 4, &font, &colors, &[], &[]);
+                let hinted = lay_out(
+                    ui,
+                    "let x = 1;",
+                    4,
+                    &font,
+                    &colors,
+                    &[],
+                    std::slice::from_ref(&hint),
+                );
+                // Ten characters, one past the end, in both.
+                assert_eq!(plain.columns.len(), 11);
+                assert_eq!(hinted.columns.len(), 11);
+                // Before the hint, nothing moves; the caret after `x` stays
+                // before the hint; what follows is pushed by its width.
+                assert_eq!(plain.x_of(4), hinted.x_of(4));
+                assert_eq!(plain.x_of(5), hinted.x_of(5));
+                assert!(hinted.x_of(6) > plain.x_of(6) + 10.0);
+                // A click on the hint lands on its column, one after it on
+                // the next character.
+                let on_hint = (hinted.x_of(5) + hinted.x_of(6)) / 2.0 - 4.0;
+                assert_eq!(hinted.column_at(on_hint), 5);
+                assert_eq!(hinted.column_at(hinted.x_of(6) + 1.0), 6);
+                // A tab after a hint keeps its stop.
+                let tabbed = lay_out(ui, "a\tb", 4, &font, &colors, &[], &[]);
+                let tab_hint = crate::inlay::Hint {
+                    line: 0,
+                    column: 1,
+                    text: "xx".into(),
+                };
+                let both = lay_out(ui, "a\tb", 4, &font, &colors, &[], &[tab_hint]);
+                assert_eq!(tabbed.columns, [0, 1, 4, 5]);
+                assert_eq!(both.columns, [0, 1, 6, 7]);
+                // At the end of the line.
+                let end = crate::inlay::Hint {
+                    line: 0,
+                    column: 10,
+                    text: " // 3".into(),
+                };
+                let ended = lay_out(ui, "let x = 1;", 4, &font, &colors, &[], &[end]);
+                assert!((ended.x_of(10) - plain.x_of(10)).abs() < 1.0);
+                assert!(ended.galley.size().x > plain.galley.size().x);
+            }
+        });
+        out.textures_delta.clear();
+    }
 }
