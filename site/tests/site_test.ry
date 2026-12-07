@@ -924,4 +924,8 @@ test "Security Toolkit, the spell checker and the language picker are on the sit
   assert(client.get("/en/roadmap").body.contains("Security Toolkit: ports, TLS, DNS and e-mail") "English, on the roadmap")
   assert(client.get("/exclusives").body.contains("une distribution de sécurité, en plus simple") "French, among the exclusives")
   assert(client.get("/es/faq").body.contains("Security Toolkit, el corrector ortográfico") "the FAQ knows them")
+  exclusives = client.get("/en/exclusives").body
+  assert(exclusives.contains("headers of a doubtful e-mail read to unmask phishing") "the e-mail headers")
+  assert(exclusives.contains("attack traces in your servers") "the attack traces")
+  assert(client.get("/es").body.contains("correos de phishing desenmascarados") "Spanish, on the news")
 end

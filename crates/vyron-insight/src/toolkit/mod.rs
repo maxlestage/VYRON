@@ -8,7 +8,8 @@
 //! has leaked (without it ever leaving the computer), what kind of hash a
 //! string is and the checksums of a file, whether an e-mail is what it
 //! says (its headers), and what a key or certificate is and whether a
-//! private key lies unprotected.
+//! private key lies unprotected, and the traces attacks leave in a
+//! server's logs.
 //!
 //! Nothing here attacks: there are no exploits, no password cracking, no
 //! payloads. Active checks (the ports) are for targets of one's own or
@@ -23,6 +24,7 @@ pub mod passwords;
 pub mod ports;
 pub mod subdomains;
 pub mod tls;
+pub mod traces;
 
 use std::net::IpAddr;
 
@@ -147,7 +149,7 @@ pub fn valid_host(host: &str) -> bool {
 }
 
 /// Every finding, by its id.
-pub const IDS: [&str; 56] = [
+pub const IDS: [&str; 65] = [
     "p_telnet",
     "p_ftp",
     "p_smb",
@@ -204,6 +206,15 @@ pub const IDS: [&str; 56] = [
     "key_private",
     "key_private_protected",
     "key_weak",
+    "trace_bruteforce",
+    "trace_breach",
+    "trace_root_login",
+    "trace_password_login",
+    "trace_exposed",
+    "trace_probes",
+    "trace_injection",
+    "trace_scanners",
+    "trace_ok",
 ];
 
 /// Every way a password is weakened, by its id.

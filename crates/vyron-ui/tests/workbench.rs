@@ -5852,3 +5852,50 @@ fn security_toolkit_reads_mail_headers_and_keys() {
     assert!(h.state().security_toolkit.keys.is_empty());
     assert!(h.state().security_toolkit.key_items.is_empty());
 }
+
+#[test]
+fn security_toolkit_finds_attack_traces_in_logs() {
+    let mut log = String::new();
+    for i in 0..15 {
+        log.push_str(&format!(
+            "Dec  7 03:12:{i:02} vps sshd[811]: Failed password for invalid user admin{i} from 203.0.113.50 port 4122 ssh2\n"
+        ));
+    }
+    for _ in 0..6 {
+        log.push_str("Dec  7 04:00:01 vps sshd[900]: Failed password for root from 198.51.100.9 port 5000 ssh2\n");
+    }
+    log.push_str("Dec  7 04:00:09 vps sshd[900]: Accepted password for root from 198.51.100.9 port 5001 ssh2\n");
+    log.push_str("203.0.113.7 - - [07/Dec/2026:10:00:00 +0000] \"GET /.env HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\"\n");
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    h.get_by_label("Attack traces").click();
+    h.run();
+    h.event(Event::Paste(log));
+    h.run();
+    let (_, report) = h
+        .state()
+        .security_toolkit
+        .traces_report
+        .clone()
+        .expect("read");
+    assert_eq!(report.auth_lines, 22);
+    assert_eq!(report.web_lines, 1);
+    h.get_by_label("A login succeeded after many failures");
+    h.get_by_label("Passwords tried in bursts on SSH");
+    h.get_by_label("The server served a file that should have stayed secret");
+    // In the list of addresses, and in the finding of the root login.
+    assert_eq!(h.get_all_by_label("198.51.100.9").count(), 2);
+    h.get_by_label("Block these addresses");
+    let rules = vyron_insight::toolkit::traces::block_rules(&report);
+    assert!(rules.contains("deny from 203.0.113.50"), "{rules}");
+    let text =
+        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+    assert!(text.contains("198.51.100.9"), "{text}");
+    // The rules, in the editor, to read before running them.
+    h.get_by_label("Open in the editor").scroll_to_me();
+    h.run();
+    h.get_by_label("Open in the editor").click();
+    h.run();
+    assert!(!h.state().security_toolkit.open);
+}

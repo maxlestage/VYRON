@@ -23,7 +23,7 @@ use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_insight::toolkit::{
-    self, Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls,
+    self, Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls, traces,
 };
 
 /// The tabs.
@@ -46,6 +46,8 @@ pub enum Tab {
     Mail,
     /// Keys and certificates.
     Keys,
+    /// The traces of attacks in a server's logs.
+    Traces,
 }
 
 /// The names found under a domain, and their addresses.
@@ -105,9 +107,14 @@ pub struct ToolkitState {
     pub keys: String,
     /// The blocks found in them.
     pub key_items: Vec<keys::Item>,
+    /// A log pasted.
+    pub traces: String,
+    /// What a log shows, and the name of its file.
+    pub traces_report: Option<(String, traces::Report)>,
     /// What the model answers.
     pub ai: Option<AiJob>,
     focus: bool,
+    traces_job: Option<(String, Receiver<Result<traces::Report, String>>)>,
     scan: Option<(Receiver<Tried>, Arc<AtomicBool>)>,
     tls_job: Option<Receiver<Result<tls::Report, String>>>,
     dns_job: Option<Receiver<Result<dns::Domain, String>>>,
@@ -142,6 +149,9 @@ impl Default for ToolkitState {
             headers: None,
             keys: String::new(),
             key_items: Vec::new(),
+            traces: String::new(),
+            traces_report: None,
+            traces_job: None,
             ai: None,
             focus: false,
             scan: None,
@@ -171,6 +181,7 @@ impl ToolkitState {
             || self.dns_job.is_some()
             || self.names_job.is_some()
             || self.pwned_job.is_some()
+            || self.traces_job.is_some()
     }
 
     /// Whether the ports may be tried: a host, and this computer or a
@@ -209,6 +220,11 @@ impl ToolkitState {
                 .map(mail::findings)
                 .unwrap_or_default(),
             Tab::Keys => keys::findings(&self.key_items, now()),
+            Tab::Traces => self
+                .traces_report
+                .as_ref()
+                .map(|(_, r)| traces::findings(r))
+                .unwrap_or_default(),
             _ => Vec::new(),
         }
     }
@@ -280,6 +296,15 @@ pub fn texts(t: &Strings, id: &str) -> (&'static str, &'static str) {
         "key_private" => (t.tk_key_private, t.tk_keya_private),
         "key_private_protected" => (t.tk_key_private_protected, t.tk_keya_private_protected),
         "key_weak" => (t.tk_key_weak, t.tk_keya_weak),
+        "trace_bruteforce" => (t.tk_trace_bruteforce, t.tk_tracea_bruteforce),
+        "trace_breach" => (t.tk_trace_breach, t.tk_tracea_breach),
+        "trace_root_login" => (t.tk_trace_root_login, t.tk_tracea_root_login),
+        "trace_password_login" => (t.tk_trace_password_login, t.tk_tracea_password_login),
+        "trace_exposed" => (t.tk_trace_exposed, t.tk_tracea_exposed),
+        "trace_probes" => (t.tk_trace_probes, t.tk_tracea_probes),
+        "trace_injection" => (t.tk_trace_injection, t.tk_tracea_injection),
+        "trace_scanners" => (t.tk_trace_scanners, t.tk_tracea_scanners),
+        "trace_ok" => (t.tk_trace_ok, ""),
         _ => ("", ""),
     }
 }
@@ -476,6 +501,48 @@ pub fn report(s: &ToolkitState, t: &Strings) -> String {
                 ));
             }
         }
+        Tab::Traces => {
+            if let Some((name, r)) = &s.traces_report {
+                out.push_str(&format!("# {} — {name}\n\n", t.tk_tab_traces));
+                out.push_str(&fill(
+                    t.tk_traces_read,
+                    &[&r.lines, &r.auth_lines, &r.web_lines],
+                ));
+                out.push_str("\n\n");
+                for src in r.sources.iter().take(20) {
+                    let users: Vec<&str> = src.users.iter().take(5).map(String::as_str).collect();
+                    let attacks: Vec<&str> = src.attacks.iter().map(|a| a.name()).collect();
+                    out.push_str(&format!(
+                        "- {}: {} {}, {} {}, {} {}{}{}\n",
+                        src.ip,
+                        src.failures,
+                        t.tk_traces_failures,
+                        src.probes,
+                        t.tk_traces_probes,
+                        src.injections,
+                        t.tk_traces_attacks,
+                        if users.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" ({})", users.join(", "))
+                        },
+                        if attacks.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" [{}]", attacks.join(", "))
+                        }
+                    ));
+                }
+                if !r.samples.is_empty() {
+                    out.push_str("\n```\n");
+                    for (_, line) in r.samples.iter().take(10) {
+                        out.push_str(&line.replace("```", "'''"));
+                        out.push('\n');
+                    }
+                    out.push_str("```\n");
+                }
+            }
+        }
         Tab::Passwords | Tab::Hashes => {}
     }
     let findings = s.findings();
@@ -526,6 +593,27 @@ pub fn key_summary(t: &Strings, kind: &keys::Kind) -> String {
     }
 }
 
+/// The most of a log read: its end, where the latest traces are.
+const LOG_LIMIT: u64 = 32 << 20;
+
+/// The end of a file, at most `limit` bytes, from the start of a line.
+fn read_end(path: &std::path::Path, limit: u64) -> std::io::Result<String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let start = size.saturating_sub(limit);
+    file.seek(SeekFrom::Start(start))?;
+    let mut bytes = Vec::new();
+    file.take(limit).read_to_end(&mut bytes)?;
+    let mut text = String::from_utf8_lossy(&bytes).into_owned();
+    if start > 0
+        && let Some(i) = text.find('\n')
+    {
+        text.drain(..=i);
+    }
+    Ok(text)
+}
+
 fn spawn<T: Send + 'static>(
     name: &str,
     repaint: &Arc<std::sync::OnceLock<egui::Context>>,
@@ -558,6 +646,8 @@ struct Asked {
     report: bool,
     file: bool,
     keys_file: bool,
+    traces_file: bool,
+    rules: bool,
     copy: Option<String>,
 }
 
@@ -734,6 +824,30 @@ impl Workbench {
         }
     }
 
+    fn open_traces_file(&mut self) {
+        if self.security_toolkit.traces_job.is_some() {
+            return;
+        }
+        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let Some(path) = self.dialogs.open_file(folder.as_deref()) else {
+            return;
+        };
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let s = &mut self.security_toolkit;
+        s.ai = None;
+        s.traces.clear();
+        s.traces_report = None;
+        let rx = spawn("vyron-toolkit-traces", &self.repaint, move || {
+            read_end(&path, LOG_LIMIT)
+                .map(|text| traces::analyse(&text))
+                .map_err(|e| format!("{}: {e}", path.display()))
+        });
+        s.traces_job = Some((name, rx));
+    }
+
     /// Takes what the tools found, and what the model answers.
     pub(crate) fn security_toolkit_poll(&mut self) {
         let s = &mut self.security_toolkit;
@@ -783,6 +897,17 @@ impl Workbench {
             s.pwned = Some((key.clone(), r));
             s.pwned_job = None;
         }
+        if let Some((name, rx)) = &s.traces_job
+            && let Ok(r) = rx.try_recv()
+        {
+            let name = name.clone();
+            s.traces_job = None;
+            match r {
+                Ok(report) => s.traces_report = Some((name, report)),
+                Err(e) => self.say(vyron_core::log::Level::Error, e),
+            }
+            return;
+        }
         if let Some(job) = &mut s.ai {
             job.poll();
         }
@@ -822,6 +947,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     (Tab::Hashes, t.tk_tab_hashes),
                     (Tab::Mail, t.tk_tab_mail),
                     (Tab::Keys, t.tk_tab_keys),
+                    (Tab::Traces, t.tk_tab_traces),
                 ] {
                     if ui.selectable_label(state.tab == tab, label).clicked() && state.tab != tab {
                         state.tab = tab;
@@ -840,6 +966,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 Tab::Hashes => hashes_tab(ui, state, t, colors, &mut asked),
                 Tab::Mail => mail_tab(ui, state, t, colors, &mut asked),
                 Tab::Keys => keys_tab(ui, state, t, colors, &mut asked),
+                Tab::Traces => traces_tab(ui, state, t, colors, &mut asked),
             }
         },
     );
@@ -868,6 +995,16 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     }
     if asked.keys_file {
         wb.open_keys_file();
+    }
+    if asked.traces_file {
+        wb.open_traces_file();
+    }
+    if asked.rules
+        && let Some((_, r)) = &wb.security_toolkit.traces_report
+    {
+        let text = traces::block_rules(r);
+        wb.security_toolkit.open = false;
+        wb.open_scratch(&text, Language::Shell);
     }
     if asked.ai {
         wb.ask_toolkit_ai();
@@ -1812,6 +1949,138 @@ fn keys_tab(
             }
             ui.add_space(6.0);
             findings_list(ui, &s.findings(), t, colors);
+            ai_row(ui, s, true, t, colors, asked);
+        });
+}
+
+fn traces_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_traces_intro, colors);
+    let reading = s.traces_job.is_some();
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(
+                !reading,
+                egui::Button::new(format!("{}  {}", crate::icons::FOLDER, t.tk_traces_open)),
+            )
+            .clicked()
+        {
+            asked.traces_file = true;
+        }
+        if reading {
+            ui.spinner();
+            ui.label(RichText::new(t.tk_traces_reading).color(colors.text_muted));
+        }
+    });
+    let focus = std::mem::take(&mut s.focus);
+    if paste_box(ui, &mut s.traces, t.tk_traces_hint, focus) {
+        s.ai = None;
+        s.traces_report =
+            (!s.traces.trim().is_empty()).then(|| (String::new(), traces::analyse(&s.traces)));
+    }
+    let Some((name, r)) = &s.traces_report else {
+        return;
+    };
+    if r.auth_lines + r.web_lines == 0 {
+        ui.label(RichText::new(t.tk_traces_none).color(colors.warning));
+        return;
+    }
+    ui.add_space(4.0);
+    ui.horizontal_wrapped(|ui| {
+        if !name.is_empty() {
+            ui.label(RichText::new(name).strong());
+        }
+        ui.label(
+            RichText::new(fill(
+                t.tk_traces_read,
+                &[&r.lines, &r.auth_lines, &r.web_lines],
+            ))
+            .color(colors.text_muted),
+        );
+    });
+    ScrollArea::vertical()
+        .id_salt("vyron-toolkit-traces")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            findings_list(ui, &s.findings(), t, colors);
+            if !r.sources.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t.tk_traces_sources).strong());
+                egui::Grid::new("vyron-toolkit-traces-grid")
+                    .num_columns(6)
+                    .striped(true)
+                    .spacing([14.0, 3.0])
+                    .show(ui, |ui| {
+                        for head in [
+                            t.tk_traces_ip,
+                            t.tk_traces_failures,
+                            t.tk_traces_users,
+                            t.tk_traces_probes,
+                            t.tk_traces_attacks,
+                            t.tk_traces_last,
+                        ] {
+                            ui.label(RichText::new(head).strong().size(11.0));
+                        }
+                        ui.end_row();
+                        for src in r.sources.iter().take(50) {
+                            let worry = if src.failures >= 5 && !src.accepted.is_empty() {
+                                colors.error
+                            } else if src.score() >= 10 {
+                                colors.warning
+                            } else {
+                                colors.text
+                            };
+                            let ip = ui.label(RichText::new(&src.ip).monospace().color(worry));
+                            if let Some(tool) = &src.scanner {
+                                ip.on_hover_text(tool);
+                            }
+                            ui.label(src.failures.to_string());
+                            let users: Vec<&str> =
+                                src.users.iter().take(4).map(String::as_str).collect();
+                            let more = src.users.len().saturating_sub(4);
+                            let users = if more > 0 {
+                                format!("{} (+{more})", users.join(", "))
+                            } else {
+                                users.join(", ")
+                            };
+                            ui.add(egui::Label::new(RichText::new(users).size(11.0)).truncate());
+                            let probes = ui.label(src.probes.to_string());
+                            if !src.paths.is_empty() {
+                                probes.on_hover_text(src.paths.join("\n"));
+                            }
+                            let attacks: Vec<&str> = src.attacks.iter().map(|a| a.name()).collect();
+                            ui.label(RichText::new(attacks.join(", ")).size(11.0));
+                            ui.label(RichText::new(&src.last).size(11.0).color(colors.text_muted));
+                            ui.end_row();
+                        }
+                    });
+                ui.add_space(8.0);
+                ui.label(RichText::new(t.tk_traces_rules).strong());
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(t.tk_traces_rules_hint)
+                            .size(12.0)
+                            .color(colors.text_muted),
+                    )
+                    .wrap(),
+                );
+                ui.horizontal(|ui| {
+                    if ui
+                        .button(format!("{}  {}", crate::icons::COPY, t.tk_traces_copy))
+                        .clicked()
+                    {
+                        asked.copy = Some(traces::block_rules(r));
+                    }
+                    if ui.button(t.tk_traces_to_editor).clicked() {
+                        asked.rules = true;
+                    }
+                });
+            }
             ai_row(ui, s, true, t, colors, asked);
         });
 }
