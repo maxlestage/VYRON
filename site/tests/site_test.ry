@@ -1071,3 +1071,9 @@ test "the colors in the code are in the news, in three languages"
   assert(client.get("/en/").body.contains("Colors in the code") "English")
   assert(client.get("/es/").body.contains("Colores en el código") "Spanish")
 end
+
+test "the strip of the whole file is in the news, in three languages"
+  assert(client.get("/").body.contains("Tout le fichier sur une bande") "French")
+  assert(client.get("/en/").body.contains("The whole file on one strip") "English")
+  assert(client.get("/es/").body.contains("Todo el archivo en una franja") "Spanish")
+end

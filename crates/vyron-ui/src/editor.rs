@@ -2066,7 +2066,152 @@ pub fn show(
             colors,
         );
     }
+    // The whole file in one strip, at the right edge: what changed, what
+    // is found, what is wrong, and where the carets are.
+    let strip_right = if minimap_width > 0.0 {
+        full.max.x
+    } else {
+        editor_rect.max.x
+    };
+    let strip = Rect::from_min_max(
+        pos2(strip_right - OVERVIEW, full.min.y),
+        pos2(strip_right, full.max.y),
+    );
+    overview(ui, doc, strip, &folds, colors);
+    // A click on the strip brings that part of the file to the middle; a
+    // drag still goes to the scroll bar under it.
+    let hit = ui.interact(strip, id.with("overview"), Sense::click());
+    if hit.clicked()
+        && let Some(pos) = hit.interact_pointer_pos()
+    {
+        let lines = doc.buffer.rope().len_lines();
+        let fraction = ((pos.y - strip.top()) / strip.height()).clamp(0.0, 1.0);
+        let target = fraction * folds.rows(lines) as f32;
+        let view = scrolled.inner_rect.height();
+        let most = (scrolled.content_size.y - view).max(0.0);
+        doc.view.scroll_to = Some((target * row - view / 2.0).clamp(0.0, most));
+        ui.ctx().request_repaint();
+    }
     output
+}
+
+/// The width of the strip of the whole file.
+const OVERVIEW: f32 = 7.0;
+
+/// Where the marks of the whole file go in the strip, in three lanes: the
+/// changes since the last commit, the matches of the search, the problems.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Tick {
+    /// From the top of the strip, 0 to 1, and how far down it goes.
+    from: f32,
+    to: f32,
+    /// 0: changes, 1: matches, 2: problems, 3: a caret (all the width).
+    lane: u8,
+    color: Color32,
+}
+
+/// The marks of the strip of the whole file.
+fn ticks(doc: &Document, rows: &Rows, colors: &Palette) -> Vec<Tick> {
+    let rope = doc.buffer.rope();
+    let lines = rope.len_lines();
+    let total = rows.rows(lines).max(1) as f32;
+    let at = |line: usize| rows.row_of(line.min(lines - 1)) as f32 / total;
+    let span = |first: usize, last: usize| {
+        let to = (rows.row_of(last.min(lines - 1)) + rows.count(last.min(lines - 1))) as f32;
+        (at(first), to / total)
+    };
+    let mut out = Vec::new();
+    for h in doc.git.hunks.iter() {
+        let (color, (from, to)) = match h.kind {
+            vyron_git::HunkKind::Added => (
+                colors.success,
+                span(h.new.start, h.new.end.max(h.new.start + 1) - 1),
+            ),
+            vyron_git::HunkKind::Modified => (
+                colors.info,
+                span(h.new.start, h.new.end.max(h.new.start + 1) - 1),
+            ),
+            vyron_git::HunkKind::Deleted => (colors.error, (at(h.new.start), at(h.new.start))),
+        };
+        out.push(Tick {
+            from,
+            to,
+            lane: 0,
+            color,
+        });
+    }
+    // Many matches: one mark a line is enough.
+    let mut last = usize::MAX;
+    for m in doc.view.found.iter().take(20_000) {
+        let line = rope.char_to_line(m.start.min(rope.len_chars()));
+        if line != last {
+            last = line;
+            let (from, to) = span(line, line);
+            out.push(Tick {
+                from,
+                to,
+                lane: 1,
+                color: colors.warning,
+            });
+        }
+    }
+    // The errors over the warnings.
+    let mut marks: Vec<&crate::lsp::Mark> = doc.view.marks.iter().collect();
+    marks.sort_by_key(|m| std::cmp::Reverse(m.severity));
+    for m in marks {
+        if m.severity > vyron_lsp::proto::Severity::Warning {
+            continue;
+        }
+        let line = rope.char_to_line(m.range.start.min(rope.len_chars()));
+        let (from, to) = span(line, line);
+        out.push(Tick {
+            from,
+            to,
+            lane: 2,
+            color: crate::lsp::severity_color(m.severity, colors),
+        });
+    }
+    for s in doc.buffer.selections() {
+        let line = rope.char_to_line(s.head);
+        let (from, _) = span(line, line);
+        out.push(Tick {
+            from,
+            to: from,
+            lane: 3,
+            color: colors.text,
+        });
+    }
+    out
+}
+
+/// Draws the strip of the whole file.
+fn overview(ui: &Ui, doc: &Document, strip: Rect, rows: &Rows, colors: &Palette) {
+    let ticks = ticks(doc, rows, colors);
+    if ticks.is_empty() {
+        return;
+    }
+    let painter = ui.painter_at(strip);
+    let lane = strip.width() / 3.0;
+    for t in ticks {
+        let y0 = strip.top() + t.from * strip.height();
+        let y1 = (strip.top() + t.to * strip.height()).max(y0 + 2.0);
+        let (x0, x1) = if t.lane == 3 {
+            (strip.left(), strip.right())
+        } else {
+            let x = strip.left() + f32::from(t.lane) * lane;
+            (x, x + lane - 0.5)
+        };
+        let (y0, y1) = if t.lane == 3 {
+            (y0, y0 + 1.5)
+        } else {
+            (y0, y1)
+        };
+        painter.rect_filled(
+            Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)),
+            0.0,
+            t.color.gamma_multiply(if t.lane == 3 { 0.7 } else { 0.85 }),
+        );
+    }
 }
 
 /// What the minimap was drawn for.
@@ -2731,5 +2876,43 @@ mod tests {
         assert_eq!(doc.buffer.caret_position(), (1, 21));
         assert_eq!(doc.buffer.selection().range().len(), 18);
         assert!(!row_edge(&mut doc, 20, false, false));
+    }
+
+    #[test]
+    fn the_strip_shows_the_whole_file() {
+        let themes = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&themes.all()[0]);
+        let mut doc = Document::untitled(1, "notes".into());
+        let text: String = (0..100).map(|i| format!("line {i}\n")).collect();
+        doc.buffer = vyron_editor::Buffer::new(&text);
+        let rope = doc.buffer.rope().clone();
+        doc.git.hunks = std::sync::Arc::new(vec![vyron_git::Hunk {
+            kind: vyron_git::HunkKind::Added,
+            old: 0..0,
+            new: 10..20,
+        }]);
+        doc.view.found = std::sync::Arc::new(vec![
+            rope.line_to_char(50)..rope.line_to_char(50) + 4,
+            rope.line_to_char(50) + 5..rope.line_to_char(50) + 7,
+        ]);
+        doc.view.marks = std::sync::Arc::new(vec![crate::lsp::Mark {
+            range: rope.line_to_char(75)..rope.line_to_char(75) + 1,
+            severity: vyron_lsp::proto::Severity::Error,
+            message: "Nora Petit was not found".into(),
+        }]);
+        doc.buffer.set_caret(rope.line_to_char(99), false);
+        let rows = rows_for(&mut doc, None, 4);
+        let ticks = ticks(&doc, &rows, &colors);
+        let total = rows.rows(rope.len_lines()) as f32;
+        let lanes: Vec<u8> = ticks.iter().map(|t| t.lane).collect();
+        // One mark for the two matches of a line.
+        assert_eq!(lanes, [0, 1, 2, 3]);
+        assert_eq!((ticks[0].from, ticks[0].to), (10.0 / total, 20.0 / total));
+        assert_eq!(ticks[1].from, 50.0 / total);
+        assert_eq!(
+            (ticks[2].from, ticks[2].color),
+            (75.0 / total, colors.error)
+        );
+        assert_eq!(ticks[3].from, 99.0 / total);
     }
 }
