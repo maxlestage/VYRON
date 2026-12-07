@@ -4037,7 +4037,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
         .into();
     let run = |h: &mut Harness<'static, Workbench>| {
         h.get_by_label_contains("Run the tests").click();
-        h.run();
+        h.run_steps(2);
         let start = std::time::Instant::now();
         while h.state().test_radar.running() && start.elapsed() < std::time::Duration::from_secs(10)
         {
