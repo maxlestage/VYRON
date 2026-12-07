@@ -1,8 +1,11 @@
-//! Databases in VYRON (Database Studio): a SQLite file or a PostgreSQL
-//! server opened, its tables, views, columns, keys and indexes read, SQL
+//! Databases in VYRON (Database Studio): a SQLite file, a PostgreSQL
+//! server or a MySQL / MariaDB server opened, its tables, views, columns, keys and indexes read, SQL
 //! run and its rows brought back, the plan the database picks for a query,
 //! and the statements that would change or lose data told apart before
 //! they run.
+
+pub mod audit;
+pub mod diff;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -53,7 +56,7 @@ impl Value {
             Value::Blob(b) => {
                 let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
                 match engine {
-                    Engine::Sqlite => format!("X'{hex}'"),
+                    Engine::Sqlite | Engine::Mysql => format!("X'{hex}'"),
                     Engine::Postgres => format!("'\\x{hex}'::bytea"),
                 }
             }
@@ -102,6 +105,19 @@ pub enum Engine {
     Sqlite,
     /// A PostgreSQL server.
     Postgres,
+    /// A MySQL or MariaDB server.
+    Mysql,
+}
+
+impl Engine {
+    /// Its name.
+    pub fn name(self) -> &'static str {
+        match self {
+            Engine::Sqlite => "SQLite",
+            Engine::Postgres => "PostgreSQL",
+            Engine::Mysql => "MySQL",
+        }
+    }
 }
 
 /// Where a database is.
@@ -111,6 +127,8 @@ pub enum Source {
     Sqlite(PathBuf),
     /// A PostgreSQL address: `postgres://user:pass@host:5432/name`.
     Postgres(String),
+    /// A MySQL or MariaDB address: `mysql://user:pass@host:3306/name`.
+    Mysql(String),
 }
 
 impl Source {
@@ -119,6 +137,15 @@ impl Source {
         match self {
             Source::Sqlite(_) => Engine::Sqlite,
             Source::Postgres(_) => Engine::Postgres,
+            Source::Mysql(_) => Engine::Mysql,
+        }
+    }
+
+    /// The file or the address, as typed.
+    pub fn text(&self) -> String {
+        match self {
+            Source::Sqlite(p) => p.display().to_string(),
+            Source::Postgres(u) | Source::Mysql(u) => u.clone(),
         }
     }
 
@@ -129,7 +156,7 @@ impl Source {
                 || p.display().to_string(),
                 |n| n.to_string_lossy().into_owned(),
             ),
-            Source::Postgres(url) => masked(url),
+            Source::Postgres(url) | Source::Mysql(url) => masked(url),
         }
     }
 
@@ -141,6 +168,9 @@ impl Source {
         }
         if text.starts_with("postgres://") || text.starts_with("postgresql://") {
             return Some(Source::Postgres(text.to_owned()));
+        }
+        if text.starts_with("mysql://") || text.starts_with("mariadb://") {
+            return Some(Source::Mysql(text.to_owned()));
         }
         let path = text.strip_prefix("sqlite://").unwrap_or(text);
         Some(Source::Sqlite(PathBuf::from(path)))
@@ -522,6 +552,8 @@ pub enum Conn {
     Sqlite(rusqlite::Connection),
     /// A PostgreSQL server.
     Postgres(Box<postgres::Client>),
+    /// A MySQL or MariaDB server.
+    Mysql(Box<mysql::Conn>),
 }
 
 impl Conn {
@@ -557,6 +589,26 @@ impl Conn {
                 }
                 Ok(Conn::Postgres(Box::new(client)))
             }
+            Source::Mysql(url) => {
+                use mysql::prelude::Queryable;
+                let url = url.replacen("mariadb://", "mysql://", 1);
+                let opts = mysql::Opts::from_url(&url).map_err(|e| e.to_string())?;
+                let opts = mysql::OptsBuilder::from_opts(opts)
+                    .tcp_connect_timeout(Some(Duration::from_secs(5)));
+                let mut c = mysql::Conn::new(opts).map_err(|e| mysql_error(&e))?;
+                // Quotes as in standard SQL, so that the statements written
+                // here work on every engine.
+                c.query_drop(
+                    "SET SESSION sql_mode = TRIM(BOTH ',' FROM \
+                     CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES,NO_BACKSLASH_ESCAPES'))",
+                )
+                .map_err(|e| mysql_error(&e))?;
+                if read_only {
+                    c.query_drop("SET SESSION TRANSACTION READ ONLY")
+                        .map_err(|e| mysql_error(&e))?;
+                }
+                Ok(Conn::Mysql(Box::new(c)))
+            }
         }
     }
 
@@ -565,6 +617,7 @@ impl Conn {
         match self {
             Conn::Sqlite(_) => Engine::Sqlite,
             Conn::Postgres(_) => Engine::Postgres,
+            Conn::Mysql(_) => Engine::Mysql,
         }
     }
 
@@ -573,6 +626,7 @@ impl Conn {
         match self {
             Conn::Sqlite(c) => sqlite_tables(c).map_err(|e| e.to_string()),
             Conn::Postgres(c) => postgres_tables(c).map_err(|e| e.to_string()),
+            Conn::Mysql(c) => mysql_tables(c),
         }
     }
 
@@ -586,6 +640,7 @@ impl Conn {
             let result = match self {
                 Conn::Sqlite(c) => sqlite_run(c, &statement, limit),
                 Conn::Postgres(c) => postgres_run(c, &statement, limit),
+                Conn::Mysql(c) => mysql_run(c, &statement, limit),
             };
             match result {
                 Ok(mut rows) => {
@@ -661,6 +716,7 @@ impl Conn {
                 }
                 Ok(postgres_plan(&text))
             }
+            Conn::Mysql(c) => Ok(mysql_plan(&mysql_run(c, &format!("EXPLAIN {sql}"), 200)?)),
         }
     }
 }
@@ -1037,8 +1093,7 @@ pub fn find(root: &Path) -> Vec<(Source, PathBuf)> {
             let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
             if name == ".env" || name.starts_with(".env.") {
                 if let Ok(text) = std::fs::read_to_string(&path) {
-                    for url in postgres_urls(&text) {
-                        let s = Source::Postgres(url);
+                    for s in database_urls(&text) {
                         if !out.iter().any(|(o, _)| o == &s) {
                             out.push((s, rel.clone()));
                         }
@@ -1063,6 +1118,219 @@ pub fn postgres_urls(text: &str) -> Vec<String> {
         })
         .filter(|v| v.starts_with("postgres://") || v.starts_with("postgresql://"))
         .map(str::to_owned)
+        .collect()
+}
+
+/// The PostgreSQL, MySQL and MariaDB addresses written in a `.env` file.
+pub fn database_urls(text: &str) -> Vec<Source> {
+    let mut out: Vec<Source> = postgres_urls(text)
+        .into_iter()
+        .map(Source::Postgres)
+        .collect();
+    out.extend(
+        text.lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .filter_map(|l| {
+                l.split_once('=')
+                    .map(|(_, v)| v.trim().trim_matches(['"', '\'']))
+            })
+            .filter(|v| v.starts_with("mysql://") || v.starts_with("mariadb://"))
+            .map(|v| Source::Mysql(v.to_owned())),
+    );
+    out
+}
+
+/// A MySQL value as a cell (the text protocol gives most of them as text).
+fn mysql_value(v: mysql::Value) -> Value {
+    use mysql::Value as M;
+    match v {
+        M::NULL => Value::Null,
+        M::Bytes(b) => match String::from_utf8(b) {
+            Ok(s) => Value::Text(s),
+            Err(e) => Value::Blob(e.into_bytes()),
+        },
+        M::Int(n) => Value::Int(n),
+        M::UInt(n) => i64::try_from(n).map_or_else(|_| Value::Text(n.to_string()), Value::Int),
+        M::Float(x) => Value::Real(f64::from(x)),
+        M::Double(x) => Value::Real(x),
+        M::Date(y, mo, d, h, mi, s, us) => Value::Text(if (h, mi, s, us) == (0, 0, 0, 0) {
+            format!("{y:04}-{mo:02}-{d:02}")
+        } else {
+            format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}")
+        }),
+        M::Time(negative, days, h, mi, s, _) => Value::Text(format!(
+            "{}{:02}:{mi:02}:{s:02}",
+            if negative { "-" } else { "" },
+            u32::from(h) + days * 24
+        )),
+    }
+}
+
+/// A MySQL error with what the server said.
+fn mysql_error(e: &mysql::Error) -> String {
+    match e {
+        mysql::Error::MySqlError(e) => e.message.clone(),
+        e => e.to_string(),
+    }
+}
+
+fn mysql_run(c: &mut mysql::Conn, sql: &str, limit: usize) -> Result<Rows, String> {
+    use mysql::prelude::Queryable;
+    let mut result = c.query_iter(sql).map_err(|e| mysql_error(&e))?;
+    let mut out = Rows::default();
+    if let Some(set) = result.iter() {
+        let columns: Vec<String> = set
+            .columns()
+            .as_ref()
+            .iter()
+            .map(|c| c.name_str().into_owned())
+            .collect();
+        if columns.is_empty() {
+            out.affected = Some(set.affected_rows());
+        } else {
+            out.columns = columns;
+            for row in set {
+                let row = row.map_err(|e| mysql_error(&e))?;
+                if out.rows.len() >= limit {
+                    out.more = true;
+                    continue;
+                }
+                out.rows
+                    .push(row.unwrap().into_iter().map(mysql_value).collect());
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The rows of a query on the catalogue, as text.
+fn mysql_texts(c: &mut mysql::Conn, sql: &str) -> Result<Vec<Vec<Option<String>>>, String> {
+    let rows = mysql_run(c, sql, usize::MAX)?;
+    Ok(rows
+        .rows
+        .into_iter()
+        .map(|r| {
+            r.into_iter()
+                .map(|v| match v {
+                    Value::Null => None,
+                    v => Some(v.shown()),
+                })
+                .collect()
+        })
+        .collect())
+}
+
+fn mysql_tables(c: &mut mysql::Conn) -> Result<Vec<Table>, String> {
+    let cell = |r: &[Option<String>], i: usize| r.get(i).cloned().flatten().unwrap_or_default();
+    let mut out: Vec<Table> = mysql_texts(
+        c,
+        "SELECT TABLE_NAME, TABLE_TYPE, TABLE_ROWS FROM information_schema.TABLES \
+         WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_TYPE, TABLE_NAME",
+    )?
+    .iter()
+    .map(|r| Table {
+        name: cell(r, 0),
+        view: cell(r, 1) == "VIEW",
+        rows: cell(r, 2).parse().ok(),
+        ..Table::default()
+    })
+    .collect();
+    for r in mysql_texts(
+        c,
+        "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY \
+         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() \
+         ORDER BY TABLE_NAME, ORDINAL_POSITION",
+    )? {
+        if let Some(t) = out.iter_mut().find(|t| t.name == cell(&r, 0)) {
+            t.columns.push(Column {
+                name: cell(&r, 1),
+                ty: cell(&r, 2),
+                nullable: cell(&r, 3) == "YES",
+                default: r.get(4).cloned().flatten(),
+                primary: cell(&r, 5) == "PRI",
+                refers: None,
+            });
+        }
+    }
+    for r in mysql_texts(
+        c,
+        "SELECT TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME \
+         FROM information_schema.KEY_COLUMN_USAGE \
+         WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL",
+    )? {
+        if let Some(col) = out
+            .iter_mut()
+            .find(|t| t.name == cell(&r, 0))
+            .and_then(|t| t.columns.iter_mut().find(|c| c.name == cell(&r, 1)))
+        {
+            col.refers = Some((cell(&r, 2), cell(&r, 3)));
+        }
+    }
+    for r in mysql_texts(
+        c,
+        "SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, COLUMN_NAME FROM information_schema.STATISTICS \
+         WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+    )? {
+        let Some(t) = out.iter_mut().find(|t| t.name == cell(&r, 0)) else {
+            continue;
+        };
+        let name = cell(&r, 1);
+        match t.indexes.iter_mut().find(|i| i.name == name) {
+            Some(i) => i.columns.push(cell(&r, 3)),
+            None => t.indexes.push(Index {
+                name,
+                columns: vec![cell(&r, 3)],
+                unique: cell(&r, 2) == "0",
+            }),
+        }
+    }
+    Ok(out)
+}
+
+/// The steps of a MySQL plan, from the rows of `EXPLAIN`.
+pub fn mysql_plan(rows: &Rows) -> Vec<Step> {
+    let at = |name: &str| {
+        rows.columns
+            .iter()
+            .position(|c| c.eq_ignore_ascii_case(name))
+    };
+    let get = |r: &[Value], name: &str| {
+        at(name)
+            .and_then(|i| r.get(i))
+            .filter(|v| **v != Value::Null)
+            .map(Value::shown)
+            .unwrap_or_default()
+    };
+    rows.rows
+        .iter()
+        .map(|r| {
+            let access = get(r, "type");
+            let table = get(r, "table");
+            let mut detail = format!("{} {table}", get(r, "select_type"));
+            if !access.is_empty() {
+                detail.push_str(&format!(" — {access}"));
+            }
+            let key = get(r, "key");
+            if !key.is_empty() {
+                detail.push_str(&format!(", index {key}"));
+            }
+            let n = get(r, "rows");
+            if !n.is_empty() {
+                detail.push_str(&format!(", ~{n} rows"));
+            }
+            let extra = get(r, "Extra");
+            if !extra.is_empty() {
+                detail.push_str(&format!(" ({extra})"));
+            }
+            let depth = get(r, "id").parse::<usize>().unwrap_or(1).saturating_sub(1);
+            let full_scan = access == "ALL";
+            Step {
+                depth,
+                detail: detail.trim().to_owned(),
+                full_scan,
+                table: full_scan.then_some(table).filter(|t| !t.is_empty()),
+            }
+        })
         .collect()
 }
 
@@ -1272,5 +1540,98 @@ mod tests {
                 .any(|(s, f)| s.engine() == Engine::Postgres && f == Path::new(".env"))
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn knows_mysql_and_mariadb() {
+        let s = Source::parse("mysql://app:secret@localhost:3306/shop").unwrap();
+        assert_eq!(s.engine(), Engine::Mysql);
+        assert_eq!(s.label(), "mysql://app:••••@localhost:3306/shop");
+        assert_eq!(
+            Source::parse("mariadb://app@db/shop").map(|s| s.engine()),
+            Some(Engine::Mysql)
+        );
+        assert_eq!(Engine::Mysql.name(), "MySQL");
+        assert_eq!(Value::Blob(vec![1, 255]).literal(Engine::Mysql), "X'01ff'");
+        let env = "# DATABASE_URL=mysql://old\nDATABASE_URL=\"mysql://app:pw@db:3306/shop\"\nCACHE=postgres://u:p@h/c\n";
+        let found = database_urls(env);
+        assert_eq!(
+            found,
+            [
+                Source::Postgres("postgres://u:p@h/c".into()),
+                Source::Mysql("mysql://app:pw@db:3306/shop".into()),
+            ]
+        );
+        // A connection that cannot be made says why, without waiting long.
+        let started = Instant::now();
+        assert!(Conn::open(&Source::Mysql("mysql://u:p@127.0.0.1:1/x".into()), true).is_err());
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn reads_mysql_plans() {
+        let t = |s: &str| Value::Text(s.into());
+        let rows = Rows {
+            columns: [
+                "id",
+                "select_type",
+                "table",
+                "partitions",
+                "type",
+                "possible_keys",
+                "key",
+                "key_len",
+                "ref",
+                "rows",
+                "filtered",
+                "Extra",
+            ]
+            .map(String::from)
+            .to_vec(),
+            rows: vec![
+                vec![
+                    t("1"),
+                    t("SIMPLE"),
+                    t("orders"),
+                    Value::Null,
+                    t("ALL"),
+                    Value::Null,
+                    Value::Null,
+                    Value::Null,
+                    Value::Null,
+                    t("5000"),
+                    t("10.00"),
+                    t("Using where"),
+                ],
+                vec![
+                    t("1"),
+                    t("SIMPLE"),
+                    t("users"),
+                    Value::Null,
+                    t("eq_ref"),
+                    t("PRIMARY"),
+                    t("PRIMARY"),
+                    t("4"),
+                    t("shop.orders.user_id"),
+                    t("1"),
+                    t("100.00"),
+                    Value::Null,
+                ],
+            ],
+            ..Rows::default()
+        };
+        let plan = mysql_plan(&rows);
+        assert_eq!(plan.len(), 2);
+        assert!(plan[0].full_scan);
+        assert_eq!(plan[0].table.as_deref(), Some("orders"));
+        assert_eq!(
+            plan[0].detail,
+            "SIMPLE orders — ALL, ~5000 rows (Using where)"
+        );
+        assert!(!plan[1].full_scan);
+        assert_eq!(
+            plan[1].detail,
+            "SIMPLE users — eq_ref, index PRIMARY, ~1 rows"
+        );
     }
 }

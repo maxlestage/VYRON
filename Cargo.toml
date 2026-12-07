@@ -48,6 +48,7 @@ regex = "1.13.2"
 png = "0.18.1"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 postgres = "0.19.15"
+mysql = { version = "28.0.4", default-features = false, features = ["minimal-rust"] }
 regex-syntax = "0.8.12"
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 yaml-rust2 = { version = "0.13.2", default-features = false }

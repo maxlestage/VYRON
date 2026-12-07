@@ -829,9 +829,9 @@ test "Port Monitor is in VYRON, on the news and the roadmap"
 end
 
 test "Database Studio is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les bases SQLite et PostgreSQL du projet : tables modifiables") "French")
+  assert(client.get("/").body.contains("Les bases SQLite, PostgreSQL et MySQL du projet : tables modifiables") "French")
   assert(client.get("/en/roadmap").body.contains("SQLite and PostgreSQL databases, changed in transactions") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("el SQL escrito por la IA a partir de una frase") "Spanish, among the exclusives")
+  assert(client.get("/es/exclusives").body.contains("SQL escrito por la IA a partir de una frase. Dos esquemas") "Spanish, among the exclusives")
   assert(client.get("/en/faq").body.contains("Port Monitor, Database Studio") "the FAQ knows it")
 end
 
@@ -884,5 +884,12 @@ test "the security of infrastructure, history and threats is on the site"
   assert(client.get("/").body.contains("Compose, Kubernetes, Terraform et GitHub Actions audités") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Secret History in the Git history, Threat Model STRIDE by the AI") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Guardado como THREAT_MODEL.md.") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("AI Translate, Secret History and Threat Model;") "the FAQ knows them")
+  assert(client.get("/en/faq").body.contains("AI Translate, Secret History, Threat Model") "the FAQ knows them")
+end
+
+test "MySQL, the schema comparison and the data audit are on the site"
+  assert(client.get("/").body.contains("Bases de données, comparées et auditées") "French, on the news")
+  assert(client.get("/en/roadmap").body.contains("Databases: MySQL and MariaDB, two schemas compared") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("la auditoría encuentra datos personales, contraseñas en claro") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("and MySQL, schema comparison and the audit in Database Studio;") "the FAQ knows them")
 end

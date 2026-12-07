@@ -1,6 +1,6 @@
 [package]
 name = "vyron-db"
-description = "Databases in VYRON (Database Studio): open a SQLite file or a PostgreSQL server, read its tables, views, columns, keys and indexes, run SQL and get the rows back, and read the plan the database picks for a query."
+description = "Databases in VYRON (Database Studio): open a SQLite file, a PostgreSQL server or a MySQL / MariaDB server, read its tables, views, columns, keys and indexes, run SQL and get the rows back, and read the plan the database picks for a query."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,7 @@ repository.workspace = true
 [dependencies]
 rusqlite.workspace = true
 postgres.workspace = true
+mysql.workspace = true
 serde_json.workspace = true
 
 [lints]

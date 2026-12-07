@@ -37,6 +37,10 @@ pub enum Tab {
     Sql,
     /// The tables and the keys between them, drawn.
     Relations,
+    /// The schema compared with another database, and the migration.
+    Compare,
+    /// The personal data and the security faults of the database.
+    Audit,
 }
 
 /// What the model is asked.
@@ -48,6 +52,8 @@ pub enum Purpose {
     Explain,
     /// Explain the plan and what would make it faster.
     Plan,
+    /// Say how to protect what the audit found.
+    Audit,
 }
 
 /// What the worker is asked.
@@ -57,6 +63,7 @@ enum Job {
     Run(String),
     Plan(String),
     Apply(Vec<String>),
+    Audit(Vec<Table>),
 }
 
 /// What the worker answers.
@@ -67,6 +74,7 @@ enum Reply {
     Ran(Vec<Rows>, Option<String>),
     Plan(Result<Vec<Step>, String>),
     Applied(Result<u64, String>),
+    Audited(vyron_db::audit::Audit),
 }
 
 /// The thread that holds the connection.
@@ -129,6 +137,10 @@ pub struct DatabaseStudioState {
     pub ai: Option<(Purpose, AiJob)>,
     /// Whether the database is being read or written.
     pub busy: usize,
+    /// The Compare tab.
+    pub compare: crate::database_tools::CompareState,
+    /// The Audit tab.
+    pub audit: crate::database_tools::AuditState,
     worker: Option<Worker>,
 }
 
@@ -161,6 +173,8 @@ impl Default for DatabaseStudioState {
             ask: String::new(),
             ai: None,
             busy: 0,
+            compare: Default::default(),
+            audit: Default::default(),
             worker: None,
         }
     }
@@ -273,10 +287,7 @@ impl Workbench {
             && state.address.is_empty()
             && let Some((first, _)) = state.found.first()
         {
-            state.address = match first {
-                Source::Sqlite(p) => p.display().to_string(),
-                Source::Postgres(url) => url.clone(),
-            };
+            state.address = first.text();
         }
     }
 
@@ -331,6 +342,11 @@ impl Workbench {
                         }
                         Job::Plan(sql) => Reply::Plan(conn.plan(&sql)),
                         Job::Apply(list) => Reply::Applied(conn.apply(&list)),
+                        Job::Audit(tables) => Reply::Audited(vyron_db::audit::audit(
+                            &mut conn,
+                            &tables,
+                            crate::database_tools::AUDIT_SAMPLE,
+                        )),
                     };
                     tell(reply);
                 }
@@ -347,6 +363,7 @@ impl Workbench {
         state.plan = None;
         state.error = None;
         state.confirm = None;
+        state.audit = Default::default();
     }
 
     /// Takes what the database answered, and the answer of the model.
@@ -412,8 +429,13 @@ impl Workbench {
                 Reply::Applied(Err(e)) => {
                     state.error = Some(e);
                 }
+                Reply::Audited(audit) => {
+                    state.audit.running = false;
+                    state.audit.result = Some(audit);
+                }
             }
         }
+        self.database.compare.poll();
         let mut done = None;
         if let Some((purpose, job)) = &mut self.database.ai
             && job.poll()
@@ -464,14 +486,18 @@ impl Workbench {
         state.send(Job::Run(sql));
     }
 
+    /// Audits the open database, in its thread.
+    pub(crate) fn start_database_audit(&mut self) {
+        let tables = self.database.tables.clone();
+        self.database.audit.running = true;
+        self.database.send(Job::Audit(tables));
+    }
+
     /// Asks the model to write, explain or speed up SQL.
-    fn ask_database_ai(&mut self, purpose: Purpose) {
+    pub(crate) fn ask_database_ai(&mut self, purpose: Purpose) {
         let t = self.strings();
         let state = &self.database;
-        let engine = match state.engine() {
-            Engine::Sqlite => "SQLite",
-            Engine::Postgres => "PostgreSQL",
-        };
+        let engine = state.engine().name();
         let schema = vyron_db::schema_text(&state.tables);
         let (system, question) = match purpose {
             Purpose::Write => (
@@ -481,6 +507,15 @@ impl Workbench {
             Purpose::Explain => (
                 fill(t.db_ai_explain_system, &[&engine]),
                 format!("{schema}\n\n```sql\n{}\n```", state.sql.trim()),
+            ),
+            Purpose::Audit => (
+                fill(t.db_audit_ai_system, &[&engine]),
+                state
+                    .audit
+                    .result
+                    .as_ref()
+                    .map(|a| format!("{schema}\n\n{}", a.markdown(engine)))
+                    .unwrap_or_default(),
             ),
             Purpose::Plan => {
                 let plan: Vec<String> = state
@@ -563,6 +598,16 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         Tab::Structure => structure_tab(ui, state, t, colors),
                         Tab::Sql => sql_tab(ui, state, t, colors, &mut asked),
                         Tab::Relations => relations_tab(ui, state, t, colors, &mut asked),
+                        Tab::Compare => crate::database_tools::compare_tab(
+                            ui,
+                            state,
+                            t,
+                            colors,
+                            &mut asked.tools,
+                        ),
+                        Tab::Audit => {
+                            crate::database_tools::audit_tab(ui, state, t, colors, &mut asked.tools)
+                        }
                     }
                 });
             });
@@ -596,6 +641,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     if let Some(purpose) = asked.ai {
         wb.ask_database_ai(purpose);
     }
+    crate::database_tools::act(wb, ctx, asked.tools, t);
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
         wb.say(Level::Info, t.db_copied.to_owned());
@@ -621,6 +667,7 @@ struct Asked {
     apply: bool,
     ai: Option<Purpose>,
     copy: Option<String>,
+    tools: crate::database_tools::Asked,
 }
 
 /// The address, read only, open.
@@ -677,17 +724,10 @@ fn found(
     ui.label(RichText::new(t.db_found).strong());
     for (i, (source, from)) in state.found.iter().enumerate() {
         ui.horizontal(|ui| {
-            let kind = match source.engine() {
-                Engine::Sqlite => "SQLite",
-                Engine::Postgres => "PostgreSQL",
-            };
-            chip(ui, kind, colors.accent, colors);
+            chip(ui, source.engine().name(), colors.accent, colors);
             ui.push_id(("found", i), |ui| {
                 if ui.button(source.label()).clicked() {
-                    state.address = match source {
-                        Source::Sqlite(p) => p.display().to_string(),
-                        Source::Postgres(u) => u.clone(),
-                    };
+                    state.address = source.text();
                     asked.connect = Some(source.clone());
                 }
             });
@@ -766,6 +806,8 @@ fn tabs(ui: &mut Ui, state: &mut DatabaseStudioState, t: &Strings, colors: &Pale
             (Tab::Structure, t.db_structure),
             (Tab::Sql, t.db_sql),
             (Tab::Relations, t.db_relations),
+            (Tab::Compare, t.db_compare),
+            (Tab::Audit, t.db_audit),
         ] {
             if ui.selectable_label(state.tab == tab, label).clicked() {
                 state.tab = tab;

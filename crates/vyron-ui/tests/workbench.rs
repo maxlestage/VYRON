@@ -4424,6 +4424,115 @@ fn database_answers(h: &mut Harness<'static, Workbench>) {
 }
 
 #[test]
+fn database_studio_compares_two_schemas_and_audits_the_data() {
+    use vyron_db::{Conn, Source};
+    use vyron_ui::database_studio::Tab;
+    let dir = temp("database-compare");
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let file = dir.join("data/app.db");
+    let next = dir.join("data/next.db");
+    {
+        let mut c = Conn::open(&Source::Sqlite(file.clone()), false).unwrap();
+        let (_, error) = c.run(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password TEXT);
+             CREATE TABLE visits (user INTEGER REFERENCES users(id), seen TEXT);
+             INSERT INTO users (email, password) VALUES
+               ('nora@example.com', 'soleil2024'), ('lino@example.com', 'motdepasse');
+             INSERT INTO visits VALUES (1, 'hier'), (2, 'demain');",
+            10,
+        );
+        assert_eq!(error, None);
+        let mut c = Conn::open(&Source::Sqlite(next.clone()), false).unwrap();
+        let (_, error) = c.run(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password TEXT, city TEXT);
+             CREATE TABLE visits (user INTEGER REFERENCES users(id), seen TEXT);
+             CREATE INDEX visits_user ON visits(user);",
+            10,
+        );
+        assert_eq!(error, None);
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    h.run_steps(4);
+    assert_eq!(h.state().database.found.len(), 2);
+    h.get_by_role_and_label(Role::Button, "app.db").click();
+    database_answers(&mut h);
+    assert_eq!(h.state().database.error, None);
+    // The audit: the passwords in clear, the e-mails, the foreign key
+    // without an index and the table without a primary key.
+    h.state_mut().database.tab = Tab::Audit;
+    h.run_steps(4);
+    h.get_by_label_contains("Audit the database").click();
+    database_answers(&mut h);
+    {
+        let audit = h.state().database.audit.result.as_ref().expect("audited");
+        let kinds: Vec<_> = audit.issues.iter().map(|i| i.kind).collect();
+        use vyron_db::audit::Kind;
+        for k in [
+            Kind::PlainPassword,
+            Kind::Email,
+            Kind::NoPrimaryKey,
+            Kind::UnindexedForeignKey,
+        ] {
+            assert!(kinds.contains(&k), "{k:?} in {kinds:?}");
+        }
+        // No value is shown whole.
+        let report = audit.markdown("app.db");
+        assert!(!report.contains("soleil2024") && !report.contains("nora@example.com"));
+    }
+    h.get_by_label("Passwords in clear");
+    h.get_by_label("users.password");
+    h.get_by_label("Foreign key without an index");
+    // Compare with the other database of the project.
+    h.state_mut().database.tab = Tab::Compare;
+    h.run_steps(4);
+    h.get_by_label("In the project:");
+    h.get_by_role_and_label(Role::Button, "next.db").click();
+    let start = std::time::Instant::now();
+    while h.state().database.compare.tables.is_none()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(4);
+    // By default the other one is brought up to this one: its column and
+    // its index go, and the column loses data.
+    h.get_by_label("0 added · 2 removed · 0 changed · 1 losing data");
+    h.get_by_label_contains("Bring this one up to next.db")
+        .click();
+    h.run_steps(4);
+    h.get_by_label("2 added · 0 removed · 0 changed · 0 losing data");
+    h.get_by_label_contains("Into the SQL editor").click();
+    h.run_steps(4);
+    assert_eq!(h.state().database.tab, Tab::Sql);
+    let sql = h.state().database.sql.clone();
+    assert!(
+        sql.contains("ALTER TABLE \"users\" ADD COLUMN \"city\""),
+        "{sql}"
+    );
+    assert!(sql.contains("CREATE INDEX \"visits_user\""), "{sql}");
+    // Run as is, it brings this database up to the other.
+    h.state_mut().database.read_only = false;
+    h.get_by_label("Open").click();
+    database_answers(&mut h);
+    h.state_mut().database.sql = sql;
+    h.state_mut().database.tab = Tab::Sql;
+    h.run_steps(4);
+    h.get_by_label_contains("Run").click();
+    database_answers(&mut h);
+    assert_eq!(h.state().database.error, None);
+    let mut c = Conn::open(&Source::Sqlite(file), true).unwrap();
+    let other = Conn::open(&Source::Sqlite(next), true)
+        .unwrap()
+        .tables()
+        .unwrap();
+    assert!(vyron_db::diff::diff(&c.tables().unwrap(), &other).is_empty());
+}
+
+#[test]
 fn database_studio_reads_changes_and_guards_a_database() {
     use vyron_db::{Conn, Source};
     let dir = temp("database-studio");
