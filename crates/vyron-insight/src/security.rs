@@ -97,6 +97,19 @@ const TEMPLATES: &[&str] = &[
 ];
 const YAML: &[&str] = &["yml", "yaml"];
 const DOCKER: &[&str] = &["dockerfile"];
+const TF: &[&str] = &["tf", "hcl"];
+/// The files that describe machines: compose, manifests, scripts.
+const INFRA: &[&str] = &[
+    "yml",
+    "yaml",
+    "tf",
+    "hcl",
+    "dockerfile",
+    "sh",
+    "bash",
+    "zsh",
+    "ps1",
+];
 /// Every file read.
 const ALL: &[&str] = &[];
 
@@ -587,6 +600,182 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             &[(YAML, r"^\s*(on:\s*\[?.*)?\bpull_request_target\b")],
             None,
         ),
+        rule(
+            "container_privileged",
+            250,
+            "A05",
+            High,
+            &[
+                (YAML, r#"^\s*-?\s*privileged:\s*["']?true\b"#),
+                (TF, r"\bprivileged\s*=\s*true\b"),
+                (INFRA, r"\bdocker\s+(run|create)\b.*\s--privileged\b"),
+            ],
+            None,
+        ),
+        rule(
+            "docker_socket",
+            250,
+            "A01",
+            High,
+            &[(INFRA, r"/var/run/docker\.sock\b")],
+            None,
+        ),
+        rule(
+            "host_namespace",
+            668,
+            "A05",
+            Medium,
+            &[
+                (
+                    YAML,
+                    r#"^\s*-?\s*(hostNetwork|hostPID|hostIPC):\s*true\b|^\s*-?\s*(network_mode|pid|ipc):\s*["']?host\b"#,
+                ),
+                (INFRA, r"\s--(network|net|pid|ipc)[= ]host\b"),
+            ],
+            None,
+        ),
+        rule(
+            "privilege_escalation",
+            269,
+            "A05",
+            Medium,
+            &[
+                (
+                    YAML,
+                    r#"^\s*-?\s*(allowPrivilegeEscalation:\s*true\b|runAsNonRoot:\s*false\b|runAsUser:\s*0\s*$|user:\s*["']?(root|0)(:\w+)?["']?\s*$)|\b(SYS_ADMIN|SYS_PTRACE|SYS_MODULE)\b"#,
+                ),
+                (
+                    INFRA,
+                    r"--cap-add[= ](SYS_ADMIN|SYS_PTRACE|SYS_MODULE|ALL)\b",
+                ),
+            ],
+            None,
+        ),
+        rule(
+            "database_port_public",
+            668,
+            "A05",
+            Medium,
+            &[(
+                YAML,
+                r#"^\s*-\s*["']?(0\.0\.0\.0:)?(3306|5432|27017|6379|9200|1433|5984|11211|9042|7474|8086|1521):\d+"#,
+            )],
+            None,
+        ),
+        rule(
+            "image_unpinned",
+            1104,
+            "A06",
+            Low,
+            &[(
+                YAML,
+                r#"^\s*-?\s*image:\s*["']?([^\s"'#]+:latest|[a-z0-9][a-z0-9._/-]*)["']?\s*$"#,
+            )],
+            None,
+        ),
+        {
+            let mut r = rule(
+                "open_ingress",
+                284,
+                "A01",
+                High,
+                &[(
+                    TF,
+                    r#"\b(cidr_blocks|source_ranges)\s*=\s*\[[^\]]*"(0\.0\.0\.0/0|::/0)"|\bsource_address_prefix(es)?\s*=\s*\[?\s*"(\*|0\.0\.0\.0/0|Internet|Any)""#,
+                )],
+                None,
+            );
+            let inbound = Regex::new(r"(?i)ingress|inbound|google_compute_firewall")
+                .expect("a rule compiles");
+            r.near = TF.iter().map(|kind| (*kind, inbound.clone())).collect();
+            r
+        },
+        rule(
+            "public_storage",
+            284,
+            "A01",
+            High,
+            &[
+                (
+                    TF,
+                    r#"\bacl\s*=\s*"(public-read|public-read-write|authenticated-read)"|\b(block_public_acls|block_public_policy|ignore_public_acls|restrict_public_buckets)\s*=\s*false\b|\bpublicly_accessible\s*=\s*true\b|\ballow_(nested_items_to_be_public|blob_public_access)\s*=\s*true\b"#,
+                ),
+                (
+                    YAML,
+                    r"\bAccessControl:\s*PublicRead(Write)?\b|\bPubliclyAccessible:\s*true\b",
+                ),
+            ],
+            None,
+        ),
+        rule(
+            "storage_unencrypted",
+            311,
+            "A02",
+            Medium,
+            &[
+                (
+                    TF,
+                    r#"\b(encrypted|storage_encrypted|encryption_enabled|enable_encryption|at_rest_encryption_enabled|transit_encryption_enabled|https_only|enable_https_traffic_only)\s*=\s*false\b|\bmin_tls_version\s*=\s*"(TLS1_0|TLS1_1|1\.0|1\.1)""#,
+                ),
+                (YAML, r"\b(StorageEncrypted|Encrypted):\s*false\b"),
+            ],
+            None,
+        ),
+        rule(
+            "plain_password",
+            259,
+            "A07",
+            High,
+            &[
+                (
+                    YAML,
+                    r#"^\s*-?\s*["']?[A-Z0-9_]*(PASSWORD|PASSWD|_SECRET|_TOKEN|API_KEY)["']?\s*[:=]\s*["']?[^\s"'$<{|>][^\s"']*["']?\s*$"#,
+                ),
+                (
+                    TF,
+                    r#"\b(password|master_password|admin_password|administrator_login_password|root_password)\s*=\s*"[^"$]+""#,
+                ),
+            ],
+            Some(r"\$\{|\{\{|_FILE\b|secretKeyRef|valueFrom|\bvar\.|\b(true|false|null)\s*$"),
+        ),
+        rule(
+            "actions_write_all",
+            250,
+            "A01",
+            Medium,
+            &[(YAML, r#"^\s*permissions:\s*["']?write-all\b"#)],
+            None,
+        ),
+        rule(
+            "actions_unpinned",
+            829,
+            "A08",
+            Low,
+            &[(YAML, r#"^\s*-?\s*uses:\s*["']?[\w.-]+/[\w./-]+@[\w.-]+"#)],
+            Some(r#"uses:\s*["']?(actions|github)/|@[0-9a-f]{40}\b"#),
+        ),
+        rule(
+            "actions_secret_echo",
+            532,
+            "A09",
+            Medium,
+            &[(
+                YAML,
+                r"\b(echo|printf|cat|Write-Host|Write-Output)\b[^#]*\$\{\{\s*secrets\.",
+            )],
+            Some(r"--password-stdin|>>\s*\x22?\$GITHUB_(ENV|OUTPUT)|::add-mask::"),
+        ),
+        rule(
+            "untrusted_checkout",
+            829,
+            "A08",
+            High,
+            &[(
+                YAML,
+                r"\bref:\s*[\x22']?\$\{\{\s*github\.(event\.pull_request\.head\.(sha|ref)|head_ref)\b|refs/pull/\$\{\{\s*github\.event\.(pull_request\.)?number",
+            )],
+            None,
+        ),
         rule("hardcoded_secret", 798, "A07", High, &[], None),
     ]
 });
@@ -675,6 +864,7 @@ fn readable(kind: &str) -> bool {
             | "properties"
             | "xml"
             | "tf"
+            | "hcl"
             | "dockerfile"
             | "env"
     )
@@ -941,6 +1131,7 @@ pub fn check_text(rel: &Path, text: &str) -> (Vec<Finding>, usize) {
     }
     let secret_rule = rule("hardcoded_secret").expect("the rule exists");
     let lines: Vec<&str> = text.lines().collect();
+    let target = text.contains("pull_request_target");
     for (n, line) in lines.iter().copied().enumerate() {
         // In Rust, the tests live in a module at the end of the file.
         if kind == "rs"
@@ -951,12 +1142,18 @@ pub fn check_text(rel: &Path, text: &str) -> (Vec<Finding>, usize) {
         {
             tests = true;
         }
-        let found = check_line(&kind, line, &lines[n.saturating_sub(4)..n]);
+        let mut found = check_line(&kind, line, &lines[n.saturating_sub(4)..n]);
         let secrets = if comment(line) {
             Vec::new()
         } else {
             secrets::find(line)
         };
+        // A checkout of the PR is only grave in a pull_request_target
+        // workflow; a password already found as a secret is told once.
+        found.retain(|(r, _)| {
+            (r.id != "untrusted_checkout" || target)
+                && (r.id != "plain_password" || secrets.is_empty())
+        });
         if found.is_empty() && secrets.is_empty() {
             continue;
         }
@@ -1145,6 +1342,90 @@ mod tests {
             ["path_traversal"]
         );
         assert_eq!(ids("js", "const r = await fetch(req.query.url)"), ["ssrf"]);
+    }
+
+    #[test]
+    fn finds_what_containers_and_clouds_get_wrong() {
+        assert_eq!(ids("yml", "    privileged: true"), ["container_privileged"]);
+        assert_eq!(
+            ids("yml", "      - /var/run/docker.sock:/var/run/docker.sock"),
+            ["docker_socket"]
+        );
+        assert_eq!(ids("yaml", "      hostNetwork: true"), ["host_namespace"]);
+        assert_eq!(ids("yml", "    network_mode: host"), ["host_namespace"]);
+        assert_eq!(
+            ids("yaml", "        allowPrivilegeEscalation: true"),
+            ["privilege_escalation"]
+        );
+        assert_eq!(
+            ids("yaml", "        runAsUser: 0"),
+            ["privilege_escalation"]
+        );
+        assert!(ids("yaml", "        runAsUser: 1000").is_empty());
+        assert_eq!(
+            ids("yml", r#"      - "5432:5432""#),
+            ["database_port_public"]
+        );
+        // Bound to the machine only, it is fine.
+        assert!(ids("yml", r#"      - "127.0.0.1:5432:5432""#).is_empty());
+        assert_eq!(ids("yml", "    image: postgres:latest"), ["image_unpinned"]);
+        assert_eq!(ids("yml", "    image: redis"), ["image_unpinned"]);
+        assert!(ids("yml", "    image: postgres:18.1-alpine").is_empty());
+        let pw = format!("      POSTGRES_PASSWORD: {}", "example");
+        assert_eq!(ids("yml", &pw), ["plain_password"]);
+        assert!(ids("yml", "      POSTGRES_PASSWORD: ${DB_PASSWORD}").is_empty());
+        assert!(ids("yml", "      POSTGRES_PASSWORD_FILE: /run/secrets/db").is_empty());
+
+        assert_eq!(ids("tf", r#"  acl    = "public-read""#), ["public_storage"]);
+        assert_eq!(
+            ids("tf", "  storage_encrypted = false"),
+            ["storage_unencrypted"]
+        );
+        assert!(ids("tf", "  storage_encrypted = true").is_empty());
+
+        assert_eq!(ids("yml", "permissions: write-all"), ["actions_write_all"]);
+        assert_eq!(
+            ids("yml", "      - uses: someone/deploy-action@v2"),
+            ["actions_unpinned"]
+        );
+        assert!(ids("yml", "      - uses: actions/checkout@v6").is_empty());
+        let pinned = format!("      - uses: someone/deploy-action@{}", "a".repeat(40));
+        assert!(ids("yml", &pinned).is_empty());
+        assert_eq!(
+            ids("yml", r#"      - run: echo "${{ secrets.TOKEN }}""#),
+            ["actions_secret_echo"]
+        );
+        assert!(
+            ids(
+                "yml",
+                r#"      - run: echo "${{ secrets.TOKEN }}" | docker login --password-stdin"#
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn reads_whole_infrastructure_files() {
+        let ingress = "resource \"aws_security_group\" \"web\" {\n  ingress {\n    from_port   = 22\n    to_port     = 22\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n  egress {\n    from_port   = 0\n    to_port     = 0\n    protocol    = \"-1\"\n    cidr_blocks = [\"0.0.0.0/0\"]\n  }\n}\n";
+        let (found, _) = check_text(Path::new("main.tf"), ingress);
+        let ids: Vec<_> = found.iter().map(|f| (f.rule.id, f.line)).collect();
+        // Open to the world going in, not going out.
+        assert_eq!(ids, [("open_ingress", 4)]);
+
+        let checkout = "on: pull_request_target\njobs:\n  build:\n    steps:\n      - uses: actions/checkout@v6\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n";
+        let (found, _) = check_text(Path::new(".github/workflows/ci.yml"), checkout);
+        let ids: Vec<_> = found.iter().map(|f| f.rule.id).collect();
+        assert_eq!(ids, ["untrusted_trigger", "untrusted_checkout"]);
+        // With pull_request, the PR's code runs without the secrets.
+        let safe = checkout.replace("pull_request_target", "pull_request");
+        let (found, _) = check_text(Path::new(".github/workflows/ci.yml"), &safe);
+        assert!(found.is_empty());
+
+        // A password both rules see is told once, as a secret.
+        let tf = format!("  password = \"{}\"\n", "hunter2hunter2");
+        let (found, _) = check_text(Path::new("db.tf"), &tf);
+        let ids: Vec<_> = found.iter().map(|f| f.rule.id).collect();
+        assert_eq!(ids, ["hardcoded_secret"]);
     }
 
     #[test]

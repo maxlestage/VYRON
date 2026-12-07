@@ -336,6 +336,18 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowWebSecurity],
     },
     Topic {
+        icon: icons::HISTORY,
+        title: |t| t.sh_title,
+        intro: |t| t.gi_secret_history,
+        commands: &[C::ShowSecretHistory],
+    },
+    Topic {
+        icon: icons::SHIELD,
+        title: |t| t.tm_title,
+        intro: |t| t.gi_threat_model,
+        commands: &[C::ShowThreatModel],
+    },
+    Topic {
         icon: icons::SPARKLE,
         title: |t| t.menu_ai,
         intro: |t| t.gi_ai_tools,

@@ -469,7 +469,7 @@ impl Workbench {
 }
 
 /// What the model answered, as Markdown, or that it is writing.
-fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
+pub(crate) fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
     if let Some(e) = &job.error {
         ui.label(RichText::new(e).color(colors.error));
         return;
@@ -493,12 +493,12 @@ fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
 }
 
 /// Whether a job is still writing.
-fn writing(job: Option<&AiJob>) -> bool {
+pub(crate) fn writing(job: Option<&AiJob>) -> bool {
     job.is_some_and(|j| !j.done)
 }
 
 /// A main button.
-fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bool {
+pub(crate) fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bool {
     let b = egui::Button::new(RichText::new(text).color(colors.accent_text)).fill(colors.accent);
     ui.add_enabled(enabled, b).clicked()
 }
@@ -705,7 +705,7 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
 }
 
 /// The colour of a severity.
-fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
+pub(crate) fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
     match s {
         Severity::High => colors.error,
         Severity::Medium => colors.warning,

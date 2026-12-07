@@ -231,6 +231,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::security_scanner::window(wb, &ctx, t, &colors);
     crate::decoder::window(wb, &ctx, t, &colors);
     crate::web_security::window(wb, &ctx, t, &colors);
+    crate::secret_history::window(wb, &ctx, t, &colors);
+    crate::threat_model::window(wb, &ctx, t, &colors);
     crate::game_studio::window(wb, &ctx, t, &colors);
     crate::ai_tools::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
@@ -524,6 +526,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowSecurityScanner,
             CommandId::ShowDecoder,
             CommandId::ShowWebSecurity,
+            CommandId::ShowSecretHistory,
+            CommandId::ShowThreatModel,
             CommandId::ShowGameStudio,
         ] {
             item(ui, wb, t, c);

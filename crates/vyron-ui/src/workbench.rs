@@ -274,6 +274,10 @@ pub struct Workbench {
     pub decoder: crate::decoder::DecoderState,
     /// The Web Security Check.
     pub web_security: crate::web_security::WebSecurityState,
+    /// Secret History: the secrets of the Git history.
+    pub secret_history: crate::secret_history::SecretHistoryState,
+    /// Threat Model: the STRIDE threat model written by the model.
+    pub threat_model: crate::threat_model::ThreatModelState,
     /// Game Studio.
     pub game_studio: crate::game_studio::GameStudioState,
     /// The AI tools: commit message, AI Shell, AI Review, AI Translate.
@@ -439,6 +443,8 @@ impl Workbench {
             security: Default::default(),
             decoder: Default::default(),
             web_security: Default::default(),
+            secret_history: Default::default(),
+            threat_model: Default::default(),
             game_studio: Default::default(),
             ai_tools: Default::default(),
             keys,
@@ -589,6 +595,8 @@ impl Workbench {
             || self.radar.scanning()
             || self.hotspots.reading()
             || self.graph.reading()
+            || self.secret_history.reading()
+            || self.threat_model.reading()
     }
 
     /// Files being read or written by the files thread.
@@ -1124,6 +1132,8 @@ impl Workbench {
         self.security_poll();
         self.decoder_poll();
         self.web_security_poll();
+        self.secret_history_poll();
+        self.threat_model_poll();
         self.game_studio_poll();
         self.ai_tools_poll();
         for response in self.worker.answers() {
@@ -1417,6 +1427,8 @@ impl Workbench {
             CommandId::ShowSecurityScanner => self.show_security_scanner(),
             CommandId::ShowDecoder => self.show_decoder(),
             CommandId::ShowWebSecurity => self.show_web_security(),
+            CommandId::ShowSecretHistory => self.show_secret_history(),
+            CommandId::ShowThreatModel => self.show_threat_model(),
             CommandId::ShowGameStudio => self.show_game_studio(),
             CommandId::ExplainWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Explain),
             CommandId::DocumentWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Document),

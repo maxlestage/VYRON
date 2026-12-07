@@ -877,5 +877,12 @@ test "the AI tools are on the news, the roadmap, the exclusives and the FAQ"
   assert(client.get("/").body.contains("vos changements relus par") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("AI everywhere: AI Shell, AI Review, AI Translate") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("antes de ejecutarlo. El último error del terminal, explicado.") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Game Studio, AI Shell, AI Review and AI Translate;") "the FAQ knows them")
+  assert(client.get("/en/faq").body.contains("Game Studio, AI Shell, AI Review, AI Translate") "the FAQ knows them")
+end
+
+test "the security of infrastructure, history and threats is on the site"
+  assert(client.get("/").body.contains("Compose, Kubernetes, Terraform et GitHub Actions audités") "French, on the news")
+  assert(client.get("/en/roadmap").body.contains("Secret History in the Git history, Threat Model STRIDE by the AI") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("Guardado como THREAT_MODEL.md.") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("AI Translate, Secret History and Threat Model;") "the FAQ knows them")
 end

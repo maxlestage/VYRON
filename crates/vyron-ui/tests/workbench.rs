@@ -4975,3 +4975,107 @@ fn ai_tools_write_commands_reviews_translations_and_commit_messages() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn secret_history_finds_the_keys_deleted_from_the_code() {
+    let dir = temp("secret-history");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args([
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return;
+    }
+    let key = format!("{}{}", "AKIA", "Q3EGRTZKXMPN7W2B");
+    std::fs::write(dir.join("settings.py"), format!("AWS_KEY = \"{key}\"\n")).unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "Add the settings"]).unwrap();
+    std::fs::write(
+        dir.join("settings.py"),
+        "AWS_KEY = os.environ[\"AWS_KEY\"]\n",
+    )
+    .unwrap();
+    git(&["commit", "-q", "-am", "Read the key from the environment"]).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowSecretHistory);
+    settle(&mut h);
+    h.get_by_label("Secret History");
+    h.get_by_label("Secrets: 1 in 2 commits");
+    h.get_by_label("deleted, but in the history");
+    h.get_by_label("settings.py:1");
+    h.get_by_label_contains("Add the settings");
+    // Never the whole key.
+    assert!(h.query_by_label_contains(&key).is_none());
+    h.get_by_label(&format!("{}  Copy the cleanup plan", vyron_ui::icons::COPY))
+        .click();
+    h.run_steps(2);
+    h.get_by_label_contains("Copied to the clipboard");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().secret_history.open);
+}
+
+#[test]
+fn threat_model_sorts_the_threats_into_stride_and_saves_them() {
+    let dir = temp("threat-model");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/server.js"),
+        "app.post('/login', (req, res) => {\n  check(req.body.password)\n})\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowThreatModel);
+    h.run_steps(2);
+    h.get_by_label("Threat Model");
+    h.get_by_label(&format!(
+        "{}  Build the threat model",
+        vyron_ui::icons::SPARKLE
+    ));
+    h.state_mut().threat_model.ai = Some(vyron_ui::ai_job::AiJob::answered(
+        "The API is the only door.\n\
+         - [S] [high] Login — passwords can be tried without limit — limit the attempts per account and per address (src/server.js:1)\n\
+         - [I] [medium] Errors — stack traces reach the client — answer with a generic message\n\
+         - [D] [low] API — large bodies fill the memory — cap the body size\n",
+    ));
+    h.run_steps(3);
+    assert_eq!(h.state().threat_model.threats.len(), 3);
+    h.get_by_label("Spoofing");
+    h.get_by_label("passwords can be tried without limit");
+    h.get_by_label("limit the attempts per account and per address");
+    // A family alone.
+    h.get_by_label("Denial of service").click();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("passwords can be tried without limit")
+            .is_none()
+    );
+    h.get_by_label("large bodies fill the memory");
+    h.get_by_label("Denial of service").click();
+    h.run_steps(2);
+    h.get_by_label(&format!("{}  Save THREAT_MODEL.md", vyron_ui::icons::SAVE))
+        .click();
+    h.run_steps(3);
+    let saved = std::fs::read_to_string(dir.join("THREAT_MODEL.md")).unwrap();
+    assert!(saved.contains("| S | Spoofing | 1 | 0 | 0 |"));
+    assert!(saved.contains("Defence: cap the body size"));
+    assert!(!h.state().threat_model.open);
+    let doc = h.state().active_document().expect("the model opened");
+    assert!(doc.path.as_ref().unwrap().ends_with("THREAT_MODEL.md"));
+}

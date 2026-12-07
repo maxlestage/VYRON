@@ -277,6 +277,12 @@ pub enum CommandId {
     /// Opens the Web Security Check: the security headers, cookies and CORS of a
     /// site of one's own, and the configuration that fixes them.
     ShowWebSecurity,
+    /// Opens Secret History: the keys, tokens and passwords that any commit of the
+    /// Git history ever added, even those deleted from the code since.
+    ShowSecretHistory,
+    /// Opens Threat Model: the model reads a brief of the project and writes its
+    /// STRIDE threat model, with a defence for each threat.
+    ShowThreatModel,
     /// Game Studio: the video game of the project, new games and the model as game designer.
     ShowGameStudio,
     /// The assistant explains the selection, or the file.
@@ -381,7 +387,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 170] = [
+    pub const ALL: [CommandId; 172] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -504,6 +510,8 @@ impl CommandId {
         CommandId::ShowSecurityScanner,
         CommandId::ShowDecoder,
         CommandId::ShowWebSecurity,
+        CommandId::ShowSecretHistory,
+        CommandId::ShowThreatModel,
         CommandId::ShowGameStudio,
         CommandId::ExplainWithAi,
         CommandId::DocumentWithAi,
@@ -679,6 +687,8 @@ impl CommandId {
             CommandId::ShowSecurityScanner => "tools.security_scanner",
             CommandId::ShowDecoder => "tools.decoder",
             CommandId::ShowWebSecurity => "tools.web_security",
+            CommandId::ShowSecretHistory => "tools.secret_history",
+            CommandId::ShowThreatModel => "tools.threat_model",
             CommandId::ShowGameStudio => "tools.game_studio",
             CommandId::ExplainWithAi => "assistant.explain",
             CommandId::DocumentWithAi => "assistant.document",
