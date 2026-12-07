@@ -1130,3 +1130,9 @@ test "renaming a file with its imports is in the news, in three languages"
   assert(client.get("/en/").body.contains("Rename a file, its imports follow") "English")
   assert(client.get("/es/").body.contains("Renombra un archivo, sus imports siguen") "Spanish")
 end
+
+test "code lenses are in the news, in three languages"
+  assert(client.get("/").body.contains("Lentilles de code") "French")
+  assert(client.get("/en/").body.contains("Code lenses") "English")
+  assert(client.get("/es/").body.contains("Lentes de código") "Spanish")
+end

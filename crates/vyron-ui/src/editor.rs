@@ -64,6 +64,8 @@ pub struct Options {
     pub spell: bool,
     /// What the language server worked out is written in the text.
     pub inlay_hints: bool,
+    /// The code lenses of the language server, at the end of their line.
+    pub code_lens: bool,
     /// The language server colors the names by what they are.
     pub semantic: bool,
     /// The lines longer than the editor is wide go on over several rows.
@@ -105,6 +107,8 @@ pub struct Output {
     pub pin: Option<u64>,
     /// The pill of the request of this line was clicked: send it.
     pub http: Option<usize>,
+    /// The code lens at this place of the list was clicked.
+    pub lens: Option<usize>,
     /// A command chosen in the menu of a right click.
     pub command: Option<vyron_core::CommandId>,
     /// A word to add to one's own dictionary.
@@ -1193,6 +1197,8 @@ pub fn show(
             Vec::new()
         };
         let mut http_pills = Vec::new();
+        let lenses = options.code_lens.then(|| doc.view.lens.clone());
+        let mut lens_pills = Vec::new();
         // The suggestion of the assistant, after the one caret.
         let ghost = doc
             .view
@@ -1471,6 +1477,44 @@ pub fn show(
                 http_pills.push((line, pill));
             }
 
+            // The code lenses of the line: run, references, implementations.
+            if let Some(lenses) = &lenses {
+                let mut gap = char_w * 2.0;
+                for (at, lens) in lenses.of_line(line) {
+                    let Some(command) = &lens.command else {
+                        continue;
+                    };
+                    let run = command.command.ends_with("runSingle");
+                    let color = if run {
+                        colors.success
+                    } else {
+                        colors.text_muted
+                    };
+                    let galley = painter.layout_no_wrap(
+                        command.title.trim().to_owned(),
+                        FontId::proportional(options.font_size * 0.8),
+                        color,
+                    );
+                    let pill = Rect::from_min_size(
+                        pos2(origin.x + tail + gap, ty + 2.0),
+                        vec2(galley.size().x + char_w * 1.6, row - 4.0),
+                    );
+                    let tint = if run { colors.success } else { colors.accent };
+                    painter.rect_filled(pill, 6.0, mix(colors.background, tint, 0.1));
+                    painter.galley(
+                        pos2(
+                            pill.min.x + char_w * 0.8,
+                            pill.center().y - galley.size().y / 2.0,
+                        ),
+                        galley,
+                        color,
+                    );
+                    tail += gap + pill.width();
+                    gap = char_w * 0.6;
+                    lens_pills.push((at, pill, command.title.trim().to_owned()));
+                }
+            }
+
             // The entries of Project Memory pinned to the line, in pills.
             let first_pin = pins.partition_point(|p| p.line < line);
             for p in pins[first_pin..].iter().take_while(|p| p.line == line) {
@@ -1681,6 +1725,15 @@ pub fn show(
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, options.http_send));
             if r.clicked() {
                 output.http = Some(line);
+            }
+        }
+        for (at, pill, title) in lens_pills {
+            let r = ui
+                .interact(pill, id.with(("lens-pill", at)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
+            if r.clicked() {
+                output.lens = Some(at);
             }
         }
         for (pin, pill, title, body) in pin_pills {

@@ -2059,6 +2059,7 @@ impl Workbench {
         self.json_poll();
         self.outline_tick(&ctx);
         self.inlay_tick(&ctx);
+        self.lens_tick(&ctx);
         self.symbol_marks_tick(&ctx);
         self.semantic_tick(&ctx);
         if let Some(url) = self.open_url.take() {

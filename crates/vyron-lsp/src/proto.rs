@@ -167,6 +167,9 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
         "workspaceFolders": [{ "uri": uri(root), "name": name }],
         "capabilities": {
             "general": { "positionEncodings": ["utf-8", "utf-16"] },
+            // The commands of code lenses VYRON runs itself; rust-analyzer
+            // shows its lenses only to a client that says so.
+            "experimental": { "commands": { "commands": CLIENT_COMMANDS } },
             "window": { "workDoneProgress": true, "showMessage": {} },
             "workspace": {
                 "applyEdit": true,
@@ -177,6 +180,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "fileOperations": { "willRename": true, "didRename": true },
                 "semanticTokens": { "refreshSupport": true },
                 "inlayHint": { "refreshSupport": true },
+                "codeLens": { "refreshSupport": true },
             },
             "textDocument": {
                 "synchronization": { "didSave": true, "willSave": false },
@@ -223,6 +227,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "inlayHint": {},
                 "documentHighlight": {},
                 "callHierarchy": {},
+                "codeLens": {},
                 "semanticTokens": {
                     "requests": { "full": true },
                     "tokenTypes": TOKEN_TYPES,
@@ -235,6 +240,14 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
         },
     })
 }
+
+/// The commands of code lenses the client runs itself.
+pub const CLIENT_COMMANDS: [&str; 4] = [
+    "rust-analyzer.runSingle",
+    "rust-analyzer.showReferences",
+    "rust-analyzer.gotoLocation",
+    "editor.action.showReferences",
+];
 
 /// The kinds of names the client knows, for semantic tokens.
 const TOKEN_TYPES: [&str; 23] = [
@@ -622,6 +635,12 @@ pub struct Capabilities {
     pub semantic_tokens: Option<Legend>,
     /// Its name and version.
     pub server: Option<String>,
+    /// It shows code lenses: actions and counts above the code.
+    pub code_lens: bool,
+    /// It works out the command of a lens once it is shown.
+    pub code_lens_resolve: bool,
+    /// The commands it runs (`workspace/executeCommand`).
+    pub commands: Vec<String>,
     /// The files whose renaming it wants to hear of first, to change
     /// what points to them (`workspace/willRenameFiles`).
     pub will_rename: Vec<FileFilter>,
@@ -791,6 +810,117 @@ fn file_filters(v: Option<&Value>) -> Vec<FileFilter> {
         .unwrap_or_default()
 }
 
+/// A code lens: an action or a count shown with a line of code.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CodeLens {
+    /// Where it belongs.
+    pub range: Range,
+    /// What it says and does; `None` until resolved.
+    pub command: Option<LensCommand>,
+    /// The lens as the server sent it, to resolve it.
+    pub raw: Value,
+}
+
+/// The command of a code lens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LensCommand {
+    /// What it says: `▶︎ Run`, `3 implementations`.
+    pub title: String,
+    /// What it does; empty for a lens that only tells.
+    pub command: String,
+    /// Its arguments.
+    pub arguments: Vec<Value>,
+}
+
+fn lens(v: &Value) -> Option<CodeLens> {
+    let command = v.get("command").and_then(|c| {
+        Some(LensCommand {
+            title: c.get("title")?.as_str()?.trim().to_owned(),
+            command: c
+                .get("command")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned(),
+            arguments: c
+                .get("arguments")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default(),
+        })
+    });
+    Some(CodeLens {
+        range: range(v.get("range")?)?,
+        command,
+        raw: v.clone(),
+    })
+}
+
+/// The parameters of `textDocument/codeLens`.
+pub fn code_lens_params(path: &Path) -> Value {
+    json!({ "textDocument": { "uri": uri(path) } })
+}
+
+/// Reads the answer to `textDocument/codeLens`, in the order of the text.
+pub fn code_lenses(result: &Value) -> Vec<CodeLens> {
+    let mut list: Vec<CodeLens> = result
+        .as_array()
+        .map(|a| a.iter().filter_map(lens).collect())
+        .unwrap_or_default();
+    list.sort_by_key(|l| (l.range.start.line, l.range.start.character));
+    list
+}
+
+/// Reads the answer to `codeLens/resolve`.
+pub fn resolved_lens(result: &Value) -> Option<CodeLens> {
+    lens(result)
+}
+
+/// The places a lens of references or implementations lists:
+/// `[uri, position, [locations]]`, the arguments of `showReferences`.
+pub fn lens_locations(arguments: &[Value]) -> Vec<Location> {
+    arguments.get(2).map(locations).unwrap_or_default()
+}
+
+/// A program a lens of rust-analyzer runs (`rust-analyzer.runSingle`):
+/// the folder, then the command line.
+pub fn cargo_runnable(arguments: &[Value]) -> Option<(Option<PathBuf>, Vec<String>)> {
+    let r = arguments.first()?;
+    if r.get("kind").and_then(Value::as_str) != Some("cargo") {
+        return None;
+    }
+    let args = r.get("args")?;
+    let words = |key: &str| -> Vec<String> {
+        args.get(key)
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|w| Some(w.as_str()?.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let dir = args
+        .get("cwd")
+        .or_else(|| args.get("workspaceRoot"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from);
+    let program = args
+        .get("overrideCargo")
+        .and_then(Value::as_str)
+        .unwrap_or("cargo")
+        .to_owned();
+    let mut line = vec![program];
+    line.extend(words("cargoArgs"));
+    let extra = words("executableArgs");
+    if !extra.is_empty() {
+        if !line.iter().any(|w| w == "--") {
+            line.push("--".into());
+        }
+        line.extend(extra);
+    }
+    Some((dir, line))
+}
+
 /// The parameters of `workspace/willRenameFiles` and `didRenameFiles`.
 pub fn rename_files(renames: &[(PathBuf, PathBuf)]) -> Value {
     let files: Vec<Value> = renames
@@ -874,6 +1004,18 @@ pub fn capabilities(result: &Value) -> Capabilities {
                 (!legend.types.is_empty()).then_some(legend)
             }),
         server,
+        code_lens: offered(c, "codeLensProvider"),
+        code_lens_resolve: c.pointer("/codeLensProvider/resolveProvider")
+            == Some(&Value::Bool(true)),
+        commands: c
+            .pointer("/executeCommandProvider/commands")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(|n| Some(n.as_str()?.to_owned()))
+                    .collect()
+            })
+            .unwrap_or_default(),
         will_rename: file_filters(c.pointer("/workspace/fileOperations/willRename")),
         did_rename: file_filters(c.pointer("/workspace/fileOperations/didRename")),
     }
@@ -1867,6 +2009,50 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn code_lenses_are_read_and_run() {
+        let caps = capabilities(&json!({ "capabilities": {
+            "codeLensProvider": { "resolveProvider": true },
+            "executeCommandProvider": { "commands": ["gopls.test"] },
+        } }));
+        assert!(caps.code_lens && caps.code_lens_resolve);
+        assert_eq!(caps.commands, ["gopls.test"]);
+        let pos = |line: u32| json!({ "start": { "line": line, "character": 0 }, "end": { "line": line, "character": 4 } });
+        let list = code_lenses(&json!([
+            { "range": pos(9), "data": { "impls": 1 } },
+            { "range": pos(2), "command": { "title": "▶︎ Run ", "command": "rust-analyzer.runSingle",
+                "arguments": [{ "label": "test it", "kind": "cargo", "args": {
+                    "cwd": "/home/nora/app",
+                    "cargoArgs": ["test", "--package", "app", "--lib"],
+                    "executableArgs": ["tests::it", "--exact", "--nocapture"],
+                } }] } },
+        ]));
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].range.start.line, 2, "in the order of the text");
+        let run = list[0].command.as_ref().unwrap();
+        assert_eq!(run.title, "▶︎ Run");
+        let (dir, line) = cargo_runnable(&run.arguments).unwrap();
+        assert_eq!(dir, Some(PathBuf::from("/home/nora/app")));
+        assert_eq!(
+            line.join(" "),
+            "cargo test --package app --lib -- tests::it --exact --nocapture"
+        );
+        assert!(list[1].command.is_none(), "to resolve");
+        assert_eq!(list[1].raw["data"]["impls"], 1);
+        let resolved = resolved_lens(&json!({ "range": pos(9), "command": {
+            "title": "2 implementations", "command": "rust-analyzer.showReferences",
+            "arguments": ["file:///a/x.rs", { "line": 9, "character": 0 }, [
+                { "uri": "file:///a/x.rs", "range": pos(20) },
+                { "uri": "file:///a/y.rs", "range": pos(3) },
+            ]] } }))
+        .unwrap();
+        let shown = resolved.command.unwrap();
+        let places = lens_locations(&shown.arguments);
+        assert_eq!(places.len(), 2);
+        assert_eq!(places[1].path, PathBuf::from("/a/y.rs"));
+        assert!(cargo_runnable(&[json!({ "kind": "shell" })]).is_none());
+    }
 
     #[test]
     fn file_filters_say_which_renames_a_server_hears_of() {

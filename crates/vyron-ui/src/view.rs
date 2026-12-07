@@ -2226,6 +2226,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         http_send: wb.strings().hc_send,
         spell: settings.editor.spell_check,
         inlay_hints: settings.editor.inlay_hints,
+        code_lens: settings.editor.code_lens,
         semantic: settings.editor.semantic_highlighting,
         word_wrap: settings.editor.word_wrap,
         render_whitespace: settings.editor.render_whitespace,
@@ -2283,6 +2284,9 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     if let Some(line) = out.http {
         wb.send_http(doc_id, line);
+    }
+    if let Some(at) = out.lens {
+        wb.lsp_lens_run(doc_id, at);
     }
     crate::emmet::after_editor(wb, index);
     crate::snippets::after_editor(wb, index);
@@ -2372,6 +2376,9 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     if let Some(line) = out.http {
         wb.send_http(doc_id, line);
+    }
+    if let Some(at) = out.lens {
+        wb.lsp_lens_run(doc_id, at);
     }
     if let Some(word) = &out.spell_add {
         wb.spell_add(word);
@@ -4716,6 +4723,14 @@ fn settings_rows(
         t.d_inlay_hints,
         "editor.inlay_hints",
         |ui| toggle(ui, &mut d.editor.inlay_hints, colors, t.l_inlay_hints),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_code_lens,
+        t.d_code_lens,
+        "editor.code_lens",
+        |ui| toggle(ui, &mut d.editor.code_lens, colors, t.l_code_lens),
     );
     rows.row(
         ui,

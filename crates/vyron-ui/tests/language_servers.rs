@@ -693,3 +693,53 @@ fn names_that_change_are_underlined_with_rust_analyzer() {
     assert!(colors.mutable_of(0).is_empty());
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs rust-analyzer"]
+fn code_lenses_with_rust_analyzer() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-lens-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let file = dir.join("src/lib.rs");
+    std::fs::write(
+        &file,
+        "pub trait Shape {\n    fn area(&self) -> f64;\n}\n\n\
+         pub struct Square(pub f64);\n\n\
+         impl Shape for Square {\n    fn area(&self) -> f64 {\n        self.0 * self.0\n    }\n}\n\n\
+         pub struct Circle(pub f64);\n\n\
+         impl Shape for Circle {\n    fn area(&self) -> f64 {\n        3.0 * self.0 * self.0\n    }\n}\n\n\
+         #[test]\nfn a_square_of_two() {\n    assert_eq!(Square(2.0).area(), 4.0);\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+
+    // The count of the implementations is resolved once the project is read.
+    let start = Instant::now();
+    while h.query_by_label("2 implementations").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(120), "no lens");
+        std::thread::sleep(Duration::from_millis(200));
+        h.state_mut().wait_until_idle();
+        h.run();
+    }
+    assert!(h.query_all_by_label_contains("Run Test").next().is_some());
+    h.get_by_label("2 implementations").click();
+    h.run();
+    h.get_by_label_contains("impl Shape for Circle");
+    h.get_by_label_contains("impl Shape for Square");
+    let _ = std::fs::remove_dir_all(dir);
+}

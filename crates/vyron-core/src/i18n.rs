@@ -2050,6 +2050,14 @@ pub struct Strings {
     pub l_inlay_hints: &'static str,
     /// Description of the inlay hints setting.
     pub d_inlay_hints: &'static str,
+    /// The label of the setting of the code lenses.
+    pub l_code_lens: &'static str,
+    /// What the setting of the code lenses does.
+    pub d_code_lens: &'static str,
+    /// A code lens counted nothing. {} is its title.
+    pub lens_nothing: &'static str,
+    /// VYRON cannot do what a code lens says. {} is its title.
+    pub lens_unsupported: &'static str,
     /// The setting of semantic coloring.
     pub l_semantic: &'static str,
     /// What semantic coloring does.
@@ -6429,6 +6437,10 @@ Alt+Maj+glisser : sélection en colonne
     d_snippets: "Un préfixe puis Tab écrit son snippet (fn, for, test, main…), et Tab passe d'un champ à remplir au suivant, Maj+Tab revient. Les vôtres : snippets/ à côté des réglages, .vyron/snippets/ ou .vscode/*.code-snippets du projet, au format de VS Code.",
     l_inlay_hints: "Indications dans le code",
     d_inlay_hints: "Le serveur de langage écrit en gris, dans le texte, ce qu'il a déduit : le type d'une variable, le nom des paramètres d'un appel. Rien n'est ajouté au fichier.",
+    l_code_lens: "Lentilles de code",
+    d_code_lens: "Au bout de la ligne d'une fonction, ce que le serveur de langage propose : la lancer, lancer son test, voir ses références ou ses implémentations. Un clic le fait.",
+    lens_nothing: "{} : rien à montrer.",
+    lens_unsupported: "« {} » : VYRON ne sait pas encore faire ce que propose le serveur.",
     l_semantic: "Coloration sémantique",
     d_semantic: "Le serveur de langage colore chaque nom selon ce qu'il est : paramètre, champ, type, fonction, macro, par-dessus la coloration de la syntaxe.",
     l_word_wrap: "Retour à la ligne automatique",
@@ -9281,6 +9293,10 @@ Escape: back to one caret",
     d_snippets: "A prefix then Tab writes its snippet (fn, for, test, main…), and Tab goes from one place to fill to the next, Shift+Tab back. Your own: snippets/ beside the settings, or .vyron/snippets/ and .vscode/*.code-snippets of the project, in the format of VS Code.",
     l_inlay_hints: "Inlay hints",
     d_inlay_hints: "The language server writes in grey, in the text, what it worked out: the type of a variable, the names of the parameters of a call. Nothing is added to the file.",
+    l_code_lens: "Code lenses",
+    d_code_lens: "At the end of the line of a function, what the language server offers: run it, run its test, see its references or its implementations. A click does it.",
+    lens_nothing: "{}: nothing to show.",
+    lens_unsupported: "“{}”: VYRON cannot do yet what the server offers.",
     l_semantic: "Semantic highlighting",
     d_semantic: "The language server colors each name by what it is: parameter, field, type, function, macro, over the coloring of the syntax.",
     l_word_wrap: "Word wrap",
@@ -12133,6 +12149,10 @@ Esc: volver a un solo cursor",
     d_snippets: "Un prefijo y luego Tab escribe su fragmento (fn, for, test, main…), y Tab pasa de un campo por rellenar al siguiente, Mayús+Tab vuelve. Los tuyos: snippets/ junto a los ajustes, o .vyron/snippets/ y .vscode/*.code-snippets del proyecto, en el formato de VS Code.",
     l_inlay_hints: "Indicaciones en el código",
     d_inlay_hints: "El servidor de lenguaje escribe en gris, en el texto, lo que ha deducido: el tipo de una variable, el nombre de los parámetros de una llamada. No se añade nada al archivo.",
+    l_code_lens: "Lentes de código",
+    d_code_lens: "Al final de la línea de una función, lo que el servidor de lenguaje propone: ejecutarla, ejecutar su test, ver sus referencias o sus implementaciones. Un clic lo hace.",
+    lens_nothing: "{}: nada que mostrar.",
+    lens_unsupported: "«{}»: VYRON aún no sabe hacer lo que propone el servidor.",
     l_semantic: "Coloreado semántico",
     d_semantic: "El servidor de lenguaje colorea cada nombre según lo que es: parámetro, campo, tipo, función, macro, por encima del coloreado de la sintaxis.",
     l_word_wrap: "Ajuste de línea",

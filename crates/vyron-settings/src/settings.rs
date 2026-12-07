@@ -115,6 +115,9 @@ pub struct EditorSettings {
     /// What the language server worked out, written in grey in the text:
     /// types, names of parameters.
     pub inlay_hints: bool,
+    /// What the language server offers above a function, at the end of
+    /// its line: run it, its references, its implementations.
+    pub code_lens: bool,
     /// The language server colors the names by what they are: parameters,
     /// fields, types, functions, over the colors of the syntax.
     pub semantic_highlighting: bool,
@@ -171,6 +174,7 @@ impl Default for EditorSettings {
             emmet: true,
             snippets: true,
             inlay_hints: true,
+            code_lens: true,
             semantic_highlighting: true,
             word_wrap: false,
             render_whitespace: false,

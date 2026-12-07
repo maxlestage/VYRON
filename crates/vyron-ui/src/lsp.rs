@@ -218,6 +218,17 @@ enum Pending {
         version: u64,
         enc: Encoding,
     },
+    /// The code lenses of a document, at a version.
+    Lens {
+        doc: u64,
+        version: u64,
+    },
+    /// A code lens resolved: its title and command.
+    LensResolve {
+        doc: u64,
+        version: u64,
+        at: usize,
+    },
     /// The colors of the names of a document, at a version.
     Semantic {
         doc: u64,
@@ -440,6 +451,8 @@ pub(crate) struct FileRename {
     since: std::time::Instant,
 }
 
+/// The most code lenses of a document resolved at once.
+const LENSES_RESOLVED: usize = 200;
 /// How long the servers have to answer before the file is renamed all the
 /// same.
 const WILL_RENAME_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
@@ -901,6 +914,11 @@ impl Workbench {
                                         d.view.semantic.waiting = false;
                                     }
                                 }
+                                Pending::Lens { doc, .. } => {
+                                    if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
+                                        d.view.lens.waiting = false;
+                                    }
+                                }
                                 // The words spelled the same stay shown.
                                 Pending::Marks { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
@@ -986,13 +1004,18 @@ impl Workbench {
                     | "client/unregisterCapability"
                     | "window/workDoneProgress/create"
                     | "window/showMessageRequest"
-                    | "workspace/codeLens/refresh"
                     | "workspace/diagnostic/refresh" => Some(Value::Null),
                     // The server knows more now (it has read the project):
                     // asked again.
                     "workspace/semanticTokens/refresh" => {
                         for d in &mut self.docs {
                             d.view.semantic.refresh = true;
+                        }
+                        Some(Value::Null)
+                    }
+                    "workspace/codeLens/refresh" => {
+                        for d in &mut self.docs {
+                            d.view.lens.refresh = true;
                         }
                         Some(Value::Null)
                     }
@@ -1331,6 +1354,38 @@ impl Workbench {
                     .collect();
                 d.view.inlay.answered(version, list);
                 ctx.request_repaint();
+            }
+            Pending::Lens { doc, version } => {
+                let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
+                    return;
+                };
+                if d.buffer.version() != version {
+                    d.view.lens.waiting = false;
+                    return;
+                }
+                let lines = d.buffer.rope().len_lines();
+                let list = proto::code_lenses(&v)
+                    .into_iter()
+                    .filter(|l| l.range.start.line < lines)
+                    .collect();
+                let unresolved = d.view.lens.answered(version, list);
+                if self.lsp.servers[s].caps.code_lens_resolve {
+                    let lenses = d.view.lens.list.clone();
+                    for at in unresolved.into_iter().take(LENSES_RESOLVED) {
+                        let pending = Pending::LensResolve { doc, version, at };
+                        self.lsp_request(s, "codeLens/resolve", lenses[at].raw.clone(), pending);
+                    }
+                }
+                ctx.request_repaint();
+            }
+            Pending::LensResolve { doc, version, at } => {
+                if let (Some(d), Some(lens)) = (
+                    self.docs.iter_mut().find(|d| d.id == doc),
+                    proto::resolved_lens(&v),
+                ) {
+                    d.view.lens.resolved(version, at, lens);
+                    ctx.request_repaint();
+                }
             }
             Pending::Semantic { doc, version, enc } => {
                 let Some(legend) = self.lsp.servers[s].caps.semantic_tokens.clone() else {
@@ -2115,6 +2170,87 @@ impl Workbench {
         };
         self.lsp_request(s, "textDocument/inlayHint", params, pending);
         true
+    }
+
+    /// Asks the code lenses of a document, quietly. Returns false if no
+    /// server can answer now.
+    pub(crate) fn lsp_lens_request(&mut self, index: usize) -> bool {
+        if self.active != Some(index) {
+            return false;
+        }
+        let Some((index, s)) = self.lsp_active(false) else {
+            return false;
+        };
+        if !self.lsp.servers[s].caps.code_lens {
+            return false;
+        }
+        let doc = &self.docs[index];
+        let params = proto::code_lens_params(&doc.path.clone().unwrap_or_default());
+        let pending = Pending::Lens {
+            doc: doc.id,
+            version: doc.buffer.version(),
+        };
+        self.lsp_request(s, "textDocument/codeLens", params, pending);
+        true
+    }
+
+    /// Does what a code lens says: runs the program or the test in a
+    /// terminal, shows the places it counts, or asks the server.
+    pub(crate) fn lsp_lens_run(&mut self, doc: u64, at: usize) {
+        let Some(index) = self.docs.iter().position(|d| d.id == doc) else {
+            return;
+        };
+        let Some(command) = self.docs[index]
+            .view
+            .lens
+            .list
+            .get(at)
+            .and_then(|l| l.command.clone())
+        else {
+            return;
+        };
+        let t = self.strings();
+        let title = command.title.trim().to_owned();
+        if let Some((folder, words)) = proto::cargo_runnable(&command.arguments) {
+            let label = command
+                .arguments
+                .first()
+                .and_then(|a| a["label"].as_str())
+                .map_or_else(|| title.clone(), str::to_owned);
+            let folder =
+                folder.filter(|f| Some(f.as_path()) != self.tree.as_ref().map(|t| t.root()));
+            self.terminal_task(label, crate::lens::shell_line(folder.as_deref(), &words));
+            return;
+        }
+        let server = self.lsp_server_for(index);
+        let enc = server.map_or(Encoding::Utf16, |s| self.lsp.servers[s].encoding());
+        match command.command.as_str() {
+            "rust-analyzer.showReferences" | "editor.action.showReferences" => {
+                let places = proto::lens_locations(&command.arguments);
+                match places.as_slice() {
+                    [] => self.say(Level::Info, fill(t.lens_nothing, &[&title])),
+                    [one] => self.lsp_open_location(&one.path, one.range.start, enc),
+                    _ => self.lsp_show_places(title, &places, enc),
+                }
+            }
+            "rust-analyzer.gotoLocation" => {
+                if let Some(place) = command
+                    .arguments
+                    .first()
+                    .map(proto::locations)
+                    .and_then(|l| l.into_iter().next())
+                {
+                    self.lsp_open_location(&place.path, place.range.start, enc);
+                }
+            }
+            name => match server {
+                Some(s) if self.lsp.servers[s].caps.commands.iter().any(|c| c == name) => {
+                    let params = proto::execute_command(name, &Value::Array(command.arguments));
+                    self.lsp_request(s, "workspace/executeCommand", params, Pending::Command);
+                }
+                _ => self.say(Level::Info, fill(t.lens_unsupported, &[&title])),
+            },
+        }
     }
 
     /// Asks the colors of the names of a document shown; false when no

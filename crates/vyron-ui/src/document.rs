@@ -69,6 +69,8 @@ pub struct View {
     pub snippet: crate::snippets::Session,
     /// What the language server worked out, shown in the text.
     pub inlay: crate::inlay::Hints,
+    /// The code lenses of the language server.
+    pub lens: crate::lens::Lenses,
     /// The other places of the symbol under the caret.
     pub symbol_marks: crate::symbol_marks::Marks,
     /// The colors the language server gave the names.
