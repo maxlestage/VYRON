@@ -1,5 +1,8 @@
 //! What VYRON learns about a project by reading it.
 //!
+//! - [`assist`]: what the AI tools read in the answers of the model: the
+//!   shell command proposed and what it could break, the findings of a
+//!   review, a commit message (AI Shell, AI Review, AI Translate).
 //! - [`radar`]: the `TODO`, `FIXME`, `HACK` left in the code, with their
 //!   age, and the secrets forgotten in it (Code Radar).
 //! - [`hotspots`]: the files that are big and change often (Hotspots).
@@ -52,6 +55,7 @@
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
+pub mod assist;
 pub mod build_flow;
 pub mod changelog;
 pub mod colors;

@@ -286,6 +286,17 @@ impl Workbench {
         self.ask_edit();
     }
 
+    /// Has the assistant rewrite the selected lines as `instruction`
+    /// says, at once: the change is shown, to accept or reject.
+    pub(crate) fn edit_with_instruction(&mut self, instruction: String) {
+        self.edit_with_assistant();
+        if let Some(edit) = self.ai_edit.as_mut() {
+            edit.instruction = instruction;
+            edit.focus = false;
+        }
+        self.ask_edit();
+    }
+
     /// Asks the model for the change.
     fn ask_edit(&mut self) {
         let t = self.strings();

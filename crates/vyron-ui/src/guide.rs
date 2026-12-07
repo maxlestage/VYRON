@@ -336,6 +336,22 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowWebSecurity],
     },
     Topic {
+        icon: icons::SPARKLE,
+        title: |t| t.menu_ai,
+        intro: |t| t.gi_ai_tools,
+        commands: &[
+            C::ExplainWithAi,
+            C::DocumentWithAi,
+            C::TestsWithAi,
+            C::OptimizeWithAi,
+            C::SimplifyWithAi,
+            C::WriteCommitMessage,
+            C::ShowAiShell,
+            C::ShowAiReview,
+            C::ShowAiTranslate,
+        ],
+    },
+    Topic {
         icon: icons::GAME,
         title: |t| t.gm_title,
         intro: |t| t.gi_game_studio,

@@ -232,6 +232,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::decoder::window(wb, &ctx, t, &colors);
     crate::web_security::window(wb, &ctx, t, &colors);
     crate::game_studio::window(wb, &ctx, t, &colors);
+    crate::ai_tools::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -466,6 +467,25 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::AskAgent,
                 CommandId::SuggestCode,
                 CommandId::ToggleInlineSuggestions,
+            ] {
+                item(ui, wb, t, c);
+            }
+            ui.separator();
+            for c in [
+                CommandId::ExplainWithAi,
+                CommandId::DocumentWithAi,
+                CommandId::TestsWithAi,
+                CommandId::OptimizeWithAi,
+                CommandId::SimplifyWithAi,
+                CommandId::WriteCommitMessage,
+            ] {
+                item(ui, wb, t, c);
+            }
+            ui.separator();
+            for c in [
+                CommandId::ShowAiShell,
+                CommandId::ShowAiReview,
+                CommandId::ShowAiTranslate,
             ] {
                 item(ui, wb, t, c);
             }
@@ -2043,6 +2063,7 @@ fn bottom_panel(
 fn editor_options(wb: &Workbench) -> editor::Options {
     let settings = &wb.settings;
     editor::Options {
+        strings: Some(wb.strings()),
         font_size: settings.appearance.editor_font_size,
         line_numbers: settings.editor.line_numbers,
         highlight_current_line: settings.editor.highlight_current_line,
@@ -2107,6 +2128,9 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let out = editor::show(&mut left, doc, options, colors, &label);
     if let Some(id) = out.pin {
         wb.show_memory(Some(id));
+    }
+    if let Some(c) = out.command {
+        wb.queue.push(c);
     }
     if let Some(line) = out.http {
         wb.send_http(doc_id, line);
@@ -2182,6 +2206,9 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let out = editor::show(&mut side, doc, options, colors, &label);
     if let Some(id) = out.pin {
         wb.show_memory(Some(id));
+    }
+    if let Some(c) = out.command {
+        wb.queue.push(c);
     }
     if let Some(line) = out.http {
         wb.send_http(doc_id, line);

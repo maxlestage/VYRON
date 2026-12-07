@@ -8,6 +8,7 @@ pub mod agent;
 pub mod ai;
 mod ai_edit;
 pub mod ai_job;
+pub mod ai_tools;
 pub(crate) mod autosave;
 pub mod build_flow;
 pub mod changelog_writer;

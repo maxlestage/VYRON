@@ -19,6 +19,8 @@ use std::sync::Arc;
 /// How the editor looks and behaves, from the settings.
 #[derive(Debug, Clone, Copy)]
 pub struct Options {
+    /// The texts of the interface, for the menu of a right click.
+    pub strings: Option<&'static vyron_core::Strings>,
     /// The size of the text.
     pub font_size: f32,
     /// Show line numbers.
@@ -86,7 +88,25 @@ pub struct Output {
     pub pin: Option<u64>,
     /// The pill of the request of this line was clicked: send it.
     pub http: Option<usize>,
+    /// A command chosen in the menu of a right click.
+    pub command: Option<vyron_core::CommandId>,
 }
+
+/// The commands of the menu of a right click in the editor.
+pub const MENU: [vyron_core::CommandId; 9] = {
+    use vyron_core::CommandId as C;
+    [
+        C::GoToDefinition,
+        C::FindReferences,
+        C::ExplainWithAi,
+        C::EditWithAssistant,
+        C::DocumentWithAi,
+        C::TestsWithAi,
+        C::OptimizeWithAi,
+        C::SimplifyWithAi,
+        C::ShowAiTranslate,
+    ]
+};
 
 /// One line, laid out: tabs are drawn as spaces up to the next tab stop.
 struct Line {
@@ -262,6 +282,19 @@ pub fn show(
         let response = ui
             .interact(rect, id, Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Text);
+        if let Some(t) = options.strings {
+            response.context_menu(|ui| {
+                for (i, c) in MENU.iter().enumerate() {
+                    if i == 2 {
+                        ui.separator();
+                    }
+                    if ui.button(t.command(*c)).clicked() {
+                        output.command = Some(*c);
+                        ui.close();
+                    }
+                }
+            });
+        }
         doc.view.page_height = viewport.height();
         let origin = pos2(rect.min.x + gutter, rect.min.y);
 

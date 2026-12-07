@@ -55,8 +55,9 @@ fn settle(h: &mut Harness<'static, Workbench>) {
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(10) {
         h.state_mut().wait_until_idle();
-        h.run();
+        h.run_steps(2);
         if !h.state().is_busy() {
+            h.run();
             break;
         }
         // Git runs in processes of its own: give it a moment.
@@ -2494,7 +2495,7 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
         osv: format!("{address}/osv"),
     });
     h.get_by_label("Check online").click();
-    h.run();
+    h.run_steps(2);
     settle(&mut h);
     h.run();
     assert!(h.state().guardian.findings.is_some());
@@ -2563,7 +2564,7 @@ fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::R);
-    h.run();
+    h.run_steps(2);
     settle(&mut h);
     h.run();
     let radar = h.state().radar.radar.as_ref().expect("read");
@@ -4895,4 +4896,82 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     );
     assert!(!h.state().game_studio.open);
     let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn ai_tools_write_commands_reviews_translations_and_commit_messages() {
+    let dir = temp("ai-tools");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/auth.rs"),
+        "fn check(a: &str, b: &str) -> bool {\n    a == b\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // AI Shell: the command proposed, and what it could break.
+    h.state_mut().run(CommandId::ShowAiShell);
+    h.run_steps(2);
+    h.get_by_label("AI Shell");
+    h.state_mut().ai_tools.shell.wish = "clean the build".into();
+    h.state_mut().ai_tools.shell.job = Some(vyron_ui::ai_job::AiJob::answered(
+        "```bash\n$ rm -rf build\n```\nDeletes the build folder.",
+    ));
+    h.run_steps(2);
+    assert_eq!(h.state().ai_tools.shell.command, "rm -rf build");
+    h.get_by_label_contains("Deletes files and whole folders, without a recycle bin.");
+    let run = format!("{}  Run", vyron_ui::icons::PLAY);
+    assert!(egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label(&run)).is_disabled());
+    h.get_by_label("I understand, let me run it").click();
+    h.run_steps(2);
+    assert!(!egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label(&run)).is_disabled());
+    h.state_mut().ai_tools.shell.command = "ls -la".into();
+    h.run_steps(2);
+    h.get_by_label("Nothing dangerous spotted in this command.");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().ai_tools.shell.open);
+    // AI Review: each finding leads to its line.
+    h.state_mut().run(CommandId::ShowAiReview);
+    h.run_steps(2);
+    assert_eq!(h.state().ai_tools.review.base, "HEAD");
+    h.state_mut().ai_tools.review.job = Some(vyron_ui::ai_job::AiJob::answered(
+        "- [high] src/auth.rs:2 — the secrets are compared with ==: use a constant-time comparison.\n- [low] the function has no test.\n\nOne serious problem.",
+    ));
+    h.run_steps(2);
+    assert_eq!(h.state().ai_tools.review.findings.len(), 2);
+    h.get_by_label("2 remarks, 1 of them serious");
+    h.get_by_label("src/auth.rs:2").click();
+    h.run_steps(2);
+    assert!(!h.state().ai_tools.review.open);
+    let doc = h.state().active_document().expect("the file opened");
+    assert!(doc.path.as_ref().unwrap().ends_with("src/auth.rs"));
+    assert_eq!(doc.buffer.caret_position().0, 1);
+    // AI Translate: the file in another language, in a new tab.
+    h.state_mut().run(CommandId::ShowAiTranslate);
+    h.run_steps(2);
+    h.get_by_label_contains("auth.rs · Rust");
+    h.state_mut().ai_tools.translate.target = 1;
+    h.state_mut().ai_tools.translate.job = Some(vyron_ui::ai_job::AiJob::answered(
+        "```python\nimport hmac\n\ndef check(a, b):\n    return hmac.compare_digest(a, b)\n```\nUses hmac.",
+    ));
+    h.run_steps(2);
+    h.get_by_label(&format!("{}  Open in a new tab", vyron_ui::icons::NEW_FILE))
+        .click();
+    h.run_steps(2);
+    let doc = h.state().active_document().expect("the translation");
+    assert_eq!(doc.language.name(), "Python");
+    assert!(doc.buffer.rope().to_string().starts_with("import hmac"));
+    // The commit message, written into the Git panel.
+    h.state_mut().ai_tools.commit = Some(vyron_ui::ai_job::AiJob::answered(
+        "Commit message:\n```\nfix: compare secrets in constant time\n```",
+    ));
+    h.run_steps(2);
+    assert!(h.state().ai_tools.commit.is_none());
+    assert_eq!(
+        h.state().commit_message_draft(),
+        "fix: compare secrets in constant time"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

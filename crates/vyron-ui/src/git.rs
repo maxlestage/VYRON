@@ -974,8 +974,19 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         if ui.add_enabled(!busy, button).on_hover_text(help).clicked() {
             wb.git_commit();
         }
-        if busy {
+        if busy || wb.ai_tools.commit.is_some() {
             ui.spinner();
+        } else if crate::chrome::icon_button(
+            ui,
+            icons::SPARKLE,
+            t.ax_commit_button,
+            28.0,
+            false,
+            colors,
+        )
+        .clicked()
+        {
+            wb.ai_commit_message();
         }
     });
     ui.checkbox(&mut wb.git.amend, RichText::new(t.git_amend).size(12.0))

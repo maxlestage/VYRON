@@ -279,6 +279,24 @@ pub enum CommandId {
     ShowWebSecurity,
     /// Game Studio: the video game of the project, new games and the model as game designer.
     ShowGameStudio,
+    /// The assistant explains the selection, or the file.
+    ExplainWithAi,
+    /// The assistant writes the documentation comments of the selection, or the file; the change is shown first.
+    DocumentWithAi,
+    /// The assistant writes the tests of the selection, or the file; the change is shown first.
+    TestsWithAi,
+    /// The assistant makes the selection, or the file, faster; the change is shown first.
+    OptimizeWithAi,
+    /// The assistant makes the selection, or the file, simpler; the change is shown first.
+    SimplifyWithAi,
+    /// The assistant writes the message of the next commit from the changes.
+    WriteCommitMessage,
+    /// AI Shell: a sentence becomes a shell command, and the terminal is explained.
+    ShowAiShell,
+    /// AI Review: the changes not yet committed reviewed by the model.
+    ShowAiReview,
+    /// AI Translate: the code written in another language.
+    ShowAiTranslate,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -363,7 +381,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 161] = [
+    pub const ALL: [CommandId; 170] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -487,6 +505,15 @@ impl CommandId {
         CommandId::ShowDecoder,
         CommandId::ShowWebSecurity,
         CommandId::ShowGameStudio,
+        CommandId::ExplainWithAi,
+        CommandId::DocumentWithAi,
+        CommandId::TestsWithAi,
+        CommandId::OptimizeWithAi,
+        CommandId::SimplifyWithAi,
+        CommandId::WriteCommitMessage,
+        CommandId::ShowAiShell,
+        CommandId::ShowAiReview,
+        CommandId::ShowAiTranslate,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -653,6 +680,15 @@ impl CommandId {
             CommandId::ShowDecoder => "tools.decoder",
             CommandId::ShowWebSecurity => "tools.web_security",
             CommandId::ShowGameStudio => "tools.game_studio",
+            CommandId::ExplainWithAi => "assistant.explain",
+            CommandId::DocumentWithAi => "assistant.document",
+            CommandId::TestsWithAi => "assistant.tests",
+            CommandId::OptimizeWithAi => "assistant.optimize",
+            CommandId::SimplifyWithAi => "assistant.simplify",
+            CommandId::WriteCommitMessage => "git.ai_message",
+            CommandId::ShowAiShell => "tools.ai_shell",
+            CommandId::ShowAiReview => "tools.ai_review",
+            CommandId::ShowAiTranslate => "tools.ai_translate",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

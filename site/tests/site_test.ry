@@ -870,5 +870,12 @@ test "Game Studio is in VYRON, on the news, the roadmap and the FAQ"
   assert(client.get("/").body.contains("scènes en arbre, sprites animés, assets inutilisés") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Game Studio: a Godot, macroquad, LÖVE, Phaser or Pygame game made in a click") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("sprite sheets animadas sin lanzar el juego") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Web Security Check and Game Studio;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Web Security Check, Game Studio") "the FAQ knows it")
+end
+
+test "the AI tools are on the news, the roadmap, the exclusives and the FAQ"
+  assert(client.get("/").body.contains("vos changements relus par") "French, on the news")
+  assert(client.get("/en/roadmap").body.contains("AI everywhere: AI Shell, AI Review, AI Translate") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("antes de ejecutarlo. El último error del terminal, explicado.") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Game Studio, AI Shell, AI Review and AI Translate;") "the FAQ knows them")
 end
