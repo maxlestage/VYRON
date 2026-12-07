@@ -1380,6 +1380,7 @@ impl Workbench {
             }
             CommandId::ShowTimeline => self.show_timeline(),
             CommandId::ShowDependencies => self.show_dependencies(),
+            CommandId::ExportSbom => self.export_sbom(),
             CommandId::ShowRadar => self.show_radar(),
             CommandId::ShowHotspots => self.show_hotspots(),
             CommandId::ShowGraph => self.show_graph(),

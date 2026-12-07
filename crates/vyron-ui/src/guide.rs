@@ -171,7 +171,7 @@ const TOPICS: &[Topic] = &[
         icon: icons::SHIELD,
         title: |t| t.dg_title,
         intro: |t| t.gi_guardian,
-        commands: &[C::ShowDependencies],
+        commands: &[C::ShowDependencies, C::ExportSbom],
     },
     Topic {
         icon: icons::RADAR,

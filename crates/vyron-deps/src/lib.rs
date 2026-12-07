@@ -5,8 +5,10 @@
 //! (osv.dev, the open database of Google and the ecosystems).
 //!
 //! Reading needs no network; checking sends the names and versions of the
-//! dependencies, and nothing else, to those services.
+//! dependencies, and nothing else, to those services. [`sbom`] writes them
+//! as a software bill of materials (CycloneDX).
 
+pub mod sbom;
 pub mod scan;
 pub mod version;
 

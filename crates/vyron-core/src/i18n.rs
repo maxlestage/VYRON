@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 159],
+    pub commands: [&'static str; 160],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2942,6 +2942,14 @@ pub struct Strings {
     pub ws_a_disclosure: &'static str,
     /// Guide: Web Security Check.
     pub gi_web_security: &'static str,
+    /// Dependency Guardian: the button that writes the SBOM.
+    pub dg_sbom: &'static str,
+    /// Dependency Guardian: what the SBOM is.
+    pub dg_sbom_hint: &'static str,
+    /// Dependency Guardian: {} = file, {} components, {} vulnerabilities.
+    pub dg_sbom_written: &'static str,
+    /// Dependency Guardian: {} = file, {} components, written before any check.
+    pub dg_sbom_unchecked: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -3382,6 +3390,7 @@ pub static FR: Strings = Strings {
         "Git : voir les différences du fichier",
         "Code Timeline : l'historique du fichier",
         "Dependency Guardian : les dépendances du projet",
+        "Dependency Guardian : exporter le SBOM (CycloneDX)",
         "Code Radar : les TODO et les secrets du projet",
         "Project Graph : le graphe du projet",
         "Project Memory : la mémoire du projet",
@@ -4984,6 +4993,10 @@ Alt+Maj+glisser : sélection en colonne
     ws_c_disclosure: "Versions dévoilées",
     ws_a_disclosure: "Annoncer le serveur et sa version aide à trouver les failles connues de cette version. Masquez-les (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) et tenez-les à jour.",
     gi_web_security: "Web Security Check charge une fois l'adresse d'un site à vous, comme un navigateur, en suivant ses redirections : rien n'est envoyé d'autre qu'une visite ordinaire. Il vérifie HTTPS et la redirection depuis http://, HSTS et sa durée, la Content-Security-Policy et ses faiblesses (unsafe-inline, unsafe-eval, sources trop larges), la protection contre l'encadrement, nosniff, Referrer-Policy, Permissions-Policy, l'isolation entre fenêtres, CORS (une origine inconnue est-elle acceptée ?), les drapeaux Secure, HttpOnly et SameSite de chaque cookie et les versions que le serveur dévoile. Un score de A à F résume le tout, et la configuration qui corrige s'écrit pour nginx, Apache, Caddy, Express (helmet) ou un fichier _headers, prête à copier. L'IA explique ce que chaque problème expose et dans quel ordre corriger. Marche aussi sur localhost pendant le développement.",
+    dg_sbom: "Exporter le SBOM",
+    dg_sbom_hint: "Écrit sbom.cdx.json à la racine du projet : la nomenclature logicielle au format CycloneDX 1.6, chaque dépendance avec son package URL et, après une vérification, ses vulnérabilités connues. Lue par Dependency-Track, GitHub, GitLab ou Grype, et demandée par le Cyber Resilience Act européen.",
+    dg_sbom_written: "{} écrit : {} composants, {} vulnérabilités connues.",
+    dg_sbom_unchecked: "{} écrit : {} composants (vérifiez en ligne pour y ajouter les vulnérabilités).",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -5246,6 +5259,7 @@ pub static EN: Strings = Strings {
         "Git: Show File Changes",
         "Code Timeline: File History",
         "Dependency Guardian: Project Dependencies",
+        "Dependency Guardian: Export the SBOM (CycloneDX)",
         "Code Radar: TODOs and Secrets of the Project",
         "Project Graph: Graph of the Project",
         "Project Memory: Memory of the Project",
@@ -6848,6 +6862,10 @@ Escape: back to one caret",
     ws_c_disclosure: "Versions given away",
     ws_a_disclosure: "Announcing the server and its version helps find the known flaws of that version. Hide them (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) and keep them up to date.",
     gi_web_security: "Web Security Check loads the address of a site of yours once, as a browser would, following its redirects: nothing more than an ordinary visit is sent. It checks HTTPS and the redirect from http://, HSTS and its lifetime, the Content-Security-Policy and its weaknesses (unsafe-inline, unsafe-eval, sources too wide), framing protection, nosniff, Referrer-Policy, Permissions-Policy, isolation between windows, CORS (is an unknown origin let in?), the Secure, HttpOnly and SameSite flags of each cookie and the versions the server gives away. A score from A to F sums it up, and the configuration that fixes it is written for nginx, Apache, Caddy, Express (helmet) or a _headers file, ready to copy. The AI explains what each problem exposes and in which order to fix them. Works on localhost during development too.",
+    dg_sbom: "Export the SBOM",
+    dg_sbom_hint: "Writes sbom.cdx.json at the root of the project: the software bill of materials in CycloneDX 1.6, each dependency with its package URL and, after a check, its known vulnerabilities. Read by Dependency-Track, GitHub, GitLab or Grype, and asked for by the European Cyber Resilience Act.",
+    dg_sbom_written: "{} written: {} components, {} known vulnerabilities.",
+    dg_sbom_unchecked: "{} written: {} components (check online to add the vulnerabilities).",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -7110,6 +7128,7 @@ pub static ES: Strings = Strings {
         "Git: ver las diferencias del archivo",
         "Code Timeline: historial del archivo",
         "Dependency Guardian: dependencias del proyecto",
+        "Dependency Guardian: exportar el SBOM (CycloneDX)",
         "Code Radar: los TODO y los secretos del proyecto",
         "Project Graph: el grafo del proyecto",
         "Project Memory: la memoria del proyecto",
@@ -8712,6 +8731,10 @@ Esc: volver a un solo cursor",
     ws_c_disclosure: "Versiones reveladas",
     ws_a_disclosure: "Anunciar el servidor y su versión ayuda a encontrar los fallos conocidos de esa versión. Ocúltalos (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) y mantenlos al día.",
     gi_web_security: "Web Security Check carga una vez la dirección de un sitio tuyo, como un navegador, siguiendo sus redirecciones: no se envía nada más que una visita normal. Comprueba HTTPS y la redirección desde http://, HSTS y su duración, la Content-Security-Policy y sus debilidades (unsafe-inline, unsafe-eval, fuentes demasiado amplias), la protección contra el enmarcado, nosniff, Referrer-Policy, Permissions-Policy, el aislamiento entre ventanas, CORS (¿se acepta un origen desconocido?), los indicadores Secure, HttpOnly y SameSite de cada cookie y las versiones que revela el servidor. Una puntuación de A a F lo resume, y la configuración que lo corrige se escribe para nginx, Apache, Caddy, Express (helmet) o un archivo _headers, lista para copiar. La IA explica a qué expone cada problema y en qué orden corregirlo. También funciona en localhost durante el desarrollo.",
+    dg_sbom: "Exportar el SBOM",
+    dg_sbom_hint: "Escribe sbom.cdx.json en la raíz del proyecto: la lista de materiales de software en CycloneDX 1.6, cada dependencia con su package URL y, tras una comprobación, sus vulnerabilidades conocidas. La leen Dependency-Track, GitHub, GitLab o Grype, y la pide la Cyber Resilience Act europea.",
+    dg_sbom_written: "{} escrito: {} componentes, {} vulnerabilidades conocidas.",
+    dg_sbom_unchecked: "{} escrito: {} componentes (comprueba en línea para añadir las vulnerabilidades).",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",

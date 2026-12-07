@@ -2503,6 +2503,31 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
     h.get_by_value("0.9.2");
     h.get_by_value("Requests leaks a header");
     h.get_by_value("fixed in 2.32.0");
+    // The bill of materials, with the vulnerability found.
+    h.get_by_label(&format!("{}  Export the SBOM", vyron_ui::icons::SAVE))
+        .click();
+    h.run();
+    let bom: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("sbom.cdx.json")).unwrap()).unwrap();
+    assert_eq!(bom["bomFormat"], "CycloneDX");
+    let purls: Vec<&str> = bom["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["purl"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        purls,
+        [
+            "pkg:cargo/rand@0.8.5",
+            "pkg:cargo/serde@1.0.100",
+            "pkg:pypi/requests@2.31.0"
+        ]
+    );
+    assert_eq!(
+        bom["vulnerabilities"][0]["affects"][0]["ref"],
+        "pkg:pypi/requests@2.31.0"
+    );
     // Only the vulnerable one.
     // The filter comes before the chip of the row.
     h.get_all_by_label("Vulnerable").next().unwrap().click();

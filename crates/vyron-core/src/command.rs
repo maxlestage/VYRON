@@ -206,6 +206,9 @@ pub enum CommandId {
     /// Dependency Guardian: the dependencies of the project, and, when
     /// asked, their updates and known vulnerabilities.
     ShowDependencies,
+    /// Writes the software bill of materials of the project (CycloneDX): its
+    /// dependencies and, once checked, their known vulnerabilities.
+    ExportSbom,
     /// Code Radar: the TODO and FIXME of the project with their age, and the
     /// secrets forgotten in the code.
     ShowRadar,
@@ -358,7 +361,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 159] = [
+    pub const ALL: [CommandId; 160] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -452,6 +455,7 @@ impl CommandId {
         CommandId::GitDiff,
         CommandId::ShowTimeline,
         CommandId::ShowDependencies,
+        CommandId::ExportSbom,
         CommandId::ShowRadar,
         CommandId::ShowGraph,
         CommandId::ShowMemory,
@@ -616,6 +620,7 @@ impl CommandId {
             CommandId::GitDiff => "git.diff",
             CommandId::ShowTimeline => "file.timeline",
             CommandId::ShowDependencies => "project.dependencies",
+            CommandId::ExportSbom => "project.export_sbom",
             CommandId::ShowRadar => "project.radar",
             CommandId::ShowGraph => "project.graph",
             CommandId::ShowMemory => "project.memory",

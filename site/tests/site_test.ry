@@ -855,3 +855,8 @@ test "Web Security Check is in VYRON, on the news and the roadmap"
   assert(client.get("/es/exclusives").body.contains("una puntuación de A a F y la configuración lista para copiar") "Spanish, among the exclusives")
   assert(client.get("/en/faq").body.contains("Decoder and Web Security Check;") "the FAQ knows it")
 end
+
+test "the SBOM is on the roadmap and among the exclusives"
+  assert(client.get("/en/roadmap").body.contains("SBOM: the software bill of materials of the project in CycloneDX") "English, on the roadmap")
+  assert(client.get("/exclusives").body.contains("et le SBOM CycloneDX export") "French, among the exclusives")
+end

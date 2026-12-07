@@ -126,6 +126,59 @@ impl Workbench {
         self.guardian.checking = Some((rx, cancel));
     }
 
+    /// Writes the software bill of materials of the project
+    /// (`sbom.cdx.json`, CycloneDX), with the vulnerabilities of the last
+    /// check.
+    pub(crate) fn export_sbom(&mut self) {
+        let t = self.strings();
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let Some(root) = root else {
+            self.say(vyron_core::log::Level::Warn, t.dg_no_project.to_owned());
+            return;
+        };
+        if self.guardian.root.as_ref() != Some(&root) {
+            self.guardian.findings = None;
+            self.guardian.deps = vyron_deps::scan(&root);
+            self.guardian.root = Some(root.clone());
+        }
+        let g = &self.guardian;
+        let project = root.file_name().map_or_else(
+            || "project".to_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        let stamp = jiff::Timestamp::now()
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+        let text = vyron_deps::sbom::cyclonedx(
+            &project,
+            &root,
+            &g.deps,
+            g.findings.as_ref(),
+            &stamp,
+            env!("CARGO_PKG_VERSION"),
+        );
+        let components = serde_json::from_str::<serde_json::Value>(&text)
+            .ok()
+            .map(|b| {
+                let count = |k: &str| b[k].as_array().map_or(0, Vec::len);
+                (count("components"), count("vulnerabilities"))
+            })
+            .unwrap_or_default();
+        let file = "sbom.cdx.json";
+        match std::fs::write(root.join(file), text) {
+            Ok(()) => {
+                let message = if g.findings.is_some() {
+                    fill(t.dg_sbom_written, &[&file, &components.0, &components.1])
+                } else {
+                    fill(t.dg_sbom_unchecked, &[&file, &components.0])
+                };
+                self.say(vyron_core::log::Level::Info, message);
+                self.refresh_explorer();
+            }
+            Err(e) => self.say(vyron_core::log::Level::Error, format!("{file}: {e}")),
+        }
+    }
+
     /// Takes the findings of the check.
     pub(crate) fn guardian_poll(&mut self) {
         if let Some((rx, _)) = &self.guardian.checking
@@ -166,6 +219,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let mut check = false;
     let mut stop = false;
     let mut reload = false;
+    let mut sbom = false;
     let mut goto: Option<(PathBuf, usize)> = None;
     let mut url: Option<String> = None;
     let screen = ctx.content_rect();
@@ -249,6 +303,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         {
                             check = true;
                         }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui
+                                .button(format!("{}  {}", icons::SAVE, t.dg_sbom))
+                                .on_hover_text(t.dg_sbom_hint)
+                                .clicked()
+                            {
+                                sbom = true;
+                            }
+                        });
                         if let Some(f) = &g.findings {
                             let count =
                                 |s: State| g.deps.iter().filter(|d| state(d, f) == s).count();
@@ -346,6 +409,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     }
     if check {
         wb.check_dependencies();
+    }
+    if sbom {
+        wb.export_sbom();
     }
     if stop && let Some((_, cancel)) = &wb.guardian.checking {
         cancel.store(true, Ordering::Relaxed);
