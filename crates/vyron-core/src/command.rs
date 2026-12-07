@@ -472,6 +472,10 @@ pub enum CommandId {
     ToggleFocus,
     /// Shows the Markdown document beside its text, laid out as it will read.
     MarkdownPreview,
+    /// Serves the project on this computer and opens the page of the file in the browser,\nreloaded as it is written.
+    LivePreview,
+    /// Stops the Live Preview.
+    StopLivePreview,
     /// Take a break now.
     TakeBreak,
     /// Opens the guide: every feature explained, and every shortcut.
@@ -484,7 +488,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 220] = [
+    pub const ALL: [CommandId; 222] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -701,6 +705,8 @@ impl CommandId {
         CommandId::RestartLanguageServer,
         CommandId::ToggleFocus,
         CommandId::MarkdownPreview,
+        CommandId::LivePreview,
+        CommandId::StopLivePreview,
         CommandId::TakeBreak,
         CommandId::ShowGuide,
         CommandId::ShowShortcuts,
@@ -941,6 +947,8 @@ impl CommandId {
             CommandId::RestartLanguageServer => "lsp.restart",
             CommandId::ToggleFocus => "view.focus",
             CommandId::MarkdownPreview => "view.markdown_preview",
+            CommandId::LivePreview => "view.live_preview",
+            CommandId::StopLivePreview => "view.stop_live_preview",
             CommandId::TakeBreak => "comfort.break",
             CommandId::ShowGuide => "help.guide",
             CommandId::ShowShortcuts => "help.shortcuts",

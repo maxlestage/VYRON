@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 220],
+    pub commands: [&'static str; 222],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -828,6 +828,20 @@ pub struct Strings {
     pub nb_code_hint: &'static str,
     /// Hint (and accessible name) of a text cell of a notebook being written.
     pub nb_text_hint: &'static str,
+    /// Said when the Live Preview opens a page: its address.
+    pub live_started: &'static str,
+    /// Said when the Live Preview stops.
+    pub live_stopped: &'static str,
+    /// The Live Preview could not start; the reason.
+    pub live_failed: &'static str,
+    /// The Live Preview needs a folder or a saved file.
+    pub live_no_folder: &'static str,
+    /// Stop asked while no Live Preview runs.
+    pub live_not_running: &'static str,
+    /// The status bar item of the Live Preview: its port.
+    pub live_status: &'static str,
+    /// Hover text of the status bar item: folder, address, pages listening.
+    pub live_status_help: &'static str,
     /// See the file's diff.
     pub hunk_diff: &'static str,
     /// Keys of the changes.
@@ -5331,6 +5345,8 @@ pub static FR: Strings = Strings {
         "Redémarrer les serveurs de langage",
         "Mode concentration",
         "Aperçu Markdown",
+        "Aperçu web en direct",
+        "Arrêter l'aperçu web",
         "Faire une pause",
         "Ouvrir le guide",
         "Tous les raccourcis clavier",
@@ -5771,6 +5787,13 @@ Un clic sur un fichier montre ses différences ; un double clic l'ouvre. Dans l'
     nb_wait: "Attendez la fin de l'exécution pour changer les cellules.",
     nb_code_hint: "Code Python",
     nb_text_hint: "Texte en Markdown",
+    live_started: "Aperçu web : {}",
+    live_stopped: "Aperçu web arrêté.",
+    live_failed: "L'aperçu web n'a pas pu démarrer : {}",
+    live_no_folder: "Ouvrez un dossier, ou enregistrez le fichier, pour l'aperçu web.",
+    live_not_running: "Aucun aperçu web ne tourne.",
+    live_status: "En direct :{}",
+    live_status_help: "Aperçu web de {} sur {} · pages ouvertes : {}\nClic : ouvrir dans le navigateur · clic droit : arrêter",
     hunk_diff: "Toutes les différences du fichier",
     hunk_keys: "Alt+F5 / Alt+Maj+F5 : changement suivant / précédent",
     gutter_help: "Changé depuis la dernière validation : cliquez pour voir et annuler",
@@ -8171,6 +8194,8 @@ pub static EN: Strings = Strings {
         "Restart Language Servers",
         "Focus Mode",
         "Markdown Preview",
+        "Live Preview",
+        "Stop Live Preview",
         "Take a Break",
         "Open Guide",
         "Every Keyboard Shortcut",
@@ -8611,6 +8636,13 @@ A click on a file shows its differences; a double click opens it. In the editor,
     nb_wait: "Wait for the run to end to change the cells.",
     nb_code_hint: "Python code",
     nb_text_hint: "Markdown text",
+    live_started: "Live Preview: {}",
+    live_stopped: "Live Preview stopped.",
+    live_failed: "Live Preview could not start: {}",
+    live_no_folder: "Open a folder, or save the file, for the Live Preview.",
+    live_not_running: "No Live Preview is running.",
+    live_status: "Live :{}",
+    live_status_help: "Live Preview of {} at {} · pages open: {}\nClick: open in the browser · right click: stop",
     hunk_diff: "All Changes in File",
     hunk_keys: "Alt+F5 / Alt+Shift+F5: next / previous change",
     gutter_help: "Changed since the last commit: click to see and revert",
@@ -11011,6 +11043,8 @@ pub static ES: Strings = Strings {
         "Reiniciar los servidores de lenguaje",
         "Modo concentración",
         "Vista previa de Markdown",
+        "Vista previa web en vivo",
+        "Detener la vista previa web",
         "Tomar una pausa",
         "Abrir la guía",
         "Todos los atajos de teclado",
@@ -11451,6 +11485,13 @@ Un clic en un archivo muestra sus diferencias; un doble clic lo abre. En el edit
     nb_wait: "Espera a que termine la ejecución para cambiar las celdas.",
     nb_code_hint: "Código Python",
     nb_text_hint: "Texto en Markdown",
+    live_started: "Vista previa web: {}",
+    live_stopped: "Vista previa web detenida.",
+    live_failed: "La vista previa web no pudo arrancar: {}",
+    live_no_folder: "Abre una carpeta, o guarda el archivo, para la vista previa web.",
+    live_not_running: "No hay ninguna vista previa web en marcha.",
+    live_status: "En vivo :{}",
+    live_status_help: "Vista previa web de {} en {} · páginas abiertas: {}\nClic: abrir en el navegador · clic derecho: detener",
     hunk_diff: "Todas las diferencias del archivo",
     hunk_keys: "Alt+F5 / Alt+Mayús+F5: cambio siguiente / anterior",
     gutter_help: "Cambiado desde la última confirmación: haz clic para ver y deshacer",

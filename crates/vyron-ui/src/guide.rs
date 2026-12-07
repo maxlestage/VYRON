@@ -454,6 +454,8 @@ const TOPICS: &[Topic] = &[
             C::FocusLeftSide,
             C::FocusRightSide,
             C::MarkdownPreview,
+            C::LivePreview,
+            C::StopLivePreview,
             C::TakeBreak,
             C::ToggleTheme,
             C::ZoomIn,

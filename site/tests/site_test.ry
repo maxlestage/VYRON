@@ -1118,3 +1118,9 @@ test "the notebooks are in the news, in three languages"
   assert(client.get("/en/").body.contains("Jupyter notebooks") "English")
   assert(client.get("/es/").body.contains("Los notebooks de Jupyter") "Spanish")
 end
+
+test "the live preview is in the news, in three languages"
+  assert(client.get("/").body.contains("Aperçu web en direct") "French")
+  assert(client.get("/en/").body.contains("Live Preview") "English")
+  assert(client.get("/es/").body.contains("Vista previa web en vivo") "Spanish")
+end

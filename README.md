@@ -175,6 +175,10 @@ VYRON reads JSON itself, with nothing to install. A file crammed on one line (an
 
 A Jupyter notebook (`.ipynb`) opens as cells, not as JSON: the texts drawn in Markdown, the code in color. **Run All**, or `Shift+Enter` in a cell (it runs and goes to the next, a new one at the end), `Ctrl+Enter` (it runs and stays). The Python of the project runs it — its `.venv`, `venv` or `env`, otherwise the one of the system — started at the first run and kept between cells, so the variables stay. What it prints, the value of the last line, the errors with the line of the cell, and the charts of matplotlib as images. **Stop** ends a cell that never ends (the variables are lost). Add, move, delete a cell, turn code into text and back; a double click writes a text, `Escape` shows it again. The file is written as Jupyter writes it (outputs and numbers included, the keys in order), so it opens again in Jupyter or on GitHub; **JSON** shows the file itself.
 
+### Live Preview
+
+*View › Live Preview* (or the globe at the top right of an HTML file) serves the project on this computer and opens the page in the browser, at `http://127.0.0.1:5500/`. The page **follows what you type**, before you save: it reloads when the text rests. A style sheet changed is swapped in place, without reloading the page (the form being filled and the scroll stay). Files changed by other programs — a build, a formatter — reload the page too. A folder without `index.html` lists its files. The item *Live :5500* of the status bar opens the page again; a right click (or *Stop Live Preview*) stops it. The server answers only to this computer, under the names `127.0.0.1` and `localhost`, and never serves a file outside its folder.
+
 ### Extensions
 
 - **The Extensions view** (the puzzle piece icon, or *Tools › Extensions*): those installed, each with its permissions, a switch to enable it and a button to uninstall it; then the catalog that comes with VYRON (identifier case, Base64 / URL / HTML, text statistics), installed in one click, without a network.

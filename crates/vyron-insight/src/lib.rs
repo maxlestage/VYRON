@@ -78,6 +78,7 @@ pub mod hotspots;
 pub mod http;
 pub mod journal;
 pub mod knowledge;
+pub mod live;
 pub mod logs;
 pub mod memory;
 pub mod ml_data;

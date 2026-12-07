@@ -256,6 +256,8 @@ pub struct Workbench {
     pub data_viewer: crate::data_viewer::DataViewerState,
     /// The notebooks open, by document.
     pub(crate) notebooks: std::collections::HashMap<u64, crate::notebook::NotebookView>,
+    /// The Live Preview, while it runs.
+    pub(crate) live: Option<crate::live::Live>,
     /// The Env Inspector.
     pub env_inspector: crate::env_inspector::EnvInspectorState,
     /// The Work Journal.
@@ -452,6 +454,7 @@ impl Workbench {
             log_lens: Default::default(),
             data_viewer: Default::default(),
             notebooks: Default::default(),
+            live: None,
             env_inspector: Default::default(),
             work_journal: Default::default(),
             playground: Default::default(),
@@ -1262,6 +1265,8 @@ impl Workbench {
                     Ok(()) => {
                         if self.docs[i].buffer.version() == version {
                             self.docs[i].buffer.mark_saved();
+                            // Written as typed: the pages read the file again.
+                            self.live_saved(i);
                         }
                         self.stamp(document, &path);
                         self.memory_saved(i);
@@ -1870,6 +1875,8 @@ impl Workbench {
                     self.say(Level::Info, t.preview_markdown_only.to_owned());
                 }
             }
+            CommandId::LivePreview => self.live_preview(),
+            CommandId::StopLivePreview => self.live_stop(),
             CommandId::TakeBreak => self.start_break(),
             CommandId::About => self.about = true,
             CommandId::ShowGuide => {
@@ -2011,6 +2018,7 @@ impl Workbench {
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.notebook_tick(&ctx);
+        self.live_tick(&ctx);
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.macro_tick(&ctx);

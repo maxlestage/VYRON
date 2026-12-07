@@ -6826,10 +6826,11 @@ fn a_notebook_shows_its_cells_runs_them_and_saves() {
     h.get_by_label_contains("Run All").click();
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(30)
-        && h.query_by_label_contains("42").is_none()
+        && (h.query_by_label_contains("42").is_none() || h.query_by_label("[1]").is_none())
     {
         std::thread::sleep(std::time::Duration::from_millis(50));
-        h.run();
+        // A step, not a run: the spinner turns while Python works.
+        h.step();
     }
     assert!(h.query_by_label_contains("42").is_some(), "the cell ran");
     h.state_mut().run(CommandId::Save);
@@ -6840,4 +6841,57 @@ fn a_notebook_shows_its_cells_runs_them_and_saves() {
     assert_eq!(code["execution_count"], 1);
     assert_eq!(code["outputs"][0]["output_type"], "stream");
     assert_eq!(code["outputs"][0]["text"][0], "42\n");
+}
+
+#[test]
+fn the_live_preview_serves_the_page_as_it_is_typed() {
+    let dir = temp("live-preview");
+    let page = dir.join("index.html");
+    std::fs::write(&page, "<html><body><h1>Nora</h1>\n</body></html>\n").unwrap();
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut()
+        .open_path(std::fs::canonicalize(&page).unwrap());
+    settle(&mut h);
+    h.state_mut().run(CommandId::LivePreview);
+    settle(&mut h);
+    let said = h.state().message().unwrap().text.clone();
+    let url = said
+        .split_whitespace()
+        .find(|w| w.starts_with("http://127.0.0.1:"))
+        .unwrap_or_else(|| panic!("{said}"))
+        .to_owned();
+    let get = |url: &str| -> String {
+        use std::io::{Read, Write};
+        let rest = url.trim_start_matches("http://");
+        let (host, path) = rest.split_once('/').unwrap();
+        let mut s = std::net::TcpStream::connect(host).unwrap();
+        write!(
+            s,
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut text = String::new();
+        s.read_to_string(&mut text).unwrap();
+        text
+    };
+    let first = get(&url);
+    assert!(first.contains("<h1>Nora</h1>"), "{first}");
+    assert!(
+        first.contains("/__vyron/live"),
+        "the page listens for changes"
+    );
+    // Typed, not saved: the page has it.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("<p>Petit</p>".into()));
+    let start = std::time::Instant::now();
+    while !get(&url).contains("<p>Petit</p>") {
+        assert!(start.elapsed().as_secs() < 10, "the page follows the text");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.step();
+    }
+    assert!(!std::fs::read_to_string(&page).unwrap().contains("Petit"));
+    h.state_mut().run(CommandId::StopLivePreview);
+    settle(&mut h);
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("stopped"), "{said}");
 }

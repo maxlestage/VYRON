@@ -509,6 +509,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         for c in [
             CommandId::ToggleFocus,
             CommandId::MarkdownPreview,
+            CommandId::LivePreview,
             CommandId::TakeBreak,
         ] {
             item(ui, wb, t, c);
@@ -897,6 +898,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     crate::lsp::show_problems(wb);
                 }
                 crate::lsp::status_item(wb, ui, t, colors);
+                crate::live::status_item(wb, ui, t, colors);
                 if wb.macros.is_recording() {
                     let r = ui
                         .add(
@@ -2911,8 +2913,9 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         wb.focus_editor = true;
         return;
     }
+    let language = doc.language;
     // The preview of Markdown, one click away.
-    if doc.language == Language::Markdown {
+    if language == Language::Markdown {
         let t = wb.strings();
         let open = wb.preview.open;
         let name = t.command(CommandId::MarkdownPreview);
@@ -2927,6 +2930,20 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
             .clicked()
         {
             wb.queue.push(CommandId::MarkdownPreview);
+        }
+    }
+    // A web page: the Live Preview, one click away too.
+    if language == Language::Html {
+        let t = wb.strings();
+        let on = wb.live.is_some();
+        let name = t.command(CommandId::LivePreview);
+        let spot = Rect::from_center_size(pos2(rect.right() - 20.0, y), vec2(22.0, 22.0));
+        let mut b = ui.new_child(egui::UiBuilder::new().max_rect(spot));
+        if icon_button(&mut b, icons::GLOBE, name, 22.0, on, colors)
+            .on_hover_text(name)
+            .clicked()
+        {
+            wb.queue.push(CommandId::LivePreview);
         }
     }
 }
