@@ -394,6 +394,10 @@ pub enum CommandId {
     GitPull,
     /// Sends the commits of the branch.
     GitPush,
+    /// Puts the changes aside (git stash): the files go back to the last commit.
+    GitStash,
+    /// Lists the changes put aside, to bring one back.
+    GitStashes,
     /// Shows the extensions in the left sidebar: those installed and the
     /// catalog.
     ShowExtensions,
@@ -488,7 +492,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 222] = [
+    pub const ALL: [CommandId; 224] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -668,6 +672,8 @@ impl CommandId {
         CommandId::GitFetch,
         CommandId::GitPull,
         CommandId::GitPush,
+        CommandId::GitStash,
+        CommandId::GitStashes,
         CommandId::ShowExtensions,
         CommandId::InstallExtension,
         CommandId::ToggleNeovim,
@@ -910,6 +916,8 @@ impl CommandId {
             CommandId::GitFetch => "git.fetch",
             CommandId::GitPull => "git.pull",
             CommandId::GitPush => "git.push",
+            CommandId::GitStash => "git.stash",
+            CommandId::GitStashes => "git.stashes",
             CommandId::ShowExtensions => "extensions.show",
             CommandId::InstallExtension => "extensions.install_folder",
             CommandId::ToggleNeovim => "view.neovim",

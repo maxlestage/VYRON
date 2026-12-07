@@ -57,6 +57,12 @@ impl Workbench {
         }
     }
 
+    /// Looks at the files again at the next frame: git may have changed
+    /// them.
+    pub(crate) fn check_disk_soon(&mut self) {
+        self.disk.checked = f64::NEG_INFINITY;
+    }
+
     /// Every few seconds, and when the window comes back: what changed.
     pub(crate) fn check_disk(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);

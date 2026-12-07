@@ -868,6 +868,161 @@ impl Repo {
     }
 }
 
+/// Changes put aside with `git stash`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stash {
+    /// Its place in the list: 0 is the last one put aside.
+    pub index: usize,
+    /// The commit that keeps it, to know it again after the list moves.
+    pub hash: String,
+    /// What it was called, or git's own words ("WIP on main: 1a2b3c Fix").
+    pub message: String,
+    /// The branch it was made on.
+    pub branch: Option<String>,
+    /// When it was made, in seconds since 1970.
+    pub time: i64,
+}
+
+impl Stash {
+    /// `stash@{n}`, as git names it.
+    pub fn name(&self) -> String {
+        format!("stash@{{{}}}", self.index)
+    }
+}
+
+/// Reads `git stash list --format=%gd%x1f%H%x1f%ct%x1f%gs`.
+pub fn parse_stashes(text: &str) -> Vec<Stash> {
+    text.lines()
+        .filter_map(|line| {
+            let mut f = line.split('\x1f');
+            let name = f.next()?;
+            let index = name
+                .strip_prefix("stash@{")?
+                .strip_suffix('}')?
+                .parse()
+                .ok()?;
+            let hash = f.next()?.to_owned();
+            let time = f.next()?.parse().unwrap_or(0);
+            let subject = f.next().unwrap_or("");
+            // "On main: message", or "WIP on main: 1a2b3c subject".
+            let (branch, message) = match subject.split_once(": ") {
+                Some((head, rest)) => {
+                    let branch = head
+                        .strip_prefix("WIP on ")
+                        .or_else(|| head.strip_prefix("On "))
+                        .filter(|b| *b != "(no branch)")
+                        .map(str::to_owned);
+                    let message = if head.starts_with("WIP on ") {
+                        subject.to_owned()
+                    } else {
+                        rest.to_owned()
+                    };
+                    (branch, message)
+                }
+                None => (None, subject.to_owned()),
+            };
+            Some(Stash {
+                index,
+                hash,
+                message,
+                branch,
+                time,
+            })
+        })
+        .collect()
+}
+
+/// What `git stash` said when there was nothing to put aside.
+const NOTHING_TO_STASH: &str = "No local changes to save";
+
+impl Repo {
+    /// The changes put aside, the last one first.
+    pub fn stashes(&self) -> Result<Vec<Stash>, GitError> {
+        let mut c = self.command();
+        c.args(["stash", "list", "--format=%gd%x1f%H%x1f%ct%x1f%gs"]);
+        let out = run(c)?;
+        Ok(parse_stashes(&String::from_utf8_lossy(&out.stdout)))
+    }
+
+    /// Puts the changes aside, the new files too when `untracked`; the
+    /// working tree is then as at the last commit. Returns false when there
+    /// was nothing to put aside.
+    pub fn stash_push(&self, message: &str, untracked: bool) -> Result<bool, GitError> {
+        let mut c = self.command();
+        c.args(["stash", "push"]);
+        if untracked {
+            c.arg("--include-untracked");
+        }
+        if !message.trim().is_empty() {
+            c.args(["--message", message.trim()]);
+        }
+        let out = run(c)?;
+        let said = String::from_utf8_lossy(&out.stdout);
+        Ok(!said.contains(NOTHING_TO_STASH))
+    }
+
+    /// Puts the changes of a stash back in the working tree, and forgets
+    /// it when `drop` (`git stash pop`). The stash is named by its commit,
+    /// so that another one put aside meanwhile is not taken instead.
+    pub fn stash_apply(&self, stash: &Stash, drop: bool) -> Result<(), GitError> {
+        self.check_stash(stash)?;
+        let mut c = self.command();
+        c.args(["stash", if drop { "pop" } else { "apply" }, &stash.name()]);
+        run(c).map(|_| ())
+    }
+
+    /// Forgets a stash.
+    pub fn stash_drop(&self, stash: &Stash) -> Result<(), GitError> {
+        self.check_stash(stash)?;
+        let mut c = self.command();
+        c.args(["stash", "drop", &stash.name()]);
+        run(c).map(|_| ())
+    }
+
+    /// The files a stash changes, with their letter (M, A, D…), the new
+    /// files it keeps included.
+    pub fn stash_files(&self, stash: &Stash) -> Vec<(char, PathBuf)> {
+        let read = |untracked: bool| -> Option<Vec<(char, PathBuf)>> {
+            let mut c = self.command();
+            c.args(["stash", "show", "--name-status", "-z"]);
+            if untracked {
+                c.arg("--include-untracked");
+            }
+            c.arg(&stash.hash);
+            let out = run(c).ok()?;
+            let text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let mut fields = text.split('\0').filter(|f| !f.is_empty());
+            let mut files = Vec::new();
+            while let Some(code) = fields.next() {
+                let letter = code.chars().next().unwrap_or('M');
+                // A rename or a copy names the file before, then after.
+                if matches!(letter, 'R' | 'C') {
+                    fields.next();
+                }
+                if let Some(path) = fields.next() {
+                    files.push((letter, PathBuf::from(path)));
+                }
+            }
+            Some(files)
+        };
+        // `--include-untracked` came with git 2.32.
+        read(true).or_else(|| read(false)).unwrap_or_default()
+    }
+
+    /// The stash is still at its place in the list.
+    fn check_stash(&self, stash: &Stash) -> Result<(), GitError> {
+        let now = self.stashes()?;
+        if now
+            .iter()
+            .any(|s| s.index == stash.index && s.hash == stash.hash)
+        {
+            Ok(())
+        } else {
+            Err(GitError::Failed(format!("{} has moved", stash.name())))
+        }
+    }
+}
+
 /// Reads `git status --porcelain=v2 --branch -z`.
 fn parse_status(text: &str) -> Status {
     let mut status = Status::default();
@@ -1129,6 +1284,84 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
             ])
             .args(args);
         last_line(&run(c).unwrap())
+    }
+
+    #[test]
+    fn reads_the_stashes() {
+        let text = "stash@{0}\x1fa1b2\x1f1764950400\x1fOn main: half a login page\n\
+stash@{1}\x1fc3d4\x1f1764864000\x1fWIP on fix: 9f8e7d6 Fix the parser\n\
+stash@{2}\x1fe5f6\x1f1764777600\x1fOn (no branch): detached\n\
+garbage\n";
+        let list = parse_stashes(text);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].message, "half a login page");
+        assert_eq!(list[0].branch.as_deref(), Some("main"));
+        assert_eq!(list[1].message, "WIP on fix: 9f8e7d6 Fix the parser");
+        assert_eq!(list[1].branch.as_deref(), Some("fix"));
+        assert_eq!(list[1].name(), "stash@{1}");
+        assert_eq!(list[2].branch, None);
+        assert_eq!(list[2].time, 1_764_777_600);
+    }
+
+    #[test]
+    fn changes_are_put_aside_and_back() {
+        if !available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-git-stash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        init(&dir).unwrap();
+        let repo = Repo::discover(&dir).unwrap();
+        for (k, v) in [
+            ("user.name", "Test"),
+            ("user.email", "test@example.com"),
+            ("commit.gpgsign", "false"),
+        ] {
+            git_in(repo.root(), &["config", k, v]);
+        }
+        std::fs::write(repo.root().join("a.txt"), "one\n").unwrap();
+        repo.stage_all().unwrap();
+        repo.commit("first", false).unwrap();
+        assert!(!repo.stash_push("", true).unwrap(), "nothing to put aside");
+        assert!(repo.stashes().unwrap().is_empty());
+
+        std::fs::write(repo.root().join("a.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(repo.root().join("new.txt"), "new\n").unwrap();
+        assert!(repo.stash_push("half done", true).unwrap());
+        assert!(repo.status().unwrap().files.is_empty(), "clean again");
+        std::fs::write(repo.root().join("a.txt"), "zero\none\n").unwrap();
+        assert!(repo.stash_push("", false).unwrap());
+        let list = repo.stashes().unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(list[0].message.starts_with("WIP on "));
+        assert_eq!(list[1].message, "half done");
+        let mut files = repo.stash_files(&list[1]);
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                ('A', PathBuf::from("new.txt")),
+                ('M', PathBuf::from("a.txt"))
+            ]
+        );
+
+        // The list moved: the old name of a stash is refused.
+        repo.stash_drop(&list[0]).unwrap();
+        assert!(repo.stash_apply(&list[1], true).is_err());
+        let list = repo.stashes().unwrap();
+        repo.stash_apply(&list[0], false).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(repo.root().join("a.txt")).unwrap(),
+            "one\ntwo\n"
+        );
+        assert!(repo.root().join("new.txt").exists());
+        assert_eq!(repo.stashes().unwrap().len(), 1, "applied, kept");
+        repo.discard(&[PathBuf::from("a.txt")]).unwrap();
+        std::fs::remove_file(repo.root().join("new.txt")).unwrap();
+        repo.stash_apply(&list[0], true).unwrap();
+        assert!(repo.stashes().unwrap().is_empty(), "popped");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -1493,6 +1493,8 @@ impl Workbench {
             CommandId::GitStageAll => self.git_stage_all(),
             CommandId::GitRefresh => self.git_refresh(),
             CommandId::GitSwitchBranch => self.git_branches(),
+            CommandId::GitStash => self.git_stash_ask(),
+            CommandId::GitStashes => self.git_stash_list(),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),

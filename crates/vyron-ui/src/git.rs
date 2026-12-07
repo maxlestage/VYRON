@@ -22,7 +22,7 @@ const ARROW_UP: &str = "\u{EAA1}";
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::project::Job;
-use vyron_git::{Change, DiffLine, GitError, Hunk, HunkKind, Repo, Status};
+use vyron_git::{Change, DiffLine, GitError, Hunk, HunkKind, Repo, Stash, Status};
 
 /// How often the state is read again while the window has the focus.
 const REFRESH_EVERY: f64 = 4.0;
@@ -64,6 +64,8 @@ struct Refreshed {
     status: Result<Status, GitError>,
     /// The text at the last commit of the files asked for.
     heads: Vec<(PathBuf, Option<String>, Option<vyron_git::Blame>)>,
+    /// The changes put aside.
+    stashes: Vec<Stash>,
 }
 
 /// The Git side of the workbench.
@@ -102,6 +104,12 @@ pub struct GitState {
     pub reload: Option<PathBuf>,
     /// The branches, read when the palette lists them.
     pub branches: Vec<vyron_git::Branch>,
+    /// The changes put aside, the last one first.
+    pub stashes: Vec<Stash>,
+    /// The files of each stash, by its commit, read when first shown.
+    stash_files: HashMap<String, Vec<(char, PathBuf)>>,
+    /// The stash whose deletion awaits a second click, by its commit.
+    pub confirm_drop: Option<String>,
     /// The text at the last commit of the file whose differences are shown.
     diff_head: Option<(PathBuf, Option<String>, String)>,
 }
@@ -360,6 +368,7 @@ impl Workbench {
                         repo: None,
                         status: Err(GitError::Missing(String::new())),
                         heads: Vec::new(),
+                        stashes: Vec::new(),
                     };
                 }
                 let Some(repo) = Repo::discover(&folder) else {
@@ -372,6 +381,7 @@ impl Workbench {
                         repo: None,
                         status,
                         heads: Vec::new(),
+                        stashes: Vec::new(),
                     };
                 };
                 let status = repo.status();
@@ -385,10 +395,12 @@ impl Workbench {
                         (p, text, blame)
                     })
                     .collect();
+                let stashes = repo.stashes().unwrap_or_default();
                 Refreshed {
                     repo: Some(repo),
                     status,
                     heads,
+                    stashes,
                 }
             },
             wake,
@@ -414,6 +426,8 @@ impl Workbench {
                 }
             }
             self.git.stale = true;
+            // A pull, a stash, a switch of branch changed files.
+            self.check_disk_soon();
             if let Some(path) = self.git.reload.take() {
                 self.reload_from_disk(&path);
             }
@@ -425,6 +439,7 @@ impl Workbench {
             return;
         };
         self.git.job = None;
+        self.git.stashes = r.stashes;
         match r.status {
             Err(GitError::Missing(_)) => {
                 self.git.available = Some(false);
@@ -695,6 +710,140 @@ impl Workbench {
                 other => other,
             })
         });
+    }
+
+    /// Asks a name for the changes to put aside, in the palette.
+    pub(crate) fn git_stash_ask(&mut self) {
+        if self.git_repo_or_say().is_some() {
+            self.open_palette(crate::palette::Mode::Stash);
+        }
+    }
+
+    /// Puts the changes aside (`git stash`), the new files too when
+    /// `untracked`. What is not saved yet would stay in the editor over
+    /// files gone back to the last commit: it is saved first, or nothing
+    /// is done.
+    pub(crate) fn git_stash_save(&mut self, message: String, untracked: bool) {
+        let Some(repo) = self.git_repo_or_say() else {
+            return;
+        };
+        let t = self.strings();
+        let unsaved: Vec<String> = self
+            .docs
+            .iter()
+            .filter(|d| d.is_dirty() && d.path.as_ref().is_some_and(|p| p.starts_with(repo.root())))
+            .map(|d| d.title())
+            .collect();
+        if !unsaved.is_empty() {
+            self.say(
+                Level::Warn,
+                fill(t.git_stash_unsaved, &[&unsaved.join(", ")]),
+            );
+            return;
+        }
+        self.git_action(move |r| {
+            Ok(if r.stash_push(&message, untracked)? {
+                let name = if message.trim().is_empty() {
+                    "stash@{0}"
+                } else {
+                    message.trim()
+                };
+                fill(t.git_stash_saved, &[&name])
+            } else {
+                t.git_stash_nothing.to_owned()
+            })
+        });
+    }
+
+    /// Lists the changes put aside in the palette, to apply one again.
+    pub(crate) fn git_stash_list(&mut self) {
+        use crate::palette::Mode;
+        if self
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Stashes)
+        {
+            self.palette = None;
+            return;
+        }
+        let Some(repo) = self.git_repo_or_say() else {
+            return;
+        };
+        match repo.stashes() {
+            Ok(list) => self.git.stashes = list,
+            Err(e) => {
+                let t = self.strings();
+                self.say(Level::Error, fill(t.git_failed, &[&e]));
+                return;
+            }
+        }
+        if self.git.stashes.is_empty() {
+            let t = self.strings();
+            self.say(Level::Info, t.git_stashes_none.to_owned());
+            return;
+        }
+        self.open_palette(Mode::Stashes);
+    }
+
+    /// Applies a stash again, and takes it off the list when `drop`.
+    pub(crate) fn git_stash_apply(&mut self, index: usize, drop: bool) {
+        let Some(stash) = self.git.stashes.get(index).cloned() else {
+            return;
+        };
+        let t = self.strings();
+        // Git would put back the new files, then stop at a file changed
+        // here too, half done: asked before.
+        let files = self.git_stash_files(index);
+        let busy: Vec<String> = self
+            .git
+            .status
+            .iter()
+            .flat_map(|s| &s.files)
+            .filter(|f| files.iter().any(|(_, p)| *p == f.path))
+            .map(|f| f.path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        if !busy.is_empty() {
+            self.say(Level::Warn, fill(t.git_stash_busy, &[&busy.join(", ")]));
+            return;
+        }
+        let done = if drop {
+            t.git_stash_popped
+        } else {
+            t.git_stash_applied
+        };
+        self.git_action(move |r| {
+            r.stash_apply(&stash, drop)
+                .map(|_| fill(done, &[&stash.message]))
+        });
+    }
+
+    /// Deletes a stash, once the second click confirms it.
+    pub(crate) fn git_stash_drop(&mut self, index: usize) {
+        let Some(stash) = self.git.stashes.get(index).cloned() else {
+            return;
+        };
+        if self.git.confirm_drop.as_ref() != Some(&stash.hash) {
+            self.git.confirm_drop = Some(stash.hash);
+            return;
+        }
+        self.git.confirm_drop = None;
+        let t = self.strings();
+        self.git_action(move |r| {
+            r.stash_drop(&stash)
+                .map(|_| fill(t.git_stash_dropped, &[&stash.message]))
+        });
+    }
+
+    /// The files a stash changes, read once.
+    fn git_stash_files(&mut self, index: usize) -> Vec<(char, PathBuf)> {
+        let (Some(stash), Some(repo)) = (self.git.stashes.get(index), &self.git.repo) else {
+            return Vec::new();
+        };
+        self.git
+            .stash_files
+            .entry(stash.hash.clone())
+            .or_insert_with(|| repo.stash_files(stash))
+            .clone()
     }
 
     /// Makes the folder a repository.
@@ -987,7 +1136,12 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             RichText::new(format!("{}  {label}", icons::CHECK)).color(colors.accent_text),
         )
         .fill(colors.accent)
-        .min_size(vec2(ui.available_width() - 34.0, 28.0));
+        // Room left for the button of the assistant, and the space before
+        // it: a pixel more and the panel would grow at each frame.
+        .min_size(vec2(
+            ui.available_width() - 28.0 - ui.spacing().item_spacing.x - 1.0,
+            28.0,
+        ));
         let help = if staged.is_empty() {
             t.git_commit_all_help
         } else {
@@ -1027,6 +1181,10 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             ui.label(RichText::new(icons::PASS).size(28.0).color(colors.success));
             explain(ui, t.git_clean);
         });
+        ui.add_space(12.0);
+        ScrollArea::vertical()
+            .id_salt("vyron-git-stashes")
+            .show(ui, |ui| stashes(wb, ui, t, colors));
         return;
     }
 
@@ -1040,6 +1198,16 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if small_button(ui, icons::REMOVE, t.git_unstage_all, colors) {
                             actions.push((PathBuf::new(), FileAction::Unstage));
+                        }
+                        if unstaged.is_empty()
+                            && small_button(
+                                ui,
+                                icons::ARCHIVE,
+                                t.command(CommandId::GitStash),
+                                colors,
+                            )
+                        {
+                            wb.queue.push(CommandId::GitStash);
                         }
                     });
                 })
@@ -1065,6 +1233,10 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                         if small_button(ui, icons::ADD, t.git_stage_all, colors) {
                             actions.push((PathBuf::new(), FileAction::Stage));
                         }
+                        if small_button(ui, icons::ARCHIVE, t.command(CommandId::GitStash), colors)
+                        {
+                            wb.queue.push(CommandId::GitStash);
+                        }
                     });
                 })
                 .response
@@ -1077,6 +1249,8 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                     }
                 }
             }
+            ui.add_space(8.0);
+            stashes(wb, ui, t, colors);
         });
     for (rel, action) in actions {
         let all = rel.as_os_str().is_empty();
@@ -1091,6 +1265,141 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             FileAction::Unstage => wb.git_unstage(vec![rel]),
             FileAction::Discard => wb.git.confirm_discard = Some(rel),
         }
+    }
+}
+
+/// The changes put aside, each with what can be done with it.
+fn stashes(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    if wb.git.stashes.is_empty() {
+        return;
+    }
+    ui.horizontal(|ui| {
+        section_title(
+            ui,
+            &format!("{}  {}", t.git_stashes, wb.git.stashes.len()),
+            colors,
+        );
+    })
+    .response
+    .on_hover_text(t.git_stashes_help);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let busy = wb.git.action.is_some();
+    let mut chosen: Option<(usize, u8)> = None;
+    for (i, s) in wb.git.stashes.clone().into_iter().enumerate() {
+        let confirming = wb.git.confirm_drop.as_ref() == Some(&s.hash);
+        // An exact size, drawn by hand, as the lines of the files: the
+        // panel never grows with it.
+        let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+        row.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &s.message));
+        let painter = ui.painter();
+        if row.hovered() {
+            painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.06));
+        }
+        let buttons = if confirming { 150.0 } else { 86.0 };
+        let clip = egui::Rect::from_min_max(rect.min, rect.max - vec2(buttons, 0.0));
+        let clipped = painter.with_clip_rect(clip);
+        clipped.text(
+            egui::pos2(rect.left() + 6.0, rect.top() + 12.0),
+            Align2::LEFT_CENTER,
+            icons::ARCHIVE,
+            FontId::proportional(13.0),
+            colors.text_muted,
+        );
+        let mut message = s.message.clone();
+        let room = clip.width() - 30.0;
+        let font = FontId::proportional(13.0);
+        if painter
+            .layout_no_wrap(message.clone(), font.clone(), colors.text)
+            .size()
+            .x
+            > room
+        {
+            while !message.is_empty()
+                && painter
+                    .layout_no_wrap(format!("{message}…"), font.clone(), colors.text)
+                    .size()
+                    .x
+                    > room
+            {
+                message.pop();
+            }
+            message.push('…');
+        }
+        clipped.text(
+            egui::pos2(rect.left() + 26.0, rect.top() + 12.0),
+            Align2::LEFT_CENTER,
+            message,
+            font,
+            colors.text,
+        );
+        let mut detail = ago(t, now - s.time);
+        if let Some(b) = &s.branch {
+            detail = format!("{b} · {detail}");
+        }
+        clipped.text(
+            egui::pos2(rect.left() + 26.0, rect.top() + 29.0),
+            Align2::LEFT_CENTER,
+            detail,
+            FontId::proportional(11.0),
+            colors.text_muted,
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(egui::Rect::from_min_max(
+                    egui::pos2(rect.right() - buttons, rect.top()),
+                    rect.max,
+                ))
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        child.spacing_mut().item_spacing.x = 4.0;
+        child.add_enabled_ui(!busy, |ui| {
+            if confirming {
+                if ui
+                    .add(egui::Button::new(
+                        RichText::new(t.git_stash_drop_confirm)
+                            .size(12.0)
+                            .color(colors.error),
+                    ))
+                    .on_hover_text(t.git_stash_drop_help)
+                    .clicked()
+                {
+                    chosen = Some((i, 2));
+                }
+            } else if small_button(ui, icons::TRASH, t.git_stash_drop, colors) {
+                chosen = Some((i, 2));
+            }
+            if small_button(ui, icons::CHECK, t.git_stash_pop, colors) {
+                chosen = Some((i, 1));
+            }
+            if small_button(ui, icons::COPY, t.git_stash_apply, colors) {
+                chosen = Some((i, 0));
+            }
+        });
+        if row.contains_pointer() {
+            let files = wb.git_stash_files(i);
+            row.on_hover_ui(|ui| {
+                ui.label(RichText::new(s.name()).strong());
+                ui.label(RichText::new(t.git_stash_files).color(colors.text_muted));
+                for (letter, path) in files.iter().take(30) {
+                    ui.label(
+                        RichText::new(format!("{letter}  {}", path.display()))
+                            .monospace()
+                            .size(12.0),
+                    );
+                }
+                if files.len() > 30 {
+                    ui.label("…");
+                }
+            });
+        }
+    }
+    match chosen {
+        Some((i, 0)) => wb.git_stash_apply(i, false),
+        Some((i, 1)) => wb.git_stash_apply(i, true),
+        Some((i, _)) => wb.git_stash_drop(i),
+        None => {}
     }
 }
 

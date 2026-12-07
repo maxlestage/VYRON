@@ -1218,6 +1218,108 @@ fn branches_are_made_and_switched_from_the_palette() {
 }
 
 #[test]
+fn changes_are_put_aside_and_brought_back() {
+    let dir = temp("stash");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    let file = dir.join("a.txt");
+    std::fs::write(&file, "one\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "first"]).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+
+    // Unsaved: git only puts aside what is on the disk.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .paste("zero\n");
+    h.run();
+    h.state_mut().run(CommandId::GitStash);
+    h.run();
+    h.event(Event::Text("half a login".into()));
+    h.run();
+    // With the new files, or without.
+    assert_eq!(h.query_all_by_label("Put aside “half a login”").count(), 2);
+    h.key_press(Key::Enter);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.starts_with("Save a.txt first"), "{said}");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    std::fs::write(dir.join("new.txt"), "new\n").unwrap();
+
+    h.state_mut().run(CommandId::GitStash);
+    h.run();
+    h.event(Event::Text("half a login".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
+    assert!(!dir.join("new.txt").exists(), "the new files too");
+    assert!(git(&["stash", "list"]).unwrap().ends_with(": half a login"));
+    // The editor follows the file gone back.
+    let start = std::time::Instant::now();
+    while h.state().active_document().unwrap().buffer.text() != "one\n" {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "not reloaded"
+        );
+        settle(&mut h);
+    }
+
+    // In the Git view, and in the palette.
+    h.state_mut().run(CommandId::ShowGit);
+    settle(&mut h);
+    h.get_by_label_contains("STASHES  1");
+    h.get_by_label("half a login");
+
+    // A file of the stash changed here too: git would stop half way.
+    std::fs::write(&file, "edited\n").unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    h.state_mut().run(CommandId::GitStashes);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.starts_with("These changes touch a.txt"), "{said}");
+    assert!(!dir.join("new.txt").exists(), "nothing done");
+    std::fs::write(&file, "one\n").unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    h.state_mut().run(CommandId::GitStashes);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "zero\none\n");
+    assert!(dir.join("new.txt").exists());
+    assert_eq!(git(&["stash", "list"]).unwrap(), "", "taken off the list");
+    assert!(h.query_by_label_contains("STASHES  ").is_none());
+    h.state_mut().run(CommandId::GitStashes);
+    h.run();
+    assert_eq!(h.state().message().unwrap().text, "Nothing is put aside.");
+}
+
+#[test]
 fn markdown_is_previewed_beside_its_text() {
     let dir = temp("preview");
     std::fs::write(

@@ -187,6 +187,8 @@ const TOPICS: &[Topic] = &[
             C::GitCreateBranch,
             C::GitPull,
             C::GitPush,
+            C::GitStash,
+            C::GitStashes,
         ],
     },
     Topic {

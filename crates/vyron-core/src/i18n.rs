@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 222],
+    pub commands: [&'static str; 224],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -616,6 +616,50 @@ pub struct Strings {
     pub branch_new_hint: &'static str,
     /// The line that makes a branch ({} its name).
     pub branch_create_named: &'static str,
+    /// The title of the list of the changes put aside.
+    pub git_stashes: &'static str,
+    /// What the list of the changes put aside is.
+    pub git_stashes_help: &'static str,
+    /// The button that applies a stash and keeps it.
+    pub git_stash_apply: &'static str,
+    /// The button that applies a stash and takes it off the list.
+    pub git_stash_pop: &'static str,
+    /// The button that deletes a stash.
+    pub git_stash_drop: &'static str,
+    /// The button that confirms the deletion of a stash.
+    pub git_stash_drop_confirm: &'static str,
+    /// Why a stash deleted is lost.
+    pub git_stash_drop_help: &'static str,
+    /// Changes were put aside. {} is the name given.
+    pub git_stash_saved: &'static str,
+    /// There was nothing to put aside.
+    pub git_stash_nothing: &'static str,
+    /// A stash was applied and kept. {} is its name.
+    pub git_stash_applied: &'static str,
+    /// A stash was applied and taken off the list. {} is its name.
+    pub git_stash_popped: &'static str,
+    /// A stash was deleted. {} is its name.
+    pub git_stash_dropped: &'static str,
+    /// A stash changes files that have changes here too. {} lists them.
+    pub git_stash_busy: &'static str,
+    /// Files must be saved before a stash. {} lists them.
+    pub git_stash_unsaved: &'static str,
+    /// The hint of the palette that names a stash.
+    pub git_stash_hint: &'static str,
+    /// Put the changes aside under a name. {} is the name.
+    pub git_stash_named: &'static str,
+    /// Put the changes aside with no name.
+    pub git_stash_unnamed: &'static str,
+    /// With the new files too.
+    pub git_stash_all: &'static str,
+    /// Without the new files.
+    pub git_stash_tracked: &'static str,
+    /// The hint of the palette that lists the stashes.
+    pub git_stashes_hint: &'static str,
+    /// There is no stash.
+    pub git_stashes_none: &'static str,
+    /// The files a stash changes, in its tip.
+    pub git_stash_files: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -5322,6 +5366,8 @@ pub static FR: Strings = Strings {
         "Git : récupérer (fetch)",
         "Git : tirer (pull)",
         "Git : pousser (push)",
+        "Git : mettre de côté (stash)",
+        "Git : changements mis de côté…",
         "Extensions : Afficher les extensions",
         "Extensions : Installer depuis un dossier…",
         "Neovim : éditer avec Neovim (ou revenir)",
@@ -5691,6 +5737,28 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     branch_current: "actuelle",
     branch_new_hint: "Nom de la nouvelle branche",
     branch_create_named: "Créer la branche « {} »",
+    git_stashes: "Mis de côté",
+    git_stashes_help: "Des changements mis de côté avec git stash : le dossier est revenu au dernier commit, et ils attendent ici d'être réappliqués.",
+    git_stash_apply: "Réappliquer (et garder ici)",
+    git_stash_pop: "Réappliquer et retirer de la liste",
+    git_stash_drop: "Supprimer ces changements",
+    git_stash_drop_confirm: "Supprimer ?",
+    git_stash_drop_help: "Ils ne seront plus nulle part : cliquez encore pour confirmer.",
+    git_stash_saved: "Mis de côté : {}",
+    git_stash_nothing: "Rien à mettre de côté : aucun changement.",
+    git_stash_applied: "Réappliqué, et gardé de côté : {}",
+    git_stash_popped: "Réappliqué : {}",
+    git_stash_dropped: "Supprimé : {}",
+    git_stash_busy: "Ces changements touchent {}, qui a aussi des changements ici : validez-les ou mettez-les de côté d'abord.",
+    git_stash_unsaved: "Enregistrez d'abord {} : git ne met de côté que ce qui est sur le disque.",
+    git_stash_hint: "Un nom pour ces changements (facultatif), puis Entrée",
+    git_stash_named: "Mettre de côté « {} »",
+    git_stash_unnamed: "Mettre de côté les changements",
+    git_stash_all: "avec les fichiers nouveaux",
+    git_stash_tracked: "sans les fichiers nouveaux",
+    git_stashes_hint: "Choisissez des changements mis de côté pour les réappliquer",
+    git_stashes_none: "Rien n'est mis de côté.",
+    git_stash_files: "Fichiers :",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -8178,6 +8246,8 @@ pub static EN: Strings = Strings {
         "Git: Fetch",
         "Git: Pull",
         "Git: Push",
+        "Git: Stash Changes",
+        "Git: Stashes…",
         "Extensions: Show Extensions",
         "Extensions: Install from Folder…",
         "Neovim: Edit with Neovim (or Go Back)",
@@ -8547,6 +8617,28 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     branch_current: "current",
     branch_new_hint: "Name of the new branch",
     branch_create_named: "Create branch “{}”",
+    git_stashes: "Stashes",
+    git_stashes_help: "Changes put aside with git stash: the folder went back to the last commit, and they wait here to be applied again.",
+    git_stash_apply: "Apply (and keep it here)",
+    git_stash_pop: "Apply and take off the list",
+    git_stash_drop: "Delete these changes",
+    git_stash_drop_confirm: "Delete?",
+    git_stash_drop_help: "They will be nowhere any more: click again to confirm.",
+    git_stash_saved: "Put aside: {}",
+    git_stash_nothing: "Nothing to put aside: no changes.",
+    git_stash_applied: "Applied, and kept aside: {}",
+    git_stash_popped: "Applied: {}",
+    git_stash_dropped: "Deleted: {}",
+    git_stash_busy: "These changes touch {}, which has changes here too: commit them or put them aside first.",
+    git_stash_unsaved: "Save {} first: git only puts aside what is on the disk.",
+    git_stash_hint: "A name for these changes (optional), then Enter",
+    git_stash_named: "Put aside “{}”",
+    git_stash_unnamed: "Put the changes aside",
+    git_stash_all: "with the new files",
+    git_stash_tracked: "without the new files",
+    git_stashes_hint: "Pick changes put aside to apply them again",
+    git_stashes_none: "Nothing is put aside.",
+    git_stash_files: "Files:",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11034,6 +11126,8 @@ pub static ES: Strings = Strings {
         "Git: traer (fetch)",
         "Git: integrar (pull)",
         "Git: enviar (push)",
+        "Git: apartar los cambios (stash)",
+        "Git: cambios apartados…",
         "Extensiones: Mostrar las extensiones",
         "Extensiones: Instalar desde una carpeta…",
         "Neovim: editar con Neovim (o volver)",
@@ -11403,6 +11497,28 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     branch_current: "actual",
     branch_new_hint: "Nombre de la nueva rama",
     branch_create_named: "Crear la rama «{}»",
+    git_stashes: "Apartados",
+    git_stashes_help: "Cambios apartados con git stash: la carpeta volvió al último commit, y esperan aquí a que los vuelvas a aplicar.",
+    git_stash_apply: "Volver a aplicar (y conservarlo aquí)",
+    git_stash_pop: "Volver a aplicar y quitar de la lista",
+    git_stash_drop: "Eliminar estos cambios",
+    git_stash_drop_confirm: "¿Eliminar?",
+    git_stash_drop_help: "Ya no estarán en ninguna parte: haz clic otra vez para confirmar.",
+    git_stash_saved: "Apartado: {}",
+    git_stash_nothing: "Nada que apartar: no hay cambios.",
+    git_stash_applied: "Vuelto a aplicar, y conservado: {}",
+    git_stash_popped: "Vuelto a aplicar: {}",
+    git_stash_dropped: "Eliminado: {}",
+    git_stash_busy: "Estos cambios tocan {}, que también tiene cambios aquí: confírmalos o apártalos primero.",
+    git_stash_unsaved: "Guarda primero {}: git solo aparta lo que está en el disco.",
+    git_stash_hint: "Un nombre para estos cambios (opcional), y luego Intro",
+    git_stash_named: "Apartar «{}»",
+    git_stash_unnamed: "Apartar los cambios",
+    git_stash_all: "con los archivos nuevos",
+    git_stash_tracked: "sin los archivos nuevos",
+    git_stashes_hint: "Elige cambios apartados para volver a aplicarlos",
+    git_stashes_none: "No hay nada apartado.",
+    git_stash_files: "Archivos:",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

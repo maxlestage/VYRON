@@ -144,6 +144,8 @@ pub const DISCARD: &str = "\u{EAE2}";
 pub const QUESTION: &str = "\u{EB32}";
 /// A trash can.
 pub const TRASH: &str = "\u{EA81}";
+/// A box (`archive`): changes put aside.
+pub const ARCHIVE: &str = "\u{EA98}";
 pub const SEND: &str = "\u{EC0F}";
 /// Play: send, run.
 pub const PLAY: &str = "\u{EB2C}";

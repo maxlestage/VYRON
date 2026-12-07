@@ -1136,3 +1136,9 @@ test "code lenses are in the news, in three languages"
   assert(client.get("/en/").body.contains("Code lenses") "English")
   assert(client.get("/es/").body.contains("Lentes de código") "Spanish")
 end
+
+test "git stash is in the news, in three languages"
+  assert(client.get("/").body.contains("Mettre de côté avec Git") "French")
+  assert(client.get("/en/").body.contains("Put changes aside with Git") "English")
+  assert(client.get("/es/").body.contains("Aparta cambios con Git") "Spanish")
+end

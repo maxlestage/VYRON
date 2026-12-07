@@ -102,6 +102,10 @@ pub enum Mode {
     Branches,
     /// The name of a new branch.
     NewBranch,
+    /// The name of changes to put aside.
+    Stash,
+    /// The changes put aside, to apply one again.
+    Stashes,
     /// The last copies, to paste one.
     Clipboard,
 }

@@ -925,7 +925,16 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         };
                         ui.label(small(icon.to_owned(), color));
                         ui.add_space(-12.0);
-                        ui.label(small(m.text.clone(), color));
+                        // One line in the bar: the rest of a long message
+                        // (git's, a compiler's) on hover, and in the output.
+                        let mut lines = m.text.lines().map(str::trim).filter(|l| !l.is_empty());
+                        let first = lines.next().unwrap_or_default();
+                        if lines.next().is_some() {
+                            ui.label(small(format!("{first} …"), color))
+                                .on_hover_text(m.text.trim());
+                        } else {
+                            ui.label(small(first.to_owned(), color));
+                        }
                     }
                     None => {
                         ui.label(small(t.ready.to_owned(), colors.text_muted));
@@ -3588,6 +3597,10 @@ enum Choice {
     Action(usize),
     Branch(usize),
     NewBranch(String),
+    /// Put the changes aside under a name, the new files too or not.
+    Stash(String, bool),
+    /// Apply changes put aside again, and take them off the list.
+    StashPop(usize),
     /// A copy of the history, to paste.
     Clip(usize),
     ClearClipboard,
@@ -3890,6 +3903,48 @@ fn palette_items(
             }
             (items, None)
         }
+        Mode::Stash => {
+            let name = state.query.trim();
+            let what = if name.is_empty() {
+                t.git_stash_unnamed.to_owned()
+            } else {
+                fill(t.git_stash_named, &[&name])
+            };
+            let items = [(t.git_stash_all, true), (t.git_stash_tracked, false)]
+                .into_iter()
+                .map(|(detail, untracked)| Item {
+                    category: icons::ARCHIVE.into(),
+                    name: what.clone(),
+                    detail: detail.to_owned(),
+                    keys: None,
+                    choice: Choice::Stash(name.to_owned(), untracked),
+                })
+                .collect();
+            (items, None)
+        }
+        Mode::Stashes => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs() as i64);
+            let list: Vec<(usize, &vyron_git::Stash)> = wb.git.stashes.iter().enumerate().collect();
+            let items = filter(&state.query, &list, |(_, s)| s.message.as_str())
+                .into_iter()
+                .map(|&(i, s)| {
+                    let mut detail = crate::git::ago(t, now - s.time);
+                    if let Some(b) = &s.branch {
+                        detail = format!("{b} · {detail}");
+                    }
+                    Item {
+                        category: format!("{i}"),
+                        name: s.message.clone(),
+                        detail,
+                        keys: None,
+                        choice: Choice::StashPop(i),
+                    }
+                })
+                .collect();
+            (items, None)
+        }
         Mode::NewBranch => {
             let name = state.query.trim();
             if name.is_empty() {
@@ -3981,6 +4036,8 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Actions => t.actions_hint,
         Mode::Branches => t.branches_hint,
         Mode::NewBranch => t.branch_new_hint,
+        Mode::Stash => t.git_stash_hint,
+        Mode::Stashes => t.git_stashes_hint,
         Mode::Clipboard => t.clipboard_hint,
     };
     let mut chosen = None;
@@ -4193,6 +4250,8 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::Action(i) => wb.lsp_run_action(i),
             Choice::Branch(i) => wb.git_switch(i),
             Choice::NewBranch(name) => wb.git_create_branch(name),
+            Choice::Stash(name, untracked) => wb.git_stash_save(name, untracked),
+            Choice::StashPop(i) => wb.git_stash_apply(i, true),
             Choice::Clip(i) => {
                 if let Some(text) = wb.clipboard.take(i)
                     && let Some(d) = wb.active_document_mut()
