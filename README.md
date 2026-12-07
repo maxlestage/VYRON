@@ -129,6 +129,10 @@ command = "cargo run -- --port 8080"
 group = "run"   # build, test, run or other
 ```
 
+### 70 languages
+
+Every file is coloured by its language, recognised from its extension or its name (`Dockerfile`, `CMakeLists.txt`, `Jenkinsfile`, `.env.local`): Rust, Python, JavaScript, TypeScript, C, C++, C#, Java, Kotlin, Scala, Groovy, Go, Swift, Objective-C, Dart, PHP, Ruby, Crystal, Elixir, Erlang, Haskell, Elm, OCaml, F#, Gleam, Clojure, Lisp (Common Lisp, Scheme, Racket, Emacs Lisp), Lua, Zig, Odin, Nim, Mojo, Julia, R, Perl, Fortran, Pascal, Ada, COBOL, Visual Basic, Haxe, Solidity, assembly, VHDL, Verilog, SQL, Prisma, GraphQL, Protocol Buffers, HTML, XML, SVG, Vue, Svelte, Astro, CSS, Markdown, LaTeX, JSON, YAML, TOML, INI and `.env`, Dockerfile, Makefile, CMake, Nix, Terraform (HCL), Shell, PowerShell, Batch, Vim script, HTTP, RYTHME — and, for games, **GDScript** (Godot), **GLSL** (and Godot shaders), **HLSL** (Unity, Unreal) and **WGSL** (WebGPU). Keywords, types, functions and their parameters, strings with their interpolations, comments over several lines, attributes and decorators each have their colour, and `Ctrl+/` comments a line in the language's own way. A Markdown code block takes the colours of its language.
+
 ### Language servers
 
 A language server reads your code like the compiler does. VYRON starts one for each project as soon as you open a file: rust-analyzer for Rust, Pyright for Python, clangd for C and C++, gopls for Go, typescript-language-server for JavaScript and TypeScript, and about twenty more (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).

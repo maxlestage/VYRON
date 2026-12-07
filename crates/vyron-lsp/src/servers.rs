@@ -352,7 +352,61 @@ pub fn for_language(language: Language) -> &'static [Server] {
             }];
             S
         }
-        Language::Sql | Language::Http | Language::PlainText => {
+        Language::Sql
+        | Language::Http
+        | Language::PlainText
+        | Language::Lua
+        | Language::Zig
+        | Language::Haskell
+        | Language::Elixir
+        | Language::Erlang
+        | Language::Scala
+        | Language::R
+        | Language::Julia
+        | Language::Perl
+        | Language::ObjectiveC
+        | Language::OCaml
+        | Language::FSharp
+        | Language::Clojure
+        | Language::Lisp
+        | Language::Nim
+        | Language::Crystal
+        | Language::Fortran
+        | Language::Pascal
+        | Language::Ada
+        | Language::Cobol
+        | Language::Assembly
+        | Language::GdScript
+        | Language::Glsl
+        | Language::Hlsl
+        | Language::Wgsl
+        | Language::Solidity
+        | Language::Groovy
+        | Language::PowerShell
+        | Language::Batch
+        | Language::Dockerfile
+        | Language::Makefile
+        | Language::CMake
+        | Language::Nix
+        | Language::Hcl
+        | Language::Protobuf
+        | Language::GraphQL
+        | Language::Ini
+        | Language::Latex
+        | Language::VisualBasic
+        | Language::Elm
+        | Language::Gleam
+        | Language::Odin
+        | Language::Vhdl
+        | Language::Verilog
+        | Language::Prisma
+        | Language::Haxe
+        | Language::VimScript
+        | Language::Mojo
+        | Language::Xml
+        | Language::Vue
+        | Language::Svelte
+        | Language::Astro => {
             const S: &[Server] = &[];
             S
         }
@@ -386,6 +440,58 @@ pub fn language_id(language: Language) -> &'static str {
         Language::Markdown => "markdown",
         Language::Shell => "shellscript",
         Language::Http => "http",
+        Language::Lua => "lua",
+        Language::Zig => "zig",
+        Language::Haskell => "haskell",
+        Language::Elixir => "elixir",
+        Language::Erlang => "erlang",
+        Language::Scala => "scala",
+        Language::R => "r",
+        Language::Julia => "julia",
+        Language::Perl => "perl",
+        Language::ObjectiveC => "objective-c",
+        Language::OCaml => "ocaml",
+        Language::FSharp => "fsharp",
+        Language::Clojure => "clojure",
+        Language::Lisp => "lisp",
+        Language::Nim => "nim",
+        Language::Crystal => "crystal",
+        Language::Fortran => "fortran",
+        Language::Pascal => "pascal",
+        Language::Ada => "ada",
+        Language::Cobol => "cobol",
+        Language::Assembly => "asm",
+        Language::GdScript => "gdscript",
+        Language::Glsl => "glsl",
+        Language::Hlsl => "hlsl",
+        Language::Wgsl => "wgsl",
+        Language::Solidity => "solidity",
+        Language::Groovy => "groovy",
+        Language::PowerShell => "powershell",
+        Language::Batch => "bat",
+        Language::Dockerfile => "dockerfile",
+        Language::Makefile => "makefile",
+        Language::CMake => "cmake",
+        Language::Nix => "nix",
+        Language::Hcl => "terraform",
+        Language::Protobuf => "proto",
+        Language::GraphQL => "graphql",
+        Language::Ini => "ini",
+        Language::Latex => "latex",
+        Language::VisualBasic => "vb",
+        Language::Elm => "elm",
+        Language::Gleam => "gleam",
+        Language::Odin => "odin",
+        Language::Vhdl => "vhdl",
+        Language::Verilog => "verilog",
+        Language::Prisma => "prisma",
+        Language::Haxe => "haxe",
+        Language::VimScript => "vim",
+        Language::Mojo => "mojo",
+        Language::Xml => "xml",
+        Language::Vue => "vue",
+        Language::Svelte => "svelte",
+        Language::Astro => "astro",
         Language::PlainText => "plaintext",
     }
 }

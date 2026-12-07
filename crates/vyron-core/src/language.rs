@@ -34,6 +34,58 @@ pub enum Language {
     Shell,
     /// Requests to send, as written by REST Client and the IDEs of JetBrains.
     Http,
+    Lua,
+    Zig,
+    Haskell,
+    Elixir,
+    Erlang,
+    Scala,
+    R,
+    Julia,
+    Perl,
+    ObjectiveC,
+    OCaml,
+    FSharp,
+    Clojure,
+    Lisp,
+    Nim,
+    Crystal,
+    Fortran,
+    Pascal,
+    Ada,
+    Cobol,
+    Assembly,
+    GdScript,
+    Glsl,
+    Hlsl,
+    Wgsl,
+    Solidity,
+    Groovy,
+    PowerShell,
+    Batch,
+    Dockerfile,
+    Makefile,
+    CMake,
+    Nix,
+    Hcl,
+    Protobuf,
+    GraphQL,
+    Ini,
+    Latex,
+    VisualBasic,
+    Elm,
+    Gleam,
+    Odin,
+    Vhdl,
+    Verilog,
+    Prisma,
+    Haxe,
+    VimScript,
+    Mojo,
+    Xml,
+    Vue,
+    Svelte,
+    Astro,
     PlainText,
 }
 
@@ -47,7 +99,23 @@ impl Language {
             .to_ascii_lowercase();
         match name.as_str() {
             "cargo.lock" => return Language::Toml,
-            "dockerfile" | "makefile" => return Language::Shell,
+            "jenkinsfile" => return Language::Groovy,
+            "dockerfile" => return Language::Dockerfile,
+            "containerfile" => return Language::Dockerfile,
+            "makefile" => return Language::Makefile,
+            "gnumakefile" => return Language::Makefile,
+            "cmakelists.txt" => return Language::CMake,
+            "env" => return Language::Ini,
+            ".env" => return Language::Ini,
+            ".gitconfig" => return Language::Ini,
+            ".editorconfig" => return Language::Ini,
+            ".npmrc" => return Language::Ini,
+            "vimrc" => return Language::VimScript,
+            ".vimrc" => return Language::VimScript,
+            n if n.starts_with("dockerfile.") || n.ends_with(".dockerfile") => {
+                return Language::Dockerfile;
+            }
+            n if n.starts_with(".env.") => return Language::Ini,
             _ => {}
         }
         let ext = path
@@ -78,8 +146,63 @@ impl Language {
             "json" | "jsonc" | "webmanifest" => Language::Json,
             "yml" | "yaml" => Language::Yaml,
             "md" | "markdown" => Language::Markdown,
-            "sh" | "bash" | "zsh" | "fish" | "ps1" => Language::Shell,
+            "sh" | "bash" | "zsh" | "fish" => Language::Shell,
             "http" | "rest" => Language::Http,
+            "lua" | "luau" | "rockspec" => Language::Lua,
+            "zig" | "zon" => Language::Zig,
+            "hs" | "lhs" => Language::Haskell,
+            "ex" | "exs" => Language::Elixir,
+            "erl" | "hrl" => Language::Erlang,
+            "scala" | "sc" | "sbt" => Language::Scala,
+            "r" => Language::R,
+            "jl" => Language::Julia,
+            "pl" | "pm" | "t" | "pod" => Language::Perl,
+            "m" | "mm" => Language::ObjectiveC,
+            "ml" | "mli" => Language::OCaml,
+            "fs" | "fsi" | "fsx" => Language::FSharp,
+            "clj" | "cljs" | "cljc" | "edn" => Language::Clojure,
+            "lisp" | "lsp" | "cl" | "el" | "scm" | "ss" | "rkt" => Language::Lisp,
+            "nim" | "nims" | "nimble" => Language::Nim,
+            "cr" => Language::Crystal,
+            "f90" | "f95" | "f03" | "f08" | "f" | "for" | "ftn" => Language::Fortran,
+            "pas" | "pp" | "dpr" | "lpr" | "dfm" => Language::Pascal,
+            "adb" | "ads" | "ada" => Language::Ada,
+            "cob" | "cbl" | "cpy" => Language::Cobol,
+            "asm" | "s" | "nasm" => Language::Assembly,
+            "gd" => Language::GdScript,
+            "glsl" | "vert" | "frag" | "geom" | "comp" | "tesc" | "tese" | "vs" | "gdshader"
+            | "shader" => Language::Glsl,
+            "hlsl" | "fx" | "fxh" | "hlsli" | "usf" | "ush" => Language::Hlsl,
+            "wgsl" => Language::Wgsl,
+            "sol" => Language::Solidity,
+            "groovy" | "gradle" | "gvy" | "jenkinsfile" => Language::Groovy,
+            "ps1" | "psm1" | "psd1" => Language::PowerShell,
+            "bat" | "cmd" => Language::Batch,
+            "dockerfile" | "containerfile" => Language::Dockerfile,
+            "mk" | "mak" => Language::Makefile,
+            "cmake" => Language::CMake,
+            "nix" => Language::Nix,
+            "tf" | "tfvars" | "hcl" | "nomad" => Language::Hcl,
+            "proto" => Language::Protobuf,
+            "graphql" | "gql" | "graphqls" => Language::GraphQL,
+            "ini" | "cfg" | "conf" | "properties" | "editorconfig" | "gitconfig" | "npmrc"
+            | "service" | "desktop" => Language::Ini,
+            "tex" | "sty" | "cls" | "bib" | "ltx" => Language::Latex,
+            "vb" | "vbs" | "bas" => Language::VisualBasic,
+            "elm" => Language::Elm,
+            "gleam" => Language::Gleam,
+            "odin" => Language::Odin,
+            "vhd" | "vhdl" => Language::Vhdl,
+            "v" | "sv" | "svh" | "vh" => Language::Verilog,
+            "prisma" => Language::Prisma,
+            "hx" | "hxml" => Language::Haxe,
+            "vim" => Language::VimScript,
+            "mojo" => Language::Mojo,
+            "xml" | "svg" | "xsd" | "xsl" | "xslt" | "plist" | "csproj" | "fsproj" | "vbproj"
+            | "props" | "targets" | "resx" | "xaml" | "storyboard" | "tmx" => Language::Xml,
+            "vue" => Language::Vue,
+            "svelte" => Language::Svelte,
+            "astro" => Language::Astro,
             _ => Language::PlainText,
         }
     }
@@ -108,6 +231,53 @@ impl Language {
             | Language::Http => "#",
             Language::Sql => "--",
             Language::Html | Language::Css | Language::Json | Language::Markdown => return None,
+            Language::Lua | Language::Haskell | Language::Ada | Language::Elm | Language::Vhdl => {
+                "--"
+            }
+            Language::Zig
+            | Language::Scala
+            | Language::ObjectiveC
+            | Language::FSharp
+            | Language::Pascal
+            | Language::Glsl
+            | Language::Hlsl
+            | Language::Wgsl
+            | Language::Solidity
+            | Language::Groovy
+            | Language::Protobuf
+            | Language::Gleam
+            | Language::Odin
+            | Language::Verilog
+            | Language::Prisma
+            | Language::Haxe => "//",
+            Language::Elixir
+            | Language::R
+            | Language::Julia
+            | Language::Perl
+            | Language::Nim
+            | Language::Crystal
+            | Language::GdScript
+            | Language::PowerShell
+            | Language::Dockerfile
+            | Language::Makefile
+            | Language::CMake
+            | Language::Nix
+            | Language::Hcl
+            | Language::GraphQL
+            | Language::Ini
+            | Language::Mojo => "#",
+            Language::Erlang | Language::Latex => "%",
+            Language::OCaml
+            | Language::Xml
+            | Language::Vue
+            | Language::Svelte
+            | Language::Astro => return None,
+            Language::Clojure | Language::Lisp | Language::Assembly => ";",
+            Language::Fortran => "!",
+            Language::Cobol => "*>",
+            Language::Batch => "::",
+            Language::VisualBasic => "'",
+            Language::VimScript => "\"",
             Language::PlainText => return None,
         })
     }
@@ -139,6 +309,58 @@ impl Language {
             Language::Markdown => "Markdown",
             Language::Shell => "Shell",
             Language::Http => "HTTP",
+            Language::Lua => "Lua",
+            Language::Zig => "Zig",
+            Language::Haskell => "Haskell",
+            Language::Elixir => "Elixir",
+            Language::Erlang => "Erlang",
+            Language::Scala => "Scala",
+            Language::R => "R",
+            Language::Julia => "Julia",
+            Language::Perl => "Perl",
+            Language::ObjectiveC => "Objective-C",
+            Language::OCaml => "OCaml",
+            Language::FSharp => "F#",
+            Language::Clojure => "Clojure",
+            Language::Lisp => "Lisp",
+            Language::Nim => "Nim",
+            Language::Crystal => "Crystal",
+            Language::Fortran => "Fortran",
+            Language::Pascal => "Pascal",
+            Language::Ada => "Ada",
+            Language::Cobol => "COBOL",
+            Language::Assembly => "Assembly",
+            Language::GdScript => "GDScript",
+            Language::Glsl => "GLSL",
+            Language::Hlsl => "HLSL",
+            Language::Wgsl => "WGSL",
+            Language::Solidity => "Solidity",
+            Language::Groovy => "Groovy",
+            Language::PowerShell => "PowerShell",
+            Language::Batch => "Batch",
+            Language::Dockerfile => "Dockerfile",
+            Language::Makefile => "Makefile",
+            Language::CMake => "CMake",
+            Language::Nix => "Nix",
+            Language::Hcl => "HCL",
+            Language::Protobuf => "Protocol Buffers",
+            Language::GraphQL => "GraphQL",
+            Language::Ini => "INI",
+            Language::Latex => "LaTeX",
+            Language::VisualBasic => "Visual Basic",
+            Language::Elm => "Elm",
+            Language::Gleam => "Gleam",
+            Language::Odin => "Odin",
+            Language::Vhdl => "VHDL",
+            Language::Verilog => "Verilog",
+            Language::Prisma => "Prisma",
+            Language::Haxe => "Haxe",
+            Language::VimScript => "Vim script",
+            Language::Mojo => "Mojo",
+            Language::Xml => "XML",
+            Language::Vue => "Vue",
+            Language::Svelte => "Svelte",
+            Language::Astro => "Astro",
             Language::PlainText => "Text",
         }
     }
@@ -170,6 +392,58 @@ impl Language {
             Language::Markdown => "md",
             Language::Shell => "$",
             Language::Http => "http",
+            Language::Lua => "lua",
+            Language::Zig => "zig",
+            Language::Haskell => "hs",
+            Language::Elixir => "ex",
+            Language::Erlang => "erl",
+            Language::Scala => "sc",
+            Language::R => "R",
+            Language::Julia => "jl",
+            Language::Perl => "pl",
+            Language::ObjectiveC => "objc",
+            Language::OCaml => "ml",
+            Language::FSharp => "f#",
+            Language::Clojure => "clj",
+            Language::Lisp => "lsp",
+            Language::Nim => "nim",
+            Language::Crystal => "cr",
+            Language::Fortran => "f90",
+            Language::Pascal => "pas",
+            Language::Ada => "ada",
+            Language::Cobol => "cob",
+            Language::Assembly => "asm",
+            Language::GdScript => "gd",
+            Language::Glsl => "glsl",
+            Language::Hlsl => "hlsl",
+            Language::Wgsl => "wgsl",
+            Language::Solidity => "sol",
+            Language::Groovy => "gy",
+            Language::PowerShell => "ps1",
+            Language::Batch => "bat",
+            Language::Dockerfile => "dkr",
+            Language::Makefile => "mk",
+            Language::CMake => "cmk",
+            Language::Nix => "nix",
+            Language::Hcl => "tf",
+            Language::Protobuf => "pb",
+            Language::GraphQL => "gql",
+            Language::Ini => "ini",
+            Language::Latex => "tex",
+            Language::VisualBasic => "vb",
+            Language::Elm => "elm",
+            Language::Gleam => "glm",
+            Language::Odin => "odn",
+            Language::Vhdl => "vhd",
+            Language::Verilog => "sv",
+            Language::Prisma => "psm",
+            Language::Haxe => "hx",
+            Language::VimScript => "vim",
+            Language::Mojo => "mojo",
+            Language::Xml => "xml",
+            Language::Vue => "vue",
+            Language::Svelte => "svl",
+            Language::Astro => "ast",
             Language::PlainText => "txt",
         }
     }
@@ -200,6 +474,58 @@ impl Language {
             Language::Markdown => 200.0,
             Language::Shell => 120.0,
             Language::Http => 160.0,
+            Language::Lua => 235.0,
+            Language::Zig => 35.0,
+            Language::Haskell => 280.0,
+            Language::Elixir => 270.0,
+            Language::Erlang => 340.0,
+            Language::Scala => 0.0,
+            Language::R => 210.0,
+            Language::Julia => 290.0,
+            Language::Perl => 230.0,
+            Language::ObjectiveC => 215.0,
+            Language::OCaml => 30.0,
+            Language::FSharp => 200.0,
+            Language::Clojure => 140.0,
+            Language::Lisp => 95.0,
+            Language::Nim => 50.0,
+            Language::Crystal => 0.0,
+            Language::Fortran => 260.0,
+            Language::Pascal => 210.0,
+            Language::Ada => 145.0,
+            Language::Cobol => 205.0,
+            Language::Assembly => 0.0,
+            Language::GdScript => 210.0,
+            Language::Glsl => 320.0,
+            Language::Hlsl => 310.0,
+            Language::Wgsl => 300.0,
+            Language::Solidity => 250.0,
+            Language::Groovy => 195.0,
+            Language::PowerShell => 215.0,
+            Language::Batch => 120.0,
+            Language::Dockerfile => 200.0,
+            Language::Makefile => 30.0,
+            Language::CMake => 120.0,
+            Language::Nix => 215.0,
+            Language::Hcl => 255.0,
+            Language::Protobuf => 170.0,
+            Language::GraphQL => 320.0,
+            Language::Ini => 40.0,
+            Language::Latex => 100.0,
+            Language::VisualBasic => 230.0,
+            Language::Elm => 195.0,
+            Language::Gleam => 320.0,
+            Language::Odin => 215.0,
+            Language::Vhdl => 130.0,
+            Language::Verilog => 150.0,
+            Language::Prisma => 230.0,
+            Language::Haxe => 30.0,
+            Language::VimScript => 130.0,
+            Language::Mojo => 15.0,
+            Language::Xml => 25.0,
+            Language::Vue => 150.0,
+            Language::Svelte => 15.0,
+            Language::Astro => 280.0,
             Language::PlainText => 230.0,
         }
     }
@@ -220,12 +546,31 @@ mod tests {
             Language::from_path(Path::new("a/b/Cargo.lock")),
             Language::Toml
         );
-        assert_eq!(Language::from_path(Path::new("Makefile")), Language::Shell);
+        assert_eq!(
+            Language::from_path(Path::new("Makefile")),
+            Language::Makefile
+        );
         assert_eq!(Language::from_path(Path::new("x.hpp")), Language::Cpp);
         assert_eq!(
             Language::from_path(Path::new("README")),
             Language::PlainText
         );
         assert_eq!(Language::Cpp.name(), "C++");
+        let of = |p: &str| Language::from_path(Path::new(p));
+        assert_eq!(of("Dockerfile"), Language::Dockerfile);
+        assert_eq!(of("Dockerfile.dev"), Language::Dockerfile);
+        assert_eq!(of("CMakeLists.txt"), Language::CMake);
+        assert_eq!(of("Makefile"), Language::Makefile);
+        assert_eq!(of(".env.local"), Language::Ini);
+        assert_eq!(of("Jenkinsfile"), Language::Groovy);
+        assert_eq!(of("player.gd"), Language::GdScript);
+        assert_eq!(of("water.frag"), Language::Glsl);
+        assert_eq!(of("main.tf"), Language::Hcl);
+        assert_eq!(of("build.ps1"), Language::PowerShell);
+        assert_eq!(of("App.vue"), Language::Vue);
+        assert_eq!(of("icon.svg"), Language::Xml);
+        assert_eq!(Language::FSharp.name(), "F#");
+        assert_eq!(Language::Lua.line_comment(), Some("--"));
+        assert_eq!(Language::OCaml.line_comment(), None);
     }
 }
