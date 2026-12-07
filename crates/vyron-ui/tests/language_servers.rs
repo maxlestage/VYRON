@@ -479,3 +479,50 @@ fn format_only_the_selection_with_clangd() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn places_of_the_symbol_under_the_caret_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-marks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.cpp");
+    // `total` three times as a variable, once in a comment, once in a
+    // string: only the variable is marked, its assignments framed.
+    let text = "int main() {\n  int total = 1;\n  // total\n  total = total + 2;\n  const char *s = \"total\";\n  return total;\n}\n";
+    std::fs::write(&file, text).unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    let at = text.find("total").unwrap() + 2;
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(at, false);
+    let marks = |wb: &Workbench| -> Vec<(usize, usize, bool)> {
+        wb.active_document()
+            .unwrap()
+            .view
+            .symbol_marks
+            .list
+            .iter()
+            .map(|m| (m.line, m.start, m.write))
+            .collect()
+    };
+    until(&mut h, "the places", |wb| marks(wb).len() >= 3);
+    let list = marks(h.state());
+    let lines: Vec<usize> = list.iter().map(|m| m.0).collect();
+    assert!(!lines.contains(&2) && !lines.contains(&4), "{list:?}");
+    assert!(list.contains(&(5, 9, false)), "{list:?}");
+    assert!(list.iter().any(|m| m.0 == 3 && m.2), "{list:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}

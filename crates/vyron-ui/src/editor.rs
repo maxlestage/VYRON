@@ -751,15 +751,26 @@ pub fn show(
         // The word under the caret, when nothing is selected, and the
         // brackets around it.
         let caret_at = selection.head;
-        let word: Option<Vec<char>> = if options.highlight_occurrences && range.is_empty() && !many
-        {
-            let line: Vec<char> = rope.line(caret_line).chars().collect();
-            matching::word_at(&line, caret_col)
-                .filter(|(a, b)| b - a >= 2)
-                .map(|(a, b)| line[a..b].to_vec())
-        } else {
-            None
-        };
+        // What the language server knows of the symbol, rather than the
+        // words spelled the same.
+        let symbol: Option<std::sync::Arc<Vec<crate::symbol_marks::Mark>>> =
+            if options.highlight_occurrences && range.is_empty() && !many {
+                doc.view
+                    .symbol_marks
+                    .at(doc.buffer.version(), caret_at, caret_line, caret_col)
+                    .cloned()
+            } else {
+                None
+            };
+        let word: Option<Vec<char>> =
+            if options.highlight_occurrences && range.is_empty() && !many && symbol.is_none() {
+                let line: Vec<char> = rope.line(caret_line).chars().collect();
+                matching::word_at(&line, caret_col)
+                    .filter(|(a, b)| b - a >= 2)
+                    .map(|(a, b)| line[a..b].to_vec())
+            } else {
+                None
+            };
         let brackets: Vec<(usize, usize)> = if options.match_brackets && range.is_empty() && !many {
             let from = caret_at.saturating_sub(matching::REACH);
             let to = (caret_at + matching::REACH).min(rope.len_chars());
@@ -901,6 +912,24 @@ pub fn show(
                         3.0,
                         lit,
                     );
+                }
+            }
+            // The places of the symbol; a frame where it is given a value.
+            if let Some(symbol) = &symbol {
+                for m in crate::symbol_marks::Marks::of_line(symbol, line) {
+                    let a = origin.x + laid.x_of(m.start);
+                    let b = origin.x + laid.x_of(m.end);
+                    let cell =
+                        Rect::from_min_max(pos2(a - 1.0, y + 1.0), pos2(b + 1.0, y + row - 1.0));
+                    painter.rect_filled(cell, 3.0, lit);
+                    if m.write {
+                        painter.rect_stroke(
+                            cell,
+                            3.0,
+                            Stroke::new(1.0, frame),
+                            egui::StrokeKind::Inside,
+                        );
+                    }
                 }
             }
             // The brackets that match.

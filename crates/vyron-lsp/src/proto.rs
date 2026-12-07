@@ -218,6 +218,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 },
                 "publishDiagnostics": { "relatedInformation": false },
                 "inlayHint": {},
+                "documentHighlight": {},
             },
         },
     })
@@ -415,6 +416,36 @@ pub fn inlay_hint_list(result: &Value) -> Vec<InlayHint> {
     list
 }
 
+/// A place where the symbol at the caret is: read, written, or plain
+/// text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentHighlight {
+    /// Where, in the units of the server.
+    pub range: Range,
+    /// The symbol is given a value there.
+    pub write: bool,
+}
+
+/// Reads the answer to `textDocument/documentHighlight`, in the order of
+/// the text.
+pub fn document_highlights(result: &Value) -> Vec<DocumentHighlight> {
+    let mut list: Vec<DocumentHighlight> = result
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|h| {
+                    Some(DocumentHighlight {
+                        range: range(h.get("range")?)?,
+                        write: h.get("kind").and_then(Value::as_u64) == Some(3),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by_key(|h| h.range.start);
+    list
+}
+
 /// Formatting a whole document.
 pub fn formatting(path: &Path, tab_size: usize, spaces: bool) -> Value {
     json!({
@@ -464,6 +495,8 @@ pub struct Capabilities {
     pub type_definition: bool,
     /// It finds implementations.
     pub implementation: bool,
+    /// It finds the other places of the symbol at the caret, in a document.
+    pub document_highlight: bool,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -519,6 +552,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
         range_formatting: offered(c, "documentRangeFormattingProvider"),
         type_definition: offered(c, "typeDefinitionProvider"),
         implementation: offered(c, "implementationProvider"),
+        document_highlight: offered(c, "documentHighlightProvider"),
         server,
     }
 }
@@ -1233,6 +1267,23 @@ fn plain(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_the_places_of_a_symbol() {
+        let v = json!([
+            { "range": { "start": { "line": 4, "character": 2 }, "end": { "line": 4, "character": 7 } }, "kind": 2 },
+            { "range": { "start": { "line": 1, "character": 8 }, "end": { "line": 1, "character": 13 } }, "kind": 3 },
+            { "range": { "start": { "line": 6, "character": 0 }, "end": { "line": 6, "character": 5 } } },
+            { "kind": 1 },
+        ]);
+        let list = document_highlights(&v);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].range.start.line, 1);
+        assert!(list[0].write && !list[1].write && !list[2].write);
+        assert!(document_highlights(&Value::Null).is_empty());
+        let caps = capabilities(&json!({ "capabilities": { "documentHighlightProvider": true } }));
+        assert!(caps.document_highlight);
+    }
+
     #[test]
     fn asks_for_the_imports_and_a_range_formatted() {
         let r = Range {

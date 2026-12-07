@@ -239,7 +239,7 @@ fr = {
       {cle: "editor.indent_guides" rubrique: 2 titre: "Guides d'indentation" aide: "Des lignes verticales à chaque niveau d'indentation." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.smooth_caret" rubrique: 2 titre: "Curseur fluide" aide: "Le curseur glisse jusqu'à sa nouvelle place." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
       {cle: "editor.match_brackets" rubrique: 2 titre: "Parenthèses assorties" aide: "Un cadre autour de la parenthèse du curseur et de celle qui lui répond." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
-      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Occurrences du mot" aide: "Les autres endroits du mot sous le curseur sont éclairés." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Occurrences du mot" aide: "Les autres endroits du symbole sous le curseur sont éclairés : avec un serveur de langage, seulement la même variable, et encadrés là où elle reçoit une valeur ; sinon, le même mot." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.auto_close" rubrique: 2 titre: "Fermer les paires" aide: "Parenthèses, crochets, accolades et guillemets se ferment d'eux-mêmes ; une sélection est entourée." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.emmet" rubrique: 2 titre: "Emmet" aide: "En HTML, JSX, Vue, Svelte, Astro et PHP, une abréviation suivie de Tab devient du HTML : ul>li.item$*3, ! pour une page entière. En CSS, m10 devient margin: 10px;." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.close_tags" rubrique: 2 titre: "Fermer les balises" aide: "En HTML, XML, JSX, Vue, Svelte, Astro et PHP, > après <div écrit </div> derrière le curseur, et </ termine la balise restée ouverte. Changer le nom d'une balise change celui de sa paire." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
@@ -258,6 +258,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "cible" titre: "La même variable, pas le même mot" texte: "Sous le curseur, le serveur de langage éclaire les autres endroits de la variable, sans les commentaires ni les chaînes, et encadre ceux où elle reçoit une valeur." chemin: "/features" ancre: "editeur"}
     {icone: "couches" titre: "Ranger le code" texte: "Mettre en forme la sélection ne touche qu'aux lignes choisies. Maj+Alt+O organise les imports avec les serveurs qui le proposent (TypeScript, Go, Python avec Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Symboles de tout le projet" texte: "Ctrl+T cherche une fonction, un type ou une méthode dans tout le projet pendant que vous tapez, fichiers non ouverts compris. Ctrl+F12 mène aux implémentations d'un trait ou d'une interface." chemin: "/features" ancre: "editeur"}
     {icone: "etincelle" titre: "Indications dans le code" texte: "Le type d'une variable, le nom des paramètres d'un appel : ce que le serveur de langage a déduit s'écrit en gris dans le texte, sans toucher au fichier." chemin: "/features" ancre: "editeur"}
@@ -629,7 +630,7 @@ en = {
       {cle: "editor.indent_guides" rubrique: 2 titre: "Indentation guides" aide: "Vertical lines at each level of indentation." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.smooth_caret" rubrique: 2 titre: "Smooth caret" aide: "The caret glides to its new place." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
       {cle: "editor.match_brackets" rubrique: 2 titre: "Matching Brackets" aide: "A frame around the bracket at the caret and the one that matches it." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
-      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Word Occurrences" aide: "The other places of the word under the caret are lit." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Word Occurrences" aide: "The other places of the symbol under the caret are lit: with a language server, only the same variable, framed where it is given a value; otherwise, the same word." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.auto_close" rubrique: 2 titre: "Close Pairs" aide: "Brackets, braces and quotes close by themselves; a selection is wrapped." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.emmet" rubrique: 2 titre: "Emmet" aide: "In HTML, JSX, Vue, Svelte, Astro and PHP, an abbreviation followed by Tab becomes HTML: ul>li.item$*3, ! for a whole page. In CSS, m10 becomes margin: 10px;." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.close_tags" rubrique: 2 titre: "Close Tags" aide: "In HTML, XML, JSX, Vue, Svelte, Astro and PHP, > after <div writes </div> after the caret, and </ finishes the tag left open. Changing the name of a tag changes the name of its pair." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
@@ -648,6 +649,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "cible" titre: "The same variable, not the same word" texte: "Under the caret, the language server lights the other places of the variable, without comments or strings, and frames those where it is given a value." chemin: "/features" ancre: "editeur"}
     {icone: "couches" titre: "Tidy code" texte: "Format Selection touches only the chosen lines. Shift+Alt+O organizes the imports with the servers that offer it (TypeScript, Go, Python with Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Symbols of the whole project" texte: "Ctrl+T finds a function, a type or a method in the whole project as you type, files not open included. Ctrl+F12 leads to the implementations of a trait or an interface." chemin: "/features" ancre: "editeur"}
     {icone: "etincelle" titre: "Inlay hints" texte: "The type of a variable, the names of the parameters of a call: what the language server worked out is written in grey in the text, without touching the file." chemin: "/features" ancre: "editeur"}
@@ -1019,7 +1021,7 @@ es = {
       {cle: "editor.indent_guides" rubrique: 2 titre: "Guías de sangría" aide: "Líneas verticales en cada nivel de sangría." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.smooth_caret" rubrique: 2 titre: "Cursor fluido" aide: "El cursor se desliza hasta su nuevo lugar." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: true}
       {cle: "editor.match_brackets" rubrique: 2 titre: "Paréntesis emparejados" aide: "Un marco alrededor del paréntesis del cursor y del que le corresponde." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
-      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Apariciones de la palabra" aide: "Los demás lugares de la palabra bajo el cursor se iluminan." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.highlight_occurrences" rubrique: 2 titre: "Apariciones de la palabra" aide: "Los demás lugares del símbolo bajo el cursor se iluminan: con un servidor de lenguaje, solo la misma variable, enmarcada donde recibe un valor; si no, la misma palabra." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.auto_close" rubrique: 2 titre: "Cerrar los pares" aide: "Paréntesis, corchetes, llaves y comillas se cierran solos; una selección queda envuelta." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.emmet" rubrique: 2 titre: "Emmet" aide: "En HTML, JSX, Vue, Svelte, Astro y PHP, una abreviatura seguida de Tab se convierte en HTML: ul>li.item$*3, ! para una página entera. En CSS, m10 se convierte en margin: 10px;." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.close_tags" rubrique: 2 titre: "Cerrar las etiquetas" aide: "En HTML, XML, JSX, Vue, Svelte, Astro y PHP, > después de <div escribe </div> tras el cursor, y </ termina la etiqueta que quedó abierta. Cambiar el nombre de una etiqueta cambia el de su pareja." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
@@ -1038,6 +1040,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "cible" titre: "La misma variable, no la misma palabra" texte: "Bajo el cursor, el servidor de lenguaje ilumina los demás lugares de la variable, sin comentarios ni cadenas, y enmarca aquellos donde recibe un valor." chemin: "/features" ancre: "editeur"}
     {icone: "couches" titre: "Código ordenado" texte: "Formatear la selección solo toca las líneas elegidas. Mayús+Alt+O organiza las importaciones con los servidores que lo ofrecen (TypeScript, Go, Python con Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Símbolos de todo el proyecto" texte: "Ctrl+T busca una función, un tipo o un método en todo el proyecto mientras escribes, también en los archivos no abiertos. Ctrl+F12 lleva a las implementaciones de un trait o una interfaz." chemin: "/features" ancre: "editeur"}
     {icone: "etincelle" titre: "Indicaciones en el código" texte: "El tipo de una variable, el nombre de los parámetros de una llamada: lo que el servidor de lenguaje ha deducido se escribe en gris en el texto, sin tocar el archivo." chemin: "/features" ancre: "editeur"}

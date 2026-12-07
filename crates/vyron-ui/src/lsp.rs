@@ -179,6 +179,13 @@ enum Pending {
         version: u64,
         enc: Encoding,
     },
+    /// The places of the symbol under the caret, for a place of it.
+    Marks {
+        doc: u64,
+        version: u64,
+        caret: usize,
+        enc: Encoding,
+    },
 }
 
 /// What the server offers to do at the caret, for the palette.
@@ -685,6 +692,12 @@ impl Workbench {
                                         d.view.inlay.waiting = false;
                                     }
                                 }
+                                // The words spelled the same stay shown.
+                                Pending::Marks { doc, .. } => {
+                                    if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
+                                        d.view.symbol_marks.waiting = false;
+                                    }
+                                }
                                 // Asked again at the next pause.
                                 Pending::Outline { doc, .. } => {
                                     if let Some(o) = &mut self.lsp.outline
@@ -1006,6 +1019,43 @@ impl Workbench {
                     })
                     .collect();
                 d.view.inlay.answered(version, list);
+                ctx.request_repaint();
+            }
+            Pending::Marks {
+                doc,
+                version,
+                caret,
+                enc,
+            } => {
+                let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
+                    return;
+                };
+                if d.buffer.version() != version {
+                    d.view.symbol_marks.waiting = false;
+                    return;
+                }
+                let rope = d.buffer.rope();
+                let lines = rope.len_lines();
+                let list = proto::document_highlights(&v)
+                    .into_iter()
+                    .filter(|h| {
+                        h.range.start.line == h.range.end.line && h.range.start.line < lines
+                    })
+                    .filter_map(|h| {
+                        let line = h.range.start.line;
+                        let text = rope.line(line);
+                        let len = text.chars().count();
+                        let start = enc.from_server(&text, h.range.start.character).min(len);
+                        let end = enc.from_server(&text, h.range.end.character).min(len);
+                        (start < end).then_some(crate::symbol_marks::Mark {
+                            line,
+                            start,
+                            end,
+                            write: h.write,
+                        })
+                    })
+                    .collect();
+                d.view.symbol_marks.answered(version, caret, list);
                 ctx.request_repaint();
             }
             Pending::Outline { doc, version } => {
@@ -1561,6 +1611,35 @@ impl Workbench {
             enc: self.lsp.servers[s].encoding(),
         };
         self.lsp_request(s, "textDocument/inlayHint", params, pending);
+        true
+    }
+
+    /// Asks the places of the symbol under the caret of a document shown;
+    /// false when no server can answer.
+    pub(crate) fn lsp_symbol_marks_request(&mut self, index: usize) -> bool {
+        if self.active != Some(index) {
+            return false;
+        }
+        let Some((index, s)) = self.lsp_active(false) else {
+            return false;
+        };
+        if !self.lsp.servers[s].caps.document_highlight {
+            return false;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let caret = doc.buffer.selection().head;
+        let params = proto::at(
+            &doc.path.clone().unwrap_or_default(),
+            to_lsp(doc, caret, enc),
+        );
+        let pending = Pending::Marks {
+            doc: doc.id,
+            version: doc.buffer.version(),
+            caret,
+            enc,
+        };
+        self.lsp_request(s, "textDocument/documentHighlight", params, pending);
         true
     }
 

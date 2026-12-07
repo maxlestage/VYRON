@@ -1902,6 +1902,7 @@ impl Workbench {
         self.json_poll();
         self.outline_tick(&ctx);
         self.inlay_tick(&ctx);
+        self.symbol_marks_tick(&ctx);
         self.track_navigation();
         self.update_title(&ctx);
         if self.closing && !self.close_sent {

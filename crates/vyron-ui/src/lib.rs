@@ -76,6 +76,7 @@ pub(crate) mod session;
 mod snippets;
 pub mod spell;
 pub(crate) mod split;
+pub mod symbol_marks;
 pub(crate) mod tasks;
 pub mod terminal;
 pub mod test_radar;

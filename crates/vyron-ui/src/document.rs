@@ -61,6 +61,8 @@ pub struct View {
     pub snippet: crate::snippets::Session,
     /// What the language server worked out, shown in the text.
     pub inlay: crate::inlay::Hints,
+    /// The other places of the symbol under the caret.
+    pub symbol_marks: crate::symbol_marks::Marks,
 }
 
 /// What a drag of the mouse does.
