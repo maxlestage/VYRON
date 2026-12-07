@@ -4801,3 +4801,98 @@ fn web_security_check_reads_a_site_and_writes_its_fix() {
     h.run();
     assert!(!h.state().web_security.open);
 }
+
+#[test]
+fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
+    let base = temp("game-studio");
+    let empty = base.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let mut h = harness(Options::default(), vec![Some(empty.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowGameStudio);
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().game_studio.reading()
+            && start.elapsed() < std::time::Duration::from_secs(20)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(2);
+    };
+    wait(&mut h);
+    assert!(h.state().game_studio.open);
+    h.get_by_label("Game Studio");
+    h.get_by_label_contains("No game engine found in this folder");
+    // A new game, from the Pygame template.
+    h.get_by_label("New game").click();
+    h.run_steps(2);
+    h.get_by_label("Pygame").click();
+    h.run_steps(2);
+    h.state_mut().game_studio.name = "Sky Fox".into();
+    h.state_mut().game_studio.folder = base.display().to_string();
+    h.run_steps(2);
+    h.get_by_label_contains("sky-fox");
+    h.get_by_label(&format!(
+        "{}  Create and open the game",
+        vyron_ui::icons::ROCKET
+    ))
+    .click();
+    h.run_steps(2);
+    let game = base.join("sky-fox");
+    assert!(game.join("main.py").is_file());
+    assert!(
+        std::fs::read_to_string(game.join("main.py"))
+            .unwrap()
+            .contains("pygame.display.set_caption(\"Sky Fox\")")
+    );
+    wait(&mut h);
+    settle(&mut h);
+    let data = h.state().game_studio.data.clone().expect("the game read");
+    assert_eq!(data.engine, Some(vyron_insight::game::Engine::Pygame));
+    assert_eq!(data.run.as_deref(), Some("python3 main.py"));
+    h.get_by_label("Pygame");
+    // A sprite sheet nothing uses yet: four frames of one pixel.
+    std::fs::create_dir_all(game.join("art")).unwrap();
+    let png: [u8; 77] = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 249, 60, 15, 205, 0, 0, 0, 20, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
+        31, 12, 25, 254, 3, 1, 195, 127, 0, 67, 205, 8, 248, 104, 90, 59, 110, 0, 0, 0, 0, 73, 69,
+        78, 68, 174, 66, 96, 130,
+    ];
+    std::fs::write(game.join("art/fox.png"), png).unwrap();
+    h.state_mut().run(CommandId::ShowGameStudio);
+    wait(&mut h);
+    h.get_by_label("Assets (1)").click();
+    h.run_steps(2);
+    h.get_by_label("art/fox.png").click();
+    h.run_steps(2);
+    h.get_by_label("Sprite sheet animator");
+    h.state_mut().game_studio.grid = (4, 1);
+    h.run_steps(2);
+    h.get_by_label("Frame of 1 × 1 px · 4 frames");
+    h.get_by_label_contains("1 unused");
+    // The model writes a mechanic, saved as a file of the game.
+    h.get_by_label("AI game designer").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Describe a mechanic");
+    h.state_mut().game_studio.ai = Some((
+        vyron_ui::game_studio::Ask::Mechanic,
+        vyron_ui::ai_job::AiJob::answered(
+            "File: dash.py\n```python\ndef dash(player):\n    player.x += 40\n```\nCall it on Shift.",
+        ),
+    ));
+    h.run_steps(2);
+    h.get_by_label_contains("Call it on Shift");
+    h.get_by_label(&format!("{}  Save as dash.py", vyron_ui::icons::SAVE))
+        .click();
+    h.run_steps(2);
+    assert_eq!(
+        std::fs::read_to_string(game.join("dash.py")).unwrap(),
+        "def dash(player):\n    player.x += 40\n"
+    );
+    assert!(!h.state().game_studio.open);
+    let _ = std::fs::remove_dir_all(&base);
+}

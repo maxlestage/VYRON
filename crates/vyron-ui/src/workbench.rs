@@ -274,6 +274,8 @@ pub struct Workbench {
     pub decoder: crate::decoder::DecoderState,
     /// The Web Security Check.
     pub web_security: crate::web_security::WebSecurityState,
+    /// Game Studio.
+    pub game_studio: crate::game_studio::GameStudioState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -435,6 +437,7 @@ impl Workbench {
             security: Default::default(),
             decoder: Default::default(),
             web_security: Default::default(),
+            game_studio: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -1118,6 +1121,7 @@ impl Workbench {
         self.security_poll();
         self.decoder_poll();
         self.web_security_poll();
+        self.game_studio_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1409,6 +1413,7 @@ impl Workbench {
             CommandId::ShowSecurityScanner => self.show_security_scanner(),
             CommandId::ShowDecoder => self.show_decoder(),
             CommandId::ShowWebSecurity => self.show_web_security(),
+            CommandId::ShowGameStudio => self.show_game_studio(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

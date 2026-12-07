@@ -44,6 +44,9 @@
 //! - [`websec`]: what one of its web sites tells browsers about protecting
 //!   its visitors: HTTPS, security headers, cookies, CORS, and the
 //!   configuration that fixes what is missing (Web Security Check).
+//! - [`game`]: its video game: the engine it runs on, its scenes as
+//!   trees, its sprites and sounds and those nothing uses, and new games
+//!   made from templates (Game Studio).
 //! - [`security`]: the weaknesses of its own code, each with its CWE and
 //!   its category of the OWASP Top 10, and a score (Security Scanner).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
@@ -55,6 +58,7 @@ pub mod colors;
 pub mod data;
 pub mod decoder;
 pub mod env;
+pub mod game;
 pub mod graph;
 pub mod hotspots;
 pub mod http;

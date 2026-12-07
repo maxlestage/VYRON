@@ -26,6 +26,7 @@ mod extensions;
 pub(crate) mod files;
 pub mod find;
 pub mod fold;
+pub mod game_studio;
 pub mod git;
 pub mod guardian;
 pub mod guide;

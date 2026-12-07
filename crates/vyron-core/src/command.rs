@@ -277,6 +277,8 @@ pub enum CommandId {
     /// Opens the Web Security Check: the security headers, cookies and CORS of a
     /// site of one's own, and the configuration that fixes them.
     ShowWebSecurity,
+    /// Game Studio: the video game of the project, new games and the model as game designer.
+    ShowGameStudio,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -361,7 +363,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 160] = [
+    pub const ALL: [CommandId; 161] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -484,6 +486,7 @@ impl CommandId {
         CommandId::ShowSecurityScanner,
         CommandId::ShowDecoder,
         CommandId::ShowWebSecurity,
+        CommandId::ShowGameStudio,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::GitRefresh,
@@ -649,6 +652,7 @@ impl CommandId {
             CommandId::ShowSecurityScanner => "tools.security_scanner",
             CommandId::ShowDecoder => "tools.decoder",
             CommandId::ShowWebSecurity => "tools.web_security",
+            CommandId::ShowGameStudio => "tools.game_studio",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::GitRefresh => "git.refresh",

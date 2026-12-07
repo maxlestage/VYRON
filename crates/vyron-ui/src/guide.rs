@@ -336,6 +336,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowWebSecurity],
     },
     Topic {
+        icon: icons::GAME,
+        title: |t| t.gm_title,
+        intro: |t| t.gi_game_studio,
+        commands: &[C::ShowGameStudio],
+    },
+    Topic {
         icon: icons::EXTENSIONS,
         title: |t| t.extensions,
         intro: |t| t.gi_extensions,

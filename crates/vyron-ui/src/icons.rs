@@ -100,6 +100,8 @@ pub const SYNC: &str = "\u{EA77}";
 pub const KEYWORD: &str = "\u{EB62}";
 /// A star: what is used the most.
 pub const STAR: &str = "\u{EB59}";
+/// A gamepad: Game Studio.
+pub const GAME: &str = "\u{F11B}";
 /// A light bulb: a tip.
 pub const LIGHTBULB: &str = "\u{EA61}";
 /// A chevron pointing down.

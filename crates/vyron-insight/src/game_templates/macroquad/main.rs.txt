@@ -1,0 +1,60 @@
+//! {name}: run with the arrows, jump with Space, catch the stars.
+
+use macroquad::prelude::*;
+
+const GRAVITY: f32 = 1300.0;
+const SPEED: f32 = 280.0;
+const JUMP: f32 = -520.0;
+
+fn window() -> Conf {
+    Conf {
+        window_title: "{name}".to_owned(),
+        window_width: 960,
+        window_height: 540,
+        ..Default::default()
+    }
+}
+
+#[macroquad::main(window)]
+async fn main() {
+    let mut player = vec2(160.0, 400.0);
+    let mut speed = Vec2::ZERO;
+    let mut star = vec2(560.0, 380.0);
+    let mut score = 0;
+    loop {
+        let dt = get_frame_time();
+        let floor = screen_height() - 40.0;
+        let on_floor = player.y + 24.0 >= floor;
+        speed.x = 0.0;
+        if is_key_down(KeyCode::Left) {
+            speed.x -= SPEED;
+        }
+        if is_key_down(KeyCode::Right) {
+            speed.x += SPEED;
+        }
+        if on_floor && is_key_pressed(KeyCode::Space) {
+            speed.y = JUMP;
+        }
+        speed.y += GRAVITY * dt;
+        player += speed * dt;
+        if player.y + 24.0 > floor {
+            player.y = floor - 24.0;
+            speed.y = 0.0;
+        }
+        player.x = player.x.clamp(16.0, screen_width() - 16.0);
+        if player.distance(star) < 30.0 {
+            score += 1;
+            star = vec2(
+                rand::gen_range(60.0, screen_width() - 60.0),
+                rand::gen_range(floor - 260.0, floor - 60.0),
+            );
+        }
+
+        clear_background(Color::from_rgba(18, 22, 30, 255));
+        draw_rectangle(0.0, floor, screen_width(), 40.0, Color::from_rgba(51, 61, 77, 255));
+        draw_rectangle(player.x - 16.0, player.y - 24.0, 32.0, 48.0, SKYBLUE);
+        draw_poly(star.x, star.y, 5, 14.0, get_time() as f32 * 90.0, GOLD);
+        draw_text(format!("Stars: {score}"), 16.0, 32.0, 32.0, WHITE);
+        next_frame().await;
+    }
+}

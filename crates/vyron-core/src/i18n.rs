@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 160],
+    pub commands: [&'static str; 161],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2942,6 +2942,8 @@ pub struct Strings {
     pub ws_a_disclosure: &'static str,
     /// Guide: Web Security Check.
     pub gi_web_security: &'static str,
+    /// Guide: Game Studio.
+    pub gi_game_studio: &'static str,
     /// Dependency Guardian: the button that writes the SBOM.
     pub dg_sbom: &'static str,
     /// Dependency Guardian: what the SBOM is.
@@ -2950,6 +2952,150 @@ pub struct Strings {
     pub dg_sbom_written: &'static str,
     /// Dependency Guardian: {} = file, {} components, written before any check.
     pub dg_sbom_unchecked: &'static str,
+    /// Title of Game Studio.
+    pub gm_title: &'static str,
+    /// What Game Studio does.
+    pub gm_intro: &'static str,
+    /// While the project is read.
+    pub gm_reading: &'static str,
+    /// Tab: the game.
+    pub gm_game: &'static str,
+    /// Tab: the scenes, with their count.
+    pub gm_scenes: &'static str,
+    /// Tab: the assets, with their count.
+    pub gm_assets: &'static str,
+    /// Tab: a new game.
+    pub gm_new: &'static str,
+    /// Tab: the AI as game designer.
+    pub gm_designer: &'static str,
+    /// How many assets nothing uses.
+    pub gm_unused_count: &'static str,
+    /// Tile: the engine.
+    pub gm_engine: &'static str,
+    /// Tile: the language.
+    pub gm_language: &'static str,
+    /// Tile and list: the scripts.
+    pub gm_scripts: &'static str,
+    /// Tile: what the images weigh.
+    pub gm_images: &'static str,
+    /// Tile: what the sounds weigh.
+    pub gm_sounds: &'static str,
+    /// Tile: what the unused assets weigh.
+    pub gm_unused: &'static str,
+    /// When the project has too many files to read them all.
+    pub gm_cut: &'static str,
+    /// Button: run the game.
+    pub gm_run: &'static str,
+    /// Button: open the game in its engine's editor.
+    pub gm_edit: &'static str,
+    /// Link to the engine's site.
+    pub gm_site: &'static str,
+    /// The first scene of the game.
+    pub gm_main_scene: &'static str,
+    /// The input actions.
+    pub gm_actions: &'static str,
+    /// When the game declares no input action.
+    pub gm_no_actions: &'static str,
+    /// When no engine is found.
+    pub gm_no_game: &'static str,
+    /// When there is no scene.
+    pub gm_no_scenes: &'static str,
+    /// Button: open the file.
+    pub gm_open_file: &'static str,
+    /// A node that is another scene.
+    pub gm_instance: &'static str,
+    /// Kind of asset.
+    pub gm_kind_image: &'static str,
+    /// Kind of asset.
+    pub gm_kind_audio: &'static str,
+    /// Kind of asset.
+    pub gm_kind_model: &'static str,
+    /// Kind of asset.
+    pub gm_kind_font: &'static str,
+    /// Kind of asset.
+    pub gm_kind_map: &'static str,
+    /// Filter: only the unused assets.
+    pub gm_only_unused: &'static str,
+    /// Hint of the asset filter.
+    pub gm_find: &'static str,
+    /// What unused means.
+    pub gm_unused_hint: &'static str,
+    /// When no asset is listed.
+    pub gm_no_assets: &'static str,
+    /// Chip: unused.
+    pub gm_unused_chip: &'static str,
+    /// An asset the code names.
+    pub gm_used_by_code: &'static str,
+    /// Button: copy the path.
+    pub gm_copy_path: &'static str,
+    /// When a picture cannot be shown.
+    pub gm_no_preview: &'static str,
+    /// Title of the sprite sheet animator.
+    pub gm_animator: &'static str,
+    /// How to use the animator.
+    pub gm_animator_hint: &'static str,
+    /// Columns of the sheet.
+    pub gm_columns: &'static str,
+    /// Rows of the sheet.
+    pub gm_rows: &'static str,
+    /// Frames per second.
+    pub gm_fps: &'static str,
+    /// Size of a frame and number of frames.
+    pub gm_frame_size: &'static str,
+    /// Intro of the new game tab.
+    pub gm_new_intro: &'static str,
+    /// Field: the name of the game.
+    pub gm_name: &'static str,
+    /// Field: the folder it goes in.
+    pub gm_folder: &'static str,
+    /// The folder that will be made.
+    pub gm_will_create: &'static str,
+    /// Button: create the game.
+    pub gm_create: &'static str,
+    /// What happens after creation.
+    pub gm_new_hint: &'static str,
+    /// A game was created: name, engine, folder.
+    pub gm_created: &'static str,
+    /// A game could not be created: folder, error.
+    pub gm_create_failed: &'static str,
+    /// Intro of the AI tab.
+    pub gm_designer_intro: &'static str,
+    /// Field: the mechanic.
+    pub gm_mechanic: &'static str,
+    /// Hint of the mechanic field.
+    pub gm_mechanic_hint: &'static str,
+    /// Button: write the mechanic.
+    pub gm_write_mechanic: &'static str,
+    /// Button: ideas.
+    pub gm_ask_ideas: &'static str,
+    /// Button: game feel.
+    pub gm_ask_feel: &'static str,
+    /// Button: level design.
+    pub gm_ask_levels: &'static str,
+    /// Button: save the code as this file.
+    pub gm_save_as: &'static str,
+    /// Button: copy the code.
+    pub gm_copy_code: &'static str,
+    /// The mechanic was saved.
+    pub gm_saved: &'static str,
+    /// Something was copied.
+    pub gm_copied: &'static str,
+    /// Title of the terminal that runs the game.
+    pub gm_run_task: &'static str,
+    /// Title of the terminal that opens the editor.
+    pub gm_edit_task: &'static str,
+    /// System prompt: write a mechanic.
+    pub gm_ai_mechanic_system: &'static str,
+    /// Question: engine, language, mechanic, summary.
+    pub gm_ai_mechanic_question: &'static str,
+    /// System prompt: game designer.
+    pub gm_ai_designer_system: &'static str,
+    /// Question: ideas for the game.
+    pub gm_ai_ideas: &'static str,
+    /// Question: game feel.
+    pub gm_ai_feel: &'static str,
+    /// Question: level design.
+    pub gm_ai_levels: &'static str,
     /// Guide: Repo Weight.
     pub gi_repo_weight: &'static str,
     /// Changelog Writer: why the minor goes up.
@@ -3419,6 +3565,7 @@ pub static FR: Strings = Strings {
         "Security Scanner : les failles du code du projet",
         "Decoder : décoder, lire un JWT, reconnaître une empreinte",
         "Web Security Check : les en-têtes de sécurité d'un site",
+        "Game Studio : créer et faire vivre un jeu vidéo",
         "Hotspots : la carte de chaleur du code",
         "Git : annuler le changement sous le curseur",
         "Git : actualiser",
@@ -4993,10 +5140,83 @@ Alt+Maj+glisser : sélection en colonne
     ws_c_disclosure: "Versions dévoilées",
     ws_a_disclosure: "Annoncer le serveur et sa version aide à trouver les failles connues de cette version. Masquez-les (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) et tenez-les à jour.",
     gi_web_security: "Web Security Check charge une fois l'adresse d'un site à vous, comme un navigateur, en suivant ses redirections : rien n'est envoyé d'autre qu'une visite ordinaire. Il vérifie HTTPS et la redirection depuis http://, HSTS et sa durée, la Content-Security-Policy et ses faiblesses (unsafe-inline, unsafe-eval, sources trop larges), la protection contre l'encadrement, nosniff, Referrer-Policy, Permissions-Policy, l'isolation entre fenêtres, CORS (une origine inconnue est-elle acceptée ?), les drapeaux Secure, HttpOnly et SameSite de chaque cookie et les versions que le serveur dévoile. Un score de A à F résume le tout, et la configuration qui corrige s'écrit pour nginx, Apache, Caddy, Express (helmet) ou un fichier _headers, prête à copier. L'IA explique ce que chaque problème expose et dans quel ordre corriger. Marche aussi sur localhost pendant le développement.",
+    gi_game_studio: "Créez et faites grandir un jeu vidéo sans quitter VYRON : le moteur du projet est reconnu (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal), ses scènes Godot se lisent en arbre, ses sprites s'affichent et s'animent, les assets que rien n'utilise sont signalés. Un nouveau jeu complet naît en un clic, et l'IA écrit vos mécaniques dans le langage du moteur ou vous conseille en game designer.",
     dg_sbom: "Exporter le SBOM",
     dg_sbom_hint: "Écrit sbom.cdx.json à la racine du projet : la nomenclature logicielle au format CycloneDX 1.6, chaque dépendance avec son package URL et, après une vérification, ses vulnérabilités connues. Lue par Dependency-Track, GitHub, GitLab ou Grype, et demandée par le Cyber Resilience Act européen.",
     dg_sbom_written: "{} écrit : {} composants, {} vulnérabilités connues.",
     dg_sbom_unchecked: "{} écrit : {} composants (vérifiez en ligne pour y ajouter les vulnérabilités).",
+    gm_title: "Game Studio",
+    gm_intro: "Le jeu vidéo du projet : son moteur, ses scènes, ses sprites et ses sons, de nouveaux jeux prêts à lancer, et l'IA en game designer.",
+    gm_reading: "Lecture du jeu…",
+    gm_game: "Le jeu",
+    gm_scenes: "Scènes ({})",
+    gm_assets: "Assets ({})",
+    gm_new: "Nouveau jeu",
+    gm_designer: "Game designer IA",
+    gm_unused_count: "{} inutilisés",
+    gm_engine: "Moteur",
+    gm_language: "Langage",
+    gm_scripts: "Scripts",
+    gm_images: "Images",
+    gm_sounds: "Sons",
+    gm_unused: "Inutilisé",
+    gm_cut: "Le projet compte trop de fichiers : seuls les premiers ont été lus.",
+    gm_run: "Jouer",
+    gm_edit: "Ouvrir dans l'éditeur du moteur",
+    gm_site: "Site de {}",
+    gm_main_scene: "Scène principale : {}",
+    gm_actions: "Actions de jeu",
+    gm_no_actions: "Aucune action déclarée : le jeu lit peut-être les touches directement.",
+    gm_no_game: "Aucun moteur de jeu reconnu dans ce dossier (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal). Créez-en un en un clic :",
+    gm_no_scenes: "Aucune scène Godot (.tscn) dans le projet.",
+    gm_open_file: "Ouvrir",
+    gm_instance: "instance de {}",
+    gm_kind_image: "image",
+    gm_kind_audio: "son",
+    gm_kind_model: "modèle 3D",
+    gm_kind_font: "police",
+    gm_kind_map: "carte",
+    gm_only_unused: "Seulement les inutilisés",
+    gm_find: "Filtrer les assets…",
+    gm_unused_hint: "Inutilisé : son nom n'apparaît dans aucun script ni aucune scène. Vérifiez avant de le supprimer : il peut être chargé par un nom construit.",
+    gm_no_assets: "Aucun asset à montrer.",
+    gm_unused_chip: "inutilisé",
+    gm_used_by_code: "Utilisé par le code ou une scène.",
+    gm_copy_path: "Copier le chemin",
+    gm_no_preview: "Pas d'aperçu : seuls les PNG sont affichés pour l'instant.",
+    gm_animator: "Animateur de sprite sheet",
+    gm_animator_hint: "Indiquez combien de colonnes et de lignes d'images compte la planche : l'animation se joue ici, sans lancer le jeu.",
+    gm_columns: "Colonnes",
+    gm_rows: "Lignes",
+    gm_fps: "Images/s",
+    gm_frame_size: "Image de {} × {} px · {} images",
+    gm_new_intro: "Choisissez un moteur : VYRON écrit un petit jeu de plateforme complet (courir, sauter, attraper des étoiles) que vous pouvez lancer tout de suite et transformer.",
+    gm_name: "Nom du jeu",
+    gm_folder: "Dans le dossier",
+    gm_will_create: "Sera créé dans {}",
+    gm_create: "Créer et ouvrir le jeu",
+    gm_new_hint: "Le dossier du jeu devient le projet ouvert. Installez le moteur s'il manque : Godot, Rust, LÖVE, Node.js ou Python.",
+    gm_created: "{} ({}) a été créé dans {}",
+    gm_create_failed: "Impossible de créer le jeu dans {} : {}",
+    gm_designer_intro: "L'IA connaît votre moteur, vos scènes, vos scripts et vos assets. Décrivez une mécanique : elle l'écrit dans le langage du jeu, prête à enregistrer. Ou demandez-lui un regard de game designer.",
+    gm_mechanic: "Mécanique à écrire",
+    gm_mechanic_hint: "Ex. : un double saut, des ennemis qui patrouillent, un tableau des meilleurs scores, une caméra qui tremble à l'impact…",
+    gm_write_mechanic: "Écrire la mécanique",
+    gm_ask_ideas: "Idées pour le jeu",
+    gm_ask_feel: "Sensations de jeu",
+    gm_ask_levels: "Level design",
+    gm_save_as: "Enregistrer sous {}",
+    gm_copy_code: "Copier le code",
+    gm_saved: "Mécanique enregistrée dans {}",
+    gm_copied: "Copié dans le presse-papiers.",
+    gm_run_task: "Jouer {}",
+    gm_edit_task: "Éditeur {}",
+    gm_ai_mechanic_system: "Vous êtes un développeur de jeux vidéo chevronné. Vous écrivez une mécanique de jeu pour le moteur et le langage indiqués, dans le style du code existant. Commencez par une ligne « File: nom-du-fichier » (un chemin relatif au projet, avec la bonne extension), puis un seul bloc de code complet et commenté, prêt à enregistrer. Terminez par trois lignes au plus expliquant comment le brancher dans la scène ou la boucle de jeu. Répondez en Markdown, en français.",
+    gm_ai_mechanic_question: "Moteur : {} ({})\nMécanique voulue : {}\n\nLe jeu :\n{}",
+    gm_ai_designer_system: "Vous êtes un game designer expérimenté et bienveillant. Vous lisez la description d'un jeu en cours (moteur, scènes, scripts, assets) et donnez des conseils concrets, classés du plus utile au moins utile, chacun avec la façon de le faire dans ce moteur. Soyez précis et bref. Répondez en Markdown, en français.",
+    gm_ai_ideas: "Proposez cinq idées pour rendre ce jeu plus amusant et plus original, réalisables en une soirée chacune.\n\n{}",
+    gm_ai_feel: "Comment améliorer les sensations de jeu (game feel, « juice ») : réactivité des commandes, accélération, coyote time, tremblement de caméra, particules, sons, arrêts sur image ?\n\n{}",
+    gm_ai_levels: "Proposez une progression de cinq niveaux pour ce jeu : ce que chacun apprend au joueur, sa difficulté et comment le construire avec les scènes existantes.\n\n{}",
     gi_repo_weight: "Repo Weight montre ce qui alourdit le dépôt Git en comptant tout l'historique : un fichier supprimé il y a deux ans est encore téléchargé par chaque clone. Vous voyez ce que prend .git, l'historique des fichiers, ce que pèsent encore les fichiers supprimés, puis les fichiers les plus lourds (avec toutes leurs versions, le commit qui les a ajoutés et celui qui les a supprimés), le poids de chaque type de fichier et de chaque dossier. Les conseils disent quoi faire : réécrire l'historique pour les gros fichiers supprimés, retirer un node_modules ou un target commité, mettre les gros binaires dans Git LFS, retirer de l'index les fichiers que .gitignore exclut, compresser les objets avec git gc (qui se lance d'ici). Les commandes qui réécrivent l'historique se copient, elles ne sont jamais lancées pour vous.",
     cw_minor: "mineure : des nouveautés",
     cw_patch: "correctif : rien de nouveau",
@@ -5288,6 +5508,7 @@ pub static EN: Strings = Strings {
         "Security Scanner: Weaknesses in the Project's Code",
         "Decoder: Decode, Read a JWT, Recognise a Hash",
         "Web Security Check: a Site's Security Headers",
+        "Game Studio: Make and Grow a Video Game",
         "Hotspots: Heat Map of the Code",
         "Git: Revert Change at Caret",
         "Git: Refresh",
@@ -6862,10 +7083,83 @@ Escape: back to one caret",
     ws_c_disclosure: "Versions given away",
     ws_a_disclosure: "Announcing the server and its version helps find the known flaws of that version. Hide them (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) and keep them up to date.",
     gi_web_security: "Web Security Check loads the address of a site of yours once, as a browser would, following its redirects: nothing more than an ordinary visit is sent. It checks HTTPS and the redirect from http://, HSTS and its lifetime, the Content-Security-Policy and its weaknesses (unsafe-inline, unsafe-eval, sources too wide), framing protection, nosniff, Referrer-Policy, Permissions-Policy, isolation between windows, CORS (is an unknown origin let in?), the Secure, HttpOnly and SameSite flags of each cookie and the versions the server gives away. A score from A to F sums it up, and the configuration that fixes it is written for nginx, Apache, Caddy, Express (helmet) or a _headers file, ready to copy. The AI explains what each problem exposes and in which order to fix them. Works on localhost during development too.",
+    gi_game_studio: "Make and grow a video game without leaving VYRON: the project's engine is recognised (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal), its Godot scenes read as trees, its sprites show and animate, the assets nothing uses are flagged. A complete new game is born in a click, and the AI writes your mechanics in the engine's language or advises you as a game designer.",
     dg_sbom: "Export the SBOM",
     dg_sbom_hint: "Writes sbom.cdx.json at the root of the project: the software bill of materials in CycloneDX 1.6, each dependency with its package URL and, after a check, its known vulnerabilities. Read by Dependency-Track, GitHub, GitLab or Grype, and asked for by the European Cyber Resilience Act.",
     dg_sbom_written: "{} written: {} components, {} known vulnerabilities.",
     dg_sbom_unchecked: "{} written: {} components (check online to add the vulnerabilities).",
+    gm_title: "Game Studio",
+    gm_intro: "The project's video game: its engine, its scenes, its sprites and sounds, new games ready to run, and the AI as game designer.",
+    gm_reading: "Reading the game…",
+    gm_game: "The game",
+    gm_scenes: "Scenes ({})",
+    gm_assets: "Assets ({})",
+    gm_new: "New game",
+    gm_designer: "AI game designer",
+    gm_unused_count: "{} unused",
+    gm_engine: "Engine",
+    gm_language: "Language",
+    gm_scripts: "Scripts",
+    gm_images: "Images",
+    gm_sounds: "Sounds",
+    gm_unused: "Unused",
+    gm_cut: "The project has too many files: only the first ones were read.",
+    gm_run: "Play",
+    gm_edit: "Open in the engine's editor",
+    gm_site: "{} website",
+    gm_main_scene: "Main scene: {}",
+    gm_actions: "Input actions",
+    gm_no_actions: "No action declared: the game may read the keys directly.",
+    gm_no_game: "No game engine found in this folder (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal). Create one in a click:",
+    gm_no_scenes: "No Godot scene (.tscn) in the project.",
+    gm_open_file: "Open",
+    gm_instance: "instance of {}",
+    gm_kind_image: "image",
+    gm_kind_audio: "sound",
+    gm_kind_model: "3D model",
+    gm_kind_font: "font",
+    gm_kind_map: "map",
+    gm_only_unused: "Only unused",
+    gm_find: "Filter assets…",
+    gm_unused_hint: "Unused: its name appears in no script and no scene. Check before deleting it: it may be loaded by a built name.",
+    gm_no_assets: "No asset to show.",
+    gm_unused_chip: "unused",
+    gm_used_by_code: "Used by the code or a scene.",
+    gm_copy_path: "Copy path",
+    gm_no_preview: "No preview: only PNG pictures are shown for now.",
+    gm_animator: "Sprite sheet animator",
+    gm_animator_hint: "Say how many columns and rows of frames the sheet has: the animation plays here, without running the game.",
+    gm_columns: "Columns",
+    gm_rows: "Rows",
+    gm_fps: "FPS",
+    gm_frame_size: "Frame of {} × {} px · {} frames",
+    gm_new_intro: "Pick an engine: VYRON writes a small complete platformer (run, jump, catch stars) you can run at once and make your own.",
+    gm_name: "Name of the game",
+    gm_folder: "In the folder",
+    gm_will_create: "Will be created in {}",
+    gm_create: "Create and open the game",
+    gm_new_hint: "The game's folder becomes the open project. Install the engine if it is missing: Godot, Rust, LÖVE, Node.js or Python.",
+    gm_created: "{} ({}) was created in {}",
+    gm_create_failed: "Could not create the game in {}: {}",
+    gm_designer_intro: "The AI knows your engine, scenes, scripts and assets. Describe a mechanic: it writes it in the game's language, ready to save. Or ask it for a game designer's eye.",
+    gm_mechanic: "Mechanic to write",
+    gm_mechanic_hint: "E.g. a double jump, patrolling enemies, a high score table, a camera that shakes on impact…",
+    gm_write_mechanic: "Write the mechanic",
+    gm_ask_ideas: "Ideas for the game",
+    gm_ask_feel: "Game feel",
+    gm_ask_levels: "Level design",
+    gm_save_as: "Save as {}",
+    gm_copy_code: "Copy the code",
+    gm_saved: "Mechanic saved in {}",
+    gm_copied: "Copied to the clipboard.",
+    gm_run_task: "Play {}",
+    gm_edit_task: "Editor {}",
+    gm_ai_mechanic_system: "You are a seasoned video game developer. You write a game mechanic for the engine and language given, in the style of the existing code. Start with a line \"File: file-name\" (a path relative to the project, with the right extension), then one single complete, commented code block, ready to save. End with at most three lines explaining how to hook it into the scene or the game loop. Answer in Markdown, in English.",
+    gm_ai_mechanic_question: "Engine: {} ({})\nMechanic wanted: {}\n\nThe game:\n{}",
+    gm_ai_designer_system: "You are an experienced, kind game designer. You read the description of a game in progress (engine, scenes, scripts, assets) and give concrete advice, from most to least useful, each with how to do it in this engine. Be precise and brief. Answer in Markdown, in English.",
+    gm_ai_ideas: "Suggest five ideas to make this game more fun and more original, each doable in an evening.\n\n{}",
+    gm_ai_feel: "How to improve the game feel (\"juice\"): control responsiveness, acceleration, coyote time, camera shake, particles, sounds, hit stop?\n\n{}",
+    gm_ai_levels: "Suggest a progression of five levels for this game: what each teaches the player, its difficulty and how to build it with the existing scenes.\n\n{}",
     gi_repo_weight: "Repo Weight shows what makes the Git repository heavy, its whole history counted: a file deleted two years ago is still downloaded by every clone. You see what .git takes, the history of the files, what the deleted files still weigh, then the heaviest files (with all their versions, the commit that added them and the one that deleted them), what each kind of file and each folder weighs. The advice says what to do: rewrite the history for big deleted files, take out a node_modules or target committed, put big binaries in Git LFS, take out of the index the files .gitignore leaves out, pack the objects with git gc (which runs from here). The commands that rewrite the history are copied, never run for you.",
     cw_minor: "minor: new features",
     cw_patch: "patch: nothing new",
@@ -7157,6 +7451,7 @@ pub static ES: Strings = Strings {
         "Security Scanner: las debilidades del código del proyecto",
         "Decoder: decodificar, leer un JWT, reconocer un hash",
         "Web Security Check: las cabeceras de seguridad de un sitio",
+        "Game Studio: crear y hacer crecer un videojuego",
         "Hotspots: el mapa de calor del código",
         "Git: deshacer el cambio bajo el cursor",
         "Git: actualizar",
@@ -8731,10 +9026,83 @@ Esc: volver a un solo cursor",
     ws_c_disclosure: "Versiones reveladas",
     ws_a_disclosure: "Anunciar el servidor y su versión ayuda a encontrar los fallos conocidos de esa versión. Ocúltalos (server_tokens off, ServerTokens Prod, app.disable(\"x-powered-by\")) y mantenlos al día.",
     gi_web_security: "Web Security Check carga una vez la dirección de un sitio tuyo, como un navegador, siguiendo sus redirecciones: no se envía nada más que una visita normal. Comprueba HTTPS y la redirección desde http://, HSTS y su duración, la Content-Security-Policy y sus debilidades (unsafe-inline, unsafe-eval, fuentes demasiado amplias), la protección contra el enmarcado, nosniff, Referrer-Policy, Permissions-Policy, el aislamiento entre ventanas, CORS (¿se acepta un origen desconocido?), los indicadores Secure, HttpOnly y SameSite de cada cookie y las versiones que revela el servidor. Una puntuación de A a F lo resume, y la configuración que lo corrige se escribe para nginx, Apache, Caddy, Express (helmet) o un archivo _headers, lista para copiar. La IA explica a qué expone cada problema y en qué orden corregirlo. También funciona en localhost durante el desarrollo.",
+    gi_game_studio: "Crea y haz crecer un videojuego sin salir de VYRON: se reconoce el motor del proyecto (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal), sus escenas de Godot se leen como árboles, sus sprites se muestran y se animan, y se señalan los recursos que nada usa. Un juego nuevo completo nace con un clic, y la IA escribe tus mecánicas en el lenguaje del motor o te aconseja como diseñadora de juegos.",
     dg_sbom: "Exportar el SBOM",
     dg_sbom_hint: "Escribe sbom.cdx.json en la raíz del proyecto: la lista de materiales de software en CycloneDX 1.6, cada dependencia con su package URL y, tras una comprobación, sus vulnerabilidades conocidas. La leen Dependency-Track, GitHub, GitLab o Grype, y la pide la Cyber Resilience Act europea.",
     dg_sbom_written: "{} escrito: {} componentes, {} vulnerabilidades conocidas.",
     dg_sbom_unchecked: "{} escrito: {} componentes (comprueba en línea para añadir las vulnerabilidades).",
+    gm_title: "Game Studio",
+    gm_intro: "El videojuego del proyecto: su motor, sus escenas, sus sprites y sonidos, juegos nuevos listos para lanzar y la IA como diseñadora de juegos.",
+    gm_reading: "Leyendo el juego…",
+    gm_game: "El juego",
+    gm_scenes: "Escenas ({})",
+    gm_assets: "Recursos ({})",
+    gm_new: "Juego nuevo",
+    gm_designer: "Diseñadora de juegos IA",
+    gm_unused_count: "{} sin usar",
+    gm_engine: "Motor",
+    gm_language: "Lenguaje",
+    gm_scripts: "Scripts",
+    gm_images: "Imágenes",
+    gm_sounds: "Sonidos",
+    gm_unused: "Sin usar",
+    gm_cut: "El proyecto tiene demasiados archivos: solo se leyeron los primeros.",
+    gm_run: "Jugar",
+    gm_edit: "Abrir en el editor del motor",
+    gm_site: "Sitio de {}",
+    gm_main_scene: "Escena principal: {}",
+    gm_actions: "Acciones de entrada",
+    gm_no_actions: "Ninguna acción declarada: quizá el juego lea las teclas directamente.",
+    gm_no_game: "No se encontró ningún motor de juego en esta carpeta (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal). Crea uno con un clic:",
+    gm_no_scenes: "Ninguna escena de Godot (.tscn) en el proyecto.",
+    gm_open_file: "Abrir",
+    gm_instance: "instancia de {}",
+    gm_kind_image: "imagen",
+    gm_kind_audio: "sonido",
+    gm_kind_model: "modelo 3D",
+    gm_kind_font: "fuente",
+    gm_kind_map: "mapa",
+    gm_only_unused: "Solo sin usar",
+    gm_find: "Filtrar recursos…",
+    gm_unused_hint: "Sin usar: su nombre no aparece en ningún script ni escena. Compruébalo antes de borrarlo: puede cargarse con un nombre construido.",
+    gm_no_assets: "Ningún recurso que mostrar.",
+    gm_unused_chip: "sin usar",
+    gm_used_by_code: "Usado por el código o una escena.",
+    gm_copy_path: "Copiar ruta",
+    gm_no_preview: "Sin vista previa: por ahora solo se muestran los PNG.",
+    gm_animator: "Animador de sprite sheet",
+    gm_animator_hint: "Indica cuántas columnas y filas de fotogramas tiene la hoja: la animación se reproduce aquí, sin lanzar el juego.",
+    gm_columns: "Columnas",
+    gm_rows: "Filas",
+    gm_fps: "Fotogramas/s",
+    gm_frame_size: "Fotograma de {} × {} px · {} fotogramas",
+    gm_new_intro: "Elige un motor: VYRON escribe un pequeño juego de plataformas completo (correr, saltar, atrapar estrellas) que puedes lanzar enseguida y hacer tuyo.",
+    gm_name: "Nombre del juego",
+    gm_folder: "En la carpeta",
+    gm_will_create: "Se creará en {}",
+    gm_create: "Crear y abrir el juego",
+    gm_new_hint: "La carpeta del juego pasa a ser el proyecto abierto. Instala el motor si falta: Godot, Rust, LÖVE, Node.js o Python.",
+    gm_created: "{} ({}) se creó en {}",
+    gm_create_failed: "No se pudo crear el juego en {}: {}",
+    gm_designer_intro: "La IA conoce tu motor, tus escenas, tus scripts y tus recursos. Describe una mecánica: la escribe en el lenguaje del juego, lista para guardar. O pídele una mirada de diseñadora de juegos.",
+    gm_mechanic: "Mecánica que escribir",
+    gm_mechanic_hint: "Ej.: un doble salto, enemigos que patrullan, una tabla de récords, una cámara que tiembla al impactar…",
+    gm_write_mechanic: "Escribir la mecánica",
+    gm_ask_ideas: "Ideas para el juego",
+    gm_ask_feel: "Sensación de juego",
+    gm_ask_levels: "Diseño de niveles",
+    gm_save_as: "Guardar como {}",
+    gm_copy_code: "Copiar el código",
+    gm_saved: "Mecánica guardada en {}",
+    gm_copied: "Copiado al portapapeles.",
+    gm_run_task: "Jugar {}",
+    gm_edit_task: "Editor {}",
+    gm_ai_mechanic_system: "Eres una desarrolladora de videojuegos con experiencia. Escribes una mecánica de juego para el motor y el lenguaje indicados, al estilo del código existente. Empieza con una línea «File: nombre-del-archivo» (una ruta relativa al proyecto, con la extensión correcta), luego un único bloque de código completo y comentado, listo para guardar. Termina con tres líneas como mucho explicando cómo conectarlo a la escena o al bucle de juego. Responde en Markdown, en español.",
+    gm_ai_mechanic_question: "Motor: {} ({})\nMecánica deseada: {}\n\nEl juego:\n{}",
+    gm_ai_designer_system: "Eres una diseñadora de juegos con experiencia y amable. Lees la descripción de un juego en curso (motor, escenas, scripts, recursos) y das consejos concretos, del más al menos útil, cada uno con cómo hacerlo en este motor. Sé precisa y breve. Responde en Markdown, en español.",
+    gm_ai_ideas: "Propón cinco ideas para que este juego sea más divertido y original, cada una realizable en una tarde.\n\n{}",
+    gm_ai_feel: "¿Cómo mejorar la sensación de juego («juice»): respuesta de los controles, aceleración, coyote time, temblor de cámara, partículas, sonidos, pausas de impacto?\n\n{}",
+    gm_ai_levels: "Propón una progresión de cinco niveles para este juego: qué enseña cada uno al jugador, su dificultad y cómo construirlo con las escenas existentes.\n\n{}",
     gi_repo_weight: "Repo Weight muestra lo que hace pesado el repositorio Git con todo su historial: un archivo borrado hace dos años todavía lo descarga cada clon. Ves lo que ocupa .git, el historial de los archivos, lo que aún pesan los borrados, y los archivos más pesados (con todas sus versiones, el commit que los añadió y el que los borró), lo que pesa cada tipo de archivo y cada carpeta. Los consejos dicen qué hacer: reescribir el historial para los archivos grandes borrados, sacar un node_modules o target commiteado, poner los binarios grandes en Git LFS, sacar del índice los archivos que .gitignore excluye, comprimir los objetos con git gc (que se lanza desde aquí). Los comandos que reescriben el historial se copian, nunca se lanzan por ti.",
     cw_minor: "menor: novedades",
     cw_patch: "parche: nada nuevo",

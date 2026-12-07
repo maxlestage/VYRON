@@ -853,7 +853,7 @@ test "Web Security Check is in VYRON, on the news and the roadmap"
   assert(client.get("/").body.contains("avec la configuration nginx, Apache ou Caddy qui corrige") "French")
   assert(client.get("/en/roadmap").body.contains("Web Security Check: the security headers, cookies and CORS of a site graded") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("una puntuación de A a F y la configuración lista para copiar") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Decoder and Web Security Check;") "the FAQ knows it")
+  assert(client.get("/en/faq").body.contains("Decoder, Web Security Check") "the FAQ knows it")
 end
 
 test "the SBOM is on the roadmap and among the exclusives"
@@ -864,4 +864,11 @@ end
 test "the FAQ knows the 70 languages"
   assert(client.get("/en/faq").body.contains("Highlighting covers 70 languages") "English")
   assert(client.get("/faq").body.contains("GDScript, GLSL, HLSL et WGSL") "French, with the games")
+end
+
+test "Game Studio is in VYRON, on the news, the roadmap and the FAQ"
+  assert(client.get("/").body.contains("scènes en arbre, sprites animés, assets inutilisés") "French, on the news")
+  assert(client.get("/en/roadmap").body.contains("Game Studio: a Godot, macroquad, LÖVE, Phaser or Pygame game made in a click") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("sprite sheets animadas sin lanzar el juego") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Web Security Check and Game Studio;") "the FAQ knows it")
 end

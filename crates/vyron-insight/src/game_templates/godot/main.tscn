@@ -1,0 +1,63 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://player.gd" id="1_player"]
+[ext_resource type="Script" path="res://star.gd" id="2_star"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_player"]
+size = Vector2(32, 48)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_floor"]
+size = Vector2(960, 40)
+
+[sub_resource type="CircleShape2D" id="CircleShape2D_star"]
+radius = 14.0
+
+[node name="Main" type="Node2D"]
+
+[node name="Player" type="CharacterBody2D" parent="."]
+position = Vector2(160, 400)
+script = ExtResource("1_player")
+
+[node name="Body" type="ColorRect" parent="Player"]
+offset_left = -16.0
+offset_top = -24.0
+offset_right = 16.0
+offset_bottom = 24.0
+color = Color(0.36, 0.72, 1, 1)
+
+[node name="Shape" type="CollisionShape2D" parent="Player"]
+shape = SubResource("RectangleShape2D_player")
+
+[node name="Camera" type="Camera2D" parent="Player"]
+
+[node name="Floor" type="StaticBody2D" parent="."]
+position = Vector2(480, 520)
+
+[node name="Ground" type="ColorRect" parent="Floor"]
+offset_left = -480.0
+offset_top = -20.0
+offset_right = 480.0
+offset_bottom = 20.0
+color = Color(0.2, 0.24, 0.3, 1)
+
+[node name="Shape" type="CollisionShape2D" parent="Floor"]
+shape = SubResource("RectangleShape2D_floor")
+
+[node name="Star" type="Area2D" parent="."]
+position = Vector2(560, 380)
+script = ExtResource("2_star")
+
+[node name="Glow" type="ColorRect" parent="Star"]
+offset_left = -12.0
+offset_top = -12.0
+offset_right = 12.0
+offset_bottom = 12.0
+color = Color(1, 0.84, 0.3, 1)
+
+[node name="Shape" type="CollisionShape2D" parent="Star"]
+shape = SubResource("CircleShape2D_star")
+
+[node name="Score" type="Label" parent="."]
+offset_left = 16.0
+offset_top = 12.0
+text = "Stars: 0"
