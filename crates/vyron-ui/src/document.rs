@@ -73,6 +73,8 @@ pub struct View {
     pub symbol_marks: crate::symbol_marks::Marks,
     /// The colors the language server gave the names.
     pub semantic: crate::semantic::Semantic,
+    /// The colour of the code being picked, its picker open.
+    pub color_pick: Option<crate::swatch::Pick>,
 }
 
 /// What a drag of the mouse does.

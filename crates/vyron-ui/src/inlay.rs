@@ -21,6 +21,9 @@ pub struct Hint {
     pub column: usize,
     /// What it says, with its spaces around.
     pub text: String,
+    /// A square of this colour instead of words: the colour written after
+    /// it in the text.
+    pub swatch: Option<egui::Color32>,
 }
 
 /// The hints of a document.
@@ -122,6 +125,7 @@ mod tests {
             line,
             column,
             text: ": i32".into(),
+            swatch: None,
         };
         let mut h = Hints::default();
         h.answered(3, vec![hint(0, 5), hint(2, 1), hint(2, 7), hint(9, 0)]);

@@ -2191,6 +2191,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         semantic: settings.editor.semantic_highlighting,
         word_wrap: settings.editor.word_wrap,
         render_whitespace: settings.editor.render_whitespace,
+        color_swatches: settings.editor.color_swatches,
     }
 }
 
@@ -4642,6 +4643,14 @@ fn settings_rows(
                 t.l_render_whitespace,
             )
         },
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_color_swatches,
+        t.d_color_swatches,
+        "editor.color_swatches",
+        |ui| toggle(ui, &mut d.editor.color_swatches, colors, t.l_color_swatches),
     );
     rows.row(
         ui,

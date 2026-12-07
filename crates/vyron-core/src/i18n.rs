@@ -1934,6 +1934,10 @@ pub struct Strings {
     pub l_render_whitespace: &'static str,
     /// What drawing the spaces does.
     pub d_render_whitespace: &'static str,
+    /// The setting of the squares of colour in the code.
+    pub l_color_swatches: &'static str,
+    /// What the squares of colour do.
+    pub d_color_swatches: &'static str,
     /// Label of the setting that closes the tags.
     pub l_close_tags: &'static str,
     /// Description of the setting that closes the tags.
@@ -6225,6 +6229,8 @@ Alt+Maj+glisser : sélection en colonne
     d_word_wrap: "Les lignes plus larges que l'éditeur continuent sur les rangées suivantes, coupées après un espace et en retrait comme la ligne. Rien ne défile sur le côté. Alt+Z l'active ou le coupe.",
     l_render_whitespace: "Afficher les espaces",
     d_render_whitespace: "Les espaces sont dessinés par des points et les tabulations par des flèches, partout. Sans ce réglage, ils ne le sont que dans le texte sélectionné.",
+    l_color_swatches: "Couleurs dans le code",
+    d_color_swatches: "Un petit carré de la couleur devant chaque #1e90ff, rgb(), hsl() ou from_rgb() du code. Un clic sur le carré ouvre un sélecteur ; la couleur choisie est réécrite de la même façon, et une seule annulation la défait.",
     l_close_tags: "Fermer les balises",
     d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro et PHP, > après <div écrit </div> derrière le curseur, et </ termine la balise restée ouverte. Changer le nom d'une balise change celui de sa paire.",
     welcome_tips: "Astuces",
@@ -8997,6 +9003,8 @@ Escape: back to one caret",
     d_word_wrap: "Lines wider than the editor go on over the next rows, cut after a space and indented like the line. Nothing scrolls to the side. Alt+Z turns it on or off.",
     l_render_whitespace: "Show whitespace",
     d_render_whitespace: "Spaces are drawn as dots and tabs as arrows, everywhere. Without this setting, only in the text selected.",
+    l_color_swatches: "Colors in the code",
+    d_color_swatches: "A small square of the color before each #1e90ff, rgb(), hsl() or from_rgb() of the code. A click on the square opens a picker; the color chosen is written back the same way, and one undo cancels it.",
     l_close_tags: "Close Tags",
     d_close_tags: "In HTML, XML, JSX, Vue, Svelte, Astro and PHP, > after <div writes </div> after the caret, and </ finishes the tag left open. Changing the name of a tag changes the name of its pair.",
     welcome_tips: "Tips",
@@ -11769,6 +11777,8 @@ Esc: volver a un solo cursor",
     d_word_wrap: "Las líneas más anchas que el editor siguen en las filas de abajo, cortadas tras un espacio y sangradas como la línea. Nada se desplaza hacia el lado. Alt+Z lo activa o lo desactiva.",
     l_render_whitespace: "Mostrar los espacios",
     d_render_whitespace: "Los espacios se dibujan como puntos y las tabulaciones como flechas, en todas partes. Sin este ajuste, solo en el texto seleccionado.",
+    l_color_swatches: "Colores en el código",
+    d_color_swatches: "Un pequeño cuadrado del color delante de cada #1e90ff, rgb(), hsl() o from_rgb() del código. Un clic en el cuadrado abre un selector; el color elegido se vuelve a escribir de la misma forma, y deshaces todo de una vez.",
     l_close_tags: "Cerrar las etiquetas",
     d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro y PHP, > después de <div escribe </div> tras el cursor, y </ termina la etiqueta que quedó abierta. Cambiar el nombre de una etiqueta cambia el de su pareja.",
     welcome_tips: "Consejos",

@@ -70,6 +70,9 @@ pub struct Options {
     pub word_wrap: bool,
     /// The spaces and tabs are drawn everywhere, not only where selected.
     pub render_whitespace: bool,
+    /// A square of each colour written in the code, before it; a click
+    /// picks another.
+    pub color_swatches: bool,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -421,7 +424,7 @@ fn lay_out_from(
                 hinted = true;
             }
             flush(&mut job, &mut piece, kind);
-            job.append(&h.text, 0.0, hint_format.clone());
+            append_hint(&mut job, h, &hint_format, font);
             col += h.text.chars().count();
         }
         while s < spans.len() && spans[s].end <= i {
@@ -453,13 +456,39 @@ fn lay_out_from(
     columns.push(col);
     // The hints after the last character.
     for h in hints {
-        job.append(&h.text, 0.0, hint_format.clone());
+        append_hint(&mut job, h, &hint_format, font);
     }
     if job.sections.is_empty() {
         job.append("", 0.0, TextFormat::simple(font.clone(), colors.text));
     }
     let galley = ui.fonts_mut(|f| f.layout_job(job));
     Line { galley, columns }
+}
+
+/// Writes a hint in a line: grey words, or a square of a colour (its first
+/// characters, on the colour) and a gap.
+fn append_hint(job: &mut LayoutJob, h: &crate::inlay::Hint, format: &TextFormat, font: &FontId) {
+    let Some(color) = h.swatch else {
+        job.append(&h.text, 0.0, format.clone());
+        return;
+    };
+    let square = TextFormat {
+        font_id: FontId::new(font.size * crate::swatch::SCALE, font.family.clone()),
+        color: Color32::TRANSPARENT,
+        background: color,
+        valign: egui::Align::Center,
+        ..Default::default()
+    };
+    let gap = TextFormat {
+        font_id: FontId::new(font.size * 0.45, font.family.clone()),
+        color: Color32::TRANSPARENT,
+        valign: egui::Align::Center,
+        ..Default::default()
+    };
+    let mut chars = h.text.chars();
+    let last = chars.next_back().map(String::from).unwrap_or_default();
+    job.append(chars.as_str(), 0.0, square);
+    job.append(&last, 0.0, gap);
 }
 
 /// The most lines that stay at the top of the view.
@@ -562,8 +591,28 @@ pub fn show(
             _ => &[],
         }
     };
+    // The colours written in the code, as hints of a square.
+    let style = doc
+        .path
+        .as_deref()
+        .is_some_and(vyron_insight::colors::is_style);
+    let swatches = |text: &str| -> Vec<crate::swatch::Found> {
+        if options.color_swatches {
+            crate::swatch::found(text, style)
+        } else {
+            Vec::new()
+        }
+    };
     // A line laid out on its rows: cut where it wraps.
     let lay = |ui: &Ui, text: &str, spans: &[Span], hints: &[crate::inlay::Hint]| -> Laid {
+        let found = swatches(text);
+        let merged;
+        let hints = if found.is_empty() {
+            hints
+        } else {
+            merged = crate::swatch::with_hints(hints, &found);
+            merged.as_slice()
+        };
         let (breaks, indent) = match wrap_cols {
             Some(cols) if text.chars().count() > cols => {
                 let chars: Vec<char> = text.chars().collect();
@@ -814,6 +863,39 @@ pub fn show(
             if folds.folded_at(line).is_some() || fold::foldable(doc.buffer.rope(), line, tab) {
                 on_mark = true;
                 fold_click = Some(line);
+            }
+        }
+        // A square of a colour: its picker opens.
+        if options.color_swatches
+            && let Some(pos) = response.interact_pointer_pos()
+            && !on_mark
+            && !in_sticky(pos)
+            && pos.x >= origin.x
+            && ui.input(|i| i.pointer.primary_pressed())
+        {
+            let line = line_at(pos.y);
+            let text = doc.buffer.rope().line(line);
+            let found = swatches(&text);
+            if !found.is_empty() {
+                let laid = lay(ui, &text, &[], hints_of(line));
+                let top = origin.y + folds.row_of(line) as f32 * row;
+                let size = vec2(char_w * 2.0 * crate::swatch::SCALE + 2.0, row);
+                let hit = found.iter().find(|f| {
+                    let p = laid.pos(f.column);
+                    Rect::from_min_size(pos2(origin.x + p.x - 1.0, top + p.y), size).contains(pos)
+                });
+                if let Some(f) = hit {
+                    on_mark = true;
+                    let now = ui.input(|i| i.time);
+                    let start = doc.buffer.rope().line_to_char(line);
+                    doc.view.color_pick = Some(crate::swatch::Pick::new(
+                        f,
+                        start,
+                        doc.buffer.version(),
+                        pos + vec2(6.0, row * 0.8),
+                        now,
+                    ));
+                }
             }
         }
         // A click on a line that stays at the top goes there.
@@ -1945,6 +2027,9 @@ pub fn show(
         response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
     });
     ui.allocate_rect(full, Sense::hover());
+    if crate::swatch::show_picker(ui, doc, colors, id) {
+        output.changed = true;
+    }
 
     // A shade under the top edge once the text is scrolled.
     let offset = scrolled.state.clamped_offset();
@@ -2510,6 +2595,7 @@ mod tests {
                     line: 0,
                     column: 5,
                     text: ": i32".into(),
+                    swatch: None,
                 };
                 let plain = lay_out(ui, "let x = 1;", 4, &font, &colors, &[], &[]);
                 let hinted = lay_out(
@@ -2540,6 +2626,7 @@ mod tests {
                     line: 0,
                     column: 1,
                     text: "xx".into(),
+                    swatch: None,
                 };
                 let both = lay_out(ui, "a\tb", 4, &font, &colors, &[], &[tab_hint]);
                 assert_eq!(tabbed.columns, [0, 1, 4, 5]);
@@ -2549,6 +2636,7 @@ mod tests {
                     line: 0,
                     column: 10,
                     text: " // 3".into(),
+                    swatch: None,
                 };
                 let ended = lay_out(ui, "let x = 1;", 4, &font, &colors, &[], &[end]);
                 assert!((ended.x_of(10) - plain.x_of(10)).abs() < 1.0);

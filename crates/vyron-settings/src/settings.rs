@@ -124,6 +124,9 @@ pub struct EditorSettings {
     /// The spaces and tabs are drawn, as dots and arrows, everywhere; they
     /// always are in the text selected.
     pub render_whitespace: bool,
+    /// A square of each colour written in the code (`#1e90ff`, `rgb()`,
+    /// `hsl()`), before it; a click on it picks another.
+    pub color_swatches: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
     /// and `</` finishes the tag left open; the name of a tag changed
     /// changes the name of its pair.
@@ -171,6 +174,7 @@ impl Default for EditorSettings {
             semantic_highlighting: true,
             word_wrap: false,
             render_whitespace: false,
+            color_swatches: true,
             close_tags: true,
             inline_problems: true,
             inline_blame: true,

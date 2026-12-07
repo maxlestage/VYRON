@@ -118,6 +118,9 @@ impl Indent {
 enum Kind {
     Typing,
     Deleting,
+    /// A value changed again and again in its place (a colour picked):
+    /// one step, from where it starts.
+    Retouch(usize),
     Other,
 }
 
@@ -983,13 +986,25 @@ impl Buffer {
     /// each range of the text as it is now gets its own text, as one step.
     /// The caret stays with the text around it.
     pub fn apply_edits(&mut self, edits: &[(Range<usize>, String)]) {
+        self.apply_edits_as(edits, Kind::Other);
+    }
+
+    /// Writes `text` in place of `range`, again and again as a value is
+    /// chosen (a colour being picked): the changes at the same place are
+    /// one step of the history.
+    pub fn retouch(&mut self, range: Range<usize>, text: &str) {
+        let start = range.start;
+        self.apply_edits_as(&[(range, text.to_owned())], Kind::Retouch(start));
+    }
+
+    fn apply_edits_as(&mut self, edits: &[(Range<usize>, String)], kind: Kind) {
         if edits.is_empty() {
             return;
         }
         let mut edits = edits.to_vec();
         edits.sort_by_key(|(r, _)| (r.start, r.end));
         self.extra.clear();
-        self.remember(Kind::Other);
+        self.remember(kind);
         let caret = self.selection.head;
         let mut shift: isize = 0;
         let mut inside = None;
@@ -2057,6 +2072,19 @@ fn recase_names(text: &str, join: fn(&[String]) -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_retouched_is_one_step() {
+        let mut b = with_caret("color: |#1e90ff;");
+        for c in ["#1e90fe", "#2090fe", "rgb(32, 144, 254)"] {
+            let start = 7;
+            let end = b.text().find(';').unwrap();
+            b.retouch(start..end, c);
+        }
+        assert_eq!(b.text(), "color: rgb(32, 144, 254);");
+        b.undo();
+        assert_eq!(b.text(), "color: #1e90ff;");
+    }
 
     #[test]
     fn names_change_case() {

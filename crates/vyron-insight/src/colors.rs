@@ -238,30 +238,36 @@ pub struct Use {
 impl Use {
     /// How this colour would be written in its place, the same way.
     pub fn written_as(&self, color: Color) -> String {
-        match self.form {
-            Form::Hex => {
-                let hex = color.hex();
-                if self.text.chars().any(|c| c.is_ascii_uppercase()) {
-                    hex.to_uppercase()
-                } else {
-                    hex
-                }
+        write_color(self.form, &self.text, color)
+    }
+}
+
+/// How a colour is written in the place of `was`, written as `form`: the
+/// same way, capitals kept in `#HEX`.
+pub fn write_color(form: Form, was: &str, color: Color) -> String {
+    match form {
+        Form::Hex => {
+            let hex = color.hex();
+            if was.chars().any(|c| c.is_ascii_uppercase()) {
+                hex.to_uppercase()
+            } else {
+                hex
             }
-            Form::Rgb => color.css_rgb(),
-            Form::Hsl => color.css_hsl(),
-            Form::Code => {
-                let name = self.text.split('(').next().unwrap_or("from_rgb");
-                if name.contains("rgba") {
-                    format!(
-                        "{name}({}, {}, {}, {})",
-                        color.r,
-                        color.g,
-                        color.b,
-                        (color.a * 255.0).round() as u8
-                    )
-                } else {
-                    format!("{name}({}, {}, {})", color.r, color.g, color.b)
-                }
+        }
+        Form::Rgb => color.css_rgb(),
+        Form::Hsl => color.css_hsl(),
+        Form::Code => {
+            let name = was.split('(').next().unwrap_or("from_rgb");
+            if name.contains("rgba") {
+                format!(
+                    "{name}({}, {}, {}, {})",
+                    color.r,
+                    color.g,
+                    color.b,
+                    (color.a * 255.0).round() as u8
+                )
+            } else {
+                format!("{name}({}, {}, {})", color.r, color.g, color.b)
             }
         }
     }
@@ -502,8 +508,9 @@ pub fn parse_css(text: &str) -> Option<Color> {
     found.into_iter().next().map(|f| f.2)
 }
 
-/// The colours of a line: `(start, text, colour, form)`.
-fn colors_in(line: &str, style: bool) -> Vec<(usize, String, Color, Form)> {
+/// The colours of a line: `(start in bytes, text, colour, form)`. With
+/// `style`, as in a style sheet: `#fff` too, and not the selectors.
+pub fn colors_in(line: &str, style: bool) -> Vec<(usize, String, Color, Form)> {
     let mut out = Vec::new();
     for m in HEX.find_iter(line) {
         let digits = m.as_str().len() - 1;

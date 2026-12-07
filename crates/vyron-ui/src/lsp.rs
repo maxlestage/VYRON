@@ -1087,6 +1087,7 @@ impl Workbench {
                             line,
                             column,
                             text: crate::inlay::text(&h.label, h.padding_left, h.padding_right),
+                            swatch: None,
                         }
                     })
                     .collect();
