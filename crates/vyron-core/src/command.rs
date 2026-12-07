@@ -402,6 +402,8 @@ pub enum CommandId {
     ShowOutgoingCalls,
     /// Follows the link at the caret: a web address in the browser, a file at its line.
     OpenLink,
+    /// Turns word wrap on or off: the long lines go on over several rows.
+    ToggleWordWrap,
     /// Renames the name at the caret everywhere it is used.
     RenameSymbol,
     /// Lists what the language server offers to do at the caret: fixes, refactorings.
@@ -444,7 +446,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 200] = [
+    pub const ALL: [CommandId; 201] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -626,6 +628,7 @@ impl CommandId {
         CommandId::ShowIncomingCalls,
         CommandId::ShowOutgoingCalls,
         CommandId::OpenLink,
+        CommandId::ToggleWordWrap,
         CommandId::RenameSymbol,
         CommandId::CodeAction,
         CommandId::FormatDocument,
@@ -846,6 +849,7 @@ impl CommandId {
             CommandId::ShowIncomingCalls => "editor.incoming_calls",
             CommandId::ShowOutgoingCalls => "editor.outgoing_calls",
             CommandId::OpenLink => "editor.open_link",
+            CommandId::ToggleWordWrap => "editor.word_wrap",
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",
@@ -991,6 +995,7 @@ impl CommandId {
             CommandId::GoToImplementation => "Mod+F12",
             CommandId::FindReferences => "Shift+F12",
             CommandId::ShowIncomingCalls => "Shift+Alt+H",
+            CommandId::ToggleWordWrap => "Alt+Z",
             CommandId::RenameSymbol => "F2",
             CommandId::CodeAction => "Mod+Period",
             CommandId::FormatDocument => "Shift+Alt+F",

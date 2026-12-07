@@ -118,6 +118,9 @@ pub struct EditorSettings {
     /// The language server colors the names by what they are: parameters,
     /// fields, types, functions, over the colors of the syntax.
     pub semantic_highlighting: bool,
+    /// The lines longer than the editor is wide go on over several rows,
+    /// cut after a space; nothing scrolls to the side.
+    pub word_wrap: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
     /// and `</` finishes the tag left open; the name of a tag changed
     /// changes the name of its pair.
@@ -163,6 +166,7 @@ impl Default for EditorSettings {
             snippets: true,
             inlay_hints: true,
             semantic_highlighting: true,
+            word_wrap: false,
             close_tags: true,
             inline_problems: true,
             inline_blame: true,

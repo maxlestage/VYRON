@@ -91,6 +91,7 @@ pub mod web_security;
 pub mod work_journal;
 pub mod workbench;
 pub mod workspaces;
+pub mod wrap;
 
 pub use document::Document;
 pub use workbench::{

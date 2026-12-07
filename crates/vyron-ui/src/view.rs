@@ -2177,6 +2177,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         spell: settings.editor.spell_check,
         inlay_hints: settings.editor.inlay_hints,
         semantic: settings.editor.semantic_highlighting,
+        word_wrap: settings.editor.word_wrap,
     }
 }
 
@@ -4605,6 +4606,14 @@ fn settings_rows(
                 t.l_semantic,
             )
         },
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_word_wrap,
+        t.d_word_wrap,
+        "editor.word_wrap",
+        |ui| toggle(ui, &mut d.editor.word_wrap, colors, t.l_word_wrap),
     );
     rows.row(
         ui,

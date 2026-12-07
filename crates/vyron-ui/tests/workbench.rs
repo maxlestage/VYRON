@@ -6510,3 +6510,41 @@ fn a_path_in_the_code_leads_to_its_file_and_line() {
     assert_eq!(doc.path.as_deref(), Some(notes.as_path()));
     assert_eq!(doc.buffer.caret_position(), (2, 5));
 }
+
+#[test]
+fn word_wrap_cuts_the_long_lines_to_the_editor() {
+    let dir = project();
+    let long = "Nora Petit wrote the first lines of the guide. ".repeat(12);
+    std::fs::write(
+        dir.join("src/main.rs"),
+        format!("// {long}\nfn main() {{}}\n"),
+    )
+    .unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main);
+    settle(&mut h);
+    // Off by default: the long line is one row.
+    assert!(!h.state().settings().editor.word_wrap);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.view.wrap.columns(), None);
+    // Alt+Z: the line goes on over several rows, as wide as the editor.
+    h.state_mut().run(CommandId::ToggleWordWrap);
+    settle(&mut h);
+    assert!(h.state().settings().editor.word_wrap);
+    let doc = h.state().active_document().unwrap();
+    let cols = doc.view.wrap.columns().expect("the lines are cut");
+    assert!(cols >= vyron_ui::wrap::MIN_COLUMNS && cols < long.len());
+    assert!(doc.view.wrap.extra(0) >= 1);
+    assert_eq!(doc.view.wrap.extra(1), 0);
+    // And back.
+    h.state_mut().run(CommandId::ToggleWordWrap);
+    settle(&mut h);
+    assert!(!h.state().settings().editor.word_wrap);
+    assert_eq!(
+        h.state().active_document().unwrap().view.wrap.columns(),
+        None
+    );
+}

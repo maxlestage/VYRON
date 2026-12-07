@@ -9,6 +9,7 @@ use crate::fold::{self, Folds};
 use crate::highlight::{self, Kind, Span};
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::matching;
+use crate::wrap::Rows;
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
     Align2, Color32, Event, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Pos2,
@@ -65,6 +66,8 @@ pub struct Options {
     pub inlay_hints: bool,
     /// The language server colors the names by what they are.
     pub semantic: bool,
+    /// The lines longer than the editor is wide go on over several rows.
+    pub word_wrap: bool,
 }
 
 /// The id of the editor of a document, on a side of the split editor.
@@ -156,6 +159,196 @@ impl Line {
     }
 }
 
+/// A line laid out on its rows: one, or several when it is wrapped.
+struct Laid {
+    /// Each row: its first character, and its piece of the line.
+    parts: Vec<(usize, Line)>,
+    /// Where the rows after the first start, from the left of the text.
+    indent: f32,
+    /// The height of a row.
+    row: f32,
+    /// The characters of the line.
+    len: usize,
+}
+
+impl Laid {
+    /// The row of a character: a character where the line is cut starts
+    /// the next row.
+    fn part_of(&self, c: usize) -> usize {
+        self.parts
+            .partition_point(|(start, _)| *start <= c)
+            .saturating_sub(1)
+    }
+
+    /// Where a row starts, from the left of the text.
+    fn left(&self, k: usize) -> f32 {
+        if k == 0 { 0.0 } else { self.indent }
+    }
+
+    /// The character after the last of a row.
+    fn end_of(&self, k: usize) -> usize {
+        self.parts.get(k + 1).map_or(self.len, |(start, _)| *start)
+    }
+
+    /// Where a character is, from the top left of the line.
+    fn pos(&self, c: usize) -> egui::Vec2 {
+        let k = self.part_of(c);
+        let (start, line) = &self.parts[k];
+        vec2(
+            self.left(k) + line.x_of(c.saturating_sub(*start)),
+            k as f32 * self.row,
+        )
+    }
+
+    /// The pieces of the characters `a..b` on each row they are on: the
+    /// left and the right of each, and how far down its row is. An empty
+    /// range is where it is.
+    fn pieces(&self, a: usize, b: usize) -> Vec<(f32, f32, f32)> {
+        if a >= b {
+            let p = self.pos(a);
+            return vec![(p.x, p.x, p.y)];
+        }
+        let mut out = Vec::new();
+        for (k, (start, line)) in self.parts.iter().enumerate() {
+            let (lo, hi) = (a.max(*start), b.min(self.end_of(k)));
+            if lo >= hi {
+                continue;
+            }
+            out.push((
+                self.left(k) + line.x_of(lo - start),
+                self.left(k) + line.x_of(hi - start),
+                k as f32 * self.row,
+            ));
+        }
+        out
+    }
+
+    /// The character at `x` from the left of the text, on row `k` of the
+    /// line. Past the end of a row that goes on, the last character of the
+    /// row.
+    fn column_at(&self, k: usize, x: f32) -> usize {
+        let k = k.min(self.parts.len() - 1);
+        let (start, line) = &self.parts[k];
+        let c = start + line.column_at(x - self.left(k));
+        if k + 1 < self.parts.len() {
+            c.min(self.end_of(k).saturating_sub(1).max(*start))
+        } else {
+            c
+        }
+    }
+
+    /// The widest row, from the left of the text.
+    fn width(&self) -> f32 {
+        self.parts
+            .iter()
+            .enumerate()
+            .map(|(k, (_, line))| self.left(k) + line.galley.size().x)
+            .fold(0.0, f32::max)
+    }
+
+    /// The end of the last row: where what is written after the line goes.
+    fn end(&self) -> egui::Vec2 {
+        let k = self.parts.len() - 1;
+        vec2(
+            self.left(k) + self.parts[k].1.galley.size().x,
+            k as f32 * self.row,
+        )
+    }
+
+    /// How many rows the line takes.
+    fn rows(&self) -> usize {
+        self.parts.len()
+    }
+
+    /// Draws the rows of the line, its top left at `at`.
+    fn paint(&self, painter: &egui::Painter, at: Pos2, color: Color32) {
+        for (k, (_, line)) in self.parts.iter().enumerate() {
+            let y = at.y + k as f32 * self.row + (self.row - line.galley.size().y) / 2.0;
+            painter.galley(pos2(at.x + self.left(k), y), line.galley.clone(), color);
+        }
+    }
+}
+
+/// Lays a line out on its rows, cut at `breaks` (the first characters of
+/// the rows after the first), those rows `indent` columns to the right.
+#[allow(clippy::too_many_arguments)]
+fn lay_out_rows(
+    ui: &Ui,
+    text: &str,
+    tab_size: usize,
+    font: &FontId,
+    colors: &Palette,
+    spans: &[Span],
+    hints: &[crate::inlay::Hint],
+    breaks: &[usize],
+    indent: usize,
+    (row, char_w): (f32, f32),
+) -> Laid {
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    if breaks.is_empty() {
+        return Laid {
+            parts: vec![(0, lay_out(ui, text, tab_size, font, colors, spans, hints))],
+            indent: 0.0,
+            row,
+            len,
+        };
+    }
+    let tab = tab_size.max(1);
+    let mut parts = Vec::with_capacity(breaks.len() + 1);
+    let starts: Vec<usize> = std::iter::once(0).chain(breaks.iter().copied()).collect();
+    // The column on screen where each row starts, for the tab stops.
+    let mut col = 0;
+    let mut at = 0;
+    for (k, &start) in starts.iter().enumerate() {
+        let end = starts.get(k + 1).copied().unwrap_or(len).min(len);
+        while at < start {
+            col += if chars[at] == '\t' {
+                tab - col % tab
+            } else {
+                1
+            };
+            at += 1;
+        }
+        let piece: String = chars[start..end].iter().collect();
+        let piece_spans: Vec<Span> = spans
+            .iter()
+            .filter(|s| s.end > start && s.start < end)
+            .map(|s| Span {
+                start: s.start.max(start) - start,
+                end: s.end.min(end) - start,
+                kind: s.kind,
+            })
+            .collect();
+        let last = k + 1 == starts.len();
+        let piece_hints: Vec<crate::inlay::Hint> = hints
+            .iter()
+            .filter(|h| h.column >= start && (h.column < end || last))
+            .map(|h| crate::inlay::Hint {
+                column: h.column - start,
+                ..h.clone()
+            })
+            .collect();
+        let line = lay_out_from(
+            ui,
+            &piece,
+            tab_size,
+            font,
+            colors,
+            &piece_spans,
+            &piece_hints,
+            col,
+        );
+        parts.push((start, line));
+    }
+    Laid {
+        parts,
+        indent: indent as f32 * char_w,
+        row,
+        len,
+    }
+}
+
 /// Lays a line out, in the colors of its pieces.
 fn lay_out(
     ui: &Ui,
@@ -165,6 +358,22 @@ fn lay_out(
     colors: &Palette,
     spans: &[Span],
     hints: &[crate::inlay::Hint],
+) -> Line {
+    lay_out_from(ui, text, tab_size, font, colors, spans, hints, 0)
+}
+
+/// Lays a piece of a line out, the piece starting at column `text_col` of
+/// the line on screen (for the tab stops).
+#[allow(clippy::too_many_arguments)]
+fn lay_out_from(
+    ui: &Ui,
+    text: &str,
+    tab_size: usize,
+    font: &FontId,
+    colors: &Palette,
+    spans: &[Span],
+    hints: &[crate::inlay::Hint],
+    text_col: usize,
 ) -> Line {
     let italic = FontId::new(font.size, FontFamily::Name(MONO_ITALIC_FAMILY.into()));
     let mut job = LayoutJob::default();
@@ -200,7 +409,7 @@ fn lay_out(
     // The column in the galley, hints counted, and the column of the text
     // alone, for the tab stops.
     let mut col = 0;
-    let mut text_col = 0;
+    let mut text_col = text_col;
     let mut s = 0;
     for (i, c) in text.chars().enumerate() {
         let mut hinted = false;
@@ -293,7 +502,19 @@ pub fn show(
         .follow(doc.buffer.rope(), doc.buffer.version());
     doc.pins.follow(doc.buffer.rope(), doc.buffer.version());
     reveal_carets(doc, tab);
-    let mut folds = doc.view.folds.clone();
+    // With word wrap, the width of the text in columns: the long lines are
+    // cut to it, and nothing scrolls to the side.
+    let avail = ui.available_rect_before_wrap();
+    let want_cols = options.word_wrap.then(|| {
+        let map = if options.minimap && avail.width() > 420.0 {
+            MINIMAP
+        } else {
+            0.0
+        };
+        ((avail.width() - map - gutter - char_w - 14.0) / char_w).max(0.0) as usize
+    });
+    let mut folds = rows_for(doc, want_cols, tab);
+    let wrap_cols = doc.view.wrap.columns();
     let rows = folds.rows(lines);
     // The hints of the server; while the text has changed since they came,
     // none on the lines of the carets, where they would be out of place.
@@ -339,6 +560,28 @@ pub fn show(
             _ => &[],
         }
     };
+    // A line laid out on its rows: cut where it wraps.
+    let lay = |ui: &Ui, text: &str, spans: &[Span], hints: &[crate::inlay::Hint]| -> Laid {
+        let (breaks, indent) = match wrap_cols {
+            Some(cols) if text.chars().count() > cols => {
+                let chars: Vec<char> = text.chars().collect();
+                crate::wrap::breaks(&chars, tab, cols)
+            }
+            _ => (Vec::new(), 0),
+        };
+        lay_out_rows(
+            ui,
+            text,
+            tab,
+            &font,
+            colors,
+            spans,
+            hints,
+            &breaks,
+            indent,
+            (row, char_w),
+        )
+    };
 
     let full = ui.available_rect_before_wrap();
     ui.painter().rect_filled(full, 0.0, colors.background);
@@ -368,8 +611,13 @@ pub fn show(
         area = area.vertical_scroll_offset(y);
     }
     let scrolled = area.show_viewport(&mut child, |ui, viewport| {
+        let width = if wrap_cols.is_some() {
+            viewport.width()
+        } else {
+            (gutter + doc.view.max_width + char_w * 8.0).max(viewport.width())
+        };
         let size = vec2(
-            (gutter + doc.view.max_width + char_w * 8.0).max(viewport.width()),
+            width,
             rows as f32 * row + (viewport.height() - row * 2.0).max(0.0),
         );
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
@@ -391,8 +639,8 @@ pub fn show(
                     .highlight
                     .start_of(line, language, |i| rope.line(i));
                 let (spans, _) = highlight::spans(&text, language, state);
-                let laid = lay_out(ui, &text, tab, &font, colors, &[], hints_of(line));
-                let column = laid.column_at(pos.x - rect.min.x - gutter);
+                let laid = lay(ui, &text, &[], hints_of(line));
+                let column = laid.column_at(r - folds.row_of(line), pos.x - rect.min.x - gutter);
                 doc.view.spell_menu =
                     crate::spell::menu_at(&text, &spans, language, column, rope.line_to_char(line));
             }
@@ -485,8 +733,9 @@ pub fn show(
         let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
             let line = line_at(pos.y);
             let text = doc.buffer.rope().line(line);
-            let laid = lay_out(ui, &text, tab, &font, colors, &[], hints_of(line));
-            let column = laid.column_at(pos.x - origin.x);
+            let laid = lay(ui, &text, &[], hints_of(line));
+            let k = row_at(pos.y).saturating_sub(folds.row_of(line));
+            let column = laid.column_at(k, pos.x - origin.x);
             doc.buffer.rope().line_to_char(line) + column
         };
         // The marks of Git, at the left of the margin: a click opens the
@@ -533,8 +782,8 @@ pub fn show(
                 Some(i)
             };
             let h = &hunks[i];
-            let bottom =
-                origin.y + (folds.row_of(h.new.end.max(h.new.start + 1) - 1) + 1) as f32 * row;
+            let end = h.new.end.max(h.new.start + 1) - 1;
+            let bottom = origin.y + (folds.row_of(end) + folds.count(end)) as f32 * row;
             let screen = ui.clip_rect();
             doc.git.card_at = pos2(marks_x + 14.0, bottom.min(screen.max.y - 40.0) + 4.0);
         }
@@ -678,13 +927,13 @@ pub fn show(
                 if let Event::Text(t) = &event {
                     output.typed = t.chars().last();
                 }
-                handle(ui, doc, &event, page, options.auto_close, &folds);
+                handle(ui, doc, &event, page, options.auto_close, &folds, wrap_cols);
             }
             output.changed = doc.buffer.version() != before;
             if output.changed {
                 // An edit opens the block it reaches into.
                 reveal_carets(doc, tab);
-                folds = doc.view.folds.clone();
+                folds = rows_for(doc, want_cols, tab);
             } else if let Some((first, last)) = folds.hidden_range(doc.buffer.caret_position().0) {
                 // A move into a folded block steps over it.
                 let rope = doc.buffer.rope();
@@ -718,6 +967,9 @@ pub fn show(
 
         // ── Painting ──────────────────────────────────────────────
         let painter = ui.painter_at(viewport.translate(rect.min.to_vec2()));
+        // The text may have changed with the keys.
+        let lines = doc.buffer.rope().len_lines();
+        let rows = folds.rows(lines).max(1);
         let first_row = (viewport.min.y / row).floor().max(0.0) as usize;
         let last_row = ((viewport.max.y / row).ceil() as usize + 1).min(rows);
         let first = folds.line_of(first_row.min(rows - 1));
@@ -743,7 +995,10 @@ pub fn show(
         {
             let y = origin.y + folds.row_of(l) as f32 * row;
             painter.rect_filled(
-                Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                Rect::from_min_max(
+                    pos2(visible_left, y),
+                    pos2(visible_right, y + folds.count(l) as f32 * row),
+                ),
                 0.0,
                 colors.warning.gamma_multiply(0.16),
             );
@@ -755,7 +1010,10 @@ pub fn show(
                 if let Some(tint) = crate::conflict::tint(&conflicts, l, colors) {
                     let y = origin.y + folds.row_of(l) as f32 * row;
                     painter.rect_filled(
-                        Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                        Rect::from_min_max(
+                            pos2(visible_left, y),
+                            pos2(visible_right, y + folds.count(l) as f32 * row),
+                        ),
                         0.0,
                         tint,
                     );
@@ -766,7 +1024,10 @@ pub fn show(
             for &l in caret_lines.iter().filter(|l| (first..last).contains(*l)) {
                 let y = origin.y + folds.row_of(l) as f32 * row;
                 painter.rect_filled(
-                    Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                    Rect::from_min_max(
+                        pos2(visible_left, y),
+                        pos2(visible_right, y + folds.count(l) as f32 * row),
+                    ),
                     0.0,
                     colors.line_highlight,
                 );
@@ -853,8 +1114,12 @@ pub fn show(
             .clone()
             .filter(|(at, _)| !many && *at == selection.head && !folds.is_hidden(caret_line));
         let mut expected = first;
-        for r in first_row..last_row {
+        let mut next_row = folds.row_of(first);
+        while next_row < last_row {
+            // Each line once, from its first row.
+            let r = next_row;
             let line = folds.line_of(r);
+            next_row = r + folds.count(line);
             if line != expected {
                 // After a folded block: the colors from its next line.
                 state = doc
@@ -870,8 +1135,32 @@ pub fn show(
             doc.view.highlight.note(line + 1, next);
             state = next;
             let spans = colored(line, spans);
-            let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
-            doc.view.max_width = doc.view.max_width.max(laid.galley.size().x);
+            let laid = lay(ui, &text, &spans, hints_of(line));
+            doc.view.max_width = doc.view.max_width.max(laid.width());
+            let height = laid.rows() as f32 * row;
+            // The cells of the characters `a..b`, on each of their rows.
+            let cells = |a: usize, b: usize| -> Vec<Rect> {
+                laid.pieces(a, b)
+                    .into_iter()
+                    .map(|(x0, x1, dy)| {
+                        Rect::from_min_max(
+                            pos2(origin.x + x0 - 1.0, y + dy + 1.0),
+                            pos2(origin.x + x1 + 1.0, y + dy + row - 1.0),
+                        )
+                    })
+                    .collect()
+            };
+            // A line under the characters `a..b`, `up` over the bottom of
+            // their rows.
+            let under = |a: usize, b: usize, up: f32| -> Vec<[Pos2; 2]> {
+                laid.pieces(a, b)
+                    .into_iter()
+                    .map(|(x0, x1, dy)| {
+                        let base = y + dy + row - up;
+                        [pos2(origin.x + x0, base), pos2(origin.x + x1, base)]
+                    })
+                    .collect()
+            };
 
             // Indentation guides.
             if options.indent_guides {
@@ -883,13 +1172,14 @@ pub fn show(
                         break;
                     }
                     let x = (origin.x + (level * tab) as f32 * char_w).round() + 0.5;
-                    painter.line_segment([pos2(x, y), pos2(x, y + row)], Stroke::new(1.0, guide));
+                    painter
+                        .line_segment([pos2(x, y), pos2(x, y + height)], Stroke::new(1.0, guide));
                 }
             }
 
             // Selections.
             let start = rope.line_to_char(line);
-            let len = laid.columns.len() - 1;
+            let len = laid.len;
             let end = start + len;
             let from = selections.partition_point(|s| s.range().end < start);
             for s in &selections[from..] {
@@ -900,19 +1190,28 @@ pub fn show(
                 if !range.is_empty() && range.end > start {
                     let a = range.start.max(start) - start;
                     let b = range.end.min(end) - start;
-                    let mut x1 = origin.x + laid.x_of(b);
-                    if range.end > end {
-                        x1 += char_w * 0.6; // The line break is selected too.
+                    let pieces = laid.pieces(a, b);
+                    let n = pieces.len();
+                    for (i, (x0, mut x1, dy)) in pieces.into_iter().enumerate() {
+                        if i + 1 == n && range.end > end {
+                            x1 += char_w * 0.6; // The line break is selected too.
+                        }
+                        painter.rect_filled(
+                            Rect::from_min_max(
+                                pos2(origin.x + x0, y + dy),
+                                pos2(origin.x + x1, y + dy + row),
+                            ),
+                            3.0,
+                            colors.selection,
+                        );
                     }
-                    painter.rect_filled(
-                        Rect::from_min_max(pos2(origin.x + laid.x_of(a), y), pos2(x1, y + row)),
-                        3.0,
-                        colors.selection,
-                    );
                 }
                 if many && *s != selection && (start..=end).contains(&s.head) {
-                    let x = origin.x + laid.x_of(s.head - start);
-                    other_carets.push(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
+                    let at = origin + laid.pos(s.head - start) + vec2(0.0, y - origin.y);
+                    other_carets.push(Rect::from_min_max(
+                        pos2(at.x - 1.0, at.y),
+                        pos2(at.x + 1.0, at.y + row),
+                    ));
                 }
             }
 
@@ -923,19 +1222,17 @@ pub fn show(
                     if m.start > end || m.start == end && m.end > end {
                         break;
                     }
-                    let a = origin.x + laid.x_of(m.start.max(start) - start);
-                    let b = origin.x + laid.x_of(m.end.min(end) - start);
-                    let cell =
-                        Rect::from_min_max(pos2(a - 1.0, y + 1.0), pos2(b + 1.0, y + row - 1.0));
                     let now = found_current == Some(first_match + k);
-                    painter.rect_filled(cell, 3.0, if now { found_now } else { found_lit });
-                    if now {
-                        painter.rect_stroke(
-                            cell,
-                            3.0,
-                            Stroke::new(1.0, colors.warning),
-                            egui::StrokeKind::Inside,
-                        );
+                    for cell in cells(m.start.max(start) - start, m.end.min(end) - start) {
+                        painter.rect_filled(cell, 3.0, if now { found_now } else { found_lit });
+                        if now {
+                            painter.rect_stroke(
+                                cell,
+                                3.0,
+                                Stroke::new(1.0, colors.warning),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
                     }
                 }
             }
@@ -944,24 +1241,50 @@ pub fn show(
             if let Some(word) = &word {
                 let chars: Vec<char> = text.chars().collect();
                 for at in matching::occurrences(&chars, word) {
-                    let a = origin.x + laid.x_of(at);
-                    let b = origin.x + laid.x_of(at + word.len());
-                    painter.rect_filled(
-                        Rect::from_min_max(pos2(a - 1.0, y + 1.0), pos2(b + 1.0, y + row - 1.0)),
-                        3.0,
-                        lit,
-                    );
+                    for cell in cells(at, at + word.len()) {
+                        painter.rect_filled(cell, 3.0, lit);
+                    }
                 }
             }
             // The places of the symbol; a frame where it is given a value.
             if let Some(symbol) = &symbol {
                 for m in crate::symbol_marks::Marks::of_line(symbol, line) {
-                    let a = origin.x + laid.x_of(m.start);
-                    let b = origin.x + laid.x_of(m.end);
-                    let cell =
-                        Rect::from_min_max(pos2(a - 1.0, y + 1.0), pos2(b + 1.0, y + row - 1.0));
-                    painter.rect_filled(cell, 3.0, lit);
-                    if m.write {
+                    for cell in cells(m.start, m.end) {
+                        painter.rect_filled(cell, 3.0, lit);
+                        if m.write {
+                            painter.rect_stroke(
+                                cell,
+                                3.0,
+                                Stroke::new(1.0, frame),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                    }
+                }
+            }
+            // The names that can change, underlined.
+            if let Some(s) = semantic_of(line) {
+                for m in s.mutable_of(line) {
+                    let color = mix(colors.background, colors.syntax(m.kind), 0.55);
+                    for segment in under(m.start, m.end, 2.5) {
+                        painter.line_segment(segment, Stroke::new(1.0, color));
+                    }
+                }
+            }
+            // The link under the pointer, Control held.
+            if let Some((l, r)) = &link
+                && *l == line
+            {
+                for segment in under(r.start, r.end, 2.0) {
+                    painter.line_segment(segment, Stroke::new(1.0, colors.accent));
+                }
+            }
+            // The brackets that match.
+            for &(l, c) in &brackets {
+                if l == line {
+                    for cell in cells(c, c + 1) {
+                        let cell = cell.shrink2(vec2(1.0, 0.0));
+                        painter.rect_filled(cell, 3.0, lit);
                         painter.rect_stroke(
                             cell,
                             3.0,
@@ -971,53 +1294,14 @@ pub fn show(
                     }
                 }
             }
-            // The names that can change, underlined.
-            if let Some(s) = semantic_of(line) {
-                for m in s.mutable_of(line) {
-                    let a = origin.x + laid.x_of(m.start);
-                    let b = origin.x + laid.x_of(m.end);
-                    let color = mix(colors.background, colors.syntax(m.kind), 0.55);
-                    painter.line_segment(
-                        [pos2(a, y + row - 2.5), pos2(b, y + row - 2.5)],
-                        Stroke::new(1.0, color),
-                    );
-                }
-            }
-            // The link under the pointer, Control held.
-            if let Some((l, r)) = &link
-                && *l == line
-            {
-                let a = origin.x + laid.x_of(r.start);
-                let b = origin.x + laid.x_of(r.end);
-                painter.line_segment(
-                    [pos2(a, y + row - 2.0), pos2(b, y + row - 2.0)],
-                    Stroke::new(1.0, colors.accent),
-                );
-            }
-            // The brackets that match.
-            for &(l, c) in &brackets {
-                if l == line {
-                    let a = origin.x + laid.x_of(c);
-                    let b = origin.x + laid.x_of(c + 1);
-                    let cell = Rect::from_min_max(pos2(a, y + 1.0), pos2(b, y + row - 1.0));
-                    painter.rect_filled(cell, 3.0, lit);
-                    painter.rect_stroke(
-                        cell,
-                        3.0,
-                        Stroke::new(1.0, frame),
-                        egui::StrokeKind::Inside,
-                    );
-                }
-            }
 
-            painter.galley(
-                pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),
-                laid.galley.clone(),
-                colors.text,
-            );
+            laid.paint(&painter, pos2(origin.x, y), colors.text);
 
             // A folded block: what it hides, in a pill; a click opens it.
-            let mut tail = laid.galley.size().x;
+            // What follows the line goes after its last row.
+            let tail_at = laid.end();
+            let mut tail = tail_at.x;
+            let ty = y + tail_at.y;
             if let Some(end) = folded_to {
                 let closer = rope.line(end);
                 let closer = closer.trim();
@@ -1032,7 +1316,7 @@ pub fn show(
                     colors.text_muted,
                 );
                 let pill = Rect::from_min_size(
-                    pos2(origin.x + tail + char_w * 0.6, y + 2.0),
+                    pos2(origin.x + tail + char_w * 0.6, ty + 2.0),
                     vec2(galley.size().x + char_w * 1.4, row - 4.0),
                 );
                 painter.rect_filled(pill, 4.0, mix(colors.background, colors.accent, 0.14));
@@ -1053,7 +1337,7 @@ pub fn show(
                     colors.success,
                 );
                 let pill = Rect::from_min_size(
-                    pos2(origin.x + tail + char_w * 2.0, y + 2.0),
+                    pos2(origin.x + tail + char_w * 2.0, ty + 2.0),
                     vec2(galley.size().x + char_w * 1.6, row - 4.0),
                 );
                 painter.rect_filled(pill, 6.0, mix(colors.background, colors.success, 0.14));
@@ -1083,7 +1367,7 @@ pub fn show(
                     mix(colors.background, color, 0.9),
                 );
                 let pill = Rect::from_min_size(
-                    pos2(origin.x + tail + char_w * 2.0, y + 2.0),
+                    pos2(origin.x + tail + char_w * 2.0, ty + 2.0),
                     vec2(galley.size().x + char_w * 1.6, row - 4.0),
                 );
                 painter.rect_filled(pill, 6.0, mix(colors.background, color, 0.13));
@@ -1117,27 +1401,28 @@ pub fn show(
                 let color = crate::lsp::severity_color(m.severity, colors);
                 let a = m.range.start.max(line_start) - line_start;
                 let b = m.range.end.min(line_end) - line_start;
-                let (x0, mut x1) = (origin.x + laid.x_of(a), origin.x + laid.x_of(b));
-                if x1 - x0 < char_w {
-                    x1 = x0 + char_w;
-                }
-                let base = y + row - 2.5;
-                if m.severity == vyron_lsp::proto::Severity::Hint {
-                    painter.line_segment(
-                        [pos2(x0, base + 1.0), pos2(x1, base + 1.0)],
-                        Stroke::new(1.0, mix(colors.background, color, 0.6)),
-                    );
-                } else {
-                    let mut points = Vec::new();
-                    let mut x = x0;
-                    let mut up = true;
-                    while x < x1 {
-                        points.push(pos2(x, if up { base - 1.2 } else { base + 1.2 }));
-                        x += 2.0;
-                        up = !up;
+                for [p0, p1] in under(a, b, 2.5) {
+                    let (x0, mut x1, base) = (p0.x, p1.x, p0.y);
+                    if x1 - x0 < char_w {
+                        x1 = x0 + char_w;
                     }
-                    points.push(pos2(x1, base));
-                    painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
+                    if m.severity == vyron_lsp::proto::Severity::Hint {
+                        painter.line_segment(
+                            [pos2(x0, base + 1.0), pos2(x1, base + 1.0)],
+                            Stroke::new(1.0, mix(colors.background, color, 0.6)),
+                        );
+                    } else {
+                        let mut points = Vec::new();
+                        let mut x = x0;
+                        let mut up = true;
+                        while x < x1 {
+                            points.push(pos2(x, if up { base - 1.2 } else { base + 1.2 }));
+                            x += 2.0;
+                            up = !up;
+                        }
+                        points.push(pos2(x1, base));
+                        painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
+                    }
                 }
                 if options.inline_problems
                     && !told
@@ -1151,7 +1436,7 @@ pub fn show(
                         shown.push('…');
                     }
                     painter.text(
-                        pos2(origin.x + tail + char_w * 3.0, y + row / 2.0),
+                        pos2(origin.x + tail + char_w * 3.0, ty + row / 2.0),
                         Align2::LEFT_CENTER,
                         shown,
                         FontId::proportional(options.font_size * 0.82),
@@ -1163,18 +1448,19 @@ pub fn show(
             // The words of prose spelled wrong: a dotted wave.
             if options.spell {
                 for r in crate::spell::mistakes(&text, &spans, language) {
-                    let (x0, x1) = (origin.x + laid.x_of(r.start), origin.x + laid.x_of(r.end));
-                    let base = y + row - 2.0;
-                    let mut points = Vec::new();
-                    let mut x = x0;
-                    let mut up = true;
-                    while x < x1 {
-                        points.push(pos2(x, if up { base - 1.0 } else { base + 1.0 }));
-                        x += 2.5;
-                        up = !up;
+                    for [p0, p1] in under(r.start, r.end, 2.0) {
+                        let (x0, x1, base) = (p0.x, p1.x, p0.y);
+                        let mut points = Vec::new();
+                        let mut x = x0;
+                        let mut up = true;
+                        while x < x1 {
+                            points.push(pos2(x, if up { base - 1.0 } else { base + 1.0 }));
+                            x += 2.5;
+                            up = !up;
+                        }
+                        points.push(pos2(x1, base));
+                        painter.add(egui::Shape::line(points, Stroke::new(1.0, colors.info)));
                     }
-                    points.push(pos2(x1, base));
-                    painter.add(egui::Shape::line(points, Stroke::new(1.0, colors.info)));
                 }
             }
 
@@ -1188,7 +1474,7 @@ pub fn show(
                 );
                 let pos = pos2(
                     origin.x + tail + char_w * 3.0,
-                    y + (row - galley.size().y) / 2.0,
+                    ty + (row - galley.size().y) / 2.0,
                 );
                 let back = Rect::from_min_size(pos, galley.size()).expand2(vec2(5.0, 1.0));
                 painter.rect_filled(back, 4.0, colors.warning.gamma_multiply(0.10));
@@ -1208,14 +1494,15 @@ pub fn show(
                 );
                 let pos = pos2(
                     origin.x + tail + char_w * 4.0,
-                    y + (row - galley.size().y) / 2.0,
+                    ty + (row - galley.size().y) / 2.0,
                 );
                 blame_hover = Some((Rect::from_min_size(pos, galley.size()), details.clone()));
                 painter.galley(pos, galley, colors.text_muted);
             }
 
             if line == caret_line {
-                let x = origin.x + laid.x_of(caret_col);
+                let at = laid.pos(caret_col);
+                let (x, y) = (origin.x + at.x, y + at.y);
                 caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
             }
         }
@@ -1320,6 +1607,9 @@ pub fn show(
         let gutter_font = FontId::monospace(options.font_size * 0.86);
         for r in first_row..last_row {
             let line = folds.line_of(r);
+            if folds.row_of(line) != r {
+                continue; // The rows a long line goes on over.
+            }
             let y = origin.y + r as f32 * row + row / 2.0;
             if options.line_numbers {
                 let color = if caret_lines.contains(&line) {
@@ -1388,6 +1678,9 @@ pub fn show(
         }
         for r in first_row..last_row {
             let line = folds.line_of(r);
+            if folds.row_of(line) != r {
+                continue;
+            }
             let center = pos2(
                 points_x + point_w / 2.0,
                 origin.y + r as f32 * row + row / 2.0,
@@ -1460,7 +1753,8 @@ pub fn show(
                         colors.info
                     };
                     let y0 = top(h.new.start) + 1.0;
-                    let y1 = top(h.new.end.max(h.new.start + 1) - 1) + row - 1.0;
+                    let end = h.new.end.max(h.new.start + 1) - 1;
+                    let y1 = top(end) + folds.count(end) as f32 * row - 1.0;
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x, y0), pos2(x + width, y1)),
                         1.5,
@@ -1681,8 +1975,8 @@ struct Scroll<'a> {
     view: f32,
     content: f32,
     row: f32,
-    /// The folds: the minimap shows every line, folded or not.
-    folds: &'a Folds,
+    /// The rows: the minimap shows every line, folded or not, on one row.
+    folds: &'a Rows,
 }
 
 /// The whole file in small: the code as strokes in its colors, the names
@@ -1853,8 +2147,28 @@ fn handle(
     event: &Event,
     page: usize,
     auto_close: bool,
-    folds: &Folds,
+    folds: &Rows,
+    wrap: Option<usize>,
 ) {
+    // Up and down go through the rows of the wrapped lines.
+    if let (
+        Event::Key {
+            key: key @ (Key::ArrowUp | Key::ArrowDown),
+            pressed: true,
+            modifiers,
+            ..
+        },
+        Some(cols),
+    ) = (event, wrap)
+        && !modifiers.alt
+        && !modifiers.ctrl
+        && !modifiers.command
+        && doc.buffer.caret_count() == 1
+        && move_wrapped(doc, folds, cols, modifiers.shift, *key == Key::ArrowDown)
+    {
+        return;
+    }
+    doc.view.wrap_goal = None;
     let b = &mut doc.buffer;
     match event {
         Event::Text(text) => {
@@ -1933,6 +2247,97 @@ fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize
         }
         _ => {}
     }
+}
+
+/// The column on screen of each character of a line, and one past its end.
+fn screen_columns(chars: &[char], tab: usize) -> Vec<usize> {
+    let mut out = Vec::with_capacity(chars.len() + 1);
+    let mut col = 0;
+    for &c in chars {
+        out.push(col);
+        col += if c == '\t' { tab - col % tab } else { 1 };
+    }
+    out.push(col);
+    out
+}
+
+/// Moves the one caret a row up or down where a line is wrapped, keeping to
+/// its column on screen. Returns false where no wrapped line is involved:
+/// the usual move does then.
+fn move_wrapped(doc: &mut Document, rows: &Rows, cols: usize, extend: bool, down: bool) -> bool {
+    let tab = doc.buffer.indent.tab_size.max(1);
+    let rope = doc.buffer.rope();
+    let head = doc.buffer.selection().head;
+    let (line, col) = doc.buffer.caret_position();
+    // A line: its characters, where its rows start, their indent.
+    let cut = |l: usize| {
+        let chars: Vec<char> = rope.line(l).chars().collect();
+        let (breaks, indent) = crate::wrap::breaks(&chars, tab, cols);
+        let starts: Vec<usize> = std::iter::once(0).chain(breaks).collect();
+        let screen = screen_columns(&chars, tab);
+        (chars.len(), starts, indent, screen)
+    };
+    // The column on screen of a character on row `k`.
+    let x_of = |starts: &[usize], indent: usize, screen: &[usize], k: usize, c: usize| {
+        screen[c] - screen[starts[k]] + if k == 0 { 0 } else { indent }
+    };
+    let (_, starts, indent, screen) = cut(line);
+    let k = starts.partition_point(|s| *s <= col) - 1;
+    let goal = match doc.view.wrap_goal {
+        Some((at, goal)) if at == head => goal,
+        _ => x_of(&starts, indent, &screen, k, col),
+    };
+    let (to_line, to_row) = if down && k + 1 < starts.len() {
+        (line, k + 1)
+    } else if !down && k > 0 {
+        (line, k - 1)
+    } else {
+        let row = rows.row_of(line);
+        let next = if down {
+            let next = row + rows.count(line);
+            if next >= rows.rows(rope.len_lines()) {
+                return false;
+            }
+            rows.line_of(next)
+        } else if row == 0 {
+            return false;
+        } else {
+            rows.line_of(row - 1)
+        };
+        let n = rope.line_len(next);
+        // Neither line is wrapped: the usual move, which keeps its column.
+        if starts.len() == 1 && n <= cols {
+            return false;
+        }
+        let rows_of_next = if n > cols { cut(next).1.len() } else { 1 };
+        (next, if down { 0 } else { rows_of_next - 1 })
+    };
+    let (len, starts, indent, screen) = cut(to_line);
+    let from = starts[to_row];
+    // Up to the last character of the row, or the end of the last row.
+    let until = starts
+        .get(to_row + 1)
+        .map_or(len, |s| s.saturating_sub(1).max(from));
+    let mut c = from;
+    while c < until && x_of(&starts, indent, &screen, to_row, c + 1) <= goal {
+        c += 1;
+    }
+    let at = rope.line_to_char(to_line) + c;
+    doc.buffer.set_caret(at, extend);
+    doc.view.wrap_goal = Some((doc.buffer.selection().head, goal));
+    true
+}
+
+/// The rows of the editor: the folds, and the long lines cut to `cols`
+/// columns.
+fn rows_for(doc: &mut Document, cols: Option<usize>, tab: usize) -> Rows {
+    let version = doc.buffer.version();
+    doc.view.wrap.update(doc.buffer.rope(), version, cols, tab);
+    Rows::new(
+        doc.view.folds.clone(),
+        doc.view.wrap.clone(),
+        doc.buffer.rope().len_lines(),
+    )
 }
 
 /// Moves up or down by rows: the lines of a folded block are stepped over.
@@ -2067,5 +2472,83 @@ mod tests {
             }
         });
         out.textures_delta.clear();
+    }
+
+    #[test]
+    fn a_wrapped_line_is_laid_out_on_its_rows() {
+        let themes = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&themes.all()[0]);
+        let font = FontId::monospace(14.0);
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let char_w = ui.fonts_mut(|f| f.glyph_width(&font, '0'));
+            let text = "    let total = first + second + third;";
+            let chars: Vec<char> = text.chars().collect();
+            let (breaks, indent) = crate::wrap::breaks(&chars, 4, 24);
+            assert_eq!((breaks.as_slice(), indent), (&[24][..], 4));
+            let row = 20.0;
+            let laid = lay_out_rows(
+                ui,
+                text,
+                4,
+                &font,
+                &colors,
+                &[],
+                &[],
+                &breaks,
+                indent,
+                (row, char_w),
+            );
+            assert_eq!(laid.rows(), 2);
+            // `second` starts the second row, under the indent.
+            assert_eq!(laid.pos(0), vec2(0.0, 0.0));
+            let second = laid.pos(24);
+            assert_eq!(second.y, row);
+            assert!((second.x - 4.0 * char_w).abs() < 0.5);
+            assert!(laid.pos(25).x > second.x);
+            // A range over the cut is on both rows.
+            let pieces = laid.pieces(20, 30);
+            assert_eq!(pieces.len(), 2);
+            assert_eq!((pieces[0].2, pieces[1].2), (0.0, row));
+            // Clicks: on the second row, at its start, and past the ends.
+            assert_eq!(laid.column_at(1, second.x + 1.0), 24);
+            assert_eq!(laid.column_at(0, 1000.0), 23);
+            assert_eq!(laid.column_at(1, 1000.0), chars.len());
+            assert_eq!(laid.end().y, row);
+            assert!(laid.width() < 25.0 * char_w);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn up_and_down_go_through_the_rows_of_a_wrapped_line() {
+        let mut doc = Document::untitled(1, "notes".into());
+        let long = "Nora Petit wrote the first lines of the guide.";
+        doc.buffer = vyron_editor::Buffer::new(&format!("short\n{long}\nend\n"));
+        let rows_of = |doc: &mut Document| rows_for(doc, Some(20), 4);
+        let rows = rows_of(&mut doc);
+        // "Nora Petit wrote the " | "first lines of the " | "guide."
+        assert_eq!(rows.count(1), 3);
+        let line_1 = doc.buffer.rope().line_to_char(1);
+        doc.buffer.set_caret(line_1 + 5, false); // Before `Petit`.
+        assert!(move_wrapped(&mut doc, &rows, 20, false, true));
+        assert_eq!(doc.buffer.caret_position(), (1, 21 + 5));
+        assert!(move_wrapped(&mut doc, &rows, 20, false, true));
+        // The last row is shorter: its end.
+        assert_eq!(doc.buffer.caret_position(), (1, 40 + 5));
+        assert!(move_wrapped(&mut doc, &rows, 20, false, true));
+        assert_eq!(doc.buffer.caret_position(), (2, 3));
+        // Back up, the column on screen is kept.
+        assert!(move_wrapped(&mut doc, &rows, 20, false, false));
+        assert!(move_wrapped(&mut doc, &rows, 20, false, false));
+        assert_eq!(doc.buffer.caret_position(), (1, 21 + 5));
+        // From the first row to the line above.
+        assert!(move_wrapped(&mut doc, &rows, 20, false, false));
+        assert!(move_wrapped(&mut doc, &rows, 20, false, false));
+        assert_eq!(doc.buffer.caret_position(), (0, 5));
+        // Between two lines that are not wrapped, the usual move.
+        doc.buffer
+            .set_caret(doc.buffer.rope().line_to_char(2), false);
+        assert!(!move_wrapped(&mut doc, &rows, 20, false, true));
     }
 }

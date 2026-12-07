@@ -48,6 +48,11 @@ pub struct View {
     pub blame: Option<(usize, String, String)>,
     /// The blocks folded.
     pub folds: crate::fold::Folds,
+    /// How many rows the long lines take, when they wrap.
+    pub wrap: crate::wrap::Wrap,
+    /// While going up and down through the rows of wrapped lines: where the
+    /// caret was put, and the column on screen it keeps to.
+    pub wrap_goal: Option<(usize, usize)>,
     /// The lines that stay at the top of the view, and what they were
     /// found for: (version of the text, first row, rows).
     pub sticky: Option<((u64, usize, usize), Vec<usize>)>,

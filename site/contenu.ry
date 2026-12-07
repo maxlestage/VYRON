@@ -246,6 +246,7 @@ fr = {
       {cle: "editor.snippets" rubrique: 2 titre: "Snippets" aide: "Un préfixe puis Tab écrit son snippet (fn, for, test, main…), et Tab passe d'un champ à remplir au suivant. Les vôtres et ceux du projet, au format standard .code-snippets." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.inlay_hints" rubrique: 2 titre: "Indications dans le code" aide: "Le serveur de langage écrit en gris, dans le texte, le type d'une variable et le nom des paramètres d'un appel. Rien n'est ajouté au fichier." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.semantic_highlighting" rubrique: 2 titre: "Coloration sémantique" aide: "Le serveur de langage colore chaque nom selon ce qu'il est : paramètre, champ, type, fonction, macro, par-dessus la coloration de la syntaxe." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.word_wrap" rubrique: 2 titre: "Retour à la ligne automatique" aide: "Les lignes plus larges que l'éditeur continuent sur les rangées suivantes, coupées après un espace et en retrait comme la ligne. Rien ne défile sur le côté. Alt+Z l'active ou le coupe." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.inline_problems" rubrique: 2 titre: "Problèmes en fin de ligne" aide: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "files.large_file_mb" rubrique: 3 titre: "Taille maximale d'un fichier (Mo)" aide: "Au-delà, un fichier n'est pas ouvert comme du texte." sorte: "nombre" defaut: 64 min: 1 max: 4096 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "files.insert_final_newline" rubrique: 3 titre: "Saut de ligne final à l'enregistrement" aide: "Termine le fichier par un saut de ligne à l'enregistrement." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
@@ -259,6 +260,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "fenetres" titre: "Retour à la ligne" texte: "Alt+Z fait continuer les longues lignes sur les rangées suivantes, en retrait comme la ligne ; les flèches passent d'une rangée à l'autre." chemin: "/features" ancre: "editeur"}
     {icone: "globe" titre: "Liens dans le code" texte: "Ctrl+clic sur une adresse web l'ouvre dans le navigateur ; sur un chemin comme src/main.rs:12:5, comme les écrivent les compilateurs, il ouvre le fichier à sa ligne." chemin: "/features" ancre: "editeur"}
     {icone: "palette" titre: "Coloration sémantique" texte: "Le serveur de langage dit ce qu'est chaque nom : les paramètres, les champs, les types et les macros ont leur couleur partout où ils sont utilisés." chemin: "/features" ancre: "editeur"}
     {icone: "graphe" titre: "Qui appelle cette fonction" texte: "Maj+Alt+H liste les fonctions qui appellent celle du curseur, chaque appel à sa ligne ; les appels sortants montrent celles qu'elle appelle." chemin: "/features" ancre: "editeur"}
@@ -641,6 +643,7 @@ en = {
       {cle: "editor.snippets" rubrique: 2 titre: "Snippets" aide: "A prefix then Tab writes its snippet (fn, for, test, main…), and Tab goes from one place to fill to the next. Yours and the project's, in the standard .code-snippets format." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.inlay_hints" rubrique: 2 titre: "Inlay hints" aide: "The language server writes in grey, in the text, the type of a variable and the names of the parameters of a call. Nothing is added to the file." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.semantic_highlighting" rubrique: 2 titre: "Semantic highlighting" aide: "The language server colors each name by what it is: parameter, field, type, function, macro, over the coloring of the syntax." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.word_wrap" rubrique: 2 titre: "Word wrap" aide: "Lines wider than the editor go on over the next rows, cut after a space and indented like the line. Nothing scrolls to the side. Alt+Z turns it on or off." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.inline_problems" rubrique: 2 titre: "Problems at the end of the line" aide: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "files.large_file_mb" rubrique: 3 titre: "Largest file to open (MB)" aide: "Larger files are not opened as text." sorte: "nombre" defaut: 64 min: 1 max: 4096 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "files.insert_final_newline" rubrique: 3 titre: "Final newline on save" aide: "Ends the file with a line break on save." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
@@ -654,6 +657,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "fenetres" titre: "Word wrap" texte: "Alt+Z lets long lines go on over the next rows, indented like the line; the arrows go from row to row." chemin: "/features" ancre: "editeur"}
     {icone: "globe" titre: "Links in the code" texte: "Ctrl+click on a web address opens it in the browser; on a path like src/main.rs:12:5, as compilers write them, it opens the file at its line." chemin: "/features" ancre: "editeur"}
     {icone: "palette" titre: "Semantic highlighting" texte: "The language server says what each name is: parameters, fields, types and macros have their color wherever they are used." chemin: "/features" ancre: "editeur"}
     {icone: "graphe" titre: "Who calls this function" texte: "Shift+Alt+H lists the functions that call the one at the caret, each call at its line; outgoing calls show those it calls." chemin: "/features" ancre: "editeur"}
@@ -1036,6 +1040,7 @@ es = {
       {cle: "editor.snippets" rubrique: 2 titre: "Fragmentos" aide: "Un prefijo y luego Tab escribe su fragmento (fn, for, test, main…), y Tab pasa de un campo por rellenar al siguiente. Los tuyos y los del proyecto, en el formato estándar .code-snippets." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.inlay_hints" rubrique: 2 titre: "Indicaciones en el código" aide: "El servidor de lenguaje escribe en gris, en el texto, el tipo de una variable y el nombre de los parámetros de una llamada. No se añade nada al archivo." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.semantic_highlighting" rubrique: 2 titre: "Coloreado semántico" aide: "El servidor de lenguaje colorea cada nombre según lo que es: parámetro, campo, tipo, función, macro, por encima del coloreado de la sintaxis." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
+      {cle: "editor.word_wrap" rubrique: 2 titre: "Ajuste de línea" aide: "Las líneas más anchas que el editor siguen en las filas de abajo, cortadas tras un espacio y sangradas como la línea. Nada se desplaza hacia el lado. Alt+Z lo activa o lo desactiva." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "editor.inline_problems" rubrique: 2 titre: "Problemas al final de la línea" aide: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto." sorte: "bool" defaut: 1 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "files.large_file_mb" rubrique: 3 titre: "Tamaño máximo de un archivo (MB)" aide: "Por encima, un archivo no se abre como texto." sorte: "nombre" defaut: 64 min: 1 max: 4096 pas: 1 div: 1 flottant: false fixe: "" courant: false}
       {cle: "files.insert_final_newline" rubrique: 3 titre: "Salto de línea final al guardar" aide: "Termina el archivo con un salto de línea al guardar." sorte: "bool" defaut: 0 min: 0 max: 1 pas: 1 div: 1 flottant: false fixe: "" courant: false}
@@ -1049,6 +1054,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "fenetres" titre: "Ajuste de línea" texte: "Alt+Z hace que las líneas largas sigan en las filas de abajo, sangradas como la línea; las flechas van de una fila a otra." chemin: "/features" ancre: "editeur"}
     {icone: "globe" titre: "Enlaces en el código" texte: "Ctrl+clic en una dirección web la abre en el navegador; en una ruta como src/main.rs:12:5, como las escriben los compiladores, abre el archivo en su línea." chemin: "/features" ancre: "editeur"}
     {icone: "palette" titre: "Coloreado semántico" texte: "El servidor de lenguaje dice qué es cada nombre: los parámetros, los campos, los tipos y las macros tienen su color dondequiera que se usen." chemin: "/features" ancre: "editeur"}
     {icone: "graphe" titre: "Quién llama a esta función" texte: "Mayús+Alt+H lista las funciones que llaman a la del cursor, cada llamada en su línea; las llamadas salientes muestran las que ella llama." chemin: "/features" ancre: "editeur"}

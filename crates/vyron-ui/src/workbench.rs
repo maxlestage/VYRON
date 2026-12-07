@@ -1444,6 +1444,10 @@ impl Workbench {
                     }
                 }
             }
+            CommandId::ToggleWordWrap => {
+                let on = !self.settings.editor.word_wrap;
+                self.change_settings(|s| s.editor.word_wrap = on);
+            }
             CommandId::FindReferences => self.lsp_references(),
             CommandId::RenameSymbol => self.lsp_start_rename(),
             CommandId::CodeAction => self.lsp_code_actions(),
@@ -2056,6 +2060,7 @@ impl Workbench {
                 continue;
             }
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+                ctx.input_mut(|i| drop_alt_text(i, &shortcut));
                 self.queue.push(command);
             } else if by_place(shortcut.logical_key)
                 && ctx.input_mut(|i| consume_physical(i, &shortcut))
@@ -2063,6 +2068,7 @@ impl Workbench {
                 // A sign changes with Shift (`[` becomes `{`) and is not on
                 // the same key on every keyboard (AZERTY): its place is
                 // enough.
+                ctx.input_mut(|i| drop_alt_text(i, &shortcut));
                 self.queue.push(command);
             }
         }
@@ -2165,6 +2171,16 @@ fn by_place(key: egui::Key) -> bool {
             | K::Comma
             | K::Period
     )
+}
+
+/// Alt and a key also write a character (the letter, or on macOS a sign):
+/// once the shortcut is taken, it is not typed too.
+fn drop_alt_text(i: &mut egui::InputState, shortcut: &egui::KeyboardShortcut) {
+    let m = shortcut.modifiers;
+    if m.alt && !m.command && !m.ctrl && !m.mac_cmd {
+        i.events
+            .retain(|e| !matches!(e, egui::Event::Text(t) if t.chars().count() == 1));
+    }
 }
 
 fn consume_physical(i: &mut egui::InputState, shortcut: &egui::KeyboardShortcut) -> bool {

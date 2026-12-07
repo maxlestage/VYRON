@@ -191,6 +191,11 @@ impl Folds {
         row + self.before.get(lo).copied().unwrap_or(0)
     }
 
+    /// The lines hidden, as (first, last), in order.
+    pub fn hidden(&self) -> &[(usize, usize)] {
+        &self.hidden
+    }
+
     /// Whether a line is hidden.
     pub fn is_hidden(&self, line: usize) -> bool {
         self.range_of(line).is_some()
