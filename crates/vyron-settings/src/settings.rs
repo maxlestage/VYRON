@@ -109,6 +109,9 @@ pub struct EditorSettings {
     pub auto_close: bool,
     /// An Emmet abbreviation before the caret becomes HTML or CSS on Tab.
     pub emmet: bool,
+    /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
+    /// and `</` finishes the tag left open.
+    pub close_tags: bool,
     /// The errors and warnings of the language server are written at the
     /// end of their line.
     pub inline_problems: bool,
@@ -147,6 +150,7 @@ impl Default for EditorSettings {
             highlight_occurrences: true,
             auto_close: true,
             emmet: true,
+            close_tags: true,
             inline_problems: true,
             inline_blame: true,
             sticky_scroll: true,

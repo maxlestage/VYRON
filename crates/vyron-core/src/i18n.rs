@@ -1878,6 +1878,10 @@ pub struct Strings {
     pub l_emmet: &'static str,
     /// Description of the Emmet setting.
     pub d_emmet: &'static str,
+    /// Label of the setting that closes the tags.
+    pub l_close_tags: &'static str,
+    /// Description of the setting that closes the tags.
+    pub d_close_tags: &'static str,
     pub welcome_tips: &'static str,
     pub tip_palette: &'static str,
     pub tip_settings: &'static str,
@@ -5250,7 +5254,7 @@ pub static FR: Strings = Strings {
     gt_comfort: "Confort",
     gt_all: "Tous les raccourcis",
     gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un, un clic droit crée, renomme ou met à la corbeille. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez.",
-    gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez. Les fautes d'orthographe de la prose sont soulignées en français, anglais et espagnol : clic droit pour les suggestions. Emmet écrit le HTML et le CSS pour vous : tapez ul>li*3 ou m10, puis Tab.",
+    gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez. Les fautes d'orthographe de la prose sont soulignées en français, anglais et espagnol : clic droit pour les suggestions. Emmet écrit le HTML et le CSS pour vous : tapez ul>li*3 ou m10, puis Tab. Les balises se ferment seules : > après <div écrit </div>.",
     gi_carets: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur.
 
 À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne.",
@@ -6106,6 +6110,8 @@ Alt+Maj+glisser : sélection en colonne
     d_auto_close: "Parenthèses, crochets, accolades et guillemets se ferment d'eux-mêmes ; une sélection est entourée.",
     l_emmet: "Emmet",
     d_emmet: "En HTML, JSX, Vue, Svelte, Astro et PHP, une abréviation suivie de Tab devient du HTML : ul>li.item$*3, nav>a{Accueil}+a{Contact}, ! pour une page entière. En CSS, m10 devient margin: 10px; et df display: flex;.",
+    l_close_tags: "Fermer les balises",
+    d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro et PHP, > après <div écrit </div> derrière le curseur, et </ termine la balise restée ouverte.",
     welcome_tips: "Astuces",
     tip_palette: "Tout est dans la palette : tapez ce que vous cherchez.",
     tip_settings: "Chaque réglage a une description, et la recherche trouve tout.",
@@ -7961,7 +7967,7 @@ pub static EN: Strings = Strings {
     gt_comfort: "Comfort",
     gt_all: "Every shortcut",
     gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one, a right click creates, renames or moves to the trash. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for.",
-    gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want. Spelling mistakes in prose are underlined in French, English and Spanish: right-click for suggestions. Emmet writes HTML and CSS for you: type ul>li*3 or m10, then Tab.",
+    gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want. Spelling mistakes in prose are underlined in French, English and Spanish: right-click for suggestions. Emmet writes HTML and CSS for you: type ul>li*3 or m10, then Tab. Tags close themselves: > after <div writes </div>.",
     gi_carets: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret.
 
 With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column.",
@@ -8817,6 +8823,8 @@ Escape: back to one caret",
     d_auto_close: "Brackets, braces and quotes close by themselves; a selection is wrapped.",
     l_emmet: "Emmet",
     d_emmet: "In HTML, JSX, Vue, Svelte, Astro and PHP, an abbreviation followed by Tab becomes HTML: ul>li.item$*3, nav>a{Home}+a{Contact}, ! for a whole page. In CSS, m10 becomes margin: 10px; and df display: flex;.",
+    l_close_tags: "Close Tags",
+    d_close_tags: "In HTML, XML, JSX, Vue, Svelte, Astro and PHP, > after <div writes </div> after the caret, and </ finishes the tag left open.",
     welcome_tips: "Tips",
     tip_palette: "Everything is in the palette: type what you are looking for.",
     tip_settings: "Each setting has a description, and the search finds them all.",
@@ -10672,7 +10680,7 @@ pub static ES: Strings = Strings {
     gt_comfort: "Comodidad",
     gt_all: "Todos los atajos",
     gi_start: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno, un clic derecho crea, renombra o mueve a la papelera. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas.",
-    gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras. Las faltas de ortografía de la prosa se subrayan en francés, inglés y español: clic derecho para las sugerencias. Emmet escribe el HTML y el CSS por ti: escribe ul>li*3 o m10 y luego Tab.",
+    gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras. Las faltas de ortografía de la prosa se subrayan en francés, inglés y español: clic derecho para las sugerencias. Emmet escribe el HTML y el CSS por ti: escribe ul>li*3 o m10 y luego Tab. Las etiquetas se cierran solas: > después de <div escribe </div>.",
     gi_carets: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor.
 
 Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna.",
@@ -11528,6 +11536,8 @@ Esc: volver a un solo cursor",
     d_auto_close: "Paréntesis, corchetes, llaves y comillas se cierran solos; una selección queda envuelta.",
     l_emmet: "Emmet",
     d_emmet: "En HTML, JSX, Vue, Svelte, Astro y PHP, una abreviatura seguida de Tab se convierte en HTML: ul>li.item$*3, nav>a{Inicio}+a{Contacto}, ! para una página entera. En CSS, m10 se convierte en margin: 10px; y df en display: flex;.",
+    l_close_tags: "Cerrar las etiquetas",
+    d_close_tags: "En HTML, XML, JSX, Vue, Svelte, Astro y PHP, > después de <div escribe </div> tras el cursor, y </ termina la etiqueta que quedó abierta.",
     welcome_tips: "Consejos",
     tip_palette: "Todo está en la paleta: escribe lo que buscas.",
     tip_settings: "Cada ajuste tiene una descripción, y la búsqueda los encuentra todos.",

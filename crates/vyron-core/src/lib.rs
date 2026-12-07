@@ -17,6 +17,7 @@ pub mod log;
 pub mod regex_lab;
 pub mod search;
 pub mod shortcut;
+pub mod tags;
 
 pub use command::CommandId;
 pub use i18n::{Locale, Strings};

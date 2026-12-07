@@ -1,5 +1,6 @@
 //! Emmet in the editor: Tab after an abbreviation writes the HTML or the
-//! CSS it stands for (see `vyron_core::emmet`).
+//! CSS it stands for (see `vyron_core::emmet`). And the tags closed as
+//! they are typed (see `vyron_core::tags`).
 
 use crate::workbench::Workbench;
 use egui::{Event, Key, Modifiers, Ui};
@@ -65,15 +66,69 @@ pub(crate) fn expansion(
     Some((from..caret, expansion))
 }
 
-/// Before the editor reads the keys: Tab after an abbreviation expands it.
-pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane: usize) {
-    if !wb.settings.editor.emmet {
-        return;
+/// How much text before the caret is read to find the tag left open.
+const TAGS_BACK: usize = 256 * 1024;
+
+/// Whether the tags of a document close as they are typed, and whether
+/// they are HTML ones (some never close).
+fn tag_kind(language: Language, path: Option<&Path>) -> Option<bool> {
+    match language {
+        Language::Xml => Some(false),
+        _ => match flavor(language, path)? {
+            Flavor::Html => Some(true),
+            Flavor::Jsx => Some(false),
+            Flavor::Css => None,
+        },
     }
+}
+
+/// What typing `typed` writes at the caret instead: the text, and where
+/// the caret goes in it. None: it is typed as usual.
+pub(crate) fn closing(doc: &crate::document::Document, typed: &str) -> Option<(String, usize)> {
+    let html = tag_kind(doc.language, doc.path.as_deref())?;
+    let b = &doc.buffer;
+    let s = b.selection();
+    if b.caret_count() > 1 || s.anchor != s.head {
+        return None;
+    }
+    let rope = b.rope();
+    let caret = s.head;
+    let before = rope.slice(caret.saturating_sub(TAGS_BACK), caret);
+    match typed {
+        ">" => {
+            let name = vyron_core::tags::opening_at_end(&before, html)?;
+            let close = format!("</{name}>");
+            // Already closed right after the caret: only the `>`.
+            let after = rope.slice(caret, (caret + close.len()).min(rope.len_chars()));
+            if after == close {
+                return None;
+            }
+            Some((format!(">{close}"), 1))
+        }
+        "/" if before.ends_with('<') => {
+            let name = vyron_core::tags::unclosed(&before[..before.len() - 1], html)?;
+            let text = format!("/{name}>");
+            let len = text.chars().count();
+            Some((text, len))
+        }
+        _ => None,
+    }
+}
+
+/// Before the editor reads the keys: Tab after an abbreviation expands it,
+/// `>` and `</` close the tags.
+pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane: usize) {
     let doc = &wb.docs[index];
     if ui.memory(|m| m.focused()) != Some(crate::editor::id(doc.id, pane)) {
         return;
     }
+    if wb.settings.editor.close_tags {
+        close_tags(wb, ui, index);
+    }
+    if !wb.settings.editor.emmet {
+        return;
+    }
+    let doc = &wb.docs[index];
     let tab = ui.input(|i| {
         i.events.iter().any(|e| {
             matches!(
@@ -110,6 +165,35 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane:
     });
     let doc = &mut wb.docs[index];
     doc.buffer.replace_with_caret(range, &e.text, e.caret);
+    doc.view.scroll_to_caret = true;
+}
+
+/// `>` and `</` typed: the tag is closed.
+fn close_tags(wb: &mut Workbench, ui: &mut Ui, index: usize) {
+    let typed = ui.input(|i| {
+        let texts: Vec<&Event> = i
+            .events
+            .iter()
+            .filter(|e| matches!(e, Event::Text(_) | Event::Paste(_)))
+            .collect();
+        match texts.as_slice() {
+            [Event::Text(t)] if t == ">" || t == "/" => Some(t.clone()),
+            _ => None,
+        }
+    });
+    let Some(typed) = typed else {
+        return;
+    };
+    let Some((text, caret)) = closing(&wb.docs[index], &typed) else {
+        return;
+    };
+    ui.input_mut(|i| {
+        i.events
+            .retain(|e| !matches!(e, Event::Text(t) if *t == typed))
+    });
+    let doc = &mut wb.docs[index];
+    let at = doc.buffer.selection().head;
+    doc.buffer.replace_with_caret(at..at, &text, caret);
     doc.view.scroll_to_caret = true;
 }
 

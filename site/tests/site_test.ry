@@ -519,9 +519,10 @@ test "the preferences of VYRON can be tried on the features, in three languages"
   assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
   ["fr" "en" "es"].each { |l|
     t = contenu.contenu(l).reglages
-    assert_eq(len(t.reglages) 27)
+    assert_eq(len(t.reglages) 28)
     assert(t.reglages.any { |r| r.cle == "editor.detect_indentation" and r.defaut == 1 } "the indentation read from each file")
     assert(t.reglages.any { |r| r.cle == "editor.emmet" and r.defaut == 1 } "Emmet, on by default")
+    assert(t.reglages.any { |r| r.cle == "editor.close_tags" and r.defaut == 1 } "the tags closed, on by default")
     assert_eq(len(t.rubriques) 6)
     assert(t.reglages.any { |r| r.cle == "files.large_file_mb" and r.defaut == 64 and r.max == 4096 } "the limit of the size of a file")
   }

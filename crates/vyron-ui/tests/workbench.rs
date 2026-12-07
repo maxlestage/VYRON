@@ -6074,3 +6074,43 @@ fn tab_after_an_emmet_abbreviation_writes_the_html_and_undoes_in_one_step() {
             .contains("ul>li.item$*2")
     );
 }
+
+#[test]
+fn tags_close_as_they_are_typed() {
+    let dir = temp("close-tags");
+    let file = dir.join("page.html");
+    std::fs::write(&file, "").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    h.event(Event::Text("<div class=\"a\"".into()));
+    h.run();
+    h.event(Event::Text(">".into()));
+    h.run();
+    assert_eq!(text(&h), "<div class=\"a\"></div>");
+    // The caret is between the two tags; a void element does not close.
+    h.event(Event::Text("<br".into()));
+    h.run();
+    h.event(Event::Text(">".into()));
+    h.run();
+    assert_eq!(text(&h), "<div class=\"a\"><br></div>");
+    // `</` finishes the tag left open.
+    h.event(Event::Text("<ul><li>One".into()));
+    h.run();
+    h.event(Event::Text("<".into()));
+    h.run();
+    h.event(Event::Text("/".into()));
+    h.run();
+    assert_eq!(text(&h), "<div class=\"a\"><br><ul><li>One</li></div>");
+    // Off, `>` is only a `>`.
+    h.state_mut()
+        .change_settings(|s| s.editor.close_tags = false);
+    h.run();
+    h.event(Event::Text("<p".into()));
+    h.run();
+    h.event(Event::Text(">".into()));
+    h.run();
+    assert_eq!(text(&h), "<div class=\"a\"><br><ul><li>One</li><p></div>");
+}
