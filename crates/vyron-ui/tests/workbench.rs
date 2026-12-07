@@ -4405,7 +4405,7 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     h.get_by_label("Stop postgres?");
     // The line that asks for the port.
     h.get_by_role_and_label(Role::Button, ".env:2").click();
-    h.run_steps(6);
+    settle(&mut h);
     assert!(!h.state().port_monitor.open);
     let doc = h.state().active_document().expect("the .env opened");
     assert!(doc.path.as_ref().unwrap().ends_with(".env"));
@@ -4943,7 +4943,7 @@ fn ai_tools_write_commands_reviews_translations_and_commit_messages() {
     assert_eq!(h.state().ai_tools.review.findings.len(), 2);
     h.get_by_label("2 remarks, 1 of them serious");
     h.get_by_label("src/auth.rs:2").click();
-    h.run_steps(2);
+    settle(&mut h);
     assert!(!h.state().ai_tools.review.open);
     let doc = h.state().active_document().expect("the file opened");
     assert!(doc.path.as_ref().unwrap().ends_with("src/auth.rs"));
@@ -5071,7 +5071,7 @@ fn threat_model_sorts_the_threats_into_stride_and_saves_them() {
     h.run_steps(2);
     h.get_by_label(&format!("{}  Save THREAT_MODEL.md", vyron_ui::icons::SAVE))
         .click();
-    h.run_steps(3);
+    settle(&mut h);
     let saved = std::fs::read_to_string(dir.join("THREAT_MODEL.md")).unwrap();
     assert!(saved.contains("| S | Spoofing | 1 | 0 | 0 |"));
     assert!(saved.contains("Defence: cap the body size"));
