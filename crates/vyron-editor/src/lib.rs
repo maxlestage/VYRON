@@ -9,6 +9,7 @@
 //! replaces many ranges in one step, for search and replace.
 
 pub mod buffer;
+pub mod grow;
 pub mod rope;
 
 pub use buffer::{Buffer, Indent, Selection};

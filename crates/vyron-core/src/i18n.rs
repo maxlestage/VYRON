@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 179],
+    pub commands: [&'static str; 181],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -4978,6 +4978,8 @@ pub static FR: Strings = Strings {
         "Occurrence précédente",
         "Sélectionner l'occurrence suivante",
         "Sélectionner toutes les occurrences",
+        "Étendre la sélection",
+        "Réduire la sélection",
         "Ajouter un curseur au-dessus",
         "Ajouter un curseur en dessous",
         "Garder un seul curseur",
@@ -5257,7 +5259,9 @@ pub static FR: Strings = Strings {
     gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez. Les fautes d'orthographe de la prose sont soulignées en français, anglais et espagnol : clic droit pour les suggestions. Emmet écrit le HTML et le CSS pour vous : tapez ul>li*3 ou m10, puis Tab. Les balises se ferment seules (> après <div écrit </div>) et se renomment par paire.",
     gi_carets: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur.
 
-À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne.",
+À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne.
+
+Étendre la sélection l'élargit d'un cran à chaque appui : le mot, la chaîne, les parenthèses, la ligne, tout le fichier.",
     gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi).",
     gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation. Après une fusion, les conflits sont colorés (en vert votre côté, en bleu ce qui arrive) et une barre sous le texte garde l'un, l'autre, les deux, la base, ou les fusionne avec l'IA.",
@@ -7691,6 +7695,8 @@ pub static EN: Strings = Strings {
         "Find Previous",
         "Select Next Occurrence",
         "Select All Occurrences",
+        "Expand Selection",
+        "Shrink Selection",
         "Add Caret Above",
         "Add Caret Below",
         "Keep One Caret",
@@ -7970,7 +7976,9 @@ pub static EN: Strings = Strings {
     gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want. Spelling mistakes in prose are underlined in French, English and Spanish: right-click for suggestions. Emmet writes HTML and CSS for you: type ul>li*3 or m10, then Tab. Tags close themselves (> after <div writes </div>) and are renamed in pairs.",
     gi_carets: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret.
 
-With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column.",
+With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column.
+
+Expand Selection takes it one step out at each press: the word, the string, the brackets, the line, the whole file.",
     gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too).",
     gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install.",
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit. After a merge, conflicts are coloured (green your side, blue what comes in) and a bar under the text keeps one, the other, both, the base, or merges them with AI.",
@@ -10404,6 +10412,8 @@ pub static ES: Strings = Strings {
         "Buscar anterior",
         "Seleccionar la siguiente aparición",
         "Seleccionar todas las apariciones",
+        "Expandir la selección",
+        "Reducir la selección",
         "Añadir un cursor arriba",
         "Añadir un cursor abajo",
         "Dejar un solo cursor",
@@ -10683,7 +10693,9 @@ pub static ES: Strings = Strings {
     gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras. Las faltas de ortografía de la prosa se subrayan en francés, inglés y español: clic derecho para las sugerencias. Emmet escribe el HTML y el CSS por ti: escribe ul>li*3 o m10 y luego Tab. Las etiquetas se cierran solas (> después de <div escribe </div>) y se renombran por parejas.",
     gi_carets: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor.
 
-Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna.",
+Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna.
+
+Expandir la selección la amplía un paso en cada pulsación: la palabra, la cadena, los paréntesis, la línea, todo el archivo.",
     gi_search: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona).",
     gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación. Tras una fusión, los conflictos se colorean (en verde tu lado, en azul lo que llega) y una barra bajo el texto conserva uno, el otro, ambos, la base, o los fusiona con la IA.",

@@ -256,6 +256,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "curseur" titre: "Étendre la sélection pas à pas" texte: "Alt+Maj+→ sélectionne le mot, puis la chaîne, les parenthèses, la ligne, le bloc et tout le fichier ; Alt+Maj+← revient en arrière. Et en HTML ou en JSX, renommer une balise renomme sa fermeture." chemin: "/features" ancre: "editeur"}
     {icone: "eclair" titre: "Emmet : du HTML et du CSS en une touche" texte: "Tapez ul>li.item$*3 ou (header>h1)+main+footer puis Tab : le HTML s'écrit, indenté, le curseur à la première place vide. En CSS, m10-20 devient margin: 10px 20px; et df display: flex;. HTML, JSX, Vue, Svelte, Astro, PHP, CSS, SCSS et Less. Et les balises se ferment seules (> après <div écrit </div>) et se renomment par paire." chemin: "/features" ancre: "editeur"}
     {icone: "bulle" titre: "@ dans l'assistant, et les règles du projet" texte: "Tapez @ pour joindre un fichier du projet, la sélection, les problèmes, le diff ou le terminal à votre question. Les règles que votre équipe écrit pour les outils d'IA (AGENTS.md, .cursorrules, .github/copilot-instructions.md…) sont lues et suivies à chaque question, par l'agent aussi." chemin: "/ai" ancre: "ia"}
     {icone: "branche" titre: "Conflits de fusion résolus d'un clic" texte: "Après une fusion, chaque conflit est coloré : votre côté en vert, ce qui arrive en bleu. Une barre garde l'un, l'autre, les deux ou la base, passe au suivant, et l'IA peut fusionner les deux côtés, la modification montrée avant d'entrer." chemin: "/tools" ancre: "outils"}
@@ -637,6 +638,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "curseur" titre: "Expand the selection step by step" texte: "Alt+Shift+→ selects the word, then the string, the brackets, the line, the block and the whole file; Alt+Shift+← takes it back. And in HTML or JSX, renaming a tag renames its closing one." chemin: "/features" ancre: "editeur"}
     {icone: "eclair" titre: "Emmet: HTML and CSS in one key" texte: "Type ul>li.item$*3 or (header>h1)+main+footer then Tab: the HTML is written, indented, the caret in the first empty place. In CSS, m10-20 becomes margin: 10px 20px; and df display: flex;. HTML, JSX, Vue, Svelte, Astro, PHP, CSS, SCSS and Less. And tags close themselves (> after <div writes </div>) and are renamed in pairs." chemin: "/features" ancre: "editeur"}
     {icone: "bulle" titre: "@ in the assistant, and the project rules" texte: "Type @ to attach a file of the project, the selection, the problems, the diff or the terminal to your question. The rules your team writes for AI tools (AGENTS.md, .cursorrules, .github/copilot-instructions.md…) are read and followed with every question, by the agent too." chemin: "/ai" ancre: "ia"}
     {icone: "branche" titre: "Merge conflicts solved in one click" texte: "After a merge, each conflict is coloured: your side in green, what comes in in blue. A bar keeps one, the other, both or the base, goes to the next, and the AI can merge the two sides, the change shown before it goes in." chemin: "/tools" ancre: "outils"}
@@ -1018,6 +1020,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "curseur" titre: "Expandir la selección paso a paso" texte: "Alt+Mayús+→ selecciona la palabra, luego la cadena, los paréntesis, la línea, el bloque y todo el archivo; Alt+Mayús+← vuelve atrás. Y en HTML o JSX, renombrar una etiqueta renombra su cierre." chemin: "/features" ancre: "editeur"}
     {icone: "eclair" titre: "Emmet: HTML y CSS con una tecla" texte: "Escribe ul>li.item$*3 o (header>h1)+main+footer y luego Tab: el HTML se escribe, sangrado, con el cursor en el primer hueco vacío. En CSS, m10-20 se convierte en margin: 10px 20px; y df en display: flex;. HTML, JSX, Vue, Svelte, Astro, PHP, CSS, SCSS y Less. Y las etiquetas se cierran solas (> después de <div escribe </div>) y se renombran por parejas." chemin: "/features" ancre: "editeur"}
     {icone: "bulle" titre: "@ en el asistente, y las reglas del proyecto" texte: "Escribe @ para adjuntar a tu pregunta un archivo del proyecto, la selección, los problemas, el diff o el terminal. Las reglas que tu equipo escribe para las herramientas de IA (AGENTS.md, .cursorrules, .github/copilot-instructions.md…) se leen y se siguen en cada pregunta, también por el agente." chemin: "/ai" ancre: "ia"}
     {icone: "branche" titre: "Conflictos de fusión resueltos con un clic" texte: "Tras una fusión, cada conflicto se colorea: tu lado en verde, lo que llega en azul. Una barra conserva uno, el otro, ambos o la base, pasa al siguiente, y la IA puede fusionar los dos lados, mostrando el cambio antes de aplicarlo." chemin: "/tools" ancre: "outils"}

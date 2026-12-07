@@ -78,6 +78,8 @@ const TOPICS: &[Topic] = &[
         commands: &[
             C::SelectNextOccurrence,
             C::SelectAllOccurrences,
+            C::ExpandSelection,
+            C::ShrinkSelection,
             C::AddCaretAbove,
             C::AddCaretBelow,
             C::SingleCaret,

@@ -201,6 +201,9 @@ pub struct Buffer {
     saved_version: u64,
     /// How the text is indented.
     pub indent: Indent,
+    /// The selections grown one step at a time, each with the one before
+    /// it: to shrink back.
+    grown: Vec<(Selection, Vec<Selection>, Selection)>,
 }
 
 impl Default for Buffer {
@@ -225,6 +228,7 @@ impl Buffer {
             next_version: 1,
             saved_version: 0,
             indent: Indent::default(),
+            grown: Vec::new(),
         }
     }
 
@@ -1004,6 +1008,46 @@ impl Buffer {
         let at = inside.unwrap_or((caret as isize + shift).max(0) as usize);
         self.selection = Selection::caret(at.min(self.rope.len_chars()));
         self.preferred_column = None;
+    }
+
+    /// Grows the selection one step: the word, the inside of a string, the
+    /// string, the inside of brackets, the brackets, the line, the whole
+    /// text. With several carets, each grows.
+    pub fn expand_selection(&mut self) {
+        if self
+            .grown
+            .last()
+            .is_none_or(|(_, _, after)| *after != self.selection)
+        {
+            self.grown.clear();
+        }
+        let text: Vec<char> = self.rope.chunks().flat_map(str::chars).collect();
+        let grow = |s: Selection| {
+            crate::grow::grow(&text, s.range()).map(|r| Selection {
+                anchor: r.start,
+                head: r.end,
+            })
+        };
+        let Some(main) = grow(self.selection) else {
+            return;
+        };
+        let extra: Vec<Selection> = self.extra.iter().map(|s| grow(*s).unwrap_or(*s)).collect();
+        self.grown.push((self.selection, self.extra.clone(), main));
+        self.selection = main;
+        self.extra = extra;
+        self.preferred_column = None;
+    }
+
+    /// Takes the selection back one step it grew; nothing if it did not.
+    pub fn shrink_selection(&mut self) {
+        match self.grown.pop() {
+            Some((before, extra, after)) if after == self.selection => {
+                self.selection = before;
+                self.extra = extra;
+                self.preferred_column = None;
+            }
+            _ => self.grown.clear(),
+        }
     }
 
     /// Changes a range as part of the last step of the history: a change

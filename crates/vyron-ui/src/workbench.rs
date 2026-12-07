@@ -1373,6 +1373,16 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::ExpandSelection | CommandId::ShrinkSelection => {
+                if let Some(d) = self.active_document_mut() {
+                    if command == CommandId::ExpandSelection {
+                        d.buffer.expand_selection();
+                    } else {
+                        d.buffer.shrink_selection();
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::AddCaretAbove | CommandId::AddCaretBelow => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.add_caret_line(command == CommandId::AddCaretAbove);
@@ -1941,6 +1951,8 @@ impl Workbench {
                     | CommandId::SelectAll
                     | CommandId::SelectNextOccurrence
                     | CommandId::SelectAllOccurrences
+                    | CommandId::ExpandSelection
+                    | CommandId::ShrinkSelection
                     | CommandId::AddCaretAbove
                     | CommandId::AddCaretBelow
                     | CommandId::ToggleComment

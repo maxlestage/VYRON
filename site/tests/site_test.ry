@@ -974,3 +974,9 @@ test "Emmet is in the news and in the settings, in three languages"
   assert(client.get("/en/").body.contains("Emmet: HTML and CSS in one key") "English")
   assert(client.get("/es/").body.contains("Emmet: HTML y CSS con una tecla") "Spanish")
 end
+
+test "the selection that grows is in the news, in three languages"
+  assert(client.get("/").body.contains("Étendre la sélection pas à pas") "French")
+  assert(client.get("/en/").body.contains("Expand the selection step by step") "English")
+  assert(client.get("/es/").body.contains("Expandir la selección paso a paso") "Spanish")
+end

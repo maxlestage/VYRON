@@ -410,6 +410,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         for c in [
             CommandId::SelectNextOccurrence,
             CommandId::SelectAllOccurrences,
+            CommandId::ExpandSelection,
+            CommandId::ShrinkSelection,
             CommandId::AddCaretAbove,
             CommandId::AddCaretBelow,
             CommandId::SingleCaret,

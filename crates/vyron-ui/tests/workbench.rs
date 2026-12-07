@@ -6165,3 +6165,41 @@ fn renaming_a_tag_renames_its_pair() {
     h.run();
     assert_eq!(text(&h), "<section id>\n  <p>x</p>\n</section>\n");
 }
+
+#[test]
+fn the_selection_grows_and_shrinks_by_steps_of_code() {
+    let dir = temp("grow-selection");
+    let file = dir.join("main.rs");
+    std::fs::write(&file, "fn main() {\n    greet(\"Nora Petit\", 2);\n}\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(1, 17);
+        doc.buffer.set_caret(at, false);
+    }
+    h.run();
+    let selected = |h: &Harness<'static, Workbench>| {
+        h.state().active_document().unwrap().buffer.selected_text()
+    };
+    let grow = Modifiers::ALT | Modifiers::SHIFT;
+    for expected in ["Petit", "Nora Petit", "\"Nora Petit\"", "\"Nora Petit\", 2"] {
+        h.key_press_modifiers(grow, Key::ArrowRight);
+        h.run();
+        assert_eq!(selected(&h), expected);
+    }
+    h.key_press_modifiers(grow, Key::ArrowLeft);
+    h.run();
+    assert_eq!(selected(&h), "\"Nora Petit\"");
+    h.key_press_modifiers(grow, Key::ArrowLeft);
+    h.key_press_modifiers(grow, Key::ArrowLeft);
+    h.key_press_modifiers(grow, Key::ArrowLeft);
+    h.run();
+    assert_eq!(selected(&h), "");
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.caret_position(),
+        (1, 17)
+    );
+}

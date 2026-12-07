@@ -72,6 +72,10 @@ pub enum CommandId {
     SelectNextOccurrence,
     /// Select every place of the word, with a caret at each.
     SelectAllOccurrences,
+    /// Grow the selection one step: word, string, brackets, line, all.
+    ExpandSelection,
+    /// Take the selection back one step it grew.
+    ShrinkSelection,
     /// Add a caret on the line above.
     AddCaretAbove,
     /// Add a caret on the line below.
@@ -401,7 +405,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 179] = [
+    pub const ALL: [CommandId; 181] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -433,6 +437,8 @@ impl CommandId {
         CommandId::FindPrevious,
         CommandId::SelectNextOccurrence,
         CommandId::SelectAllOccurrences,
+        CommandId::ExpandSelection,
+        CommandId::ShrinkSelection,
         CommandId::AddCaretAbove,
         CommandId::AddCaretBelow,
         CommandId::SingleCaret,
@@ -632,6 +638,8 @@ impl CommandId {
             CommandId::FindPrevious => "edit.find_previous",
             CommandId::SelectNextOccurrence => "edit.select_next",
             CommandId::SelectAllOccurrences => "edit.select_all_occurrences",
+            CommandId::ExpandSelection => "edit.expand_selection",
+            CommandId::ShrinkSelection => "edit.shrink_selection",
             CommandId::AddCaretAbove => "edit.add_caret_above",
             CommandId::AddCaretBelow => "edit.add_caret_below",
             CommandId::SingleCaret => "edit.single_caret",
@@ -878,6 +886,11 @@ impl CommandId {
             CommandId::Unfold if cfg!(target_os = "macos") => "Mod+Alt+CloseBracket",
             CommandId::Unfold => "Mod+Shift+CloseBracket",
             CommandId::SelectAllOccurrences => "Mod+Shift+L",
+            // On a Mac, Alt+Shift+arrows select words.
+            CommandId::ExpandSelection if cfg!(target_os = "macos") => "Mod+Ctrl+Shift+Right",
+            CommandId::ShrinkSelection if cfg!(target_os = "macos") => "Mod+Ctrl+Shift+Left",
+            CommandId::ExpandSelection => "Alt+Shift+Right",
+            CommandId::ShrinkSelection => "Alt+Shift+Left",
             CommandId::AddCaretAbove => "Mod+Alt+Up",
             CommandId::AddCaretBelow => "Mod+Alt+Down",
             CommandId::NextChange => "Alt+F5",
