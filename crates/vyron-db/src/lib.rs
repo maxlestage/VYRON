@@ -6,6 +6,7 @@
 
 pub mod audit;
 pub mod diff;
+pub mod tls;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -559,6 +560,17 @@ pub enum Conn {
 impl Conn {
     /// Opens a database; when `read_only`, nothing can be changed.
     pub fn open(source: &Source, read_only: bool) -> Result<Conn, String> {
+        Conn::open_secured(source, read_only).map(|(c, _)| c)
+    }
+
+    /// Opens a database, and says how safe the connection to its server
+    /// is (nothing for a file). The connection is encrypted whenever the
+    /// server can, and its certificate checked whenever it can be; the
+    /// address asks for more or less with `sslmode` and `sslrootcert`.
+    pub fn open_secured(
+        source: &Source,
+        read_only: bool,
+    ) -> Result<(Conn, Option<tls::Security>), String> {
         match source {
             Source::Sqlite(path) => {
                 use rusqlite::OpenFlags;
@@ -574,28 +586,20 @@ impl Conn {
                 c.busy_timeout(Duration::from_secs(3))
                     .map_err(|e| e.to_string())?;
                 let _ = c.execute_batch("PRAGMA foreign_keys = ON");
-                Ok(Conn::Sqlite(c))
+                Ok((Conn::Sqlite(c), None))
             }
             Source::Postgres(url) => {
-                let mut config: postgres::Config =
-                    url.parse().map_err(|e: postgres::Error| e.to_string())?;
-                config.connect_timeout(Duration::from_secs(5));
-                config.application_name("VYRON");
-                let mut client = config.connect(postgres::NoTls).map_err(|e| e.to_string())?;
+                let (mut client, security) = postgres_open(url)?;
                 if read_only {
                     client
                         .batch_execute("SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY")
-                        .map_err(|e| e.to_string())?;
+                        .map_err(|e| pg_error(&e))?;
                 }
-                Ok(Conn::Postgres(Box::new(client)))
+                Ok((Conn::Postgres(Box::new(client)), Some(security)))
             }
             Source::Mysql(url) => {
                 use mysql::prelude::Queryable;
-                let url = url.replacen("mariadb://", "mysql://", 1);
-                let opts = mysql::Opts::from_url(&url).map_err(|e| e.to_string())?;
-                let opts = mysql::OptsBuilder::from_opts(opts)
-                    .tcp_connect_timeout(Some(Duration::from_secs(5)));
-                let mut c = mysql::Conn::new(opts).map_err(|e| mysql_error(&e))?;
+                let (mut c, security) = mysql_open(url)?;
                 // Quotes as in standard SQL, so that the statements written
                 // here work on every engine.
                 c.query_drop(
@@ -603,11 +607,14 @@ impl Conn {
                      CONCAT(@@SESSION.sql_mode, ',ANSI_QUOTES,NO_BACKSLASH_ESCAPES'))",
                 )
                 .map_err(|e| mysql_error(&e))?;
+                // Row counts as they are now, not as cached a day ago
+                // (MySQL; MariaDB does not know this setting).
+                let _ = c.query_drop("SET SESSION information_schema_stats_expiry = 0");
                 if read_only {
                     c.query_drop("SET SESSION TRANSACTION READ ONLY")
                         .map_err(|e| mysql_error(&e))?;
                 }
-                Ok(Conn::Mysql(Box::new(c)))
+                Ok((Conn::Mysql(Box::new(c)), Some(security)))
             }
         }
     }
@@ -914,6 +921,16 @@ fn sqlite_tables(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Table>> {
 
 fn postgres_run(c: &mut postgres::Client, sql: &str, limit: usize) -> Result<Rows, String> {
     use postgres::SimpleQueryMessage as M;
+    use postgres::types::Type;
+    // The rows come as text; what kind each column is (a number, bytes)
+    // is asked first, for the statements that give rows.
+    let kinds: Vec<Type> = if matches!(verb(sql).as_str(), "SELECT" | "WITH" | "TABLE" | "VALUES") {
+        c.prepare(sql)
+            .map(|st| st.columns().iter().map(|c| c.type_().clone()).collect())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let messages = c.simple_query(sql).map_err(|e| pg_error(&e))?;
     let mut out = Rows::default();
     for m in messages {
@@ -931,7 +948,7 @@ fn postgres_run(c: &mut postgres::Client, sql: &str, limit: usize) -> Result<Row
                 }
                 let row = (0..r.len())
                     .map(|i| match r.get(i) {
-                        Some(s) => Value::Text(s.to_owned()),
+                        Some(s) => postgres_value(s, kinds.get(i)),
                         None => Value::Null,
                     })
                     .collect();
@@ -942,6 +959,187 @@ fn postgres_run(c: &mut postgres::Client, sql: &str, limit: usize) -> Result<Row
         }
     }
     Ok(out)
+}
+
+/// A PostgreSQL value, sent as text, as a cell: whole numbers, decimal
+/// numbers and bytes (`\x…`) as what they are, the rest as text.
+fn postgres_value(text: &str, kind: Option<&postgres::types::Type>) -> Value {
+    use postgres::types::Type;
+    let as_text = || Value::Text(text.to_owned());
+    match kind {
+        Some(t) if [Type::INT2, Type::INT4, Type::INT8, Type::OID].contains(t) => {
+            text.parse().map_or_else(|_| as_text(), Value::Int)
+        }
+        Some(t) if [Type::FLOAT4, Type::FLOAT8].contains(t) => match text.parse::<f64>() {
+            Ok(x) if x.is_finite() => Value::Real(x),
+            _ => as_text(),
+        },
+        Some(t) if *t == Type::BYTEA => text
+            .strip_prefix("\\x")
+            .filter(|hex| hex.len() % 2 == 0)
+            .and_then(|hex| {
+                (0..hex.len())
+                    .step_by(2)
+                    .map(|i| u8::from_str_radix(hex.get(i..i + 2)?, 16).ok())
+                    .collect::<Option<Vec<u8>>>()
+            })
+            .map_or_else(as_text, Value::Blob),
+        _ => as_text(),
+    }
+}
+
+/// Connects to a PostgreSQL server: encrypted when the server can, its
+/// certificate checked when it can be, unless the address asks otherwise.
+fn postgres_open(url: &str) -> Result<(postgres::Client, tls::Security), String> {
+    use postgres::config::SslMode;
+    use tls::Mode;
+    use tokio_postgres_rustls::MakeRustlsConnect;
+    let (url, options) = tls::options(url);
+    let mut config: postgres::Config = url.parse().map_err(|e: postgres::Error| e.to_string())?;
+    config.connect_timeout(Duration::from_secs(5));
+    config.application_name("VYRON");
+    let mut checked = false;
+    let mut client = if options.mode == Mode::Disable {
+        config.ssl_mode(SslMode::Disable);
+        config.connect(postgres::NoTls).map_err(|e| pg_error(&e))?
+    } else {
+        tls::prepare();
+        config.ssl_mode(if options.mode == Mode::Prefer {
+            SslMode::Prefer
+        } else {
+            SslMode::Require
+        });
+        let strict = MakeRustlsConnect::new(tls::verified(options.root.as_deref())?);
+        match config.connect(strict) {
+            Ok(c) => {
+                checked = true;
+                c
+            }
+            // The certificate cannot be checked (self-signed, a private
+            // authority): encrypted all the same, and said so.
+            Err(e) if options.mode != Mode::Verify && e.to_string().contains("TLS handshake") => {
+                config
+                    .connect(MakeRustlsConnect::new(tls::unverified()?))
+                    .map_err(|e| pg_error(&e))?
+            }
+            Err(e) => return Err(pg_error(&e)),
+        }
+    };
+    // What the server says of this very connection.
+    let encrypted = client
+        .query_opt(
+            "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
+            &[],
+        )
+        .ok()
+        .flatten()
+        .and_then(|row| row.try_get::<_, bool>(0).ok())
+        .unwrap_or(matches!(options.mode, Mode::Require | Mode::Verify));
+    let security = match (encrypted, checked) {
+        (false, _) => tls::Security::Plain,
+        (true, false) => tls::Security::Encrypted,
+        (true, true) => tls::Security::Verified,
+    };
+    Ok((client, security))
+}
+
+/// Whether another way to connect to a MySQL server is worth trying: not
+/// when the server answered (a wrong password stays wrong) or cannot be
+/// reached at all.
+fn mysql_retry(e: &mysql::Error) -> bool {
+    use std::io::ErrorKind as K;
+    match e {
+        mysql::Error::MySqlError(_)
+        | mysql::Error::UrlError(_)
+        | mysql::Error::DriverError(
+            mysql::DriverError::ConnectTimeout | mysql::DriverError::CouldNotConnect(_),
+        ) => false,
+        mysql::Error::IoError(io) => !matches!(
+            io.kind(),
+            K::ConnectionRefused
+                | K::TimedOut
+                | K::NotFound
+                | K::AddrNotAvailable
+                | K::HostUnreachable
+                | K::NetworkUnreachable
+        ),
+        _ => true,
+    }
+}
+
+/// Connects to a MySQL or MariaDB server: encrypted when the server can,
+/// its certificate checked when it can be, unless the address asks
+/// otherwise.
+fn mysql_open(url: &str) -> Result<(mysql::Conn, tls::Security), String> {
+    use mysql::prelude::Queryable;
+    use tls::Mode;
+    let url = url.replacen("mariadb://", "mysql://", 1);
+    let (url, options) = tls::options(&url);
+    let opts = mysql::Opts::from_url(&url).map_err(|e| e.to_string())?;
+    let base = || {
+        mysql::OptsBuilder::from_opts(opts.clone())
+            .tcp_connect_timeout(Some(Duration::from_secs(5)))
+    };
+    let plain = || mysql::Conn::new(base()).map_err(|e| mysql_error(&e));
+    let secure = |check: bool| {
+        let mut ssl = mysql::SslOpts::default();
+        if let Some(root) = &options.root {
+            ssl = ssl.with_root_cert_path(Some(root.clone()));
+        }
+        if !check {
+            ssl = ssl
+                .with_danger_accept_invalid_certs(true)
+                .with_danger_skip_domain_validation(true);
+        }
+        mysql::Conn::new(base().ssl_opts(Some(ssl)).prefer_socket(false))
+    };
+    let no_tls = |e: &mysql::Error| {
+        matches!(
+            e,
+            mysql::Error::DriverError(mysql::DriverError::TlsNotSupported)
+        )
+    };
+    let mut checked = false;
+    let mut conn = if options.mode == Mode::Disable {
+        plain()?
+    } else {
+        tls::prepare();
+        match secure(true) {
+            Ok(c) => {
+                checked = true;
+                c
+            }
+            Err(e) if options.mode == Mode::Verify || !mysql_retry(&e) => {
+                return Err(mysql_error(&e));
+            }
+            Err(e) if no_tls(&e) => {
+                if options.mode == Mode::Require {
+                    return Err(mysql_error(&e));
+                }
+                plain()?
+            }
+            // The certificate cannot be checked (self-signed, a private
+            // authority): encrypted all the same, and said so.
+            Err(_) => match secure(false) {
+                Ok(c) => c,
+                Err(e) if options.mode == Mode::Require || !mysql_retry(&e) => {
+                    return Err(mysql_error(&e));
+                }
+                Err(_) => plain()?,
+            },
+        }
+    };
+    // What the server says of this very connection.
+    let cipher: Option<(String, String)> = conn
+        .query_first("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
+        .unwrap_or(None);
+    let encrypted = cipher.is_some_and(|(_, cipher)| !cipher.is_empty());
+    let security = match (encrypted, checked) {
+        (false, _) => tls::Security::Plain,
+        (true, false) => tls::Security::Encrypted,
+        (true, true) => tls::Security::Verified,
+    };
+    Ok((conn, security))
 }
 
 /// A PostgreSQL error with what the server said.
@@ -1222,6 +1420,9 @@ fn mysql_texts(c: &mut mysql::Conn, sql: &str) -> Result<Vec<Vec<Option<String>>
 
 fn mysql_tables(c: &mut mysql::Conn) -> Result<Vec<Table>, String> {
     let cell = |r: &[Option<String>], i: usize| r.get(i).cloned().flatten().unwrap_or_default();
+    let mariadb = mysql_texts(c, "SELECT VERSION()")?
+        .first()
+        .is_some_and(|r| cell(r, 0).contains("MariaDB"));
     let mut out: Vec<Table> = mysql_texts(
         c,
         "SELECT TABLE_NAME, TABLE_TYPE, TABLE_ROWS FROM information_schema.TABLES \
@@ -1237,8 +1438,8 @@ fn mysql_tables(c: &mut mysql::Conn) -> Result<Vec<Table>, String> {
     .collect();
     for r in mysql_texts(
         c,
-        "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY \
-         FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() \
+        "SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY, \
+         EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() \
          ORDER BY TABLE_NAME, ORDINAL_POSITION",
     )? {
         if let Some(t) = out.iter_mut().find(|t| t.name == cell(&r, 0)) {
@@ -1246,7 +1447,11 @@ fn mysql_tables(c: &mut mysql::Conn) -> Result<Vec<Table>, String> {
                 name: cell(&r, 1),
                 ty: cell(&r, 2),
                 nullable: cell(&r, 3) == "YES",
-                default: r.get(4).cloned().flatten(),
+                default: r
+                    .get(4)
+                    .cloned()
+                    .flatten()
+                    .and_then(|d| mysql_default(&d, &cell(&r, 6), mariadb)),
                 primary: cell(&r, 5) == "PRI",
                 refers: None,
             });
@@ -1285,6 +1490,29 @@ fn mysql_tables(c: &mut mysql::Conn) -> Result<Vec<Table>, String> {
         }
     }
     Ok(out)
+}
+
+/// The default of a column as SQL. MariaDB gives it as written (and
+/// `NULL` when there is none); MySQL gives a text without its quotes and
+/// an expression without its parentheses, told apart by `extra`.
+pub fn mysql_default(default: &str, extra: &str, mariadb: bool) -> Option<String> {
+    if mariadb {
+        return (!default.eq_ignore_ascii_case("NULL")).then(|| default.to_owned());
+    }
+    let upper = default.to_ascii_uppercase();
+    Some(
+        if extra.to_ascii_uppercase().contains("DEFAULT_GENERATED") {
+            if upper.starts_with("CURRENT_TIMESTAMP") || upper.starts_with("NOW(") {
+                default.to_owned()
+            } else {
+                format!("({default})")
+            }
+        } else if upper.starts_with("CURRENT_TIMESTAMP") || default.parse::<f64>().is_ok() {
+            default.to_owned()
+        } else {
+            format!("'{}'", default.replace('\'', "''"))
+        },
+    )
 }
 
 /// The steps of a MySQL plan, from the rows of `EXPLAIN`.
@@ -1566,6 +1794,33 @@ mod tests {
         let started = Instant::now();
         assert!(Conn::open(&Source::Mysql("mysql://u:p@127.0.0.1:1/x".into()), true).is_err());
         assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[test]
+    fn writes_mysql_defaults_as_sql() {
+        // MySQL: a text comes without its quotes, an expression without
+        // its parentheses.
+        assert_eq!(mysql_default("Lyon", "", false).as_deref(), Some("'Lyon'"));
+        assert_eq!(
+            mysql_default("l'été", "", false).as_deref(),
+            Some("'l''été'")
+        );
+        assert_eq!(mysql_default("0", "", false).as_deref(), Some("0"));
+        assert_eq!(
+            mysql_default("CURRENT_TIMESTAMP", "DEFAULT_GENERATED", false).as_deref(),
+            Some("CURRENT_TIMESTAMP")
+        );
+        assert_eq!(
+            mysql_default("uuid()", "DEFAULT_GENERATED", false).as_deref(),
+            Some("(uuid())")
+        );
+        // MariaDB: as written, and NULL when there is none.
+        assert_eq!(mysql_default("'Lyon'", "", true).as_deref(), Some("'Lyon'"));
+        assert_eq!(mysql_default("NULL", "", true), None);
+        assert_eq!(
+            mysql_default("current_timestamp()", "", true).as_deref(),
+            Some("current_timestamp()")
+        );
     }
 
     #[test]

@@ -6,7 +6,8 @@
 //! right). Only a sample of each table is read, and nothing found is shown
 //! whole.
 
-use crate::{Conn, Engine, Rows, Table, Value, ident};
+use crate::tls::{self, Security};
+use crate::{Conn, Engine, Rows, Source, Table, Value, ident};
 
 /// How grave an issue is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -34,6 +35,11 @@ pub enum Kind {
     Token,
     /// The connection has every right on the server.
     Superuser,
+    /// The connection to a distant server is not encrypted.
+    Unencrypted,
+    /// The connection is encrypted, the certificate of the server not
+    /// checked.
+    UnverifiedServer,
     /// Email addresses.
     Email,
     /// Phone numbers.
@@ -54,8 +60,13 @@ impl Kind {
             | Kind::WeakPasswordHash
             | Kind::Card
             | Kind::Token
-            | Kind::Superuser => Severity::High,
-            Kind::Iban | Kind::Email | Kind::Phone | Kind::NoPrimaryKey => Severity::Medium,
+            | Kind::Superuser
+            | Kind::Unencrypted => Severity::High,
+            Kind::Iban
+            | Kind::Email
+            | Kind::Phone
+            | Kind::NoPrimaryKey
+            | Kind::UnverifiedServer => Severity::Medium,
             Kind::Ip | Kind::UnindexedForeignKey => Severity::Low,
         }
     }
@@ -77,6 +88,8 @@ impl Kind {
             Kind::Iban => "IBAN",
             Kind::Token => "token or key stored as is",
             Kind::Superuser => "connection with every right",
+            Kind::Unencrypted => "connection not encrypted",
+            Kind::UnverifiedServer => "server certificate not checked",
             Kind::Email => "email address",
             Kind::Phone => "phone number",
             Kind::Ip => "IP address",
@@ -121,6 +134,18 @@ impl Audit {
             .iter()
             .filter(|i| i.kind.severity() == severity)
             .count()
+    }
+
+    /// Adds an issue, keeping the gravest first.
+    pub fn add(&mut self, issue: Issue) {
+        self.issues.push(issue);
+        self.sort();
+    }
+
+    fn sort(&mut self) {
+        self.issues.sort_by(|a, b| {
+            (a.kind.severity(), a.kind, &a.table).cmp(&(b.kind.severity(), b.kind, &b.table))
+        });
     }
 
     /// The columns holding personal data.
@@ -537,10 +562,34 @@ pub fn audit(conn: &mut Conn, tables: &[Table], sample: usize) -> Audit {
         audit.rows += rows.rows.len();
         audit.issues.extend(classify_rows(&t.name, &rows));
     }
-    audit.issues.sort_by(|a, b| {
-        (a.kind.severity(), a.kind, &a.table).cmp(&(b.kind.severity(), b.kind, &b.table))
-    });
+    audit.sort();
     audit
+}
+
+/// What is wrong with the connection itself: to a distant server, not
+/// encrypted, or encrypted without the certificate of the server checked.
+/// Nothing for a file or a server on this machine.
+pub fn link(source: &Source, security: Option<Security>) -> Option<Issue> {
+    let url = match source {
+        Source::Sqlite(_) => return None,
+        Source::Postgres(url) | Source::Mysql(url) => url,
+    };
+    if tls::local(url) {
+        return None;
+    }
+    let kind = match security? {
+        Security::Plain => Kind::Unencrypted,
+        Security::Encrypted => Kind::UnverifiedServer,
+        Security::Verified => return None,
+    };
+    Some(Issue {
+        kind,
+        table: String::new(),
+        column: None,
+        count: 0,
+        sample: 0,
+        example: Some(tls::host(url)),
+    })
 }
 
 /// The issues of the rows of a table, column by column.
@@ -564,6 +613,36 @@ pub fn classify_rows(table: &str, rows: &Rows) -> Vec<Issue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_what_is_wrong_with_the_connection() {
+        use crate::Source;
+        use crate::tls::Security;
+        let far = Source::Postgres("postgres://nora:pw@db.example.com/shop".into());
+        let issue = link(&far, Some(Security::Plain)).expect("in clear on a network");
+        assert_eq!(issue.kind, Kind::Unencrypted);
+        assert_eq!(issue.kind.severity(), Severity::High);
+        // The host, never the password.
+        assert_eq!(issue.example.as_deref(), Some("db.example.com"));
+        let issue = link(&far, Some(Security::Encrypted)).expect("certificate not checked");
+        assert_eq!(issue.kind, Kind::UnverifiedServer);
+        assert_eq!(link(&far, Some(Security::Verified)), None);
+        // Nothing travels on a network: nothing to say.
+        let near = Source::Mysql("mysql://root:pw@localhost:3306/shop".into());
+        assert_eq!(link(&near, Some(Security::Plain)), None);
+        assert_eq!(link(&Source::Sqlite("shop.db".into()), None), None);
+        let mut audit = Audit::default();
+        audit.add(Issue {
+            kind: Kind::Ip,
+            table: "visits".into(),
+            column: Some("ip".into()),
+            count: 1,
+            sample: 1,
+            example: None,
+        });
+        audit.add(link(&far, Some(Security::Plain)).unwrap());
+        assert_eq!(audit.issues[0].kind, Kind::Unencrypted);
+    }
 
     #[test]
     fn checks_cards_and_bank_accounts() {

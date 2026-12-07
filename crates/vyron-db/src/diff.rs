@@ -83,6 +83,27 @@ fn automatic(table: &Table, index: &Index) -> bool {
         || index.name == "PRIMARY"
         || index.name.ends_with("_pkey")
         || (!key.is_empty() && index.columns.iter().map(String::as_str).eq(key))
+        || foreign_key_index(table, index)
+}
+
+/// Whether an index is the one MySQL and MariaDB create by themselves
+/// under a foreign key: on that column alone, named after it or after
+/// the constraint.
+fn foreign_key_index(table: &Table, index: &Index) -> bool {
+    let [column] = index.columns.as_slice() else {
+        return false;
+    };
+    let name = index.name.to_ascii_lowercase();
+    !index.unique
+        && table
+            .columns
+            .iter()
+            .any(|c| &c.name == column && c.refers.is_some())
+        && (name == column.to_ascii_lowercase()
+            || name.contains("_ibfk_")
+            || name.starts_with("fk_")
+            || name.ends_with("_fk")
+            || name.contains("_fk_"))
 }
 
 /// A type as compared: lower case, without spaces, and the names that mean

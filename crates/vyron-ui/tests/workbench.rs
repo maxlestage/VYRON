@@ -4383,7 +4383,7 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
             process: Some(vyron_insight::ports::Process {
                 pid: 4_000_000,
                 name: "postgres".into(),
-                command: "postgres -D /var/lib/postgresql".into(),
+                command: "postgres -D /srv/vyron-test-data".into(),
                 ..Default::default()
             }),
             mine: false,
@@ -4398,7 +4398,9 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     h.get_by_label("taken by postgres (pid 4000000)");
     assert_eq!(h.state().port_monitor.clashes().len(), 1);
     // Stopping asks first.
-    h.state_mut().port_monitor.find = "postgres".into();
+    // (Found by what only this one has: a real PostgreSQL may well be
+    // running on the machine of the tests.)
+    h.state_mut().port_monitor.find = "vyron-test-data".into();
     h.run_steps(6);
     h.get_by_label("Stop").click();
     h.run_steps(6);
@@ -4485,6 +4487,15 @@ fn database_studio_compares_two_schemas_and_audits_the_data() {
     h.get_by_label("Passwords in clear");
     h.get_by_label("users.password");
     h.get_by_label("Foreign key without an index");
+    // A file has no connection to encrypt; every row can be read.
+    assert_eq!(h.state().database.security, None);
+    h.get_by_label("Rows read per table:");
+    h.state_mut().database.audit.sample = vyron_ui::database_tools::AUDIT_ALL;
+    h.run_steps(2);
+    h.get_by_label_contains("reads all the rows of each table");
+    h.get_by_label_contains("Audit the database").click();
+    database_answers(&mut h);
+    assert_eq!(h.state().database.audit.result.as_ref().unwrap().rows, 4);
     // Compare with the other database of the project.
     h.state_mut().database.tab = Tab::Compare;
     h.run_steps(4);

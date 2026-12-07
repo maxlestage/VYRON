@@ -18,8 +18,14 @@ use vyron_db::audit::{Audit, Kind, Severity};
 use vyron_db::diff::{self, Change};
 use vyron_db::{Conn, Source, Table};
 
-/// The rows read in each table by the audit.
+/// The rows read in each table by the audit, unless more are asked.
 pub const AUDIT_SAMPLE: usize = 200;
+
+/// Every row: as many as a `LIMIT` takes on every engine.
+pub const AUDIT_ALL: usize = i64::MAX as usize;
+
+/// The depths of the audit one picks from.
+const AUDIT_DEPTHS: [usize; 4] = [AUDIT_SAMPLE, 2_000, 20_000, AUDIT_ALL];
 
 /// What reading the other database gives.
 type Read = Result<Vec<Table>, String>;
@@ -80,12 +86,65 @@ impl CompareState {
 }
 
 /// The Audit tab.
-#[derive(Default)]
 pub struct AuditState {
     /// What the audit found.
     pub result: Option<Audit>,
     /// Whether it is running.
     pub running: bool,
+    /// How many rows of each table it reads.
+    pub sample: usize,
+}
+
+impl Default for AuditState {
+    fn default() -> Self {
+        Self {
+            result: None,
+            running: false,
+            sample: AUDIT_SAMPLE,
+        }
+    }
+}
+
+/// A number of rows as shown: `2 000`, or the word for all of them.
+fn depth_text(sample: usize, all: &str) -> String {
+    if sample == AUDIT_ALL {
+        return all.to_owned();
+    }
+    let digits = sample.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{202F}');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// How safe the connection to the server is, beside the address: a word,
+/// and what to add to the address to ask for more.
+pub fn link_chip(ui: &mut Ui, state: &DatabaseStudioState, t: &Strings, colors: &Palette) {
+    use vyron_db::tls::Security;
+    let (Some(security), Some(Source::Postgres(url) | Source::Mysql(url))) =
+        (state.security, &state.source)
+    else {
+        return;
+    };
+    let (text, colour, help) = match security {
+        Security::Verified => (t.db_tls_verified, colors.success, t.db_tls_verified_help),
+        Security::Encrypted => (t.db_tls_encrypted, colors.warning, t.db_tls_encrypted_help),
+        Security::Plain if vyron_db::tls::local(url) => {
+            (t.db_tls_plain, colors.text_muted, t.db_tls_plain_help)
+        }
+        Security::Plain => (t.db_tls_plain, colors.error, t.db_tls_plain_help),
+    };
+    chip(
+        ui,
+        &format!("{}  {text}", crate::icons::LOCK),
+        colour,
+        colors,
+    )
+    .on_hover_text(help);
 }
 
 /// What the tabs ask Database Studio to do.
@@ -292,6 +351,8 @@ pub fn kind_texts(kind: Kind, t: &Strings) -> (&'static str, &'static str) {
         Kind::Iban => (t.db_k_iban, t.db_a_iban),
         Kind::Token => (t.db_k_token, t.db_a_token),
         Kind::Superuser => (t.db_k_superuser, t.db_a_superuser),
+        Kind::Unencrypted => (t.db_k_unencrypted, t.db_a_unencrypted),
+        Kind::UnverifiedServer => (t.db_k_unverified, t.db_a_unverified),
         Kind::Email => (t.db_k_email, t.db_a_email),
         Kind::Phone => (t.db_k_phone, t.db_a_phone),
         Kind::Ip => (t.db_k_ip, t.db_a_ip),
@@ -325,9 +386,12 @@ pub fn audit_tab(
     asked: &mut Asked,
 ) {
     ui.label(
-        RichText::new(fill(t.db_audit_intro, &[&AUDIT_SAMPLE]))
-            .size(12.0)
-            .color(colors.text_muted),
+        RichText::new(fill(
+            t.db_audit_intro,
+            &[&depth_text(state.audit.sample, t.db_audit_all_the)],
+        ))
+        .size(12.0)
+        .color(colors.text_muted),
     );
     ui.add_space(4.0);
     ui.horizontal(|ui| {
@@ -339,6 +403,19 @@ pub fn audit_tab(
         if ui.add_enabled(!state.audit.running, b).clicked() {
             asked.audit = true;
         }
+        ui.label(RichText::new(t.db_audit_depth).color(colors.text_muted));
+        egui::ComboBox::from_id_salt("vyron-db-audit-depth")
+            .selected_text(depth_text(state.audit.sample, t.db_audit_all))
+            .width(90.0)
+            .show_ui(ui, |ui| {
+                for depth in AUDIT_DEPTHS {
+                    ui.selectable_value(
+                        &mut state.audit.sample,
+                        depth,
+                        depth_text(depth, t.db_audit_all),
+                    );
+                }
+            });
         if state.audit.running {
             ui.spinner();
             ui.label(RichText::new(t.db_audit_running).color(colors.text_muted));

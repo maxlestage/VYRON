@@ -63,12 +63,12 @@ enum Job {
     Run(String),
     Plan(String),
     Apply(Vec<String>),
-    Audit(Vec<Table>),
+    Audit(Vec<Table>, usize),
 }
 
 /// What the worker answers.
 enum Reply {
-    Opened(Result<(), String>),
+    Opened(Result<Option<vyron_db::tls::Security>, String>),
     Tables(Result<Vec<Table>, String>),
     Page(Result<Rows, String>),
     Ran(Vec<Rows>, Option<String>),
@@ -97,6 +97,8 @@ pub struct DatabaseStudioState {
     pub read_only: bool,
     /// The database open.
     pub source: Option<Source>,
+    /// How safe the connection to its server is (nothing for a file).
+    pub security: Option<vyron_db::tls::Security>,
     /// Its tables and views.
     pub tables: Vec<Table>,
     /// The table picked.
@@ -175,6 +177,7 @@ impl Default for DatabaseStudioState {
             busy: 0,
             compare: Default::default(),
             audit: Default::default(),
+            security: None,
             worker: None,
         }
     }
@@ -316,10 +319,10 @@ impl Workbench {
                         ctx.request_repaint();
                     }
                 };
-                let mut conn = match Conn::open(&opened, read_only) {
-                    Ok(c) => {
-                        tell(Reply::Opened(Ok(())));
-                        c
+                let (mut conn, security) = match Conn::open_secured(&opened, read_only) {
+                    Ok((c, security)) => {
+                        tell(Reply::Opened(Ok(security)));
+                        (c, security)
                     }
                     Err(e) => {
                         tell(Reply::Opened(Err(e)));
@@ -342,11 +345,14 @@ impl Workbench {
                         }
                         Job::Plan(sql) => Reply::Plan(conn.plan(&sql)),
                         Job::Apply(list) => Reply::Applied(conn.apply(&list)),
-                        Job::Audit(tables) => Reply::Audited(vyron_db::audit::audit(
-                            &mut conn,
-                            &tables,
-                            crate::database_tools::AUDIT_SAMPLE,
-                        )),
+                        Job::Audit(tables, sample) => {
+                            let mut audit = vyron_db::audit::audit(&mut conn, &tables, sample);
+                            // And the connection itself.
+                            if let Some(issue) = vyron_db::audit::link(&opened, security) {
+                                audit.add(issue);
+                            }
+                            Reply::Audited(audit)
+                        }
                     };
                     tell(reply);
                 }
@@ -363,7 +369,11 @@ impl Workbench {
         state.plan = None;
         state.error = None;
         state.confirm = None;
-        state.audit = Default::default();
+        state.security = None;
+        state.audit = crate::database_tools::AuditState {
+            sample: state.audit.sample,
+            ..Default::default()
+        };
     }
 
     /// Takes what the database answered, and the answer of the model.
@@ -379,7 +389,8 @@ impl Workbench {
             let state = &mut self.database;
             state.busy = state.busy.saturating_sub(1);
             match reply {
-                Reply::Opened(Ok(())) => {
+                Reply::Opened(Ok(security)) => {
+                    state.security = security;
                     state.send(Job::Tables);
                 }
                 Reply::Opened(Err(e)) => {
@@ -490,7 +501,8 @@ impl Workbench {
     pub(crate) fn start_database_audit(&mut self) {
         let tables = self.database.tables.clone();
         self.database.audit.running = true;
-        self.database.send(Job::Audit(tables));
+        let sample = self.database.audit.sample;
+        self.database.send(Job::Audit(tables, sample));
     }
 
     /// Asks the model to write, explain or speed up SQL.
@@ -699,6 +711,7 @@ fn connection(
         if state.busy > 0 {
             ui.spinner();
         }
+        crate::database_tools::link_chip(ui, state, t, colors);
     });
 }
 

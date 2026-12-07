@@ -890,6 +890,12 @@ end
 test "MySQL, the schema comparison and the data audit are on the site"
   assert(client.get("/").body.contains("Bases de données, comparées et auditées") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Databases: MySQL and MariaDB, two schemas compared") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("la auditoría encuentra datos personales, contraseñas en claro") "Spanish, among the exclusives")
+  assert(client.get("/es/exclusives").body.contains("la auditoría encuentra datos personales, contraseñas en claro y tarjetas bancarias.") "Spanish, among the exclusives")
   assert(client.get("/en/faq").body.contains("and MySQL, schema comparison and the audit in Database Studio;") "the FAQ knows them")
+end
+
+test "the encrypted connections of Database Studio are on the site"
+  assert(client.get("/exclusives").body.contains("Connexions chiffrées (TLS), leur état affiché") "French, among the exclusives")
+  assert(client.get("/en/roadmap").body.contains("Databases: encrypted (TLS) and verified connections") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("cada motor probado contra servidores reales") "Spanish, among the exclusives")
 end
