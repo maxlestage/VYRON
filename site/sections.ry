@@ -335,6 +335,58 @@ fn securite(t) = bloc("securite" "" [
   ])
 ])
 
+## VYRON in a few numbers, counted up when they are seen.
+fn chiffres(t) = section({class: "section section-figures" id: "chiffres" "aria-labelledby": "titre-chiffres"}, [div({class: "wrap"}, [
+  h2({class: "sr-only" id: "titre-chiffres"}, [t.chiffres_titre])
+  ul({class: "figures"} t.chiffres.enumerate.map { |[i [valeur plus texte]]|
+    li({class: "figure reveal" style: {"--i": i}}, [strong([compteur(valeur) plus]) span([texte])])
+  })
+])])
+
+## The whole security suite: every tool, and how it compares with the usual ones.
+fn suite(t) = bloc("suite" "section-suite" [
+  intro(t "suite" t.suite_eyebrow t.suite_titre t.suite_lead true)
+  div({class: "grid grid-4 suite-grid"} t.suite_outils.enumerate.map { |[i [ic nom texte]]|
+    article({class: "card tool-card suite-card reveal" style: {"--i": i % 4}}, [
+      div({class: "card-icon"}, [icones.icone(ic)])
+      h3([nom])
+      p([texte])
+    ])
+  })
+  h3({class: "sub-title center reveal"}, [t.suite_cmp_titre])
+  div({class: "cmp-wrap reveal"}, [
+    table({class: "cmp"}, [
+      thead([tr(t.suite_cmp[0].enumerate.map { |[i c]| th({scope: "col" class: (if i == 3 then "ours" else "")}, [c]) })])
+      tbody(t.suite_cmp.drop(1).map { |ligne|
+        tr(ligne.enumerate.map { |[i c]| if i == 0 then th({scope: "row"}, [c]) else td({class: (if i == 3 then "ours" else "")}, [c]) })
+      })
+    ])
+  ])
+  p({class: "note center reveal"}, [icones.bouclier span([t.suite_note])])
+])
+
+## Where the AI helps, and the three kinds of models.
+fn ia_partout(t) = bloc("ia-partout" "section-everywhere" [
+  intro(t "ia-partout" t.partout_eyebrow t.partout_titre t.partout_lead true)
+  div({class: "grid grid-4 places"} t.partout_lieux.enumerate.map { |[i [ic lieu texte]]|
+    article({class: "card place reveal" style: {"--i": i % 4}}, [
+      div({class: "card-icon"}, [icones.icone(ic)])
+      h3([lieu])
+      p([texte])
+    ])
+  })
+  div({class: "grid grid-3 models"} t.partout_modeles.enumerate.map { |[i [titre texte]]|
+    article({class: (if i == 0 then "card model free reveal" else "card model reveal") style: {"--i": i}}, [
+      span({class: "pill"}, [titre])
+      p([texte])
+    ])
+  })
+  div({class: "langs-strip reveal"}, [
+    span({class: "langs-flags" "aria-hidden": "true"}, [span(["FR"]) span(["EN"]) span(["ES"])])
+    div([strong([t.partout_langues]) p([t.partout_langues_texte])])
+  ])
+])
+
 # ── Platforms ───────────────────────────────────────────────────────────
 
 fn plateformes(t) = bloc("plateformes" "" [

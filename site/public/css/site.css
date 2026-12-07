@@ -190,11 +190,20 @@ main, .site-footer { overflow-x: clip; }
 .burger i { display: block; height: 2px; border-radius: 2px; background: var(--text); transition: transform .3s; }
 .burger i:nth-child(2) { width: 70%; margin-left: auto; }
 .menu-toggle:hover .burger i:nth-child(2) { transform: scaleX(1.43); transform-origin: right; }
-.scroll-progress { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--grad); transform-origin: 0 50%; transform: scaleX(0); }
-@supports (animation-timeline: scroll()) {
-  .scroll-progress { animation: progress linear both; animation-timeline: scroll(root); }
+/* The reading bar: scaled by the scroll of the page. --p is kept up to date
+   by a small script; where the browser can drive an animation with the
+   scroll, CSS does it without waiting for the script. */
+.scroll-progress {
+  position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; z-index: 1;
+  background: var(--grad); transform-origin: 0 50%; transform: scaleX(var(--p, 0));
+  box-shadow: 0 0 12px rgba(139,92,246,.55); pointer-events: none;
 }
-@keyframes progress { to { transform: scaleX(1); } }
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll-progress { animation: progress linear both; animation-timeline: scroll(root); }
+  }
+}
+@keyframes progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 .menu-mobile {
   position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; gap: 28px;
@@ -1254,6 +1263,52 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 .glitch-code { margin: 20px auto; max-width: 100%; padding: 10px 14px; border-radius: 10px; background: rgba(255,92,122,.08); border: 1px solid rgba(255,92,122,.3); color: #ffadbd; font: .78rem var(--mono); overflow-wrap: anywhere; animation: glitch-shake 4s steps(1) infinite; }
 @keyframes glitch-shake { 0%, 92%, 100% { transform: none; } 94% { transform: translateX(-3px); } 96% { transform: translateX(3px); } }
 .not-found .btn, .page-simple .btn { margin-top: 10px; }
+
+/* ── Figures, security suite, AI everywhere ──────────────────────────── */
+
+.section-figures { padding-block: 34px; }
+.figures { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.figure { padding: 18px 14px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); text-align: center; }
+.figure strong { display: block; font-size: clamp(1.8rem, 6vw, 2.6rem); font-weight: 850; letter-spacing: -.04em; line-height: 1.05; background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.figure span:not(.count):not(.sr-only) { display: block; margin-top: 6px; font-size: .84rem; color: var(--muted); line-height: 1.35; }
+.figure .count { animation: count 2s var(--ease) both; }
+@supports (animation-timeline: view()) {
+  .figure .count { animation-timeline: view(); animation-range: entry 10% cover 40%; animation-timing-function: linear; animation-duration: auto; }
+}
+
+.section-suite { position: relative; }
+.section-suite::before { content: ""; position: absolute; inset: 10% 0 auto; height: 60%; background: radial-gradient(50% 50% at 50% 50%, rgba(62,240,160,.07), transparent 70%); pointer-events: none; }
+.suite-card h3 { font-size: 1.02rem; }
+.suite-card p { font-size: .88rem; }
+.suite-card .card-icon { color: var(--green); }
+.section-suite .sub-title { margin: 54px 0 18px; text-align: center; }
+.cmp-wrap { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); -webkit-overflow-scrolling: touch; }
+.cmp { width: 100%; min-width: 620px; border-collapse: collapse; font-size: .9rem; }
+.cmp th, .cmp td { padding: 13px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+.cmp tr:last-child th, .cmp tr:last-child td { border-bottom: 0; }
+.cmp thead th { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); }
+.cmp tbody th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+.cmp td { color: var(--muted); }
+.cmp .ours { color: var(--text); background: linear-gradient(180deg, rgba(139,92,255,.12), rgba(124,248,255,.05)); font-weight: 600; }
+.cmp thead .ours { color: var(--cyan); }
+.section-suite .note { margin-top: 22px; }
+
+.section-everywhere .place h3 { font-size: 1.02rem; }
+.section-everywhere .place p { font-size: .88rem; }
+.models { margin-top: 18px; }
+.model { display: flex; flex-direction: column; gap: 10px; }
+.model .pill { align-self: flex-start; }
+.model p { margin: 0; color: var(--muted); }
+.model.free { border-color: rgba(62,240,160,.45); box-shadow: 0 0 0 1px rgba(62,240,160,.15), 0 18px 50px -24px rgba(62,240,160,.45); }
+.model.free .pill { color: var(--green); border-color: rgba(62,240,160,.4); }
+.langs-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 22px; margin-top: 18px; padding: 20px 22px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--surface); }
+.langs-flags { display: inline-flex; gap: 6px; }
+.langs-flags span { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; font-weight: 800; font-size: .85rem; border: 1px solid var(--line-2); background: rgba(255,255,255,.03); }
+.langs-flags span:nth-child(1) { color: var(--cyan); } .langs-flags span:nth-child(2) { color: var(--violet); } .langs-flags span:nth-child(3) { color: var(--pink); }
+.langs-strip div { flex: 1 1 260px; }
+.langs-strip p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+@media (min-width: 760px) { .figures { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1100px) { .figures { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 
 /* ── Larger screens ────────────────────────────────────────────────── */
 

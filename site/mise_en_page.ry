@@ -147,6 +147,7 @@ fn document(lang actuel reglages corps) = do
     icon: "/static/img/favicon.svg"
     alternates: {fr: textes.lien("fr" actuel) en: textes.lien("en" actuel) es: textes.lien("es" actuel) "x-default": textes.lien("fr" actuel)}
     css: ["/static/css/site.css"]
+    js: ["/static/js/progress.js"]
     base_css: false
     json_ld: reglages.json_ld
     status: reglages.status

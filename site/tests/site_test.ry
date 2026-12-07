@@ -929,3 +929,27 @@ test "Security Toolkit, the spell checker and the language picker are on the sit
   assert(exclusives.contains("attack traces in your servers") "the attack traces")
   assert(client.get("/es").body.contains("correos de phishing desenmascarados") "Spanish, on the news")
 end
+
+test "the home page shows the figures, the security suite and the AI everywhere, in three languages"
+  fr = client.get("/").body
+  assert(fr.contains("id=\"chiffres\"") "the figures")
+  assert(fr.contains("id=\"suite\"") "the security suite")
+  assert(fr.contains("id=\"ia-partout\"") "the AI everywhere")
+  assert(fr.contains("Une suite de sécurité entière, dans votre éditeur.") "French suite")
+  assert_eq(len(fr.split("suite-card reveal")) - 1 16)
+  assert(fr.contains("<table class=\"cmp\">") "the comparison")
+  en = client.get("/en/").body
+  assert(en.contains("A whole security suite, in your editor.") "English suite")
+  assert(en.contains("Free by default.") "English AI")
+  es = client.get("/es/").body
+  assert(es.contains("class=\"langs-strip reveal\"") "the languages")
+  assert(client.get("/en/security").body.contains("Compared with the usual tools") "the security page has the suite")
+  assert(client.get("/es/ai").body.contains("id=\"ia-partout\"") "the AI page has the places")
+end
+
+test "the progress bar at the top is drawn by a static script, allowed by the CSP"
+  page = client.get("/")
+  assert(page.body.contains("class=\"scroll-progress\"") "the bar")
+  assert(page.body.contains("/static/js/progress.js") "its script")
+  assert_eq(client.get("/static/js/progress.js").status 200)
+end
