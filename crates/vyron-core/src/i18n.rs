@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 181],
+    pub commands: [&'static str; 185],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -4976,6 +4976,10 @@ pub static FR: Strings = Strings {
         "Aller en avant",
         "Aller au changement suivant",
         "Aller au changement précédent",
+        "Poser / retirer un marque-page",
+        "Marque-page suivant",
+        "Marque-page précédent",
+        "Effacer tous les marque-pages",
         "Rechercher",
         "Remplacer",
         "Occurrence suivante",
@@ -5266,7 +5270,7 @@ pub static FR: Strings = Strings {
 À la souris : Alt+clic ajoute ou retire un curseur ; Alt+Maj+glisser sélectionne une colonne.
 
 Étendre la sélection l'élargit d'un cran à chaque appui : le mot, la chaîne, les parenthèses, la ligne, tout le fichier.",
-    gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi).",
+    gi_search: "Cherchez dans le fichier, ou dans tout le projet. Pour aller vite : « Aller au fichier » trouve un fichier avec quelques lettres de son nom, même dans le désordre ; « Aller à la ligne » saute à un numéro (ligne:colonne fonctionne aussi). Un marque-page retient une ligne où revenir, dans n'importe quel fichier : il suit le texte quand vous écrivez au-dessus, et reste là d'une session à l'autre.",
     gi_lsp: "Un serveur de langage lit votre code comme le compilateur : il souligne les erreurs pendant que vous tapez, propose la suite, connaît chaque définition. Laissez la souris sur un nom pour lire son aide ; Ctrl+clic y mène, et « Revenir en arrière » (ou le bouton latéral de la souris) vous ramène. Si rien ne se passe, la barre d'état dit quel serveur installer.",
     gi_git: "Git garde l'historique de vos fichiers. Dans la marge, une barre verte marque les lignes ajoutées, bleue les lignes changées, un triangle rouge les lignes retirées : cliquez dessus pour voir l'avant et l'après, ou annuler. La vue Git rassemble les fichiers changés et la validation. Après une fusion, les conflits sont colorés (en vert votre côté, en bleu ce qui arrive) et une barre sous le texte garde l'un, l'autre, les deux, la base, ou les fusionne avec l'IA.",
     gt_timeline: "Code Timeline",
@@ -7695,6 +7699,10 @@ pub static EN: Strings = Strings {
         "Go Forward",
         "Go to Next Change",
         "Go to Previous Change",
+        "Toggle Bookmark",
+        "Next Bookmark",
+        "Previous Bookmark",
+        "Clear All Bookmarks",
         "Find",
         "Replace",
         "Find Next",
@@ -7985,7 +7993,7 @@ pub static EN: Strings = Strings {
 With the mouse: Alt+click adds or removes a caret; Alt+Shift+drag selects a column.
 
 Expand Selection takes it one step out at each press: the word, the string, the brackets, the line, the whole file.",
-    gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too).",
+    gi_search: "Search in the file, or in the whole project. To go fast: “Go to file” finds a file from a few letters of its name, even out of order; “Go to line” jumps to a number (line:column works too). A bookmark keeps a line to come back to, in any file: it follows the text as you write above it, and stays from one session to the next.",
     gi_lsp: "A language server reads your code like the compiler: it underlines errors as you type, suggests what comes next, knows every definition. Rest the mouse on a name to read its help; Ctrl+click goes there, and Go Back (or the side button of the mouse) brings you back. If nothing happens, the status bar says which server to install.",
     gi_git: "Git keeps the history of your files. In the margin, a green bar marks added lines, blue changed lines, a red triangle removed lines: click it to see before and after, or undo. The Git view gathers the changed files and the commit. After a merge, conflicts are coloured (green your side, blue what comes in) and a bar under the text keeps one, the other, both, the base, or merges them with AI.",
     gt_timeline: "Code Timeline",
@@ -10414,6 +10422,10 @@ pub static ES: Strings = Strings {
         "Ir adelante",
         "Ir al cambio siguiente",
         "Ir al cambio anterior",
+        "Poner / quitar un marcador",
+        "Marcador siguiente",
+        "Marcador anterior",
+        "Borrar todos los marcadores",
         "Buscar",
         "Reemplazar",
         "Buscar siguiente",
@@ -10704,7 +10716,7 @@ pub static ES: Strings = Strings {
 Con el ratón: Alt+clic añade o quita un cursor; Alt+Mayús+arrastrar selecciona una columna.
 
 Expandir la selección la amplía un paso en cada pulsación: la palabra, la cadena, los paréntesis, la línea, todo el archivo.",
-    gi_search: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona).",
+    gi_search: "Busca en el archivo o en todo el proyecto. Para ir rápido: «Ir al archivo» encuentra un archivo con unas letras de su nombre, aunque estén desordenadas; «Ir a la línea» salta a un número (línea:columna también funciona). Un marcador guarda una línea a la que volver, en cualquier archivo: sigue el texto cuando escribes encima y se queda de una sesión a otra.",
     gi_lsp: "Un servidor de lenguaje lee tu código como el compilador: subraya los errores mientras escribes, sugiere lo que sigue, conoce cada definición. Deja el ratón sobre un nombre para leer su ayuda; Ctrl+clic lleva allí, y «Volver atrás» (o el botón lateral del ratón) te trae de vuelta. Si no ocurre nada, la barra de estado indica qué servidor instalar.",
     gi_git: "Git guarda el historial de tus archivos. En el margen, una barra verde marca las líneas añadidas, azul las cambiadas, un triángulo rojo las eliminadas: haz clic para ver el antes y el después, o deshacer. La vista Git reúne los archivos cambiados y la confirmación. Tras una fusión, los conflictos se colorean (en verde tu lado, en azul lo que llega) y una barra bajo el texto conserva uno, el otro, ambos, la base, o los fusiona con la IA.",
     gt_timeline: "Code Timeline",

@@ -60,6 +60,14 @@ pub enum CommandId {
     NextChange,
     /// Go to the previous block of lines changed since the last commit.
     PreviousChange,
+    /// Put a bookmark on the line of the caret, or take it away.
+    ToggleBookmark,
+    /// Go to the next bookmark, in this file or the next one.
+    NextBookmark,
+    /// Go to the previous bookmark.
+    PreviousBookmark,
+    /// Take away every bookmark.
+    ClearBookmarks,
     /// Find in the document.
     Find,
     /// Find and replace in the document.
@@ -405,7 +413,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 181] = [
+    pub const ALL: [CommandId; 185] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -431,6 +439,10 @@ impl CommandId {
         CommandId::GoForward,
         CommandId::NextChange,
         CommandId::PreviousChange,
+        CommandId::ToggleBookmark,
+        CommandId::NextBookmark,
+        CommandId::PreviousBookmark,
+        CommandId::ClearBookmarks,
         CommandId::Find,
         CommandId::Replace,
         CommandId::FindNext,
@@ -632,6 +644,10 @@ impl CommandId {
             CommandId::GoForward => "go.forward",
             CommandId::NextChange => "go.next_change",
             CommandId::PreviousChange => "go.previous_change",
+            CommandId::ToggleBookmark => "go.toggle_bookmark",
+            CommandId::NextBookmark => "go.next_bookmark",
+            CommandId::PreviousBookmark => "go.previous_bookmark",
+            CommandId::ClearBookmarks => "go.clear_bookmarks",
             CommandId::Find => "edit.find",
             CommandId::Replace => "edit.replace",
             CommandId::FindNext => "edit.find_next",
@@ -895,6 +911,9 @@ impl CommandId {
             CommandId::AddCaretBelow => "Mod+Alt+Down",
             CommandId::NextChange => "Alt+F5",
             CommandId::PreviousChange => "Alt+Shift+F5",
+            CommandId::ToggleBookmark => "Mod+F2",
+            CommandId::NextBookmark => "Shift+F2",
+            CommandId::PreviousBookmark => "Mod+Shift+F2",
             CommandId::ShowGit => "Mod+Shift+G",
             CommandId::ToggleTerminal => "Ctrl+Backtick",
             CommandId::NewTerminal => "Ctrl+Shift+Backtick",

@@ -6296,3 +6296,110 @@ fn a_place_used_twice_is_typed_once() {
         "for (let k = 0; k < users.length; k++) {\n    \n}"
     );
 }
+
+#[test]
+fn bookmarks_lead_from_file_to_file_and_come_back_with_the_session() {
+    let config = temp("bookmarks-config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n\npub fn b() {}\n").unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    one();\n    two();\n}\n",
+    )
+    .unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let caret_at = |h: &mut Harness<'static, Workbench>, line: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, 0);
+        doc.buffer.set_caret(at, false);
+    };
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    // Mod+F2 on two lines of main.rs, then one of lib.rs.
+    caret_at(&mut h, 1);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F2);
+    h.run();
+    caret_at(&mut h, 2);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F2);
+    h.run();
+    h.state_mut().open_path(lib.clone());
+    settle(&mut h);
+    caret_at(&mut h, 2);
+    h.state_mut().run(CommandId::ToggleBookmark);
+    h.run();
+    let at = |h: &Harness<'static, Workbench>| {
+        let d = h.state().active_document().unwrap();
+        (d.path.clone().unwrap(), d.buffer.caret_position().0)
+    };
+    // Shift+F2: past the last one of lib.rs, on to main.rs, round again.
+    caret_at(&mut h, 0);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F2);
+    h.run();
+    assert_eq!(at(&h), (lib.clone(), 2));
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F2);
+    h.run();
+    assert_eq!(at(&h), (main.clone(), 1));
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F2);
+    h.run();
+    assert_eq!(at(&h), (main.clone(), 2));
+    // And back.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::F2);
+    h.run();
+    assert_eq!(at(&h), (main.clone(), 1));
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::F2);
+    h.run();
+    assert_eq!(at(&h), (lib.clone(), 2));
+    // A line written above: the bookmarks of main.rs follow their lines.
+    h.state_mut().open_path(main.clone());
+    h.run();
+    caret_at(&mut h, 0);
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert("// Nora Petit\n");
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().bookmarks.lines(),
+        [2, 3]
+    );
+    // Taking one away, the same way it was put.
+    caret_at(&mut h, 3);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F2);
+    h.run();
+    assert_eq!(h.state().active_document().unwrap().bookmarks.lines(), [2]);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    h.state_mut().quit();
+    h.run();
+    assert!(h.state().is_closing());
+    drop(h);
+
+    // The next launch: they are back, where they were.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    h.run();
+    let marks = |h: &Harness<'static, Workbench>, path: &PathBuf| {
+        h.state()
+            .documents()
+            .iter()
+            .find(|d| d.path.as_ref() == Some(path))
+            .map(|d| d.bookmarks.lines())
+    };
+    assert_eq!(marks(&h, &main), Some(vec![2]));
+    assert_eq!(marks(&h, &lib), Some(vec![2]));
+    h.state_mut().run(CommandId::ClearBookmarks);
+    h.run();
+    assert_eq!(marks(&h, &main), Some(vec![]));
+    assert_eq!(marks(&h, &lib), Some(vec![]));
+}

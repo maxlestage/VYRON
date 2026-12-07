@@ -98,6 +98,8 @@ pub struct Document {
     pub git: crate::git::DocGit,
     /// Its breakpoints.
     pub breakpoints: crate::debug::Breakpoints,
+    /// Its bookmarks: lines to come back to; they follow the text too.
+    pub bookmarks: crate::debug::Breakpoints,
     /// The entries of Project Memory pinned to its lines.
     pub pins: crate::memory::DocPins,
     /// The lines of its requests, when it is a file of HTTP requests.
@@ -119,6 +121,7 @@ impl Document {
             view: View::default(),
             git: Default::default(),
             breakpoints: Default::default(),
+            bookmarks: Default::default(),
             pins: Default::default(),
             http: Default::default(),
         }
@@ -141,6 +144,7 @@ impl Document {
             },
             git: Default::default(),
             breakpoints: Default::default(),
+            bookmarks: Default::default(),
             pins: Default::default(),
             http: Default::default(),
         }

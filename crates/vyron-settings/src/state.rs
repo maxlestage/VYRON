@@ -46,6 +46,9 @@ pub struct OpenFile {
     pub line: usize,
     /// The column of the caret, in characters, from 0.
     pub column: usize,
+    /// The lines of its bookmarks, from 0.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub bookmarks: Vec<usize>,
 }
 
 impl State {
@@ -125,6 +128,7 @@ mod tests {
             path: PathBuf::from(p),
             line,
             column: 2,
+            bookmarks: Vec::new(),
         };
         s.remember_session(Session {
             folder: Some(PathBuf::from("/a")),
@@ -182,6 +186,7 @@ mod tests {
                 path: PathBuf::from("/home/me/project/src/main.rs"),
                 line: 12,
                 column: 4,
+                bookmarks: vec![3, 40],
             }],
             active: Some(0),
         });

@@ -403,6 +403,15 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::GoBack);
         item(ui, wb, t, CommandId::GoForward);
+        ui.separator();
+        for c in [
+            CommandId::ToggleBookmark,
+            CommandId::NextBookmark,
+            CommandId::PreviousBookmark,
+            CommandId::ClearBookmarks,
+        ] {
+            item(ui, wb, t, c);
+        }
     });
     ui.menu_button(t.menu_selection, |ui| {
         item(ui, wb, t, CommandId::SelectAll);

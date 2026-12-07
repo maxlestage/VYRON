@@ -100,6 +100,10 @@ const TOPICS: &[Topic] = &[
             C::GoToLine,
             C::NextTab,
             C::PreviousTab,
+            C::ToggleBookmark,
+            C::NextBookmark,
+            C::PreviousBookmark,
+            C::ClearBookmarks,
         ],
     },
     Topic {

@@ -247,6 +247,8 @@ pub fn show(
     // in a hidden line.
     doc.breakpoints
         .follow(doc.buffer.rope(), doc.buffer.version());
+    doc.bookmarks
+        .follow(doc.buffer.rope(), doc.buffer.version());
     doc.pins.follow(doc.buffer.rope(), doc.buffer.version());
     reveal_carets(doc, tab);
     let mut folds = doc.view.folds.clone();
@@ -1245,6 +1247,24 @@ pub fn show(
                 points_x + point_w / 2.0,
                 origin.y + r as f32 * row + row / 2.0,
             );
+            if doc.bookmarks.has(line) {
+                // A bookmark: a ribbon with a notch, under the dot.
+                let (w, h) = (radius * 1.1, row * 0.34);
+                let x = center.x - w / 2.0;
+                let points = vec![
+                    pos2(x, center.y - h),
+                    pos2(x + w, center.y - h),
+                    pos2(x + w, center.y + h),
+                    pos2(x + w / 2.0, center.y + h * 0.45),
+                    pos2(x, center.y + h),
+                ];
+                painter.add(egui::Shape::Path(egui::epaint::PathShape {
+                    points,
+                    closed: true,
+                    fill: colors.info,
+                    stroke: Stroke::NONE.into(),
+                }));
+            }
             let mark = doc.breakpoints.marks.iter().find(|m| m.line == line);
             match mark {
                 Some(m) if m.verified == Some(false) => {

@@ -10,7 +10,7 @@ use vyron_settings::{OpenFile, Session};
 #[derive(Debug, Default)]
 pub(crate) struct Restoring {
     /// Where to put the caret of each file, once read.
-    carets: HashMap<PathBuf, (usize, usize)>,
+    carets: HashMap<PathBuf, (usize, usize, Vec<usize>)>,
     /// The tab to show once they are all there.
     active: Option<PathBuf>,
 }
@@ -32,6 +32,7 @@ impl Workbench {
                 path: path.clone(),
                 line,
                 column,
+                bookmarks: doc.bookmarks.lines(),
             });
         }
         Session {
@@ -78,9 +79,10 @@ impl Workbench {
             if session.active == Some(i) {
                 restoring.active = Some(path.clone());
             }
-            restoring
-                .carets
-                .insert(path.clone(), (file.line, file.column));
+            restoring.carets.insert(
+                path.clone(),
+                (file.line, file.column, file.bookmarks.clone()),
+            );
             paths.push(path);
         }
         if paths.is_empty() {
@@ -100,9 +102,10 @@ impl Workbench {
             return;
         };
         if let Some(path) = path
-            && let Some((line, column)) = restoring.carets.remove(path)
+            && let Some((line, column, bookmarks)) = restoring.carets.remove(path)
             && let Some(d) = self.docs.iter_mut().find(|d| d.is_file(path))
         {
+            d.bookmarks = crate::debug::Breakpoints::at(&bookmarks);
             let at = d.buffer.position_at(line, column);
             d.buffer.set_caret(at, false);
             d.view.scroll_to_caret = true;

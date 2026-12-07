@@ -1505,6 +1505,10 @@ impl Workbench {
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),
+            CommandId::ToggleBookmark => self.toggle_bookmark(),
+            CommandId::NextBookmark => self.go_to_bookmark(true),
+            CommandId::PreviousBookmark => self.go_to_bookmark(false),
+            CommandId::ClearBookmarks => self.clear_bookmarks(),
             CommandId::RevertChange => {
                 if let Some(d) = self.active_document_mut() {
                     crate::git::update_hunks(d);
