@@ -993,3 +993,9 @@ test "the bookmarks are in the news, in three languages"
   assert(client.get("/en/").body.contains("Ctrl+F2 puts a ribbon in the margin") "English")
   assert(client.get("/es/").body.contains("Ctrl+F2 pone una cinta en el margen") "Spanish")
 end
+
+test "the lines from the keyboard are in the news, in three languages"
+  assert(client.get("/").body.contains("Les lignes au clavier") "French")
+  assert(client.get("/en/").body.contains("Lines from the keyboard") "English")
+  assert(client.get("/es/").body.contains("Las líneas con el teclado") "Spanish")
+end

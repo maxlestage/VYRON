@@ -257,6 +257,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "curseur" titre: "Les lignes au clavier" texte: "Ctrl+Entrée ouvre une ligne en dessous où que soit le curseur, Alt+Maj+↓ copie la ligne et Alt+Maj+A la met en commentaire de bloc ; un raccourci saute au crochet correspondant." chemin: "/features" ancre: "editeur"}
     {icone: "livre" titre: "Marque-pages" texte: "Ctrl+F2 pose un ruban dans la marge, Maj+F2 y revient, de fichier en fichier. Les marque-pages suivent le texte quand vous écrivez au-dessus et reviennent avec la session." chemin: "/features" ancre: "editeur"}
     {icone: "eclair" titre: "Snippets à remplir avec Tab" texte: "fn, for, test, iferr, def, rfc… puis Tab : le code s'écrit, et Tab passe d'un champ au suivant. Vos snippets et ceux de l'équipe, au format standard .code-snippets, avec leurs variables." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Étendre la sélection pas à pas" texte: "Alt+Maj+→ sélectionne le mot, puis la chaîne, les parenthèses, la ligne, le bloc et tout le fichier ; Alt+Maj+← revient en arrière. Et en HTML ou en JSX, renommer une balise renomme sa fermeture." chemin: "/features" ancre: "editeur"}
@@ -642,6 +643,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "curseur" titre: "Lines from the keyboard" texte: "Ctrl+Enter opens a line below wherever the caret is, Alt+Shift+↓ copies the line and Alt+Shift+A puts it in a block comment; one shortcut jumps to the matching bracket." chemin: "/features" ancre: "editeur"}
     {icone: "livre" titre: "Bookmarks" texte: "Ctrl+F2 puts a ribbon in the margin, Shift+F2 takes you back to it, from file to file. Bookmarks follow the text as you write above them and come back with the session." chemin: "/features" ancre: "editeur"}
     {icone: "eclair" titre: "Snippets filled in with Tab" texte: "fn, for, test, iferr, def, rfc… then Tab: the code is written, and Tab goes from one place to the next. Your snippets and the team's, in the standard .code-snippets format, with their variables." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Expand the selection step by step" texte: "Alt+Shift+→ selects the word, then the string, the brackets, the line, the block and the whole file; Alt+Shift+← takes it back. And in HTML or JSX, renaming a tag renames its closing one." chemin: "/features" ancre: "editeur"}
@@ -1027,6 +1029,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "curseur" titre: "Las líneas con el teclado" texte: "Ctrl+Intro abre una línea debajo esté donde esté el cursor, Alt+Mayús+↓ copia la línea y Alt+Mayús+A la pone en un comentario de bloque; un atajo salta al corchete correspondiente." chemin: "/features" ancre: "editeur"}
     {icone: "livre" titre: "Marcadores" texte: "Ctrl+F2 pone una cinta en el margen, Mayús+F2 te lleva de vuelta, de archivo en archivo. Los marcadores siguen el texto cuando escribes encima y vuelven con la sesión." chemin: "/features" ancre: "editeur"}
     {icone: "eclair" titre: "Fragmentos que se rellenan con Tab" texte: "fn, for, test, iferr, def, rfc… y luego Tab: el código se escribe, y Tab pasa de un campo al siguiente. Tus fragmentos y los del equipo, en el formato estándar .code-snippets, con sus variables." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Expandir la selección paso a paso" texte: "Alt+Mayús+→ selecciona la palabra, luego la cadena, los paréntesis, la línea, el bloque y todo el archivo; Alt+Mayús+← vuelve atrás. Y en HTML o JSX, renombrar una etiqueta renombra su cierre." chemin: "/features" ancre: "editeur"}

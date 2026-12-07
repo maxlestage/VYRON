@@ -363,9 +363,14 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         for c in [
             CommandId::ToggleComment,
+            CommandId::ToggleBlockComment,
             CommandId::DuplicateLine,
+            CommandId::CopyLineUp,
+            CommandId::CopyLineDown,
             CommandId::MoveLineUp,
             CommandId::MoveLineDown,
+            CommandId::InsertLineBelow,
+            CommandId::InsertLineAbove,
             CommandId::DeleteLine,
             CommandId::ToggleSpellCheck,
         ] {
@@ -383,6 +388,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::Uppercase);
             item(ui, wb, t, CommandId::Lowercase);
+            item(ui, wb, t, CommandId::TitleCase);
             ui.separator();
             item(ui, wb, t, CommandId::TrimTrailingWhitespace);
         });
@@ -403,6 +409,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::GoBack);
         item(ui, wb, t, CommandId::GoForward);
+        item(ui, wb, t, CommandId::GoToBracket);
         ui.separator();
         for c in [
             CommandId::ToggleBookmark,

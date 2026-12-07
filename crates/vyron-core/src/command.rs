@@ -104,6 +104,20 @@ pub enum CommandId {
     MoveLineDown,
     /// Delete the selected lines.
     DeleteLine,
+    /// Copy the selected lines above them.
+    CopyLineUp,
+    /// Copy the selected lines below them.
+    CopyLineDown,
+    /// A new line below the caret's, wherever the caret is in its line.
+    InsertLineBelow,
+    /// A new line above the caret's.
+    InsertLineAbove,
+    /// Put the selection, or the line, in a block comment, or take it out.
+    ToggleBlockComment,
+    /// Go to the bracket that matches the one at the caret.
+    GoToBracket,
+    /// The first letter of each word in capitals.
+    TitleCase,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -413,7 +427,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 185] = [
+    pub const ALL: [CommandId; 192] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -461,6 +475,13 @@ impl CommandId {
         CommandId::MoveLineUp,
         CommandId::MoveLineDown,
         CommandId::DeleteLine,
+        CommandId::CopyLineUp,
+        CommandId::CopyLineDown,
+        CommandId::InsertLineBelow,
+        CommandId::InsertLineAbove,
+        CommandId::ToggleBlockComment,
+        CommandId::GoToBracket,
+        CommandId::TitleCase,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -666,6 +687,13 @@ impl CommandId {
             CommandId::MoveLineUp => "edit.move_line_up",
             CommandId::MoveLineDown => "edit.move_line_down",
             CommandId::DeleteLine => "edit.delete_line",
+            CommandId::CopyLineUp => "edit.copy_line_up",
+            CommandId::CopyLineDown => "edit.copy_line_down",
+            CommandId::InsertLineBelow => "edit.insert_line_below",
+            CommandId::InsertLineAbove => "edit.insert_line_above",
+            CommandId::ToggleBlockComment => "edit.block_comment",
+            CommandId::GoToBracket => "go.bracket",
+            CommandId::TitleCase => "edit.title_case",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",
@@ -844,6 +872,12 @@ impl CommandId {
             CommandId::MoveLineUp => "Alt+Up",
             CommandId::MoveLineDown => "Alt+Down",
             CommandId::DeleteLine => "Mod+Shift+K",
+            CommandId::CopyLineUp => "Alt+Shift+Up",
+            CommandId::CopyLineDown => "Alt+Shift+Down",
+            CommandId::InsertLineBelow => "Mod+Enter",
+            CommandId::InsertLineAbove => "Mod+Shift+Enter",
+            CommandId::ToggleBlockComment => "Alt+Shift+A",
+            CommandId::GoToBracket => "Mod+Shift+Backslash",
             CommandId::CommandPalette => "Mod+Shift+P",
             CommandId::ToggleLeftSidebar => "Mod+B",
             CommandId::ToggleRightSidebar => "Mod+Alt+B",

@@ -6403,3 +6403,67 @@ fn bookmarks_lead_from_file_to_file_and_come_back_with_the_session() {
     assert_eq!(marks(&h, &main), Some(vec![]));
     assert_eq!(marks(&h, &lib), Some(vec![]));
 }
+
+#[test]
+fn lines_are_inserted_copied_and_commented_from_the_keyboard() {
+    let dir = temp("line-keys");
+    let file = dir.join("main.rs");
+    std::fs::write(&file, "fn main() {\n    go(a);\n}\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    let caret_at = |h: &mut Harness<'static, Workbench>, line: usize, column: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, column);
+        doc.buffer.set_caret(at, false);
+    };
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    // Mod+Enter in the middle of a line: a new line below, indented.
+    caret_at(&mut h, 1, 6);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    h.run();
+    h.event(Event::Text("x".into()));
+    h.run();
+    assert_eq!(text(&h), "fn main() {\n    go(a);\n    x\n}\n");
+    // Mod+Shift+Enter: above.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Enter);
+    h.run();
+    h.event(Event::Text("w".into()));
+    h.run();
+    assert_eq!(text(&h), "fn main() {\n    go(a);\n    w\n    x\n}\n");
+    // Alt+Shift+Down: the line copied below.
+    h.key_press_modifiers(Modifiers::ALT | Modifiers::SHIFT, Key::ArrowDown);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "fn main() {\n    go(a);\n    w\n    w\n    x\n}\n"
+    );
+    // Alt+Shift+A: the line in a block comment, and out again.
+    caret_at(&mut h, 1, 5);
+    h.key_press_modifiers(Modifiers::ALT | Modifiers::SHIFT, Key::A);
+    h.run();
+    assert!(text(&h).contains("    /* go(a); */\n"), "{}", text(&h));
+    h.key_press_modifiers(Modifiers::ALT | Modifiers::SHIFT, Key::A);
+    h.run();
+    assert!(text(&h).contains("\n    go(a);\n"));
+    // Mod+Shift+\: from a bracket to the one that matches it.
+    caret_at(&mut h, 0, 10);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Backslash);
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.caret_position(),
+        (5, 1)
+    );
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Backslash);
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.caret_position(),
+        (0, 10)
+    );
+    // Title case, from the palette's command.
+    caret_at(&mut h, 1, 5);
+    h.state_mut().run(CommandId::TitleCase);
+    h.run();
+    assert!(text(&h).contains("\n    Go(a);\n"));
+}

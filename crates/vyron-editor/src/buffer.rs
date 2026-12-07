@@ -865,6 +865,15 @@ impl Buffer {
     /// Puts the selection, or the word of the caret, in capitals or not;
     /// what was changed stays selected.
     fn change_case_one(&mut self, upper: bool) {
+        if upper {
+            self.recase_one(str::to_uppercase);
+        } else {
+            self.recase_one(str::to_lowercase);
+        }
+    }
+
+    /// Writes the selection, or the word of the caret, again through `f`.
+    fn recase_one(&mut self, f: fn(&str) -> String) {
         if self.selection.is_empty() {
             let head = self.selection.head;
             let word = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
@@ -886,11 +895,7 @@ impl Buffer {
         }
         let r = self.selection.range();
         let text = self.rope.slice(r.start, r.end);
-        let new = if upper {
-            text.to_uppercase()
-        } else {
-            text.to_lowercase()
-        };
+        let new = f(&text);
         if new == text {
             return;
         }
@@ -1647,6 +1652,125 @@ impl Buffer {
         self.each(true, |b, _| b.duplicate_lines_one());
     }
 
+    /// Copies the selected lines above them (the selection stays on the
+    /// copy, above) or below them (it follows the copy, below).
+    pub fn copy_lines(&mut self, up: bool) {
+        if !up {
+            return self.duplicate_lines();
+        }
+        self.each(true, |b, _| {
+            let (first, last) = b.selected_lines();
+            let block: Vec<String> = (first..=last).map(|l| b.rope.line(l)).collect();
+            let mut out = block.clone();
+            out.extend(block);
+            let s = b.selection;
+            let (a, h) = (b.position_of(s.anchor), b.position_of(s.head));
+            b.rewrite_lines(first, last, &out, a, h);
+        });
+    }
+
+    /// A new line below the line of each caret (or above it), whatever the
+    /// caret's place in its line: the caret goes there, indented.
+    pub fn insert_line(&mut self, above: bool) {
+        self.each(false, |b, _| {
+            let line = b.rope.char_to_line(b.selection.head);
+            if above {
+                let indentation: String = b
+                    .rope
+                    .line(line)
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .collect();
+                let start = b.rope.line_to_char(line);
+                b.remember(Kind::Other);
+                b.rope.insert(start, &format!("{indentation}\n"));
+                b.selection = Selection::caret(start + indentation.chars().count());
+                b.preferred_column = None;
+            } else {
+                let end = b.rope.line_to_char(line) + b.rope.line(line).chars().count();
+                b.selection = Selection::caret(end);
+                b.newline_one();
+            }
+        });
+    }
+
+    /// The first letter of each word in capitals, the others small.
+    pub fn title_case(&mut self) {
+        self.each(false, |b, _| b.recase_one(title));
+    }
+
+    /// Puts each selection (or the line of each caret) between `open` and
+    /// `close`, or takes them away when it is between them already.
+    pub fn toggle_block_comment(&mut self, open: &str, close: &str) {
+        self.each(false, |b, _| b.toggle_block_comment_one(open, close));
+    }
+
+    fn toggle_block_comment_one(&mut self, open: &str, close: &str) {
+        let (o, c) = (open.chars().count(), close.chars().count());
+        let mut r = self.selection.range();
+        if r.is_empty() {
+            // The line, without its indentation and its spaces at the end.
+            let line = self.rope.char_to_line(r.start);
+            let start = self.rope.line_to_char(line);
+            let text: Vec<char> = self.rope.line(line).chars().collect();
+            let from = text.iter().take_while(|c| c.is_whitespace()).count();
+            let to = text.len() - text.iter().rev().take_while(|c| c.is_whitespace()).count();
+            if from >= to {
+                return;
+            }
+            r = start + from..start + to;
+        }
+        let text = self.rope.slice(r.start, r.end);
+        let len = self.rope.len_chars();
+        // The comment in the selection, or just around it.
+        let inside =
+            text.starts_with(open) && text.ends_with(close) && text.chars().count() >= o + c;
+        let around = |gap: usize| {
+            r.start >= o + gap
+                && r.end + gap + c <= len
+                && self.rope.slice(r.start - o - gap, r.start)
+                    == format!("{open}{}", " ".repeat(gap))
+                && self.rope.slice(r.end, r.end + gap + c) == format!("{}{close}", " ".repeat(gap))
+        };
+        let (start, end, new) = if inside {
+            let mut body: String = text
+                .chars()
+                .skip(o)
+                .take(text.chars().count() - o - c)
+                .collect();
+            if body.starts_with(' ') && body.ends_with(' ') && body.len() >= 2 {
+                body = body[1..body.len() - 1].to_owned();
+            }
+            (r.start, r.end, body)
+        } else if around(1) {
+            (r.start - o - 1, r.end + 1 + c, text)
+        } else if around(0) {
+            (r.start - o, r.end + c, text)
+        } else {
+            let pad = o + 1;
+            let new = format!("{open} {text} {close}");
+            self.remember(Kind::Other);
+            self.rope.remove(r.start, r.end);
+            self.rope.insert(r.start, &new);
+            let n = text.chars().count();
+            self.selection = Selection {
+                anchor: r.start + pad,
+                head: r.start + pad + n,
+            };
+            self.preferred_column = None;
+            return;
+        };
+        self.remember(Kind::Other);
+        self.rope.remove(start, end);
+        self.rope.insert(start, &new);
+        let n = new.chars().count();
+        self.selection = Selection {
+            anchor: start,
+            head: start + n,
+        };
+        self.preferred_column = None;
+    }
+
     /// Removes the selected lines, line breaks included.
     pub fn delete_lines(&mut self) {
         self.each(true, |b, _| b.delete_lines_one());
@@ -1754,6 +1878,27 @@ impl Buffer {
     pub fn move_line_end(&mut self, extend: bool) {
         self.each_move(|b| b.move_line_end_one(extend));
     }
+}
+
+/// The first letter of each word in capitals, the others small: an
+/// apostrophe stays inside its word (`l'été` → `L'été`).
+fn title(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut in_word = false;
+    for c in text.chars() {
+        if c.is_alphanumeric() {
+            if in_word {
+                out.extend(c.to_lowercase());
+            } else {
+                out.extend(c.to_uppercase());
+            }
+            in_word = true;
+        } else {
+            out.push(c);
+            in_word = in_word && matches!(c, '\'' | '’');
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -2077,6 +2222,52 @@ mod tests {
         let mut b = with_caret("last|");
         b.join_lines();
         assert_eq!(b.text(), "last", "nothing below");
+    }
+
+    #[test]
+    fn title_case_lines_copied_up_and_new_lines() {
+        let mut b = Buffer::new("l'été DE nora petit");
+        b.select_all();
+        b.title_case();
+        assert_eq!(show(&b), "[L'été De Nora Petit]");
+        let mut b = with_caret("a\n  b|c\nd");
+        b.copy_lines(true);
+        assert_eq!(
+            show(&b),
+            "a\n  b|c\n  bc\nd",
+            "the caret stays on the copy above"
+        );
+        b.copy_lines(false);
+        assert_eq!(show(&b), "a\n  bc\n  b|c\n  bc\nd");
+        let mut b = with_caret("fn a() {\n    x|y\n}");
+        b.insert_line(false);
+        assert_eq!(show(&b), "fn a() {\n    xy\n    |\n}");
+        let mut b = with_caret("fn a() {\n    x|y\n}");
+        b.insert_line(true);
+        assert_eq!(show(&b), "fn a() {\n    |\n    xy\n}");
+        b.undo();
+        assert_eq!(b.text(), "fn a() {\n    xy\n}");
+    }
+
+    #[test]
+    fn block_comments_come_and_go() {
+        let mut b = with_caret("  let a| = 1;  ");
+        b.toggle_block_comment("/*", "*/");
+        assert_eq!(
+            show(&b),
+            "  /* [let a = 1;] */  ",
+            "the line, when nothing is selected"
+        );
+        b.toggle_block_comment("/*", "*/");
+        assert_eq!(show(&b), "  [let a = 1;]  ");
+        let mut b = Buffer::new("<p>x</p>");
+        b.select_all();
+        b.toggle_block_comment("<!--", "-->");
+        assert_eq!(show(&b), "<!-- [<p>x</p>] -->");
+        // The comment selected with its marks.
+        b.select_all();
+        b.toggle_block_comment("<!--", "-->");
+        assert_eq!(show(&b), "[<p>x</p>]");
     }
 
     #[test]

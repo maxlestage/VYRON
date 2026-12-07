@@ -207,6 +207,52 @@ impl Language {
         }
     }
 
+    /// What opens and closes a comment that can hold several lines, if the
+    /// language has one.
+    pub fn block_comment(self) -> Option<(&'static str, &'static str)> {
+        Some(match self {
+            Language::Rust
+            | Language::JavaScript
+            | Language::TypeScript
+            | Language::C
+            | Language::Cpp
+            | Language::CSharp
+            | Language::Java
+            | Language::Go
+            | Language::Swift
+            | Language::Kotlin
+            | Language::Dart
+            | Language::Php
+            | Language::Css
+            | Language::Sql
+            | Language::Scala
+            | Language::ObjectiveC
+            | Language::Glsl
+            | Language::Hlsl
+            | Language::Wgsl
+            | Language::Solidity
+            | Language::Groovy
+            | Language::Protobuf
+            | Language::Odin
+            | Language::Verilog
+            | Language::Haxe
+            | Language::GraphQL => ("/*", "*/"),
+            Language::Html
+            | Language::Xml
+            | Language::Markdown
+            | Language::Vue
+            | Language::Svelte
+            | Language::Astro => ("<!--", "-->"),
+            Language::Lua => ("--[[", "]]"),
+            Language::Haskell | Language::Elm => ("{-", "-}"),
+            Language::OCaml | Language::FSharp | Language::Pascal => ("(*", "*)"),
+            Language::PowerShell => ("<#", "#>"),
+            Language::Julia => ("#=", "=#"),
+            Language::Nim => ("#[", "]#"),
+            _ => return None,
+        })
+    }
+
     /// What starts a comment to the end of the line, if the language has it.
     pub fn line_comment(self) -> Option<&'static str> {
         Some(match self {

@@ -1552,6 +1552,43 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::CopyLineUp
+            | CommandId::CopyLineDown
+            | CommandId::InsertLineBelow
+            | CommandId::InsertLineAbove
+            | CommandId::TitleCase => {
+                if let Some(d) = self.active_document_mut() {
+                    match command {
+                        CommandId::CopyLineUp => d.buffer.copy_lines(true),
+                        CommandId::CopyLineDown => d.buffer.copy_lines(false),
+                        CommandId::InsertLineBelow => d.buffer.insert_line(false),
+                        CommandId::InsertLineAbove => d.buffer.insert_line(true),
+                        _ => d.buffer.title_case(),
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::ToggleBlockComment => {
+                if let Some(d) = self.active_document_mut()
+                    && let Some((open, close)) = d.language.block_comment()
+                {
+                    d.buffer.toggle_block_comment(open, close);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::GoToBracket => {
+                if let Some(d) = self.active_document_mut() {
+                    let text: Vec<char> = d.buffer.text().chars().collect();
+                    let caret = d.buffer.selection().head;
+                    if let Some((here, there)) = crate::matching::matching_bracket(&text, caret) {
+                        // Before an opening bracket, after a closing one:
+                        // the caret lands on the other side of the pair.
+                        let at = if there > here { there + 1 } else { there };
+                        d.buffer.set_caret(at, false);
+                        d.view.scroll_to_caret = true;
+                    }
+                }
+            }
             CommandId::SortLinesAscending
             | CommandId::SortLinesDescending
             | CommandId::UniqueLines
@@ -1967,10 +2004,30 @@ impl Workbench {
                     | CommandId::MoveLineUp
                     | CommandId::MoveLineDown
                     | CommandId::DeleteLine
+                    | CommandId::CopyLineUp
+                    | CommandId::CopyLineDown
+                    | CommandId::InsertLineBelow
+                    | CommandId::InsertLineAbove
+                    | CommandId::ToggleBlockComment
+                    | CommandId::GoToBracket
                     | CommandId::GoBack
                     | CommandId::GoForward
             );
             if local && text_field_focused {
+                continue;
+            }
+            // Mod+Enter is also how the windows run their code and how an
+            // edit of the assistant is taken: a new line only in the editor
+            // that has the keyboard, and with no edit to take.
+            if matches!(
+                command,
+                CommandId::InsertLineBelow | CommandId::InsertLineAbove
+            ) && (focused != editor
+                || focused.is_none()
+                || self.ai_edit.is_some()
+                || self.playground.open
+                || self.database.open)
+            {
                 continue;
             }
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
