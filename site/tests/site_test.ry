@@ -1014,3 +1014,9 @@ test "the symbols of the project are in the news, in three languages"
   assert(client.get("/en/").body.contains("Symbols of the whole project") "English")
   assert(client.get("/es/").body.contains("Símbolos de todo el proyecto") "Spanish")
 end
+
+test "tidy code is in the news, in three languages"
+  assert(client.get("/").body.contains("Ranger le code") "French")
+  assert(client.get("/en/").body.contains("Tidy code") "English")
+  assert(client.get("/es/").body.contains("Código ordenado") "Spanish")
+end

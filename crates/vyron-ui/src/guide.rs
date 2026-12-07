@@ -73,6 +73,8 @@ const TOPICS: &[Topic] = &[
             C::FoldAll,
             C::UnfoldAll,
             C::FormatDocument,
+            C::FormatSelection,
+            C::OrganizeImports,
         ],
     },
     Topic {

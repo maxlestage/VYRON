@@ -402,6 +402,10 @@ pub enum CommandId {
     CodeAction,
     /// Formats the document with its language server.
     FormatDocument,
+    /// Formats the selected lines only.
+    FormatSelection,
+    /// Sorts the imports of the file and removes those not used.
+    OrganizeImports,
     /// Compacts a JSON document onto one line (built-in, no server needed).
     JsonMinify,
     /// Copies the JSON path of the value under the caret, like users[1].name.
@@ -434,7 +438,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 195] = [
+    pub const ALL: [CommandId; 197] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -616,6 +620,8 @@ impl CommandId {
         CommandId::RenameSymbol,
         CommandId::CodeAction,
         CommandId::FormatDocument,
+        CommandId::FormatSelection,
+        CommandId::OrganizeImports,
         CommandId::JsonMinify,
         CommandId::CopyJsonPath,
         CommandId::ShowHover,
@@ -831,6 +837,8 @@ impl CommandId {
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",
+            CommandId::FormatSelection => "editor.format_selection",
+            CommandId::OrganizeImports => "editor.organize_imports",
             CommandId::JsonMinify => "json.minify",
             CommandId::CopyJsonPath => "json.copy_path",
             CommandId::ShowHover => "editor.hover",
@@ -973,6 +981,7 @@ impl CommandId {
             CommandId::RenameSymbol => "F2",
             CommandId::CodeAction => "Mod+Period",
             CommandId::FormatDocument => "Shift+Alt+F",
+            CommandId::OrganizeImports => "Shift+Alt+O",
             CommandId::ShowHover => "Mod+I",
             CommandId::NextProblem => "F8",
             CommandId::PreviousProblem => "Shift+F8",

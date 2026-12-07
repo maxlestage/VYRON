@@ -199,6 +199,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "references": {},
                 "rename": { "prepareSupport": false },
                 "formatting": {},
+                "rangeFormatting": {},
                 "codeAction": {
                     "codeActionLiteralSupport": {
                         "codeActionKind": { "valueSet": [
@@ -283,6 +284,24 @@ pub fn code_action(path: &Path, range: Range, diagnostics: &[Value]) -> Value {
         "textDocument": { "uri": uri(path) },
         "range": { "start": position_json(range.start), "end": position_json(range.end) },
         "context": { "diagnostics": diagnostics, "triggerKind": 1 },
+    })
+}
+
+/// The actions of one kind only (`source.organizeImports`) for a range.
+pub fn code_action_only(path: &Path, range: Range, kind: &str) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path) },
+        "range": { "start": position_json(range.start), "end": position_json(range.end) },
+        "context": { "diagnostics": [], "only": [kind], "triggerKind": 1 },
+    })
+}
+
+/// Formatting a range of a document.
+pub fn range_formatting(path: &Path, range: Range, tab_size: usize, spaces: bool) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path) },
+        "range": { "start": position_json(range.start), "end": position_json(range.end) },
+        "options": { "tabSize": tab_size, "insertSpaces": spaces },
     })
 }
 
@@ -437,6 +456,8 @@ pub struct Capabilities {
     pub resolve_actions: bool,
     /// It gives hints to show in the text.
     pub inlay_hints: bool,
+    /// It formats a part of a document.
+    pub range_formatting: bool,
     /// It searches the symbols of the whole project.
     pub workspace_symbols: bool,
     /// It finds where types are defined.
@@ -495,6 +516,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
             == Some(&Value::Bool(true)),
         inlay_hints: offered(c, "inlayHintProvider"),
         workspace_symbols: offered(c, "workspaceSymbolProvider"),
+        range_formatting: offered(c, "documentRangeFormattingProvider"),
         type_definition: offered(c, "typeDefinitionProvider"),
         implementation: offered(c, "implementationProvider"),
         server,
@@ -1211,6 +1233,28 @@ fn plain(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn asks_for_the_imports_and_a_range_formatted() {
+        let r = Range {
+            start: Position {
+                line: 0,
+                character: 0,
+            },
+            end: Position {
+                line: 3,
+                character: 2,
+            },
+        };
+        let path = Path::new("/p/a.ts");
+        let v = code_action_only(path, r, "source.organizeImports");
+        assert_eq!(v["context"]["only"], json!(["source.organizeImports"]));
+        assert_eq!(v["range"]["end"]["line"], 3);
+        let v = range_formatting(path, r, 4, true);
+        assert_eq!(v["options"]["tabSize"], 4);
+        assert_eq!(v["options"]["insertSpaces"], true);
+        assert_eq!(v["range"]["end"]["character"], 2);
+    }
+
     #[test]
     fn reads_code_actions() {
         let v = json!([

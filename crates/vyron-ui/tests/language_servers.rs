@@ -438,3 +438,44 @@ fn symbols_of_the_project_with_pyright() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn format_only_the_selection_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-format-range-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.c");
+    std::fs::write(&file, "int a(){return 1;}\nint b(){return 2;}\n").unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    until(&mut h, "the server", |wb| {
+        wb.active_document().unwrap().view.inlay.version.is_some()
+    });
+    // The caret on the second line: only it is formatted.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(1, 3);
+        doc.buffer.set_caret(at, false);
+    }
+    h.state_mut().run(CommandId::FormatSelection);
+    let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
+    until(&mut h, "the line formatted", |wb| {
+        text(wb).contains("int b() { return 2; }")
+    });
+    assert!(
+        text(h.state()).starts_with("int a(){return 1;}\n"),
+        "{}",
+        text(h.state())
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}

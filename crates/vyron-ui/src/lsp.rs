@@ -135,6 +135,8 @@ enum Pending {
     Definition,
     /// Where a type is defined, or the implementations of a trait.
     Goto(Goto),
+    /// The action that organizes the imports of a document.
+    OrganizeImports,
     /// The symbols of the project for what was typed.
     ProjectSymbols {
         query: String,
@@ -859,6 +861,18 @@ impl Workbench {
                         let title = t.lsp_definitions.to_owned();
                         self.lsp_show_places(title, &found, enc);
                     }
+                }
+            }
+            Pending::OrganizeImports => {
+                let actions = proto::code_actions(&v);
+                let action = actions
+                    .iter()
+                    .find(|a| a.kind.starts_with("source.organizeImports"))
+                    .or(actions.first())
+                    .cloned();
+                match action {
+                    Some(a) => self.lsp_do_action(s, a, true),
+                    None => self.say(Level::Info, t.lsp_no_organize.to_owned()),
                 }
             }
             Pending::ProjectSymbols { query } => {
@@ -1732,6 +1746,72 @@ impl Workbench {
             version: doc.buffer.version(),
         };
         self.lsp_request(s, "textDocument/formatting", params, pending);
+    }
+
+    /// Formats the lines of the selection, or the line of the caret.
+    pub(crate) fn lsp_format_selection(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.range_formatting {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_format_range, &[&name]));
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let r = doc.buffer.selection().range();
+        // Whole lines: from the start of the first to the end of the last.
+        let first = rope.char_to_line(r.start);
+        let mut last = rope.char_to_line(r.end);
+        if last > first && rope.line_to_char(last) == r.end {
+            last -= 1;
+        }
+        let start = rope.line_to_char(first);
+        let end = rope.line_to_char(last) + rope.line(last).chars().count();
+        let range = proto::Range {
+            start: to_lsp(doc, start, enc),
+            end: to_lsp(doc, end, enc),
+        };
+        let path = doc.path.clone().unwrap_or_default();
+        let indent = doc.buffer.indent;
+        let params = proto::range_formatting(&path, range, indent.tab_size, indent.insert_spaces);
+        let pending = Pending::Format {
+            doc: doc.id,
+            version: doc.buffer.version(),
+        };
+        self.lsp_request(s, "textDocument/rangeFormatting", params, pending);
+    }
+
+    /// Sorts the imports of the document and removes those not used, with
+    /// the action of its server.
+    pub(crate) fn lsp_organize_imports(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.code_actions {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_act, &[&name]));
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let range = proto::Range {
+            start: proto::Position::default(),
+            end: to_lsp(doc, rope.len_chars(), enc),
+        };
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::code_action_only(&path, range, "source.organizeImports");
+        self.lsp_request(
+            s,
+            "textDocument/codeAction",
+            params,
+            Pending::OrganizeImports,
+        );
     }
 
     /// Shows the help of the symbol at the caret.

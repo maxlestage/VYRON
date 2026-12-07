@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 195],
+    pub commands: [&'static str; 197],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -436,6 +436,10 @@ pub struct Strings {
     pub lsp_implementations: &'static str,
     /// The server cannot answer this question (its name).
     pub lsp_cannot_go: &'static str,
+    /// The server cannot format part of a file (its name).
+    pub lsp_cannot_format_range: &'static str,
+    /// Nothing to organize in the imports.
+    pub lsp_no_organize: &'static str,
     /// Link.
     pub lsp_page: &'static str,
     /// Under a list of places.
@@ -5152,6 +5156,8 @@ pub static FR: Strings = Strings {
         "Renommer le symbole",
         "Actions de code…",
         "Mettre en forme le document",
+        "Mettre en forme la sélection",
+        "Organiser les imports",
         "JSON : compacter sur une ligne",
         "JSON : copier le chemin",
         "Afficher l'aide du symbole",
@@ -5394,6 +5400,8 @@ pub static FR: Strings = Strings {
     lsp_no_implementation: "Aucune implémentation trouvée. Placez le curseur sur un trait, une interface ou une méthode abstraite.",
     lsp_implementations: "Implémentations",
     lsp_cannot_go: "{} ne sait pas répondre à cette question pour ce fichier.",
+    lsp_cannot_format_range: "{} ne sait pas mettre en forme une partie du fichier ; « Mettre en forme le document » reste possible.",
+    lsp_no_organize: "Le serveur ne propose pas de rangement des imports pour ce fichier (ils sont peut-être déjà en ordre).",
     lsp_page: "Page du projet",
     lsp_places_hint: "Cliquez sur une ligne pour y aller · Échap pour fermer",
     lsp_problems_help: "Les erreurs et avertissements apparaissent ici pendant que vous tapez, dès qu'un serveur de langage est installé pour le langage du fichier.",
@@ -7895,6 +7903,8 @@ pub static EN: Strings = Strings {
         "Rename Symbol",
         "Code Actions…",
         "Format Document",
+        "Format Selection",
+        "Organize Imports",
         "JSON: Minify",
         "JSON: Copy Path",
         "Show Symbol Help",
@@ -8137,6 +8147,8 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_no_implementation: "No implementation found. Put the caret on a trait, an interface or an abstract method.",
     lsp_implementations: "Implementations",
     lsp_cannot_go: "{} cannot answer this for this file.",
+    lsp_cannot_format_range: "{} cannot format part of a file; Format Document still can.",
+    lsp_no_organize: "The server offers no way to organize the imports of this file (they may be in order already).",
     lsp_page: "Project page",
     lsp_places_hint: "Click a line to go there · Escape to close",
     lsp_problems_help: "Errors and warnings show here as you type, once a language server is installed for the language of the file.",
@@ -10638,6 +10650,8 @@ pub static ES: Strings = Strings {
         "Renombrar el símbolo",
         "Acciones de código…",
         "Formatear el documento",
+        "Formatear la selección",
+        "Organizar las importaciones",
         "JSON: compactar en una línea",
         "JSON: copiar la ruta",
         "Mostrar la ayuda del símbolo",
@@ -10880,6 +10894,8 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_no_implementation: "No se encontró ninguna implementación. Pon el cursor en un trait, una interfaz o un método abstracto.",
     lsp_implementations: "Implementaciones",
     lsp_cannot_go: "{} no sabe responder a esto para este archivo.",
+    lsp_cannot_format_range: "{} no sabe formatear una parte del archivo; «Formatear el documento» sigue disponible.",
+    lsp_no_organize: "El servidor no propone ordenar las importaciones de este archivo (quizá ya estén en orden).",
     lsp_page: "Página del proyecto",
     lsp_places_hint: "Haz clic en una línea para ir allí · Esc para cerrar",
     lsp_problems_help: "Los errores y avisos aparecen aquí mientras escribe, en cuanto haya un servidor de lenguaje instalado para el lenguaje del archivo.",

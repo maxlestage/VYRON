@@ -1438,6 +1438,8 @@ impl Workbench {
                     self.lsp_format();
                 }
             }
+            CommandId::FormatSelection => self.lsp_format_selection(),
+            CommandId::OrganizeImports => self.lsp_organize_imports(),
             CommandId::JsonMinify => self.json_minify(),
             CommandId::CopyJsonPath => self.json_copy_path(),
             CommandId::ShowHover => self.lsp_hover_at_caret(),

@@ -258,6 +258,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "couches" titre: "Ranger le code" texte: "Mettre en forme la sélection ne touche qu'aux lignes choisies. Maj+Alt+O organise les imports avec les serveurs qui le proposent (TypeScript, Go, Python avec Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Symboles de tout le projet" texte: "Ctrl+T cherche une fonction, un type ou une méthode dans tout le projet pendant que vous tapez, fichiers non ouverts compris. Ctrl+F12 mène aux implémentations d'un trait ou d'une interface." chemin: "/features" ancre: "editeur"}
     {icone: "etincelle" titre: "Indications dans le code" texte: "Le type d'une variable, le nom des paramètres d'un appel : ce que le serveur de langage a déduit s'écrit en gris dans le texte, sans toucher au fichier." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Les lignes au clavier" texte: "Ctrl+Entrée ouvre une ligne en dessous où que soit le curseur, Alt+Maj+↓ copie la ligne et Alt+Maj+A la met en commentaire de bloc ; un raccourci saute au crochet correspondant." chemin: "/features" ancre: "editeur"}
@@ -647,6 +648,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "couches" titre: "Tidy code" texte: "Format Selection touches only the chosen lines. Shift+Alt+O organizes the imports with the servers that offer it (TypeScript, Go, Python with Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Symbols of the whole project" texte: "Ctrl+T finds a function, a type or a method in the whole project as you type, files not open included. Ctrl+F12 leads to the implementations of a trait or an interface." chemin: "/features" ancre: "editeur"}
     {icone: "etincelle" titre: "Inlay hints" texte: "The type of a variable, the names of the parameters of a call: what the language server worked out is written in grey in the text, without touching the file." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Lines from the keyboard" texte: "Ctrl+Enter opens a line below wherever the caret is, Alt+Shift+↓ copies the line and Alt+Shift+A puts it in a block comment; one shortcut jumps to the matching bracket." chemin: "/features" ancre: "editeur"}
@@ -1036,6 +1038,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "couches" titre: "Código ordenado" texte: "Formatear la selección solo toca las líneas elegidas. Mayús+Alt+O organiza las importaciones con los servidores que lo ofrecen (TypeScript, Go, Python con Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Símbolos de todo el proyecto" texte: "Ctrl+T busca una función, un tipo o un método en todo el proyecto mientras escribes, también en los archivos no abiertos. Ctrl+F12 lleva a las implementaciones de un trait o una interfaz." chemin: "/features" ancre: "editeur"}
     {icone: "etincelle" titre: "Indicaciones en el código" texte: "El tipo de una variable, el nombre de los parámetros de una llamada: lo que el servidor de lenguaje ha deducido se escribe en gris en el texto, sin tocar el archivo." chemin: "/features" ancre: "editeur"}
     {icone: "curseur" titre: "Las líneas con el teclado" texte: "Ctrl+Intro abre una línea debajo esté donde esté el cursor, Alt+Mayús+↓ copia la línea y Alt+Mayús+A la pone en un comentario de bloque; un atajo salta al corchete correspondiente." chemin: "/features" ancre: "editeur"}
