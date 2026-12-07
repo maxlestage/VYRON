@@ -102,7 +102,12 @@ pub(crate) enum Asked {
 
 impl Workbench {
     /// Gives the agent a task: the question being written.
-    pub(crate) fn start_agent(&mut self, request: String, context: Option<Context>) {
+    pub(crate) fn start_agent(
+        &mut self,
+        request: String,
+        context: Option<Context>,
+        mentions: Vec<Context>,
+    ) {
         let t = self.strings();
         let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             self.assistant.error = Some(t.agent_no_folder.to_owned());
@@ -132,6 +137,11 @@ impl Workbench {
         if !extra.is_empty() {
             extra.push('\n');
         }
+        // What the team asks of AI tools in this project.
+        if let Some(rules) = self.project_rules() {
+            extra.push_str(&rules.text);
+            extra.push_str("\n\n");
+        }
         if !before.is_empty() {
             extra.push_str("Earlier in this conversation:\n");
             extra.push_str(&before);
@@ -145,9 +155,13 @@ impl Workbench {
                 c.caret.as_deref().unwrap_or_default()
             ));
         }
-        self.assistant
-            .turns
-            .push(Turn::new(Role::User, request.clone(), context));
+        for m in &mentions {
+            extra.push_str("Named in the task, ");
+            extra.push_str(&m.block());
+        }
+        let mut turn = Turn::new(Role::User, request.clone(), context);
+        turn.mentions = mentions;
+        self.assistant.turns.push(turn);
         let level = provider.level;
         let most = vyron_agent::steps_for(level);
         let (answer, answers) = mpsc::channel();

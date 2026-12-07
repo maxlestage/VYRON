@@ -1654,6 +1654,127 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
 }
 
 #[test]
+fn the_assistant_follows_the_project_rules_and_takes_files_named_with_at() {
+    let (endpoint, seen) = model_server("Noted.");
+    let dir = temp("at-mentions");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() { greet(); }\n").unwrap();
+    std::fs::write(dir.join("AGENTS.md"), "Always answer in short sentences.\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    // The rules of the project are said under the question.
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Project rules: AGENTS.md"))
+            .is_some()
+    );
+    // After @, the files of the project are proposed; Tab takes the first.
+    h.event(Event::Text("Explain @mai".into()));
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        settle(&mut h);
+        if h.query(egui_kittest::kittest::by().label_contains("@src/main.rs"))
+            .is_some()
+        {
+            break;
+        }
+    }
+    h.key_press(Key::Tab);
+    h.run();
+    h.event(Event::Text("and @problems".into()));
+    h.run();
+    // A name typed whole: Enter sends.
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        if h.query(egui_kittest::kittest::by().label_contains("Noted."))
+            .is_some()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let chat = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.starts_with("POST /v1/chat/completions"))
+        .cloned()
+        .expect("a conversation was sent");
+    assert!(
+        chat.contains("Explain @src/main.rs and @problems"),
+        "{chat}"
+    );
+    assert!(chat.contains("fn main() { greet(); }"), "{chat}");
+    assert!(chat.contains("Always answer in short sentences."), "{chat}");
+    assert!(chat.contains("@problems"), "{chat}");
+    // What the question named is shown with it.
+    assert!(
+        h.query_all(egui_kittest::kittest::by().label_contains("@src/main.rs"))
+            .count()
+            >= 2
+    );
+}
+
+#[test]
+fn the_conflicts_of_a_merge_are_resolved_from_the_bar_and_undone() {
+    let dir = temp("conflicts");
+    let file = dir.join("greet.rs");
+    let text = "fn main() {\n<<<<<<< HEAD\n    hello(\"Nora\");\n=======\n    hello(\"world\");\n>>>>>>> feature/hello\n}\n<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> feature/hello\n";
+    std::fs::write(&file, text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label("Conflict 1 of 2"))
+            .is_some()
+    );
+    h.get(egui_kittest::kittest::by().label("Keep incoming (feature/hello)"))
+        .click();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "fn main() {\n    hello(\"world\");\n}\n<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> feature/hello\n"
+    );
+    // On to the one left.
+    assert!(
+        h.query(egui_kittest::kittest::by().label("Conflict 1 of 1"))
+            .is_some()
+    );
+    h.get(egui_kittest::kittest::by().label("Keep both"))
+        .click();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "fn main() {\n    hello(\"world\");\n}\nA\nB\n"
+    );
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("Conflict"))
+            .is_none()
+    );
+    // Ctrl+Z brings the conflict back.
+    h.state_mut().active_document_mut().unwrap().buffer.undo();
+    h.run();
+    h.run();
+    assert!(
+        h.query(egui_kittest::kittest::by().label("Conflict 1 of 1"))
+            .is_some()
+    );
+}
+
+#[test]
 fn a_provider_that_needs_a_key_says_where_to_put_it() {
     if std::env::var("SAMBANOVA_API_KEY").is_ok() {
         return;

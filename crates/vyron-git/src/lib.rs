@@ -7,6 +7,7 @@
 
 pub mod authorship;
 pub mod blame;
+pub mod conflict;
 pub mod diff;
 pub mod worktree;
 

@@ -39,6 +39,22 @@ pub(crate) struct Context {
     pub caret: Option<String>,
 }
 
+impl Context {
+    /// As the model reads it: what it is, the text in a block of code, where
+    /// the caret is.
+    pub(crate) fn block(&self) -> String {
+        let mut block = format!(
+            "{}:\n```{}\n{}\n```\n",
+            self.label, self.language, self.text
+        );
+        if let Some(caret) = &self.caret {
+            block.push_str(caret);
+            block.push('\n');
+        }
+        block
+    }
+}
+
 /// A message of the conversation.
 pub(crate) struct Turn {
     /// Who says it.
@@ -53,6 +69,8 @@ pub(crate) struct Turn {
     pub usage: Option<(u64, u64, bool)>,
     /// What went with it.
     pub context: Option<Context>,
+    /// What it named with `@`: files, the problems, the changes…
+    pub mentions: Vec<Context>,
     /// The text, read as Markdown, for the length it had.
     blocks: Option<(usize, Vec<Placed>)>,
     /// The task of the agent this answer is.
@@ -68,6 +86,7 @@ impl Turn {
             model: String::new(),
             usage: None,
             context,
+            mentions: Vec::new(),
             blocks: None,
             run: None,
         }
@@ -75,17 +94,11 @@ impl Turn {
 
     /// The message sent to the model.
     fn message(&self) -> Message {
-        let content = match &self.context {
-            Some(c) => format!(
-                "{}:\n```{}\n{}\n```\n{}\n{}",
-                c.label,
-                c.language,
-                c.text,
-                c.caret.as_deref().unwrap_or_default(),
-                self.text
-            ),
-            None => self.text.clone(),
-        };
+        let mut content = String::new();
+        for c in self.context.iter().chain(&self.mentions) {
+            content.push_str(&c.block());
+        }
+        content.push_str(&self.text);
         Message::new(self.role, content)
     }
 }
@@ -155,6 +168,12 @@ pub(crate) struct Assistant {
     pub ollama: crate::ollama::Ollama,
     /// A question is a task for the agent.
     pub agent: bool,
+    /// The proposal chosen for what is typed after `@`.
+    pub pick: usize,
+    /// Proposals for what is typed after `@` were shown.
+    pub proposing: bool,
+    /// The rules of the project, as last read.
+    pub(crate) rules: crate::ai_context::RulesCache,
     answering: Option<Answering>,
     pub(crate) models: Models,
 }
@@ -171,6 +190,9 @@ impl Default for Assistant {
             key: KeyEntry::default(),
             ollama: crate::ollama::Ollama::default(),
             agent: false,
+            pick: 0,
+            proposing: false,
+            rules: Default::default(),
             answering: None,
             models: Models::Unknown,
         }
@@ -422,13 +444,15 @@ impl Workbench {
             None
         };
         self.assistant.input.clear();
+        let files = self.mention_files();
+        let mentions = self.mention_contexts(&crate::ai_context::mentions(&question, &files));
         if self.assistant.agent {
-            self.start_agent(question, context);
+            self.start_agent(question, context, mentions);
             return;
         }
-        self.assistant
-            .turns
-            .push(Turn::new(Role::User, question, context));
+        let mut turn = Turn::new(Role::User, question, context);
+        turn.mentions = mentions;
+        self.assistant.turns.push(turn);
         self.ask_model();
     }
 
@@ -468,6 +492,11 @@ impl Workbench {
         if !memory.is_empty() {
             system.push_str("\n\n");
             system.push_str(&memory);
+        }
+        // What the team asks of AI tools in this project.
+        if let Some(rules) = self.project_rules() {
+            system.push_str("\n\n");
+            system.push_str(&rules.text);
         }
         let hint = t.ai_level_hints[provider.level.index()];
         let mut messages = vec![];
@@ -1117,8 +1146,12 @@ fn user_turn(ui: &mut Ui, turn: &Turn, t: &Strings, colors: &Palette) {
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            if let Some(c) = &turn.context {
-                ui.add_enabled(false, |ui: &mut Ui| chip(ui, &c.label, true, colors));
+            if turn.context.is_some() || !turn.mentions.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for c in turn.context.iter().chain(&turn.mentions) {
+                        ui.add_enabled(false, |ui: &mut Ui| chip(ui, &c.label, true, colors));
+                    }
+                });
             }
             ui.add(egui::Label::new(RichText::new(&turn.text).color(colors.text)).wrap());
         });
@@ -1345,10 +1378,53 @@ fn level_menu(ui: &mut Ui, current: Level, t: &'static Strings, colors: &Palette
 fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let context = wb.assistant_context();
     let answering = wb.assistant.is_answering();
+    let rules = wb.project_rules();
     let id = Id::unique("vyron-ai-question");
     let focused = ui.memory(|m| m.has_focus(id));
+    // After `@`: what can be named, chosen with the arrows, Tab or Enter.
+    // A click on a proposal takes the keyboard from the question: they
+    // stay while the button is held.
+    let clicking =
+        wb.assistant.proposing && ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+    // A name typed whole: Enter sends, Tab still completes it.
+    let mut whole = false;
+    let proposals = match crate::ai_context::typing(&wb.assistant.input) {
+        Some(name) if focused || clicking => {
+            let name = name.to_owned();
+            let files = wb.want_project_files().unwrap_or_default();
+            let list = crate::ai_context::proposals(&name, &files, t, 7);
+            whole = list
+                .iter()
+                .any(|p| p.insert.to_lowercase() == name.to_lowercase());
+            list
+        }
+        _ => Vec::new(),
+    };
+    wb.assistant.proposing = !proposals.is_empty();
+    if proposals.is_empty() {
+        wb.assistant.pick = 0;
+    } else {
+        wb.assistant.pick = wb.assistant.pick.min(proposals.len() - 1);
+    }
+    let mut chosen = None;
+    if !proposals.is_empty() {
+        ui.input_mut(|i| {
+            if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
+                wb.assistant.pick = (wb.assistant.pick + 1) % proposals.len();
+            }
+            if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
+                wb.assistant.pick = (wb.assistant.pick + proposals.len() - 1) % proposals.len();
+            }
+            if i.consume_key(Modifiers::NONE, Key::Tab)
+                || (!whole && i.consume_key(Modifiers::NONE, Key::Enter))
+            {
+                chosen = Some(wb.assistant.pick);
+            }
+        });
+    }
     // Enter sends, Shift+Enter makes a new line.
-    let enter = focused && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+    let enter =
+        focused && chosen.is_none() && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
     let mut send = false;
     let mut stop = false;
     let mut toggle = false;
@@ -1393,6 +1469,36 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 if std::mem::take(&mut wb.assistant.focus) {
                     r.request_focus();
                 }
+                for (i, p) in proposals.iter().enumerate() {
+                    let on = i == wb.assistant.pick;
+                    let text = RichText::new(format!("@{}", p.insert))
+                        .size(12.0)
+                        .color(if on { colors.text } else { colors.text_muted });
+                    let r = ui
+                        .add(
+                            egui::Button::selectable(on, text)
+                                .min_size(egui::vec2(ui.available_width(), 0.0))
+                                .right_text(
+                                    RichText::new(&p.detail).size(11.0).color(colors.text_muted),
+                                ),
+                        )
+                        .on_hover_text(&p.detail);
+                    if r.clicked() {
+                        chosen = Some(i);
+                    }
+                }
+                if let Some(rules) = &rules {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  {}",
+                            icons::BOOK,
+                            fill(t.ai_rules, &[&rules.files.join(", ")])
+                        ))
+                        .size(11.0)
+                        .color(colors.text_muted),
+                    )
+                    .on_hover_text(t.ai_rules_hint);
+                }
                 let row = egui::vec2(ui.available_width(), 26.0);
                 ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
                     if answering {
@@ -1436,6 +1542,20 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     });
                 });
             });
+    }
+    if let Some(i) = chosen
+        && let Some(p) = proposals.get(i)
+    {
+        wb.assistant.input = crate::ai_context::complete(&wb.assistant.input, &p.insert);
+        wb.assistant.pick = 0;
+        wb.assistant.focus = true;
+        // The caret after what was chosen.
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+        let end = egui::text::CCursor::new(wb.assistant.input.chars().count());
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(end)));
+        state.store(ui.ctx(), id);
     }
     if let Some(l) = level {
         wb.change_settings(|s| s.ai.level = l.id().to_owned());

@@ -223,6 +223,7 @@ pub fn show(
     colors: &Palette,
     label: &str,
 ) -> Output {
+    crate::conflict::update(doc);
     let font = FontId::monospace(options.font_size);
     let (row, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
     let row = (row * 1.12).ceil();
@@ -657,6 +658,20 @@ pub fn show(
                 0.0,
                 colors.warning.gamma_multiply(0.16),
             );
+        }
+        // The two sides of the conflicts of a merge.
+        let conflicts = doc.view.conflicts.list.clone();
+        if !conflicts.is_empty() {
+            for l in (first..last).filter(|l| !folds.is_hidden(*l)) {
+                if let Some(tint) = crate::conflict::tint(&conflicts, l, colors) {
+                    let y = origin.y + folds.row_of(l) as f32 * row;
+                    painter.rect_filled(
+                        Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row)),
+                        0.0,
+                        tint,
+                    );
+                }
+            }
         }
         if options.highlight_current_line {
             for &l in caret_lines.iter().filter(|l| (first..last).contains(*l)) {

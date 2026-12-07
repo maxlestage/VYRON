@@ -163,7 +163,7 @@ fn diff_size(diff: &str) -> (usize, usize, usize) {
 }
 
 /// At most `limit` characters of `text`, cut at a line.
-fn cut(text: &str, limit: usize) -> String {
+pub(crate) fn cut(text: &str, limit: usize) -> String {
     if text.len() <= limit {
         return text.to_owned();
     }
@@ -285,7 +285,7 @@ impl Workbench {
     }
 
     /// The last lines of the terminal shown.
-    fn terminal_tail(&self) -> Option<String> {
+    pub(crate) fn terminal_tail(&self) -> Option<String> {
         let term = &self.terminal;
         let text = term
             .tabs

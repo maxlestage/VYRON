@@ -2205,6 +2205,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     wb.autocorrect(index, out.typed);
     crate::find::bar(wb, &mut left, editor_rect, options.minimap, t, colors);
     crate::ai_edit::bar(wb, &mut left, editor_rect, t, colors);
+    crate::conflict::bar(wb, &mut left, editor_rect, t, colors);
     if preview {
         let right = Rect::from_min_max(pos2(editor_rect.max.x, rect.min.y), rect.max);
         markdown_preview(wb, ui, index, right, t, colors);

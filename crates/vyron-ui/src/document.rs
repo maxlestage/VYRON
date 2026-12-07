@@ -53,6 +53,8 @@ pub struct View {
     pub inline_values: Vec<(usize, String)>,
     /// The suggestion of the assistant after the caret: where, and what.
     pub ghost: Option<(usize, String)>,
+    /// The conflicts a merge left in the text.
+    pub conflicts: crate::conflict::Conflicts,
 }
 
 /// What a drag of the mouse does.

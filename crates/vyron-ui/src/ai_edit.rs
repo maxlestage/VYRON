@@ -305,6 +305,12 @@ impl Workbench {
             return;
         };
         let limit = self.context_limit();
+        // What the team asks of AI tools in this project.
+        let mut system = t.ai_edit_system.to_owned();
+        if let Some(rules) = self.project_rules() {
+            system.push_str("\n\n");
+            system.push_str(&rules.text);
+        }
         let Some(edit) = self.ai_edit.as_mut() else {
             return;
         };
@@ -345,7 +351,7 @@ impl Workbench {
             edit.instruction.trim()
         );
         let mut messages = vec![
-            Message::new(Role::System, t.ai_edit_system),
+            Message::new(Role::System, system),
             Message::new(Role::User, question),
         ];
         crate::ai::fit(&mut messages, provider.entry.prompt_limit);

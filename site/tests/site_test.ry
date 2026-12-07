@@ -960,3 +960,9 @@ test "the intro is remembered by a static script, allowed by the CSP"
   assert(not page.contains("<script>try") "no inline script the CSP would block")
   assert_eq(client.get("/static/js/intro.js").status 200)
 end
+
+test "the @ mentions, the project rules and the merge conflicts are in the news, in three languages"
+  assert(client.get("/").body.contains("Conflits de fusion résolus") "French")
+  assert(client.get("/en/").body.contains("@ in the assistant, and the project rules") "English")
+  assert(client.get("/es/").body.contains("Conflictos de fusión resueltos con un clic") "Spanish")
+end

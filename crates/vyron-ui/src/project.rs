@@ -117,6 +117,14 @@ impl Workbench {
         self.files.names.clone()
     }
 
+    /// The files of the project, listed if they were not yet.
+    pub(crate) fn want_project_files(&mut self) -> Option<Arc<Vec<String>>> {
+        if self.files.names.is_none() && self.files.job.is_none() {
+            self.list_project_files();
+        }
+        self.files.names.clone()
+    }
+
     /// Opens the palette for commands, files or a line; again, it closes.
     pub(crate) fn open_palette(&mut self, mode: Mode) {
         if self.palette.as_ref().is_some_and(|p| p.mode == mode) {
