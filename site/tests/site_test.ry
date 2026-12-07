@@ -1154,3 +1154,9 @@ test "the interactive rebase is in the news, in three languages"
   assert(client.get("/en/").body.contains("Interactive rebase") "English")
   assert(client.get("/es/").body.contains("Rebase interactivo") "Spanish")
 end
+
+test "comparing files is in the news, in three languages"
+  assert(client.get("/").body.contains("Comparer deux fichiers") "French")
+  assert(client.get("/en/").body.contains("Compare two files") "English")
+  assert(client.get("/es/").body.contains("Comparar dos archivos") "Spanish")
+end

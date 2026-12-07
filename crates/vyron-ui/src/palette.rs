@@ -108,6 +108,8 @@ pub enum Mode {
     Stashes,
     /// The last copies, to paste one.
     Clipboard,
+    /// The file to compare the document with.
+    CompareWith,
 }
 
 /// The state of the palette while it is open.

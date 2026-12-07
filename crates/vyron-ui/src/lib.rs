@@ -18,6 +18,7 @@ pub(crate) mod chrome;
 pub mod clipboard;
 pub mod code_playground;
 pub mod color_studio;
+pub mod compare;
 mod conflict;
 pub mod data_viewer;
 pub mod database_studio;

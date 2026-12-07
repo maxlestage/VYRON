@@ -155,6 +155,7 @@ pub const TOUR: &str = "\u{EBD5}";
 pub const RECORD: &str = "\u{EBA7}";
 pub const INSERT: &str = "\u{EC11}";
 pub const COPY: &str = "\u{EBCC}";
+pub const DIFF: &str = "\u{EAE1}";
 pub const STOP: &str = "\u{EAD7}";
 pub const DEBUG_CONTINUE: &str = "\u{EACF}";
 pub const DEBUG_PAUSE: &str = "\u{EAD1}";

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 225],
+    pub commands: [&'static str; 228],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -806,6 +806,42 @@ pub struct Strings {
     pub gh_summary_one: &'static str,
     /// Name of the menu of a commit in the rebase.
     pub rb_what: &'static str,
+    /// The title of the Compare window.
+    pub cmp_title: &'static str,
+    /// Under the title of Compare.
+    pub cmp_help: &'static str,
+    /// Swaps the two sides of Compare.
+    pub cmp_swap: &'static str,
+    /// Help of the swap button.
+    pub cmp_swap_help: &'static str,
+    /// When the two sides are the same.
+    pub cmp_same: &'static str,
+    /// When nothing is open to compare.
+    pub cmp_no_document: &'static str,
+    /// When the document was never saved.
+    pub cmp_never_saved: &'static str,
+    /// A file that cannot be compared.
+    pub cmp_unreadable: &'static str,
+    /// The saved side of a file.
+    pub cmp_saved: &'static str,
+    /// The edited side of a file.
+    pub cmp_edited: &'static str,
+    /// When nothing was copied.
+    pub cmp_no_copy: &'static str,
+    /// The copied side.
+    pub cmp_copy: &'static str,
+    /// The selected text of a file.
+    pub cmp_selection: &'static str,
+    /// A file kept to be compared.
+    pub cmp_picked: &'static str,
+    /// Explorer menu: keep a file to compare.
+    pub cmp_pick: &'static str,
+    /// Explorer menu: compare with the file kept.
+    pub cmp_with_picked: &'static str,
+    /// Explorer menu: compare the document being edited with this file.
+    pub cmp_with_active: &'static str,
+    /// The hint of the palette to compare with a file.
+    pub cmp_file_hint: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -5515,6 +5551,9 @@ pub static FR: Strings = Strings {
         "Git : mettre de côté (stash)",
         "Git : changements mis de côté…",
         "Git : historique du dépôt",
+        "Comparer avec la version enregistrée",
+        "Comparer avec le presse-papiers",
+        "Comparer avec un fichier…",
         "Extensions : Afficher les extensions",
         "Extensions : Installer depuis un dossier…",
         "Neovim : éditer avec Neovim (ou revenir)",
@@ -5979,6 +6018,24 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     op_conflict_one: "Un fichier en conflit (marqué !) : choisissez quoi garder dans l'éditeur, enregistrez, puis continuez.",
     gh_summary_one: "{} commits · {} branche",
     rb_what: "Que faire de {}",
+    cmp_title: "Comparer",
+    cmp_help: "Ce qui manque à droite est en rouge, ce qui s'y ajoute en vert.",
+    cmp_swap: "Inverser",
+    cmp_swap_help: "Mettre à gauche ce qui est à droite, et inversement.",
+    cmp_same: "Les deux sont identiques.",
+    cmp_no_document: "Ouvrez d'abord un fichier à comparer.",
+    cmp_never_saved: "Ce fichier n'a jamais été enregistré : rien à comparer sur le disque.",
+    cmp_unreadable: "Impossible de lire {} (absent, illisible ou trop gros).",
+    cmp_saved: "{} (enregistré)",
+    cmp_edited: "{} (modifié)",
+    cmp_no_copy: "Rien n'a encore été copié dans VYRON.",
+    cmp_copy: "Dernière copie",
+    cmp_selection: "Sélection de {}",
+    cmp_picked: "{} est choisi : faites un clic droit sur un autre fichier, puis « Comparer avec ».",
+    cmp_pick: "Choisir pour comparer",
+    cmp_with_picked: "Comparer avec {}",
+    cmp_with_active: "Comparer avec le fichier ouvert",
+    cmp_file_hint: "Fichier à comparer avec celui-ci…",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -8469,6 +8526,9 @@ pub static EN: Strings = Strings {
         "Git: Stash Changes",
         "Git: Stashes…",
         "Git: Repository History",
+        "Compare with Saved",
+        "Compare with Clipboard",
+        "Compare with File…",
         "Extensions: Show Extensions",
         "Extensions: Install from Folder…",
         "Neovim: Edit with Neovim (or Go Back)",
@@ -8933,6 +8993,24 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     op_conflict_one: "One file in conflict (marked !): choose what to keep in the editor, save, then continue.",
     gh_summary_one: "{} commits · {} branch",
     rb_what: "What to do with {}",
+    cmp_title: "Compare",
+    cmp_help: "What the right side lacks is in red, what it adds in green.",
+    cmp_swap: "Swap",
+    cmp_swap_help: "Put on the left what is on the right, and back.",
+    cmp_same: "Both are the same.",
+    cmp_no_document: "Open a file to compare first.",
+    cmp_never_saved: "This file was never saved: nothing on the disk to compare with.",
+    cmp_unreadable: "Cannot read {} (missing, unreadable or too large).",
+    cmp_saved: "{} (saved)",
+    cmp_edited: "{} (edited)",
+    cmp_no_copy: "Nothing was copied in VYRON yet.",
+    cmp_copy: "Last copy",
+    cmp_selection: "Selection of {}",
+    cmp_picked: "{} is chosen: right-click another file, then “Compare with”.",
+    cmp_pick: "Select for Compare",
+    cmp_with_picked: "Compare with {}",
+    cmp_with_active: "Compare with Open File",
+    cmp_file_hint: "File to compare with this one…",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11423,6 +11501,9 @@ pub static ES: Strings = Strings {
         "Git: apartar los cambios (stash)",
         "Git: cambios apartados…",
         "Git: historial del repositorio",
+        "Comparar con lo guardado",
+        "Comparar con el portapapeles",
+        "Comparar con un archivo…",
         "Extensiones: Mostrar las extensiones",
         "Extensiones: Instalar desde una carpeta…",
         "Neovim: editar con Neovim (o volver)",
@@ -11887,6 +11968,24 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     op_conflict_one: "Un archivo en conflicto (marcado con !): elige qué conservar en el editor, guarda y luego continúa.",
     gh_summary_one: "{} commits · {} rama",
     rb_what: "Qué hacer con {}",
+    cmp_title: "Comparar",
+    cmp_help: "Lo que le falta a la derecha está en rojo, lo que añade en verde.",
+    cmp_swap: "Invertir",
+    cmp_swap_help: "Poner a la izquierda lo que está a la derecha, y al revés.",
+    cmp_same: "Los dos son idénticos.",
+    cmp_no_document: "Abre primero un archivo que comparar.",
+    cmp_never_saved: "Este archivo nunca se ha guardado: no hay nada en el disco con qué comparar.",
+    cmp_unreadable: "No se puede leer {} (falta, es ilegible o demasiado grande).",
+    cmp_saved: "{} (guardado)",
+    cmp_edited: "{} (modificado)",
+    cmp_no_copy: "Todavía no se ha copiado nada en VYRON.",
+    cmp_copy: "Última copia",
+    cmp_selection: "Selección de {}",
+    cmp_picked: "{} está elegido: haz clic derecho en otro archivo y luego «Comparar con».",
+    cmp_pick: "Elegir para comparar",
+    cmp_with_picked: "Comparar con {}",
+    cmp_with_active: "Comparar con el archivo abierto",
+    cmp_file_hint: "Archivo que comparar con este…",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

@@ -400,6 +400,12 @@ pub enum CommandId {
     GitStashes,
     /// Shows the commits of every branch as a graph.
     ShowGitHistory,
+    /// Compares the document being edited with what is saved on the disk.
+    CompareWithSaved,
+    /// Compares the last copy with the document being edited, or with its selection.
+    CompareWithClipboard,
+    /// Compares the document being edited with another file of the project.
+    CompareWithFile,
     /// Shows the extensions in the left sidebar: those installed and the
     /// catalog.
     ShowExtensions,
@@ -494,7 +500,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 225] = [
+    pub const ALL: [CommandId; 228] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -677,6 +683,9 @@ impl CommandId {
         CommandId::GitStash,
         CommandId::GitStashes,
         CommandId::ShowGitHistory,
+        CommandId::CompareWithSaved,
+        CommandId::CompareWithClipboard,
+        CommandId::CompareWithFile,
         CommandId::ShowExtensions,
         CommandId::InstallExtension,
         CommandId::ToggleNeovim,
@@ -922,6 +931,9 @@ impl CommandId {
             CommandId::GitStash => "git.stash",
             CommandId::GitStashes => "git.stashes",
             CommandId::ShowGitHistory => "git.history",
+            CommandId::CompareWithSaved => "file.compare_saved",
+            CommandId::CompareWithClipboard => "file.compare_clipboard",
+            CommandId::CompareWithFile => "file.compare_file",
             CommandId::ShowExtensions => "extensions.show",
             CommandId::InstallExtension => "extensions.install_folder",
             CommandId::ToggleNeovim => "view.neovim",

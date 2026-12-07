@@ -227,6 +227,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::changelog_writer::window(wb, &ctx, t, &colors);
     crate::repo_weight::window(wb, &ctx, t, &colors);
     crate::git_history::window(wb, &ctx, t, &colors);
+    crate::compare::window(wb, &ctx, t, &colors);
     crate::port_monitor::window(wb, &ctx, t, &colors);
     crate::database_studio::window(wb, &ctx, t, &colors);
     crate::security_scanner::window(wb, &ctx, t, &colors);
@@ -1347,7 +1348,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             .sense(Sense::click()),
         );
         let root = tree.root();
-        r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true));
+        r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true, None));
     });
     ui.add_space(2.0);
     let active = match wb.nvim_file() {
@@ -1366,6 +1367,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 tree,
                 git: &wb.git,
                 active: active.as_deref(),
+                picked: wb.compare.picked.as_deref(),
                 expand: wb.settings.explorer.file_nesting.expand,
                 t,
                 colors,
@@ -1546,6 +1548,8 @@ struct TreeCtx<'a> {
     tree: &'a FileTree,
     git: &'a crate::git::GitState,
     active: Option<&'a Path>,
+    /// The file chosen in the explorer to be compared.
+    picked: Option<&'a Path>,
     expand: bool,
     t: &'a Strings,
     colors: &'a Palette,
@@ -1613,7 +1617,7 @@ fn entry_rows(
         } else {
             entry.path.parent().unwrap_or(&entry.path)
         };
-        if let Some(a) = crate::files::menu(ui, cx.t, &entry.path, dir, false) {
+        if let Some(a) = crate::files::menu(ui, cx.t, &entry.path, dir, false, cx.picked) {
             actions.push(TreeAction::File(a));
         }
     });
@@ -3965,7 +3969,7 @@ fn palette_items(
             };
             (vec![item], None)
         }
-        Mode::Files => {
+        Mode::Files | Mode::CompareWith => {
             let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
                 return (Vec::new(), Some(t.files_no_folder.to_owned()));
             };
@@ -4042,6 +4046,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Stash => t.git_stash_hint,
         Mode::Stashes => t.git_stashes_hint,
         Mode::Clipboard => t.clipboard_hint,
+        Mode::CompareWith => t.cmp_file_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -4240,6 +4245,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         keep = false;
         match choice {
             Choice::Command(command) => wb.queue.push(command),
+            Choice::File(path) if state.mode == Mode::CompareWith => wb.compare_files(None, path),
             Choice::File(path) => wb.open_path(path),
             Choice::Line(line, column) => {
                 if let Some(d) = wb.active_document_mut() {

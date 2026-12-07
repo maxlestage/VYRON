@@ -7185,3 +7185,69 @@ fn the_live_preview_serves_the_page_as_it_is_typed() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("stopped"), "{said}");
 }
+
+#[test]
+fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
+    let dir = temp("compare");
+    std::fs::write(dir.join("a.txt"), "one\ntwo\nthree\n").unwrap();
+    std::fs::write(dir.join("b.txt"), "one\n2\nthree\nfour\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("a.txt"));
+    settle(&mut h);
+
+    // Nothing changed yet: both sides are the same.
+    h.state_mut().run(CommandId::CompareWithSaved);
+    h.run();
+    h.get_by_label_contains("Both are the same.");
+    assert_eq!(h.state().compare.left_name, "a.txt (saved)");
+    // Edited, the window follows the document.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.select(4, 7);
+    doc.buffer.insert("TWO");
+    h.run();
+    assert_eq!(h.state().compare.counts, (1, 1));
+    h.get_by_label("+1");
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+    assert!(!h.state().compare.open);
+
+    // With another file, chosen in the palette.
+    h.state_mut().run(CommandId::CompareWithFile);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("b.txt".into()));
+    settle(&mut h);
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().compare.open);
+    assert_eq!(h.state().compare.right_name, "b.txt");
+    // The open document is compared as it is, not as saved.
+    assert_eq!(h.state().compare.counts, (2, 1));
+    h.get_by_role_and_label(Role::Button, "Swap").click();
+    h.run();
+    assert_eq!(h.state().compare.left_name, "b.txt");
+    assert_eq!(h.state().compare.counts, (1, 2));
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+
+    // With the last copy.
+    h.state_mut().clipboard.push("one\nTWO\nthree\n");
+    h.state_mut().run(CommandId::CompareWithClipboard);
+    h.run();
+    assert_eq!(h.state().compare.left_name, "Last copy");
+    h.get_by_label_contains("Both are the same.");
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+
+    // Two files chosen in the explorer, one after the other.
+    h.state_mut().compare_pick(dir.join("b.txt"));
+    h.run();
+    h.get_by_label_contains("b.txt is chosen");
+    h.state_mut().compare_pick(dir.join("a.txt"));
+    h.run();
+    assert_eq!(h.state().compare.left_name, "b.txt");
+    assert_eq!(h.state().compare.right_name, "a.txt");
+    assert!(h.state().compare.picked.is_none());
+}

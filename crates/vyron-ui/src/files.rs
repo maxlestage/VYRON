@@ -41,6 +41,10 @@ pub(crate) enum FileAction {
     Reveal(PathBuf),
     Terminal(PathBuf),
     Timeline(PathBuf),
+    /// Keep the file, or compare it with the one kept before.
+    Compare(PathBuf),
+    /// Compare the document being edited with this file.
+    CompareWithActive(PathBuf),
 }
 
 /// The menu of a row of the explorer: `path` is the file or the folder,
@@ -51,6 +55,7 @@ pub(crate) fn menu(
     path: &Path,
     dir: &Path,
     is_root: bool,
+    picked: Option<&Path>,
 ) -> Option<FileAction> {
     let mut chosen = None;
     let mut item = |ui: &mut egui::Ui, label: &str, action: FileAction| {
@@ -73,6 +78,23 @@ pub(crate) fn menu(
             ui,
             t.command(vyron_core::CommandId::ShowTimeline),
             FileAction::Timeline(path.to_path_buf()),
+        );
+        ui.separator();
+        let label = match picked {
+            Some(first) if first != path => {
+                let name = first
+                    .file_name()
+                    .map(|n| n.to_string_lossy())
+                    .unwrap_or_default();
+                fill(t.cmp_with_picked, &[&name])
+            }
+            _ => t.cmp_pick.to_owned(),
+        };
+        item(ui, &label, FileAction::Compare(path.to_path_buf()));
+        item(
+            ui,
+            t.cmp_with_active,
+            FileAction::CompareWithActive(path.to_path_buf()),
         );
     }
     ui.separator();
@@ -137,6 +159,8 @@ impl Workbench {
             }
             FileAction::Terminal(dir) => self.terminal_new_in(dir),
             FileAction::Timeline(path) => self.show_timeline_of(path),
+            FileAction::Compare(path) => self.compare_pick(path),
+            FileAction::CompareWithActive(path) => self.compare_files(None, path),
         }
     }
 

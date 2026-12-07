@@ -196,7 +196,12 @@ const TOPICS: &[Topic] = &[
         icon: icons::HISTORY,
         title: |t| t.gt_timeline,
         intro: |t| t.gi_timeline,
-        commands: &[C::ShowTimeline],
+        commands: &[
+            C::ShowTimeline,
+            C::CompareWithSaved,
+            C::CompareWithClipboard,
+            C::CompareWithFile,
+        ],
     },
     Topic {
         icon: icons::SHIELD,

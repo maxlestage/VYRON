@@ -131,7 +131,7 @@ impl Workbench {
             self.palette = None;
             return;
         }
-        if mode == Mode::Files {
+        if matches!(mode, Mode::Files | Mode::CompareWith) {
             self.list_project_files();
         }
         self.palette = Some(PaletteState {

@@ -276,6 +276,8 @@ pub struct Workbench {
     pub repo_weight: crate::repo_weight::RepoWeightState,
     /// Git History: the commits of every branch, as a graph.
     pub git_history: crate::git_history::GitHistoryState,
+    /// The Compare window.
+    pub compare: crate::compare::CompareState,
     /// Port Monitor: the ports listening and their processes.
     pub port_monitor: crate::port_monitor::PortMonitorState,
     /// Database Studio: the databases of the project.
@@ -466,6 +468,7 @@ impl Workbench {
             changelog: Default::default(),
             repo_weight: Default::default(),
             git_history: Default::default(),
+            compare: Default::default(),
             port_monitor: Default::default(),
             database: Default::default(),
             security: Default::default(),
@@ -1501,6 +1504,9 @@ impl Workbench {
             CommandId::GitStash => self.git_stash_ask(),
             CommandId::GitStashes => self.git_stash_list(),
             CommandId::ShowGitHistory => self.show_git_history(),
+            CommandId::CompareWithSaved => self.compare_with_saved(),
+            CommandId::CompareWithClipboard => self.compare_with_clipboard(),
+            CommandId::CompareWithFile => self.compare_with_file(),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),
