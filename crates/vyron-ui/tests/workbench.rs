@@ -1341,6 +1341,14 @@ fn the_history_shows_branches_and_acts_on_a_commit() {
     if git(&["init", "-q", "-b", "main"]).is_none() {
         return; // No git here.
     }
+    // The commits VYRON makes need a name, on machines with none set.
+    for (key, value) in [
+        ("user.name", "Nora Petit"),
+        ("user.email", "nora@example.com"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(&["config", key, value]).unwrap();
+    }
     std::fs::write(dir.join("a.txt"), "one\n").unwrap();
     git(&["add", "-A"]).unwrap();
     git(&["commit", "-q", "-m", "first"]).unwrap();
