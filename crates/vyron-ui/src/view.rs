@@ -2182,6 +2182,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::git::update_blame(doc, blame, t);
     crate::lsp::before_editor(wb, &mut left, index);
     crate::inline::before_editor(wb, &mut left, index);
+    crate::emmet::before_editor(wb, &mut left, index, options.pane);
     let mut options = options;
     options.debug_line = wb.debug.line_in(&wb.docs[index]);
     let doc = &mut wb.docs[index];
@@ -2267,6 +2268,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     }
     crate::git::update_hunks(&mut wb.docs[other]);
     crate::lsp::before_editor(wb, &mut side, other);
+    crate::emmet::before_editor(wb, &mut side, other, options.pane);
     options.debug_line = wb.debug.line_in(&wb.docs[other]);
     let doc = &mut wb.docs[other];
     let label = doc.title();
@@ -4477,6 +4479,9 @@ fn settings_rows(
         "editor.auto_close",
         |ui| toggle(ui, &mut d.editor.auto_close, colors, t.l_auto_close),
     );
+    rows.row(ui, C::Editor, t.l_emmet, t.d_emmet, "editor.emmet", |ui| {
+        toggle(ui, &mut d.editor.emmet, colors, t.l_emmet)
+    });
     rows.row(
         ui,
         C::Editor,

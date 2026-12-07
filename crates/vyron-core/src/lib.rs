@@ -9,6 +9,7 @@
 //! - [`log`]: the log of the application, shown in the Output panel.
 
 pub mod command;
+pub mod emmet;
 pub mod i18n;
 pub mod json;
 pub mod language;

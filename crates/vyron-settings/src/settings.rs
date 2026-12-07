@@ -107,6 +107,8 @@ pub struct EditorSettings {
     pub highlight_occurrences: bool,
     /// Brackets and quotes close by themselves.
     pub auto_close: bool,
+    /// An Emmet abbreviation before the caret becomes HTML or CSS on Tab.
+    pub emmet: bool,
     /// The errors and warnings of the language server are written at the
     /// end of their line.
     pub inline_problems: bool,
@@ -144,6 +146,7 @@ impl Default for EditorSettings {
             match_brackets: true,
             highlight_occurrences: true,
             auto_close: true,
+            emmet: true,
             inline_problems: true,
             inline_blame: true,
             sticky_scroll: true,

@@ -463,7 +463,7 @@ impl Buffer {
     }
 
     /// One level of indentation.
-    fn indent_unit(&self) -> String {
+    pub fn indent_unit(&self) -> String {
         if self.indent.insert_spaces {
             " ".repeat(self.indent.tab_size.max(1))
         } else {

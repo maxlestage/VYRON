@@ -6020,3 +6020,57 @@ fn security_toolkit_finds_attack_traces_in_logs() {
     h.run();
     assert!(!h.state().security_toolkit.open);
 }
+
+#[test]
+fn tab_after_an_emmet_abbreviation_writes_the_html_and_undoes_in_one_step() {
+    let dir = temp("emmet");
+    let file = dir.join("index.html");
+    std::fs::write(&file, "<body>\n</body>\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(0, 6);
+        doc.buffer.set_caret(at, false);
+    }
+    h.run();
+    h.event(Event::Text("ul>li.item$*2".into()));
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    let unit = " ".repeat(4);
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        format!(
+            "<body><ul>\n{unit}<li class=\"item1\"></li>\n{unit}<li class=\"item2\"></li>\n</ul>\n</body>\n"
+        )
+    );
+    // The caret is in the first element.
+    let doc = h.state().active_document().unwrap();
+    let (line, column) = doc.buffer.caret_position();
+    assert_eq!(
+        (line, column),
+        (1, unit.len() + "<li class=\"item1\">".len())
+    );
+    // One undo brings the abbreviation back.
+    h.state_mut().active_document_mut().unwrap().buffer.undo();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "<body>ul>li.item$*2\n</body>\n"
+    );
+    // A plain word stays, and Tab indents as before.
+    h.state_mut().change_settings(|s| s.editor.emmet = false);
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    assert!(
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .contains("ul>li.item$*2")
+    );
+}
