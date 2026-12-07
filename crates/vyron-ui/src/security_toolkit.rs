@@ -23,7 +23,7 @@ use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_insight::toolkit::{
-    self, Finding, Level, dns, hashes, passwords, ports, subdomains, tls,
+    self, Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls,
 };
 
 /// The tabs.
@@ -42,6 +42,10 @@ pub enum Tab {
     Passwords,
     /// Hashes and checksums.
     Hashes,
+    /// The headers of an e-mail.
+    Mail,
+    /// Keys and certificates.
+    Keys,
 }
 
 /// The names found under a domain, and their addresses.
@@ -92,6 +96,15 @@ pub struct ToolkitState {
     pub expected: String,
     /// The text whose checksums are computed.
     pub sum_text: String,
+    /// The headers of an e-mail, pasted.
+    pub mail: String,
+    /// What they say, once read.
+    pub headers: Option<mail::Headers>,
+    /// Keys and certificates, pasted or opened: cleared when the window
+    /// closes, as they may hold a private key.
+    pub keys: String,
+    /// The blocks found in them.
+    pub key_items: Vec<keys::Item>,
     /// What the model answers.
     pub ai: Option<AiJob>,
     focus: bool,
@@ -125,6 +138,10 @@ impl Default for ToolkitState {
             sums: None,
             expected: String::new(),
             sum_text: String::new(),
+            mail: String::new(),
+            headers: None,
+            keys: String::new(),
+            key_items: Vec::new(),
             ai: None,
             focus: false,
             scan: None,
@@ -186,6 +203,12 @@ impl ToolkitState {
                 Some(Ok(d)) => dns::findings(d),
                 _ => Vec::new(),
             },
+            Tab::Mail => self
+                .headers
+                .as_ref()
+                .map(mail::findings)
+                .unwrap_or_default(),
+            Tab::Keys => keys::findings(&self.key_items, now()),
             _ => Vec::new(),
         }
     }
@@ -243,6 +266,20 @@ pub fn texts(t: &Strings, id: &str) -> (&'static str, &'static str) {
         "caa_ok" => (t.tk_caa_ok, ""),
         "dnssec_ok" => (t.tk_dnssec_ok, ""),
         "dnssec_off" => (t.tk_dnssec_off, t.tk_dnsseca_off),
+        "mail_spf_fail" => (t.tk_mail_spf_fail, t.tk_maila_spf_fail),
+        "mail_dkim_fail" => (t.tk_mail_dkim_fail, t.tk_maila_dkim_fail),
+        "mail_dmarc_fail" => (t.tk_mail_dmarc_fail, t.tk_maila_dmarc_fail),
+        "mail_auth_missing" => (t.tk_mail_auth_missing, t.tk_maila_auth_missing),
+        "mail_auth_ok" => (t.tk_mail_auth_ok, ""),
+        "mail_dkim_other" => (t.tk_mail_dkim_other, t.tk_maila_dkim_other),
+        "mail_reply_to" => (t.tk_mail_reply_to, t.tk_maila_reply_to),
+        "mail_return_path" => (t.tk_mail_return_path, t.tk_maila_return_path),
+        "mail_display_name" => (t.tk_mail_display_name, t.tk_maila_display_name),
+        "mail_lookalike" => (t.tk_mail_lookalike, t.tk_maila_lookalike),
+        "mail_delay" => (t.tk_mail_delay, t.tk_maila_delay),
+        "key_private" => (t.tk_key_private, t.tk_keya_private),
+        "key_private_protected" => (t.tk_key_private_protected, t.tk_keya_private_protected),
+        "key_weak" => (t.tk_key_weak, t.tk_keya_weak),
         _ => ("", ""),
     }
 }
@@ -388,6 +425,57 @@ pub fn report(s: &ToolkitState, t: &Strings) -> String {
                 }
             }
         }
+        Tab::Mail => {
+            out.push_str(&format!("# {}\n\n", t.tk_tab_mail));
+            if let Some(h) = &s.headers {
+                out.push_str(&format!(
+                    "- {}: {} <{}>\n",
+                    t.tk_mail_from, h.from_name, h.from
+                ));
+                if let Some(a) = &h.reply_to {
+                    out.push_str(&format!("- {}: {a}\n", t.tk_mail_reply));
+                }
+                if let Some(a) = &h.return_path {
+                    out.push_str(&format!("- {}: {a}\n", t.tk_mail_bounce));
+                }
+                out.push_str(&format!("- {}: {}\n", t.tk_mail_subject, h.subject));
+                for (k, v) in [("SPF", &h.spf), ("DKIM", &h.dkim), ("DMARC", &h.dmarc)] {
+                    out.push_str(&format!("- {k}: {}\n", v.as_deref().unwrap_or("?")));
+                }
+                if !h.signed_by.is_empty() {
+                    out.push_str(&format!(
+                        "- {}: {}\n",
+                        t.tk_mail_signed,
+                        h.signed_by.join(", ")
+                    ));
+                }
+                out.push_str(&format!("\n## {}\n\n", t.tk_mail_route));
+                for (i, hop) in h.hops.iter().enumerate() {
+                    out.push_str(&format!(
+                        "{}. {} {} → {}{}\n",
+                        i + 1,
+                        hop.from,
+                        hop.ip
+                            .as_deref()
+                            .map(|a| format!("[{a}]"))
+                            .unwrap_or_default(),
+                        hop.by,
+                        hop.delay.map(|d| format!(" (+{d} s)")).unwrap_or_default()
+                    ));
+                }
+            }
+        }
+        Tab::Keys => {
+            // What each block is, never its content.
+            out.push_str(&format!("# {}\n\n", t.tk_tab_keys));
+            for item in &s.key_items {
+                out.push_str(&format!(
+                    "- #{} {}\n",
+                    item.index,
+                    key_summary(t, &item.kind)
+                ));
+            }
+        }
         Tab::Passwords | Tab::Hashes => {}
     }
     let findings = s.findings();
@@ -405,6 +493,37 @@ pub fn report(s: &ToolkitState, t: &Strings) -> String {
         }
     }
     out
+}
+
+/// What a block is, in a line: never what it holds.
+pub fn key_summary(t: &Strings, kind: &keys::Kind) -> String {
+    match kind {
+        keys::Kind::Certificate(c) => {
+            let until = jiff::Timestamp::from_second(c.not_after)
+                .map(|ts| ts.strftime("%Y-%m-%d").to_string())
+                .unwrap_or_default();
+            format!(
+                "{} — {} · {} {} · {} · {}",
+                t.tk_keys_certificate,
+                c.subject,
+                c.key,
+                c.bits,
+                c.signature,
+                fill(t.tk_keys_until, &[&until])
+            )
+        }
+        keys::Kind::Request => t.tk_keys_request.to_owned(),
+        keys::Kind::PublicKey(a, bits) => format!("{} — {a} {bits}", t.tk_keys_public),
+        keys::Kind::PrivateKey { label, .. } => format!("{} — {label}", t.tk_keys_private),
+        keys::Kind::SshPublic {
+            algorithm,
+            bits,
+            comment,
+        } => format!("{} — {algorithm} {bits} {comment}", t.tk_keys_ssh)
+            .trim_end()
+            .to_owned(),
+        keys::Kind::Other(label) => format!("{} — {label}", t.tk_keys_other),
+    }
 }
 
 fn spawn<T: Send + 'static>(
@@ -438,6 +557,7 @@ struct Asked {
     to_editor: bool,
     report: bool,
     file: bool,
+    keys_file: bool,
     copy: Option<String>,
 }
 
@@ -595,6 +715,25 @@ impl Workbench {
         }
     }
 
+    fn open_keys_file(&mut self) {
+        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let Some(path) = self.dialogs.open_file(folder.as_deref()) else {
+            return;
+        };
+        match std::fs::read(&path) {
+            Ok(bytes) => {
+                let s = &mut self.security_toolkit;
+                s.keys = keys::as_text(&bytes);
+                s.key_items = keys::parse(&s.keys);
+                s.ai = None;
+            }
+            Err(e) => self.say(
+                vyron_core::log::Level::Error,
+                format!("{}: {e}", path.display()),
+            ),
+        }
+    }
+
     /// Takes what the tools found, and what the model answers.
     pub(crate) fn security_toolkit_poll(&mut self) {
         let s = &mut self.security_toolkit;
@@ -681,10 +820,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     (Tab::Subdomains, t.tk_tab_subdomains),
                     (Tab::Passwords, t.tk_tab_passwords),
                     (Tab::Hashes, t.tk_tab_hashes),
+                    (Tab::Mail, t.tk_tab_mail),
+                    (Tab::Keys, t.tk_tab_keys),
                 ] {
                     if ui.selectable_label(state.tab == tab, label).clicked() && state.tab != tab {
                         state.tab = tab;
                         state.ai = None;
+                        state.focus = true;
                     }
                 }
             });
@@ -696,6 +838,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 Tab::Subdomains => names_tab(ui, state, t, colors, &mut asked),
                 Tab::Passwords => passwords_tab(ui, state, t, colors, &mut asked),
                 Tab::Hashes => hashes_tab(ui, state, t, colors, &mut asked),
+                Tab::Mail => mail_tab(ui, state, t, colors, &mut asked),
+                Tab::Keys => keys_tab(ui, state, t, colors, &mut asked),
             }
         },
     );
@@ -722,6 +866,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     if asked.file {
         wb.checksum_file();
     }
+    if asked.keys_file {
+        wb.open_keys_file();
+    }
     if asked.ai {
         wb.ask_toolkit_ai();
     }
@@ -747,6 +894,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         // The password is not kept once the window is closed.
         s.password.clear();
         s.pwned = None;
+        // Nor the keys, which may be private.
+        s.keys.clear();
+        s.key_items.clear();
         if let Some(job) = &mut s.ai {
             job.stop();
         }
@@ -1463,4 +1613,205 @@ fn hashes_tab(
             }
         }
     }
+}
+
+/// A pasted text, in a box that grows with it.
+fn paste_box(ui: &mut Ui, text: &mut String, hint: &str, focus: bool) -> bool {
+    let r = ScrollArea::vertical()
+        .id_salt(hint)
+        .max_height(170.0)
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(text)
+                    .hint_text(hint)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(6)
+                    .desired_width(f32::INFINITY),
+            )
+        })
+        .inner;
+    if focus {
+        r.request_focus();
+    }
+    r.changed()
+}
+
+fn mail_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_mail_intro, colors);
+    let focus = std::mem::take(&mut s.focus);
+    if paste_box(ui, &mut s.mail, t.tk_mail_hint, focus) {
+        s.headers = mail::parse(&s.mail);
+        s.ai = None;
+    }
+    if s.mail.trim().is_empty() {
+        return;
+    }
+    let Some(h) = &s.headers else {
+        ui.label(RichText::new(t.tk_mail_none).color(colors.warning));
+        return;
+    };
+    ui.add_space(6.0);
+    ScrollArea::vertical()
+        .id_salt("vyron-toolkit-mail")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            egui::Grid::new("vyron-toolkit-mail-grid")
+                .num_columns(2)
+                .spacing([12.0, 3.0])
+                .show(ui, |ui| {
+                    let from = if h.from_name.is_empty() {
+                        h.from.clone()
+                    } else {
+                        format!("{} <{}>", h.from_name, h.from)
+                    };
+                    for (k, v) in [
+                        (t.tk_mail_from, Some(from)),
+                        (t.tk_mail_reply, h.reply_to.clone()),
+                        (t.tk_mail_bounce, h.return_path.clone()),
+                        (t.tk_mail_subject, Some(h.subject.clone())),
+                        (
+                            t.tk_mail_signed,
+                            (!h.signed_by.is_empty()).then(|| h.signed_by.join(", ")),
+                        ),
+                    ] {
+                        if let Some(v) = v {
+                            ui.label(RichText::new(k).strong());
+                            ui.add(egui::Label::new(RichText::new(v).monospace()).truncate());
+                            ui.end_row();
+                        }
+                    }
+                });
+            ui.horizontal_wrapped(|ui| {
+                for (k, v) in [("SPF", &h.spf), ("DKIM", &h.dkim), ("DMARC", &h.dmarc)] {
+                    let (text, color) = match v.as_deref() {
+                        Some("pass") => ("pass", colors.success),
+                        Some(r @ ("fail" | "softfail" | "permerror")) => (r, colors.error),
+                        Some(r) => (r, colors.warning),
+                        None => ("?", colors.text_muted),
+                    };
+                    chip(ui, &format!("{k}: {text}"), color, colors);
+                }
+            });
+            if !h.hops.is_empty() {
+                ui.add_space(6.0);
+                ui.label(RichText::new(t.tk_mail_route).strong());
+                for (i, hop) in h.hops.iter().enumerate() {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(RichText::new(format!("{}.", i + 1)).color(colors.text_muted));
+                        ui.label(RichText::new(&hop.from).monospace());
+                        if let Some(ip) = &hop.ip {
+                            ui.label(
+                                RichText::new(format!("[{ip}]"))
+                                    .monospace()
+                                    .color(colors.text_muted),
+                            );
+                        }
+                        ui.label("→");
+                        ui.label(RichText::new(&hop.by).monospace());
+                        if let Some(d) = hop.delay {
+                            let color = if d > 3600 {
+                                colors.warning
+                            } else {
+                                colors.text_muted
+                            };
+                            ui.label(RichText::new(format!("+{d} s")).color(color));
+                        }
+                    });
+                }
+            }
+            ui.add_space(6.0);
+            findings_list(ui, &s.findings(), t, colors);
+            ai_row(ui, s, true, t, colors, asked);
+        });
+}
+
+fn keys_tab(
+    ui: &mut Ui,
+    s: &mut ToolkitState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    intro(ui, t.tk_keys_intro, colors);
+    if ui
+        .button(format!("{}  {}", crate::icons::FOLDER, t.tk_choose_file))
+        .clicked()
+    {
+        asked.keys_file = true;
+    }
+    let focus = std::mem::take(&mut s.focus);
+    if paste_box(ui, &mut s.keys, t.tk_keys_hint, focus) {
+        s.key_items = keys::parse(&s.keys);
+        s.ai = None;
+    }
+    if s.keys.trim().is_empty() {
+        return;
+    }
+    if s.key_items.is_empty() {
+        ui.label(RichText::new(t.tk_keys_none).color(colors.warning));
+        return;
+    }
+    ui.add_space(6.0);
+    ScrollArea::vertical()
+        .id_salt("vyron-toolkit-keys")
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for item in &s.key_items {
+                Frame::new()
+                    .fill(mix(colors.background, colors.accent, 0.04))
+                    .corner_radius(6)
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(format!(
+                                    "#{} {}",
+                                    item.index,
+                                    key_summary(t, &item.kind)
+                                ))
+                                .strong(),
+                            )
+                            .wrap(),
+                        );
+                        if let keys::Kind::Certificate(c) = &item.kind {
+                            if !c.names.is_empty() {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(format!(
+                                            "{}: {}",
+                                            t.tk_keys_names,
+                                            c.names.join(", ")
+                                        ))
+                                        .size(11.0)
+                                        .color(colors.text_muted),
+                                    )
+                                    .wrap(),
+                                );
+                            }
+                            ui.label(
+                                RichText::new(fill(t.tk_issued_by, &[&c.issuer]))
+                                    .size(11.0)
+                                    .color(colors.text_muted),
+                            );
+                            ui.label(
+                                RichText::new(&c.sha256)
+                                    .monospace()
+                                    .size(10.0)
+                                    .color(colors.text_muted),
+                            );
+                        }
+                    });
+                ui.add_space(3.0);
+            }
+            ui.add_space(6.0);
+            findings_list(ui, &s.findings(), t, colors);
+            ai_row(ui, s, true, t, colors, asked);
+        });
 }

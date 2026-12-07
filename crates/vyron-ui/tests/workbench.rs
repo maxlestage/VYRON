@@ -5797,3 +5797,58 @@ fn the_language_and_the_model_are_chosen_at_first_sight() {
     h.run();
     assert_eq!(h.state().settings().locale(), Locale::Es);
 }
+
+#[test]
+fn security_toolkit_reads_mail_headers_and_keys() {
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    // A doubtful e-mail, pasted as the mail app shows it.
+    h.get_by_label("E-mail headers").click();
+    h.run();
+    h.event(Event::Paste(
+        "Received: from mx.bank-secure.example (mx.bank-secure.example [203.0.113.9])\n\
+         \tby mx.example.org; Tue, 3 Nov 2026 10:00:40 +0100\n\
+         Authentication-Results: mx.example.org; spf=softfail; dkim=none; dmarc=fail\n\
+         From: \"support@bank.example\" <alert@bank-secure.example>\n\
+         Reply-To: pay@other.example\n\
+         Subject: Urgent\n\
+         Date: Tue, 3 Nov 2026 10:00:30 +0100\n"
+            .into(),
+    ));
+    h.run();
+    let headers = h.state().security_toolkit.headers.clone().expect("read");
+    assert_eq!(headers.from, "alert@bank-secure.example");
+    assert_eq!(headers.hops.len(), 1);
+    h.get_by_label("The route of the message");
+    h.get_by_label("The name shown imitates another address");
+    h.get_by_label("Replies go to another domain");
+    h.get_by_label("DMARC did not pass: the sender shown is not proven");
+    h.get_by_label("DMARC: fail");
+    h.get_by_label("+10 s");
+    let report =
+        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+    assert!(report.contains("pay@other.example"), "{report}");
+
+    // A key without a passphrase: flagged, and forgotten on closing.
+    h.get_by_label("Keys & certificates").click();
+    h.run();
+    let label = ["OPENSSH", "PRIVATE", "KEY"].join(" ");
+    // "openssh-key-v1", then the cipher: "none".
+    let body = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=";
+    h.event(Event::Paste(format!(
+        "-----BEGIN {label}-----\n{body}\n-----END {label}-----\n"
+    )));
+    h.run();
+    assert_eq!(h.state().security_toolkit.key_items.len(), 1);
+    h.get_by_label("A private key without a passphrase");
+    let report =
+        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+    assert!(!report.contains(body), "the key itself is never sent");
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().security_toolkit.keys.is_empty());
+    assert!(h.state().security_toolkit.key_items.is_empty());
+}

@@ -6,7 +6,9 @@
 //! what else it exposes (DNSSEC, CAA), the names under it that public
 //! certificate logs give away, how strong a password is and whether it
 //! has leaked (without it ever leaving the computer), what kind of hash a
-//! string is and the checksums of a file.
+//! string is and the checksums of a file, whether an e-mail is what it
+//! says (its headers), and what a key or certificate is and whether a
+//! private key lies unprotected.
 //!
 //! Nothing here attacks: there are no exploits, no password cracking, no
 //! payloads. Active checks (the ports) are for targets of one's own or
@@ -15,6 +17,8 @@
 
 pub mod dns;
 pub mod hashes;
+pub mod keys;
+pub mod mail;
 pub mod passwords;
 pub mod ports;
 pub mod subdomains;
@@ -143,7 +147,7 @@ pub fn valid_host(host: &str) -> bool {
 }
 
 /// Every finding, by its id.
-pub const IDS: [&str; 42] = [
+pub const IDS: [&str; 56] = [
     "p_telnet",
     "p_ftp",
     "p_smb",
@@ -186,6 +190,20 @@ pub const IDS: [&str; 42] = [
     "caa_ok",
     "dnssec_ok",
     "dnssec_off",
+    "mail_spf_fail",
+    "mail_dkim_fail",
+    "mail_dmarc_fail",
+    "mail_auth_missing",
+    "mail_auth_ok",
+    "mail_dkim_other",
+    "mail_reply_to",
+    "mail_return_path",
+    "mail_display_name",
+    "mail_lookalike",
+    "mail_delay",
+    "key_private",
+    "key_private_protected",
+    "key_weak",
 ];
 
 /// Every way a password is weakened, by its id.
