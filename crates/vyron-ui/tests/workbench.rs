@@ -6578,3 +6578,43 @@ fn names_change_case_and_indentation_turns_into_tabs() {
     assert_eq!(doc.buffer.text(), "fn main() {\n\tlet totalPrice = 1;\n}\n");
     assert!(!doc.buffer.indent.insert_spaces);
 }
+
+#[test]
+fn columns_line_ends_and_numbers_from_the_keyboard() {
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("New File").click();
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("let a = 1;\nlet b = 2;\nlet c = 3;");
+    let at = doc.buffer.position_at(0, 8);
+    doc.buffer.set_caret(at, false);
+    // Two lines down, one column right: the three numbers.
+    let all = Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT;
+    h.key_press_modifiers(all, Key::ArrowDown);
+    h.key_press_modifiers(all, Key::ArrowDown);
+    h.key_press_modifiers(all, Key::ArrowRight);
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.caret_count(), 3);
+    assert_eq!(doc.buffer.selected_text(), "3");
+    // Ten times up, once down, at the three carets.
+    for _ in 0..10 {
+        h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Equals);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Minus);
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "let a = 10;\nlet b = 11;\nlet c = 12;"
+    );
+    // The whole text, then a caret at the end of each line.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.key_press_modifiers(Modifiers::SHIFT | Modifiers::ALT, Key::I);
+    h.run();
+    h.event(Event::Text(" // n".into()));
+    h.run();
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "let a = 10; // n\nlet b = 11; // n\nlet c = 12; // n"
+    );
+}

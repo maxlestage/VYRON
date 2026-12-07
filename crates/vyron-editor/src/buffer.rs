@@ -207,6 +207,18 @@ pub struct Buffer {
     /// The selections grown one step at a time, each with the one before
     /// it: to shrink back.
     grown: Vec<(Selection, Vec<Selection>, Selection)>,
+    /// The selection in columns made from the keyboard, while it holds.
+    column_box: Option<ColumnBox>,
+}
+
+/// A selection in columns made from the keyboard: its corners (line and
+/// column), and what it gave, to know it is still the one on screen.
+#[derive(Debug, Clone)]
+struct ColumnBox {
+    anchor: (usize, usize),
+    head: (usize, usize),
+    gave: Vec<Selection>,
+    version: u64,
 }
 
 impl Default for Buffer {
@@ -232,6 +244,7 @@ impl Buffer {
             saved_version: 0,
             indent: Indent::default(),
             grown: Vec::new(),
+            column_box: None,
         }
     }
 
@@ -1577,7 +1590,96 @@ impl Buffer {
         self.set_tagged(all);
     }
 
+    /// Mod+Shift+Alt+arrows: grows or shrinks a selection in columns from
+    /// the main caret, one line or one column at a time.
+    pub fn column_select(&mut self, lines: isize, columns: isize) {
+        let held = self
+            .column_box
+            .take()
+            .filter(|b| b.version == self.version && b.gave == self.selections());
+        let (anchor, head) = match held {
+            Some(b) => (b.anchor, b.head),
+            None => (
+                self.position_of(self.selection.anchor),
+                self.position_of(self.selection.head),
+            ),
+        };
+        let last = self.rope.len_lines() - 1;
+        let line = head.0.saturating_add_signed(lines).min(last);
+        // No further right than the longest line of the box.
+        let (top, bottom) = (anchor.0.min(line), anchor.0.max(line));
+        let widest = (top..=bottom)
+            .map(|l| self.rope.line_len(l))
+            .max()
+            .unwrap_or(0)
+            .max(anchor.1);
+        let head = (line, head.1.saturating_add_signed(columns).min(widest));
+        self.select_columns(anchor, head);
+        self.column_box = Some(ColumnBox {
+            anchor,
+            head,
+            gave: self.selections(),
+            version: self.version,
+        });
+    }
+
+    /// Shift+Alt+I: a caret at the end of each line of the selections.
+    /// Returns how many carets there are then.
+    pub fn carets_at_line_ends(&mut self) -> usize {
+        let mut all = Vec::new();
+        for (s, main) in self.tagged() {
+            let (first, last) = self.lines_of(s);
+            for line in first..=last {
+                let end = self.position_at(line, usize::MAX);
+                all.push((Selection::caret(end), main && line == last));
+            }
+        }
+        self.extra.clear();
+        self.preferred_column = None;
+        self.last = Kind::Other;
+        self.set_tagged(all);
+        self.caret_count()
+    }
+
     // ── Edits, at every caret ───────────────────────────────────────────
+
+    /// Adds `by` to the number at each caret, or to the next one on its
+    /// line: `9` becomes `10`, `-1` becomes `0`, `007` becomes `008`.
+    /// Returns whether a number changed.
+    pub fn step_numbers(&mut self, by: i64) -> bool {
+        let mut changed = false;
+        self.each(false, |b, _| changed |= b.step_number_one(by));
+        changed
+    }
+
+    fn step_number_one(&mut self, by: i64) -> bool {
+        let at = self.selection.range().start;
+        let line = self.rope.char_to_line(at);
+        let start = self.rope.line_to_char(line);
+        let text: Vec<char> = self.rope.line(line).chars().collect();
+        let Some((from, to)) = number_near(&text, at - start) else {
+            return false;
+        };
+        let old: String = text[from..to].iter().collect();
+        let Some(new) = stepped(&old, by) else {
+            return false;
+        };
+        self.remember(Kind::Other);
+        let (from, to) = (start + from, start + to);
+        self.rope.remove(from, to);
+        self.rope.insert(from, &new);
+        let end = from + new.chars().count();
+        self.selection = if self.selection.is_empty() {
+            Selection::caret(end)
+        } else {
+            Selection {
+                anchor: from,
+                head: end,
+            }
+        };
+        self.preferred_column = None;
+        true
+    }
 
     /// Types text: it takes the place of each selection.
     pub fn insert(&mut self, text: &str) {
@@ -2033,6 +2135,52 @@ fn join_words(words: &[String], sep: &str, capitals: bool, first_too: bool) -> S
 
 /// Each name of a text written again by `join`, from its words; the
 /// underscores around a name (`_private`, `__init__`) and all else stay.
+/// The number at `at` in a line (or just before it, or the first after
+/// it), with its sign: where it starts and ends.
+fn number_near(line: &[char], at: usize) -> Option<(usize, usize)> {
+    let digit = |i: usize| line.get(i).is_some_and(char::is_ascii_digit);
+    let mut from = if digit(at) {
+        at
+    } else if at > 0 && digit(at - 1) {
+        at - 1
+    } else {
+        (at..line.len()).find(|&i| digit(i))?
+    };
+    while from > 0 && digit(from - 1) {
+        from -= 1;
+    }
+    let mut to = from;
+    while digit(to) {
+        to += 1;
+    }
+    // `-1` and `= -1`, but not the `-` of `a-1` or of `f(x)-1`.
+    if from > 0 && line[from - 1] == '-' {
+        let before = from.checked_sub(2).map(|i| line[i]);
+        if !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | ')' | ']')) {
+            from -= 1;
+        }
+    }
+    Some((from, to))
+}
+
+/// A number plus `by`, as wide as it was when it starts with zeros.
+fn stepped(old: &str, by: i64) -> Option<String> {
+    let (negative, digits) = match old.strip_prefix('-') {
+        Some(d) => (true, d),
+        None => (false, old),
+    };
+    let value: i128 = digits.parse().ok()?;
+    let value = if negative { -value } else { value };
+    let new = value.checked_add(i128::from(by))?;
+    let width = if digits.len() > 1 && digits.starts_with('0') {
+        digits.len()
+    } else {
+        0
+    };
+    let sign = if new < 0 { "-" } else { "" };
+    Some(format!("{sign}{:0width$}", new.unsigned_abs()))
+}
+
 fn recase_names(text: &str, join: fn(&[String]) -> String) -> String {
     let c: Vec<char> = text.chars().collect();
     let part = |c: char| c.is_alphanumeric() || c == '_';
@@ -2696,5 +2844,64 @@ mod tests {
         b.replace_with_caret(0..3, "println!()", 9);
         assert_eq!(b.text(), "println!()");
         assert_eq!(b.selection().head, 9);
+    }
+
+    #[test]
+    fn a_box_of_columns_grows_and_shrinks_from_the_keyboard() {
+        let mut b = with_caret("ab|cdef\nxy\nabcdef\n");
+        b.column_select(1, 0);
+        b.column_select(1, 0);
+        b.column_select(0, 2);
+        // The short line only gets what it has.
+        assert_eq!(show_all(&b), "ab[cd]ef\nxy|\nab[cd]ef\n");
+        b.column_select(-1, 0);
+        assert_eq!(show_all(&b), "ab[cd]ef\nxy|\nabcdef\n");
+        b.column_select(0, -2);
+        assert_eq!(show_all(&b), "ab|cdef\nxy|\nabcdef\n");
+        // Never further right than the longest line, nor below the end.
+        b.column_select(9, 99);
+        assert_eq!(b.caret_position(), (3, 0));
+        assert_eq!(show_all(&b), "ab[cdef]\nxy|\nab[cdef]\n|");
+        // Once the carets move, a new box starts from the main one.
+        b.set_caret(1, false);
+        b.column_select(1, 1);
+        assert_eq!(show_all(&b), "a[b]cdef\nx[y]\nabcdef\n");
+    }
+
+    #[test]
+    fn a_caret_at_the_end_of_each_selected_line() {
+        let mut b = Buffer::new("one\ntwo\nthree\nfour");
+        b.select(1, 9);
+        assert_eq!(b.carets_at_line_ends(), 3);
+        assert_eq!(show_all(&b), "one|\ntwo|\nthree|\nfour");
+        assert_eq!(b.caret_position(), (2, 5));
+        // A selection that stops at the start of a line leaves it.
+        b.select(0, 8);
+        assert_eq!(b.carets_at_line_ends(), 2);
+        type_all(&mut b, ";");
+        assert_eq!(b.text(), "one;\ntwo;\nthree\nfour");
+    }
+
+    #[test]
+    fn numbers_go_up_and_down_at_every_caret() {
+        let mut b = with_caret("width: |9px; at -1");
+        assert!(b.step_numbers(1));
+        assert_eq!(show(&b), "width: 10|px; at -1");
+        // The next number of the line, with its sign.
+        b.set_caret(12, false);
+        assert!(b.step_numbers(1));
+        assert_eq!(b.text(), "width: 10px; at 0");
+        assert!(b.step_numbers(-5));
+        assert_eq!(b.text(), "width: 10px; at -5");
+        // Zeros in front keep the width; a minus between names is not a sign.
+        let mut b = with_carets("id |007\nv|a-1\nnone|");
+        assert!(b.step_numbers(1));
+        assert_eq!(show_all(&b), "id 008|\nva-2|\nnone|");
+        b.undo();
+        assert_eq!(b.text(), "id 007\nva-1\nnone");
+        // Nothing to count: nothing changes.
+        let mut b = with_caret("no number| here");
+        assert!(!b.step_numbers(1));
+        assert_eq!(stepped("170141183460469231731687303715884105727", 1), None);
     }
 }

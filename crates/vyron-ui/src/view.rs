@@ -390,6 +390,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::Lowercase);
             item(ui, wb, t, CommandId::TitleCase);
             ui.separator();
+            item(ui, wb, t, CommandId::IncrementNumber);
+            item(ui, wb, t, CommandId::DecrementNumber);
+            ui.separator();
             for c in [
                 CommandId::SnakeCase,
                 CommandId::CamelCase,
@@ -454,7 +457,17 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShrinkSelection,
             CommandId::AddCaretAbove,
             CommandId::AddCaretBelow,
+            CommandId::CaretsAtLineEnds,
             CommandId::SingleCaret,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
+        for c in [
+            CommandId::ColumnSelectUp,
+            CommandId::ColumnSelectDown,
+            CommandId::ColumnSelectLeft,
+            CommandId::ColumnSelectRight,
         ] {
             item(ui, wb, t, c);
         }

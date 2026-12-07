@@ -1077,3 +1077,9 @@ test "the strip of the whole file is in the news, in three languages"
   assert(client.get("/en/").body.contains("The whole file on one strip") "English")
   assert(client.get("/es/").body.contains("Todo el archivo en una franja") "Spanish")
 end
+
+test "the columns from the keyboard are in the news, in three languages"
+  assert(client.get("/").body.contains("Colonnes au clavier") "French")
+  assert(client.get("/en/").body.contains("Columns from the keyboard") "English")
+  assert(client.get("/es/").body.contains("Columnas con el teclado") "Spanish")
+end

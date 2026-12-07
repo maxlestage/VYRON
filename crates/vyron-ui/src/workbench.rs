@@ -1395,6 +1395,39 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::ColumnSelectUp
+            | CommandId::ColumnSelectDown
+            | CommandId::ColumnSelectLeft
+            | CommandId::ColumnSelectRight => {
+                let (lines, columns) = match command {
+                    CommandId::ColumnSelectUp => (-1, 0),
+                    CommandId::ColumnSelectDown => (1, 0),
+                    CommandId::ColumnSelectLeft => (0, -1),
+                    _ => (0, 1),
+                };
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.column_select(lines, columns);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::CaretsAtLineEnds => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.carets_at_line_ends();
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::IncrementNumber | CommandId::DecrementNumber => {
+                let by = if command == CommandId::IncrementNumber {
+                    1
+                } else {
+                    -1
+                };
+                if let Some(d) = self.active_document_mut()
+                    && d.buffer.step_numbers(by)
+                {
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::ShowGit => {
                 crate::git::show_view(self);
                 if !self.settings.layout.left_sidebar {
@@ -2054,6 +2087,13 @@ impl Workbench {
                     | CommandId::ShrinkSelection
                     | CommandId::AddCaretAbove
                     | CommandId::AddCaretBelow
+                    | CommandId::ColumnSelectUp
+                    | CommandId::ColumnSelectDown
+                    | CommandId::ColumnSelectLeft
+                    | CommandId::ColumnSelectRight
+                    | CommandId::CaretsAtLineEnds
+                    | CommandId::IncrementNumber
+                    | CommandId::DecrementNumber
                     | CommandId::ToggleComment
                     | CommandId::DuplicateLine
                     | CommandId::MoveLineUp

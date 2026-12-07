@@ -90,6 +90,16 @@ pub enum CommandId {
     AddCaretAbove,
     /// Add a caret on the line below.
     AddCaretBelow,
+    /// Grow the selection in columns one line up.
+    ColumnSelectUp,
+    /// Grow the selection in columns one line down.
+    ColumnSelectDown,
+    /// Move the edge of the selection in columns one column left.
+    ColumnSelectLeft,
+    /// Move the edge of the selection in columns one column right.
+    ColumnSelectRight,
+    /// A caret at the end of each line of the selection.
+    CaretsAtLineEnds,
     /// Keep only the main caret.
     SingleCaret,
     /// Find in every file of the project.
@@ -146,6 +156,10 @@ pub enum CommandId {
     Uppercase,
     /// Put the selection, or the word of the caret, in small letters.
     Lowercase,
+    /// Add one to the number at each caret.
+    IncrementNumber,
+    /// Take one from the number at each caret.
+    DecrementNumber,
     /// Remove the spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
     /// Fold the block around the caret.
@@ -460,7 +474,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 208] = [
+    pub const ALL: [CommandId; 215] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -501,6 +515,11 @@ impl CommandId {
         CommandId::ShrinkSelection,
         CommandId::AddCaretAbove,
         CommandId::AddCaretBelow,
+        CommandId::ColumnSelectUp,
+        CommandId::ColumnSelectDown,
+        CommandId::ColumnSelectLeft,
+        CommandId::ColumnSelectRight,
+        CommandId::CaretsAtLineEnds,
         CommandId::SingleCaret,
         CommandId::FindInProject,
         CommandId::ReplaceInProject,
@@ -529,6 +548,8 @@ impl CommandId {
         CommandId::JoinLines,
         CommandId::Uppercase,
         CommandId::Lowercase,
+        CommandId::IncrementNumber,
+        CommandId::DecrementNumber,
         CommandId::TrimTrailingWhitespace,
         CommandId::Fold,
         CommandId::Unfold,
@@ -729,6 +750,11 @@ impl CommandId {
             CommandId::ShrinkSelection => "edit.shrink_selection",
             CommandId::AddCaretAbove => "edit.add_caret_above",
             CommandId::AddCaretBelow => "edit.add_caret_below",
+            CommandId::ColumnSelectUp => "edit.column_select_up",
+            CommandId::ColumnSelectDown => "edit.column_select_down",
+            CommandId::ColumnSelectLeft => "edit.column_select_left",
+            CommandId::ColumnSelectRight => "edit.column_select_right",
+            CommandId::CaretsAtLineEnds => "edit.carets_at_line_ends",
             CommandId::SingleCaret => "edit.single_caret",
             CommandId::FindInProject => "search.project",
             CommandId::ReplaceInProject => "search.replace_in_project",
@@ -757,6 +783,8 @@ impl CommandId {
             CommandId::JoinLines => "edit.join_lines",
             CommandId::Uppercase => "edit.uppercase",
             CommandId::Lowercase => "edit.lowercase",
+            CommandId::IncrementNumber => "edit.increment_number",
+            CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
             CommandId::Fold => "editor.fold",
             CommandId::Unfold => "editor.unfold",
@@ -1009,6 +1037,13 @@ impl CommandId {
             CommandId::ShrinkSelection => "Alt+Shift+Left",
             CommandId::AddCaretAbove => "Mod+Alt+Up",
             CommandId::AddCaretBelow => "Mod+Alt+Down",
+            CommandId::ColumnSelectUp => "Mod+Shift+Alt+Up",
+            CommandId::ColumnSelectDown => "Mod+Shift+Alt+Down",
+            CommandId::ColumnSelectLeft => "Mod+Shift+Alt+Left",
+            CommandId::ColumnSelectRight => "Mod+Shift+Alt+Right",
+            CommandId::CaretsAtLineEnds => "Shift+Alt+I",
+            CommandId::IncrementNumber => "Mod+Alt+Equals",
+            CommandId::DecrementNumber => "Mod+Alt+Minus",
             CommandId::NextChange => "Alt+F5",
             CommandId::PreviousChange => "Alt+Shift+F5",
             CommandId::ToggleBookmark => "Mod+F2",
