@@ -259,6 +259,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "globe" titre: "Liens dans le code" texte: "Ctrl+clic sur une adresse web l'ouvre dans le navigateur ; sur un chemin comme src/main.rs:12:5, comme les écrivent les compilateurs, il ouvre le fichier à sa ligne." chemin: "/features" ancre: "editeur"}
     {icone: "palette" titre: "Coloration sémantique" texte: "Le serveur de langage dit ce qu'est chaque nom : les paramètres, les champs, les types et les macros ont leur couleur partout où ils sont utilisés." chemin: "/features" ancre: "editeur"}
     {icone: "graphe" titre: "Qui appelle cette fonction" texte: "Maj+Alt+H liste les fonctions qui appellent celle du curseur, chaque appel à sa ligne ; les appels sortants montrent celles qu'elle appelle." chemin: "/features" ancre: "editeur"}
     {icone: "cible" titre: "La même variable, pas le même mot" texte: "Sous le curseur, le serveur de langage éclaire les autres endroits de la variable, sans les commentaires ni les chaînes, et encadre ceux où elle reçoit une valeur." chemin: "/features" ancre: "editeur"}
@@ -653,6 +654,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "globe" titre: "Links in the code" texte: "Ctrl+click on a web address opens it in the browser; on a path like src/main.rs:12:5, as compilers write them, it opens the file at its line." chemin: "/features" ancre: "editeur"}
     {icone: "palette" titre: "Semantic highlighting" texte: "The language server says what each name is: parameters, fields, types and macros have their color wherever they are used." chemin: "/features" ancre: "editeur"}
     {icone: "graphe" titre: "Who calls this function" texte: "Shift+Alt+H lists the functions that call the one at the caret, each call at its line; outgoing calls show those it calls." chemin: "/features" ancre: "editeur"}
     {icone: "cible" titre: "The same variable, not the same word" texte: "Under the caret, the language server lights the other places of the variable, without comments or strings, and frames those where it is given a value." chemin: "/features" ancre: "editeur"}
@@ -1047,6 +1049,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "globe" titre: "Enlaces en el código" texte: "Ctrl+clic en una dirección web la abre en el navegador; en una ruta como src/main.rs:12:5, como las escriben los compiladores, abre el archivo en su línea." chemin: "/features" ancre: "editeur"}
     {icone: "palette" titre: "Coloreado semántico" texte: "El servidor de lenguaje dice qué es cada nombre: los parámetros, los campos, los tipos y las macros tienen su color dondequiera que se usen." chemin: "/features" ancre: "editeur"}
     {icone: "graphe" titre: "Quién llama a esta función" texte: "Mayús+Alt+H lista las funciones que llaman a la del cursor, cada llamada en su línea; las llamadas salientes muestran las que ella llama." chemin: "/features" ancre: "editeur"}
     {icone: "cible" titre: "La misma variable, no la misma palabra" texte: "Bajo el cursor, el servidor de lenguaje ilumina los demás lugares de la variable, sin comentarios ni cadenas, y enmarca aquellos donde recibe un valor." chemin: "/features" ancre: "editeur"}

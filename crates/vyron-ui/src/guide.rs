@@ -126,6 +126,7 @@ const TOPICS: &[Topic] = &[
             C::GoToImplementation,
             C::ShowIncomingCalls,
             C::ShowOutgoingCalls,
+            C::OpenLink,
             C::GoToSymbol,
             C::ShowOutline,
             C::AskAssistant,

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 199],
+    pub commands: [&'static str; 200],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -436,6 +436,8 @@ pub struct Strings {
     pub lsp_implementations: &'static str,
     /// The server cannot answer this question (its name).
     pub lsp_cannot_go: &'static str,
+    /// No link at the caret.
+    pub no_link: &'static str,
     /// The server cannot show calls, `{}` its name.
     pub lsp_cannot_call: &'static str,
     /// No function at the caret, for the calls.
@@ -5171,6 +5173,7 @@ pub static FR: Strings = Strings {
         "Trouver toutes les utilisations",
         "Afficher les appels entrants",
         "Afficher les appels sortants",
+        "Ouvrir le lien sous le curseur",
         "Renommer le symbole",
         "Actions de code…",
         "Mettre en forme le document",
@@ -5418,6 +5421,7 @@ pub static FR: Strings = Strings {
     lsp_no_implementation: "Aucune implémentation trouvée. Placez le curseur sur un trait, une interface ou une méthode abstraite.",
     lsp_implementations: "Implémentations",
     lsp_cannot_go: "{} ne sait pas répondre à cette question pour ce fichier.",
+    no_link: "Aucun lien sous le curseur : une adresse web ou le chemin d'un fichier qui existe.",
     lsp_cannot_call: "{} ne sait pas montrer les appels pour ce fichier.",
     lsp_no_function: "Placez le curseur sur le nom d'une fonction ou d'une méthode.",
     lsp_no_incoming: "Rien n'appelle « {} ».",
@@ -7928,6 +7932,7 @@ pub static EN: Strings = Strings {
         "Find All References",
         "Show Incoming Calls",
         "Show Outgoing Calls",
+        "Open Link at Caret",
         "Rename Symbol",
         "Code Actions…",
         "Format Document",
@@ -8175,6 +8180,7 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_no_implementation: "No implementation found. Put the caret on a trait, an interface or an abstract method.",
     lsp_implementations: "Implementations",
     lsp_cannot_go: "{} cannot answer this for this file.",
+    no_link: "No link at the caret: a web address or the path of a file that exists.",
     lsp_cannot_call: "{} cannot show calls for this file.",
     lsp_no_function: "Put the caret on the name of a function or a method.",
     lsp_no_incoming: "Nothing calls “{}”.",
@@ -10685,6 +10691,7 @@ pub static ES: Strings = Strings {
         "Buscar todos los usos",
         "Mostrar las llamadas entrantes",
         "Mostrar las llamadas salientes",
+        "Abrir el enlace bajo el cursor",
         "Renombrar el símbolo",
         "Acciones de código…",
         "Formatear el documento",
@@ -10932,6 +10939,7 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_no_implementation: "No se encontró ninguna implementación. Pon el cursor en un trait, una interfaz o un método abstracto.",
     lsp_implementations: "Implementaciones",
     lsp_cannot_go: "{} no sabe responder a esto para este archivo.",
+    no_link: "No hay ningún enlace bajo el cursor: una dirección web o la ruta de un archivo que exista.",
     lsp_cannot_call: "{} no sabe mostrar las llamadas para este archivo.",
     lsp_no_function: "Pon el cursor sobre el nombre de una función o un método.",
     lsp_no_incoming: "Nada llama a «{}».",

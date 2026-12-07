@@ -614,7 +614,12 @@ fn semantic_highlighting_with_clangd() {
         .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
     until(&mut h, "the file", |wb| wb.active_document().is_some());
     until(&mut h, "the colors", |wb| {
-        wb.active_document().unwrap().view.semantic.version.is_some()
+        wb.active_document()
+            .unwrap()
+            .view
+            .semantic
+            .version
+            .is_some()
     });
     let colors = &h.state().active_document().unwrap().view.semantic;
     let line2 = colors.of_line(2);

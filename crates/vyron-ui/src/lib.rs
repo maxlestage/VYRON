@@ -45,6 +45,7 @@ pub(crate) mod inline;
 mod json_tools;
 pub mod keys;
 pub mod knowledge;
+mod links;
 pub mod log_lens;
 pub mod logo;
 pub mod look;

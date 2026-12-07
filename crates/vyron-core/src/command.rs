@@ -400,6 +400,8 @@ pub enum CommandId {
     ShowIncomingCalls,
     /// Lists the functions the one at the caret calls.
     ShowOutgoingCalls,
+    /// Follows the link at the caret: a web address in the browser, a file at its line.
+    OpenLink,
     /// Renames the name at the caret everywhere it is used.
     RenameSymbol,
     /// Lists what the language server offers to do at the caret: fixes, refactorings.
@@ -442,7 +444,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 199] = [
+    pub const ALL: [CommandId; 200] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -623,6 +625,7 @@ impl CommandId {
         CommandId::FindReferences,
         CommandId::ShowIncomingCalls,
         CommandId::ShowOutgoingCalls,
+        CommandId::OpenLink,
         CommandId::RenameSymbol,
         CommandId::CodeAction,
         CommandId::FormatDocument,
@@ -842,6 +845,7 @@ impl CommandId {
             CommandId::FindReferences => "editor.references",
             CommandId::ShowIncomingCalls => "editor.incoming_calls",
             CommandId::ShowOutgoingCalls => "editor.outgoing_calls",
+            CommandId::OpenLink => "editor.open_link",
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",

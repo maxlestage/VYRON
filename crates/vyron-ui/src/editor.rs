@@ -88,6 +88,9 @@ pub struct Output {
     /// Control+click (Command+click on a Mac): go to the definition of
     /// what is at this character.
     pub go_to: Option<usize>,
+    /// The character under the pointer while Control (Command on a Mac)
+    /// is held: a link there is underlined.
+    pub link_hover: Option<usize>,
     /// A block was folded or opened.
     pub folded: bool,
     /// An entry of Project Memory was clicked at the end of its line.
@@ -640,6 +643,7 @@ pub fn show(
             }
             if ui.input(|i| i.modifiers.command) {
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                output.link_hover = Some(at);
             }
         }
 
@@ -813,6 +817,11 @@ pub fn show(
             Vec::new()
         };
         let lit = mix(colors.background, colors.accent, 0.16);
+        let link = if ui.input(|i| i.modifiers.command) {
+            doc.view.link.clone()
+        } else {
+            None
+        };
         let found = doc.view.found.clone();
         let found_current = doc.view.found_current;
         let found_lit = mix(colors.background, colors.warning, 0.22);
@@ -959,6 +968,17 @@ pub fn show(
                         );
                     }
                 }
+            }
+            // The link under the pointer, Control held.
+            if let Some((l, r)) = &link
+                && *l == line
+            {
+                let a = origin.x + laid.x_of(r.start);
+                let b = origin.x + laid.x_of(r.end);
+                painter.line_segment(
+                    [pos2(a, y + row - 2.0), pos2(b, y + row - 2.0)],
+                    Stroke::new(1.0, colors.accent),
+                );
             }
             // The brackets that match.
             for &(l, c) in &brackets {

@@ -1041,3 +1041,9 @@ test "semantic highlighting is a setting and in the news, in three languages"
     assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.semantic_highlighting" } l)
   }
 end
+
+test "the links in the code are in the news, in three languages"
+  assert(client.get("/").body.contains("Liens dans le code") "French")
+  assert(client.get("/en/").body.contains("Links in the code") "English")
+  assert(client.get("/es/").body.contains("Enlaces en el código") "Spanish")
+end

@@ -2431,9 +2431,19 @@ pub(crate) fn after_editor(
         wb.lsp.clicked_at = None;
     }
 
-    // Control+click.
-    if let Some(at) = out.go_to {
+    // Control+click: a link is followed, a name leads to its definition.
+    if let Some(at) = out.go_to
+        && !wb.follow_link(index, at)
+    {
         wb.lsp_definition(Some(at));
+    }
+    // Control held over a link: it is underlined.
+    let link = out
+        .link_hover
+        .and_then(|at| wb.link_target(index, at))
+        .map(|(line, range, _)| (line, range));
+    if let Some(doc) = wb.docs.get_mut(index) {
+        doc.view.link = link;
     }
 
     // The pointer resting on a word.

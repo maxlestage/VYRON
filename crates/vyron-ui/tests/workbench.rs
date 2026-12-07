@@ -6467,3 +6467,46 @@ fn lines_are_inserted_copied_and_commented_from_the_keyboard() {
     h.run();
     assert!(text(&h).contains("\n    Go(a);\n"));
 }
+
+#[test]
+fn a_path_in_the_code_leads_to_its_file_and_line() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(
+        dir.join("docs/notes.md"),
+        "# Notes\n\nNora Petit wrote this.\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "// See docs/notes.md:3:6 and https://example.com/a.\nfn main() {}\n",
+    )
+    .unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let notes = std::fs::canonicalize(dir.join("docs/notes.md")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    let caret_at = |h: &mut Harness<'static, Workbench>, line: usize, column: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, column);
+        doc.buffer.set_caret(at, false);
+    };
+    // Not on a link: nothing opens.
+    caret_at(&mut h, 1, 3);
+    h.state_mut().run(CommandId::OpenLink);
+    settle(&mut h);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(main.as_path())
+    );
+    // On the path, found from the root of the project: line 3, column 6.
+    caret_at(&mut h, 0, 12);
+    h.state_mut().run(CommandId::OpenLink);
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.path.as_deref(), Some(notes.as_path()));
+    assert_eq!(doc.buffer.caret_position(), (2, 5));
+}

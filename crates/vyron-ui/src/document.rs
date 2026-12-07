@@ -11,6 +11,9 @@ pub struct View {
     /// The word spelled wrong under the last right click, and what it may
     /// have meant.
     pub spell_menu: Option<crate::spell::Menu>,
+    /// The link under the pointer while Control is held, underlined: its
+    /// line and its characters.
+    pub link: Option<(usize, std::ops::Range<usize>)>,
     /// The widest line seen so far, in points: the width to scroll.
     pub max_width: f32,
     /// The height of the editor at the last frame, for Page Up and Page Down.

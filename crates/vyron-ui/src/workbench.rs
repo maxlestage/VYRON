@@ -300,6 +300,8 @@ pub struct Workbench {
     pub(crate) search: crate::project::ProjectSearch,
     /// A file to show at a line and a column, once it is open.
     pub(crate) goto: Option<(PathBuf, usize, usize)>,
+    /// A web address to open in the browser at the next frame.
+    pub(crate) open_url: Option<String>,
     /// The files of the session being opened again.
     pub(crate) restoring: Option<crate::session::Restoring>,
     pub(crate) preferences: Option<crate::view::Preferences>,
@@ -473,6 +475,7 @@ impl Workbench {
             files: Default::default(),
             search: Default::default(),
             goto: None,
+            open_url: None,
             restoring: None,
             preferences: None,
             about: false,
@@ -1432,6 +1435,15 @@ impl Workbench {
             CommandId::GoToImplementation => self.lsp_goto(crate::lsp::Goto::Implementation),
             CommandId::ShowIncomingCalls => self.lsp_calls(true),
             CommandId::ShowOutgoingCalls => self.lsp_calls(false),
+            CommandId::OpenLink => {
+                if let Some(index) = self.active {
+                    let at = self.docs[index].buffer.selection().head;
+                    if !self.follow_link(index, at) {
+                        let t = self.strings();
+                        self.say(Level::Info, t.no_link.to_owned());
+                    }
+                }
+            }
             CommandId::FindReferences => self.lsp_references(),
             CommandId::RenameSymbol => self.lsp_start_rename(),
             CommandId::CodeAction => self.lsp_code_actions(),
@@ -1906,6 +1918,9 @@ impl Workbench {
         self.inlay_tick(&ctx);
         self.symbol_marks_tick(&ctx);
         self.semantic_tick(&ctx);
+        if let Some(url) = self.open_url.take() {
+            ctx.open_url(egui::OpenUrl::new_tab(url));
+        }
         self.track_navigation();
         self.update_title(&ctx);
         if self.closing && !self.close_sent {
