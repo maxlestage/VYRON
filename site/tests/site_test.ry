@@ -1160,3 +1160,9 @@ test "comparing files is in the news, in three languages"
   assert(client.get("/en/").body.contains("Compare two files") "English")
   assert(client.get("/es/").body.contains("Comparar dos archivos") "Spanish")
 end
+
+test "the image viewer is in the news, in three languages"
+  assert(client.get("/").body.contains("Visionneuse d") "French")
+  assert(client.get("/en/").body.contains("Image viewer") "English")
+  assert(client.get("/es/").body.contains("Visor de imágenes") "Spanish")
+end

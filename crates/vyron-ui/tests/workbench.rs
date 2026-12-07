@@ -310,14 +310,28 @@ fn shows_problems_of_the_settings() {
 #[test]
 fn refuses_binary_and_large_files() {
     let dir = temp("refuse");
+    std::fs::write(dir.join("data.bin"), [0x89u8, b'P', b'N', b'G', 0, 0, 0]).unwrap();
     std::fs::write(dir.join("image.png"), [0x89u8, b'P', b'N', b'G', 0, 0, 0]).unwrap();
     std::fs::write(dir.join("big.log"), vec![b'a'; 2 * 1024 * 1024]).unwrap();
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().change_settings(|s| s.files.large_file_mb = 1);
-    h.state_mut().open_path(dir.join("image.png"));
+    h.state_mut().open_path(dir.join("data.bin"));
     settle(&mut h);
     assert!(h.state().documents().is_empty());
     assert!(h.state().message().unwrap().text.contains("binary"));
+    // A broken picture goes to the viewer, which says it cannot read it.
+    h.state_mut().open_path(dir.join("image.png"));
+    settle(&mut h);
+    assert!(h.state().documents().is_empty());
+    assert!(
+        h.state()
+            .message()
+            .unwrap()
+            .text
+            .contains("Cannot read the picture image.png")
+    );
+    h.key_press(Key::Escape);
+    h.run();
     h.state_mut().open_path(dir.join("big.log"));
     settle(&mut h);
     assert!(h.state().documents().is_empty());
@@ -7250,4 +7264,46 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     assert_eq!(h.state().compare.left_name, "b.txt");
     assert_eq!(h.state().compare.right_name, "a.txt");
     assert!(h.state().compare.picked.is_none());
+}
+
+#[test]
+fn a_picture_opens_in_the_image_viewer() {
+    let dir = temp("image");
+    let mut picture = image::RgbaImage::new(4, 3);
+    picture.put_pixel(1, 1, image::Rgba([200, 10, 10, 255]));
+    picture.save(dir.join("a.png")).unwrap();
+    image::RgbaImage::new(7, 5).save(dir.join("b.png")).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("a.png"));
+    settle(&mut h);
+
+    // Not a tab: the viewer, with what the picture is.
+    assert!(h.state().active_document().is_none());
+    assert!(h.state().image.is_open());
+    h.get_by_label("4 × 3");
+    h.get_by_label_contains("a.png  ·  1 / 2");
+    let d = h.state().image.image.as_ref().unwrap();
+    assert_eq!(d.pixel(1, 1), Some([200, 10, 10, 255]));
+
+    // The next picture of the folder, and back with the arrow.
+    h.get_by_label("Next Picture (→)").click();
+    settle(&mut h);
+    h.get_by_label("7 × 5");
+    h.key_press(Key::ArrowLeft);
+    settle(&mut h);
+    h.get_by_label("4 × 3");
+
+    // At actual size, then fitted again.
+    h.get_by_role_and_label(Role::Button, "1:1").click();
+    h.run();
+    assert_eq!(h.state().image.zoom, Some(1.0));
+    h.get_by_role_and_label(Role::Button, "Fit").click();
+    h.run();
+    assert_eq!(h.state().image.zoom, None);
+
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+    assert!(!h.state().image.is_open());
 }

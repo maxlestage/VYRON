@@ -842,6 +842,36 @@ pub struct Strings {
     pub cmp_with_active: &'static str,
     /// The hint of the palette to compare with a file.
     pub cmp_file_hint: &'static str,
+    /// The title of the image viewer.
+    pub img_title: &'static str,
+    /// While a picture is read.
+    pub img_loading: &'static str,
+    /// A picture that cannot be read.
+    pub img_unreadable: &'static str,
+    /// Under the picture, when the pointer is elsewhere.
+    pub img_help: &'static str,
+    /// A color copied from a picture.
+    pub img_copied: &'static str,
+    /// Fit the picture in the window.
+    pub img_fit: &'static str,
+    /// Help of Fit.
+    pub img_fit_help: &'static str,
+    /// Help of 1:1.
+    pub img_actual: &'static str,
+    /// Zoom in.
+    pub img_zoom_in: &'static str,
+    /// Zoom out.
+    pub img_zoom_out: &'static str,
+    /// A checkerboard behind the picture.
+    pub img_checker: &'static str,
+    /// A dark background behind the picture.
+    pub img_dark: &'static str,
+    /// A light background behind the picture.
+    pub img_light: &'static str,
+    /// The picture before in the folder.
+    pub img_previous: &'static str,
+    /// The next picture in the folder.
+    pub img_next: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -6036,6 +6066,21 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     cmp_with_picked: "Comparer avec {}",
     cmp_with_active: "Comparer avec le fichier ouvert",
     cmp_file_hint: "Fichier à comparer avec celui-ci…",
+    img_title: "Image",
+    img_loading: "Lecture de l'image…",
+    img_unreadable: "Impossible de lire l'image {} : {}",
+    img_help: "Molette : zoom autour du pointeur. Glisser : déplacer. Clic : copier la couleur du pixel. ← → : images voisines.",
+    img_copied: "Couleur {} copiée.",
+    img_fit: "Ajuster",
+    img_fit_help: "Toute l'image dans la fenêtre, jamais agrandie.",
+    img_actual: "Taille réelle : un pixel de l'image pour un pixel de l'écran.",
+    img_zoom_in: "Agrandir",
+    img_zoom_out: "Réduire",
+    img_checker: "Damier",
+    img_dark: "Sombre",
+    img_light: "Clair",
+    img_previous: "Image précédente (←)",
+    img_next: "Image suivante (→)",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -9011,6 +9056,21 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     cmp_with_picked: "Compare with {}",
     cmp_with_active: "Compare with Open File",
     cmp_file_hint: "File to compare with this one…",
+    img_title: "Image",
+    img_loading: "Reading the picture…",
+    img_unreadable: "Cannot read the picture {}: {}",
+    img_help: "Wheel: zoom around the pointer. Drag: move. Click: copy the color of the pixel. ← →: pictures nearby.",
+    img_copied: "Color {} copied.",
+    img_fit: "Fit",
+    img_fit_help: "The whole picture in the window, never enlarged.",
+    img_actual: "Actual size: one pixel of the picture for one pixel of the screen.",
+    img_zoom_in: "Zoom In",
+    img_zoom_out: "Zoom Out",
+    img_checker: "Checker",
+    img_dark: "Dark",
+    img_light: "Light",
+    img_previous: "Previous Picture (←)",
+    img_next: "Next Picture (→)",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11986,6 +12046,21 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     cmp_with_picked: "Comparar con {}",
     cmp_with_active: "Comparar con el archivo abierto",
     cmp_file_hint: "Archivo que comparar con este…",
+    img_title: "Imagen",
+    img_loading: "Leyendo la imagen…",
+    img_unreadable: "No se puede leer la imagen {}: {}",
+    img_help: "Rueda: zoom alrededor del puntero. Arrastrar: mover. Clic: copiar el color del píxel. ← →: imágenes vecinas.",
+    img_copied: "Color {} copiado.",
+    img_fit: "Ajustar",
+    img_fit_help: "Toda la imagen en la ventana, nunca ampliada.",
+    img_actual: "Tamaño real: un píxel de la imagen por un píxel de la pantalla.",
+    img_zoom_in: "Ampliar",
+    img_zoom_out: "Reducir",
+    img_checker: "Damero",
+    img_dark: "Oscuro",
+    img_light: "Claro",
+    img_previous: "Imagen anterior (←)",
+    img_next: "Imagen siguiente (→)",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

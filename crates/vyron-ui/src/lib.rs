@@ -43,6 +43,7 @@ pub mod highlight;
 pub mod hotspots;
 pub mod http;
 pub mod icons;
+pub mod image_view;
 pub mod inlay;
 pub(crate) mod inline;
 mod json_tools;

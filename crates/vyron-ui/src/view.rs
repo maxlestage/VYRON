@@ -228,6 +228,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::repo_weight::window(wb, &ctx, t, &colors);
     crate::git_history::window(wb, &ctx, t, &colors);
     crate::compare::window(wb, &ctx, t, &colors);
+    crate::image_view::window(wb, &ctx, t, &colors);
     crate::port_monitor::window(wb, &ctx, t, &colors);
     crate::database_studio::window(wb, &ctx, t, &colors);
     crate::security_scanner::window(wb, &ctx, t, &colors);

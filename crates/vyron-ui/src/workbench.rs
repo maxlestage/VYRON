@@ -278,6 +278,10 @@ pub struct Workbench {
     pub git_history: crate::git_history::GitHistoryState,
     /// The Compare window.
     pub compare: crate::compare::CompareState,
+    /// The image viewer.
+    pub image: crate::image_view::ImageState,
+    /// The largest side of a texture.
+    pub(crate) image_largest: usize,
     /// Port Monitor: the ports listening and their processes.
     pub port_monitor: crate::port_monitor::PortMonitorState,
     /// Database Studio: the databases of the project.
@@ -469,6 +473,8 @@ impl Workbench {
             repo_weight: Default::default(),
             git_history: Default::default(),
             compare: Default::default(),
+            image: Default::default(),
+            image_largest: 2048,
             port_monitor: Default::default(),
             database: Default::default(),
             security: Default::default(),
@@ -629,6 +635,7 @@ impl Workbench {
         self.files_busy()
             || self.git.is_busy()
             || self.git_history.reading()
+            || self.image.loading()
             || self.search.is_busy()
             || self.timeline.loading()
             || self.guardian.checking()
@@ -888,6 +895,10 @@ impl Workbench {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         if path.is_dir() {
             self.open_folder(path);
+            return;
+        }
+        if crate::image_view::is_image(&path) {
+            self.image_open(path);
             return;
         }
         if self.nvim_open(&path) {
