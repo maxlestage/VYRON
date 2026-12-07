@@ -712,6 +712,100 @@ pub struct Strings {
     pub gh_open_file: &'static str,
     /// Revert or cherry-pick refused while files are changed.
     pub gh_dirty: &'static str,
+    /// A merge waits for its conflicts.
+    pub op_merge: &'static str,
+    /// A rebase stopped at a step.
+    pub op_rebase: &'static str,
+    /// A cherry-pick stopped.
+    pub op_cherry: &'static str,
+    /// A revert stopped.
+    pub op_revert: &'static str,
+    /// Files still in conflict.
+    pub op_conflicts: &'static str,
+    /// No conflict left.
+    pub op_ready: &'static str,
+    /// Button going on with the operation.
+    pub op_continue: &'static str,
+    /// Help of continue.
+    pub op_continue_help: &'static str,
+    /// Button skipping the commit.
+    pub op_skip: &'static str,
+    /// Help of skip.
+    pub op_skip_help: &'static str,
+    /// Button giving up the operation.
+    pub op_abort: &'static str,
+    /// Second click to give up.
+    pub op_abort_confirm: &'static str,
+    /// Help of abort.
+    pub op_abort_help: &'static str,
+    /// Unsaved files before continuing.
+    pub op_unsaved: &'static str,
+    /// A file still has conflict markers.
+    pub op_markers: &'static str,
+    /// Git stopped again on a conflict.
+    pub op_stopped: &'static str,
+    /// The operation is over.
+    pub op_finished: &'static str,
+    /// The operation was given up.
+    pub op_aborted: &'static str,
+    /// Button preparing an interactive rebase.
+    pub rb_start: &'static str,
+    /// Help of the rebase button.
+    pub rb_start_help: &'static str,
+    /// The commit is not on the line of the current branch.
+    pub rb_not_here: &'static str,
+    /// Title of the rebase editor.
+    pub rb_title: &'static str,
+    /// Help of the rebase editor.
+    pub rb_help: &'static str,
+    /// Moves a commit earlier.
+    pub rb_up: &'static str,
+    /// Moves a commit later.
+    pub rb_down: &'static str,
+    /// Keep the commit.
+    pub rb_pick: &'static str,
+    /// Help of pick.
+    pub rb_pick_help: &'static str,
+    /// Keep with a new message.
+    pub rb_reword: &'static str,
+    /// Help of reword.
+    pub rb_reword_help: &'static str,
+    /// Melt into the one above.
+    pub rb_squash: &'static str,
+    /// Help of squash.
+    pub rb_squash_help: &'static str,
+    /// Melt and drop the message.
+    pub rb_fixup: &'static str,
+    /// Help of fixup.
+    pub rb_fixup_help: &'static str,
+    /// Leave the commit out.
+    pub rb_drop: &'static str,
+    /// Help of drop.
+    pub rb_drop_help: &'static str,
+    /// Hint of the new message.
+    pub rb_message_hint: &'static str,
+    /// Every commit dropped.
+    pub rb_empty: &'static str,
+    /// The first commit cannot be melted.
+    pub rb_melts_first: &'static str,
+    /// A new message is empty.
+    pub rb_no_message: &'static str,
+    /// Button running the rebase.
+    pub rb_run: &'static str,
+    /// Help of the run button.
+    pub rb_run_help: &'static str,
+    /// Closes the rebase editor.
+    pub rb_cancel: &'static str,
+    /// Another operation is in progress.
+    pub rb_busy: &'static str,
+    /// The rebase is over.
+    pub rb_done: &'static str,
+    /// One file still in conflict.
+    pub op_conflict_one: &'static str,
+    /// Commits on a single branch.
+    pub gh_summary_one: &'static str,
+    /// Name of the menu of a commit in the rebase.
+    pub rb_what: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -5838,6 +5932,53 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     gh_files: "Fichiers : {}",
     gh_open_file: "Double-cliquez pour ouvrir le fichier",
     gh_dirty: "Enregistrez ou mettez de côté vos changements avant.",
+    op_merge: "Fusion en cours",
+    op_rebase: "Rebase en cours : étape {} sur {}",
+    op_cherry: "Cherry-pick en cours",
+    op_revert: "Annulation de commit en cours",
+    op_conflicts: "{} fichiers en conflit (marqués !) : choisissez quoi garder dans l'éditeur, enregistrez, puis continuez.",
+    op_ready: "Plus aucun conflit : vous pouvez continuer.",
+    op_continue: "Continuer",
+    op_continue_help: "Les fichiers résolus sont indexés, puis git reprend là où il s'était arrêté.",
+    op_skip: "Passer ce commit",
+    op_skip_help: "Laisse de côté le commit où git s'est arrêté, et continue avec les suivants.",
+    op_abort: "Abandonner",
+    op_abort_confirm: "Cliquez encore pour tout abandonner",
+    op_abort_help: "Remet tout comme avant le début : branche, commits et fichiers.",
+    op_unsaved: "Enregistrez d'abord {} : git reprend avec ce qui est sur le disque.",
+    op_markers: "{} a encore des marqueurs de conflit : choisissez quoi garder avant de continuer.",
+    op_stopped: "arrêté sur un conflit, la vue Git dit où.",
+    op_finished: "terminé, la branche est à jour.",
+    op_aborted: "abandonné, tout est comme avant.",
+    rb_start: "Rebase depuis ici…",
+    rb_start_help: "Réorganise les commits de ce commit-ci jusqu'au dernier de la branche : changer leur ordre, leur message, en fusionner, en retirer.",
+    rb_not_here: "Ce commit n'est pas sur la ligne de la branche courante, ou une fusion se trouve entre les deux.",
+    rb_title: "Rebase interactif",
+    rb_help: "Le plus ancien en haut. Les flèches changent l'ordre ; le menu dit quoi faire de chaque commit.",
+    rb_up: "Plus tôt",
+    rb_down: "Plus tard",
+    rb_pick: "Garder",
+    rb_pick_help: "Le commit reste tel quel.",
+    rb_reword: "Reformuler",
+    rb_reword_help: "Le commit reste, avec un nouveau message.",
+    rb_squash: "Fusionner",
+    rb_squash_help: "Fondu dans le commit au-dessus ; les deux messages sont gardés.",
+    rb_fixup: "Corriger (fixup)",
+    rb_fixup_help: "Fondu dans le commit au-dessus ; son message est oublié.",
+    rb_drop: "Retirer",
+    rb_drop_help: "Le commit et ses changements disparaissent de la branche.",
+    rb_message_hint: "Le nouveau message du commit",
+    rb_empty: "Au moins un commit doit rester.",
+    rb_melts_first: "Le premier commit gardé ne peut être fondu dans rien : choisissez Garder ou Reformuler.",
+    rb_no_message: "Un nouveau message est vide.",
+    rb_run: "Réécrire {} commits",
+    rb_run_help: "Git réécrit la branche ; si un conflit l'arrête, la vue Git propose de continuer ou d'abandonner.",
+    rb_cancel: "Annuler",
+    rb_busy: "Git est déjà au milieu d'une opération : terminez-la d'abord dans la vue Git.",
+    rb_done: "{} commits réécrits",
+    op_conflict_one: "Un fichier en conflit (marqué !) : choisissez quoi garder dans l'éditeur, enregistrez, puis continuez.",
+    gh_summary_one: "{} commits · {} branche",
+    rb_what: "Que faire de {}",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -8745,6 +8886,53 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     gh_files: "Files: {}",
     gh_open_file: "Double-click to open the file",
     gh_dirty: "Commit or stash your changes first.",
+    op_merge: "Merge in progress",
+    op_rebase: "Rebase in progress: step {} of {}",
+    op_cherry: "Cherry-pick in progress",
+    op_revert: "Revert in progress",
+    op_conflicts: "{} files in conflict (marked !): choose what to keep in the editor, save, then continue.",
+    op_ready: "No conflict left: you can continue.",
+    op_continue: "Continue",
+    op_continue_help: "Solved files are staged, then git goes on from where it stopped.",
+    op_skip: "Skip this commit",
+    op_skip_help: "Leaves out the commit git stopped at, and goes on with the next ones.",
+    op_abort: "Abort",
+    op_abort_confirm: "Click again to give it all up",
+    op_abort_help: "Puts everything back as before it started: branch, commits and files.",
+    op_unsaved: "Save {} first: git goes on with what is on the disk.",
+    op_markers: "{} still has conflict markers: choose what to keep before continuing.",
+    op_stopped: "stopped on a conflict, the Git view says where.",
+    op_finished: "done, the branch is up to date.",
+    op_aborted: "given up, everything is as before.",
+    rb_start: "Rebase from here…",
+    rb_start_help: "Rearranges the commits from this one to the last of the branch: change their order, their message, melt some together, leave some out.",
+    rb_not_here: "This commit is not on the line of the current branch, or a merge lies in between.",
+    rb_title: "Interactive rebase",
+    rb_help: "The oldest at the top. The arrows change the order; the menu says what to do with each commit.",
+    rb_up: "Earlier",
+    rb_down: "Later",
+    rb_pick: "Pick",
+    rb_pick_help: "The commit stays as it is.",
+    rb_reword: "Reword",
+    rb_reword_help: "The commit stays, with a new message.",
+    rb_squash: "Squash",
+    rb_squash_help: "Melted into the commit above; both messages are kept.",
+    rb_fixup: "Fixup",
+    rb_fixup_help: "Melted into the commit above; its message is dropped.",
+    rb_drop: "Drop",
+    rb_drop_help: "The commit and its changes go from the branch.",
+    rb_message_hint: "The new message of the commit",
+    rb_empty: "At least one commit must stay.",
+    rb_melts_first: "The first commit kept has nothing to melt into: choose Pick or Reword.",
+    rb_no_message: "A new message is empty.",
+    rb_run: "Rewrite {} commits",
+    rb_run_help: "Git rewrites the branch; if a conflict stops it, the Git view offers to continue or abort.",
+    rb_cancel: "Cancel",
+    rb_busy: "Git is already in the middle of an operation: finish it first in the Git view.",
+    rb_done: "{} commits rewritten",
+    op_conflict_one: "One file in conflict (marked !): choose what to keep in the editor, save, then continue.",
+    gh_summary_one: "{} commits · {} branch",
+    rb_what: "What to do with {}",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11652,6 +11840,53 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     gh_files: "Archivos: {}",
     gh_open_file: "Haz doble clic para abrir el archivo",
     gh_dirty: "Guarda en un commit o aparta tus cambios antes.",
+    op_merge: "Fusión en curso",
+    op_rebase: "Rebase en curso: paso {} de {}",
+    op_cherry: "Cherry-pick en curso",
+    op_revert: "Reversión en curso",
+    op_conflicts: "{} archivos en conflicto (marcados con !): elige qué conservar en el editor, guarda y luego continúa.",
+    op_ready: "Ya no hay conflictos: puedes continuar.",
+    op_continue: "Continuar",
+    op_continue_help: "Los archivos resueltos se indexan y git sigue donde se paró.",
+    op_skip: "Saltar este commit",
+    op_skip_help: "Deja fuera el commit donde git se paró y sigue con los siguientes.",
+    op_abort: "Abandonar",
+    op_abort_confirm: "Haz clic otra vez para abandonarlo todo",
+    op_abort_help: "Deja todo como antes de empezar: rama, commits y archivos.",
+    op_unsaved: "Guarda primero {}: git sigue con lo que está en el disco.",
+    op_markers: "{} aún tiene marcadores de conflicto: elige qué conservar antes de continuar.",
+    op_stopped: "parado en un conflicto, la vista Git dice dónde.",
+    op_finished: "hecho, la rama está al día.",
+    op_aborted: "abandonado, todo está como antes.",
+    rb_start: "Rebase desde aquí…",
+    rb_start_help: "Reorganiza los commits desde este hasta el último de la rama: cambia su orden, su mensaje, fusiona algunos, quita otros.",
+    rb_not_here: "Este commit no está en la línea de la rama actual, o hay una fusión en medio.",
+    rb_title: "Rebase interactivo",
+    rb_help: "El más antiguo arriba. Las flechas cambian el orden; el menú dice qué hacer con cada commit.",
+    rb_up: "Antes",
+    rb_down: "Después",
+    rb_pick: "Conservar",
+    rb_pick_help: "El commit se queda como está.",
+    rb_reword: "Reformular",
+    rb_reword_help: "El commit se queda, con un mensaje nuevo.",
+    rb_squash: "Fusionar",
+    rb_squash_help: "Fundido en el commit de arriba; se conservan ambos mensajes.",
+    rb_fixup: "Corregir (fixup)",
+    rb_fixup_help: "Fundido en el commit de arriba; su mensaje se descarta.",
+    rb_drop: "Quitar",
+    rb_drop_help: "El commit y sus cambios desaparecen de la rama.",
+    rb_message_hint: "El nuevo mensaje del commit",
+    rb_empty: "Al menos un commit debe quedarse.",
+    rb_melts_first: "El primer commit conservado no tiene en qué fundirse: elige Conservar o Reformular.",
+    rb_no_message: "Un mensaje nuevo está vacío.",
+    rb_run: "Reescribir {} commits",
+    rb_run_help: "Git reescribe la rama; si un conflicto lo detiene, la vista Git ofrece continuar o abandonar.",
+    rb_cancel: "Cancelar",
+    rb_busy: "Git ya está a mitad de una operación: termínala primero en la vista Git.",
+    rb_done: "{} commits reescritos",
+    op_conflict_one: "Un archivo en conflicto (marcado con !): elige qué conservar en el editor, guarda y luego continúa.",
+    gh_summary_one: "{} commits · {} rama",
+    rb_what: "Qué hacer con {}",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

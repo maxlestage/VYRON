@@ -10,6 +10,7 @@ pub mod blame;
 pub mod conflict;
 pub mod diff;
 pub mod history;
+pub mod sequence;
 pub mod worktree;
 
 pub use blame::{Blame, Commit};
@@ -106,6 +107,8 @@ pub struct Status {
     pub unborn: bool,
     /// The files that changed, in the order of their paths.
     pub files: Vec<FileStatus>,
+    /// What git is in the middle of: a merge, a rebase…
+    pub operation: Option<sequence::Operation>,
 }
 
 impl Status {
@@ -324,7 +327,9 @@ impl Repo {
         let mut c = self.command();
         c.args(["status", "--porcelain=v2", "--branch", "-z"]);
         let out = run(c)?;
-        Ok(parse_status(&String::from_utf8_lossy(&out.stdout)))
+        let mut status = parse_status(&String::from_utf8_lossy(&out.stdout));
+        status.operation = self.operation();
+        Ok(status)
     }
 
     /// The text of a file in the last commit, or `None` if it is not in it.

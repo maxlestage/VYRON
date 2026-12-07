@@ -22,6 +22,7 @@ const ARROW_UP: &str = "\u{EAA1}";
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::project::Job;
+use vyron_git::sequence::Operation;
 use vyron_git::{Change, DiffLine, GitError, Hunk, HunkKind, Repo, Stash, Status};
 
 /// How often the state is read again while the window has the focus.
@@ -68,6 +69,17 @@ struct Refreshed {
     stashes: Vec<Stash>,
 }
 
+/// What to do with what git stopped in the middle of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpStep {
+    /// Go on, the conflicts solved.
+    Continue,
+    /// Leave out the commit it stopped at.
+    Skip,
+    /// Give it all up.
+    Abort,
+}
+
 /// The Git side of the workbench.
 #[derive(Default)]
 pub struct GitState {
@@ -110,6 +122,8 @@ pub struct GitState {
     stash_files: HashMap<String, Vec<(char, PathBuf)>>,
     /// The stash whose deletion awaits a second click, by its commit.
     pub confirm_drop: Option<String>,
+    /// Giving up the merge or rebase in progress awaits a second click.
+    pub confirm_abort: bool,
     /// The text at the last commit of the file whose differences are shown.
     diff_head: Option<(PathBuf, Option<String>, String)>,
 }
@@ -769,6 +783,54 @@ impl Workbench {
         });
     }
 
+    /// Goes on with the merge, rebase, cherry-pick or revert git stopped,
+    /// skips the commit it stopped at, or gives it up.
+    pub(crate) fn git_operation(&mut self, step: OpStep) {
+        let Some(repo) = self.git_repo_or_say() else {
+            return;
+        };
+        let Some(op) = self.git.status.as_ref().and_then(|s| s.operation) else {
+            return;
+        };
+        let t = self.strings();
+        if step == OpStep::Abort && !self.git.confirm_abort {
+            self.git.confirm_abort = true;
+            return;
+        }
+        self.git.confirm_abort = false;
+        let unsaved: Vec<String> = self
+            .docs
+            .iter()
+            .filter(|d| d.is_dirty() && d.path.as_ref().is_some_and(|p| p.starts_with(repo.root())))
+            .map(|d| d.title())
+            .collect();
+        if step == OpStep::Continue && !unsaved.is_empty() {
+            self.say(Level::Warn, fill(t.op_unsaved, &[&unsaved.join(", ")]));
+            return;
+        }
+        self.git_action(move |r| {
+            let done = match step {
+                OpStep::Continue => r.operation_continue(op),
+                OpStep::Skip => r.operation_skip(op),
+                OpStep::Abort => r.operation_abort(op),
+            };
+            match (done, r.operation()) {
+                (Err(GitError::Failed(e)), _) if e.starts_with("conflict: ") => Err(
+                    GitError::Failed(fill(t.op_markers, &[&&e["conflict: ".len()..]])),
+                ),
+                // Stopped again further on: the banner says where.
+                (Err(_), Some(_)) => Ok(t.op_stopped.to_owned()),
+                (Err(e), None) => Err(e),
+                (Ok(()), Some(_)) => Ok(t.op_stopped.to_owned()),
+                (Ok(()), None) => Ok(match step {
+                    OpStep::Abort => t.op_aborted,
+                    _ => t.op_finished,
+                }
+                .to_owned()),
+            }
+        });
+    }
+
     /// Lists the changes put aside in the palette, to apply one again.
     pub(crate) fn git_stash_list(&mut self) {
         use crate::palette::Mode;
@@ -1076,26 +1138,25 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     // The branch.
     ui.horizontal(|ui| {
         let label = wb.git.branch_label().unwrap_or_default();
-        ui.label(RichText::new(format!("{}  {label}", icons::BRANCH)).color(colors.text))
-            .on_hover_text(match &status.upstream {
-                Some(u) => fill(t.git_upstream, &[u, &status.ahead, &status.behind]),
-                None => t.git_no_upstream.to_owned(),
-            });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
-                wb.git_refresh();
-            }
-            for (icon, command) in [
-                (ARROW_UP, CommandId::GitPush),
-                (ARROW_DOWN, CommandId::GitPull),
-                (icons::SYNC, CommandId::GitFetch),
-                (icons::BRANCH, CommandId::GitSwitchBranch),
-                (icons::HISTORY, CommandId::ShowGitHistory),
-            ] {
-                if small_button(ui, icon, t.command(command), colors) {
-                    wb.queue.push(command);
+        // A long name is cut short: the help keeps its room.
+        let room = (ui.available_width() - 22.0 - ui.spacing().item_spacing.x).max(30.0);
+        let down = egui::Layout::left_to_right(egui::Align::Center);
+        ui.allocate_ui_with_layout(vec2(room, 22.0), down, |ui| {
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!("{}  {label}", icons::BRANCH)).color(colors.text),
+                )
+                .truncate(),
+            )
+            .on_hover_text(format!(
+                "{label}\n{}",
+                match &status.upstream {
+                    Some(u) => fill(t.git_upstream, &[u, &status.ahead, &status.behind]),
+                    None => t.git_no_upstream.to_owned(),
                 }
-            }
+            ));
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if icon_button(
                 ui,
                 icons::QUESTION,
@@ -1120,6 +1181,9 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                 ui.add_space(4.0);
                 explain(ui, t.git_help);
             });
+    }
+    if let Some(op) = status.operation {
+        operation_banner(wb, ui, op, &status, t, colors);
     }
     ui.add_space(6.0);
 
@@ -1836,6 +1900,114 @@ pub fn hunk_card(
 /// Opens the Git view.
 pub fn show_view(wb: &mut Workbench) {
     wb.left = LeftView::Git;
+}
+
+/// The buttons in the title of the Git view, once a repository is read:
+/// read again, send, bring, fetch, switch branch, history.
+pub fn header_actions(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    if wb.git.repo.is_none() || wb.git.status.is_none() {
+        return;
+    }
+    if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
+        wb.git_refresh();
+    }
+    for (icon, command) in [
+        (ARROW_UP, CommandId::GitPush),
+        (ARROW_DOWN, CommandId::GitPull),
+        (icons::SYNC, CommandId::GitFetch),
+        (icons::BRANCH, CommandId::GitSwitchBranch),
+        (icons::HISTORY, CommandId::ShowGitHistory),
+    ] {
+        if small_button(ui, icon, t.command(command), colors) {
+            wb.queue.push(command);
+        }
+    }
+}
+
+/// What git stopped in the middle of, and the ways out.
+fn operation_banner(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    op: Operation,
+    status: &vyron_git::Status,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let conflicts = status
+        .files
+        .iter()
+        .filter(|f| f.change() == Some(Change::Conflict))
+        .count();
+    let title = match op {
+        Operation::Merge => t.op_merge.to_owned(),
+        Operation::Rebase { done, total } => fill(t.op_rebase, &[&done, &total]),
+        Operation::CherryPick => t.op_cherry.to_owned(),
+        Operation::Revert => t.op_revert.to_owned(),
+    };
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(mix(colors.surface, colors.warning, 0.14))
+        .stroke(Stroke::new(1.0, mix(colors.surface, colors.warning, 0.5)))
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(format!("{}  {title}", icons::WARNING))
+                    .strong()
+                    .color(colors.warning),
+            );
+            ui.label(
+                RichText::new(if conflicts == 1 {
+                    t.op_conflict_one.to_owned()
+                } else if conflicts > 0 {
+                    fill(t.op_conflicts, &[&conflicts])
+                } else {
+                    t.op_ready.to_owned()
+                })
+                .size(12.0)
+                .color(colors.text_muted),
+            );
+            ui.add_space(4.0);
+            let busy = wb.git.action.is_some();
+            ui.horizontal_wrapped(|ui| {
+                let go = egui::Button::new(
+                    RichText::new(format!("{}  {}", icons::CHECK, t.op_continue))
+                        .color(colors.accent_text),
+                )
+                .fill(colors.accent);
+                if ui
+                    .add_enabled(!busy, go)
+                    .on_hover_text(t.op_continue_help)
+                    .clicked()
+                {
+                    wb.git_operation(OpStep::Continue);
+                }
+                if op.can_skip()
+                    && ui
+                        .add_enabled(!busy, egui::Button::new(t.op_skip))
+                        .on_hover_text(t.op_skip_help)
+                        .clicked()
+                {
+                    wb.git_operation(OpStep::Skip);
+                }
+                let abort = if wb.git.confirm_abort {
+                    RichText::new(t.op_abort_confirm).color(colors.error)
+                } else {
+                    RichText::new(t.op_abort)
+                };
+                if ui
+                    .add_enabled(!busy, egui::Button::new(abort))
+                    .on_hover_text(t.op_abort_help)
+                    .clicked()
+                {
+                    wb.git_operation(OpStep::Abort);
+                }
+                if busy {
+                    ui.spinner();
+                }
+            });
+        });
 }
 
 #[cfg(test)]

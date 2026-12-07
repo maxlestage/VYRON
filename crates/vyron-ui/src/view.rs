@@ -1206,7 +1206,9 @@ fn left_sidebar(
                 crate::project::search_view(wb, ui, t, colors);
             }
             LeftView::Git => {
-                sidebar_header(ui, t.git, colors, |_| {});
+                sidebar_header(ui, t.git, colors, |ui| {
+                    crate::git::header_actions(wb, ui, t, colors);
+                });
                 crate::git::sidebar(wb, ui, t, colors);
             }
             LeftView::Extensions => crate::extensions::sidebar(wb, ui, t, colors),

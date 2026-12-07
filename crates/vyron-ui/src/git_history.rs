@@ -81,6 +81,96 @@ pub struct GitHistoryState {
     job: Option<Job<Read>>,
     /// Read again once the action of Git running is done.
     reload: bool,
+    /// The interactive rebase being prepared, shown instead of the commit.
+    pub plan: Option<Plan>,
+}
+
+/// What to do with a commit in the rebase being prepared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Keep it.
+    Pick,
+    /// Keep it, with a new message.
+    Reword,
+    /// Melt it into the one above, both messages kept.
+    Squash,
+    /// Melt it into the one above, its message dropped.
+    Fixup,
+    /// Leave it out.
+    Drop,
+}
+
+impl Kind {
+    const ALL: [Kind; 5] = [
+        Kind::Pick,
+        Kind::Reword,
+        Kind::Squash,
+        Kind::Fixup,
+        Kind::Drop,
+    ];
+
+    fn label(self, t: &Strings) -> &'static str {
+        match self {
+            Kind::Pick => t.rb_pick,
+            Kind::Reword => t.rb_reword,
+            Kind::Squash => t.rb_squash,
+            Kind::Fixup => t.rb_fixup,
+            Kind::Drop => t.rb_drop,
+        }
+    }
+
+    fn help(self, t: &Strings) -> &'static str {
+        match self {
+            Kind::Pick => t.rb_pick_help,
+            Kind::Reword => t.rb_reword_help,
+            Kind::Squash => t.rb_squash_help,
+            Kind::Fixup => t.rb_fixup_help,
+            Kind::Drop => t.rb_drop_help,
+        }
+    }
+}
+
+/// A commit of the rebase being prepared.
+pub struct PlanStep {
+    /// Its full hash.
+    pub hash: String,
+    short: String,
+    subject: String,
+    /// What to do with it.
+    pub kind: Kind,
+    /// Its new message, when reworded.
+    pub message: String,
+}
+
+/// An interactive rebase being prepared: the commits from the one chosen
+/// to the last of the branch, the oldest first.
+pub struct Plan {
+    /// The commit they sit on; `None` from the first commit.
+    base: Option<String>,
+    /// The commits, in the order they will be.
+    pub steps: Vec<PlanStep>,
+}
+
+impl Plan {
+    /// What git is to do, or why it cannot.
+    fn steps(&self) -> Result<Vec<vyron_git::sequence::Step>, vyron_git::sequence::PlanError> {
+        use vyron_git::sequence::{Action, Step};
+        let steps: Vec<Step> = self
+            .steps
+            .iter()
+            .map(|s| Step {
+                hash: s.hash.clone(),
+                action: match s.kind {
+                    Kind::Pick => Action::Pick,
+                    Kind::Reword => Action::Reword(s.message.clone()),
+                    Kind::Squash => Action::Squash,
+                    Kind::Fixup => Action::Fixup,
+                    Kind::Drop => Action::Drop,
+                },
+            })
+            .collect();
+        vyron_git::sequence::todo(&steps, |_| PathBuf::new()).map(|_| steps)
+    }
 }
 
 impl GitHistoryState {
@@ -179,6 +269,12 @@ impl Workbench {
         }
         if h.reload {
             h.reload = false;
+            // Stopped on a conflict: the Git view has the ways out.
+            if h.open && h.repo.as_ref().is_some_and(|r| r.operation().is_some()) {
+                h.open = false;
+                self.queue.push(vyron_core::CommandId::ShowGit);
+                return;
+            }
             if let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) {
                 self.git_history_read(root);
             }
@@ -226,6 +322,77 @@ impl Workbench {
             diff: None,
         });
         h.selected = Some(hash);
+    }
+
+    /// Prepares an interactive rebase from the commit chosen to the last of
+    /// the branch.
+    fn git_history_plan(&mut self) {
+        let t = self.strings();
+        let h = &mut self.git_history;
+        let (Some(repo), Some(from)) = (&h.repo, &h.selected) else {
+            return;
+        };
+        let Some((hashes, base)) = repo.rebase_range(from) else {
+            self.say(Level::Warn, t.rb_not_here.to_owned());
+            return;
+        };
+        let steps = hashes
+            .into_iter()
+            .map(|hash| {
+                let known = h.commits.iter().find(|c| c.hash == hash);
+                let subject = match known {
+                    Some(c) => c.subject.clone(),
+                    None => repo
+                        .commit_message(&hash)
+                        .and_then(|m| m.lines().next().map(str::to_owned))
+                        .unwrap_or_default(),
+                };
+                PlanStep {
+                    short: hash.chars().take(7).collect(),
+                    hash,
+                    subject,
+                    kind: Kind::Pick,
+                    message: String::new(),
+                }
+            })
+            .collect();
+        h.plan = Some(Plan { base, steps });
+    }
+
+    /// Runs the interactive rebase prepared.
+    fn git_history_rebase(&mut self) {
+        let t = self.strings();
+        let Some(plan) = &self.git_history.plan else {
+            return;
+        };
+        let Ok(steps) = plan.steps() else {
+            return;
+        };
+        if let Some(status) = &self.git.status {
+            if status.operation.is_some() {
+                self.say(Level::Warn, t.rb_busy.to_owned());
+                return;
+            }
+            if !status.files.is_empty() {
+                self.say(Level::Warn, t.gh_dirty.to_owned());
+                return;
+            }
+        }
+        let base = plan.base.clone();
+        let count = steps.len();
+        self.git_run(
+            move |r| match r.rebase_interactive(base.as_deref(), &steps) {
+                Ok(()) => Ok(fill(t.rb_done, &[&count])),
+                // Stopped on a conflict: the Git view takes it from there.
+                Err(_) if r.operation().is_some() => Ok(t.op_stopped.to_owned()),
+                Err(e) => Err(e),
+            },
+        );
+        let h = &mut self.git_history;
+        h.plan = None;
+        h.selected = None;
+        h.detail = None;
+        h.reload = true;
     }
 
     /// Shows the changes of a file of the commit chosen.
@@ -315,6 +482,8 @@ struct Asked {
     act: Option<Risky>,
     branch: bool,
     reread: bool,
+    plan: bool,
+    rebase: bool,
 }
 
 /// The window of Git History.
@@ -333,7 +502,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let subtitle = if h.commits.is_empty() {
         String::new()
     } else {
-        fill(t.gh_summary, &[&h.commits.len(), &branches])
+        let summary = if branches == 1 {
+            t.gh_summary_one
+        } else {
+            t.gh_summary
+        };
+        fill(summary, &[&h.commits.len(), &branches])
     };
     let header = modal::show(
         ctx,
@@ -400,7 +574,11 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 let rest = ui.available_width();
                 ui.allocate_ui_with_layout(vec2(rest, height), down, |ui| {
                     ui.set_width(rest);
-                    detail(ui, h, t, colors, &mut asked);
+                    if h.plan.is_some() {
+                        plan(ui, h, t, colors, &mut asked);
+                    } else {
+                        detail(ui, h, t, colors, &mut asked);
+                    }
                 });
             });
         },
@@ -420,6 +598,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     }
     if asked.branch {
         wb.git_history_branch();
+    }
+    if asked.plan {
+        wb.git_history_plan();
+    }
+    if asked.rebase {
+        wb.git_history_rebase();
     }
     if (header.refresh || asked.reread)
         && let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf())
@@ -678,6 +862,13 @@ fn detail(
                 asked.act = Some(action);
             }
         }
+        if ui
+            .button(t.rb_start)
+            .on_hover_text(t.rb_start_help)
+            .clicked()
+        {
+            asked.plan = true;
+        }
     });
     ui.add_space(8.0);
     ui.label(
@@ -737,6 +928,132 @@ fn detail(
     }
 }
 
+/// The interactive rebase being prepared: each commit, the oldest first,
+/// what to do with it, and its place.
+fn plan(
+    ui: &mut Ui,
+    h: &mut GitHistoryState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let Some(plan) = &mut h.plan else {
+        return;
+    };
+    ui.label(RichText::new(t.rb_title).strong().size(15.0));
+    ui.label(RichText::new(t.rb_help).size(12.0).color(colors.text_muted));
+    ui.add_space(6.0);
+    let count = plan.steps.len();
+    let mut swap = None;
+    let mut load = None;
+    ScrollArea::vertical()
+        .id_salt("vyron-git-rebase")
+        .max_height((ui.available_height() - 80.0).max(120.0))
+        .auto_shrink([false, true])
+        .show(ui, |ui| {
+            for (i, step) in plan.steps.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(i > 0, egui::Button::new(crate::icons::CHEVRON_UP).small())
+                        .on_hover_text(t.rb_up)
+                        .clicked()
+                    {
+                        swap = Some((i - 1, i));
+                    }
+                    if ui
+                        .add_enabled(
+                            i + 1 < count,
+                            egui::Button::new(crate::icons::CHEVRON_DOWN).small(),
+                        )
+                        .on_hover_text(t.rb_down)
+                        .clicked()
+                    {
+                        swap = Some((i, i + 1));
+                    }
+                    let before = step.kind;
+                    let name = fill(t.rb_what, &[&step.short]);
+                    egui::ComboBox::from_id_salt(("vyron-rebase-kind", i))
+                        .width(104.0)
+                        .selected_text(step.kind.label(t))
+                        .show_ui(ui, |ui| {
+                            for kind in Kind::ALL {
+                                ui.selectable_value(&mut step.kind, kind, kind.label(t))
+                                    .on_hover_text(kind.help(t));
+                            }
+                        })
+                        .response
+                        .widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::Role::ComboBox, true, &name)
+                        });
+                    if step.kind == Kind::Reword
+                        && before != Kind::Reword
+                        && step.message.is_empty()
+                    {
+                        load = Some(i);
+                    }
+                    ui.label(
+                        RichText::new(&step.short)
+                            .monospace()
+                            .size(11.5)
+                            .color(colors.text_muted),
+                    );
+                    let mut subject = RichText::new(&step.subject).size(13.0);
+                    subject = match step.kind {
+                        Kind::Drop => subject.strikethrough().color(colors.text_muted),
+                        Kind::Squash | Kind::Fixup => subject.color(colors.text_muted),
+                        _ => subject.color(colors.text),
+                    };
+                    ui.add(egui::Label::new(subject).truncate());
+                });
+                if step.kind == Kind::Reword {
+                    ui.add(
+                        TextEdit::multiline(&mut step.message)
+                            .hint_text(t.rb_message_hint)
+                            .desired_rows(2)
+                            .desired_width(f32::INFINITY),
+                    );
+                }
+                ui.add_space(2.0);
+            }
+        });
+    if let Some((a, b)) = swap {
+        plan.steps.swap(a, b);
+    }
+    if let Some(i) = load
+        && let Some(repo) = &h.repo
+    {
+        let step = &mut plan.steps[i];
+        step.message = repo
+            .commit_message(&step.hash)
+            .unwrap_or_else(|| step.subject.clone());
+    }
+    ui.add_space(6.0);
+    use vyron_git::sequence::PlanError;
+    let problem = match plan.steps() {
+        Ok(_) => None,
+        Err(PlanError::Empty) => Some(t.rb_empty),
+        Err(PlanError::MeltsFirst) => Some(t.rb_melts_first),
+        Err(PlanError::NoMessage) => Some(t.rb_no_message),
+    };
+    if let Some(p) = problem {
+        ui.label(RichText::new(p).size(12.0).color(colors.warning));
+    }
+    ui.horizontal(|ui| {
+        let go =
+            egui::Button::new(RichText::new(fill(t.rb_run, &[&count])).color(colors.accent_text))
+                .fill(colors.accent);
+        if ui
+            .add_enabled(problem.is_none(), go)
+            .on_hover_text(t.rb_run_help)
+            .clicked()
+        {
+            asked.rebase = true;
+        }
+        if ui.button(t.rb_cancel).clicked() {
+            h.plan = None;
+        }
+    });
+}
 #[cfg(test)]
 mod tests {
     use super::*;

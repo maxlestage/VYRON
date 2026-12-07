@@ -1410,6 +1410,104 @@ fn the_history_shows_branches_and_acts_on_a_commit() {
 }
 
 #[test]
+fn commits_are_rewritten_and_a_stopped_rebase_given_up() {
+    let dir = temp("rebase");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    if git(&["init", "-q", "-b", "main"]).is_none() {
+        return; // No git here.
+    }
+    for (key, value) in [
+        ("user.name", "Nora Petit"),
+        ("user.email", "nora@example.com"),
+        ("commit.gpgsign", "false"),
+    ] {
+        git(&["config", key, value]).unwrap();
+    }
+    for (text, message) in [
+        ("one\n", "first"),
+        ("two\n", "second"),
+        ("three\n", "third"),
+    ] {
+        std::fs::write(dir.join("a.txt"), text).unwrap();
+        git(&["commit", "-q", "-am", message])
+            .or_else(|| {
+                git(&["add", "-A"])?;
+                git(&["commit", "-q", "-m", message])
+            })
+            .unwrap();
+    }
+    let before = git(&["rev-parse", "HEAD"]).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowGitHistory);
+    settle(&mut h);
+    h.get_by_label("second").click();
+    settle(&mut h);
+    h.get_by_label("Rebase from here…").click();
+    h.run();
+    h.get_by_label("Interactive rebase");
+
+    // Swapped, the two changes of the same line meet: git stops.
+    h.state_mut()
+        .git_history
+        .plan
+        .as_mut()
+        .unwrap()
+        .steps
+        .swap(0, 1);
+    h.run();
+    h.get_by_label("Rewrite 2 commits").click();
+    h.run_steps(2);
+    settle(&mut h);
+    // The window gives way to the Git view, where the ways out are.
+    assert!(!h.state().git_history.open);
+    h.get_by_label_contains("Rebase in progress: step 1 of 2");
+    h.get_by_label_contains("One file in conflict");
+    h.get_by_label("Abort").click();
+    h.run();
+    h.get_by_label("Click again to give it all up").click();
+    h.run_steps(2);
+    settle(&mut h);
+    assert_eq!(git(&["rev-parse", "HEAD"]).unwrap(), before, "as before");
+    assert!(h.query_by_label_contains("Rebase in progress").is_none());
+
+    // Reworded, and the last one melted into it.
+    h.state_mut().run(CommandId::ShowGitHistory);
+    settle(&mut h);
+    h.get_by_label("second").click();
+    settle(&mut h);
+    h.get_by_label("Rebase from here…").click();
+    h.run();
+    {
+        let plan = h.state_mut().git_history.plan.as_mut().unwrap();
+        plan.steps[0].kind = vyron_ui::git_history::Kind::Reword;
+        plan.steps[0].message = "second, said better".into();
+        plan.steps[1].kind = vyron_ui::git_history::Kind::Fixup;
+    }
+    h.run();
+    h.get_by_label("Rewrite 2 commits").click();
+    h.run_steps(2);
+    settle(&mut h);
+    assert_eq!(
+        git(&["log", "--format=%s"]).unwrap(),
+        "second, said better\nfirst"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+        "three\n"
+    );
+}
+
+#[test]
 fn markdown_is_previewed_beside_its_text() {
     let dir = temp("preview");
     std::fs::write(

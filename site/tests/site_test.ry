@@ -1148,3 +1148,9 @@ test "git history is in the news, in three languages"
   assert(client.get("/en/").body.contains("Git history as a graph") "English")
   assert(client.get("/es/").body.contains("Historial de Git en grafo") "Spanish")
 end
+
+test "the interactive rebase is in the news, in three languages"
+  assert(client.get("/").body.contains("Rebase interactif") "French")
+  assert(client.get("/en/").body.contains("Interactive rebase") "English")
+  assert(client.get("/es/").body.contains("Rebase interactivo") "Spanish")
+end
