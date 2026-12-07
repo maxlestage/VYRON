@@ -1178,3 +1178,9 @@ test "the type hierarchy is in the news, in three languages"
   assert(client.get("/en/").body.contains("Type hierarchy") "English")
   assert(client.get("/es/").body.contains("Jerarquía de tipos") "Spanish")
 end
+
+test "writing markdown is in the news, in three languages"
+  assert(client.get("/").body.contains("crire en Markdown") "French")
+  assert(client.get("/en/").body.contains("Writing Markdown") "English")
+  assert(client.get("/es/").body.contains("Escribir en Markdown") "Spanish")
+end

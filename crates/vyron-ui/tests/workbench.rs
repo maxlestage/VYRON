@@ -7370,3 +7370,74 @@ fn a_binary_file_is_shown_byte_by_byte() {
     h.run();
     h.get_by_label_contains("3 bytes");
 }
+
+#[test]
+fn markdown_is_written_with_its_bar() {
+    let dir = temp("markdown");
+    std::fs::write(dir.join("notes.md"), "# Notes\n\nbuy milk\n").unwrap();
+    std::fs::write(dir.join("main.rs"), "fn main() {}\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("main.rs"));
+    settle(&mut h);
+    // Not for code.
+    assert!(h.query_by_label("Markdown: Bold").is_none());
+    h.state_mut().open_path(dir.join("notes.md"));
+    settle(&mut h);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+
+    // The word at the caret in bold, then a list.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = doc.buffer.position_at(2, 5);
+    doc.buffer.set_caret(at, false);
+    h.get_by_label("Markdown: Bold").click();
+    h.run();
+    assert_eq!(text(&h), "# Notes\n\nbuy **milk**\n");
+    h.get_by_label("Markdown: Bulleted List").click();
+    h.run();
+    assert_eq!(text(&h), "# Notes\n\n- buy **milk**\n");
+
+    // Enter goes on with the list; on an empty item, it ends it.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = doc.buffer.position_at(2, 14);
+    doc.buffer.set_caret(at, false);
+    h.key_press(Key::Enter);
+    h.event(Event::Text("eggs".into()));
+    h.key_press(Key::Enter);
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(text(&h), "# Notes\n\n- buy **milk**\n- eggs\n\n");
+
+    // An address pasted over words makes a link.
+    h.event(Event::Text("see the shop".into()));
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let end = doc.buffer.text().chars().count();
+    doc.buffer.select(end - 5, end - 1);
+    h.event(Event::Paste("https://example.com".into()));
+    h.run();
+    assert!(text(&h).ends_with("see the [shop](https://example.com)\n"));
+
+    // A table laid out, and a table of contents.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer
+        .set_text("# Notes\n\n## Food\n\n|a|bb|\n|-|-|\n|ccc|d|\n");
+    let at = doc.buffer.position_at(4, 1);
+    doc.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownTable);
+    h.run();
+    assert!(text(&h).contains("| a   | bb  |\n| --- | --- |\n| ccc | d   |"));
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = doc.buffer.position_at(2, 0);
+    doc.buffer.set_caret(at, false);
+    h.get_by_label("Markdown: Table of Contents").click();
+    h.run();
+    assert!(text(&h).contains("<!-- toc -->\n\n- [Food](#food)\n\n<!-- /toc -->\n\n## Food"));
+
+    // Off in the preferences.
+    h.state_mut()
+        .change_settings(|s| s.editor.markdown_toolbar = false);
+    h.run();
+    assert!(h.query_by_label("Markdown: Bold").is_none());
+}

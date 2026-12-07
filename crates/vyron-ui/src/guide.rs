@@ -78,6 +78,10 @@ const TOPICS: &[Topic] = &[
             C::FormatDocument,
             C::FormatSelection,
             C::OrganizeImports,
+            C::MarkdownBold,
+            C::MarkdownLink,
+            C::MarkdownTable,
+            C::MarkdownTableOfContents,
         ],
     },
     Topic {

@@ -10,6 +10,7 @@
 
 pub mod buffer;
 pub mod grow;
+pub mod lists;
 pub mod rope;
 
 pub use buffer::{Buffer, Case, Indent, Selection};

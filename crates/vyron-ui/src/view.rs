@@ -2565,6 +2565,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     } else {
                         crate::notebook::json_banner(wb, ui, t, colors);
                         crate::lsp::install_banner(wb, ui, t, colors);
+                        crate::markdown_tools::toolbar(wb, ui, t, colors);
                         active_editor(wb, ui, t, colors);
                     }
                 }
@@ -4721,6 +4722,14 @@ fn settings_rows(
         t.d_cursor_blink,
         "editor.cursor_blink",
         |ui| toggle(ui, &mut d.editor.cursor_blink, colors, t.cursor_blink),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.md_toolbar,
+        t.d_md_toolbar,
+        "editor.markdown_toolbar",
+        |ui| toggle(ui, &mut d.editor.markdown_toolbar, colors, t.md_toolbar),
     );
     rows.row(
         ui,

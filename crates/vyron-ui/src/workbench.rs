@@ -1523,6 +1523,18 @@ impl Workbench {
             CommandId::CompareWithClipboard => self.compare_with_clipboard(),
             CommandId::CompareWithFile => self.compare_with_file(),
             CommandId::OpenInHexViewer => self.hex_open_active(),
+            CommandId::MarkdownBold
+            | CommandId::MarkdownItalic
+            | CommandId::MarkdownStrikethrough
+            | CommandId::MarkdownCode
+            | CommandId::MarkdownLink
+            | CommandId::MarkdownHeading
+            | CommandId::MarkdownBulletList
+            | CommandId::MarkdownNumberedList
+            | CommandId::MarkdownTaskList
+            | CommandId::MarkdownQuote
+            | CommandId::MarkdownTable
+            | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),

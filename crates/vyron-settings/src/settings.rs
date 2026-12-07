@@ -95,6 +95,8 @@ pub struct EditorSettings {
     pub highlight_current_line: bool,
     /// Whether the caret blinks.
     pub cursor_blink: bool,
+    /// The bar of the writing tools above a Markdown file.
+    pub markdown_toolbar: bool,
     /// The whole file in small, on the right, with its sections.
     pub minimap: bool,
     /// Vertical lines at each level of indentation.
@@ -165,6 +167,7 @@ impl Default for EditorSettings {
             line_numbers: true,
             highlight_current_line: true,
             cursor_blink: true,
+            markdown_toolbar: true,
             minimap: true,
             indent_guides: true,
             smooth_caret: true,

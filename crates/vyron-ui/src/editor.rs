@@ -2506,7 +2506,9 @@ fn handle(
         return;
     }
     doc.view.wrap_goal = None;
+    let markdown = doc.language == vyron_core::Language::Markdown;
     let b = &mut doc.buffer;
+    b.lists = markdown;
     match event {
         Event::Text(text) => {
             let text: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -2520,7 +2522,14 @@ fn handle(
         Event::Ime(egui::ImeEvent::Commit(text)) if !text.is_empty() => b.insert(text),
         Event::Paste(text) => {
             let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            if !text.is_empty() {
+            let link = markdown
+                .then(|| crate::markdown_tools::paste_link(&b.selected_text(), &text))
+                .flatten();
+            if let Some(link) = link
+                && b.caret_count() == 1
+            {
+                b.insert(&link);
+            } else if !text.is_empty() {
                 b.paste(&text);
             }
         }

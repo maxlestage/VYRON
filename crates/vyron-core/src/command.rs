@@ -490,6 +490,30 @@ pub enum CommandId {
     ToggleFocus,
     /// Shows the Markdown document beside its text, laid out as it will read.
     MarkdownPreview,
+    /// Puts the selection, or the word at the caret, in bold; takes it off when it is.
+    MarkdownBold,
+    /// Puts the selection, or the word at the caret, in italics; takes them off when it is.
+    MarkdownItalic,
+    /// Strikes the selection, or the word at the caret, through; or not any more.
+    MarkdownStrikethrough,
+    /// Puts the selection, or the word at the caret, in code; takes it off when it is.
+    MarkdownCode,
+    /// Makes a link of the selection: the caret goes where the address is written.
+    MarkdownLink,
+    /// Makes the line of the caret a title, one level deeper each time.
+    MarkdownHeading,
+    /// Makes the selected lines a list, or plain lines again.
+    MarkdownBulletList,
+    /// Makes the selected lines a numbered list, or plain lines again.
+    MarkdownNumberedList,
+    /// Makes the selected lines a list of tasks to tick, or plain lines again.
+    MarkdownTaskList,
+    /// Makes the selected lines a quote, or plain lines again.
+    MarkdownQuote,
+    /// Lays the table at the caret out in columns, or inserts a table to fill in.
+    MarkdownTable,
+    /// Inserts a table of contents linking the titles, or updates the one there is.
+    MarkdownTableOfContents,
     /// Serves the project on this computer and opens the page of the file in the browser,\nreloaded as it is written.
     LivePreview,
     /// Stops the Live Preview.
@@ -506,7 +530,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 231] = [
+    pub const ALL: [CommandId; 243] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -732,6 +756,18 @@ impl CommandId {
         CommandId::RestartLanguageServer,
         CommandId::ToggleFocus,
         CommandId::MarkdownPreview,
+        CommandId::MarkdownBold,
+        CommandId::MarkdownItalic,
+        CommandId::MarkdownStrikethrough,
+        CommandId::MarkdownCode,
+        CommandId::MarkdownLink,
+        CommandId::MarkdownHeading,
+        CommandId::MarkdownBulletList,
+        CommandId::MarkdownNumberedList,
+        CommandId::MarkdownTaskList,
+        CommandId::MarkdownQuote,
+        CommandId::MarkdownTable,
+        CommandId::MarkdownTableOfContents,
         CommandId::LivePreview,
         CommandId::StopLivePreview,
         CommandId::TakeBreak,
@@ -983,6 +1019,18 @@ impl CommandId {
             CommandId::RestartLanguageServer => "lsp.restart",
             CommandId::ToggleFocus => "view.focus",
             CommandId::MarkdownPreview => "view.markdown_preview",
+            CommandId::MarkdownBold => "markdown.bold",
+            CommandId::MarkdownItalic => "markdown.italic",
+            CommandId::MarkdownStrikethrough => "markdown.strikethrough",
+            CommandId::MarkdownCode => "markdown.code",
+            CommandId::MarkdownLink => "markdown.link",
+            CommandId::MarkdownHeading => "markdown.heading",
+            CommandId::MarkdownBulletList => "markdown.bullet_list",
+            CommandId::MarkdownNumberedList => "markdown.numbered_list",
+            CommandId::MarkdownTaskList => "markdown.task_list",
+            CommandId::MarkdownQuote => "markdown.quote",
+            CommandId::MarkdownTable => "markdown.table",
+            CommandId::MarkdownTableOfContents => "markdown.toc",
             CommandId::LivePreview => "view.live_preview",
             CommandId::StopLivePreview => "view.stop_live_preview",
             CommandId::TakeBreak => "comfort.break",

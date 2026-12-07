@@ -204,6 +204,9 @@ pub struct Buffer {
     saved_version: u64,
     /// How the text is indented.
     pub indent: Indent,
+    /// Whether a new line goes on the list of the line before (Markdown):
+    /// `- `, `1. `, `- [ ] `, `> `.
+    pub lists: bool,
     /// The selections grown one step at a time, each with the one before
     /// it: to shrink back.
     grown: Vec<(Selection, Vec<Selection>, Selection)>,
@@ -243,6 +246,7 @@ impl Buffer {
             next_version: 1,
             saved_version: 0,
             indent: Indent::default(),
+            lists: false,
             grown: Vec::new(),
             column_box: None,
         }
@@ -497,6 +501,26 @@ impl Buffer {
     fn newline_one(&mut self) {
         let r = self.selection.range();
         let (line, column) = self.position_of(r.start);
+        if self.lists && r.is_empty() {
+            let text = self.rope.line(line);
+            let before: String = text.chars().take(column).collect();
+            if let Some(item) = crate::lists::item(&before) {
+                self.remember(Kind::Other);
+                let rest_empty = text.chars().skip(column).all(char::is_whitespace);
+                if item.empty && rest_empty {
+                    // An empty item ends the list: its marker goes.
+                    let start = self.rope.line_to_char(line);
+                    self.selection = Selection {
+                        anchor: start + item.indent.chars().count(),
+                        head: r.start,
+                    };
+                    self.replace_selection("");
+                } else {
+                    self.replace_selection(&format!("\n{}", item.next));
+                }
+                return;
+            }
+        }
         let indentation: String = self
             .rope
             .line(line)
@@ -2369,6 +2393,33 @@ mod tests {
         assert!(b.is_dirty());
         b.undo();
         assert!(!b.is_dirty());
+    }
+
+    #[test]
+    fn newline_goes_on_with_a_markdown_list() {
+        let enter = |text: &str| {
+            let mut b = with_caret(text);
+            b.lists = true;
+            b.newline();
+            show(&b)
+        };
+        assert_eq!(enter("- milk|"), "- milk\n- |");
+        assert_eq!(enter("  1. one|\nnext"), "  1. one\n  2. |\nnext");
+        assert_eq!(enter("- [x] done|"), "- [x] done\n- [ ] |");
+        // An empty item ends the list.
+        assert_eq!(enter("- a\n- |"), "- a\n|");
+        assert_eq!(enter("  - |"), "  |");
+        // Not a list, or the caret in the marker: as before.
+        assert_eq!(enter("text|"), "text\n|");
+        let mut b = with_caret("- milk|");
+        b.newline();
+        assert_eq!(show(&b), "- milk\n|");
+        // Undone in one step.
+        let mut b = with_caret("- milk|");
+        b.lists = true;
+        b.newline();
+        b.undo();
+        assert_eq!(b.text(), "- milk");
     }
 
     #[test]
