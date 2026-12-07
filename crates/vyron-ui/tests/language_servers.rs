@@ -526,3 +526,64 @@ fn places_of_the_symbol_under_the_caret_with_clangd() {
     assert!(list.iter().any(|m| m.0 == 3 && m.2), "{list:?}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn calls_of_a_function_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-calls-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("main.cpp");
+    std::fs::write(
+        &file,
+        "int twice(int x) { return x * 2; }\nint add(int a, int b) { return twice(a) + b; }\nint main() {\n  int total = add(1, 2);\n  return add(total, 3);\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    until(&mut h, "the server", |wb| {
+        wb.active_document().unwrap().view.inlay.version.is_some()
+    });
+    let caret_at = |h: &mut Harness<'static, Workbench>, line: usize, column: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, column);
+        doc.buffer.set_caret(at, false);
+    };
+    // Who calls `add`: main, twice.
+    caret_at(&mut h, 1, 5);
+    h.key_press_modifiers(egui::Modifiers::SHIFT | egui::Modifiers::ALT, Key::H);
+    for _ in 0..200 {
+        h.run_steps(2);
+        if h.query_by_label_contains("Calls of “add” (2)").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    h.get_by_label_contains("Calls of “add” (2)");
+    // A click goes to the second call, in main.
+    h.get_by_label_contains("main — return add(total, 3);")
+        .click();
+    let caret = |wb: &Workbench| wb.active_document().unwrap().buffer.caret_position();
+    until(&mut h, "the call", |wb| caret(wb) == (4, 9));
+    // What `add` calls: twice, where it is defined.
+    caret_at(&mut h, 1, 5);
+    h.state_mut().run(CommandId::ShowOutgoingCalls);
+    for _ in 0..200 {
+        h.run_steps(2);
+        if h.query_by_label_contains("What “add” calls (1)").is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    h.get_by_label_contains("twice — int twice(int x)");
+    let _ = std::fs::remove_dir_all(dir);
+}

@@ -396,6 +396,10 @@ pub enum CommandId {
     GoToImplementation,
     /// Lists every use of the name at the caret.
     FindReferences,
+    /// Lists the functions that call the one at the caret, and where.
+    ShowIncomingCalls,
+    /// Lists the functions the one at the caret calls.
+    ShowOutgoingCalls,
     /// Renames the name at the caret everywhere it is used.
     RenameSymbol,
     /// Lists what the language server offers to do at the caret: fixes, refactorings.
@@ -438,7 +442,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 197] = [
+    pub const ALL: [CommandId; 199] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -617,6 +621,8 @@ impl CommandId {
         CommandId::GoToTypeDefinition,
         CommandId::GoToImplementation,
         CommandId::FindReferences,
+        CommandId::ShowIncomingCalls,
+        CommandId::ShowOutgoingCalls,
         CommandId::RenameSymbol,
         CommandId::CodeAction,
         CommandId::FormatDocument,
@@ -834,6 +840,8 @@ impl CommandId {
             CommandId::GoToTypeDefinition => "editor.type_definition",
             CommandId::GoToImplementation => "editor.implementation",
             CommandId::FindReferences => "editor.references",
+            CommandId::ShowIncomingCalls => "editor.incoming_calls",
+            CommandId::ShowOutgoingCalls => "editor.outgoing_calls",
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",
@@ -978,6 +986,7 @@ impl CommandId {
             CommandId::GoToDefinition => "F12",
             CommandId::GoToImplementation => "Mod+F12",
             CommandId::FindReferences => "Shift+F12",
+            CommandId::ShowIncomingCalls => "Shift+Alt+H",
             CommandId::RenameSymbol => "F2",
             CommandId::CodeAction => "Mod+Period",
             CommandId::FormatDocument => "Shift+Alt+F",

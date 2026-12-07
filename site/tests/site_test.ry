@@ -1026,3 +1026,9 @@ test "the places of a variable are in the news, in three languages"
   assert(client.get("/en/").body.contains("The same variable, not the same word") "English")
   assert(client.get("/es/").body.contains("La misma variable, no la misma palabra") "Spanish")
 end
+
+test "the calls of a function are in the news, in three languages"
+  assert(client.get("/").body.contains("Qui appelle cette fonction") "French")
+  assert(client.get("/en/").body.contains("Who calls this function") "English")
+  assert(client.get("/es/").body.contains("Quién llama a esta función") "Spanish")
+end

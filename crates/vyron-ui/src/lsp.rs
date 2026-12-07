@@ -135,6 +135,16 @@ enum Pending {
     Definition,
     /// Where a type is defined, or the implementations of a trait.
     Goto(Goto),
+    /// The function at the caret, to ask its calls (`true`) or what it
+    /// calls.
+    CallItem {
+        incoming: bool,
+    },
+    /// The calls of a function, or what it calls.
+    Calls {
+        incoming: bool,
+        name: String,
+    },
     /// The action that organizes the imports of a document.
     OrganizeImports,
     /// The symbols of the project for what was typed.
@@ -919,6 +929,45 @@ impl Workbench {
                     }
                 }
             }
+            Pending::CallItem { incoming } => match proto::call_item(&v) {
+                Some((name, item)) => {
+                    let method = if incoming {
+                        "callHierarchy/incomingCalls"
+                    } else {
+                        "callHierarchy/outgoingCalls"
+                    };
+                    self.lsp_request(
+                        s,
+                        method,
+                        proto::calls(&item),
+                        Pending::Calls { incoming, name },
+                    );
+                }
+                None => self.say(Level::Info, t.lsp_no_function.to_owned()),
+            },
+            Pending::Calls { incoming, name } => {
+                let found = proto::call_list(&v, incoming);
+                if found.is_empty() {
+                    let text = if incoming {
+                        t.lsp_no_incoming
+                    } else {
+                        t.lsp_no_outgoing
+                    };
+                    self.say(Level::Info, fill(text, &[&name]));
+                } else {
+                    let title = if incoming {
+                        t.lsp_incoming_of
+                    } else {
+                        t.lsp_outgoing_of
+                    };
+                    let title = fill(title, &[&name, &found.len()]);
+                    let named: Vec<(&proto::Location, Option<&str>)> = found
+                        .iter()
+                        .map(|c| (&c.place, Some(c.name.as_str())))
+                        .collect();
+                    self.lsp_show_named_places(title, &named, enc);
+                }
+            }
             Pending::References { name } => {
                 let found = proto::locations(&v);
                 if found.is_empty() {
@@ -1140,9 +1189,22 @@ impl Workbench {
     }
 
     fn lsp_show_places(&mut self, title: String, found: &[proto::Location], enc: Encoding) {
+        let found: Vec<(&proto::Location, Option<&str>)> =
+            found.iter().map(|l| (l, None)).collect();
+        self.lsp_show_named_places(title, &found, enc);
+    }
+
+    /// Shows places in the panel, each with the name of what is there
+    /// before its line when it has one.
+    fn lsp_show_named_places(
+        &mut self,
+        title: String,
+        found: &[(&proto::Location, Option<&str>)],
+        enc: Encoding,
+    ) {
         let mut cache: HashMap<PathBuf, Vec<String>> = HashMap::new();
         let mut items = Vec::new();
-        for l in found {
+        for &(l, name) in found {
             let lines = cache.entry(l.path.clone()).or_insert_with(|| {
                 self.docs
                     .iter()
@@ -1156,12 +1218,11 @@ impl Workbench {
             });
             let text = lines.get(l.range.start.line).cloned().unwrap_or_default();
             let column = enc.from_server(&text, l.range.start.character);
-            items.push((
-                l.path.clone(),
-                l.range.start.line,
-                column,
-                text.trim().to_owned(),
-            ));
+            let text = match name {
+                Some(name) => format!("{name} — {}", text.trim()),
+                None => text.trim().to_owned(),
+            };
+            items.push((l.path.clone(), l.range.start.line, column, text));
         }
         items.sort_by(|a, b| (&a.0, a.1, a.2).cmp(&(&b.0, b.1, b.2)));
         items.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2 == b.2);
@@ -1395,6 +1456,31 @@ impl Workbench {
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::at(&path, to_lsp(doc, at, enc));
         self.lsp_request(s, method, params, Pending::Goto(goto));
+    }
+
+    /// Lists the calls of the function at the caret (`incoming`), or what
+    /// it calls.
+    pub(crate) fn lsp_calls(&mut self, incoming: bool) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.lsp.servers[s].caps.call_hierarchy {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_call, &[&name]));
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::at(&path, to_lsp(doc, at, enc));
+        self.lsp_request(
+            s,
+            "textDocument/prepareCallHierarchy",
+            params,
+            Pending::CallItem { incoming },
+        );
     }
 
     /// Lists the uses of the name at the caret.

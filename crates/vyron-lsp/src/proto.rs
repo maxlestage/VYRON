@@ -219,6 +219,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "publishDiagnostics": { "relatedInformation": false },
                 "inlayHint": {},
                 "documentHighlight": {},
+                "callHierarchy": {},
             },
         },
     })
@@ -497,6 +498,8 @@ pub struct Capabilities {
     pub implementation: bool,
     /// It finds the other places of the symbol at the caret, in a document.
     pub document_highlight: bool,
+    /// It finds the calls of a function, and what it calls.
+    pub call_hierarchy: bool,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -553,6 +556,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
         type_definition: offered(c, "typeDefinitionProvider"),
         implementation: offered(c, "implementationProvider"),
         document_highlight: offered(c, "documentHighlightProvider"),
+        call_hierarchy: offered(c, "callHierarchyProvider"),
         server,
     }
 }
@@ -1021,6 +1025,81 @@ pub fn locations(result: &Value) -> Vec<Location> {
     }
 }
 
+/// The function at a place, as `textDocument/prepareCallHierarchy`
+/// answers: its name, and the item to send back to ask its calls.
+pub fn call_item(result: &Value) -> Option<(String, Value)> {
+    let item = match result {
+        Value::Array(a) => a.first()?,
+        Value::Object(_) => result,
+        _ => return None,
+    };
+    let name = item.get("name")?.as_str()?.to_owned();
+    Some((name, item.clone()))
+}
+
+/// The question of the calls of a function, or of what it calls.
+pub fn calls(item: &Value) -> Value {
+    json!({ "item": item })
+}
+
+/// A call found: the function on the other end, and a place to go.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    /// The name of the function that calls, or that is called.
+    pub name: String,
+    /// For the calls of a function, where it is called; for what it
+    /// calls, where that is defined.
+    pub place: Location,
+}
+
+/// Reads the answer to `callHierarchy/incomingCalls` (`incoming`) or
+/// `callHierarchy/outgoingCalls`.
+pub fn call_list(result: &Value, incoming: bool) -> Vec<Call> {
+    let Some(list) = result.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for call in list {
+        let Some(item) = call.get(if incoming { "from" } else { "to" }) else {
+            continue;
+        };
+        let (Some(name), Some(path)) = (
+            item.get("name").and_then(Value::as_str),
+            item.get("uri").and_then(Value::as_str).and_then(path),
+        ) else {
+            continue;
+        };
+        let own = item
+            .get("selectionRange")
+            .or_else(|| item.get("range"))
+            .and_then(range);
+        // The calls of a function: each place the caller calls it.
+        let ranges: Vec<Range> = if incoming {
+            call.get("fromRanges")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(range).collect())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let ranges = if ranges.is_empty() {
+            own.into_iter().collect()
+        } else {
+            ranges
+        };
+        for r in ranges {
+            out.push(Call {
+                name: name.to_owned(),
+                place: Location {
+                    path: path.clone(),
+                    range: r,
+                },
+            });
+        }
+    }
+    out
+}
+
 /// Something a server offers to do at a place: a fix, a refactoring.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CodeAction {
@@ -1267,6 +1346,50 @@ fn plain(text: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_the_calls_of_a_function() {
+        let item = json!({ "name": "add", "kind": 12, "uri": "file:///p/a.c",
+            "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 2, "character": 1 } },
+            "selectionRange": { "start": { "line": 0, "character": 4 }, "end": { "line": 0, "character": 7 } } });
+        let (name, raw) = call_item(&json!([item.clone()])).unwrap();
+        assert_eq!(name, "add");
+        assert_eq!(calls(&raw)["item"]["name"], "add");
+        assert!(call_item(&Value::Null).is_none());
+        assert!(call_item(&json!([])).is_none());
+        let pos = |l: u64, c: u64| json!({ "line": l, "character": c });
+        let incoming = json!([{
+            "from": { "name": "main", "uri": "file:///p/main.c",
+                "range": { "start": pos(4, 0), "end": pos(9, 1) },
+                "selectionRange": { "start": pos(4, 4), "end": pos(4, 8) } },
+            "fromRanges": [ { "start": pos(5, 2), "end": pos(5, 5) }, { "start": pos(7, 9), "end": pos(7, 12) } ],
+        }]);
+        let list = call_list(&incoming, true);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].name, "main");
+        assert_eq!(
+            list[1].place.range.start,
+            Position {
+                line: 7,
+                character: 9
+            }
+        );
+        assert_eq!(list[0].place.path, PathBuf::from("/p/main.c"));
+        let outgoing =
+            json!([{ "to": item, "fromRanges": [ { "start": pos(5, 2), "end": pos(5, 5) } ] }]);
+        let list = call_list(&outgoing, false);
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            list[0].place.range.start,
+            Position {
+                line: 0,
+                character: 4
+            }
+        );
+        assert_eq!(list[0].place.path, PathBuf::from("/p/a.c"));
+        let caps = capabilities(&json!({ "capabilities": { "callHierarchyProvider": true } }));
+        assert!(caps.call_hierarchy);
+    }
+
     #[test]
     fn reads_the_places_of_a_symbol() {
         let v = json!([

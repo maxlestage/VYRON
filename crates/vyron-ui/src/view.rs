@@ -413,6 +413,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::GoToTypeDefinition,
             CommandId::GoToImplementation,
             CommandId::FindReferences,
+            CommandId::ShowIncomingCalls,
+            CommandId::ShowOutgoingCalls,
         ] {
             item(ui, wb, t, c);
         }

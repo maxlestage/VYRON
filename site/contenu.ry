@@ -258,6 +258,7 @@ fr = {
     ]
   }
   nouveautes: [
+    {icone: "graphe" titre: "Qui appelle cette fonction" texte: "Maj+Alt+H liste les fonctions qui appellent celle du curseur, chaque appel à sa ligne ; les appels sortants montrent celles qu'elle appelle." chemin: "/features" ancre: "editeur"}
     {icone: "cible" titre: "La même variable, pas le même mot" texte: "Sous le curseur, le serveur de langage éclaire les autres endroits de la variable, sans les commentaires ni les chaînes, et encadre ceux où elle reçoit une valeur." chemin: "/features" ancre: "editeur"}
     {icone: "couches" titre: "Ranger le code" texte: "Mettre en forme la sélection ne touche qu'aux lignes choisies. Maj+Alt+O organise les imports avec les serveurs qui le proposent (TypeScript, Go, Python avec Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Symboles de tout le projet" texte: "Ctrl+T cherche une fonction, un type ou une méthode dans tout le projet pendant que vous tapez, fichiers non ouverts compris. Ctrl+F12 mène aux implémentations d'un trait ou d'une interface." chemin: "/features" ancre: "editeur"}
@@ -649,6 +650,7 @@ en = {
     ]
   }
   nouveautes: [
+    {icone: "graphe" titre: "Who calls this function" texte: "Shift+Alt+H lists the functions that call the one at the caret, each call at its line; outgoing calls show those it calls." chemin: "/features" ancre: "editeur"}
     {icone: "cible" titre: "The same variable, not the same word" texte: "Under the caret, the language server lights the other places of the variable, without comments or strings, and frames those where it is given a value." chemin: "/features" ancre: "editeur"}
     {icone: "couches" titre: "Tidy code" texte: "Format Selection touches only the chosen lines. Shift+Alt+O organizes the imports with the servers that offer it (TypeScript, Go, Python with Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Symbols of the whole project" texte: "Ctrl+T finds a function, a type or a method in the whole project as you type, files not open included. Ctrl+F12 leads to the implementations of a trait or an interface." chemin: "/features" ancre: "editeur"}
@@ -1040,6 +1042,7 @@ es = {
     ]
   }
   nouveautes: [
+    {icone: "graphe" titre: "Quién llama a esta función" texte: "Mayús+Alt+H lista las funciones que llaman a la del cursor, cada llamada en su línea; las llamadas salientes muestran las que ella llama." chemin: "/features" ancre: "editeur"}
     {icone: "cible" titre: "La misma variable, no la misma palabra" texte: "Bajo el cursor, el servidor de lenguaje ilumina los demás lugares de la variable, sin comentarios ni cadenas, y enmarca aquellos donde recibe un valor." chemin: "/features" ancre: "editeur"}
     {icone: "couches" titre: "Código ordenado" texte: "Formatear la selección solo toca las líneas elegidas. Mayús+Alt+O organiza las importaciones con los servidores que lo ofrecen (TypeScript, Go, Python con Pylance)." chemin: "/features" ancre: "editeur"}
     {icone: "boussole" titre: "Símbolos de todo el proyecto" texte: "Ctrl+T busca una función, un tipo o un método en todo el proyecto mientras escribes, también en los archivos no abiertos. Ctrl+F12 lleva a las implementaciones de un trait o una interfaz." chemin: "/features" ancre: "editeur"}
