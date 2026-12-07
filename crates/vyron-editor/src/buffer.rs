@@ -1006,6 +1006,34 @@ impl Buffer {
         self.preferred_column = None;
     }
 
+    /// Changes a range as part of the last step of the history: a change
+    /// that follows the one just typed (the closing tag renamed with the
+    /// opening one), undone with it. The caret stays with the text around
+    /// it.
+    pub fn amend(&mut self, range: Range<usize>, text: &str) {
+        let len = self.rope.len_chars();
+        let end = range.end.min(len);
+        let start = range.start.min(end);
+        self.rope.remove(start, end);
+        self.rope.insert(start, text);
+        let added = text.chars().count() as isize - (end - start) as isize;
+        let moved = |at: usize| {
+            if at >= end {
+                (at as isize + added).max(start as isize) as usize
+            } else {
+                at.min(start)
+            }
+        };
+        self.selection = Selection {
+            anchor: moved(self.selection.anchor),
+            head: moved(self.selection.head),
+        };
+        self.extra.clear();
+        self.redo.clear();
+        self.version = self.next_version;
+        self.next_version += 1;
+    }
+
     /// Replaces a range, as typing does (a completion that was accepted),
     /// and puts the caret `caret` characters into the new text.
     pub fn replace_with_caret(&mut self, range: Range<usize>, text: &str, caret: usize) {

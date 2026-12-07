@@ -1,5 +1,8 @@
 //! The tags of HTML, XML and JSX as they are typed: `>` after `<div class="a"`
-//! writes `</div>` after the caret, `</` finishes the closest tag left open.
+//! writes `</div>` after the caret, `</` finishes the closest tag left open,
+//! and the name of a tag changed changes the name of its pair.
+
+use std::ops::Range;
 
 /// The elements of HTML that never close.
 const VOID: &[&str] = &[
@@ -8,7 +11,7 @@ const VOID: &[&str] = &[
 ];
 
 /// Whether a character can be in the name of a tag.
-fn name_char(c: char) -> bool {
+pub fn name_char(c: char) -> bool {
     c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.')
 }
 
@@ -83,56 +86,125 @@ fn after_a_name(text: &str, at: usize) -> bool {
         .is_some_and(|c| c.is_alphanumeric() || matches!(c, '_' | '$' | '.' | ')' | ']'))
 }
 
-/// The closest tag left open in `before`, to finish when `</` is typed.
-pub fn unclosed(before: &str, html: bool) -> Option<String> {
-    let mut stack: Vec<String> = Vec::new();
-    let mut rest = before;
-    while let Some(at) = rest.find('<') {
-        let generic = !html && after_a_name(rest, at);
-        rest = &rest[at + 1..];
-        if generic {
+/// A tag read in a text: where its name is (in bytes), and what it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Tag {
+    name: Range<usize>,
+    closing: bool,
+}
+
+/// The tags of a text that open or close an element, in order (the void
+/// elements, the tags closed by `/>`, the comments and the text of the
+/// scripts left out). The second value: a script or a style still open at
+/// the end, its name.
+fn scan(text: &str, html: bool) -> (Vec<Tag>, Option<Range<usize>>) {
+    let mut tags = Vec::new();
+    let mut from = 0;
+    while let Some(found) = text[from..].find('<') {
+        let at = from + found;
+        from = at + 1;
+        if !html && after_a_name(text, at) {
             continue;
         }
+        let rest = &text[from..];
         if let Some(after) = rest.strip_prefix("!--") {
-            let end = after.find("-->")?;
-            rest = &after[end + 3..];
+            match after.find("-->") {
+                Some(end) => from += 3 + end + 3,
+                None => break,
+            }
             continue;
         }
         let closing = rest.starts_with('/');
-        let body = rest.trim_start_matches('/');
-        let name: String = body.chars().take_while(|c| name_char(*c)).collect();
+        let start = from + usize::from(closing);
+        let body = &text[start..];
+        let len: usize = body
+            .chars()
+            .take_while(|c| name_char(*c))
+            .map(char::len_utf8)
+            .sum();
+        let name = &body[..len];
         if name.is_empty() || !name.starts_with(|c: char| c.is_alphabetic()) {
             continue;
         }
-        // The end of the tag, past its attributes.
-        let Some(end) = tag_end(&body[name.len()..]) else {
-            // The tag being typed (`</` is at the very end).
+        // The end of the tag, past its attributes; a tag being typed ends
+        // the text.
+        let Some(end) = tag_end(&body[len..]) else {
             break;
         };
-        let tag = &body[..name.len() + end];
-        rest = &body[name.len() + end + 1..];
+        let inside = &body[..len + end];
+        from = start + len + end + 1;
         let lower = name.to_ascii_lowercase();
         if closing {
-            if let Some(i) = stack.iter().rposition(|n| *n == name) {
-                stack.truncate(i);
-            }
-        } else if !tag.ends_with('/') && !(html && VOID.contains(&lower.as_str())) {
+            tags.push(Tag {
+                name: start..start + len,
+                closing: true,
+            });
+        } else if !inside.ends_with('/') && !(html && VOID.contains(&lower.as_str())) {
+            tags.push(Tag {
+                name: start..start + len,
+                closing: false,
+            });
             // The text of a script or a style is not HTML.
             if html && (lower == "script" || lower == "style") {
                 let close = format!("</{lower}");
-                match rest.to_ascii_lowercase().find(&close) {
-                    Some(i) => {
-                        rest = &rest[i..];
-                        stack.push(name);
-                        continue;
-                    }
-                    None => return Some(name),
+                match text[from..].to_ascii_lowercase().find(&close) {
+                    Some(i) => from += i,
+                    None => return (tags, Some(start..start + len)),
                 }
             }
-            stack.push(name);
         }
     }
-    stack.pop()
+    (tags, None)
+}
+
+/// The closest tag left open in `before`, to finish when `</` is typed.
+pub fn unclosed(before: &str, html: bool) -> Option<String> {
+    let (tags, script) = scan(before, html);
+    if let Some(name) = script {
+        return Some(before[name].to_owned());
+    }
+    let mut stack: Vec<&str> = Vec::new();
+    for tag in &tags {
+        let name = &before[tag.name.clone()];
+        if !tag.closing {
+            stack.push(name);
+        } else if let Some(i) = stack.iter().rposition(|n| *n == name) {
+            stack.truncate(i);
+        }
+    }
+    stack.pop().map(str::to_owned)
+}
+
+/// The name of the tag at `at` (a byte of `text`: in the name, or just
+/// after it), and the name of the tag it pairs with: the closing tag of an
+/// opening one, or the other way round.
+pub fn partner(text: &str, at: usize, html: bool) -> Option<(Range<usize>, Range<usize>)> {
+    let (tags, _) = scan(text, html);
+    let here = tags
+        .iter()
+        .position(|t| t.name.start <= at && at <= t.name.end)?;
+    // Each opening tag with its closing one, the names the same.
+    let mut stack: Vec<usize> = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        if !tag.closing {
+            stack.push(i);
+            continue;
+        }
+        let name = &text[tag.name.clone()];
+        let Some(k) = stack
+            .iter()
+            .rposition(|&o| &text[tags[o].name.clone()] == name)
+        else {
+            continue;
+        };
+        let open = stack[k];
+        stack.truncate(k);
+        if open == here || i == here {
+            let other = if open == here { i } else { open };
+            return Some((tags[here].name.clone(), tags[other].name.clone()));
+        }
+    }
+    None
 }
 
 /// Where the `>` that ends a tag is, past quoted values and braces.
@@ -186,6 +258,28 @@ mod tests {
             opening_at_end("return <Card", false).as_deref(),
             Some("Card")
         );
+    }
+
+    #[test]
+    fn a_tag_and_its_pair() {
+        let text = "<div>\n  <div class=\"a\"><br>x</div>\n  <!-- <div> -->\n</div>";
+        let p =
+            |at: usize| partner(text, at, true).map(|(a, b)| (&text[a], &text[b.clone()], b.start));
+        // The caret in the first name, at its start or its end.
+        let last = text.rfind("</div>").unwrap() + 2;
+        assert_eq!(p(1), Some(("div", "div", last)));
+        assert_eq!(p(4), Some(("div", "div", last)));
+        // From the closing tag, back to its opening one.
+        assert_eq!(p(last + 1), Some(("div", "div", 1)));
+        let inner = text.find("</div>").unwrap() + 2;
+        assert_eq!(p(9).map(|x| x.2), Some(inner));
+        // Not in a name.
+        assert_eq!(p(0), None);
+        assert_eq!(partner("<p>a", 1, true), None);
+        let jsx = "<Card>{list.map(x => <Item key={x} />)}</Card>";
+        let (a, b) = partner(jsx, 3, false).unwrap();
+        assert_eq!((&jsx[a], &jsx[b.clone()]), ("Card", "Card"));
+        assert_eq!(b.start, jsx.rfind("Card").unwrap());
     }
 
     #[test]

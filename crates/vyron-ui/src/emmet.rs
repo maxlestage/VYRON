@@ -66,6 +66,134 @@ pub(crate) fn expansion(
     Some((from..caret, expansion))
 }
 
+/// Past this length, the tags of a text are not paired as the caret moves.
+const LINKED_MOST: usize = 2 * 1024 * 1024;
+
+/// The name of a tag and the name of its pair, in characters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pair {
+    /// The version of the text they were found in.
+    version: u64,
+    /// The length of the text then.
+    total: usize,
+    /// Where the name the caret is in starts.
+    start: usize,
+    /// The name, as it was.
+    name: String,
+    /// Where the name of the pair starts.
+    partner: usize,
+}
+
+/// The tag the caret is in the name of: what is typed in it goes to the
+/// name of its pair (`<div>` … `</div>`).
+#[derive(Debug, Clone, Default)]
+pub struct Linked {
+    /// The version of the text and the caret it was looked for at.
+    key: Option<(u64, usize)>,
+    pair: Option<Pair>,
+}
+
+/// Looks for the tag the caret is in the name of, when the text or the
+/// caret moved.
+fn link(doc: &mut crate::document::Document) {
+    let b = &doc.buffer;
+    let s = b.selection();
+    let key = (b.version(), s.head);
+    if doc.view.linked.key == Some(key) {
+        return;
+    }
+    doc.view.linked.key = Some(key);
+    doc.view.linked.pair = None;
+    let Some(html) = tag_kind(doc.language, doc.path.as_deref()) else {
+        return;
+    };
+    let rope = b.rope();
+    if b.caret_count() > 1 || s.anchor != s.head || rope.len_bytes() > LINKED_MOST {
+        return;
+    }
+    // Only next to a tag: `<` a few characters before the caret.
+    let near = rope.slice(s.head.saturating_sub(64), s.head);
+    if !near.contains('<') {
+        return;
+    }
+    let text = rope.slice(0, rope.len_chars());
+    let byte = text
+        .char_indices()
+        .nth(s.head)
+        .map_or(text.len(), |(i, _)| i);
+    let Some((name, other)) = vyron_core::tags::partner(&text, byte, html) else {
+        return;
+    };
+    let chars = |b: usize| text[..b].chars().count();
+    doc.view.linked.pair = Some(Pair {
+        version: key.0,
+        total: rope.len_chars(),
+        start: chars(name.start),
+        name: text[name].to_owned(),
+        partner: chars(other.start),
+    });
+}
+
+/// After the editor: a name changed changes the name of its pair, as one
+/// step of the history with what was typed.
+pub(crate) fn after_editor(wb: &mut Workbench, index: usize) {
+    if !wb.settings.editor.close_tags {
+        return;
+    }
+    let doc = &mut wb.docs[index];
+    let Some(pair) = doc.view.linked.pair.clone() else {
+        return;
+    };
+    let b = &doc.buffer;
+    if b.version() == pair.version {
+        return;
+    }
+    doc.view.linked = Linked::default();
+    let rope = b.rope();
+    let old = pair.name.chars().count();
+    let delta = rope.len_chars() as isize - pair.total as isize;
+    let Ok(len) = usize::try_from(old as isize + delta) else {
+        return;
+    };
+    let caret = b.selection().head;
+    if b.caret_count() > 1 || caret < pair.start || caret > pair.start + len {
+        return;
+    }
+    let name = rope.slice(pair.start, pair.start + len);
+    if !name.chars().all(vyron_core::tags::name_char) || name == pair.name {
+        return;
+    }
+    let partner = if pair.partner > pair.start {
+        (pair.partner as isize + delta) as usize
+    } else {
+        pair.partner
+    };
+    if rope.slice(partner, partner + old) != pair.name {
+        return;
+    }
+    doc.buffer.amend(partner..partner + old, &name);
+    // Still linked, even with no name left, to type a new one.
+    let (start, partner) = if partner > pair.start {
+        (pair.start, partner)
+    } else {
+        (
+            (pair.start as isize + len as isize - old as isize) as usize,
+            partner,
+        )
+    };
+    let b = &doc.buffer;
+    doc.view.linked = Linked {
+        key: Some((b.version(), b.selection().head)),
+        pair: Some(Pair {
+            version: b.version(),
+            total: b.rope().len_chars(),
+            start,
+            name,
+            partner,
+        }),
+    };
+}
+
 /// How much text before the caret is read to find the tag left open.
 const TAGS_BACK: usize = 256 * 1024;
 
@@ -124,6 +252,7 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane:
     }
     if wb.settings.editor.close_tags {
         close_tags(wb, ui, index);
+        link(&mut wb.docs[index]);
     }
     if !wb.settings.editor.emmet {
         return;

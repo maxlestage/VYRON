@@ -2198,6 +2198,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     if let Some(line) = out.http {
         wb.send_http(doc_id, line);
     }
+    crate::emmet::after_editor(wb, index);
     crate::lsp::after_editor(wb, &mut left, index, &out);
     crate::inline::after_editor(wb, &left, index, &out);
     if let Some(word) = &out.spell_add {
@@ -2286,6 +2287,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     if let Some(word) = &out.spell_add {
         wb.spell_add(word);
     }
+    crate::emmet::after_editor(wb, other);
     wb.autocorrect(other, out.typed);
     if let Some(split) = wb.split.as_mut() {
         split.trade(&mut wb.docs[other]);

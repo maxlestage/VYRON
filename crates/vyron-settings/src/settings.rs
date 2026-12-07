@@ -110,7 +110,8 @@ pub struct EditorSettings {
     /// An Emmet abbreviation before the caret becomes HTML or CSS on Tab.
     pub emmet: bool,
     /// In HTML, XML and JSX, `>` writes the closing tag after the caret,
-    /// and `</` finishes the tag left open.
+    /// and `</` finishes the tag left open; the name of a tag changed
+    /// changes the name of its pair.
     pub close_tags: bool,
     /// The errors and warnings of the language server are written at the
     /// end of their line.

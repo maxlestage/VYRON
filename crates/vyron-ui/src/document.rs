@@ -55,6 +55,8 @@ pub struct View {
     pub ghost: Option<(usize, String)>,
     /// The conflicts a merge left in the text.
     pub conflicts: crate::conflict::Conflicts,
+    /// The tag the caret is in the name of, linked to its pair.
+    pub linked: crate::emmet::Linked,
 }
 
 /// What a drag of the mouse does.

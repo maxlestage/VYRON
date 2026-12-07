@@ -6114,3 +6114,54 @@ fn tags_close_as_they_are_typed() {
     h.run();
     assert_eq!(text(&h), "<div class=\"a\"><br><ul><li>One</li><p></div>");
 }
+
+#[test]
+fn renaming_a_tag_renames_its_pair() {
+    let dir = temp("linked-tags");
+    let file = dir.join("page.html");
+    std::fs::write(&file, "<div>\n  <p>x</p>\n</div>\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(0, 4);
+        doc.buffer.set_caret(at, false);
+    }
+    h.run();
+    for _ in 0..3 {
+        h.key_press(Key::Backspace);
+        h.run();
+    }
+    assert_eq!(text(&h), "<>\n  <p>x</p>\n</>\n");
+    for c in ["s", "e", "c", "t", "i", "o", "n"] {
+        h.event(Event::Text(c.into()));
+        h.run();
+    }
+    assert_eq!(text(&h), "<section>\n  <p>x</p>\n</section>\n");
+    // From the closing tag too.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(2, 9);
+        doc.buffer.set_caret(at, false);
+    }
+    h.run();
+    h.event(Event::Text("s".into()));
+    h.run();
+    assert_eq!(text(&h), "<sections>\n  <p>x</p>\n</sections>\n");
+    // Undone with what was typed.
+    h.state_mut().active_document_mut().unwrap().buffer.undo();
+    assert_eq!(text(&h), "<section>\n  <p>x</p>\n</section>\n");
+    // A space ends the name: the attributes are not copied.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(0, 8);
+        doc.buffer.set_caret(at, false);
+    }
+    h.run();
+    h.event(Event::Text(" id".into()));
+    h.run();
+    assert_eq!(text(&h), "<section id>\n  <p>x</p>\n</section>\n");
+}
