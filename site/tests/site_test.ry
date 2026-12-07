@@ -1142,3 +1142,9 @@ test "git stash is in the news, in three languages"
   assert(client.get("/en/").body.contains("Put changes aside with Git") "English")
   assert(client.get("/es/").body.contains("Aparta cambios con Git") "Spanish")
 end
+
+test "git history is in the news, in three languages"
+  assert(client.get("/").body.contains("Historique Git en graphe") "French")
+  assert(client.get("/en/").body.contains("Git history as a graph") "English")
+  assert(client.get("/es/").body.contains("Historial de Git en grafo") "Spanish")
+end

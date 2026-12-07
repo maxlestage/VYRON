@@ -1320,6 +1320,88 @@ fn changes_are_put_aside_and_brought_back() {
 }
 
 #[test]
+fn the_history_shows_branches_and_acts_on_a_commit() {
+    let dir = temp("history");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args([
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    if git(&["init", "-q", "-b", "main"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "first"]).unwrap();
+    git(&["checkout", "-q", "-b", "fix"]).unwrap();
+    std::fs::write(dir.join("fix.txt"), "mended\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "mend the door"]).unwrap();
+    git(&["checkout", "-q", "main"]).unwrap();
+    std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
+    git(&["commit", "-q", "-am", "second on main"]).unwrap();
+
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowGitHistory);
+    settle(&mut h);
+    h.get_by_label_contains("3 commits · 2 branches");
+    h.get_by_label("mend the door");
+    h.get_by_label("second on main");
+    h.get_by_label("Pick a commit to see its files and changes.");
+
+    // Searching keeps what matches only.
+    h.state_mut().git_history.find = "door".into();
+    h.run();
+    assert!(h.query_by_label("second on main").is_none());
+    h.get_by_label("mend the door").click();
+    settle(&mut h);
+    h.get_by_label("Files: 1");
+    h.get_by_label("fix.txt").click();
+    settle(&mut h);
+    assert_eq!(
+        h.query_all_by_label("fix.txt").count(),
+        2,
+        "its changes shown"
+    );
+
+    // Applied here: a second click, as it makes a commit.
+    h.get_by_label("Apply here (cherry-pick)").click();
+    h.run();
+    assert_eq!(git(&["rev-list", "--count", "main"]).unwrap(), "2");
+    h.get_by_label("Click again to confirm").click();
+    h.run_steps(2);
+    settle(&mut h);
+    assert_eq!(
+        git(&["log", "-1", "--format=%s", "main"]).unwrap(),
+        "mend the door"
+    );
+    assert!(dir.join("fix.txt").exists());
+
+    // A branch where the commit is.
+    h.state_mut().git_history.branch_name = "door-again".into();
+    h.run();
+    h.get_by_label("Create branch").click();
+    h.run_steps(2);
+    settle(&mut h);
+    let fix = git(&["rev-parse", "fix"]).unwrap();
+    assert_eq!(git(&["rev-parse", "door-again"]).unwrap(), fix);
+    h.get_by_label_contains("4 commits · 3 branches");
+}
+
+#[test]
 fn markdown_is_previewed_beside_its_text() {
     let dir = temp("preview");
     std::fs::write(

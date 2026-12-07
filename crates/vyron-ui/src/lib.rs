@@ -35,6 +35,7 @@ pub mod find;
 pub mod fold;
 pub mod game_studio;
 pub mod git;
+pub mod git_history;
 pub mod guardian;
 pub mod guide;
 pub mod highlight;

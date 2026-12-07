@@ -9,6 +9,7 @@ pub mod authorship;
 pub mod blame;
 pub mod conflict;
 pub mod diff;
+pub mod history;
 pub mod worktree;
 
 pub use blame::{Blame, Commit};
@@ -932,6 +933,23 @@ pub fn parse_stashes(text: &str) -> Vec<Stash> {
         .collect()
 }
 
+/// Reads `--name-status -z`: each file with its letter (M, A, D, R…).
+fn name_status(text: &str) -> Vec<(char, PathBuf)> {
+    let mut fields = text.split('\0').filter(|f| !f.is_empty());
+    let mut files = Vec::new();
+    while let Some(code) = fields.next() {
+        let letter = code.chars().next().unwrap_or('M');
+        // A rename or a copy names the file before, then after.
+        if matches!(letter, 'R' | 'C') {
+            fields.next();
+        }
+        if let Some(path) = fields.next() {
+            files.push((letter, PathBuf::from(path)));
+        }
+    }
+    files
+}
+
 /// What `git stash` said when there was nothing to put aside.
 const NOTHING_TO_STASH: &str = "No local changes to save";
 
@@ -990,20 +1008,7 @@ impl Repo {
             }
             c.arg(&stash.hash);
             let out = run(c).ok()?;
-            let text = String::from_utf8_lossy(&out.stdout).into_owned();
-            let mut fields = text.split('\0').filter(|f| !f.is_empty());
-            let mut files = Vec::new();
-            while let Some(code) = fields.next() {
-                let letter = code.chars().next().unwrap_or('M');
-                // A rename or a copy names the file before, then after.
-                if matches!(letter, 'R' | 'C') {
-                    fields.next();
-                }
-                if let Some(path) = fields.next() {
-                    files.push((letter, PathBuf::from(path)));
-                }
-            }
-            Some(files)
+            Some(name_status(&String::from_utf8_lossy(&out.stdout)))
         };
         // `--include-untracked` came with git 2.32.
         read(true).or_else(|| read(false)).unwrap_or_default()

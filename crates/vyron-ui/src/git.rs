@@ -115,6 +115,11 @@ pub struct GitState {
 }
 
 impl GitState {
+    /// An action of Git runs (a commit, a pull, a switch of branch…).
+    pub fn action_running(&self) -> bool {
+        self.action.is_some()
+    }
+
     /// Git is being read, or an action runs.
     pub fn is_busy(&self) -> bool {
         self.job.is_some() || self.action.is_some()
@@ -502,6 +507,15 @@ impl Workbench {
                 self.git.status = Some(status);
             }
         }
+    }
+
+    /// Runs a git action on a thread, for another view: the state is read
+    /// again after it, and what it says is shown.
+    pub(crate) fn git_run(
+        &mut self,
+        work: impl FnOnce(&Repo) -> Result<String, GitError> + Send + 'static,
+    ) {
+        self.git_action(work);
     }
 
     /// Runs a git action on a thread; the state is read again after it.
@@ -1076,6 +1090,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                 (ARROW_DOWN, CommandId::GitPull),
                 (icons::SYNC, CommandId::GitFetch),
                 (icons::BRANCH, CommandId::GitSwitchBranch),
+                (icons::HISTORY, CommandId::ShowGitHistory),
             ] {
                 if small_button(ui, icon, t.command(command), colors) {
                     wb.queue.push(command);
@@ -1647,7 +1662,7 @@ pub(crate) fn diff_rows(
                 };
                 let width = ui.available_width();
                 let (rect, _) = ui.allocate_exact_size(vec2(width, row), Sense::hover());
-                let p = ui.painter();
+                let p = ui.painter_at(rect);
                 p.rect_filled(rect, 0.0, bg);
                 let num = |n: Option<usize>| n.map(|n| (n + 1).to_string()).unwrap_or_default();
                 p.text(

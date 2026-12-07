@@ -274,6 +274,8 @@ pub struct Workbench {
     pub changelog: crate::changelog_writer::ChangelogState,
     /// Repo Weight: what makes the Git repository heavy.
     pub repo_weight: crate::repo_weight::RepoWeightState,
+    /// Git History: the commits of every branch, as a graph.
+    pub git_history: crate::git_history::GitHistoryState,
     /// Port Monitor: the ports listening and their processes.
     pub port_monitor: crate::port_monitor::PortMonitorState,
     /// Database Studio: the databases of the project.
@@ -463,6 +465,7 @@ impl Workbench {
             color_studio: Default::default(),
             changelog: Default::default(),
             repo_weight: Default::default(),
+            git_history: Default::default(),
             port_monitor: Default::default(),
             database: Default::default(),
             security: Default::default(),
@@ -622,6 +625,7 @@ impl Workbench {
     pub fn is_busy(&self) -> bool {
         self.files_busy()
             || self.git.is_busy()
+            || self.git_history.reading()
             || self.search.is_busy()
             || self.timeline.loading()
             || self.guardian.checking()
@@ -1175,6 +1179,7 @@ impl Workbench {
         self.color_studio_poll();
         self.changelog_poll();
         self.repo_weight_poll();
+        self.git_history_poll();
         self.port_monitor_poll();
         self.database_poll();
         self.security_poll();
@@ -1495,6 +1500,7 @@ impl Workbench {
             CommandId::GitSwitchBranch => self.git_branches(),
             CommandId::GitStash => self.git_stash_ask(),
             CommandId::GitStashes => self.git_stash_list(),
+            CommandId::ShowGitHistory => self.show_git_history(),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),

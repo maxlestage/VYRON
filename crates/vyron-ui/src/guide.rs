@@ -189,6 +189,7 @@ const TOPICS: &[Topic] = &[
             C::GitPush,
             C::GitStash,
             C::GitStashes,
+            C::ShowGitHistory,
         ],
     },
     Topic {

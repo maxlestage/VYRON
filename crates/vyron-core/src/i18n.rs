@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 224],
+    pub commands: [&'static str; 225],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -660,6 +660,58 @@ pub struct Strings {
     pub git_stashes_none: &'static str,
     /// The files a stash changes, in its tip.
     pub git_stash_files: &'static str,
+    /// Title of the Git history window.
+    pub gh_title: &'static str,
+    /// Commits and branches shown in the history.
+    pub gh_summary: &'static str,
+    /// Hint of the history search field.
+    pub gh_find_hint: &'static str,
+    /// Checkbox showing every branch in the history.
+    pub gh_all: &'static str,
+    /// Help of the all branches checkbox.
+    pub gh_all_help: &'static str,
+    /// While the history is read.
+    pub gh_reading: &'static str,
+    /// The history shows only the latest commits.
+    pub gh_limit: &'static str,
+    /// The repository has no commit.
+    pub gh_empty: &'static str,
+    /// No commit matches the search.
+    pub gh_none_found: &'static str,
+    /// Shown before a commit is picked.
+    pub gh_pick: &'static str,
+    /// Button copying the commit hash.
+    pub gh_copy_hash: &'static str,
+    /// After the hash is copied.
+    pub gh_copied: &'static str,
+    /// Label before the parent commits.
+    pub gh_parents: &'static str,
+    /// Hint of the new branch field.
+    pub gh_branch_hint: &'static str,
+    /// Button creating a branch at the commit.
+    pub gh_branch_create: &'static str,
+    /// After a branch is created at a commit.
+    pub gh_branch_created: &'static str,
+    /// Button reverting a commit.
+    pub gh_revert: &'static str,
+    /// Help of the revert button.
+    pub gh_revert_help: &'static str,
+    /// After a commit is reverted.
+    pub gh_reverted: &'static str,
+    /// Button applying a commit to the current branch.
+    pub gh_cherry: &'static str,
+    /// Help of the cherry-pick button.
+    pub gh_cherry_help: &'static str,
+    /// After a commit is cherry-picked.
+    pub gh_picked: &'static str,
+    /// Asks a second click to confirm.
+    pub gh_confirm: &'static str,
+    /// Number of files changed by the commit.
+    pub gh_files: &'static str,
+    /// Hover help of a file of the commit.
+    pub gh_open_file: &'static str,
+    /// Revert or cherry-pick refused while files are changed.
+    pub gh_dirty: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -5368,6 +5420,7 @@ pub static FR: Strings = Strings {
         "Git : pousser (push)",
         "Git : mettre de côté (stash)",
         "Git : changements mis de côté…",
+        "Git : historique du dépôt",
         "Extensions : Afficher les extensions",
         "Extensions : Installer depuis un dossier…",
         "Neovim : éditer avec Neovim (ou revenir)",
@@ -5759,6 +5812,32 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     git_stashes_hint: "Choisissez des changements mis de côté pour les réappliquer",
     git_stashes_none: "Rien n'est mis de côté.",
     git_stash_files: "Fichiers :",
+    gh_title: "Historique Git",
+    gh_summary: "{} commits · {} branches",
+    gh_find_hint: "Chercher un message, un auteur ou un hash",
+    gh_all: "Toutes les branches",
+    gh_all_help: "Montre aussi les branches locales, distantes et les étiquettes, pas seulement la branche courante.",
+    gh_reading: "Lecture de l'historique…",
+    gh_limit: "Les {} derniers commits seulement",
+    gh_empty: "Ce dépôt n'a encore aucun commit.",
+    gh_none_found: "Aucun commit ne correspond à cette recherche.",
+    gh_pick: "Choisissez un commit pour voir ses fichiers et ses changements.",
+    gh_copy_hash: "Copier le hash",
+    gh_copied: "{} copié",
+    gh_parents: "Parents :",
+    gh_branch_hint: "Nom d'une nouvelle branche ici",
+    gh_branch_create: "Créer la branche",
+    gh_branch_created: "Branche {} créée sur {}",
+    gh_revert: "Annuler ce commit",
+    gh_revert_help: "Crée un nouveau commit qui défait celui-ci.",
+    gh_reverted: "{} annulé par un nouveau commit",
+    gh_cherry: "Appliquer ici (cherry-pick)",
+    gh_cherry_help: "Recopie ce commit sur la branche courante.",
+    gh_picked: "{} appliqué sur la branche courante",
+    gh_confirm: "Cliquez encore pour confirmer",
+    gh_files: "Fichiers : {}",
+    gh_open_file: "Double-cliquez pour ouvrir le fichier",
+    gh_dirty: "Enregistrez ou mettez de côté vos changements avant.",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -8248,6 +8327,7 @@ pub static EN: Strings = Strings {
         "Git: Push",
         "Git: Stash Changes",
         "Git: Stashes…",
+        "Git: Repository History",
         "Extensions: Show Extensions",
         "Extensions: Install from Folder…",
         "Neovim: Edit with Neovim (or Go Back)",
@@ -8639,6 +8719,32 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     git_stashes_hint: "Pick changes put aside to apply them again",
     git_stashes_none: "Nothing is put aside.",
     git_stash_files: "Files:",
+    gh_title: "Git History",
+    gh_summary: "{} commits · {} branches",
+    gh_find_hint: "Search a message, an author or a hash",
+    gh_all: "All branches",
+    gh_all_help: "Also shows local and remote branches and tags, not only the current branch.",
+    gh_reading: "Reading the history…",
+    gh_limit: "Only the latest {} commits",
+    gh_empty: "This repository has no commit yet.",
+    gh_none_found: "No commit matches this search.",
+    gh_pick: "Pick a commit to see its files and changes.",
+    gh_copy_hash: "Copy hash",
+    gh_copied: "{} copied",
+    gh_parents: "Parents:",
+    gh_branch_hint: "Name of a new branch here",
+    gh_branch_create: "Create branch",
+    gh_branch_created: "Branch {} created at {}",
+    gh_revert: "Revert this commit",
+    gh_revert_help: "Makes a new commit that undoes this one.",
+    gh_reverted: "{} reverted by a new commit",
+    gh_cherry: "Apply here (cherry-pick)",
+    gh_cherry_help: "Copies this commit onto the current branch.",
+    gh_picked: "{} applied to the current branch",
+    gh_confirm: "Click again to confirm",
+    gh_files: "Files: {}",
+    gh_open_file: "Double-click to open the file",
+    gh_dirty: "Commit or stash your changes first.",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -11128,6 +11234,7 @@ pub static ES: Strings = Strings {
         "Git: enviar (push)",
         "Git: apartar los cambios (stash)",
         "Git: cambios apartados…",
+        "Git: historial del repositorio",
         "Extensiones: Mostrar las extensiones",
         "Extensiones: Instalar desde una carpeta…",
         "Neovim: editar con Neovim (o volver)",
@@ -11519,6 +11626,32 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     git_stashes_hint: "Elige cambios apartados para volver a aplicarlos",
     git_stashes_none: "No hay nada apartado.",
     git_stash_files: "Archivos:",
+    gh_title: "Historial de Git",
+    gh_summary: "{} commits · {} ramas",
+    gh_find_hint: "Busca un mensaje, un autor o un hash",
+    gh_all: "Todas las ramas",
+    gh_all_help: "Muestra también las ramas locales y remotas y las etiquetas, no solo la rama actual.",
+    gh_reading: "Leyendo el historial…",
+    gh_limit: "Solo los {} últimos commits",
+    gh_empty: "Este repositorio aún no tiene ningún commit.",
+    gh_none_found: "Ningún commit coincide con esta búsqueda.",
+    gh_pick: "Elige un commit para ver sus archivos y sus cambios.",
+    gh_copy_hash: "Copiar el hash",
+    gh_copied: "{} copiado",
+    gh_parents: "Padres:",
+    gh_branch_hint: "Nombre de una nueva rama aquí",
+    gh_branch_create: "Crear la rama",
+    gh_branch_created: "Rama {} creada en {}",
+    gh_revert: "Revertir este commit",
+    gh_revert_help: "Crea un nuevo commit que deshace este.",
+    gh_reverted: "{} revertido con un nuevo commit",
+    gh_cherry: "Aplicar aquí (cherry-pick)",
+    gh_cherry_help: "Copia este commit en la rama actual.",
+    gh_picked: "{} aplicado en la rama actual",
+    gh_confirm: "Haz clic otra vez para confirmar",
+    gh_files: "Archivos: {}",
+    gh_open_file: "Haz doble clic para abrir el archivo",
+    gh_dirty: "Guarda en un commit o aparta tus cambios antes.",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",
