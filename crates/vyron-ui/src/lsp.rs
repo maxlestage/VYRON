@@ -112,6 +112,15 @@ impl Server {
     }
 }
 
+/// Where to go from a name, besides its definition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Goto {
+    /// Where its type is defined.
+    TypeDefinition,
+    /// The implementations of the trait, interface or method it names.
+    Implementation,
+}
+
 /// What a request was for.
 #[derive(Debug, Clone)]
 enum Pending {
@@ -124,6 +133,8 @@ enum Pending {
         range: Range<usize>,
     },
     Definition,
+    /// Where a type is defined, or the implementations of a trait.
+    Goto(Goto),
     References {
         name: String,
     },
@@ -823,6 +834,29 @@ impl Workbench {
                     }
                 }
             }
+            Pending::Goto(goto) => {
+                let found = proto::locations(&v);
+                match found.len() {
+                    0 => {
+                        let message = match goto {
+                            Goto::TypeDefinition => t.lsp_no_type_definition,
+                            Goto::Implementation => t.lsp_no_implementation,
+                        };
+                        self.say(Level::Info, message.to_owned());
+                    }
+                    1 => {
+                        let l = &found[0];
+                        self.lsp_open_location(&l.path, l.range.start, enc);
+                    }
+                    _ => {
+                        let title = match goto {
+                            Goto::TypeDefinition => t.lsp_definitions,
+                            Goto::Implementation => t.lsp_implementations,
+                        };
+                        self.lsp_show_places(title.to_owned(), &found, enc);
+                    }
+                }
+            }
             Pending::References { name } => {
                 let found = proto::locations(&v);
                 if found.is_empty() {
@@ -1237,6 +1271,31 @@ impl Workbench {
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::at(&path, to_lsp(doc, at, enc));
         self.lsp_request(s, "textDocument/definition", params, Pending::Definition);
+    }
+
+    /// Goes to the type of the name at the caret, or to the
+    /// implementations of what it names.
+    pub(crate) fn lsp_goto(&mut self, goto: Goto) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        let caps = &self.lsp.servers[s].caps;
+        let (offered, method) = match goto {
+            Goto::TypeDefinition => (caps.type_definition, "textDocument/typeDefinition"),
+            Goto::Implementation => (caps.implementation, "textDocument/implementation"),
+        };
+        if !offered {
+            let t = self.strings();
+            let name = self.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_go, &[&name]));
+            return;
+        }
+        let enc = self.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::at(&path, to_lsp(doc, at, enc));
+        self.lsp_request(s, method, params, Pending::Goto(goto));
     }
 
     /// Lists the uses of the name at the caret.

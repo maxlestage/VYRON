@@ -387,6 +387,11 @@ pub enum CommandId {
     TriggerSuggest,
     /// Goes to where the name at the caret is defined.
     GoToDefinition,
+    /// Goes to where the type of the name at the caret is defined.
+    GoToTypeDefinition,
+    /// Goes to the implementations of the trait, interface or method at the
+    /// caret.
+    GoToImplementation,
     /// Lists every use of the name at the caret.
     FindReferences,
     /// Renames the name at the caret everywhere it is used.
@@ -427,7 +432,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 192] = [
+    pub const ALL: [CommandId; 194] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -602,6 +607,8 @@ impl CommandId {
         CommandId::RerunLastTask,
         CommandId::TriggerSuggest,
         CommandId::GoToDefinition,
+        CommandId::GoToTypeDefinition,
+        CommandId::GoToImplementation,
         CommandId::FindReferences,
         CommandId::RenameSymbol,
         CommandId::CodeAction,
@@ -814,6 +821,8 @@ impl CommandId {
             CommandId::RerunLastTask => "tasks.rerun",
             CommandId::TriggerSuggest => "editor.suggest",
             CommandId::GoToDefinition => "editor.definition",
+            CommandId::GoToTypeDefinition => "editor.type_definition",
+            CommandId::GoToImplementation => "editor.implementation",
             CommandId::FindReferences => "editor.references",
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
@@ -954,6 +963,7 @@ impl CommandId {
             CommandId::RunBuildTask => "Mod+Shift+B",
             CommandId::TriggerSuggest => "Ctrl+Space",
             CommandId::GoToDefinition => "F12",
+            CommandId::GoToImplementation => "Mod+F12",
             CommandId::FindReferences => "Shift+F12",
             CommandId::RenameSymbol => "F2",
             CommandId::CodeAction => "Mod+Period",

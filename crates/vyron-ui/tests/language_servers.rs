@@ -334,3 +334,47 @@ fn inlay_hints_with_clangd() {
     });
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs clangd"]
+fn type_definition_and_implementation_with_clangd() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-goto-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("shapes.cpp");
+    std::fs::write(
+        &file,
+        "struct Shape {\n  virtual double area() const = 0;\n};\nstruct Square : Shape {\n  double side = 1;\n  double area() const override { return side * side; }\n};\nint main() {\n  Square square;\n  return square.area() > 0;\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    // Once the server is ready (its hints come), the questions are asked.
+    until(&mut h, "the server", |wb| {
+        wb.active_document().unwrap().view.inlay.version.is_some()
+    });
+    let caret_at = |h: &mut Harness<'static, Workbench>, line: usize, column: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, column);
+        doc.buffer.set_caret(at, false);
+    };
+    let caret = |wb: &Workbench| wb.active_document().unwrap().buffer.caret_position();
+    // The type of `square`: the struct Square, line 3.
+    caret_at(&mut h, 9, 10);
+    h.state_mut().run(CommandId::GoToTypeDefinition);
+    until(&mut h, "the type", |wb| caret(wb).0 == 3);
+    // The implementation of `Shape::area`: in Square, line 5.
+    caret_at(&mut h, 1, 18);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, Key::F12);
+    until(&mut h, "the implementation", |wb| caret(wb).0 == 5);
+    let _ = std::fs::remove_dir_all(dir);
+}

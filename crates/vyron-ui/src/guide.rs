@@ -119,6 +119,8 @@ const TOPICS: &[Topic] = &[
             C::TriggerSuggest,
             C::ShowHover,
             C::GoToDefinition,
+            C::GoToTypeDefinition,
+            C::GoToImplementation,
             C::GoToSymbol,
             C::ShowOutline,
             C::AskAssistant,

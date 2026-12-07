@@ -193,6 +193,8 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                     },
                 },
                 "definition": { "linkSupport": true },
+                "typeDefinition": { "linkSupport": true },
+                "implementation": { "linkSupport": true },
                 "references": {},
                 "rename": { "prepareSupport": false },
                 "formatting": {},
@@ -389,6 +391,10 @@ pub struct Capabilities {
     pub resolve_actions: bool,
     /// It gives hints to show in the text.
     pub inlay_hints: bool,
+    /// It finds where types are defined.
+    pub type_definition: bool,
+    /// It finds implementations.
+    pub implementation: bool,
     /// Its name and version.
     pub server: Option<String>,
 }
@@ -440,6 +446,8 @@ pub fn capabilities(result: &Value) -> Capabilities {
         resolve_actions: c.pointer("/codeActionProvider/resolveProvider")
             == Some(&Value::Bool(true)),
         inlay_hints: offered(c, "inlayHintProvider"),
+        type_definition: offered(c, "typeDefinitionProvider"),
+        implementation: offered(c, "implementationProvider"),
         server,
     }
 }

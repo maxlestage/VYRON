@@ -407,6 +407,15 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         item(ui, wb, t, CommandId::GoToLine);
         item(ui, wb, t, CommandId::GoToSymbol);
         ui.separator();
+        for c in [
+            CommandId::GoToDefinition,
+            CommandId::GoToTypeDefinition,
+            CommandId::GoToImplementation,
+            CommandId::FindReferences,
+        ] {
+            item(ui, wb, t, c);
+        }
+        ui.separator();
         item(ui, wb, t, CommandId::GoBack);
         item(ui, wb, t, CommandId::GoForward);
         item(ui, wb, t, CommandId::GoToBracket);

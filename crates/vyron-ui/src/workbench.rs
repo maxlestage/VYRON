@@ -1427,6 +1427,8 @@ impl Workbench {
                 self.lsp_complete(None, true);
             }
             CommandId::GoToDefinition => self.lsp_definition(None),
+            CommandId::GoToTypeDefinition => self.lsp_goto(crate::lsp::Goto::TypeDefinition),
+            CommandId::GoToImplementation => self.lsp_goto(crate::lsp::Goto::Implementation),
             CommandId::FindReferences => self.lsp_references(),
             CommandId::RenameSymbol => self.lsp_start_rename(),
             CommandId::CodeAction => self.lsp_code_actions(),
