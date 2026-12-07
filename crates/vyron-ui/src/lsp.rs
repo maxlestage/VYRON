@@ -799,9 +799,21 @@ impl Workbench {
                     | "window/workDoneProgress/create"
                     | "window/showMessageRequest"
                     | "workspace/codeLens/refresh"
-                    | "workspace/semanticTokens/refresh"
-                    | "workspace/inlayHint/refresh"
                     | "workspace/diagnostic/refresh" => Some(Value::Null),
+                    // The server knows more now (it has read the project):
+                    // asked again.
+                    "workspace/semanticTokens/refresh" => {
+                        for d in &mut self.docs {
+                            d.view.semantic.refresh = true;
+                        }
+                        Some(Value::Null)
+                    }
+                    "workspace/inlayHint/refresh" => {
+                        for d in &mut self.docs {
+                            d.view.inlay.refresh = true;
+                        }
+                        Some(Value::Null)
+                    }
                     "workspace/workspaceFolders" => {
                         let root = &self.lsp.servers[s].root;
                         Some(
@@ -1100,8 +1112,12 @@ impl Workbench {
                     if tok.line >= lines {
                         break;
                     }
-                    let Some(kind) = crate::semantic::kind_of(&tok.kind, &tok.modifiers) else {
-                        continue;
+                    let mutable = crate::semantic::is_mutable(&tok.kind, &tok.modifiers);
+                    let kind = match crate::semantic::kind_of(&tok.kind, &tok.modifiers) {
+                        Some(kind) => kind,
+                        // A plain name that can change: underlined only.
+                        None if mutable => crate::highlight::Kind::Text,
+                        None => continue,
                     };
                     if line_text.as_ref().is_none_or(|(l, _, _)| *l != tok.line) {
                         let text = rope.line(tok.line).to_string();
@@ -1115,6 +1131,7 @@ impl Workbench {
                         list.push(crate::semantic::Token {
                             line: tok.line,
                             span: crate::highlight::Span { start, end, kind },
+                            mutable,
                         });
                     }
                 }

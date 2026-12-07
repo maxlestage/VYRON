@@ -174,6 +174,8 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "configuration": true,
                 "workspaceFolders": true,
                 "workspaceEdit": { "documentChanges": true },
+                "semanticTokens": { "refreshSupport": true },
+                "inlayHint": { "refreshSupport": true },
             },
             "textDocument": {
                 "synchronization": { "didSave": true, "willSave": false },

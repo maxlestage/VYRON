@@ -34,6 +34,8 @@ pub struct Hints {
     asked: Option<(u64, f64)>,
     /// An answer is awaited.
     pub(crate) waiting: bool,
+    /// The server said it knows more: asked again, the answer shown meanwhile.
+    pub(crate) refresh: bool,
     /// No server could answer the last time.
     failed: bool,
 }
@@ -71,7 +73,7 @@ impl Workbench {
         }
         let version = doc.buffer.version();
         let hints = &doc.view.inlay;
-        if hints.version == Some(version) {
+        if hints.version == Some(version) && !hints.refresh {
             return;
         }
         if let Some((asked, at)) = hints.asked {
@@ -88,6 +90,7 @@ impl Workbench {
         let asked = self.lsp_inlay_request(index);
         let hints = &mut self.docs[index].view.inlay;
         hints.asked = Some((version, now));
+        hints.refresh = false;
         hints.waiting = asked;
         hints.failed = !asked;
         if !asked {

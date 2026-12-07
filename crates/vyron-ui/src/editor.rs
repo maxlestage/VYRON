@@ -319,15 +319,17 @@ pub fn show(
         .collect();
     let version = doc.buffer.version();
     let lines_now = doc.buffer.rope().len_lines();
+    let semantic_of = |line: usize| -> Option<&crate::semantic::Semantic> {
+        let s = semantic.as_ref()?;
+        match s.version {
+            Some((v, _)) if v == version => Some(s),
+            Some((_, n)) if n == lines_now && !semantic_lines.contains(&line) => Some(s),
+            _ => None,
+        }
+    };
     let colored = |line: usize, spans: Vec<highlight::Span>| -> Vec<highlight::Span> {
-        match &semantic {
-            Some(s) => match s.version {
-                Some((v, _)) if v == version => crate::semantic::overlay(&spans, &s.of_line(line)),
-                Some((_, n)) if n == lines_now && !semantic_lines.contains(&line) => {
-                    crate::semantic::overlay(&spans, &s.of_line(line))
-                }
-                _ => spans,
-            },
+        match semantic_of(line) {
+            Some(s) => crate::semantic::overlay(&spans, &s.of_line(line)),
             None => spans,
         }
     };
@@ -967,6 +969,18 @@ pub fn show(
                             egui::StrokeKind::Inside,
                         );
                     }
+                }
+            }
+            // The names that can change, underlined.
+            if let Some(s) = semantic_of(line) {
+                for m in s.mutable_of(line) {
+                    let a = origin.x + laid.x_of(m.start);
+                    let b = origin.x + laid.x_of(m.end);
+                    let color = mix(colors.background, colors.syntax(m.kind), 0.55);
+                    painter.line_segment(
+                        [pos2(a, y + row - 2.5), pos2(b, y + row - 2.5)],
+                        Stroke::new(1.0, color),
+                    );
                 }
             }
             // The link under the pointer, Control held.

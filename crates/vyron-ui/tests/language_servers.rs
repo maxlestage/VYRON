@@ -638,3 +638,58 @@ fn semantic_highlighting_with_clangd() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+#[ignore = "needs rust-analyzer"]
+fn names_that_change_are_underlined_with_rust_analyzer() {
+    use vyron_ui::highlight::Kind;
+    let dir = std::env::temp_dir().join(format!("vyron-ui-mutable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+    )
+    .unwrap();
+    let file = dir.join("src/main.rs");
+    std::fs::write(
+        &file,
+        "fn add(left: u32, right: u32) -> u32 {\n    let mut total = left;\n    total += right;\n    total\n}\n\nfn main() {\n    println!(\"{}\", add(1, 2));\n}\n",
+    )
+    .unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file.clone()],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    // rust-analyzer answers before it has read the project: until `total`
+    // is known to change.
+    until(&mut h, "the names that change", |wb| {
+        !wb.active_document()
+            .unwrap()
+            .view
+            .semantic
+            .mutable_of(2)
+            .is_empty()
+    });
+    let colors = &h.state().active_document().unwrap().view.semantic;
+    assert_eq!(colors.mutable_of(2)[0].start, 4, "{:?}", colors.of_line(2));
+    assert!(colors.mutable_of(1).iter().any(|s| s.start == 12));
+    // `left` and `right` are parameters, and do not change.
+    assert!(
+        colors
+            .of_line(2)
+            .iter()
+            .any(|s| (s.start, s.end, s.kind) == (13, 18, Kind::Parameter)),
+        "{:?}",
+        colors.of_line(2)
+    );
+    assert!(colors.mutable_of(0).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}

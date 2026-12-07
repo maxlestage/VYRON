@@ -21,6 +21,8 @@ pub struct Token {
     pub line: usize,
     /// Where it is on the line, in characters, and its color.
     pub span: Span,
+    /// A variable that can change (`let mut` in Rust): underlined.
+    pub mutable: bool,
 }
 
 /// The colors the server gave a document.
@@ -35,6 +37,8 @@ pub struct Semantic {
     asked: Option<(u64, f64)>,
     /// An answer is awaited.
     pub(crate) waiting: bool,
+    /// The server said it knows more: asked again, the answer shown meanwhile.
+    pub(crate) refresh: bool,
     /// No server could answer the last time.
     failed: bool,
 }
@@ -50,12 +54,29 @@ impl Semantic {
             .collect()
     }
 
+    /// The names of a line that can change, to underline.
+    pub fn mutable_of(&self, line: usize) -> Vec<Span> {
+        let from = self.list.partition_point(|t| t.line < line);
+        self.list[from..]
+            .iter()
+            .take_while(|t| t.line == line)
+            .filter(|t| t.mutable)
+            .map(|t| t.span)
+            .collect()
+    }
+
     /// The answer for a version of the text.
     pub(crate) fn answered(&mut self, version: u64, lines: usize, list: Vec<Token>) {
         self.list = Arc::new(list);
         self.version = Some((version, lines));
         self.waiting = false;
     }
+}
+
+/// Whether a name can change, from what the server says of it.
+pub fn is_mutable(kind: &str, modifiers: &[String]) -> bool {
+    matches!(kind, "variable" | "parameter" | "selfKeyword")
+        && modifiers.iter().any(|m| m == "mutable")
 }
 
 /// The color of a name, from what the server says it is; None leaves the
@@ -95,7 +116,7 @@ pub fn overlay(syntax: &[Span], names: &[Span]) -> Vec<Span> {
     for s in syntax {
         kinds[s.start..s.end].fill(s.kind);
     }
-    for n in names {
+    for n in names.iter().filter(|n| n.kind != Kind::Text) {
         let kept = kinds[n.start..n.end].iter().any(|k| {
             matches!(
                 k,
@@ -143,7 +164,7 @@ impl Workbench {
         }
         let version = doc.buffer.version();
         let colors = &doc.view.semantic;
-        if colors.version.is_some_and(|(v, _)| v == version) {
+        if colors.version.is_some_and(|(v, _)| v == version) && !colors.refresh {
             return;
         }
         if let Some((asked, at)) = colors.asked {
@@ -160,6 +181,7 @@ impl Workbench {
         let asked = self.lsp_semantic_request(index);
         let colors = &mut self.docs[index].view.semantic;
         colors.asked = Some((version, now));
+        colors.refresh = false;
         colors.waiting = asked;
         colors.failed = !asked;
         if !asked {
@@ -231,18 +253,24 @@ mod tests {
                 Token {
                     line: 0,
                     span: span(0, 2, Kind::Type),
+                    mutable: false,
                 },
                 Token {
                     line: 2,
                     span: span(1, 3, Kind::Parameter),
+                    mutable: true,
                 },
                 Token {
                     line: 2,
                     span: span(5, 6, Kind::Method),
+                    mutable: false,
                 },
             ],
         );
         assert_eq!(s.of_line(2).len(), 2);
+        assert_eq!(s.mutable_of(2), [span(1, 3, Kind::Parameter)]);
+        assert!(is_mutable("variable", &m(&["mutable"])));
+        assert!(!is_mutable("variable", &m(&["readonly"])));
         assert!(s.of_line(1).is_empty());
     }
 }
