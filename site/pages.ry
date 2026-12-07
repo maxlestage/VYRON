@@ -50,9 +50,9 @@ fn _perdu(l) = {
 ## language, the address typed carried after the #; that page puts it back in
 ## the address bar, so the page suggested is found from it. Never for an
 ## address that is already a 404 page: no loop.
-fn _aiguillage(page fin) = raw("<script>var p=location.pathname,m=p.match(/^([/][^/]+)?[/](en|es)[/]/);if(m&&!/" + fin + "$/.test(p))location.replace(m[0]+\"" + page + "#\"+p+location.search)</script>")
+fn _aiguillage(page fin) = raw("<script src=\"/static/js/aiguillage.js\" data-page=\"" + page + "\" data-fin=\"" + fin + "\"></script>")
 aiguillage = _aiguillage("404.html" "404[.]html")
-retour = raw("<script>if(location.hash.slice(0,2)==\"#/\")history.replaceState(null,\"\",location.hash.slice(1))</script>")
+retour = raw("<script src=\"/static/js/retour.js\"></script>")
 
 fn introuvable(lang) = do
   t = textes.textes(lang)

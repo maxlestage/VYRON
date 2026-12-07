@@ -953,3 +953,10 @@ test "the progress bar at the top is drawn by a static script, allowed by the CS
   assert(page.body.contains("/static/js/progress.js") "its script")
   assert_eq(client.get("/static/js/progress.js").status 200)
 end
+
+test "the intro is remembered by a static script, allowed by the CSP"
+  page = client.get("/").body
+  assert(page.contains("<script src=\"/static/js/intro.js\"></script>") "its script")
+  assert(not page.contains("<script>try") "no inline script the CSP would block")
+  assert_eq(client.get("/static/js/intro.js").status 200)
+end
