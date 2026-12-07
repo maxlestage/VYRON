@@ -5291,3 +5291,280 @@ fn threat_model_sorts_the_threats_into_stride_and_saves_them() {
     let doc = h.state().active_document().expect("the model opened");
     assert!(doc.path.as_ref().unwrap().ends_with("THREAT_MODEL.md"));
 }
+
+/// A small site of one's own, on this computer: path, body, content type.
+fn small_site(pages: Vec<(&'static str, String, &'static str)>) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let mut counter = 0u64;
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            loop {
+                let mut l = String::new();
+                if reader.read_line(&mut l).is_err() || l == "\r\n" || l.is_empty() {
+                    break;
+                }
+            }
+            counter += 1;
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let (status, body, kind) = match pages.iter().find(|(p, ..)| *p == path) {
+                Some((_, b, k)) => (200, b.clone(), *k),
+                None => (404, "not found".to_owned(), "text/plain"),
+            };
+            let mut s = stream;
+            let _ = s.write_all(
+                format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nServer: nginx/1.18.0\r\nSet-Cookie: sid={counter}; Path=/\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    format!("http://{addr}")
+}
+
+#[test]
+fn security_lab_audits_a_site_of_ones_own() {
+    let home = r#"<!doctype html><html><head><title>Shop</title></head><body>
+        <a href="/about">About</a> <a href="/account/logout">Log out</a>
+        <form method="get" action="/login"><input type="password" name="p"></form>
+        </body></html>"#;
+    let env = format!("APP_ENV=local\nSECRET_KEY={}\n", "z".repeat(12));
+    let base = small_site(vec![
+        ("/", home.to_owned(), "text/html"),
+        (
+            "/about",
+            "<html><body><h1>About us</h1></body></html>".to_owned(),
+            "text/html",
+        ),
+        ("/.env", env, "text/plain"),
+    ]);
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityLab);
+    h.run();
+    h.get_by_label("Security Lab");
+    // A site elsewhere waits for the user to say it is theirs.
+    h.state_mut().security_lab.url = "https://shop.example".into();
+    h.run();
+    h.get_by_label_contains("This site is mine");
+    assert!(!h.state().security_lab.may_start());
+    h.state_mut().security_lab.allowed = true;
+    assert!(h.state().security_lab.may_start());
+    h.state_mut().security_lab.allowed = false;
+    // One's own, on this computer.
+    h.state_mut().security_lab.url = format!("{base}/");
+    h.run();
+    assert!(h.state().security_lab.may_start());
+    h.get_by_label(&format!("{}  Start", vyron_ui::icons::SHIELD))
+        .click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().security_lab.running() && start.elapsed() < std::time::Duration::from_secs(30) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(2);
+    let lab = &h.state().security_lab;
+    assert!(lab.exchanges.iter().all(|e| e.method == "GET"));
+    assert!(
+        lab.exchanges.iter().all(|e| !e.url.contains("logout")),
+        "never logs out"
+    );
+    let ids: Vec<&str> = lab.issues.iter().map(|i| i.id).collect();
+    for id in [
+        "exposed_env",
+        "password_get",
+        "missing_csp",
+        "version",
+        "cookie",
+    ] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
+    h.get_by_label("Public .env file").click();
+    h.run_steps(2);
+    h.get_by_label_contains("change every secret it holds");
+    h.get_by_label("CWE-538");
+    // Every request, and its answer.
+    h.get_by_label_contains("History (").click();
+    h.run_steps(2);
+    h.get_by_label_contains("/about").click();
+    h.run_steps(2);
+    h.get_by_label_contains("About us");
+    // Tokens that follow each other are guessed.
+    h.get_by_label("Tokens").click();
+    h.run_steps(2);
+    h.state_mut().security_lab.tokens_text = (1..=20)
+        .map(|n| format!("sess{n:04}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.run_steps(2);
+    h.get_by_label("Measure").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Guessable");
+    // The report, in an editor.
+    h.get_by_label(&format!("{}  Report", vyron_ui::icons::SAVE))
+        .click();
+    h.run_steps(2);
+    assert!(!h.state().security_lab.open);
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.starts_with("# Security report"), "{text}");
+    assert!(text.contains("Public .env file") && text.contains("CWE-538"));
+    // The tools can be turned off.
+    h.state_mut()
+        .change_settings(|s| s.layout.security_tools = false);
+    h.state_mut().run(CommandId::ShowSecurityLab);
+    h.run_steps(2);
+    assert!(!h.state().security_lab.open);
+}
+
+#[test]
+fn security_lab_has_a_title_and_advice_for_every_issue() {
+    for strings in [
+        &vyron_core::i18n::FR,
+        &vyron_core::i18n::EN,
+        &vyron_core::i18n::ES,
+    ] {
+        for id in vyron_insight::seclab::IDS {
+            let (title, advice) = vyron_ui::security_lab::texts(strings, id);
+            assert!(!title.is_empty() && advice.len() > 40, "{id}");
+        }
+    }
+}
+
+#[test]
+fn model_studio_reads_a_model_its_data_and_its_training() {
+    let base = temp("model-studio");
+    std::fs::create_dir_all(base.join("data")).unwrap();
+    // A small safetensors file: two layers of 8 × 8 in F16.
+    let mut tensors = Vec::new();
+    for (i, name) in ["model.layers.0.mlp.weight", "model.layers.1.mlp.weight"]
+        .iter()
+        .enumerate()
+    {
+        tensors.push(format!(
+            "\"{name}\":{{\"dtype\":\"F16\",\"shape\":[8,8],\"data_offsets\":[{},{}]}}",
+            i * 128,
+            (i + 1) * 128
+        ));
+    }
+    let header = format!(
+        "{{{},\"__metadata__\":{{\"format\":\"pt\"}}}}",
+        tensors.join(",")
+    );
+    let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+    bytes.extend(header.as_bytes());
+    bytes.extend(vec![0u8; 256]);
+    std::fs::write(base.join("model.safetensors"), bytes).unwrap();
+    // A dataset with a duplicate, an email, and a line shared with validation.
+    let line = |q: &str, a: &str| {
+        format!(
+            "{{\"messages\":[{{\"role\":\"user\",\"content\":\"{q}\"}},{{\"role\":\"assistant\",\"content\":\"{a}\"}}]}}"
+        )
+    };
+    let train = [
+        line("Hello", "Hi there"),
+        line("Hello", "Hi there"),
+        line("Write to me", "At nora@example.com"),
+        line("Shared", "Line"),
+    ]
+    .join("\n");
+    std::fs::write(base.join("data/train.jsonl"), train).unwrap();
+    std::fs::write(base.join("data/valid.jsonl"), line("Shared", "Line")).unwrap();
+    // A run whose evaluation loss rises again.
+    let mut history = Vec::new();
+    for step in 1..=12 {
+        history.push(format!(
+            "{{\"step\":{step},\"loss\":{}}}",
+            2.0 - step as f64 * 0.15
+        ));
+        history.push(format!(
+            "{{\"step\":{step},\"eval_loss\":{}}}",
+            if step <= 6 {
+                2.0 - step as f64 * 0.2
+            } else {
+                0.8 + (step - 6) as f64 * 0.1
+            }
+        ));
+    }
+    std::fs::write(
+        base.join("trainer_state.json"),
+        format!("{{\"log_history\":[{}]}}", history.join(",")),
+    )
+    .unwrap();
+
+    let mut h = harness(Options::default(), vec![Some(base.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowModelStudio);
+    h.run_steps(2);
+    h.get_by_label("Model Studio");
+    let found = h.state().model_studio.found.clone();
+    assert_eq!(found.0, [base.join("model.safetensors")]);
+    assert!(
+        found.1.contains(&base.join("data/train.jsonl")),
+        "{found:?}"
+    );
+    assert_eq!(found.2, [base.join("trainer_state.json")]);
+    // The model.
+    h.get_by_label("Read the model").click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().model_studio.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(2);
+    let model = h.state().model_studio.model.clone().unwrap().unwrap();
+    assert_eq!(model.parameters(), 128);
+    h.get_by_label("safetensors");
+    h.get_by_label_contains("Data only");
+    // The memory it needs.
+    h.get_by_label("Memory").click();
+    h.run_steps(2);
+    h.get_by_label("To answer (inference)");
+    h.get_by_label("To train");
+    // The data.
+    h.get_by_label("Data").click();
+    h.run_steps(2);
+    h.state_mut().model_studio.data_path = base.join("data/train.jsonl").display().to_string();
+    h.get_by_label("Check").click();
+    h.run_steps(2);
+    {
+        let (report, shared) = h.state().model_studio.data.clone().unwrap().unwrap();
+        assert_eq!(report.examples, 4);
+        assert!(
+            report
+                .faults
+                .contains_key(&vyron_insight::ml_data::Fault::Duplicate)
+        );
+        assert_eq!(shared.unwrap().1.len(), 1);
+    }
+    h.get_by_label("Duplicate · 1");
+    h.get_by_label("Email addresses · 1");
+    h.get_by_label("Leak between training and evaluation");
+    // The training run.
+    h.get_by_label("Training").click();
+    h.run_steps(2);
+    h.get_by_label("Read").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Overfitting");
+    // A new project.
+    h.get_by_label("New project").click();
+    h.run_steps(2);
+    h.state_mut().model_studio.name = "Tiny Helper".into();
+    h.run_steps(2);
+    h.get_by_label_contains("tiny-helper/");
+    h.get_by_label(&format!("{}  Create", vyron_ui::icons::ADD))
+        .click();
+    h.run_steps(2);
+    assert!(base.join("tiny-helper/Modelfile").is_file());
+    h.key_press(Key::Escape);
+    h.run();
+}

@@ -1,0 +1,1131 @@
+//! Security Lab: one's own web site audited in one click, simpler than
+//! the suites of penetration testers and without their attacks
+//! (`vyron-insight`'s `seclab`). Its pages visited inside its origin, every
+//! answer read for what it gives away or forgets, the files that should
+//! never be public asked for, a grade; the site as a map, every request
+//! and its answer, sent again in the HTTP client, two answers compared, the
+//! session tokens measured; a report, and the model to explain how to fix
+//! each issue in the code.
+//!
+//! A site that is not on this computer or its network is visited only
+//! once the user says it is theirs, or that they may test it.
+
+use crate::ai_job::AiJob;
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::security_scanner::grade_colour;
+use crate::workbench::Workbench;
+use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use vyron_core::i18n::fill;
+use vyron_core::{Language, Strings};
+use vyron_insight::seclab::{self, Exchange, Issue, Severity, Strength, Tokens};
+use vyron_insight::websec::Report as WebReport;
+
+/// The tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tab {
+    /// What was found.
+    #[default]
+    Issues,
+    /// The pages, as a tree.
+    Map,
+    /// Every request and its answer.
+    History,
+    /// Two answers side by side.
+    Compare,
+    /// The session tokens measured.
+    Tokens,
+}
+
+/// The Security Lab window.
+pub struct SecurityLabState {
+    /// Whether it is open.
+    pub open: bool,
+    /// The tab shown.
+    pub tab: Tab,
+    /// The address to start from.
+    pub url: String,
+    /// The user says the site is theirs, or that they may test it.
+    pub allowed: bool,
+    /// The most pages visited.
+    pub pages: usize,
+    /// Whether the files that should not be public are asked for.
+    pub probes: bool,
+    /// Every request and its answer.
+    pub exchanges: Vec<Exchange>,
+    /// What was found.
+    pub issues: Vec<Issue>,
+    /// The issue open.
+    pub issue: Option<&'static str>,
+    /// The request shown.
+    pub selected: Option<usize>,
+    /// Text the history is filtered by.
+    pub filter: String,
+    /// The two answers compared.
+    pub compare: (Option<usize>, Option<usize>),
+    /// The cookie whose values are measured.
+    pub cookie: String,
+    /// How many to collect.
+    pub samples: usize,
+    /// Tokens, pasted or collected.
+    pub tokens_text: String,
+    /// What they hold.
+    pub tokens: Option<Tokens>,
+    /// What the model answers.
+    pub ai: Option<AiJob>,
+    focus: bool,
+    job: Option<(Receiver<Exchange>, Arc<AtomicBool>)>,
+    token_job: Option<(Receiver<Vec<String>>, Arc<AtomicBool>)>,
+    fresh: usize,
+}
+
+impl Default for SecurityLabState {
+    fn default() -> Self {
+        SecurityLabState {
+            open: false,
+            tab: Tab::Issues,
+            url: String::new(),
+            allowed: false,
+            pages: 100,
+            probes: true,
+            exchanges: Vec::new(),
+            issues: Vec::new(),
+            issue: None,
+            selected: None,
+            filter: String::new(),
+            compare: (None, None),
+            cookie: String::new(),
+            samples: 40,
+            tokens_text: String::new(),
+            tokens: None,
+            ai: None,
+            focus: false,
+            job: None,
+            token_job: None,
+            fresh: 0,
+        }
+    }
+}
+
+impl SecurityLabState {
+    /// Whether the site is being visited.
+    pub fn running(&self) -> bool {
+        self.job.is_some()
+    }
+
+    /// Whether tokens are being collected.
+    pub fn collecting(&self) -> bool {
+        self.token_job.is_some()
+    }
+
+    /// The address, with its scheme.
+    pub fn target(&self) -> String {
+        let u = self.url.trim();
+        if u.contains("://") {
+            u.to_owned()
+        } else if u.starts_with("localhost") || u.starts_with("127.") {
+            format!("http://{u}")
+        } else {
+            format!("https://{u}")
+        }
+    }
+
+    /// Whether the visit may start: an address, and a site of this computer
+    /// or one the user said they may test.
+    pub fn may_start(&self) -> bool {
+        let target = self.target();
+        !self.url.trim().is_empty()
+            && seclab::origin(&target).is_some()
+            && (seclab::is_local(&target) || self.allowed)
+    }
+}
+
+/// The title and the advice of an issue.
+pub fn texts(t: &Strings, id: &str) -> (&'static str, &'static str) {
+    match id {
+        "exposed_git" => (t.sl_i_exposed_git, t.sl_a_exposed_git),
+        "exposed_env" => (t.sl_i_exposed_env, t.sl_a_exposed_env),
+        "exposed_dump" => (t.sl_i_exposed_dump, t.sl_a_exposed_dump),
+        "exposed_config" => (t.sl_i_exposed_config, t.sl_a_exposed_config),
+        "secret" => (t.sl_i_secret, t.sl_a_secret),
+        "password_http" => (t.sl_i_password_http, t.sl_a_password_http),
+        "exposed_status" => (t.sl_i_exposed_status, t.sl_a_exposed_status),
+        "exposed_listing" => (t.sl_i_exposed_listing, t.sl_a_exposed_listing),
+        "directory_listing" => (t.sl_i_directory_listing, t.sl_a_directory_listing),
+        "debug_error" => (t.sl_i_debug_error, t.sl_a_debug_error),
+        "cors" => (t.sl_i_cors, t.sl_a_cors),
+        "mixed_content" => (t.sl_i_mixed_content, t.sl_a_mixed_content),
+        "insecure_form" => (t.sl_i_insecure_form, t.sl_a_insecure_form),
+        "password_get" => (t.sl_i_password_get, t.sl_a_password_get),
+        "cookie" => (t.sl_i_cookie, t.sl_a_cookie),
+        "missing_csp" => (t.sl_i_missing_csp, t.sl_a_missing_csp),
+        "clickjacking" => (t.sl_i_clickjacking, t.sl_a_clickjacking),
+        "missing_hsts" => (t.sl_i_missing_hsts, t.sl_a_missing_hsts),
+        "csrf" => (t.sl_i_csrf, t.sl_a_csrf),
+        "no_sri" => (t.sl_i_no_sri, t.sl_a_no_sri),
+        "nosniff" => (t.sl_i_nosniff, t.sl_a_nosniff),
+        "version" => (t.sl_i_version, t.sl_a_version),
+        "source_map" => (t.sl_i_source_map, t.sl_a_source_map),
+        "internal_ip" => (t.sl_i_internal_ip, t.sl_a_internal_ip),
+        "server_error" => (t.sl_i_server_error, t.sl_a_server_error),
+        "email" => (t.sl_i_email, t.sl_a_email),
+        "comment" => (t.sl_i_comment, t.sl_a_comment),
+        "security_txt" => (t.sl_i_security_txt, t.sl_a_security_txt),
+        _ => ("", ""),
+    }
+}
+
+/// The name of a severity.
+pub fn severity_text(t: &Strings, s: Severity) -> &'static str {
+    match s {
+        Severity::High => t.sl_high,
+        Severity::Medium => t.sl_medium,
+        Severity::Low => t.sl_low,
+        Severity::Info => t.sl_info,
+    }
+}
+
+fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
+    match s {
+        Severity::High => colors.error,
+        Severity::Medium => colors.warning,
+        Severity::Low => mix(colors.warning, colors.text_muted, 0.5),
+        Severity::Info => colors.info,
+    }
+}
+
+fn status_colour(status: u16, colors: &Palette) -> Color32 {
+    match status {
+        0 => colors.error,
+        200..=299 => colors.success,
+        300..=399 => colors.info,
+        400..=499 => colors.warning,
+        _ => colors.error,
+    }
+}
+
+/// The report, in Markdown.
+pub fn report(state: &SecurityLabState, t: &Strings) -> String {
+    let score = seclab::score(&state.issues);
+    let mut out = format!(
+        "# {} — {}\n\n**{} {score}/100 ({})** · {}\n\n",
+        t.sl_report_title,
+        state.target(),
+        t.ws_score,
+        WebReport::grade(score),
+        fill(t.sl_requests, &[&state.exchanges.len()])
+    );
+    for issue in &state.issues {
+        let (title, advice) = texts(t, issue.id);
+        out.push_str(&format!(
+            "## {} — {title}\n\n*CWE-{} · OWASP {}:2025 · {}*\n\n{advice}\n\n",
+            severity_text(t, issue.severity),
+            issue.cwe,
+            issue.owasp,
+            fill(t.sl_seen, &[&issue.places.len()])
+        ));
+        for (url, seen) in issue.places.iter().take(20) {
+            if seen.is_empty() {
+                out.push_str(&format!("- {url}\n"));
+            } else {
+                out.push_str(&format!("- {url} — `{}`\n", seen.replace('`', "'")));
+            }
+        }
+        out.push('\n');
+    }
+    out
+}
+
+#[derive(Default)]
+struct Asked {
+    start: bool,
+    stop: bool,
+    report: bool,
+    ai: bool,
+    to_editor: bool,
+    resend: Option<usize>,
+    collect: bool,
+    measure: bool,
+    copy: Option<String>,
+}
+
+impl Workbench {
+    /// Opens the Security Lab.
+    pub(crate) fn show_security_lab(&mut self) {
+        let s = &mut self.security_lab;
+        s.open = true;
+        s.focus = true;
+        if s.url.is_empty() && !self.web_security.url.trim().is_empty() {
+            s.url = self.web_security.url.trim().to_owned();
+        }
+    }
+
+    /// Starts the visit, in the background.
+    fn start_security_lab(&mut self) {
+        let s = &mut self.security_lab;
+        if !s.may_start() || s.running() {
+            return;
+        }
+        let target = s.target();
+        s.exchanges.clear();
+        s.issues.clear();
+        s.selected = None;
+        s.issue = None;
+        s.compare = (None, None);
+        s.ai = None;
+        s.fresh = 0;
+        let options = seclab::Options {
+            pages: s.pages,
+            probes: s.probes,
+            ..seclab::Options::default()
+        };
+        let stop = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        let flag = stop.clone();
+        std::thread::Builder::new()
+            .name("vyron-security-lab".into())
+            .spawn(move || {
+                seclab::visit(&target, options, &flag, |ex| {
+                    let _ = tx.send(ex);
+                    if let Some(ctx) = repaint.get() {
+                        ctx.request_repaint();
+                    }
+                });
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        s.job = Some((rx, stop));
+        s.tab = Tab::Issues;
+    }
+
+    /// Collects the values of a cookie, in the background.
+    fn collect_tokens(&mut self) {
+        let s = &mut self.security_lab;
+        if s.cookie.trim().is_empty() || !s.may_start() || s.collecting() {
+            return;
+        }
+        let (url, name, n) = (s.target(), s.cookie.trim().to_owned(), s.samples);
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-security-lab-tokens".into())
+            .spawn(move || {
+                let _ = tx.send(seclab::collect(&url, &name, n, &flag));
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        s.token_job = Some((rx, stop));
+    }
+
+    /// Takes what the visit found, and what the model answers.
+    pub(crate) fn security_lab_poll(&mut self) {
+        let s = &mut self.security_lab;
+        let mut ended = false;
+        if let Some((rx, _)) = &s.job {
+            loop {
+                match rx.try_recv() {
+                    Ok(ex) => {
+                        s.exchanges.push(ex);
+                        s.fresh += 1;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        ended = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if ended {
+            s.job = None;
+        }
+        if s.fresh > 0 && (ended || s.fresh >= 10) {
+            s.fresh = 0;
+            s.issues = seclab::analyse(&s.exchanges);
+        }
+        if let Some((rx, _)) = &s.token_job
+            && let Ok(list) = rx.try_recv()
+        {
+            s.token_job = None;
+            s.tokens_text = list.join("\n");
+            s.tokens = Some(seclab::measure(&list));
+        }
+        if let Some(job) = &mut s.ai {
+            job.poll();
+        }
+    }
+
+    fn ask_security_lab_ai(&mut self) {
+        let t = self.strings();
+        let mut q = report(&self.security_lab, t);
+        // What the site is made with: the versions it gives away.
+        if let Some(home) = self.security_lab.exchanges.first() {
+            for h in ["server", "x-powered-by"] {
+                if let Some(v) = home.header(h) {
+                    q.push_str(&format!("\n{h}: {v}"));
+                }
+            }
+        }
+        let job = self.ask_ai(t.sl_ai_system, q);
+        self.security_lab.ai = Some(job);
+    }
+}
+
+/// The window.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.security_lab.open {
+        return;
+    }
+    let mut asked = Asked::default();
+    let subtitle = if wb.security_lab.exchanges.is_empty() {
+        t.sl_subtitle.to_owned()
+    } else {
+        let count = |s: Severity| {
+            wb.security_lab
+                .issues
+                .iter()
+                .filter(|i| i.severity == s)
+                .count()
+        };
+        fill(
+            t.sl_summary,
+            &[
+                &count(Severity::High),
+                &count(Severity::Medium),
+                &count(Severity::Low),
+                &wb.security_lab.exchanges.len(),
+            ],
+        )
+    };
+    let state = &mut wb.security_lab;
+    let header = modal::show(
+        ctx,
+        "vyron-security-lab",
+        t,
+        colors,
+        (crate::icons::SHIELD, t.sl_title, &subtitle),
+        (1240.0, 860.0),
+        None,
+        |ui| {
+            top(ui, state, t, colors, &mut asked);
+            if state.exchanges.is_empty() && !state.running() {
+                ui.add_space(10.0);
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(t.sl_intro)
+                            .size(12.5)
+                            .color(colors.text_muted),
+                    )
+                    .wrap(),
+                );
+                return;
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                for (tab, label) in [
+                    (
+                        Tab::Issues,
+                        format!("{} ({})", t.sl_tab_issues, state.issues.len()),
+                    ),
+                    (Tab::Map, t.sl_tab_map.to_owned()),
+                    (
+                        Tab::History,
+                        format!("{} ({})", t.sl_tab_history, state.exchanges.len()),
+                    ),
+                    (Tab::Compare, t.sl_tab_compare.to_owned()),
+                    (Tab::Tokens, t.sl_tab_tokens.to_owned()),
+                ] {
+                    if ui.selectable_label(state.tab == tab, label).clicked() {
+                        state.tab = tab;
+                    }
+                }
+            });
+            ui.separator();
+            match state.tab {
+                Tab::Issues => issues_tab(ui, state, t, colors, &mut asked),
+                Tab::Map => map_tab(ui, state, t, colors),
+                Tab::History => history_tab(ui, state, t, colors, &mut asked),
+                Tab::Compare => compare_tab(ui, state, t, colors),
+                Tab::Tokens => tokens_tab(ui, state, t, colors, &mut asked),
+            }
+        },
+    );
+    if asked.start {
+        wb.start_security_lab();
+    }
+    if asked.stop
+        && let Some((_, flag)) = &wb.security_lab.job
+    {
+        flag.store(true, Ordering::Relaxed);
+    }
+    if asked.collect {
+        wb.collect_tokens();
+    }
+    if asked.measure {
+        let s = &mut wb.security_lab;
+        let list: Vec<String> = s.tokens_text.lines().map(str::to_owned).collect();
+        s.tokens = Some(seclab::measure(&list));
+    }
+    if asked.ai {
+        wb.ask_security_lab_ai();
+    }
+    if let Some(text) = asked.copy {
+        ctx.copy_text(text);
+        wb.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
+    }
+    if asked.report {
+        let text = report(&wb.security_lab, t);
+        wb.security_lab.open = false;
+        wb.open_scratch(&text, Language::Markdown);
+    }
+    if asked.to_editor
+        && let Some(job) = &wb.security_lab.ai
+    {
+        let text = job.answer.clone();
+        wb.security_lab.open = false;
+        wb.open_scratch(&text, Language::Markdown);
+    }
+    if let Some(i) = asked.resend
+        && let Some(ex) = wb.security_lab.exchanges.get(i)
+    {
+        let text = ex.as_http();
+        wb.security_lab.open = false;
+        wb.open_scratch(&text, Language::Http);
+        wb.send_http_at_caret();
+    }
+    if header.close {
+        let s = &mut wb.security_lab;
+        s.open = false;
+        if let Some(job) = &mut s.ai {
+            job.stop();
+        }
+        wb.focus_editor = true;
+    }
+}
+
+/// The address, the limits, the button.
+fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, asked: &mut Asked) {
+    ui.horizontal(|ui| {
+        let r = ui.add(
+            egui::TextEdit::singleline(&mut s.url)
+                .hint_text(t.sl_url_hint)
+                .font(egui::TextStyle::Monospace)
+                .desired_width(460.0),
+        );
+        if std::mem::take(&mut s.focus) {
+            r.request_focus();
+        }
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let l = ui.label(t.sl_pages);
+        ui.add(egui::DragValue::new(&mut s.pages).range(1..=2000))
+            .labelled_by(l.id);
+        ui.checkbox(&mut s.probes, t.sl_probes)
+            .on_hover_text(t.sl_probes_hint);
+        if s.running() {
+            ui.spinner();
+            ui.label(
+                RichText::new(fill(t.sl_running, &[&s.exchanges.len()])).color(colors.text_muted),
+            );
+            if ui
+                .button(format!("{}  {}", crate::icons::STOP, t.sl_stop))
+                .clicked()
+            {
+                asked.stop = true;
+            }
+        } else if (ui
+            .add_enabled(
+                s.may_start(),
+                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.sl_start)),
+            )
+            .clicked()
+            || enter)
+            && s.may_start()
+        {
+            asked.start = true;
+        }
+    });
+    let target = s.target();
+    if !s.url.trim().is_empty() && seclab::origin(&target).is_some() && !seclab::is_local(&target) {
+        ui.horizontal_wrapped(|ui| {
+            let color = if s.allowed {
+                colors.text
+            } else {
+                colors.warning
+            };
+            ui.checkbox(&mut s.allowed, RichText::new(t.sl_allowed).color(color));
+        });
+    }
+    if !s.exchanges.is_empty() {
+        let score = seclab::score(&s.issues);
+        let grade = WebReport::grade(score);
+        ui.add_space(4.0);
+        Frame::new()
+            .fill(mix(colors.background, grade_colour(grade, colors), 0.12))
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(12, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(grade.to_string())
+                            .size(30.0)
+                            .strong()
+                            .color(grade_colour(grade, colors)),
+                    );
+                    ui.add_space(6.0);
+                    ui.vertical(|ui| {
+                        ui.label(
+                            RichText::new(format!("{} {score}/100", t.ws_score))
+                                .strong()
+                                .color(colors.text),
+                        );
+                        ui.label(
+                            RichText::new(target.clone())
+                                .monospace()
+                                .size(11.5)
+                                .color(colors.text_muted),
+                        );
+                    });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(format!("{}  {}", crate::icons::SAVE, t.sl_report))
+                            .clicked()
+                        {
+                            asked.report = true;
+                        }
+                    });
+                });
+            });
+    }
+}
+
+fn issues_tab(
+    ui: &mut Ui,
+    s: &mut SecurityLabState,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ScrollArea::vertical()
+        .id_salt("vyron-security-lab-issues")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if s.issues.is_empty() {
+                ui.label(
+                    RichText::new(if s.running() { t.sl_looking } else { t.sl_none })
+                        .color(colors.success),
+                );
+            }
+            for issue in &s.issues {
+                let (title, advice) = texts(t, issue.id);
+                let color = severity_colour(issue.severity, colors);
+                let open = s.issue == Some(issue.id);
+                let r = Frame::new()
+                    .fill(mix(
+                        colors.background,
+                        color,
+                        if open { 0.10 } else { 0.05 },
+                    ))
+                    .corner_radius(8)
+                    .inner_margin(Margin::symmetric(10, 6))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            chip(ui, severity_text(t, issue.severity), color, colors);
+                            ui.label(RichText::new(title).strong().color(colors.text));
+                            chip(ui, &format!("CWE-{}", issue.cwe), colors.text_muted, colors);
+                            chip(
+                                ui,
+                                &format!("OWASP {}", issue.owasp),
+                                colors.text_muted,
+                                colors,
+                            );
+                            ui.label(
+                                RichText::new(fill(t.sl_seen, &[&issue.places.len()]))
+                                    .size(11.5)
+                                    .color(colors.text_muted),
+                            );
+                        });
+                        if open {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(advice).size(12.0).color(colors.text),
+                                )
+                                .wrap(),
+                            );
+                            ui.add_space(4.0);
+                            for (url, seen) in issue.places.iter().take(40) {
+                                ui.horizontal_wrapped(|ui| {
+                                    let found = s.exchanges.iter().position(|e| e.url == *url);
+                                    if ui.link(RichText::new(url).monospace().size(11.0)).clicked()
+                                        && let Some(i) = found
+                                    {
+                                        s.selected = Some(i);
+                                        s.tab = Tab::History;
+                                    }
+                                    if !seen.is_empty() {
+                                        ui.label(
+                                            RichText::new(seen)
+                                                .monospace()
+                                                .size(11.0)
+                                                .color(colors.text_muted),
+                                        );
+                                    }
+                                });
+                            }
+                        }
+                    })
+                    .response;
+                if r.interact(egui::Sense::click()).clicked() {
+                    s.issue = if open { None } else { Some(issue.id) };
+                }
+                ui.add_space(4.0);
+            }
+            ui.add_space(8.0);
+            let busy = s.ai.as_ref().is_some_and(|j| !j.done);
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(
+                        !busy && !s.issues.is_empty() && !s.running(),
+                        egui::Button::new(format!("{}  {}", crate::icons::SPARKLE, t.sl_ai)),
+                    )
+                    .clicked()
+                {
+                    asked.ai = true;
+                }
+                if s.ai
+                    .as_ref()
+                    .is_some_and(|j| j.done && !j.answer.is_empty())
+                    && ui.button(t.ms_to_editor).clicked()
+                {
+                    asked.to_editor = true;
+                }
+            });
+            if let Some(job) = &s.ai {
+                if let Some(e) = &job.error {
+                    ui.label(RichText::new(e).color(colors.error));
+                } else if job.answer.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
+                    });
+                } else {
+                    Frame::new()
+                        .fill(mix(colors.background, colors.accent, 0.06))
+                        .corner_radius(6)
+                        .inner_margin(Margin::same(8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            let blocks = crate::markdown::parse(&job.answer);
+                            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
+                        });
+                }
+            }
+        });
+}
+
+/// The pages as a tree of paths.
+fn map_tab(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette) {
+    let mut rows: Vec<(String, usize)> = s
+        .exchanges
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.source == seclab::Source::Visit)
+        .map(|(i, e)| (seclab::path_of(&e.url).to_owned(), i))
+        .collect();
+    rows.sort();
+    rows.dedup_by(|a, b| a.0 == b.0);
+    ScrollArea::vertical()
+        .id_salt("vyron-security-lab-map")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            if rows.is_empty() {
+                ui.label(RichText::new(t.sl_looking).color(colors.text_muted));
+            }
+            let mut last: Vec<String> = Vec::new();
+            for (path, i) in rows {
+                let parts: Vec<String> = path
+                    .split('/')
+                    .filter(|p| !p.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                // The folders not shown yet.
+                let common = last.iter().zip(&parts).take_while(|(a, b)| a == b).count();
+                for (depth, folder) in parts
+                    .iter()
+                    .enumerate()
+                    .take(parts.len().saturating_sub(1))
+                    .skip(common)
+                {
+                    ui.horizontal(|ui| {
+                        ui.add_space(depth as f32 * 16.0);
+                        ui.label(
+                            RichText::new(format!("{}  {folder}/", crate::icons::FOLDER))
+                                .color(colors.text_muted),
+                        );
+                    });
+                }
+                last = parts.clone();
+                let ex = &s.exchanges[i];
+                let issues = vyron_insight::seclab::passive(ex).len();
+                ui.horizontal(|ui| {
+                    ui.add_space(parts.len().saturating_sub(1) as f32 * 16.0);
+                    ui.label(
+                        RichText::new(ex.status.to_string())
+                            .monospace()
+                            .size(11.0)
+                            .color(status_colour(ex.status, colors)),
+                    );
+                    let name = parts.last().cloned().unwrap_or_else(|| "/".to_owned());
+                    if ui
+                        .link(RichText::new(name).monospace().size(11.5))
+                        .clicked()
+                    {
+                        s.selected = Some(i);
+                        s.tab = Tab::History;
+                    }
+                    if issues > 0 {
+                        chip(ui, &issues.to_string(), colors.warning, colors);
+                    }
+                });
+            }
+        });
+}
+
+fn history_tab(
+    ui: &mut Ui,
+    s: &mut SecurityLabState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.horizontal(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut s.filter)
+                .hint_text(t.sl_filter)
+                .desired_width(300.0),
+        );
+    });
+    let height = ui.available_height();
+    let filter = s.filter.to_lowercase();
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(520.0);
+            ui.set_height(height);
+            ScrollArea::vertical()
+                .id_salt("vyron-security-lab-history")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for (i, ex) in s.exchanges.iter().enumerate() {
+                        if !filter.is_empty()
+                            && !ex.url.to_lowercase().contains(&filter)
+                            && !ex.status.to_string().contains(&filter)
+                        {
+                            continue;
+                        }
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("{:>4}", ex.id))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(colors.text_muted),
+                            );
+                            ui.label(
+                                RichText::new(format!("{:>3}", ex.status))
+                                    .monospace()
+                                    .size(11.0)
+                                    .color(status_colour(ex.status, colors)),
+                            );
+                            let path = seclab::path_of(&ex.url);
+                            let q = ex
+                                .url
+                                .split_once('?')
+                                .map(|(_, q)| format!("?{q}"))
+                                .unwrap_or_default();
+                            let label = RichText::new(format!("{path}{q}")).monospace().size(11.5);
+                            if ui.selectable_label(s.selected == Some(i), label).clicked() {
+                                s.selected = Some(i);
+                            }
+                            ui.label(
+                                RichText::new(format!("{} ms", ex.millis))
+                                    .size(10.5)
+                                    .color(colors.text_muted),
+                            );
+                        });
+                    }
+                });
+        });
+        ui.separator();
+        ui.vertical(|ui| {
+            ui.set_height(height);
+            let Some(ex) = s.selected.and_then(|i| s.exchanges.get(i)) else {
+                ui.label(RichText::new(t.sl_pick).color(colors.text_muted));
+                return;
+            };
+            let i = s.selected.unwrap_or(0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(
+                    RichText::new(format!("{} {}", ex.method, ex.url))
+                        .monospace()
+                        .strong(),
+                );
+            });
+            ui.horizontal(|ui| {
+                if ui
+                    .button(format!("{}  {}", crate::icons::PLAY, t.sl_resend))
+                    .on_hover_text(t.sl_resend_hint)
+                    .clicked()
+                {
+                    asked.resend = Some(i);
+                }
+                if ui.button(t.sl_compare_a).clicked() {
+                    s.compare.0 = Some(i);
+                }
+                if ui.button(t.sl_compare_b).clicked() {
+                    s.compare.1 = Some(i);
+                    if s.compare.0.is_some() {
+                        s.tab = Tab::Compare;
+                    }
+                }
+                if ui
+                    .button(format!("{}  {}", crate::icons::COPY, t.sl_copy_answer))
+                    .clicked()
+                {
+                    asked.copy = Some(ex.answer_text());
+                }
+            });
+            if let Some(e) = &ex.error {
+                ui.label(RichText::new(e).color(colors.error));
+            }
+            let found = seclab::passive(ex);
+            if !found.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for (id, _) in &found {
+                        let (sev, ..) = seclab::kind(id);
+                        chip(ui, texts(t, id).0, severity_colour(sev, colors), colors);
+                    }
+                });
+            }
+            ScrollArea::vertical()
+                .id_salt("vyron-security-lab-answer")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    let mut text = ex.answer_text();
+                    if text.len() > 60_000 {
+                        let mut cut = 60_000;
+                        while !text.is_char_boundary(cut) {
+                            cut -= 1;
+                        }
+                        text.truncate(cut);
+                        text.push_str("\n…");
+                    }
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(text)
+                                .monospace()
+                                .size(11.0)
+                                .color(colors.text),
+                        )
+                        .wrap(),
+                    );
+                });
+        });
+    });
+}
+
+fn compare_tab(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette) {
+    let label = |i: Option<usize>, s: &SecurityLabState| {
+        i.and_then(|i| s.exchanges.get(i)).map_or_else(
+            || t.sl_pick_one.to_owned(),
+            |e| format!("#{} {} {}", e.id, e.status, seclab::path_of(&e.url)),
+        )
+    };
+    ui.horizontal(|ui| {
+        for side in 0..2 {
+            let current = if side == 0 { s.compare.0 } else { s.compare.1 };
+            egui::ComboBox::from_id_salt(("vyron-lab-compare", side))
+                .width(360.0)
+                .selected_text(label(current, s))
+                .show_ui(ui, |ui| {
+                    for (i, e) in s.exchanges.iter().enumerate() {
+                        let text = format!("#{} {} {}", e.id, e.status, seclab::path_of(&e.url));
+                        if ui.selectable_label(current == Some(i), text).clicked() {
+                            if side == 0 {
+                                s.compare.0 = Some(i);
+                            } else {
+                                s.compare.1 = Some(i);
+                            }
+                        }
+                    }
+                });
+        }
+    });
+    let (Some(a), Some(b)) = (
+        s.compare.0.and_then(|i| s.exchanges.get(i)),
+        s.compare.1.and_then(|i| s.exchanges.get(i)),
+    ) else {
+        ui.label(RichText::new(t.sl_compare_hint).color(colors.text_muted));
+        return;
+    };
+    let (ta, tb) = (a.answer_text(), b.answer_text());
+    let la: Vec<&str> = ta.lines().take(5000).collect();
+    let lb: Vec<&str> = tb.lines().take(5000).collect();
+    let hunks = vyron_git::diff_lines(&la, &lb);
+    if hunks.is_empty() {
+        ui.label(RichText::new(t.sl_same).color(colors.success));
+        return;
+    }
+    ui.label(RichText::new(fill(t.sl_differences, &[&hunks.len()])).color(colors.text_muted));
+    ScrollArea::vertical()
+        .id_salt("vyron-security-lab-diff")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for h in hunks.iter().take(300) {
+                ui.label(
+                    RichText::new(format!("@@ {} / {}", h.old.start + 1, h.new.start + 1))
+                        .monospace()
+                        .size(10.5)
+                        .color(colors.info),
+                );
+                for l in &la[h.old.clone()] {
+                    ui.label(
+                        RichText::new(format!("- {l}"))
+                            .monospace()
+                            .size(11.0)
+                            .color(colors.error),
+                    );
+                }
+                for l in &lb[h.new.clone()] {
+                    ui.label(
+                        RichText::new(format!("+ {l}"))
+                            .monospace()
+                            .size(11.0)
+                            .color(colors.success),
+                    );
+                }
+            }
+        });
+}
+
+fn tokens_tab(
+    ui: &mut Ui,
+    s: &mut SecurityLabState,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    ui.add(
+        egui::Label::new(
+            RichText::new(t.sl_tokens_intro)
+                .size(12.0)
+                .color(colors.text_muted),
+        )
+        .wrap(),
+    );
+    let mut names: Vec<String> = s.exchanges.iter().flat_map(seclab::cookie_names).collect();
+    names.sort();
+    names.dedup();
+    if s.cookie.is_empty()
+        && let Some(n) = names.first()
+    {
+        s.cookie = n.clone();
+    }
+    ui.horizontal(|ui| {
+        ui.label(t.sl_cookie);
+        egui::ComboBox::from_id_salt("vyron-lab-cookie")
+            .selected_text(if s.cookie.is_empty() {
+                t.sl_no_cookie
+            } else {
+                s.cookie.as_str()
+            })
+            .show_ui(ui, |ui| {
+                for n in &names {
+                    if ui.selectable_label(s.cookie == *n, n).clicked() {
+                        s.cookie = n.clone();
+                    }
+                }
+            });
+        ui.add(egui::TextEdit::singleline(&mut s.cookie).desired_width(140.0));
+        let l = ui.label(t.sl_samples);
+        ui.add(egui::DragValue::new(&mut s.samples).range(10..=500))
+            .labelled_by(l.id);
+        if s.collecting() {
+            ui.spinner();
+        } else if ui
+            .add_enabled(
+                !s.cookie.trim().is_empty() && s.may_start(),
+                egui::Button::new(t.sl_collect),
+            )
+            .clicked()
+        {
+            asked.collect = true;
+        }
+    });
+    ui.label(
+        RichText::new(t.sl_paste)
+            .size(11.5)
+            .color(colors.text_muted),
+    );
+    ui.add(
+        egui::TextEdit::multiline(&mut s.tokens_text)
+            .font(egui::TextStyle::Monospace)
+            .desired_rows(6)
+            .desired_width(f32::INFINITY),
+    );
+    if ui
+        .add_enabled(
+            !s.tokens_text.trim().is_empty(),
+            egui::Button::new(t.sl_measure),
+        )
+        .clicked()
+    {
+        asked.measure = true;
+    }
+    let Some(m) = &s.tokens else { return };
+    let (verdict, color) = match m.strength {
+        Strength::Strong => (t.sl_strong, colors.success),
+        Strength::Weak => (t.sl_weak, colors.warning),
+        Strength::Guessable => (t.sl_guessable, colors.error),
+        Strength::TooFew => (t.sl_too_few, colors.text_muted),
+    };
+    ui.add_space(6.0);
+    Frame::new()
+        .fill(mix(colors.background, color, 0.12))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(12, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(verdict).strong().color(color));
+            ui.label(fill(
+                t.sl_token_stats,
+                &[
+                    &m.count,
+                    &m.unique,
+                    &format!("{}–{}", m.lengths.0, m.lengths.1),
+                    &m.alphabet,
+                    &format!("{:.0}", m.measured),
+                    &format!("{:.0}", m.possible),
+                    &m.fixed,
+                ],
+            ));
+            if m.sequential {
+                ui.label(RichText::new(t.sl_sequential).color(colors.error));
+            }
+            if m.unique < m.count {
+                ui.label(
+                    RichText::new(fill(t.sl_repeated, &[&(m.count - m.unique)]))
+                        .color(colors.error),
+                );
+            }
+        });
+}

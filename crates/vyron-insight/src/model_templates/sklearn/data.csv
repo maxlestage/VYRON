@@ -1,0 +1,9 @@
+text,label
+"The app crashes when I open a large file",bug
+"Please add a dark theme",feature
+"Saving fails with an error about permissions",bug
+"Could the editor support Vim keys?",feature
+"The window freezes after an update",bug
+"It would be nice to export the report as PDF",feature
+"Search returns no result for words with accents",bug
+"Add a shortcut to duplicate a line",feature

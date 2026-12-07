@@ -348,6 +348,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowThreatModel],
     },
     Topic {
+        icon: icons::SHIELD,
+        title: |t| t.sl_title,
+        intro: |t| t.gi_security_lab,
+        commands: &[C::ShowSecurityLab],
+    },
+    Topic {
         icon: icons::SPARKLE,
         title: |t| t.menu_ai,
         intro: |t| t.gi_ai_tools,
@@ -368,6 +374,12 @@ const TOPICS: &[Topic] = &[
         title: |t| t.gm_title,
         intro: |t| t.gi_game_studio,
         commands: &[C::ShowGameStudio],
+    },
+    Topic {
+        icon: icons::BEAKER,
+        title: |t| t.ms_title,
+        intro: |t| t.gi_model_studio,
+        commands: &[C::ShowModelStudio],
     },
     Topic {
         icon: icons::EXTENSIONS,

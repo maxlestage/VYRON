@@ -213,6 +213,10 @@ pub struct LayoutSettings {
     pub right_sidebar: bool,
     /// The bottom panel: terminal, problems, debug, output.
     pub bottom_panel: bool,
+    /// The security tools in the menus and the palette: Security Lab,
+    /// Security Scanner, Web Security Check, Decoder, secret history,
+    /// threat model.
+    pub security_tools: bool,
 }
 
 impl Default for LayoutSettings {
@@ -221,6 +225,7 @@ impl Default for LayoutSettings {
             left_sidebar: true,
             right_sidebar: false,
             bottom_panel: false,
+            security_tools: true,
         }
     }
 }

@@ -52,6 +52,16 @@
 //!   made from templates (Game Studio).
 //! - [`security`]: the weaknesses of its own code, each with its CWE and
 //!   its category of the OWASP Top 10, and a score (Security Scanner).
+//! - [`seclab`]: one of its web sites visited inside its origin, every
+//!   answer read for what it gives away or forgets, the files that should
+//!   never be public asked for, its session tokens measured (Security Lab).
+//! - [`models`]: its AI model files read without running them, whether
+//!   loading one would run code, the memory a model needs, and new model
+//!   projects made from templates (Model Studio).
+//! - [`ml_data`]: its training datasets checked: shape, faults, personal
+//!   data, examples shared with the validation set (Model Studio).
+//! - [`ml_runs`]: the curves of its training runs and what they say
+//!   (Model Studio).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
@@ -70,6 +80,9 @@ pub mod journal;
 pub mod knowledge;
 pub mod logs;
 pub mod memory;
+pub mod ml_data;
+pub mod ml_runs;
+pub mod models;
 pub mod observatory;
 pub mod pipeline;
 pub mod playground;
@@ -77,6 +90,7 @@ pub mod ports;
 pub mod radar;
 pub mod repo_weight;
 pub mod runs;
+pub mod seclab;
 pub mod secret_history;
 pub mod secrets;
 pub mod security;

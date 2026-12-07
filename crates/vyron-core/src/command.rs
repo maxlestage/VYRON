@@ -283,8 +283,12 @@ pub enum CommandId {
     /// Opens Threat Model: the model reads a brief of the project and writes its
     /// STRIDE threat model, with a defence for each threat.
     ShowThreatModel,
+    /// Opens the Security Lab: one's own web site visited and read for what it gives away, the files that should not be public, the strength of its session tokens.
+    ShowSecurityLab,
     /// Game Studio: the video game of the project, new games and the model as game designer.
     ShowGameStudio,
+    /// Opens the Model Studio: files of model weights read and checked, the memory a model needs, data sets checked, training curves read, new model projects.
+    ShowModelStudio,
     /// The assistant explains the selection, or the file.
     ExplainWithAi,
     /// The assistant writes the documentation comments of the selection, or the file; the change is shown first.
@@ -391,7 +395,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 174] = [
+    pub const ALL: [CommandId; 176] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -516,7 +520,9 @@ impl CommandId {
         CommandId::ShowWebSecurity,
         CommandId::ShowSecretHistory,
         CommandId::ShowThreatModel,
+        CommandId::ShowSecurityLab,
         CommandId::ShowGameStudio,
+        CommandId::ShowModelStudio,
         CommandId::ExplainWithAi,
         CommandId::DocumentWithAi,
         CommandId::TestsWithAi,
@@ -567,6 +573,20 @@ impl CommandId {
         CommandId::ShowShortcuts,
         CommandId::About,
     ];
+
+    /// Whether the command opens a security tool, hidden with the
+    /// `layout.security_tools` setting.
+    pub fn is_security(self) -> bool {
+        matches!(
+            self,
+            CommandId::ShowSecurityScanner
+                | CommandId::ShowDecoder
+                | CommandId::ShowWebSecurity
+                | CommandId::ShowSecretHistory
+                | CommandId::ShowThreatModel
+                | CommandId::ShowSecurityLab
+        )
+    }
 
     /// The stable identifier of the command, as written in the settings.
     pub fn id(self) -> &'static str {
@@ -695,7 +715,9 @@ impl CommandId {
             CommandId::ShowWebSecurity => "tools.web_security",
             CommandId::ShowSecretHistory => "tools.secret_history",
             CommandId::ShowThreatModel => "tools.threat_model",
+            CommandId::ShowSecurityLab => "tools.security_lab",
             CommandId::ShowGameStudio => "tools.game_studio",
+            CommandId::ShowModelStudio => "tools.model_studio",
             CommandId::ExplainWithAi => "assistant.explain",
             CommandId::DocumentWithAi => "assistant.document",
             CommandId::TestsWithAi => "assistant.tests",

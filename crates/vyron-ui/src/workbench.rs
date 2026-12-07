@@ -274,6 +274,10 @@ pub struct Workbench {
     pub decoder: crate::decoder::DecoderState,
     /// The Web Security Check.
     pub web_security: crate::web_security::WebSecurityState,
+    /// The Security Lab window.
+    pub security_lab: crate::security_lab::SecurityLabState,
+    /// The Model Studio window.
+    pub model_studio: crate::model_studio::ModelStudioState,
     /// Secret History: the secrets of the Git history.
     pub secret_history: crate::secret_history::SecretHistoryState,
     /// Threat Model: the STRIDE threat model written by the model.
@@ -445,6 +449,8 @@ impl Workbench {
             security: Default::default(),
             decoder: Default::default(),
             web_security: Default::default(),
+            security_lab: Default::default(),
+            model_studio: Default::default(),
             secret_history: Default::default(),
             threat_model: Default::default(),
             game_studio: Default::default(),
@@ -1148,6 +1154,8 @@ impl Workbench {
         self.security_poll();
         self.decoder_poll();
         self.web_security_poll();
+        self.security_lab_poll();
+        self.model_studio_poll();
         self.secret_history_poll();
         self.threat_model_poll();
         self.game_studio_poll();
@@ -1284,6 +1292,11 @@ impl Workbench {
     /// Runs a command.
     pub fn run(&mut self, command: CommandId) {
         tracing::debug!("command {command}");
+        if command.is_security() && !self.settings.layout.security_tools {
+            let t = self.strings();
+            self.say(Level::Info, t.sl_disabled.to_owned());
+            return;
+        }
         let active = self.active;
         match command {
             CommandId::NewFile => self.new_document(),
@@ -1452,6 +1465,8 @@ impl Workbench {
             CommandId::ShowSecretHistory => self.show_secret_history(),
             CommandId::ShowThreatModel => self.show_threat_model(),
             CommandId::ShowGameStudio => self.show_game_studio(),
+            CommandId::ShowSecurityLab => self.show_security_lab(),
+            CommandId::ShowModelStudio => self.show_model_studio(),
             CommandId::ExplainWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Explain),
             CommandId::DocumentWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Document),
             CommandId::TestsWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Tests),

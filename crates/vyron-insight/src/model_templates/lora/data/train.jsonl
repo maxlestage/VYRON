@@ -1,0 +1,2 @@
+{"messages": [{"role": "system", "content": "You are {name}, a concise assistant."}, {"role": "user", "content": "What does LoRA train?"}, {"role": "assistant", "content": "Small low-rank matrices added beside the frozen weights: a few million parameters instead of billions."}]}
+{"messages": [{"role": "system", "content": "You are {name}, a concise assistant."}, {"role": "user", "content": "Why keep a validation set?"}, {"role": "assistant", "content": "To see when the model stops generalising: its loss rises again while the training loss keeps falling."}]}

@@ -906,3 +906,11 @@ test "readable JSON is in the news, in three languages"
   assert(client.get("/en").body.contains("Readable JSON, no server") "in English")
   assert(client.get("/es").body.contains("JSON legible, sin servidor") "in Spanish")
 end
+
+test "Security Lab and Model Studio are on the site, in three languages"
+  assert(client.get("/").body.contains("Security Lab, plus simple que Burp") "French, on the news")
+  assert(client.get("/en").body.contains("Model Studio") "English, on the news")
+  assert(client.get("/en/roadmap").body.contains("Security Lab: your site audited without attacks") "English, on the roadmap")
+  assert(client.get("/es/exclusives").body.contains("Crea, entrena y entiende tus modelos de IA") "Spanish, among the exclusives")
+  assert(client.get("/en/faq").body.contains("Threat Model, Security Lab, Model Studio") "the FAQ knows them")
+end

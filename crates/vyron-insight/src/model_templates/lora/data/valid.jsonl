@@ -1,0 +1,1 @@
+{"messages": [{"role": "system", "content": "You are {name}, a concise assistant."}, {"role": "user", "content": "What is QLoRA?"}, {"role": "assistant", "content": "LoRA on a base model loaded in 4 bits, to train on a single consumer GPU."}]}

@@ -231,6 +231,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::security_scanner::window(wb, &ctx, t, &colors);
     crate::decoder::window(wb, &ctx, t, &colors);
     crate::web_security::window(wb, &ctx, t, &colors);
+    crate::security_lab::window(wb, &ctx, t, &colors);
+    crate::model_studio::window(wb, &ctx, t, &colors);
     crate::secret_history::window(wb, &ctx, t, &colors);
     crate::threat_model::window(wb, &ctx, t, &colors);
     crate::game_studio::window(wb, &ctx, t, &colors);
@@ -275,6 +277,9 @@ fn border_line(ui: &Ui, from: egui::Pos2, to: egui::Pos2, colors: &Palette) {
 
 /// A menu item for a command.
 fn item(ui: &mut Ui, wb: &mut Workbench, t: &Strings, command: CommandId) {
+    if command.is_security() && !wb.settings.layout.security_tools {
+        return;
+    }
     let mut button = Button::new(t.command(command));
     if let Some(label) = wb.keymap.label(command) {
         button = button.shortcut_text(label.to_owned());
@@ -528,7 +533,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ShowWebSecurity,
             CommandId::ShowSecretHistory,
             CommandId::ShowThreatModel,
+            CommandId::ShowSecurityLab,
             CommandId::ShowGameStudio,
+            CommandId::ShowModelStudio,
         ] {
             item(ui, wb, t, c);
         }
@@ -3385,6 +3392,7 @@ fn palette_items(
                 Option<CommandId>,
             )> = CommandId::ALL
                 .iter()
+                .filter(|c| wb.settings.layout.security_tools || !c.is_security())
                 .map(|c| (t.command(*c).to_owned(), None, Some(*c)))
                 .collect();
             all.extend(
@@ -4975,6 +4983,14 @@ fn settings_rows(
             toggle(ui, value, colors, t.command(command))
         });
     }
+    rows.row(
+        ui,
+        C::Layout,
+        t.l_security_tools,
+        t.d_security_tools,
+        "layout.security_tools",
+        |ui| toggle(ui, &mut d.layout.security_tools, colors, t.l_security_tools),
+    );
     // Shortcuts.
     for (i, command) in CommandId::ALL.into_iter().enumerate() {
         let key = format!("keybindings.\"{}\"", command.id());
