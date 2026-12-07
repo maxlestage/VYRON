@@ -6693,3 +6693,28 @@ fn a_keyboard_macro_is_recorded_then_played_again() {
         "one;\ntwo;\nthree;"
     );
 }
+
+#[test]
+fn a_language_without_its_server_offers_to_install_it() {
+    // Nobody has a Lua server in the test machines.
+    if vyron_lsp::servers::which("lua-language-server").is_some() {
+        return;
+    }
+    let dir = project();
+    std::fs::write(dir.join("init.lua"), "local name = \"Nora\"\nprint(name)\n").unwrap();
+    let file = std::fs::canonicalize(dir.join("init.lua")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.get_by_label_contains("No language server for Lua: with Lua Language Server");
+    h.get_by_label("How?");
+    h.get_by_label("Later").click();
+    settle(&mut h);
+    assert_eq!(
+        h.query_all_by_label_contains("No language server for Lua")
+            .count(),
+        0
+    );
+}

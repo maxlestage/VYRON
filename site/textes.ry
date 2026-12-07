@@ -98,7 +98,8 @@ fr = {
   moteur_lead: "Un moteur d'édition indépendant, pensé pour les fichiers volumineux : la saisie ne bloque jamais, même quand l'analyse tourne en arrière-plan."
   moteur: ["Coloration syntaxique avancée" "Autocomplétion" "Suggestions contextuelles" "Rechercher et remplacer" "Expressions régulières" "Sélection multiple" "Édition multicurseur" "Indentation intelligente" "Formatage automatique" "Pliage de code" "Numérotation des lignes" "Minimap" "Comparaison de fichiers" "Historique des modifications" "Annuler et rétablir" "Plusieurs fichiers à la fois" "Erreurs en temps réel" "Navigation entre symboles" "Refactoring"]
   langages_eyebrow: "Langages"
-  langages_titre: "Dix-huit langages. Un seul natif."
+  langages_titre: "Soixante-trois langages compris. Un seul natif."
+  langages_installe: "Et quarante-cinq autres avec leur serveur de langage : quand il manque, VYRON propose de l'installer en un clic et le démarre dès qu'il est là."
   langages_lead: "VYRON n'est pas limité à Rust. Le moteur Rust pilote les serveurs de langage (LSP), qui peuvent être des processus externes, et le langage RYTHME y est intégré nativement."
   avance: "Support avancé"
   natif: "Support natif"
@@ -609,7 +610,8 @@ en = {
   moteur_lead: "An independent editing engine, built for large files: typing never blocks, even while analysis runs in the background."
   moteur: ["Advanced syntax highlighting" "Autocompletion" "Contextual suggestions" "Find and replace" "Regular expressions" "Multiple selection" "Multi-cursor editing" "Smart indentation" "Automatic formatting" "Code folding" "Line numbers" "Minimap" "File comparison" "Change history" "Undo and redo" "Several files at once" "Real-time errors" "Symbol navigation" "Refactoring"]
   langages_eyebrow: "Languages"
-  langages_titre: "Eighteen languages. One of them native."
+  langages_titre: "Sixty-three languages understood. One of them native."
+  langages_installe: "And forty-five more with their language server: when it is missing, VYRON offers to install it in one click and starts it as soon as it is there."
   langages_lead: "VYRON is not limited to Rust. The Rust engine drives language servers (LSP), which may be external processes, and the RYTHME language is built in natively."
   avance: "Advanced support"
   natif: "Native support"
@@ -1120,7 +1122,8 @@ es = {
   moteur_lead: "Un motor de edición independiente, pensado para archivos grandes: escribir nunca se bloquea, incluso mientras el análisis trabaja en segundo plano."
   moteur: ["Resaltado de sintaxis avanzado" "Autocompletado" "Sugerencias contextuales" "Buscar y reemplazar" "Expresiones regulares" "Selección múltiple" "Edición multicursor" "Sangría inteligente" "Formato automático" "Plegado de código" "Números de línea" "Minimapa" "Comparación de archivos" "Historial de cambios" "Deshacer y rehacer" "Varios archivos a la vez" "Errores en tiempo real" "Navegación entre símbolos" "Refactorización"]
   langages_eyebrow: "Lenguajes"
-  langages_titre: "Dieciocho lenguajes. Uno nativo."
+  langages_titre: "Sesenta y tres lenguajes entendidos. Uno nativo."
+  langages_installe: "Y cuarenta y cinco más con su servidor de lenguaje: cuando falta, VYRON te propone instalarlo con un clic y lo arranca en cuanto está."
   langages_lead: "VYRON no se limita a Rust. El motor Rust dirige los servidores de lenguaje (LSP), que pueden ser procesos externos, y el lenguaje RYTHME está integrado de forma nativa."
   avance: "Soporte avanzado"
   natif: "Soporte nativo"

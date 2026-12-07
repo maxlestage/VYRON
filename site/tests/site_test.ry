@@ -1095,3 +1095,11 @@ test "the keyboard macros are in the news, in three languages"
   assert(client.get("/en/").body.contains("Keyboard macros") "English")
   assert(client.get("/es/").body.contains("Macros de teclado") "Spanish")
 end
+
+test "a server for every language is in the news, in three languages"
+  assert(client.get("/").body.contains("Un serveur pour chaque langage") "French")
+  assert(client.get("/en/").body.contains("A server for every language") "English")
+  assert(client.get("/es/").body.contains("Un servidor para cada lenguaje") "Spanish")
+  assert(client.get("/languages").body.contains("Soixante-trois langages") "the languages page says how many")
+  assert(client.get("/en/languages").body.contains("Terraform") "the servers are listed")
+end

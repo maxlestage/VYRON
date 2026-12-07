@@ -153,7 +153,9 @@ Every file is coloured by its language, recognised from its extension or its nam
 
 ### Language servers
 
-A language server reads your code like the compiler does. VYRON starts one for each project as soon as you open a file: rust-analyzer for Rust, Pyright for Python, clangd for C and C++, gopls for Go, typescript-language-server for JavaScript and TypeScript, and about twenty more (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+A language server reads your code like the compiler does. VYRON starts one for each project as soon as you open a file: rust-analyzer for Rust, Pyright for Python, clangd for C and C++, gopls for Go, typescript-language-server for JavaScript and TypeScript, and those of sixty-three languages in all (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, Lua, Zig, Haskell, Elixir, Erlang, Scala, R, Julia, OCaml, F#, Clojure, Nim, Gleam, Fortran, Ada, Solidity, GLSL, WGSL, Vue, Svelte, Astro, Prisma, GraphQL, LaTeX, Nix, Terraform, Dockerfile, CMake, Protobuf, SQL, XML, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+
+**The server is missing?** A banner above the editor says so ("No language server for Lua: with Lua Language Server, you get completion…") and offers **Install**: the command, fitted to your computer (Homebrew, winget, npm, pipx, cargo, go, gem…), runs in the terminal, and VYRON starts the server as soon as it is installed. If a tool is needed first (npm, Go, cargo…), the banner gives the link to get it. *How?* opens the details, *Later* silences it for that language.
 
 - **Live errors**: a wave under the text, the message at the end of the line, the count in the status bar. The *Problems* panel (`Ctrl+Shift+M`) sorts them by file; a click goes there. `F8` goes to the next one.
 - **Suggestions** as you type (or `Ctrl+Space`), with the documentation beside them; `Enter` or `Tab` inserts, and the first parameter is selected, ready to be replaced. The signature of the call shows on `(`.

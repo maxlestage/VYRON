@@ -136,7 +136,9 @@ Cada archivo se colorea según su lenguaje, reconocido por su extensión o su no
 
 ### Los servidores de lenguaje
 
-Un servidor de lenguaje lee su código como el compilador. VYRON arranca uno por proyecto en cuanto abre un archivo: rust-analyzer para Rust, Pyright para Python, clangd para C y C++, gopls para Go, typescript-language-server para JavaScript y TypeScript, y una veintena más (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+Un servidor de lenguaje lee tu código como el compilador. VYRON arranca uno por proyecto en cuanto abres un archivo: rust-analyzer para Rust, Pyright para Python, clangd para C y C++, gopls para Go, typescript-language-server para JavaScript y TypeScript, y los de sesenta y tres lenguajes en total (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, Lua, Zig, Haskell, Elixir, Erlang, Scala, R, Julia, OCaml, F#, Clojure, Nim, Gleam, Fortran, Ada, Solidity, GLSL, WGSL, Vue, Svelte, Astro, Prisma, GraphQL, LaTeX, Nix, Terraform, Dockerfile, CMake, Protobuf, SQL, XML, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+
+**¿Falta el servidor?** Una franja encima del editor lo dice («No hay servidor de lenguaje para Lua: con Lua Language Server, tienes el autocompletado…») y propone **Instalar**: el comando, adaptado a tu ordenador (Homebrew, winget, npm, pipx, cargo, go, gem…), se lanza en el terminal, y VYRON arranca el servidor en cuanto está instalado. Si antes hace falta una herramienta (npm, Go, cargo…), la franja da el enlace para conseguirla. *¿Cómo?* abre el detalle, *Más tarde* la calla para ese lenguaje.
 
 - **Errores en directo**: una onda bajo el texto, el mensaje al final de la línea, el recuento en la barra de estado. El panel *Problemas* (`Ctrl+Mayús+M`) los ordena por archivo; un clic lleva allí. `F8` va al siguiente.
 - **Sugerencias** mientras escribe (o `Ctrl+Espacio`), con la documentación al lado; `Intro` o `Tab` inserta, y el primer parámetro queda seleccionado para reemplazarlo. La firma de la llamada aparece con `(`.

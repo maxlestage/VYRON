@@ -2330,6 +2330,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     side.set_clip_rect(halves[chosen]);
     breadcrumbs(wb, &mut side, colors);
     crate::json_tools::crammed_banner(wb, &mut side, t, colors);
+    crate::lsp::install_banner(wb, &mut side, t, colors);
     active_editor(wb, &mut side, t, colors);
 
     // The other side: its name, and its editor with its own state.
@@ -2529,6 +2530,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 } else {
                     breadcrumbs(wb, ui, colors);
                     crate::json_tools::crammed_banner(wb, ui, t, colors);
+                    crate::lsp::install_banner(wb, ui, t, colors);
                     active_editor(wb, ui, t, colors);
                 }
             });

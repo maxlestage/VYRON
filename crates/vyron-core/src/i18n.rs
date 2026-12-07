@@ -498,6 +498,22 @@ pub struct Strings {
     pub lsp_status_ready: &'static str,
     /// Message.
     pub lsp_still_missing: &'static str,
+    /// Banner: the language has no server; the first {} is the language, the second the server offered.
+    pub lsp_offer: &'static str,
+    /// Button: install the server offered, in the terminal.
+    pub lsp_install: &'static str,
+    /// Button: the window that explains how to install the server.
+    pub lsp_how: &'static str,
+    /// Button: put the offer off for this session.
+    pub lsp_later: &'static str,
+    /// The install command needs a program that the computer does not have; {} is that program.
+    pub lsp_needs_tool: &'static str,
+    /// Link to the page of the program an install needs; {} is that program.
+    pub lsp_get_tool: &'static str,
+    /// Banner while a server installs in the terminal; {} is the server.
+    pub lsp_installing: &'static str,
+    /// A server just installed; {} is the server.
+    pub lsp_installed: &'static str,
     /// Message.
     pub lsp_unsupported: &'static str,
     /// What a language server is.
@@ -5500,6 +5516,14 @@ pub static FR: Strings = Strings {
     lsp_status_missing_help: "Sans serveur de langage : pas de suggestions ni d'erreurs en direct. Cliquez pour voir comment l'installer.",
     lsp_status_ready: "Le serveur de langage est prêt : suggestions, erreurs en direct, définitions, renommage. Cliquez pour les raccourcis.",
     lsp_still_missing: "Toujours aucun serveur pour {}. Une fois installé, il doit être dans le PATH ; redémarrez VYRON si besoin.",
+    lsp_offer: "Pas de serveur de langage pour {} : avec {}, vous avez la complétion, les erreurs pendant la frappe et « aller à la définition ».",
+    lsp_install: "Installer",
+    lsp_how: "Comment ?",
+    lsp_later: "Plus tard",
+    lsp_needs_tool: "Il faut d'abord {} sur cet ordinateur.",
+    lsp_get_tool: "Obtenir {}",
+    lsp_installing: "Installation de {} dans le terminal… VYRON le démarre dès qu'il est là.",
+    lsp_installed: "{} est installé : il démarre.",
     lsp_unsupported: "VYRON ne connaît pas encore de serveur de langage pour {}.",
     lsp_what: "Un serveur de langage lit votre code comme le compilateur : il propose la suite pendant que vous tapez, souligne les erreurs, trouve les définitions et les utilisations, et renomme partout sans rien casser.",
     term_new: "Nouveau terminal (Ctrl+Maj+`)",
@@ -8292,6 +8316,14 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_status_missing_help: "Without a language server: no suggestions nor live errors. Click to see how to install one.",
     lsp_status_ready: "The language server is ready: suggestions, live errors, definitions, renaming. Click for the keys.",
     lsp_still_missing: "Still no server for {}. Once installed, it must be in the PATH; restart VYRON if needed.",
+    lsp_offer: "No language server for {}: with {}, you get completion, errors as you type and “go to definition”.",
+    lsp_install: "Install",
+    lsp_how: "How?",
+    lsp_later: "Later",
+    lsp_needs_tool: "{} is needed first on this computer.",
+    lsp_get_tool: "Get {}",
+    lsp_installing: "Installing {} in the terminal… VYRON starts it as soon as it is there.",
+    lsp_installed: "{} is installed: it is starting.",
     lsp_unsupported: "VYRON knows no language server for {} yet.",
     lsp_what: "A language server reads your code like the compiler does: it suggests what comes as you type, underlines errors, finds definitions and uses, and renames everywhere without breaking anything.",
     term_new: "New terminal (Ctrl+Shift+`)",
@@ -11084,6 +11116,14 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_status_missing_help: "Sin servidor de lenguaje: ni sugerencias ni errores en directo. Haz clic para ver cómo instalarlo.",
     lsp_status_ready: "El servidor de lenguaje está listo: sugerencias, errores en directo, definiciones, renombrado. Haz clic para ver los atajos.",
     lsp_still_missing: "Todavía ningún servidor para {}. Una vez instalado, debe estar en el PATH; reinicie VYRON si hace falta.",
+    lsp_offer: "No hay servidor de lenguaje para {}: con {}, tienes autocompletado, errores mientras escribes e «ir a la definición».",
+    lsp_install: "Instalar",
+    lsp_how: "¿Cómo?",
+    lsp_later: "Más tarde",
+    lsp_needs_tool: "Primero hace falta {} en este ordenador.",
+    lsp_get_tool: "Obtener {}",
+    lsp_installing: "Instalando {} en el terminal… VYRON lo arranca en cuanto esté.",
+    lsp_installed: "{} está instalado: está arrancando.",
     lsp_unsupported: "VYRON aún no conoce ningún servidor de lenguaje para {}.",
     lsp_what: "Un servidor de lenguaje lee tu código como el compilador: sugiere lo que sigue mientras escribes, subraya los errores, encuentra definiciones y usos, y renombra en todas partes sin romper nada.",
     term_new: "Nuevo terminal (Ctrl+Mayús+`)",

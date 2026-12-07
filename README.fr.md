@@ -136,7 +136,9 @@ Chaque fichier est coloré selon son langage, reconnu par son extension ou son n
 
 ### Les serveurs de langage
 
-Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pour chaque projet, dès que vous ouvrez un fichier : rust-analyzer pour Rust, Pyright pour Python, clangd pour C et C++, gopls pour Go, typescript-language-server pour JavaScript et TypeScript, et une vingtaine d'autres (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+Un serveur de langage lit votre code comme le compilateur. VYRON en lance un pour chaque projet, dès que vous ouvrez un fichier : rust-analyzer pour Rust, Pyright pour Python, clangd pour C et C++, gopls pour Go, typescript-language-server pour JavaScript et TypeScript, et ceux de soixante-trois langages en tout (Java, C#, Kotlin, Swift, PHP, Ruby, Dart, Lua, Zig, Haskell, Elixir, Erlang, Scala, R, Julia, OCaml, F#, Clojure, Nim, Gleam, Fortran, Ada, Solidity, GLSL, WGSL, Vue, Svelte, Astro, Prisma, GraphQL, LaTeX, Nix, Terraform, Dockerfile, CMake, Protobuf, SQL, XML, HTML, CSS, JSON, YAML, TOML, Bash, Markdown, Rythme…).
+
+**Le serveur manque ?** Un bandeau au-dessus de l'éditeur le dit (« Pas de serveur de langage pour Lua : avec Lua Language Server, vous avez la complétion… ») et propose **Installer** : la commande, adaptée à votre ordinateur (Homebrew, winget, npm, pipx, cargo, go, gem…), se lance dans le terminal, et VYRON démarre le serveur dès qu'il est installé. S'il faut d'abord un outil (npm, Go, cargo…), le bandeau donne le lien pour l'obtenir. *Comment ?* ouvre le détail, *Plus tard* le fait taire pour ce langage.
 
 - **Erreurs en direct** : une vague sous le texte, le message au bout de la ligne, le compte dans la barre d'état. Le panneau *Problèmes* (`Ctrl+Maj+M`) les classe par fichier ; un clic y mène. `F8` va au problème suivant.
 - **Suggestions** pendant que vous tapez (ou `Ctrl+Espace`), avec la documentation à côté ; `Entrée` ou `Tab` insère, et le premier paramètre est sélectionné pour être remplacé. La signature de l'appel s'affiche sur `(`.

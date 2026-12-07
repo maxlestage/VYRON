@@ -20,6 +20,13 @@ pub struct Install {
 }
 
 impl Install {
+    /// The command to type on this computer: the one of its system,
+    /// adapted to the tools it has (`pipx` rather than `pip` when it is
+    /// there, since recent systems refuse `pip install` for everyone).
+    pub fn command_here(&self) -> Option<String> {
+        self.command().map(|c| adapt(c, &|p| which(p).is_some()))
+    }
+
     /// The command for the system VYRON runs on.
     pub fn command(&self) -> Option<&'static str> {
         let own = if cfg!(target_os = "macos") {
@@ -54,6 +61,74 @@ const fn npm(cmd: &'static str, url: &'static str) -> Install {
         any: Some(cmd),
         linux: None,
         mac: None,
+        windows: None,
+        url,
+    }
+}
+
+/// A command adapted to the programs the computer has.
+pub fn adapt(cmd: &str, has: &dyn Fn(&str) -> bool) -> String {
+    if let Some(rest) = cmd.strip_prefix("pip install ") {
+        if has("pipx") {
+            return format!("pipx install {rest}");
+        }
+        if !has("pip") && has("pip3") {
+            return format!("pip3 install {rest}");
+        }
+    }
+    cmd.to_owned()
+}
+
+/// The program a command needs to run: its first word (after `sudo`).
+pub fn tool_of(cmd: &str) -> &str {
+    let mut words = cmd.split_whitespace();
+    match words.next() {
+        Some("sudo") => words.next().unwrap_or_default(),
+        Some(w) => w,
+        None => "",
+    }
+}
+
+/// Where to get the program an install command needs.
+pub fn tool_page(tool: &str) -> Option<&'static str> {
+    Some(match tool {
+        "npm" => "https://nodejs.org/en/download",
+        "pip" | "pip3" | "pipx" => "https://pipx.pypa.io/stable/installation/",
+        "cargo" | "rustup" => "https://rustup.rs",
+        "go" => "https://go.dev/dl/",
+        "brew" => "https://brew.sh",
+        "winget" => "https://learn.microsoft.com/windows/package-manager/winget/",
+        "dotnet" => "https://dotnet.microsoft.com/download",
+        "opam" => "https://opam.ocaml.org/doc/Install.html",
+        "ghcup" => "https://www.haskell.org/ghcup/",
+        "cs" => "https://get-coursier.io/docs/cli-installation",
+        "nimble" => "https://nim-lang.org/install.html",
+        "nix" => "https://nixos.org/download/",
+        "gem" => "https://www.ruby-lang.org/en/downloads/",
+        "R" => "https://cloud.r-project.org",
+        "julia" => "https://julialang.org/downloads/",
+        "snap" => "https://snapcraft.io/docs/installing-snapd",
+        _ => return None,
+    })
+}
+
+/// Only its page: nothing to type that works on every computer.
+const fn page(url: &'static str) -> Install {
+    Install {
+        any: None,
+        linux: None,
+        mac: None,
+        windows: None,
+        url,
+    }
+}
+
+/// With Homebrew, on macOS and Linux.
+const fn unix(cmd: &'static str, url: &'static str) -> Install {
+    Install {
+        any: None,
+        linux: Some(cmd),
+        mac: Some(cmd),
         windows: None,
         url,
     }
@@ -123,7 +198,7 @@ pub fn for_language(language: Language) -> &'static [Server] {
             }];
             S
         }
-        Language::C | Language::Cpp => {
+        Language::C | Language::Cpp | Language::ObjectiveC => {
             const S: &[Server] = &[Server {
                 name: "clangd",
                 program: "clangd",
@@ -352,61 +427,527 @@ pub fn for_language(language: Language) -> &'static [Server] {
             }];
             S
         }
-        Language::Sql
-        | Language::Http
+        Language::Lua => {
+            const S: &[Server] = &[Server {
+                name: "Lua Language Server",
+                program: "lua-language-server",
+                args: &[],
+                markers: &[".luarc.json", ".luarc.jsonc", ".stylua.toml"],
+                install: Install {
+                    any: None,
+                    linux: Some("brew install lua-language-server"),
+                    mac: Some("brew install lua-language-server"),
+                    windows: Some("winget install --id LuaLS.lua-language-server --exact"),
+                    url: "https://luals.github.io",
+                },
+            }];
+            S
+        }
+        Language::Zig => {
+            const S: &[Server] = &[Server {
+                name: "ZLS",
+                program: "zls",
+                args: &[],
+                markers: &["build.zig", "build.zig.zon"],
+                install: unix("brew install zls", "https://github.com/zigtools/zls"),
+            }];
+            S
+        }
+        Language::Haskell => {
+            const S: &[Server] = &[Server {
+                name: "Haskell Language Server",
+                program: "haskell-language-server-wrapper",
+                args: &["--lsp"],
+                markers: &["stack.yaml", "cabal.project", "package.yaml", "*.cabal"],
+                install: npm(
+                    "ghcup install hls",
+                    "https://haskell-language-server.readthedocs.io",
+                ),
+            }];
+            S
+        }
+        Language::Elixir => {
+            const S: &[Server] = &[
+                Server {
+                    name: "Expert",
+                    program: "expert",
+                    args: &["--stdio"],
+                    markers: &["mix.exs"],
+                    install: unix(
+                        "brew install expert",
+                        "https://github.com/elixir-lang/expert",
+                    ),
+                },
+                Server {
+                    name: "ElixirLS",
+                    program: "elixir-ls",
+                    args: &[],
+                    markers: &["mix.exs"],
+                    install: unix(
+                        "brew install elixir-ls",
+                        "https://github.com/elixir-lsp/elixir-ls",
+                    ),
+                },
+            ];
+            S
+        }
+        Language::Erlang => {
+            const S: &[Server] = &[Server {
+                name: "Erlang LS",
+                program: "erlang_ls",
+                args: &[],
+                markers: &["rebar.config", "erlang.mk"],
+                install: unix("brew install erlang_ls", "https://erlang-ls.github.io"),
+            }];
+            S
+        }
+        Language::Scala => {
+            const S: &[Server] = &[Server {
+                name: "Metals",
+                program: "metals",
+                args: &[],
+                markers: &["build.sbt", "build.sc", "build.mill"],
+                install: npm("cs install metals", "https://scalameta.org/metals"),
+            }];
+            S
+        }
+        Language::R => {
+            const S: &[Server] = &[Server {
+                name: "languageserver",
+                program: "R",
+                args: &["--no-echo", "-e", "languageserver::run()"],
+                markers: &["DESCRIPTION", "*.Rproj"],
+                install: npm(
+                    "R -e \"install.packages('languageserver', repos='https://cloud.r-project.org')\"",
+                    "https://github.com/REditorSupport/languageserver",
+                ),
+            }];
+            S
+        }
+        Language::Julia => {
+            const S: &[Server] = &[Server {
+                name: "LanguageServer.jl",
+                program: "julia",
+                args: &[
+                    "--startup-file=no",
+                    "--history-file=no",
+                    "-e",
+                    "using LanguageServer; runserver()",
+                ],
+                markers: &["Project.toml"],
+                install: npm(
+                    "julia -e 'using Pkg; Pkg.add(\"LanguageServer\")'",
+                    "https://github.com/julia-vscode/LanguageServer.jl",
+                ),
+            }];
+            S
+        }
+        Language::Perl => {
+            const S: &[Server] = &[Server {
+                name: "Perl Navigator",
+                program: "perlnavigator",
+                args: &["--stdio"],
+                markers: &["cpanfile", "Makefile.PL"],
+                install: npm(
+                    "npm install -g perlnavigator-server",
+                    "https://github.com/bscan/PerlNavigator",
+                ),
+            }];
+            S
+        }
+        Language::OCaml => {
+            const S: &[Server] = &[Server {
+                name: "ocamllsp",
+                program: "ocamllsp",
+                args: &[],
+                markers: &["dune-project", "*.opam"],
+                install: npm(
+                    "opam install ocaml-lsp-server",
+                    "https://github.com/ocaml/ocaml-lsp",
+                ),
+            }];
+            S
+        }
+        Language::FSharp => {
+            const S: &[Server] = &[Server {
+                name: "FsAutoComplete",
+                program: "fsautocomplete",
+                args: &[],
+                markers: &["*.fsproj", "*.sln"],
+                install: npm(
+                    "dotnet tool install -g fsautocomplete",
+                    "https://github.com/ionide/FsAutoComplete",
+                ),
+            }];
+            S
+        }
+        Language::Clojure => {
+            const S: &[Server] = &[Server {
+                name: "clojure-lsp",
+                program: "clojure-lsp",
+                args: &[],
+                markers: &["deps.edn", "project.clj", "shadow-cljs.edn", "bb.edn"],
+                install: unix(
+                    "brew install clojure-lsp/brew/clojure-lsp-native",
+                    "https://clojure-lsp.io",
+                ),
+            }];
+            S
+        }
+        Language::Nim => {
+            const S: &[Server] = &[Server {
+                name: "nimlangserver",
+                program: "nimlangserver",
+                args: &[],
+                markers: &["*.nimble"],
+                install: npm(
+                    "nimble install nimlangserver",
+                    "https://github.com/nim-lang/langserver",
+                ),
+            }];
+            S
+        }
+        Language::Crystal => {
+            const S: &[Server] = &[Server {
+                name: "Crystalline",
+                program: "crystalline",
+                args: &[],
+                markers: &["shard.yml"],
+                install: page("https://github.com/elbywan/crystalline"),
+            }];
+            S
+        }
+        Language::Fortran => {
+            const S: &[Server] = &[Server {
+                name: "fortls",
+                program: "fortls",
+                args: &[],
+                markers: &[".fortls", "fpm.toml"],
+                install: npm("pip install fortls", "https://fortls.fortran-lang.org"),
+            }];
+            S
+        }
+        Language::Ada => {
+            const S: &[Server] = &[Server {
+                name: "Ada Language Server",
+                program: "ada_language_server",
+                args: &[],
+                markers: &["alire.toml", "*.gpr"],
+                install: page("https://github.com/AdaCore/ada_language_server"),
+            }];
+            S
+        }
+        Language::Assembly => {
+            const S: &[Server] = &[Server {
+                name: "asm-lsp",
+                program: "asm-lsp",
+                args: &[],
+                markers: &[".asm-lsp.toml"],
+                install: npm(
+                    "cargo install asm-lsp",
+                    "https://github.com/bergercookie/asm-lsp",
+                ),
+            }];
+            S
+        }
+        Language::Glsl => {
+            const S: &[Server] = &[Server {
+                name: "glsl_analyzer",
+                program: "glsl_analyzer",
+                args: &[],
+                markers: &[],
+                install: page("https://github.com/nolanderc/glsl_analyzer"),
+            }];
+            S
+        }
+        Language::Wgsl => {
+            const S: &[Server] = &[Server {
+                name: "wgsl-analyzer",
+                program: "wgsl-analyzer",
+                args: &[],
+                markers: &[],
+                install: page("https://github.com/wgsl-analyzer/wgsl-analyzer"),
+            }];
+            S
+        }
+        Language::Solidity => {
+            const S: &[Server] = &[Server {
+                name: "Solidity Language Server",
+                program: "nomicfoundation-solidity-language-server",
+                args: &["--stdio"],
+                markers: &["hardhat.config.js", "hardhat.config.ts", "foundry.toml"],
+                install: npm(
+                    "npm install -g @nomicfoundation/solidity-language-server",
+                    "https://github.com/NomicFoundation/hardhat-vscode",
+                ),
+            }];
+            S
+        }
+        Language::Dockerfile => {
+            const S: &[Server] = &[Server {
+                name: "Dockerfile Language Server",
+                program: "docker-langserver",
+                args: &["--stdio"],
+                markers: &[],
+                install: npm(
+                    "npm install -g dockerfile-language-server-nodejs",
+                    "https://github.com/rcjsuen/dockerfile-language-server",
+                ),
+            }];
+            S
+        }
+        Language::CMake => {
+            const S: &[Server] = &[Server {
+                name: "cmake-language-server",
+                program: "cmake-language-server",
+                args: &[],
+                markers: &["CMakePresets.json"],
+                install: npm(
+                    "pip install cmake-language-server",
+                    "https://github.com/regen100/cmake-language-server",
+                ),
+            }];
+            S
+        }
+        Language::Nix => {
+            const S: &[Server] = &[Server {
+                name: "nil",
+                program: "nil",
+                args: &[],
+                markers: &["flake.nix"],
+                install: npm(
+                    "nix profile install nixpkgs#nil",
+                    "https://github.com/oxalica/nil",
+                ),
+            }];
+            S
+        }
+        Language::Hcl => {
+            const S: &[Server] = &[Server {
+                name: "terraform-ls",
+                program: "terraform-ls",
+                args: &["serve"],
+                markers: &[".terraform", ".terraform.lock.hcl"],
+                install: unix(
+                    "brew install hashicorp/tap/terraform-ls",
+                    "https://github.com/hashicorp/terraform-ls",
+                ),
+            }];
+            S
+        }
+        Language::Protobuf => {
+            const S: &[Server] = &[Server {
+                name: "Buf CLI",
+                program: "buf",
+                args: &["lsp", "serve"],
+                markers: &["buf.yaml", "buf.work.yaml"],
+                install: npm(
+                    "npm install -g @bufbuild/buf",
+                    "https://buf.build/docs/cli/editors-lsp/",
+                ),
+            }];
+            S
+        }
+        Language::GraphQL => {
+            const S: &[Server] = &[Server {
+                name: "GraphQL Language Service",
+                program: "graphql-lsp",
+                args: &["server", "-m", "stream"],
+                markers: &[
+                    ".graphqlrc",
+                    ".graphqlrc.yml",
+                    ".graphqlrc.json",
+                    "graphql.config.js",
+                    "graphql.config.ts",
+                ],
+                install: npm(
+                    "npm install -g graphql-language-service-cli",
+                    "https://github.com/graphql/graphiql/tree/main/packages/graphql-language-service-cli",
+                ),
+            }];
+            S
+        }
+        Language::Latex => {
+            const S: &[Server] = &[Server {
+                name: "TexLab",
+                program: "texlab",
+                args: &[],
+                markers: &[".latexmkrc", "Tectonic.toml"],
+                install: npm(
+                    "cargo install --locked texlab",
+                    "https://github.com/latex-lsp/texlab",
+                ),
+            }];
+            S
+        }
+        Language::Elm => {
+            const S: &[Server] = &[Server {
+                name: "elm-language-server",
+                program: "elm-language-server",
+                args: &[],
+                markers: &["elm.json"],
+                install: npm(
+                    "npm install -g @elm-tooling/elm-language-server",
+                    "https://github.com/elm-tooling/elm-language-server",
+                ),
+            }];
+            S
+        }
+        Language::Gleam => {
+            const S: &[Server] = &[Server {
+                name: "Gleam",
+                program: "gleam",
+                args: &["lsp"],
+                markers: &["gleam.toml"],
+                install: page("https://gleam.run/getting-started/installing/"),
+            }];
+            S
+        }
+        Language::Odin => {
+            const S: &[Server] = &[Server {
+                name: "ols",
+                program: "ols",
+                args: &[],
+                markers: &["ols.json"],
+                install: page("https://github.com/DanielGavin/ols"),
+            }];
+            S
+        }
+        Language::Vhdl => {
+            const S: &[Server] = &[Server {
+                name: "vhdl_ls",
+                program: "vhdl_ls",
+                args: &[],
+                markers: &["vhdl_ls.toml"],
+                install: npm(
+                    "cargo install vhdl_ls",
+                    "https://github.com/VHDL-LS/rust_hdl",
+                ),
+            }];
+            S
+        }
+        Language::Verilog => {
+            const S: &[Server] = &[Server {
+                name: "svls",
+                program: "svls",
+                args: &[],
+                markers: &[".svls.toml"],
+                install: npm("cargo install svls", "https://github.com/dalance/svls"),
+            }];
+            S
+        }
+        Language::Prisma => {
+            const S: &[Server] = &[Server {
+                name: "Prisma Language Server",
+                program: "prisma-language-server",
+                args: &["--stdio"],
+                markers: &["package.json"],
+                install: npm(
+                    "npm install -g @prisma/language-server",
+                    "https://github.com/prisma/language-tools",
+                ),
+            }];
+            S
+        }
+        Language::VimScript => {
+            const S: &[Server] = &[Server {
+                name: "vim-language-server",
+                program: "vim-language-server",
+                args: &["--stdio"],
+                markers: &[],
+                install: npm(
+                    "npm install -g vim-language-server",
+                    "https://github.com/iamcco/vim-language-server",
+                ),
+            }];
+            S
+        }
+        Language::Mojo => {
+            const S: &[Server] = &[Server {
+                name: "Mojo LSP",
+                program: "mojo-lsp-server",
+                args: &[],
+                markers: &["pixi.toml", "mojoproject.toml"],
+                install: page("https://docs.modular.com/mojo/"),
+            }];
+            S
+        }
+        Language::Xml => {
+            const S: &[Server] = &[Server {
+                name: "LemMinX",
+                program: "lemminx",
+                args: &[],
+                markers: &[],
+                install: page("https://github.com/eclipse/lemminx"),
+            }];
+            S
+        }
+        Language::Vue => {
+            const S: &[Server] = &[Server {
+                name: "Vue Language Tools",
+                program: "vue-language-server",
+                args: &["--stdio"],
+                markers: &["package.json"],
+                install: npm(
+                    "npm install -g @vue/language-server",
+                    "https://github.com/vuejs/language-tools",
+                ),
+            }];
+            S
+        }
+        Language::Svelte => {
+            const S: &[Server] = &[Server {
+                name: "Svelte Language Server",
+                program: "svelteserver",
+                args: &["--stdio"],
+                markers: &["package.json", "svelte.config.js"],
+                install: npm(
+                    "npm install -g svelte-language-server",
+                    "https://github.com/sveltejs/language-tools",
+                ),
+            }];
+            S
+        }
+        Language::Astro => {
+            const S: &[Server] = &[Server {
+                name: "Astro Language Server",
+                program: "astro-ls",
+                args: &["--stdio"],
+                markers: &["package.json", "astro.config.mjs"],
+                install: npm(
+                    "npm install -g @astrojs/language-server",
+                    "https://github.com/withastro/language-tools",
+                ),
+            }];
+            S
+        }
+        Language::Sql => {
+            const S: &[Server] = &[Server {
+                name: "sqls",
+                program: "sqls",
+                args: &[],
+                markers: &[".sqls.yml"],
+                install: npm(
+                    "go install github.com/sqls-server/sqls@latest",
+                    "https://github.com/sqls-server/sqls",
+                ),
+            }];
+            S
+        }
+        Language::Http
         | Language::PlainText
-        | Language::Lua
-        | Language::Zig
-        | Language::Haskell
-        | Language::Elixir
-        | Language::Erlang
-        | Language::Scala
-        | Language::R
-        | Language::Julia
-        | Language::Perl
-        | Language::ObjectiveC
-        | Language::OCaml
-        | Language::FSharp
-        | Language::Clojure
         | Language::Lisp
-        | Language::Nim
-        | Language::Crystal
-        | Language::Fortran
         | Language::Pascal
-        | Language::Ada
         | Language::Cobol
-        | Language::Assembly
         | Language::GdScript
-        | Language::Glsl
         | Language::Hlsl
-        | Language::Wgsl
-        | Language::Solidity
         | Language::Groovy
         | Language::PowerShell
         | Language::Batch
-        | Language::Dockerfile
         | Language::Makefile
-        | Language::CMake
-        | Language::Nix
-        | Language::Hcl
-        | Language::Protobuf
-        | Language::GraphQL
         | Language::Ini
-        | Language::Latex
         | Language::VisualBasic
-        | Language::Elm
-        | Language::Gleam
-        | Language::Odin
-        | Language::Vhdl
-        | Language::Verilog
-        | Language::Prisma
-        | Language::Haxe
-        | Language::VimScript
-        | Language::Mojo
-        | Language::Xml
-        | Language::Vue
-        | Language::Svelte
-        | Language::Astro => {
+        | Language::Haxe => {
             const S: &[Server] = &[];
             S
         }
@@ -592,6 +1133,52 @@ pub fn root_for(file: &Path, server: &Server, top: Option<&Path>) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn install_commands_fit_the_computer() {
+        let only = |names: &'static [&'static str]| move |p: &str| names.contains(&p);
+        assert_eq!(
+            adapt("pip install fortls", &only(&["pipx", "pip"])),
+            "pipx install fortls"
+        );
+        assert_eq!(
+            adapt("pip install fortls", &only(&["pip3"])),
+            "pip3 install fortls"
+        );
+        assert_eq!(
+            adapt("pip install fortls", &only(&["pip"])),
+            "pip install fortls"
+        );
+        assert_eq!(adapt("npm install -g x", &only(&[])), "npm install -g x");
+        assert_eq!(tool_of("sudo apt install clangd"), "apt");
+        assert_eq!(tool_of("npm install -g pyright"), "npm");
+        assert_eq!(tool_page("cargo"), Some("https://rustup.rs"));
+        assert_eq!(tool_page("apt"), None);
+    }
+
+    #[test]
+    fn nearly_every_language_has_a_server() {
+        let without: Vec<Language> = Language::ALL
+            .iter()
+            .copied()
+            .filter(|l| for_language(*l).is_empty())
+            .collect();
+        assert!(without.len() <= 14, "{without:?}");
+        for l in [
+            Language::Lua,
+            Language::Vue,
+            Language::Dockerfile,
+            Language::ObjectiveC,
+        ] {
+            assert!(!for_language(l).is_empty(), "{l:?}");
+        }
+        // Each server can be found on its page.
+        for l in Language::ALL {
+            for s in for_language(l) {
+                assert!(s.install.url.starts_with("https://"), "{}", s.name);
+            }
+        }
+    }
 
     #[test]
     fn servers_and_ids() {

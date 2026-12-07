@@ -21,6 +21,9 @@ langages = [
   ["PHP" "#777bb4"] ["Ruby" "#cc342d"] ["HTML" "#e34f26"] ["CSS" "#1572b6"] ["SQL" "#e38c00"]
 ]
 
+## The other languages with a language server, that VYRON installs when it is missing.
+langages_serveur = ["TOML" "JSON" "YAML" "Markdown" "Shell" "Lua" "Zig" "Haskell" "Elixir" "Erlang" "Scala" "R" "Julia" "Perl" "Objective-C" "OCaml" "F#" "Clojure" "Nim" "Crystal" "Fortran" "Ada" "Assembly" "GLSL" "WGSL" "Solidity" "Dockerfile" "CMake" "Nix" "Terraform" "Protocol Buffers" "GraphQL" "LaTeX" "Elm" "Gleam" "Odin" "VHDL" "Verilog" "Prisma" "Vim script" "Mojo" "XML" "Vue" "Svelte" "Astro"]
+
 crates = ["app" "ui" "editor" "renderer" "core" "filesystem" "projects" "language" "lsp" "terminal" "git" "debugger" "extensions" "ai" "search" "build" "testing" "security" "settings" "update"]
 
 dossiers = ["extensions/" "themes/" "assets/" "resources/" "tests/" "benchmarks/" "documentation/" "scripts/"]
@@ -154,6 +157,8 @@ fn langues(t) = bloc("langages" "" [
     div({class: "lang-tile native reveal"}, [span({class: "lt-glow"}, []) strong(["RYTHME"]) span([t.natif]) span({class: "lt-badge"}, ["✦"])])
     ..langages.enumerate.map { |[i [nom couleur]]| div({class: "lang-tile reveal" style: {"--i": i % 6 "--c": couleur}}, [span({class: "lt-dot"}, []) strong([nom]) span([t.avance])]) }
   ])
+  p({class: "section-lead center reveal"}, [t.langages_installe])
+  ul({class: "chips center"} langages_serveur.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i % 12}}, [p]) })
   ul({class: "chips center lsp"} t.lsp.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [p]) })
 ])
 

@@ -293,6 +293,51 @@ pub(crate) struct Places {
     items: Vec<(PathBuf, usize, usize, String)>,
 }
 
+/// The server offered for a language that has none on the computer.
+#[derive(Debug, Clone)]
+pub(crate) struct Offer {
+    pub spec: &'static Spec,
+    /// The command that installs it here, if there is one.
+    pub command: Option<String>,
+    /// The program the command needs, when the computer lacks it.
+    pub missing_tool: Option<String>,
+}
+
+/// A server being installed in the terminal: VYRON looks for it until it
+/// is there.
+#[derive(Debug, Clone)]
+pub(crate) struct Installing {
+    pub language: Language,
+    pub name: &'static str,
+    /// When it started, and when VYRON last looked, in seconds.
+    pub since: f64,
+    pub looked: f64,
+}
+
+/// The server to offer for a language: the first one this computer can
+/// install with what it has, else the first one.
+pub(crate) fn offer_for(language: Language) -> Option<Offer> {
+    let specs = servers::for_language(language);
+    let offer = |spec: &'static Spec| {
+        let command = spec.install.command_here();
+        let missing_tool = command
+            .as_deref()
+            .map(servers::tool_of)
+            .filter(|t| servers::which(t).is_none())
+            .map(str::to_owned);
+        Offer {
+            spec,
+            command,
+            missing_tool,
+        }
+    };
+    let all: Vec<Offer> = specs.iter().map(offer).collect();
+    let ready = all
+        .iter()
+        .position(|o| o.command.is_some() && o.missing_tool.is_none());
+    all.into_iter().nth(ready.unwrap_or(0))
+}
+
 /// Language servers.
 #[derive(Default)]
 pub(crate) struct LspState {
@@ -331,6 +376,15 @@ pub(crate) struct LspState {
     pub help: Option<Language>,
     /// Languages already said to have no server.
     told: HashSet<Language>,
+    /// Languages whose offer of a server was put off, this session.
+    pub(crate) later: HashSet<Language>,
+    /// The server offered for a language with none, and the command that
+    /// installs it here: looked for once.
+    offers: HashMap<Language, Offer>,
+    /// A server being installed in the terminal.
+    pub(crate) installing: Option<Installing>,
+    /// The window had the keyboard at the last frame.
+    was_focused: bool,
     /// Show the card at the caret at the next frame (after a jump).
     pending_card: bool,
     /// The last request of completion: older answers are too late.
@@ -522,6 +576,66 @@ impl Workbench {
             .clone()
     }
 
+    /// The offer of a server for the language of the active document,
+    /// when it has none on the computer and the offer was not put off.
+    pub(crate) fn lsp_offer(&mut self) -> Option<(Language, Offer)> {
+        let doc = self.active_document()?;
+        doc.path.as_ref()?;
+        let language = doc.language;
+        if servers::for_language(language).is_empty()
+            || self.lsp.later.contains(&language)
+            || self.lsp.help == Some(language)
+            || self.lsp_find(language).is_some()
+        {
+            return None;
+        }
+        let offer = self
+            .lsp
+            .offers
+            .entry(language)
+            .or_insert_with(|| offer_for(language).expect("a server"))
+            .clone();
+        Some((language, offer))
+    }
+
+    /// Installs a server in the terminal, and looks for it until it is
+    /// there.
+    pub(crate) fn lsp_install(&mut self, language: Language, name: &'static str, cmd: String) {
+        self.terminal_run(cmd);
+        let now = self.repaint.get().map_or(0.0, |c| c.input(|i| i.time));
+        self.lsp.installing = Some(Installing {
+            language,
+            name,
+            since: now,
+            looked: now,
+        });
+        self.lsp.help = None;
+    }
+
+    /// While a server installs: is it there yet?
+    fn lsp_watch_install(&mut self, ctx: &egui::Context) {
+        let Some(i) = self.lsp.installing.clone() else {
+            return;
+        };
+        let now = ctx.input(|x| x.time);
+        ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        if now - i.looked < 2.0 {
+            return;
+        }
+        self.lsp.found.remove(&i.language);
+        self.lsp.told.remove(&i.language);
+        if self.lsp_find(i.language).is_some() {
+            self.lsp.installing = None;
+            self.lsp.offers.remove(&i.language);
+            let t = self.strings();
+            self.say(Level::Info, fill(t.lsp_installed, &[&i.name]));
+        } else if now - i.since > 30.0 * 60.0 {
+            self.lsp.installing = None;
+        } else if let Some(i) = &mut self.lsp.installing {
+            i.looked = now;
+        }
+    }
+
     /// The server of a document, started if needed.
     fn lsp_server_for(&mut self, index: usize) -> Option<usize> {
         let doc = &self.docs[index];
@@ -628,6 +742,15 @@ impl Workbench {
 
     /// Each frame: servers for the open files, their texts, their answers.
     pub(crate) fn lsp_tick(&mut self, ctx: &egui::Context) {
+        self.lsp_watch_install(ctx);
+        // Back in the window: a server may have been installed outside.
+        let focused = ctx.input(|i| i.focused);
+        if focused && !self.lsp.was_focused {
+            self.lsp.found.retain(|_, s| s.is_some());
+            self.lsp.offers.clear();
+            self.lsp.told.clear();
+        }
+        self.lsp.was_focused = focused;
         for i in 0..self.docs.len() {
             if let Some(s) = self.lsp_server_for(i) {
                 self.lsp_sync(i, s);
@@ -3129,19 +3252,23 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
                                                 spec.install.url,
                                             );
                                         });
-                                        match spec.install.command() {
+                                        match spec.install.command_here() {
                                             Some(cmd) => {
                                                 ui.label(
-                                                    RichText::new(cmd)
+                                                    RichText::new(&cmd)
                                                         .font(FontId::monospace(12.0))
                                                         .color(colors.accent),
                                                 );
+                                                let tool = servers::tool_of(&cmd);
+                                                if servers::which(tool).is_none() {
+                                                    tool_needed(ui, t, colors, tool);
+                                                }
                                                 ui.horizontal(|ui| {
                                                     if ui.button(t.lsp_copy).clicked() {
-                                                        ui.ctx().copy_text(cmd.to_owned());
+                                                        ui.ctx().copy_text(cmd.clone());
                                                     }
                                                     if ui.button(t.lsp_run_in_terminal).clicked() {
-                                                        run = Some(cmd);
+                                                        run = Some((spec.name, cmd.clone()));
                                                     }
                                                 });
                                             }
@@ -3170,11 +3297,8 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
                     });
                 });
         });
-    if let Some(cmd) = run {
-        wb.terminal_run(cmd.to_owned());
-        wb.lsp.help = None;
-        wb.lsp.found.remove(&language);
-        wb.lsp.told.remove(&language);
+    if let Some((name, cmd)) = run {
+        wb.lsp_install(language, name, cmd);
     }
     if retry {
         wb.lsp.found.remove(&language);
@@ -3191,6 +3315,124 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
     }
     if close {
         wb.lsp.help = None;
+    }
+}
+
+/// "This program is needed first", with a link to get it.
+fn tool_needed(ui: &mut Ui, t: &Strings, colors: &Palette, tool: &str) {
+    ui.label(
+        RichText::new(format!(
+            "{}  {}",
+            icons::WARNING,
+            fill(t.lsp_needs_tool, &[&tool])
+        ))
+        .size(12.0)
+        .color(colors.warning),
+    );
+    if let Some(page) = servers::tool_page(tool) {
+        ui.hyperlink_to(
+            RichText::new(fill(t.lsp_get_tool, &[&tool])).size(12.0),
+            page,
+        );
+    }
+}
+
+/// The banner over a file whose language has no server on the computer:
+/// install it from here, or later. While it installs, it says so.
+pub(crate) fn install_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    let language = wb.active_document().map(|d| d.language);
+    let installing = wb
+        .lsp
+        .installing
+        .as_ref()
+        .filter(|i| Some(i.language) == language)
+        .map(|i| i.name);
+    let offer = if installing.is_some() {
+        None
+    } else {
+        match wb.lsp_offer() {
+            Some(o) => Some(o),
+            None => return,
+        }
+    };
+    let (mut install, mut how, mut later) = (None, false, false);
+    egui::Frame::new()
+        .fill(mix(colors.background, colors.accent, 0.10))
+        .inner_margin(Margin::symmetric(16, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if let Some(name) = installing {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(fill(t.lsp_installing, &[&name]))
+                            .size(12.5)
+                            .color(colors.text),
+                    );
+                });
+                return;
+            }
+            let Some((language, offer)) = &offer else {
+                return;
+            };
+            // The sentence on its own lines, the actions under it: a long
+            // sentence never squeezes them.
+            ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "{}  {}",
+                        icons::SPARKLE,
+                        fill(t.lsp_offer, &[&language.name(), &offer.spec.name])
+                    ))
+                    .size(12.5)
+                    .color(colors.text),
+                )
+                .wrap(),
+            );
+            ui.add_space(2.0);
+            ui.horizontal_wrapped(|ui| {
+                match (&offer.command, &offer.missing_tool) {
+                    (Some(cmd), None) => {
+                        if ui.button(t.lsp_install).on_hover_text(cmd).clicked() {
+                            install = Some((*language, offer.spec.name, cmd.clone()));
+                        }
+                    }
+                    (Some(_), Some(tool)) => {
+                        tool_needed(ui, t, colors, tool);
+                        // Or without the tool: the server's own page.
+                        ui.hyperlink_to(
+                            RichText::new(t.lsp_page).size(12.0),
+                            offer.spec.install.url,
+                        );
+                    }
+                    (None, _) => {
+                        ui.hyperlink_to(
+                            RichText::new(t.lsp_page).size(12.0),
+                            offer.spec.install.url,
+                        );
+                    }
+                }
+                if ui.button(t.lsp_how).clicked() {
+                    how = true;
+                }
+                if ui
+                    .add(egui::Button::new(t.lsp_later).frame(false))
+                    .clicked()
+                {
+                    later = true;
+                }
+            });
+        });
+    if let Some((language, name, cmd)) = install {
+        wb.lsp_install(language, name, cmd);
+    }
+    if let Some(language) = language {
+        if how {
+            wb.lsp.help = Some(language);
+        }
+        if later {
+            wb.lsp.later.insert(language);
+        }
     }
 }
 
