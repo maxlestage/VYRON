@@ -167,6 +167,12 @@ pub enum CommandId {
     IndentWithSpaces,
     /// Turns the indentation of every line into tabs; new lines follow.
     IndentWithTabs,
+    /// Writes each selection again in an encoding chosen in a list: Base64,
+    /// Base64 URL, URL, hexadecimal, HTML or Unicode escapes.
+    EncodeSelection,
+    /// Takes a layer of encoding off each selection (Base64, URL, hexadecimal,
+    /// HTML or Unicode escapes), found by itself.
+    DecodeSelection,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -609,7 +615,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 276] = [
+    pub const ALL: [CommandId; 278] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -688,6 +694,8 @@ impl CommandId {
         CommandId::ConstantCase,
         CommandId::IndentWithSpaces,
         CommandId::IndentWithTabs,
+        CommandId::EncodeSelection,
+        CommandId::DecodeSelection,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -984,6 +992,8 @@ impl CommandId {
             CommandId::ConstantCase => "edit.constant_case",
             CommandId::IndentWithSpaces => "edit.indent_with_spaces",
             CommandId::IndentWithTabs => "edit.indent_with_tabs",
+            CommandId::EncodeSelection => "edit.encode_selection",
+            CommandId::DecodeSelection => "edit.decode_selection",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",

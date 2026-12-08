@@ -120,6 +120,8 @@ pub enum Mode {
     SaveEncoding,
     /// The line endings of the file.
     LineEnding,
+    /// The way to encode the selection in.
+    EncodeAs,
 }
 
 /// The state of the palette while it is open.

@@ -440,6 +440,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::TrimTrailingWhitespace);
             item(ui, wb, t, CommandId::IndentWithSpaces);
             item(ui, wb, t, CommandId::IndentWithTabs);
+            ui.separator();
+            item(ui, wb, t, CommandId::EncodeSelection);
+            item(ui, wb, t, CommandId::DecodeSelection);
         });
         ui.menu_button(t.folding, |ui| {
             for c in [
@@ -4213,6 +4216,8 @@ enum Choice {
     Encoding(vyron_filesystem::Encoding, bool),
     /// Line endings for the file.
     LineEnding(vyron_filesystem::LineEnding),
+    /// A way to encode the selection in.
+    EncodeAs(vyron_insight::decoder::Step),
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -4562,6 +4567,24 @@ fn palette_items(
             .collect();
             (items, None)
         }
+        Mode::EncodeAs => {
+            let all: Vec<(vyron_insight::decoder::Step, String)> =
+                vyron_insight::decoder::Step::ALL
+                    .into_iter()
+                    .map(|s| (s, s.name().to_owned()))
+                    .collect();
+            let items = filter(&state.query, &all, |(_, name)| name.as_str())
+                .into_iter()
+                .map(|(step, name)| Item {
+                    category: String::new(),
+                    name: name.clone(),
+                    detail: vyron_insight::decoder::encode(*step, "Nora <é>"),
+                    keys: None,
+                    choice: Choice::EncodeAs(*step),
+                })
+                .collect();
+            (items, None)
+        }
         Mode::Recent => {
             // The folders, then the files (those shown aside).
             let shown_now = wb.active_document().and_then(|d| d.path.clone());
@@ -4799,6 +4822,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::EncodingAction => t.enc_action_hint,
         Mode::ReopenEncoding | Mode::SaveEncoding => t.enc_hint,
         Mode::LineEnding => t.eol_hint,
+        Mode::EncodeAs => t.enc_as_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -5039,6 +5063,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::Encoding(e, false) => wb.reopen_with_encoding(e),
             Choice::Encoding(e, true) => wb.save_with_encoding(e),
             Choice::LineEnding(e) => wb.set_line_ending(e),
+            Choice::EncodeAs(step) => wb.encode_selection(step),
             Choice::Extension(id, command) => wb.run_extension(&id, &command),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {

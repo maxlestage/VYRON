@@ -1471,3 +1471,9 @@ test "the word count is in the news, in three languages"
   assert(client.get("/en/").body.contains("Word count") "English")
   assert(client.get("/es/").body.contains("Contar las palabras") "Spanish")
 end
+
+test "encoding the selection is in the news, in three languages"
+  assert(client.get("/").body.contains("Encoder la sélection") "French")
+  assert(client.get("/en/").body.contains("Encode the selection") "English")
+  assert(client.get("/es/").body.contains("Codificar la selección") "Spanish")
+end

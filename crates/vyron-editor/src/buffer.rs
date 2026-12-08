@@ -1047,9 +1047,16 @@ impl Buffer {
         if new == text {
             return;
         }
+        self.put_in_selection(&new);
+    }
+
+    /// Writes `new` in place of the selection, which then holds it, the
+    /// same way round.
+    fn put_in_selection(&mut self, new: &str) {
+        let r = self.selection.range();
         self.remember(Kind::Other);
         self.rope.remove(r.start, r.end);
-        self.rope.insert(r.start, &new);
+        self.rope.insert(r.start, new);
         let end = r.start + new.chars().count();
         let backwards = self.selection.head < self.selection.anchor;
         self.selection = if backwards {
@@ -1064,6 +1071,30 @@ impl Buffer {
             }
         };
         self.preferred_column = None;
+    }
+
+    /// Each selection written again through `f`, which may leave it as it
+    /// is (None); empty selections stay. One step of the history. Returns
+    /// how many selections changed.
+    pub fn rewrite_selections(&mut self, f: &dyn Fn(&str) -> Option<String>) -> usize {
+        if self.refuse() {
+            return 0;
+        }
+        let mut changed = 0;
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                return;
+            }
+            let r = b.selection.range();
+            let text = b.rope.slice(r.start, r.end);
+            if let Some(new) = f(&text)
+                && new != text
+            {
+                b.put_in_selection(&new);
+                changed += 1;
+            }
+        });
+        changed
     }
 
     /// Moves the selected lines one line up or down. Returns whether they moved.
@@ -3249,6 +3280,28 @@ mod tests {
         let mut b = with_caret("last|");
         b.join_lines();
         assert_eq!(b.text(), "last", "nothing below");
+    }
+
+    #[test]
+    fn selections_are_written_again_in_one_step() {
+        let mut b = Buffer::new("ab x ab y ab");
+        b.select(0, 2);
+        b.select_all_occurrences();
+        let n = b.rewrite_selections(&|t| (t == "ab").then(|| format!("<{t}>")));
+        assert_eq!(n, 3);
+        assert_eq!(b.text(), "<ab> x <ab> y <ab>");
+        assert_eq!(b.caret_count(), 3);
+        b.undo();
+        assert_eq!(b.text(), "ab x ab y ab", "one step");
+        // Nothing selected, or nothing to change: nothing done.
+        let mut b = with_caret("a|b");
+        assert_eq!(b.rewrite_selections(&|t| Some(t.to_uppercase())), 0);
+        b.select_all();
+        assert_eq!(b.rewrite_selections(&|_| None), 0);
+        assert_eq!(b.text(), "ab");
+        b.set_read_only(true);
+        assert_eq!(b.rewrite_selections(&|t| Some(t.to_uppercase())), 0);
+        assert_eq!(b.text(), "ab");
     }
 
     #[test]

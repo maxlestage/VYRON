@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 276],
+    pub commands: [&'static str; 278],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5396,6 +5396,16 @@ pub struct Strings {
     pub copied_with_colors: &'static str,
     /// Copy with Colors failed; {} is the reason.
     pub copy_colors_failed: &'static str,
+    /// Encode or decode with nothing selected.
+    pub enc_select_first: &'static str,
+    /// Hint of the palette of the ways to encode.
+    pub enc_as_hint: &'static str,
+    /// The selection encoded; {} is the way.
+    pub enc_done: &'static str,
+    /// The selection decoded; {} is the way found.
+    pub dec_done: &'static str,
+    /// Nothing to decode.
+    pub dec_nothing: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5769,6 +5779,8 @@ pub static FR: Strings = Strings {
         "Écrire en CONSTANT_CASE",
         "Convertir l'indentation en espaces",
         "Convertir l'indentation en tabulations",
+        "Encoder la sélection…",
+        "Décoder la sélection",
         "Trier les lignes (A → Z)",
         "Trier les lignes (Z → A)",
         "Supprimer les lignes en double",
@@ -8732,6 +8744,11 @@ Alt+Maj+glisser : sélection en colonne
     recently_used: "récemment utilisée",
     copied_with_colors: "Copié avec les couleurs : collez-le dans un document, une diapositive ou un e-mail.",
     copy_colors_failed: "Impossible de copier avec les couleurs : {}",
+    enc_select_first: "Sélectionnez d'abord le texte à encoder ou à décoder.",
+    enc_as_hint: "Encoder la sélection en…",
+    enc_done: "Sélection encodée en {}.",
+    dec_done: "Sélection décodée ({}).",
+    dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     l_word_count: "Compter les mots",
@@ -8953,6 +8970,8 @@ pub static EN: Strings = Strings {
         "Transform to CONSTANT_CASE",
         "Convert Indentation to Spaces",
         "Convert Indentation to Tabs",
+        "Encode Selection…",
+        "Decode Selection",
         "Sort Lines Ascending",
         "Sort Lines Descending",
         "Remove Duplicate Lines",
@@ -11916,6 +11935,11 @@ Escape: back to one caret",
     recently_used: "recently used",
     copied_with_colors: "Copied with its colors: paste it in a document, a slide or a mail.",
     copy_colors_failed: "Could not copy with the colors: {}",
+    enc_select_first: "Select the text to encode or decode first.",
+    enc_as_hint: "Encode the selection as…",
+    enc_done: "Selection encoded as {}.",
+    dec_done: "Selection decoded ({}).",
+    dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     l_word_count: "Word count",
@@ -12137,6 +12161,8 @@ pub static ES: Strings = Strings {
         "Escribir en CONSTANT_CASE",
         "Convertir la sangría en espacios",
         "Convertir la sangría en tabulaciones",
+        "Codificar la selección…",
+        "Decodificar la selección",
         "Ordenar líneas (A → Z)",
         "Ordenar líneas (Z → A)",
         "Quitar líneas repetidas",
@@ -15100,6 +15126,11 @@ Esc: volver a un solo cursor",
     recently_used: "usado recientemente",
     copied_with_colors: "Copiado con sus colores: pégalo en un documento, una diapositiva o un correo.",
     copy_colors_failed: "No se pudo copiar con los colores: {}",
+    enc_select_first: "Selecciona primero el texto que quieres codificar o decodificar.",
+    enc_as_hint: "Codificar la selección como…",
+    enc_done: "Selección codificada en {}.",
+    dec_done: "Selección decodificada ({}).",
+    dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     l_word_count: "Contar las palabras",

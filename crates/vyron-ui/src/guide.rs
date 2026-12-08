@@ -73,6 +73,8 @@ const TOPICS: &[Topic] = &[
             C::SnakeCase,
             C::CamelCase,
             C::TrimTrailingWhitespace,
+            C::EncodeSelection,
+            C::DecodeSelection,
             C::IndentWithSpaces,
             C::Fold,
             C::FoldAll,

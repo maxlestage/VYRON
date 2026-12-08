@@ -691,6 +691,53 @@ fn the_split_editor_comes_back_at_the_next_launch() {
 }
 
 #[test]
+fn the_selection_is_encoded_and_decoded_in_place() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("user: Nora Petit".into()));
+    h.run();
+    // Nothing selected: said, nothing done.
+    h.state_mut().run(CommandId::DecodeSelection);
+    h.run();
+    let said = &h.state().message().expect("a message").text;
+    assert!(said.contains("Select the text"), "{said}");
+    assert!(!h.state().palette_is_open());
+
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(6, 16);
+    h.state_mut().run(CommandId::EncodeSelection);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("base64".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text, "user: Tm9yYSBQZXRpdA==");
+    // Still selected: decoded back at once.
+    h.state_mut().run(CommandId::DecodeSelection);
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text, "user: Nora Petit");
+    let said = &h.state().message().expect("a message").text;
+    assert!(said.contains("Base64"), "{said}");
+    // Plain text: left as it is.
+    h.state_mut().run(CommandId::DecodeSelection);
+    h.run();
+    let said = &h.state().message().expect("a message").text;
+    assert!(said.contains("does not look encoded"), "{said}");
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "user: Nora Petit"
+    );
+}
+
+#[test]
 fn the_words_of_prose_are_counted_in_the_status_bar() {
     let dir = project();
     std::fs::write(
