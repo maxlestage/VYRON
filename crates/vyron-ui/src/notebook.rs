@@ -436,7 +436,6 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                                         |ui| {
                                             let b = |ui: &mut Ui, icon, label| {
                                                 icon_button(ui, icon, label, 22.0, false, colors)
-                                                    .on_hover_text(label)
                                                     .clicked()
                                             };
                                             if b(ui, icons::TRASH, t.nb_delete) {

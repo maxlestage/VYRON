@@ -368,7 +368,6 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             false,
                             colors,
                         )
-                        .on_hover_text(t.img_next)
                         .clicked()
                         {
                             step = Some(true);
@@ -381,7 +380,6 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             false,
                             colors,
                         )
-                        .on_hover_text(t.img_previous)
                         .clicked()
                         {
                             step = Some(false);
@@ -422,7 +420,6 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         false,
                         colors,
                     )
-                    .on_hover_text(t.img_zoom_in)
                     .clicked()
                     {
                         s.zoom = Some((s.shown_zoom * 1.25).clamp(ZOOM.0, ZOOM.1));
@@ -435,7 +432,6 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         false,
                         colors,
                     )
-                    .on_hover_text(t.img_zoom_out)
                     .clicked()
                     {
                         s.zoom = Some((s.shown_zoom / 1.25).clamp(ZOOM.0, ZOOM.1));

@@ -553,10 +553,7 @@ pub(crate) fn bar(
                     r.request_focus();
                 }
                 if writing {
-                    if icon_button(ui, icons::STOP, t.ai_stop, 26.0, true, colors)
-                        .on_hover_text(t.ai_stop)
-                        .clicked()
-                    {
+                    if icon_button(ui, icons::STOP, t.ai_stop, 26.0, true, colors).clicked() {
                         asked.stop = true;
                     }
                 } else if icon_button(
@@ -567,7 +564,6 @@ pub(crate) fn bar(
                     !edit.instruction.trim().is_empty(),
                     colors,
                 )
-                .on_hover_text(t.ai_send)
                 .clicked()
                 {
                     asked.send = true;

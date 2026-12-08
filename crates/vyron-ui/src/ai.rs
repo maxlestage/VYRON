@@ -819,22 +819,13 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
         .response
         .on_hover_text(t.ai_provider);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if icon_button(ui, icons::SETTINGS, t.ai_settings, 22.0, false, colors)
-                .on_hover_text(t.ai_settings)
-                .clicked()
-            {
+            if icon_button(ui, icons::SETTINGS, t.ai_settings, 22.0, false, colors).clicked() {
                 settings = true;
             }
-            if icon_button(ui, icons::ADD, t.ai_new, 22.0, false, colors)
-                .on_hover_text(t.ai_new)
-                .clicked()
-            {
+            if icon_button(ui, icons::ADD, t.ai_new, 22.0, false, colors).clicked() {
                 clear = true;
             }
-            if icon_button(ui, icons::REFRESH, t.ai_refresh, 22.0, false, colors)
-                .on_hover_text(t.ai_refresh)
-                .clicked()
-            {
+            if icon_button(ui, icons::REFRESH, t.ai_refresh, 22.0, false, colors).clicked() {
                 refresh = true;
             }
         });
@@ -912,7 +903,6 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                                         false,
                                         colors,
                                     )
-                                    .on_hover_text(t.ai_delete_model)
                                     .clicked()
                                 {
                                     remove = Some(m.id.clone());
@@ -1502,10 +1492,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 let row = egui::vec2(ui.available_width(), 26.0);
                 ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
                     if answering {
-                        if icon_button(ui, icons::STOP, t.ai_stop, 26.0, true, colors)
-                            .on_hover_text(t.ai_stop)
-                            .clicked()
-                        {
+                        if icon_button(ui, icons::STOP, t.ai_stop, 26.0, true, colors).clicked() {
                             stop = true;
                         }
                     } else {
@@ -1516,8 +1503,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                             26.0,
                             !wb.assistant.input.trim().is_empty(),
                             colors,
-                        )
-                        .on_hover_text(t.ai_send);
+                        );
                         if r.clicked() {
                             send = true;
                         }

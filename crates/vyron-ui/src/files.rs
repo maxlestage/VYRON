@@ -47,6 +47,8 @@ pub(crate) enum FileAction {
     CompareWithActive(PathBuf),
     /// Show the file byte by byte.
     Hex(PathBuf),
+    /// Search the files of this folder only.
+    SearchIn(PathBuf),
 }
 
 /// The menu of a row of the explorer: `path` is the file or the folder,
@@ -75,6 +77,7 @@ pub(crate) fn menu(
     ui.separator();
     item(ui, t.ex_terminal, FileAction::Terminal(dir.to_path_buf()));
     item(ui, t.ex_reveal, FileAction::Reveal(path.to_path_buf()));
+    item(ui, t.ex_search_in, FileAction::SearchIn(dir.to_path_buf()));
     if !path.is_dir() {
         item(
             ui,
@@ -169,6 +172,7 @@ impl Workbench {
             FileAction::Compare(path) => self.compare_pick(path),
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
             FileAction::Hex(path) => self.hex_open(path),
+            FileAction::SearchIn(dir) => self.search_in_folder(&dir),
         }
     }
 

@@ -4153,8 +4153,7 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
                             20.0,
                             false,
                             colors,
-                        )
-                        .on_hover_text(t.command(vyron_core::CommandId::FixWithAssistant));
+                        );
                         if fix.clicked() {
                             go = Some((path.clone(), d.range.start));
                             fix_it = true;

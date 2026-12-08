@@ -280,10 +280,7 @@ pub(crate) fn status(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
                     } else {
                         let text = fill(t.ai_pulling, &[&work.model]);
                         ui.label(RichText::new(text).size(12.0).strong());
-                        if icon_button(ui, icons::STOP, t.cancel, 20.0, false, colors)
-                            .on_hover_text(t.cancel)
-                            .clicked()
-                        {
+                        if icon_button(ui, icons::STOP, t.cancel, 20.0, false, colors).clicked() {
                             stop = true;
                         }
                     }

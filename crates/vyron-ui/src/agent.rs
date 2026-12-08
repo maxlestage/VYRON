@@ -570,7 +570,6 @@ pub(crate) fn review(
                                     false,
                                     colors,
                                 )
-                                .on_hover_text(t.agent_revert)
                                 .clicked()
                                 {
                                     undo.push(i);
@@ -599,7 +598,6 @@ pub(crate) fn review(
                                 false,
                                 colors,
                             )
-                            .on_hover_text(t.agent_open)
                             .clicked()
                         {
                             asked = Some(Asked::Open(root.join(&f.change.path)));

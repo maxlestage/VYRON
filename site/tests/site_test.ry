@@ -1202,3 +1202,9 @@ test "rulers are in the news, in three languages"
   assert(client.get("/en/").body.contains("Rulers in the editor") "English")
   assert(client.get("/es/").body.contains("Reglas verticales") "Spanish")
 end
+
+test "filtered search is in the news, in three languages"
+  assert(client.get("/").body.contains("Recherche filtr") "French")
+  assert(client.get("/en/").body.contains("Filtered search") "English")
+  assert(client.get("/es/").body.contains("squeda filtrada") "Spanish")
+end

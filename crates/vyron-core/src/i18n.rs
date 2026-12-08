@@ -153,6 +153,8 @@ pub struct Strings {
     pub tab_close_right: &'static str,
     /// Explorer menu: show in the file manager of the system.
     pub ex_reveal: &'static str,
+    /// The menu of the explorer: search the files of this folder only.
+    pub ex_search_in: &'static str,
     /// Explorer menu: a terminal in this folder.
     pub ex_terminal: &'static str,
     /// Title: new file in {} (a folder).
@@ -1278,6 +1280,14 @@ pub struct Strings {
     pub search_truncated: &'static str,
     /// Before anything is typed.
     pub search_empty: &'static str,
+    /// The button that shows the fields of the files to include and to exclude.
+    pub search_filters: &'static str,
+    /// How the patterns of the files are written.
+    pub search_filters_tip: &'static str,
+    /// Label of the field of the files searched.
+    pub files_to_include: &'static str,
+    /// Label of the field of the files not searched.
+    pub files_to_exclude: &'static str,
     /// The button that shows the field of the replacement.
     pub replace_toggle: &'static str,
     /// The button that replaces in one file of the results.
@@ -5808,6 +5818,7 @@ pub static FR: Strings = Strings {
     ex_copy_relative: "Copier le chemin relatif",
     tab_close_right: "Fermer les onglets à droite",
     ex_reveal: "Montrer dans le gestionnaire de fichiers",
+    ex_search_in: "Rechercher dans le dossier…",
     ex_terminal: "Ouvrir un terminal ici",
     ex_new_file_in: "Nouveau fichier dans {}",
     ex_new_folder_in: "Nouveau dossier dans {}",
@@ -6426,6 +6437,10 @@ Alt+Maj+glisser : sélection en colonne
     replace_failed: "Laissé tel quel : {} ({})",
     replace_too_many: "Trop de résultats pour tout remplacer : précisez la recherche.",
     search_empty: "Tapez un texte : chaque fichier du projet est lu, sauf les dossiers exclus.",
+    search_filters: "Fichiers à inclure et à exclure",
+    search_filters_tip: "Motifs séparés par des virgules : * pour une partie d'un nom, ** pour des dossiers, {a,b} pour l'un ou l'autre. Un dossier prend tout ce qu'il contient ; ./ part de la racine du projet.",
+    files_to_include: "Fichiers à inclure",
+    files_to_exclude: "Fichiers à exclure",
     interface_language: "Langue de l'interface",
     ui_scale: "Taille de l'interface",
     font_size: "Taille du texte de l'éditeur",
@@ -8871,6 +8886,7 @@ pub static EN: Strings = Strings {
     ex_copy_relative: "Copy Relative Path",
     tab_close_right: "Close Tabs to the Right",
     ex_reveal: "Show in the File Manager",
+    ex_search_in: "Find in Folder…",
     ex_terminal: "Open a Terminal Here",
     ex_new_file_in: "New file in {}",
     ex_new_folder_in: "New folder in {}",
@@ -9489,6 +9505,10 @@ Escape: back to one caret",
     replace_failed: "Left as it was: {} ({})",
     replace_too_many: "Too many results to replace them all: narrow the search.",
     search_empty: "Type some text: every file of the project is read, but the excluded folders.",
+    search_filters: "Files to include and exclude",
+    search_filters_tip: "Patterns separated by commas: * for part of a name, ** for folders, {a,b} for either. A folder takes all it holds; ./ starts at the root of the project.",
+    files_to_include: "Files to include",
+    files_to_exclude: "Files to exclude",
     interface_language: "Interface language",
     ui_scale: "Interface size",
     font_size: "Editor text size",
@@ -11934,6 +11954,7 @@ pub static ES: Strings = Strings {
     ex_copy_relative: "Copiar la ruta relativa",
     tab_close_right: "Cerrar las pestañas a la derecha",
     ex_reveal: "Mostrar en el gestor de archivos",
+    ex_search_in: "Buscar en la carpeta…",
     ex_terminal: "Abrir un terminal aquí",
     ex_new_file_in: "Nuevo archivo en {}",
     ex_new_folder_in: "Nueva carpeta en {}",
@@ -12552,6 +12573,10 @@ Esc: volver a un solo cursor",
     replace_failed: "Sin cambios: {} ({})",
     replace_too_many: "Demasiados resultados para reemplazarlos todos: precisa la búsqueda.",
     search_empty: "Escribe un texto: se lee cada archivo del proyecto, salvo las carpetas excluidas.",
+    search_filters: "Archivos a incluir y excluir",
+    search_filters_tip: "Patrones separados por comas: * para parte de un nombre, ** para carpetas, {a,b} para uno u otro. Una carpeta incluye todo lo que contiene; ./ parte de la raíz del proyecto.",
+    files_to_include: "Archivos a incluir",
+    files_to_exclude: "Archivos a excluir",
     interface_language: "Idioma de la interfaz",
     ui_scale: "Tamaño de la interfaz",
     font_size: "Tamaño del texto del editor",

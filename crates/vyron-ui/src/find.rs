@@ -317,10 +317,7 @@ pub fn bar(
                 } else {
                     crate::icons::CHEVRON_RIGHT
                 };
-                if icon_button(ui, chevron, t.show_replace, 24.0, false, colors)
-                    .on_hover_text(t.show_replace)
-                    .clicked()
-                {
+                if icon_button(ui, chevron, t.show_replace, 24.0, false, colors).clicked() {
                     find.show_replace ^= true;
                 }
                 let field = ui.available_width() - 5.0 * 28.0 - 70.0;
@@ -354,22 +351,14 @@ pub fn bar(
                 if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                     asked.close = true;
                 }
-                if icon_button(ui, CASE, t.match_case, 24.0, find.case_sensitive, colors)
-                    .on_hover_text(t.match_case)
-                    .clicked()
+                if icon_button(ui, CASE, t.match_case, 24.0, find.case_sensitive, colors).clicked()
                 {
                     find.case_sensitive ^= true;
                 }
-                if icon_button(ui, WORD, t.whole_word, 24.0, find.whole_word, colors)
-                    .on_hover_text(t.whole_word)
-                    .clicked()
-                {
+                if icon_button(ui, WORD, t.whole_word, 24.0, find.whole_word, colors).clicked() {
                     find.whole_word ^= true;
                 }
-                if icon_button(ui, REGEX, t.use_regex, 24.0, find.regex, colors)
-                    .on_hover_text(t.use_regex)
-                    .clicked()
-                {
+                if icon_button(ui, REGEX, t.use_regex, 24.0, find.regex, colors).clicked() {
                     find.regex ^= true;
                 }
                 let error = find.query().error();
@@ -398,22 +387,13 @@ pub fn bar(
                         }
                     },
                 );
-                if icon_button(ui, ARROW_UP, t.previous_match, 24.0, false, colors)
-                    .on_hover_text(t.previous_match)
-                    .clicked()
-                {
+                if icon_button(ui, ARROW_UP, t.previous_match, 24.0, false, colors).clicked() {
                     asked.step = Some(false);
                 }
-                if icon_button(ui, ARROW_DOWN, t.next_match, 24.0, false, colors)
-                    .on_hover_text(t.next_match)
-                    .clicked()
-                {
+                if icon_button(ui, ARROW_DOWN, t.next_match, 24.0, false, colors).clicked() {
                     asked.step = Some(true);
                 }
-                if icon_button(ui, crate::icons::CLOSE, t.close, 24.0, false, colors)
-                    .on_hover_text(t.close)
-                    .clicked()
-                {
+                if icon_button(ui, crate::icons::CLOSE, t.close, 24.0, false, colors).clicked() {
                     asked.close = true;
                 }
             });
@@ -436,16 +416,10 @@ pub fn bar(
                     if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                         asked.close = true;
                     }
-                    if icon_button(ui, REPLACE, t.replace_one, 24.0, false, colors)
-                        .on_hover_text(t.replace_one)
-                        .clicked()
-                    {
+                    if icon_button(ui, REPLACE, t.replace_one, 24.0, false, colors).clicked() {
                         asked.replace_one = true;
                     }
-                    if icon_button(ui, REPLACE_ALL, t.replace_all, 24.0, false, colors)
-                        .on_hover_text(t.replace_all)
-                        .clicked()
-                    {
+                    if icon_button(ui, REPLACE_ALL, t.replace_all, 24.0, false, colors).clicked() {
                         asked.replace_all = true;
                     }
                 });

@@ -5,6 +5,8 @@
 
 pub const FILES: &str = "\u{EAF0}";
 pub const SEARCH: &str = "\u{EA6D}";
+/// Three dots: more fields.
+pub const ELLIPSIS: &str = "\u{EA7C}";
 pub const SOURCE_CONTROL: &str = "\u{EA68}";
 pub const EXTENSIONS: &str = "\u{EAE6}";
 pub const PROJECTS: &str = "\u{EBDF}";
