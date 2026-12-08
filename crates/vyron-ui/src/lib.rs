@@ -88,6 +88,7 @@ mod read_only;
 mod recall;
 pub mod regex_lab;
 pub mod repo_weight;
+mod rich_copy;
 pub mod secret_history;
 pub mod security_lab;
 pub mod security_scanner;

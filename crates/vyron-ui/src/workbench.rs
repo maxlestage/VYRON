@@ -1767,6 +1767,7 @@ impl Workbench {
                 }
             }
             CommandId::OpenRecent => self.open_palette(crate::palette::Mode::Recent),
+            CommandId::CopyWithColors => crate::rich_copy::copy(self),
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Clipboard);

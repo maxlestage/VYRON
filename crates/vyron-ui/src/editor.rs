@@ -129,7 +129,7 @@ pub struct Output {
 }
 
 /// The commands of the menu of a right click in the editor.
-pub const MENU: [vyron_core::CommandId; 14] = {
+pub const MENU: [vyron_core::CommandId; 15] = {
     use vyron_core::CommandId as C;
     [
         C::GoToDefinition,
@@ -146,6 +146,7 @@ pub const MENU: [vyron_core::CommandId; 14] = {
         C::SimplifyWithAi,
         C::ShowAiTranslate,
         C::ProofreadWithAi,
+        C::CopyWithColors,
     ]
 };
 
@@ -785,7 +786,7 @@ pub fn show(
                     ui.separator();
                 }
                 for (i, c) in MENU.iter().enumerate() {
-                    if i == 2 {
+                    if i == 2 || *c == vyron_core::CommandId::CopyWithColors {
                         ui.separator();
                     }
                     if ui.button(t.command(*c)).clicked() {

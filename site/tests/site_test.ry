@@ -1459,3 +1459,9 @@ test "the recent commands are in the news, in three languages"
   assert(client.get("/en/").body.contains("Recent commands") "English")
   assert(client.get("/es/").body.contains("Comandos recientes") "Spanish")
 end
+
+test "copy with colors is in the news, in three languages"
+  assert(client.get("/").body.contains("Copier avec les couleurs") "French")
+  assert(client.get("/en/").body.contains("Copy with Colors") "English")
+  assert(client.get("/es/").body.contains("Copiar con los colores") "Spanish")
+end

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 275],
+    pub commands: [&'static str; 276],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5392,6 +5392,10 @@ pub struct Strings {
     pub forget_recent: &'static str,
     /// Beside a command of the palette chosen lately.
     pub recently_used: &'static str,
+    /// Copy with Colors done.
+    pub copied_with_colors: &'static str,
+    /// Copy with Colors failed; {} is the reason.
+    pub copy_colors_failed: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5764,6 +5768,7 @@ pub static FR: Strings = Strings {
         "Augmenter le nombre",
         "Diminuer le nombre",
         "Coller depuis l'historique",
+        "Copier avec les couleurs",
         "Enregistrer une macro",
         "Rejouer la macro",
         "Retirer les espaces de fin de ligne",
@@ -8713,6 +8718,8 @@ Alt+Maj+glisser : sélection en colonne
     recent_file: "Fichier",
     forget_recent: "Oublier les dossiers et les fichiers récents",
     recently_used: "récemment utilisée",
+    copied_with_colors: "Copié avec les couleurs : collez-le dans un document, une diapositive ou un e-mail.",
+    copy_colors_failed: "Impossible de copier avec les couleurs : {}",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     editor_font_size_now: "Texte de l'éditeur : {} pt",
@@ -8939,6 +8946,7 @@ pub static EN: Strings = Strings {
         "Increment Number",
         "Decrement Number",
         "Paste from History",
+        "Copy with Colors",
         "Record Macro",
         "Play Macro",
         "Trim Trailing Whitespace",
@@ -11888,6 +11896,8 @@ Escape: back to one caret",
     recent_file: "File",
     forget_recent: "Forget the recent folders and files",
     recently_used: "recently used",
+    copied_with_colors: "Copied with its colors: paste it in a document, a slide or a mail.",
+    copy_colors_failed: "Could not copy with the colors: {}",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     editor_font_size_now: "Editor text: {} pt",
@@ -12114,6 +12124,7 @@ pub static ES: Strings = Strings {
         "Aumentar el número",
         "Disminuir el número",
         "Pegar desde el historial",
+        "Copiar con los colores",
         "Grabar una macro",
         "Reproducir la macro",
         "Quitar espacios al final de línea",
@@ -15063,6 +15074,8 @@ Esc: volver a un solo cursor",
     recent_file: "Archivo",
     forget_recent: "Olvidar las carpetas y los archivos recientes",
     recently_used: "usado recientemente",
+    copied_with_colors: "Copiado con sus colores: pégalo en un documento, una diapositiva o un correo.",
+    copy_colors_failed: "No se pudo copiar con los colores: {}",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     editor_font_size_now: "Texto del editor: {} pt",

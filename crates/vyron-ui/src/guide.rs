@@ -66,6 +66,7 @@ const TOPICS: &[Topic] = &[
             C::InsertLineAbove,
             C::DeleteLine,
             C::ToggleSpellCheck,
+            C::CopyWithColors,
             C::SortLinesAscending,
             C::JoinLines,
             C::Uppercase,

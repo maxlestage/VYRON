@@ -378,6 +378,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         ui.separator();
+        item(ui, wb, t, CommandId::CopyWithColors);
         item(ui, wb, t, CommandId::PasteFromHistory);
         ui.separator();
         item(ui, wb, t, CommandId::ToggleMacroRecording);
