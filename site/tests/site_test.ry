@@ -1268,3 +1268,9 @@ test "the lit block guide is in the news, in three languages"
   assert(client.get("/en/").body.contains("The block guide lit") "English")
   assert(client.get("/es/").body.contains("La guía del bloque iluminada") "Spanish")
 end
+
+test "the cursor style is in the news, in three languages"
+  assert(client.get("/").body.contains("Forme du curseur") "French")
+  assert(client.get("/en/").body.contains("Cursor style") "English")
+  assert(client.get("/es/").body.contains("Forma del cursor") "Spanish")
+end

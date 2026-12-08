@@ -2282,6 +2282,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         line_height: settings.editor.line_height,
         highlight_current_line: settings.editor.highlight_current_line,
         cursor_blink: settings.editor.cursor_blink,
+        cursor_style: settings.editor.cursor_style,
         minimap: settings.editor.minimap,
         indent_guides: settings.editor.indent_guides,
         rulers: rulers(&settings.editor.rulers),
@@ -4982,6 +4983,38 @@ fn settings_rows(
         t.d_cursor_blink,
         "editor.cursor_blink",
         |ui| toggle(ui, &mut d.editor.cursor_blink, colors, t.cursor_blink),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_cursor_style,
+        t.d_cursor_style,
+        "editor.cursor_style",
+        |ui| {
+            use vyron_settings::CursorStyle;
+            let styles = [
+                (CursorStyle::Line, t.cursor_line),
+                (CursorStyle::Block, t.cursor_block),
+                (CursorStyle::Underline, t.cursor_underline),
+            ];
+            let name = |s: CursorStyle| {
+                styles
+                    .iter()
+                    .find(|(x, _)| *x == s)
+                    .map_or(t.cursor_line, |(_, n)| *n)
+            };
+            named(
+                egui::ComboBox::from_id_salt("vyron-cursor-style")
+                    .selected_text(name(d.editor.cursor_style))
+                    .show_ui(ui, |ui| {
+                        for (s, n) in styles {
+                            ui.selectable_value(&mut d.editor.cursor_style, s, n);
+                        }
+                    })
+                    .response,
+                t.l_cursor_style,
+            );
+        },
     );
     rows.row(
         ui,

@@ -18,8 +18,9 @@ pub mod theme;
 
 pub use keys::Keys;
 pub use settings::{
-    AI_LEVELS, AiSettings, Appearance, AutoSave, ComfortSettings, EditorSettings, ExplorerSettings,
-    FileNesting, FileSettings, LayoutSettings, Loaded, NeovimSettings, Paths, Settings,
+    AI_LEVELS, AiSettings, Appearance, AutoSave, ComfortSettings, CursorStyle, EditorSettings,
+    ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded, NeovimSettings, Paths,
+    Settings,
 };
 pub use state::{OpenFile, Session, State};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};

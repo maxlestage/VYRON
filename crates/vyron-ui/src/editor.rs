@@ -34,6 +34,8 @@ pub struct Options {
     pub highlight_current_line: bool,
     /// Make the caret blink.
     pub cursor_blink: bool,
+    /// The shape of the caret.
+    pub cursor_style: vyron_settings::CursorStyle,
     /// The whole file in small, on the right.
     pub minimap: bool,
     /// Lines at each level of indentation.
@@ -516,6 +518,23 @@ fn gutter_number(line: usize, caret: usize, relative: bool) -> usize {
         line.abs_diff(caret)
     } else {
         line + 1
+    }
+}
+
+/// The caret drawn in its shape, from the thin line at its place.
+fn caret_shape(line: Rect, style: vyron_settings::CursorStyle, char_w: f32) -> Rect {
+    use vyron_settings::CursorStyle;
+    let x = line.center().x;
+    match style {
+        CursorStyle::Line => line,
+        CursorStyle::Block => Rect::from_min_max(
+            pos2(x, line.min.y + 1.0),
+            pos2(x + char_w, line.max.y - 1.0),
+        ),
+        CursorStyle::Underline => Rect::from_min_max(
+            pos2(x, line.max.y - 3.0),
+            pos2(x + char_w, line.max.y - 1.0),
+        ),
     }
 }
 
@@ -2103,14 +2122,20 @@ pub fn show(
             } else {
                 target
             };
-            let shown = Rect::from_min_size(origin + at, caret.size());
+            let shape = |r: Rect| caret_shape(r, options.cursor_style, char_w);
+            let shown = shape(Rect::from_min_size(origin + at, caret.size()));
+            // A block lets the character under it be read.
+            let fill = match options.cursor_style {
+                vyron_settings::CursorStyle::Block => colors.caret.gamma_multiply(0.55),
+                _ => colors.caret,
+            };
             let now = ui.input(|i| i.time);
             let since = now - doc.view.last_activity;
             let on = !options.cursor_blink || since < 0.6 || (since * 1.6).fract() < 0.55;
             if focused && on {
-                painter.rect_filled(shown, 1.0, colors.caret);
+                painter.rect_filled(shown, 1.0, fill);
                 for other in &other_carets {
-                    painter.rect_filled(*other, 1.0, colors.caret);
+                    painter.rect_filled(shape(*other), 1.0, fill);
                 }
             } else if !focused {
                 painter.rect_stroke(
@@ -2941,6 +2966,19 @@ pub(crate) fn carets_out_of_folds(doc: &mut Document) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_caret_takes_its_shape() {
+        use vyron_settings::CursorStyle;
+        let line = Rect::from_min_max(pos2(9.0, 20.0), pos2(11.0, 40.0));
+        assert_eq!(caret_shape(line, CursorStyle::Line, 8.0), line);
+        let block = caret_shape(line, CursorStyle::Block, 8.0);
+        assert_eq!((block.min.x, block.max.x), (10.0, 18.0));
+        assert_eq!((block.min.y, block.max.y), (21.0, 39.0));
+        let under = caret_shape(line, CursorStyle::Underline, 8.0);
+        assert_eq!((under.min.y, under.max.y), (37.0, 39.0));
+        assert_eq!(under.width(), 8.0);
+    }
 
     #[test]
     fn the_line_height_stays_within_reason() {

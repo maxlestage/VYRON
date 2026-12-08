@@ -106,6 +106,8 @@ pub struct EditorSettings {
     pub highlight_current_line: bool,
     /// Whether the caret blinks.
     pub cursor_blink: bool,
+    /// The shape of the caret: a line, a block, a line under.
+    pub cursor_style: CursorStyle,
     /// The bar of the writing tools above a Markdown file.
     pub markdown_toolbar: bool,
     /// The whole file in small, on the right, with its sections.
@@ -186,6 +188,7 @@ impl Default for EditorSettings {
             line_height: 1.12,
             highlight_current_line: true,
             cursor_blink: true,
+            cursor_style: CursorStyle::Line,
             markdown_toolbar: true,
             minimap: true,
             indent_guides: true,
@@ -213,6 +216,19 @@ impl Default for EditorSettings {
             autocorrect: true,
         }
     }
+}
+
+/// The shape of the caret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorStyle {
+    /// A thin line between two characters.
+    #[default]
+    Line,
+    /// A block over the character after it.
+    Block,
+    /// A line under the character after it.
+    Underline,
 }
 
 /// When files are saved without being asked.
