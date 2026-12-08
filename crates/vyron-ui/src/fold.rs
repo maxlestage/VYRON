@@ -28,6 +28,53 @@ pub fn indentation(text: &str, tab_size: usize) -> Option<usize> {
     None
 }
 
+/// The guide of the block the caret is in: its column, and the first and
+/// last lines it runs along. A line that opens a block (the next line goes
+/// deeper) takes the guide of that block. `indent_of(l)` gives the
+/// indentation of line `l`, `None` when it is blank.
+pub fn active_guide(
+    indent_of: impl Fn(usize) -> Option<usize>,
+    lines: usize,
+    caret: usize,
+    tab: usize,
+) -> Option<(usize, usize, usize)> {
+    /// How far the block is looked for, each way.
+    const REACH: usize = 2_000;
+    let tab = tab.max(1);
+    if caret >= lines {
+        return None;
+    }
+    let own = indent_of(caret);
+    // A blank line takes the indentation of the line before.
+    let here = own.or_else(|| (0..caret).rev().take(REACH).find_map(&indent_of))?;
+    let next = (caret + 1..lines).take(REACH).find_map(&indent_of);
+    let (col, from) = match next {
+        Some(n) if own.is_some() && n > here => (here / tab * tab, caret + 1),
+        _ if here > 0 => ((here - 1) / tab * tab, caret),
+        _ => return None,
+    };
+    let deeper = |l: usize| indent_of(l).is_none_or(|i| i > col);
+    if !deeper(from) {
+        return None;
+    }
+    let mut top = from;
+    while top > 0 && from - top < REACH && deeper(top - 1) {
+        top -= 1;
+    }
+    let mut bottom = from;
+    while bottom + 1 < lines && bottom - from < REACH && deeper(bottom + 1) {
+        bottom += 1;
+    }
+    // Not along the blank lines at its ends.
+    while top < bottom && indent_of(top).is_none() {
+        top += 1;
+    }
+    while bottom > top && indent_of(bottom).is_none() {
+        bottom -= 1;
+    }
+    Some((col, top, bottom))
+}
+
 /// Whether a line opens a block that a bracket closes.
 fn opens(text: &str) -> bool {
     text.trim_end().ends_with(['{', '[', '('])
@@ -408,6 +455,30 @@ impl crate::workbench::Workbench {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn the_guide_of_the_caret_block() {
+        let text = [
+            "fn a() {",
+            "    if x {",
+            "        y();",
+            "",
+            "        z();",
+            "    }",
+            "}",
+        ];
+        let of = |l: usize| indentation(text[l], 4);
+        // In the `if`: the guide at column 4, along its two lines.
+        assert_eq!(active_guide(of, 7, 2, 4), Some((4, 2, 4)));
+        // On the line that opens the `if`: the same block.
+        assert_eq!(active_guide(of, 7, 1, 4), Some((4, 2, 4)));
+        // On the blank line inside it, too.
+        assert_eq!(active_guide(of, 7, 3, 4), Some((4, 2, 4)));
+        // On `fn a() {`: the block of the function.
+        assert_eq!(active_guide(of, 7, 0, 4), Some((0, 1, 5)));
+        // On the last `}`: no block.
+        assert_eq!(active_guide(of, 7, 6, 4), None);
+    }
     use super::*;
 
     const CODE: &str = "\

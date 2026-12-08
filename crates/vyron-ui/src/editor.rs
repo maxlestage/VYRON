@@ -1210,7 +1210,19 @@ pub fn show(
             .highlight
             .start_of(first.min(lines - 1), language, |i| rope.line(i));
         let guide = mix(colors.background, colors.text_muted, 0.2);
+        let guide_now = mix(colors.background, colors.text_muted, 0.6);
         let mut indent = 0;
+        // The guide of the block the caret is in, lit.
+        let active_guide = if options.indent_guides {
+            fold::active_guide(
+                |l| fold::indentation(&rope.line(l), tab),
+                lines,
+                caret_line,
+                tab,
+            )
+        } else {
+            None
+        };
 
         // The word under the caret, when nothing is selected, and the
         // brackets around it.
@@ -1356,8 +1368,12 @@ pub fn show(
                         break;
                     }
                     let x = (origin.x + (level * tab) as f32 * char_w).round() + 0.5;
+                    let lit = active_guide.is_some_and(|(col, top, bottom)| {
+                        col == level * tab && (top..=bottom).contains(&line)
+                    });
+                    let color = if lit { guide_now } else { guide };
                     painter
-                        .line_segment([pos2(x, y), pos2(x, y + height)], Stroke::new(1.0, guide));
+                        .line_segment([pos2(x, y), pos2(x, y + height)], Stroke::new(1.0, color));
                 }
             }
 

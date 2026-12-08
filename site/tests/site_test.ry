@@ -1262,3 +1262,9 @@ test "the line height is in the news, in three languages"
   assert(client.get("/en/").body.contains("Adjustable line height") "English")
   assert(client.get("/es/").body.contains("Altura de línea ajustable") "Spanish")
 end
+
+test "the lit block guide is in the news, in three languages"
+  assert(client.get("/").body.contains("Le guide du bloc") "French")
+  assert(client.get("/en/").body.contains("The block guide lit") "English")
+  assert(client.get("/es/").body.contains("La guía del bloque iluminada") "Spanish")
+end
