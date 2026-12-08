@@ -7623,3 +7623,27 @@ fn pictures_go_into_markdown() {
     );
     assert_eq!(h.state().documents().len(), 1, "not opened");
 }
+
+#[test]
+fn open_recent_brings_back_a_folder_by_its_name() {
+    let first = temp("recent-alpha");
+    let second = temp("recent-beta");
+    std::fs::create_dir_all(&first).unwrap();
+    std::fs::create_dir_all(&second).unwrap();
+    let mut h = harness(Options::default(), vec![Some(first.clone()), Some(second)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    assert!(h.state().recent_folders().contains(&first));
+    h.state_mut().run(CommandId::OpenRecent);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("alpha".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert!(!h.state().palette_is_open());
+    let tree = h.state().tree().expect("a project");
+    assert_eq!(tree.root(), first.as_path());
+}

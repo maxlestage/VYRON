@@ -1540,6 +1540,7 @@ impl Workbench {
                     self.say(Level::Info, text);
                 }
             }
+            CommandId::OpenRecent => self.open_palette(crate::palette::Mode::Recent),
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Clipboard);

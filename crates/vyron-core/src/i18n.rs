@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 249],
+    pub commands: [&'static str; 250],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -992,6 +992,8 @@ pub struct Strings {
     pub md_image_error: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
+    /// Hint of the palette of recent folders.
+    pub recent_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
     pub clipboard_empty: &'static str,
     /// How many lines a copy has.
@@ -5560,6 +5562,7 @@ pub static FR: Strings = Strings {
         "Nouveau fichier",
         "Ouvrir un fichier…",
         "Ouvrir un dossier…",
+        "Ouvrir un dossier récent…",
         "Enregistrer",
         "Enregistrer sous…",
         "Tout enregistrer",
@@ -6320,6 +6323,7 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     md_image_untitled: "Enregistrez d'abord le document : l'image sera rangée dans un dossier images à côté de lui.",
     md_image_error: "L'image n'a pas pu être enregistrée : {}",
     clipboard_hint: "Rechercher dans les dernières copies",
+    recent_hint: "Rechercher dans les dossiers récents",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
     clipboard_clear: "Effacer l'historique des copies",
@@ -8650,6 +8654,7 @@ pub static EN: Strings = Strings {
         "New File",
         "Open File…",
         "Open Folder…",
+        "Open Recent…",
         "Save",
         "Save As…",
         "Save All",
@@ -9410,6 +9415,7 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     md_image_untitled: "Save the document first: the picture goes in an images folder beside it.",
     md_image_error: "The picture could not be saved: {}",
     clipboard_hint: "Search the last copies",
+    recent_hint: "Search the recent folders",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
     clipboard_clear: "Clear the history of copies",
@@ -11740,6 +11746,7 @@ pub static ES: Strings = Strings {
         "Nuevo archivo",
         "Abrir archivo…",
         "Abrir carpeta…",
+        "Abrir una carpeta reciente…",
         "Guardar",
         "Guardar como…",
         "Guardar todo",
@@ -12500,6 +12507,7 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     md_image_untitled: "Guarda primero el documento: la imagen irá a una carpeta images junto a él.",
     md_image_error: "No se pudo guardar la imagen: {}",
     clipboard_hint: "Busca en las últimas copias",
+    recent_hint: "Busca en las carpetas recientes",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",
     clipboard_clear: "Borrar el historial de copias",

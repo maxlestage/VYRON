@@ -401,8 +401,12 @@ end
 
 test "every card of what is new leads to a place that exists on its page"
   ["fr" "en" "es"].each { |l|
-    contenu.contenu(l).nouveautes.each { |n|
-      assert(client.get(textes.lien(l n.chemin)).body.contains("id=\"{n.ancre}\"") "the place {n.ancre} on {n.chemin}")
+    nouveautes = contenu.contenu(l).nouveautes
+    nouveautes.map { |n| n.chemin }.uniq.each { |chemin|
+      page = client.get(textes.lien(l chemin)).body
+      nouveautes.filter { |n| n.chemin == chemin }.each { |n|
+        assert(page.contains("id=\"{n.ancre}\"") "the place {n.ancre} on {n.chemin}")
+      }
     }
   }
 end
@@ -1273,4 +1277,10 @@ test "the cursor style is in the news, in three languages"
   assert(client.get("/").body.contains("Forme du curseur") "French")
   assert(client.get("/en/").body.contains("Cursor style") "English")
   assert(client.get("/es/").body.contains("Forma del cursor") "Spanish")
+end
+
+test "the recent folders are in the news, in three languages"
+  assert(client.get("/").body.contains("Dossiers récents") "French")
+  assert(client.get("/en/").body.contains("Recent folders") "English")
+  assert(client.get("/es/").body.contains("Carpetas recientes") "Spanish")
 end

@@ -108,6 +108,8 @@ pub enum Mode {
     Stashes,
     /// The last copies, to paste one.
     Clipboard,
+    /// A folder opened before, to open again.
+    Recent,
     /// The file to compare the document with.
     CompareWith,
     /// Reopen or save with an encoding.

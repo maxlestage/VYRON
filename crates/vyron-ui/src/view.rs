@@ -315,6 +315,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::NewFile,
             CommandId::OpenFile,
             CommandId::OpenFolder,
+            CommandId::OpenRecent,
         ] {
             item(ui, wb, t, c);
         }
@@ -3744,6 +3745,8 @@ enum Choice {
     /// A copy of the history, to paste.
     Clip(usize),
     ClearClipboard,
+    /// A folder opened before.
+    Folder(PathBuf),
     /// An encoding: to read the file again in, or (true) to save it in.
     Encoding(vyron_filesystem::Encoding, bool),
     /// Line endings for the file.
@@ -4082,6 +4085,37 @@ fn palette_items(
             .collect();
             (items, None)
         }
+        Mode::Recent => {
+            let folders = wb.recent_folders().to_vec();
+            if folders.is_empty() {
+                return (Vec::new(), Some(t.welcome_no_recent.to_owned()));
+            }
+            let shown: Vec<(String, String, PathBuf)> = folders
+                .into_iter()
+                .map(|folder| {
+                    let name = folder
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| folder.display().to_string());
+                    let parent = folder
+                        .parent()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default();
+                    (name, parent, folder)
+                })
+                .collect();
+            let items = filter(&state.query, &shown, |(name, _, _)| name.as_str())
+                .into_iter()
+                .map(|(name, parent, folder)| Item {
+                    category: String::new(),
+                    name: name.clone(),
+                    detail: parent.clone(),
+                    keys: None,
+                    choice: Choice::Folder(folder.clone()),
+                })
+                .collect();
+            (items, None)
+        }
         Mode::Clipboard => {
             if wb.clipboard.is_empty() {
                 return (Vec::new(), Some(t.clipboard_empty.to_owned()));
@@ -4256,6 +4290,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Stash => t.git_stash_hint,
         Mode::Stashes => t.git_stashes_hint,
         Mode::Clipboard => t.clipboard_hint,
+        Mode::Recent => t.recent_hint,
         Mode::CompareWith => t.cmp_file_hint,
         Mode::EncodingAction => t.enc_action_hint,
         Mode::ReopenEncoding | Mode::SaveEncoding => t.enc_hint,
@@ -4490,6 +4525,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                 }
             }
             Choice::ClearClipboard => wb.clipboard.clear(),
+            Choice::Folder(folder) => wb.open_folder(folder),
             Choice::Encoding(e, false) => wb.reopen_with_encoding(e),
             Choice::Encoding(e, true) => wb.save_with_encoding(e),
             Choice::LineEnding(e) => wb.set_line_ending(e),

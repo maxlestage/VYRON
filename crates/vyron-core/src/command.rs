@@ -16,6 +16,8 @@ pub enum CommandId {
     OpenFile,
     /// Choose a folder and open it as the project.
     OpenFolder,
+    /// A folder opened before, chosen by its name.
+    OpenRecent,
     /// Save the active document.
     Save,
     /// Save the active document under another name.
@@ -543,10 +545,11 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 249] = [
+    pub const ALL: [CommandId; 250] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
+        CommandId::OpenRecent,
         CommandId::Save,
         CommandId::SaveAs,
         CommandId::SaveAll,
@@ -816,6 +819,7 @@ impl CommandId {
             CommandId::NewFile => "file.new",
             CommandId::OpenFile => "file.open",
             CommandId::OpenFolder => "file.open_folder",
+            CommandId::OpenRecent => "file.open_recent",
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",
             CommandId::SaveAll => "file.save_all",
@@ -1073,6 +1077,7 @@ impl CommandId {
             CommandId::NewFile => "Mod+N",
             CommandId::OpenFile => "Mod+O",
             CommandId::OpenFolder => "Mod+Shift+O",
+            CommandId::OpenRecent => "Mod+Shift+Alt+O",
             CommandId::Save => "Mod+S",
             CommandId::SaveAs => "Mod+Shift+S",
             CommandId::SaveAll => "Mod+Alt+S",

@@ -36,6 +36,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_start,
         commands: &[
             C::OpenFolder,
+            C::OpenRecent,
             C::CommandPalette,
             C::GoToFile,
             C::ShowExplorer,
