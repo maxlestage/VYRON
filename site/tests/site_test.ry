@@ -1501,3 +1501,9 @@ test "toggling quotes is in the news, in three languages"
   assert(client.get("/en/").body.contains("Toggle quotes") "English")
   assert(client.get("/es/").body.contains("Cambiar las comillas") "Spanish")
 end
+
+test "the link to the lines is in the news, in three languages"
+  assert(client.get("/").body.contains("Le lien des lignes") "French")
+  assert(client.get("/en/").body.contains("A link to the lines") "English")
+  assert(client.get("/es/").body.contains("El enlace de las líneas") "Spanish")
+end

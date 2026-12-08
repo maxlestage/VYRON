@@ -473,6 +473,12 @@ pub enum CommandId {
     GitStashes,
     /// Shows the commits of every branch as a graph.
     ShowGitHistory,
+    /// Copies a link to the lines of the caret on the site of the repository,
+    /// at the commit checked out.
+    CopyLineLink,
+    /// Opens the lines of the caret on the site of the repository, at the
+    /// commit checked out.
+    OpenLineLink,
     /// Compares the document being edited with what is saved on the disk.
     CompareWithSaved,
     /// Compares the last copy with the document being edited, or with its selection.
@@ -628,7 +634,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 282] = [
+    pub const ALL: [CommandId; 284] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -843,6 +849,8 @@ impl CommandId {
         CommandId::GitStash,
         CommandId::GitStashes,
         CommandId::ShowGitHistory,
+        CommandId::CopyLineLink,
+        CommandId::OpenLineLink,
         CommandId::CompareWithSaved,
         CommandId::CompareWithClipboard,
         CommandId::CompareWithFile,
@@ -1145,6 +1153,8 @@ impl CommandId {
             CommandId::GitStash => "git.stash",
             CommandId::GitStashes => "git.stashes",
             CommandId::ShowGitHistory => "git.history",
+            CommandId::CopyLineLink => "git.copy_line_link",
+            CommandId::OpenLineLink => "git.open_line_link",
             CommandId::CompareWithSaved => "file.compare_saved",
             CommandId::CompareWithClipboard => "file.compare_clipboard",
             CommandId::CompareWithFile => "file.compare_file",

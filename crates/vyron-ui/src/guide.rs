@@ -211,6 +211,8 @@ const TOPICS: &[Topic] = &[
             C::GitStash,
             C::GitStashes,
             C::ShowGitHistory,
+            C::CopyLineLink,
+            C::OpenLineLink,
         ],
     },
     Topic {

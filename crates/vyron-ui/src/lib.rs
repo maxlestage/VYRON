@@ -91,6 +91,7 @@ pub mod radar;
 mod read_only;
 mod recall;
 pub mod regex_lab;
+mod remote_link;
 pub mod repo_weight;
 mod rewrap;
 mod rich_copy;

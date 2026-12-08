@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 282],
+    pub commands: [&'static str; 284],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5432,6 +5432,22 @@ pub struct Strings {
     pub quotes_none: &'static str,
     /// The language has one kind of quote for strings.
     pub quotes_not_here: &'static str,
+    /// The link to the lines was copied: {} the link.
+    pub rl_copied: &'static str,
+    /// The lines were opened on the site: {} the link.
+    pub rl_opened: &'static str,
+    /// The document has no file.
+    pub rl_no_file: &'static str,
+    /// The file is in no Git repository.
+    pub rl_no_repo: &'static str,
+    /// The repository has no remote on a known site.
+    pub rl_no_remote: &'static str,
+    /// The repository has no commit yet.
+    pub rl_no_commit: &'static str,
+    /// The file differs from the commit of the link.
+    pub rl_changed: &'static str,
+    /// The commit of the link is on no remote branch.
+    pub rl_unpushed: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5941,6 +5957,8 @@ pub static FR: Strings = Strings {
         "Git : mettre de côté (stash)",
         "Git : changements mis de côté…",
         "Git : historique du dépôt",
+        "Git : copier le lien des lignes",
+        "Git : ouvrir les lignes sur le site du dépôt",
         "Comparer avec la version enregistrée",
         "Comparer avec le presse-papiers",
         "Comparer avec un fichier…",
@@ -8792,6 +8810,14 @@ Alt+Maj+glisser : sélection en colonne
     calc_nothing: "Aucun calcul ici : sélectionnez une expression comme 12*3+4, ou placez le curseur juste après.",
     quotes_none: "Pas de chaîne entre guillemets au curseur.",
     quotes_not_here: "Dans ce langage, les guillemets ne s'échangent pas : chacun a son sens.",
+    rl_copied: "Lien copié : {}",
+    rl_opened: "Ouvert dans le navigateur : {}",
+    rl_no_file: "Enregistrez d'abord le fichier : il n'a pas encore de lien.",
+    rl_no_repo: "Ce fichier n'est dans aucun dépôt Git.",
+    rl_no_remote: "Le dépôt n'a pas de dépôt distant sur un site connu (GitHub, GitLab, Bitbucket, Codeberg, Gitea).",
+    rl_no_commit: "Le dépôt n'a encore aucun commit.",
+    rl_changed: "Le fichier a changé depuis le dernier commit : les numéros de ligne peuvent différer sur le site.",
+    rl_unpushed: "Ce commit n'est pas encore poussé : la page n'existe peut-être pas encore.",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     l_word_count: "Compter les mots",
@@ -9149,6 +9175,8 @@ pub static EN: Strings = Strings {
         "Git: Stash Changes",
         "Git: Stashes…",
         "Git: Repository History",
+        "Git: Copy Link to Lines",
+        "Git: Open Lines on Remote",
         "Compare with Saved",
         "Compare with Clipboard",
         "Compare with File…",
@@ -12000,6 +12028,14 @@ Escape: back to one caret",
     calc_nothing: "No calculation here: select an expression such as 12*3+4, or put the caret just after it.",
     quotes_none: "No quoted string at the caret.",
     quotes_not_here: "In this language, quotes do not swap: each has its own meaning.",
+    rl_copied: "Link copied: {}",
+    rl_opened: "Opened in the browser: {}",
+    rl_no_file: "Save the file first: it has no link yet.",
+    rl_no_repo: "This file is in no Git repository.",
+    rl_no_remote: "The repository has no remote on a known site (GitHub, GitLab, Bitbucket, Codeberg, Gitea).",
+    rl_no_commit: "The repository has no commit yet.",
+    rl_changed: "The file changed since the last commit: line numbers may differ on the site.",
+    rl_unpushed: "This commit is not pushed yet: the page may not exist yet.",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     l_word_count: "Word count",
@@ -12357,6 +12393,8 @@ pub static ES: Strings = Strings {
         "Git: apartar los cambios (stash)",
         "Git: cambios apartados…",
         "Git: historial del repositorio",
+        "Git: copiar el enlace de las líneas",
+        "Git: abrir las líneas en el sitio del repositorio",
         "Comparar con lo guardado",
         "Comparar con el portapapeles",
         "Comparar con un archivo…",
@@ -15208,6 +15246,14 @@ Esc: volver a un solo cursor",
     calc_nothing: "Ningún cálculo aquí: selecciona una expresión como 12*3+4, o pon el cursor justo después.",
     quotes_none: "No hay ninguna cadena entre comillas en el cursor.",
     quotes_not_here: "En este lenguaje, las comillas no se intercambian: cada una tiene su sentido.",
+    rl_copied: "Enlace copiado: {}",
+    rl_opened: "Abierto en el navegador: {}",
+    rl_no_file: "Guarda primero el archivo: aún no tiene enlace.",
+    rl_no_repo: "Este archivo no está en ningún repositorio Git.",
+    rl_no_remote: "El repositorio no tiene remoto en un sitio conocido (GitHub, GitLab, Bitbucket, Codeberg, Gitea).",
+    rl_no_commit: "El repositorio aún no tiene ningún commit.",
+    rl_changed: "El archivo cambió desde el último commit: los números de línea pueden diferir en el sitio.",
+    rl_unpushed: "Este commit aún no se ha enviado: puede que la página aún no exista.",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     l_word_count: "Contar las palabras",

@@ -129,7 +129,7 @@ pub struct Output {
 }
 
 /// The commands of the menu of a right click in the editor.
-pub const MENU: [vyron_core::CommandId; 15] = {
+pub const MENU: [vyron_core::CommandId; 16] = {
     use vyron_core::CommandId as C;
     [
         C::GoToDefinition,
@@ -147,6 +147,7 @@ pub const MENU: [vyron_core::CommandId; 15] = {
         C::ShowAiTranslate,
         C::ProofreadWithAi,
         C::CopyWithColors,
+        C::CopyLineLink,
     ]
 };
 

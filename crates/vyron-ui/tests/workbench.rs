@@ -9205,3 +9205,60 @@ fn numbers_are_inserted_one_for_each_caret() {
     let text = h.state().active_document().unwrap().buffer.text();
     assert_eq!(text, "a1\nb2\nc3");
 }
+
+#[test]
+fn a_link_to_the_lines_names_the_commit() {
+    let dir = temp("line-link");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {\n    run();\n}\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "first"]).unwrap();
+    let head = git(&["rev-parse", "HEAD"]).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    h.run();
+    let said =
+        |h: &Harness<'static, Workbench>| h.state().message().expect("a message").text.clone();
+
+    // No remote yet: it says so.
+    h.state_mut().run(CommandId::CopyLineLink);
+    h.run();
+    assert!(said(&h).contains("no remote"), "{}", said(&h));
+
+    git(&["remote", "add", "origin", "git@github.com:nora/app.git"]).unwrap();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.state_mut().run(CommandId::CopyLineLink);
+    h.run();
+    let text = said(&h);
+    let url = format!("https://github.com/nora/app/blob/{head}/src/main.rs#L2");
+    assert!(text.contains(&url), "{text}");
+    assert!(text.contains("not pushed"), "no remote branch: {text}");
+    assert!(!text.contains("changed since"), "{text}");
+    // Two lines selected, and the file changed.
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.key_press(Key::Home);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run();
+    h.state_mut().run(CommandId::CopyLineLink);
+    h.run();
+    let text = said(&h);
+    assert!(text.contains("#L2-L3"), "{text}");
+    assert!(text.contains("changed since"), "{text}");
+}

@@ -325,6 +325,39 @@ impl Web {
         }
     }
 
+    /// The page of lines `first..=last` (from 1) of a file at a commit,
+    /// the path relative to the root of the repository.
+    pub fn lines(&self, commit: &str, path: &str, first: usize, last: usize) -> String {
+        let path: String = path
+            .split(['/', '\\'])
+            .filter(|p| !p.is_empty())
+            .map(encode_segment)
+            .collect::<Vec<_>>()
+            .join("/");
+        let host = self.base.split('/').nth(2).unwrap_or_default();
+        let range = |sep: &str, again: &str| {
+            if first == last {
+                format!("{first}")
+            } else {
+                format!("{first}{sep}{again}{last}")
+            }
+        };
+        if self.gitlab {
+            format!("{}/-/blob/{commit}/{path}#L{}", self.base, range("-", ""))
+        } else if host.contains("bitbucket") {
+            format!("{}/src/{commit}/{path}#lines-{}", self.base, range(":", ""))
+        } else if host.contains("github") {
+            format!("{}/blob/{commit}/{path}#L{}", self.base, range("-", "L"))
+        } else {
+            // Gitea, Forgejo and Codeberg.
+            format!(
+                "{}/src/commit/{commit}/{path}#L{}",
+                self.base,
+                range("-", "L")
+            )
+        }
+    }
+
     /// The page of an issue or a pull request.
     pub fn issue(&self, n: u32) -> String {
         if self.gitlab {
@@ -333,6 +366,20 @@ impl Web {
             format!("{}/issues/{n}", self.base)
         }
     }
+}
+
+/// A part of a path as it goes in an address: letters, digits and
+/// `-._~` as they are, the rest in `%XX`.
+fn encode_segment(part: &str) -> String {
+    let mut out = String::with_capacity(part.len());
+    for b in part.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 /// What the Markdown holds.
@@ -530,6 +577,34 @@ mod tests {
         let ssh = Web::of("ssh://git@codeberg.org:22/me/app").unwrap();
         assert_eq!(ssh.base, "https://codeberg.org/me/app");
         assert_eq!(Web::of("/srv/git/app"), None);
+    }
+
+    #[test]
+    fn links_to_lines_on_each_forge() {
+        let gh = Web::of("git@github.com:owner/app.git").unwrap();
+        assert_eq!(
+            gh.lines("abc", "src/main.rs", 12, 12),
+            "https://github.com/owner/app/blob/abc/src/main.rs#L12"
+        );
+        assert_eq!(
+            gh.lines("abc", "docs/Nora Petit é.md", 3, 7),
+            "https://github.com/owner/app/blob/abc/docs/Nora%20Petit%20%C3%A9.md#L3-L7"
+        );
+        let gl = Web::of("https://gitlab.com/group/app.git").unwrap();
+        assert_eq!(
+            gl.lines("abc", "a.rs", 3, 7),
+            "https://gitlab.com/group/app/-/blob/abc/a.rs#L3-7"
+        );
+        let bb = Web::of("git@bitbucket.org:team/app.git").unwrap();
+        assert_eq!(
+            bb.lines("abc", "a.rs", 3, 7),
+            "https://bitbucket.org/team/app/src/abc/a.rs#lines-3:7"
+        );
+        let cb = Web::of("https://codeberg.org/me/app").unwrap();
+        assert_eq!(
+            cb.lines("abc", "a.rs", 3, 7),
+            "https://codeberg.org/me/app/src/commit/abc/a.rs#L3-L7"
+        );
     }
 
     #[test]

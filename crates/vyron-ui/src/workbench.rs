@@ -1771,6 +1771,8 @@ impl Workbench {
             }
             CommandId::OpenRecent => self.open_palette(crate::palette::Mode::Recent),
             CommandId::CopyWithColors => crate::rich_copy::copy(self),
+            CommandId::CopyLineLink => self.copy_line_link(),
+            CommandId::OpenLineLink => self.open_line_link(),
             CommandId::EncodeSelection => self.encode_selection_pick(),
             CommandId::DecodeSelection => self.decode_selection(),
             CommandId::InsertValue => self.insert_value_pick(),
