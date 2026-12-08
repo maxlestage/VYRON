@@ -466,6 +466,8 @@ pub enum CommandId {
     KillTerminal,
     /// Empties the screen and the history of the terminal shown.
     ClearTerminal,
+    /// Gives the terminal shown a name of its own.
+    RenameTerminal,
     /// Sends the selected text, or the line of the caret, to the terminal and runs it.
     RunSelectionInTerminal,
     /// Lists the tasks of the project (build, test, run…) to run one in the terminal.
@@ -588,7 +590,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 266] = [
+    pub const ALL: [CommandId; 267] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -802,6 +804,7 @@ impl CommandId {
         CommandId::NewTerminal,
         CommandId::KillTerminal,
         CommandId::ClearTerminal,
+        CommandId::RenameTerminal,
         CommandId::RunSelectionInTerminal,
         CommandId::RunTask,
         CommandId::RunBuildTask,
@@ -1088,6 +1091,7 @@ impl CommandId {
             CommandId::NewTerminal => "terminal.new",
             CommandId::KillTerminal => "terminal.kill",
             CommandId::ClearTerminal => "terminal.clear",
+            CommandId::RenameTerminal => "terminal.rename",
             CommandId::RunSelectionInTerminal => "terminal.run_selection",
             CommandId::RunTask => "tasks.run",
             CommandId::RunBuildTask => "tasks.build",

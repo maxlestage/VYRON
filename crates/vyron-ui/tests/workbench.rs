@@ -8222,3 +8222,44 @@ fn the_terminal_finds_text_in_its_output() {
     h.run();
     assert_eq!(h.state().terminal_focus(), (true, false));
 }
+
+#[test]
+#[cfg(unix)]
+fn terminals_get_a_name_and_change_places() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.run();
+    let (names, shown) = h.state().terminals();
+    assert_eq!((names.len(), shown), (3, 2));
+    // The one shown is named in its place; Enter keeps the name.
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("serveur".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().terminals().0[2], "serveur");
+    h.get_by_label_contains("serveur");
+    // Escape leaves the name as it was.
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("autre".into()));
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().terminals().0[2], "serveur");
+    // Moved to the front, it stays the one shown.
+    h.state_mut().terminal_move(2, 0);
+    let (names, shown) = h.state().terminals();
+    assert_eq!((names[0].as_str(), shown), ("serveur", 0));
+    // An empty name gives back the shell's.
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.key_press(Key::Backspace);
+    h.key_press(Key::Enter);
+    h.run();
+    assert_ne!(h.state().terminals().0[0], "serveur");
+}

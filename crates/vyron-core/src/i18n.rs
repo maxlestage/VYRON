@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 266],
+    pub commands: [&'static str; 267],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -568,6 +568,12 @@ pub struct Strings {
     pub term_find: &'static str,
     /// The field of the search bar of the terminal.
     pub term_find_hint: &'static str,
+    /// Placeholder of the field naming a terminal.
+    pub term_rename_hint: &'static str,
+    /// Tip of a terminal tab.
+    pub term_tab_hint: &'static str,
+    /// Menu of a terminal tab: close all the others.
+    pub term_close_others: &'static str,
     /// Button: empties the screen.
     pub term_clear: &'static str,
     /// Button: shows the help of the terminal.
@@ -5828,6 +5834,7 @@ pub static FR: Strings = Strings {
         "Nouveau terminal",
         "Fermer le terminal",
         "Effacer le terminal",
+        "Renommer le terminal",
         "Lancer la sélection dans le terminal",
         "Lancer une tâche…",
         "Lancer la compilation",
@@ -6175,6 +6182,9 @@ pub static FR: Strings = Strings {
     term_kill: "Fermer ce terminal (arrête son shell)",
     term_find: "Rechercher dans le terminal",
     term_find_hint: "Rechercher dans la sortie",
+    term_rename_hint: "Nom du terminal (vide : celui du shell)",
+    term_tab_hint: "Double clic pour le renommer, glisser pour le déplacer, clic droit pour plus",
+    term_close_others: "Fermer les autres terminaux",
     term_clear: "Effacer l'écran et l'historique",
     term_help_button: "Comment utiliser le terminal",
     term_help_title: "Le terminal en bref",
@@ -8964,6 +8974,7 @@ pub static EN: Strings = Strings {
         "New Terminal",
         "Close Terminal",
         "Clear Terminal",
+        "Rename Terminal",
         "Run Selection in Terminal",
         "Run Task…",
         "Run Build Task",
@@ -9311,6 +9322,9 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     term_kill: "Close this terminal (stops its shell)",
     term_find: "Find in the terminal",
     term_find_hint: "Find in the output",
+    term_rename_hint: "Name of the terminal (empty: the shell's)",
+    term_tab_hint: "Double click to rename it, drag to move it, right click for more",
+    term_close_others: "Close the Other Terminals",
     term_clear: "Clear the screen and the history",
     term_help_button: "How to use the terminal",
     term_help_title: "The terminal in short",
@@ -12100,6 +12114,7 @@ pub static ES: Strings = Strings {
         "Nuevo terminal",
         "Cerrar el terminal",
         "Borrar el terminal",
+        "Cambiar el nombre del terminal",
         "Ejecutar la selección en el terminal",
         "Ejecutar una tarea…",
         "Ejecutar la compilación",
@@ -12447,6 +12462,9 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     term_kill: "Cerrar este terminal (detiene su shell)",
     term_find: "Buscar en el terminal",
     term_find_hint: "Buscar en la salida",
+    term_rename_hint: "Nombre del terminal (vacío: el del shell)",
+    term_tab_hint: "Doble clic para cambiarle el nombre, arrastra para moverlo, clic derecho para más",
+    term_close_others: "Cerrar los demás terminales",
     term_clear: "Borrar la pantalla y el historial",
     term_help_button: "Cómo usar el terminal",
     term_help_title: "El terminal en breve",

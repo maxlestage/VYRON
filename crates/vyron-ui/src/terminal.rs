@@ -48,6 +48,8 @@ pub(crate) struct Tab {
     pub pending: Vec<String>,
     /// The task it runs, as shown: `cargo: build`.
     pub task: Option<String>,
+    /// The name it was given.
+    pub label: Option<String>,
 }
 
 impl Tab {
@@ -60,12 +62,16 @@ impl Tab {
             bell: f64::NEG_INFINITY,
             pending: Vec::new(),
             task: None,
+            label: None,
         }
     }
 
-    /// The name of the tab: its task, the title of the program, or the
-    /// shell's.
+    /// The name of the tab: the one it was given, its task, the title of
+    /// the program, or the shell's.
     pub(crate) fn name(&self) -> String {
+        if let Some(label) = &self.label {
+            return label.clone();
+        }
         if let Some(task) = &self.task {
             return task.clone();
         }
@@ -115,7 +121,14 @@ pub(crate) struct TerminalState {
     held: Option<u8>,
     /// The search in the text of the terminal, when its bar is open.
     pub find: Option<TermFind>,
+    /// The tab being named, and the name typed so far.
+    pub renaming: Option<(usize, String)>,
+    /// Give the field of the name the keyboard at the next frame.
+    rename_focus: bool,
 }
+
+/// A terminal tab being dragged to another place.
+struct TabDrag(usize);
 
 /// What a search was made from: the text, then the case and regex options.
 type SearchKey = (String, bool, bool);
@@ -250,14 +263,66 @@ impl Workbench {
         self.terminal.focus = true;
     }
 
-    /// `Ctrl+\``: to the terminal, or back to the code when it already
-    /// has the keyboard.
     /// Opens the search bar of the terminal, or gives it the keyboard.
     pub(crate) fn terminal_find(&mut self) {
         let find = self.terminal.find.get_or_insert_with(TermFind::default);
         find.focus = true;
     }
 
+    /// Starts naming a terminal tab, in its place in the head of the panel.
+    pub(crate) fn terminal_rename(&mut self, index: usize) {
+        let t = &mut self.terminal;
+        let Some(tab) = t.tabs.get(index) else {
+            return;
+        };
+        t.renaming = Some((index, tab.name()));
+        t.rename_focus = true;
+        t.focus = false;
+    }
+
+    /// Gives a terminal tab its name; an empty one gives back the name of
+    /// its program.
+    pub(crate) fn terminal_set_name(&mut self, index: usize, name: &str) {
+        if let Some(tab) = self.terminal.tabs.get_mut(index) {
+            let name = name.trim();
+            tab.label = (!name.is_empty()).then(|| name.to_owned());
+        }
+    }
+
+    /// Moves a terminal tab to another place, the one shown staying shown.
+    pub fn terminal_move(&mut self, from: usize, to: usize) {
+        let t = &mut self.terminal;
+        if from == to || from >= t.tabs.len() || to >= t.tabs.len() {
+            return;
+        }
+        let shown = t.active;
+        let tab = t.tabs.remove(from);
+        t.tabs.insert(to, tab);
+        t.active = if shown == from {
+            to
+        } else if from < shown && shown <= to {
+            shown - 1
+        } else if to <= shown && shown < from {
+            shown + 1
+        } else {
+            shown
+        };
+    }
+
+    /// Closes every terminal but one.
+    pub(crate) fn terminal_close_others(&mut self, keep: usize) {
+        if keep >= self.terminal.tabs.len() {
+            return;
+        }
+        let tab = self.terminal.tabs.swap_remove(keep);
+        self.terminal.tabs = vec![tab];
+        self.terminal.active = 0;
+        self.terminal.renaming = None;
+        self.terminal.focus = true;
+    }
+
+    /// `Ctrl+\``: to the terminal, or back to the code when it already
+    /// has the keyboard.
     pub(crate) fn terminal_toggle(&mut self) {
         let shown = self.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
         if shown && self.terminal.focused {
@@ -275,6 +340,7 @@ impl Workbench {
         }
         self.terminal.tabs.remove(index);
         let t = &mut self.terminal;
+        t.renaming = None;
         if t.active >= t.tabs.len() {
             t.active = t.tabs.len().saturating_sub(1);
         } else if t.active > index {
@@ -412,13 +478,21 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     if icon_button(ui, icons::ADD, t.term_new, 24.0, false, colors).clicked() {
         wb.terminal_new();
     }
-    if wb.terminal.tabs.len() < 2 {
+    let named = wb.terminal.tabs.iter().any(|tab| tab.label.is_some());
+    if wb.terminal.tabs.len() < 2 && !named && wb.terminal.renaming.is_none() {
         return;
     }
     ui.add_space(6.0);
     let now = ui.input(|i| i.time);
     let mut close = None;
+    let mut others = None;
+    let mut rename = None;
+    let mut moved = None;
     for i in (0..wb.terminal.tabs.len()).rev() {
+        if wb.terminal.renaming.as_ref().is_some_and(|(r, _)| *r == i) {
+            name_field(wb, ui, i, t, colors);
+            continue;
+        }
         let tab = &wb.terminal.tabs[i];
         let active = i == wb.terminal.active;
         let ringing = now - tab.bell < 0.4;
@@ -439,41 +513,149 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         } else {
             colors.text_muted
         };
-        let r = Frame::new()
+        let frame = Frame::new()
             .fill(fill)
             .corner_radius(6)
             .inner_margin(Margin::symmetric(6, 2))
             .show(ui, |ui| {
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    let label = RichText::new(format!("{}  {name}", icons::TERMINAL))
-                        .size(12.0)
-                        .color(text_color);
-                    let label = if ended { label.strikethrough() } else { label };
-                    let r = ui.add(egui::Label::new(label).sense(Sense::click()));
-                    let x = ui.add(
-                        egui::Label::new(RichText::new(icons::CLOSE).size(11.0).color(text_color))
-                            .sense(Sense::click()),
-                    );
-                    if x.on_hover_text(t.term_kill).clicked() {
-                        close = Some(i);
-                    }
-                    r
-                })
-                .inner
-            })
-            .inner;
+                // From right to left, as the head of the panel: the cross,
+                // then the name.
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let x = ui.add(
+                    egui::Label::new(RichText::new(icons::CLOSE).size(11.0).color(text_color))
+                        .sense(Sense::click()),
+                );
+                if x.on_hover_text(t.term_kill).clicked() {
+                    close = Some(i);
+                }
+                let label = RichText::new(format!("{}  {name}", icons::TERMINAL))
+                    .size(12.0)
+                    .color(text_color);
+                let label = if ended { label.strikethrough() } else { label };
+                ui.add(
+                    egui::Label::new(label)
+                        .extend()
+                        .sense(Sense::click_and_drag()),
+                )
+            });
+        let r = frame.inner;
+        r.dnd_set_drag_payload(TabDrag(i));
+        if let Some(held) = frame.response.dnd_hover_payload::<TabDrag>()
+            && held.0 != i
+        {
+            let rect = frame.response.rect;
+            let x = if held.0 > i {
+                rect.left()
+            } else {
+                rect.right()
+            };
+            ui.painter()
+                .vline(x, rect.y_range(), Stroke::new(2.0, colors.accent));
+        }
+        if let Some(dropped) = frame.response.dnd_release_payload::<TabDrag>() {
+            moved = Some((dropped.0, i));
+        }
+        let r = r.on_hover_text(t.term_tab_hint);
         if r.clicked() {
             wb.terminal.active = i;
             wb.terminal.focus = true;
         }
+        if r.double_clicked() {
+            rename = Some(i);
+        }
         if r.middle_clicked() {
             close = Some(i);
         }
+        r.context_menu(|ui| {
+            let rename_label = t.command(vyron_core::CommandId::RenameTerminal);
+            if ui.button(format!("{rename_label}…")).clicked() {
+                rename = Some(i);
+            }
+            ui.separator();
+            if ui.button(t.term_kill).clicked() {
+                close = Some(i);
+            }
+            let alone = wb.terminal.tabs.len() < 2;
+            if ui
+                .add_enabled(!alone, egui::Button::new(t.term_close_others))
+                .clicked()
+            {
+                others = Some(i);
+            }
+        });
     }
-    if let Some(i) = close {
+    if let Some((from, to)) = moved {
+        wb.terminal_move(from, to);
+    } else if let Some(i) = rename {
+        wb.terminal_rename(i);
+    } else if let Some(i) = others {
+        wb.terminal_close_others(i);
+    } else if let Some(i) = close {
         wb.terminal_close(i);
     }
+}
+
+/// The field naming a terminal tab, in its place: `Enter` or a click
+/// elsewhere keeps the name, `Escape` leaves it as it was.
+fn name_field(wb: &mut Workbench, ui: &mut Ui, index: usize, t: &Strings, colors: &Palette) {
+    let Some((_, text)) = wb.terminal.renaming.as_mut() else {
+        return;
+    };
+    let id = Id::unique("vyron-terminal-name");
+    let (enter, escape) = if ui.memory(|m| m.has_focus(id)) {
+        ui.input_mut(|i| {
+            (
+                i.consume_key(Modifiers::NONE, Key::Enter),
+                i.consume_key(Modifiers::NONE, Key::Escape),
+            )
+        })
+    } else {
+        (false, false)
+    };
+    let r = ui.add(
+        egui::TextEdit::singleline(text)
+            .id(id)
+            .desired_width(150.0)
+            .font(FontId::proportional(12.0))
+            .hint_text(t.term_rename_hint)
+            .background_color(mix(colors.surface_alt, colors.accent, 0.08)),
+    );
+    if r.has_focus() {
+        // Escape is the field's: egui would take the keyboard away.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                id,
+                EventFilter {
+                    tab: false,
+                    horizontal_arrows: true,
+                    vertical_arrows: false,
+                    escape: true,
+                },
+            )
+        });
+    }
+    if std::mem::take(&mut wb.terminal.rename_focus) {
+        r.request_focus();
+        if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
+            let all = egui::text::CCursorRange::two(
+                egui::text::CCursor::new(0),
+                egui::text::CCursor::new(text.chars().count()),
+            );
+            state.cursor.set_char_range(Some(all));
+            state.store(ui.ctx(), id);
+        }
+        return;
+    }
+    if escape {
+        wb.terminal.renaming = None;
+    } else if enter || r.lost_focus() {
+        let name = text.clone();
+        wb.terminal.renaming = None;
+        wb.terminal_set_name(index, &name);
+    } else {
+        return;
+    }
+    wb.terminal.focus = true;
 }
 
 // ── Body ───────────────────────────────────────────────────────────────

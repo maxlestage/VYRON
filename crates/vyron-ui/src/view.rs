@@ -4805,7 +4805,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
     let elsewhere = matches!(
         chosen,
         Some(Choice::Command(
-            CommandId::AskAssistant | CommandId::AskAgent
+            CommandId::AskAssistant | CommandId::AskAgent | CommandId::RenameTerminal
         ))
     );
     if let Some(choice) = chosen {

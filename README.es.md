@@ -135,6 +135,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - `Ctrl+C` copia la selección, o detiene el programa cuando no hay nada seleccionado; `Ctrl+V` pega. Doble clic: una palabra; triple clic: la línea. La rueda o `Mayús+Re Pág` suben por el historial (10 000 líneas); un botón vuelve abajo.
 - **`Ctrl+F` busca en la salida** y en todo el historial: cada resultado resaltado, su número, mayúsculas y expresiones regulares como opción; `Intro` sube al anterior, `Mayús+Intro` baja, `Esc` devuelve las teclas al shell.
 - **`Ctrl+clic`** en `src/main.rs:12:5` en la salida de un compilador abre el archivo en esa línea; en una dirección, el navegador.
+- **Pestañas a tu gusto**: un doble clic en una pestaña de terminal le pone nombre (`servidor`, `logs`…; un nombre vacío devuelve el del programa), arrastrarla la mueve, un clic derecho ofrece *Cambiar el nombre*, *Cerrar* y *Cerrar los demás terminales*.
 - *Ejecutar la selección en el terminal* envía las líneas elegidas en el editor. Cuando el shell termina, `Intro` inicia otro. El botón `?` lo resume todo.
 
 ### Las tareas

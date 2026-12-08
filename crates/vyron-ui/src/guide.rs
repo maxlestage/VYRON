@@ -463,6 +463,7 @@ const TOPICS: &[Topic] = &[
             C::RunBuildTask,
             C::RerunLastTask,
             C::ClearTerminal,
+            C::RenameTerminal,
             C::KillTerminal,
         ],
     },

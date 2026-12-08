@@ -1785,6 +1785,10 @@ impl Workbench {
                 self.terminal_close(i);
             }
             CommandId::ClearTerminal => self.terminal_clear(),
+            CommandId::RenameTerminal => {
+                self.show_terminal();
+                self.terminal_rename(self.terminal.active);
+            }
             CommandId::RunSelectionInTerminal => self.terminal_run_selection(),
             CommandId::RunTask => self.open_tasks(),
             CommandId::RunBuildTask => self.run_task_of(vyron_filesystem::tasks::Group::Build),

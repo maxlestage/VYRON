@@ -1374,3 +1374,9 @@ test "finding in the terminal is in the news, in three languages"
   assert(client.get("/en/").body.contains("Find in the terminal") "English")
   assert(client.get("/es/").body.contains("Buscar en el terminal") "Spanish")
 end
+
+test "naming terminals is in the news, in three languages"
+  assert(client.get("/").body.contains("Nommer ses terminaux") "French")
+  assert(client.get("/en/").body.contains("Name your terminals") "English")
+  assert(client.get("/es/").body.contains("Pon nombre a tus terminales") "Spanish")
+end
