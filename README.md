@@ -155,6 +155,7 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Tabs of their own**: a double click on a terminal tab names it (`server`, `logs`…; an empty name gives back the program's), a drag moves it, a right click offers *Rename*, *Close* and *Close the Other Terminals*.
 - **Split** (`Ctrl+Shift+5`, or the button in the head of the panel): a second shell beside the first, in the same folder, each at the width of its half. A click on a side gives it the keyboard; the other stays in sight, a little dimmed. Again, and the two go back into tabs.
 - **Your shell, or another**: the arrow beside `+` lists the shells installed (bash, zsh, fish, Nushell, PowerShell, Command Prompt, Git Bash, WSL…) and opens a terminal with the one chosen; *Default Shell*, in the same menu or the preferences (Terminal, `terminal.shell` and `terminal.args`), sets the one of new terminals.
+- **Found again**: at the next launch, each folder gets back its terminals — their names, folders and shells, the one shown and the split — with a new shell started in each as it is shown (the terminals of tasks are not kept). *Pick up where you left off*, in the preferences, turns it off with the rest.
 - *Run Selection in Terminal* sends the lines chosen in the editor. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
 
 ### Tasks

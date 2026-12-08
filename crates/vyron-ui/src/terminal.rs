@@ -284,6 +284,64 @@ impl Workbench {
         })
     }
 
+    /// The terminals to find again at the next launch; not those of tasks,
+    /// run again on demand.
+    pub(crate) fn terminal_session(&self) -> Vec<vyron_settings::OpenTerminal> {
+        let t = &self.terminal;
+        let default = self.default_shell();
+        t.tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, tab)| tab.task.is_none())
+            .map(|(i, tab)| {
+                let shell = tab.shell.as_ref().filter(|s| Some(*s) != default.as_ref());
+                vyron_settings::OpenTerminal {
+                    directory: tab.directory.clone(),
+                    name: tab.label.clone(),
+                    shell: shell.map(|s| s.program.clone()),
+                    args: shell.map(|s| s.args.clone()).unwrap_or_default(),
+                    shown: i == t.active,
+                    beside: t.split == Some(i),
+                }
+            })
+            .collect()
+    }
+
+    /// Opens again the terminals of a session, when there are none: their
+    /// shells start once they are shown.
+    pub(crate) fn restore_terminals(&mut self, saved: &[vyron_settings::OpenTerminal]) {
+        if saved.is_empty() || !self.terminal.tabs.is_empty() {
+            return;
+        }
+        let default = self.default_shell();
+        for open in saved {
+            let mut tab = Tab::new(open.directory.clone().filter(|d| d.is_dir()));
+            tab.label = open.name.clone();
+            tab.shell = match &open.shell {
+                Some(program) => Some(Shell {
+                    name: installed_shells()
+                        .iter()
+                        .find(|s| s.program == *program)
+                        .map_or_else(|| shells::program_name(program), |s| s.name.clone()),
+                    program: program.clone(),
+                    args: open.args.clone(),
+                }),
+                None => default.clone(),
+            };
+            self.terminal.tabs.push(tab);
+        }
+        let t = &mut self.terminal;
+        t.active = saved.iter().position(|o| o.shown).unwrap_or(0);
+        t.shown = t.active;
+        t.split = saved
+            .iter()
+            .position(|o| o.beside)
+            .filter(|&i| i != t.active);
+        t.closed = false;
+        // The panel shows them, if it is open.
+        self.bottom = BottomView::Terminal;
+    }
+
     /// Opens a terminal with another shell than the usual.
     pub(crate) fn terminal_new_with(&mut self, shell: Shell) {
         let folder = self.terminal_folder();

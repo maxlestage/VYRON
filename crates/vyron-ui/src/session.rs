@@ -41,6 +41,7 @@ impl Workbench {
             folder: self.tree.as_ref().map(|t| t.root().to_path_buf()),
             files,
             active,
+            terminals: self.terminal_session(),
         }
     }
 
@@ -71,6 +72,7 @@ impl Workbench {
         let Some(session) = self.state.session(folder).cloned() else {
             return;
         };
+        self.restore_terminals(&session.terminals);
         let mut restoring = Restoring::default();
         let mut paths = Vec::new();
         for (i, file) in session.files.iter().enumerate() {

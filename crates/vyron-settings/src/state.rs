@@ -34,6 +34,34 @@ pub struct Session {
     pub files: Vec<OpenFile>,
     /// Which of them was shown.
     pub active: Option<usize>,
+    /// The terminals, in the order of their tabs; their shells start again
+    /// when they are shown.
+    #[serde(rename = "terminal", skip_serializing_if = "Vec::is_empty")]
+    pub terminals: Vec<OpenTerminal>,
+}
+
+/// A terminal of a session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenTerminal {
+    /// The folder its shell started in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub directory: Option<PathBuf>,
+    /// The name it was given.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its shell, when not the one of new terminals.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    /// The arguments of that shell.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub args: Vec<String>,
+    /// It was the one shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub shown: bool,
+    /// It was shown beside the other, the terminal split.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub beside: bool,
 }
 
 /// A file of a session, and where its caret was.
@@ -138,16 +166,19 @@ mod tests {
             folder: Some(PathBuf::from("/a")),
             files: vec![file("/a/x.rs", 3), file("/a/y.rs", 0)],
             active: Some(1),
+            ..Session::default()
         });
         s.remember_session(Session {
             folder: None,
             files: vec![file("/notes.txt", 9)],
             active: Some(0),
+            ..Session::default()
         });
         s.remember_session(Session {
             folder: Some(PathBuf::from("/a")),
             files: vec![file("/a/z.rs", 1)],
             active: Some(0),
+            ..Session::default()
         });
         assert_eq!(s.sessions.len(), 2, "one per folder");
         assert_eq!(s.session(Some(Path::new("/a"))).unwrap().files[0].line, 1);
@@ -194,6 +225,20 @@ mod tests {
                 pinned: true,
             }],
             active: Some(0),
+            terminals: vec![
+                OpenTerminal {
+                    directory: Some(PathBuf::from("/home/me/project/web")),
+                    name: Some("serveur".into()),
+                    shown: true,
+                    ..OpenTerminal::default()
+                },
+                OpenTerminal {
+                    shell: Some("/usr/bin/fish".into()),
+                    args: vec!["-l".into()],
+                    beside: true,
+                    ..OpenTerminal::default()
+                },
+            ],
         });
         s.remember_session(Session::default());
         s.save(&path).unwrap();

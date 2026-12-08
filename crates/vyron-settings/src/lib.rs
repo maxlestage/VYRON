@@ -22,5 +22,5 @@ pub use settings::{
     ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded, NeovimSettings, Paths,
     Settings, TerminalSettings,
 };
-pub use state::{OpenFile, Session, State};
+pub use state::{OpenFile, OpenTerminal, Session, State};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};

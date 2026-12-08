@@ -138,6 +138,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **Pestañas a tu gusto**: un doble clic en una pestaña de terminal le pone nombre (`servidor`, `logs`…; un nombre vacío devuelve el del programa), arrastrarla la mueve, un clic derecho ofrece *Cambiar el nombre*, *Cerrar* y *Cerrar los demás terminales*.
 - **Dividir** (`Ctrl+Mayús+5`, o el botón de la cabecera del panel): un segundo shell al lado del primero, en la misma carpeta, cada uno al ancho de su mitad. Un clic en un lado le da el teclado; el otro sigue a la vista, algo atenuado. Otra vez, y los dos vuelven a ser pestañas.
 - **Tu shell, u otro**: la flecha junto al `+` lista los shells instalados (bash, zsh, fish, Nushell, PowerShell, Símbolo del sistema, Git Bash, WSL…) y abre un terminal con el elegido; *Shell por defecto*, en el mismo menú o en las preferencias (Terminal, `terminal.shell` y `terminal.args`), fija el de los nuevos terminales.
+- **Recuperados**: en el siguiente arranque, cada carpeta recupera sus terminales — sus nombres, carpetas y shells, el que se mostraba y la división — con un shell nuevo en cada uno al mostrarse (los terminales de las tareas no se guardan). *Continuar donde lo dejaste*, en las preferencias, lo desactiva con el resto.
 - *Ejecutar la selección en el terminal* envía las líneas elegidas en el editor. Cuando el shell termina, `Intro` inicia otro. El botón `?` lo resume todo.
 
 ### Las tareas

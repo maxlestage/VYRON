@@ -1392,3 +1392,9 @@ test "choosing the shell is in the news, in three languages"
   assert(client.get("/en/").body.contains("Pick your shell") "English")
   assert(client.get("/es/").body.contains("Elige tu shell") "Spanish")
 end
+
+test "terminals found again are in the news, in three languages"
+  assert(client.get("/").body.contains("Terminaux retrouvés") "French")
+  assert(client.get("/en/").body.contains("Terminals found again") "English")
+  assert(client.get("/es/").body.contains("Terminales recuperados") "Spanish")
+end

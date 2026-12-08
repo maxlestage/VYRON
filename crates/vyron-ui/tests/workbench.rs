@@ -8314,3 +8314,39 @@ fn new_terminals_start_the_shell_chosen() {
     h.run();
     assert_eq!(h.state().terminals().0.len(), 3);
 }
+
+#[test]
+#[cfg(unix)]
+fn the_terminals_come_back_at_the_next_launch() {
+    let config = temp("terminals");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("serveur".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    let (names, shown) = h.state().terminals();
+    assert_eq!((names[0].as_str(), shown), ("serveur", 1));
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    let (names, shown) = h.state().terminals();
+    assert_eq!(names.len(), 2, "both terminals");
+    assert_eq!((names[0].as_str(), shown), ("serveur", 1));
+    assert_eq!(h.state().terminal_beside(), Some(0), "still split");
+}

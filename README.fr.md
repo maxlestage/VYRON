@@ -138,6 +138,7 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Des onglets à soi** : un double clic sur un onglet de terminal le nomme (`serveur`, `logs`… ; un nom vide rend celui du programme), le glisser le déplace, un clic droit propose *Renommer*, *Fermer* et *Fermer les autres terminaux*.
 - **Diviser** (`Ctrl+Maj+5`, ou le bouton de l'en-tête du panneau) : un second shell à côté du premier, dans le même dossier, chacun à la largeur de sa moitié. Un clic sur un côté lui donne le clavier ; l'autre reste visible, un peu atténué. Encore une fois, et les deux reviennent en onglets.
 - **Votre shell, ou un autre** : la flèche à côté du `+` liste les shells installés (bash, zsh, fish, Nushell, PowerShell, Invite de commandes, Git Bash, WSL…) et ouvre un terminal avec celui choisi ; *Shell par défaut*, dans le même menu ou les préférences (Terminal, `terminal.shell` et `terminal.args`), fixe celui des nouveaux terminaux.
+- **Retrouvés** : au lancement suivant, chaque dossier retrouve ses terminaux — leurs noms, dossiers et shells, celui affiché et la division — avec un nouveau shell lancé dans chacun quand il s'affiche (les terminaux des tâches ne sont pas gardés). *Reprendre là où vous en étiez*, dans les préférences, le désactive avec le reste.
 - *Lancer la sélection dans le terminal* envoie les lignes choisies dans l'éditeur. Quand le shell se termine, `Entrée` en relance un. Le bouton `?` résume tout cela.
 
 ### Les tâches
