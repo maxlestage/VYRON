@@ -765,6 +765,60 @@ fn the_text_of_the_editor_zooms_alone() {
 }
 
 #[test]
+fn the_searches_come_back_with_the_arrows_and_the_next_launch() {
+    let config = temp("config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let mut h = harness(with_paths(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("alpha beta gamma\n".into()));
+    h.run();
+    let query = |h: &Harness<'static, Workbench>| h.state().find_query().unwrap_or_default();
+    // Two searches, each run with Enter.
+    for word in ["alpha", "beta"] {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+        h.run();
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.event(Event::Text(word.into()));
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        h.key_press(Key::Escape);
+        h.run();
+    }
+    // A third typed, not run: ↑ brings the searches back, ↓ what was typed.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("gam".into()));
+    h.run();
+    h.key_press(Key::ArrowUp);
+    h.run();
+    assert_eq!(query(&h), "beta");
+    h.key_press(Key::ArrowUp);
+    h.run();
+    assert_eq!(query(&h), "alpha");
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(query(&h), "gam");
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    // Kept for the next launch, the newest first.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert_eq!(h.state().searches()[..3], ["gam", "beta", "alpha"]);
+}
+
+#[test]
 fn files_save_themselves_when_asked_to() {
     use vyron_settings::AutoSave;
     let dir = project();

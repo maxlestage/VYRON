@@ -59,6 +59,10 @@ pub struct ProjectSearch {
     folded: HashSet<PathBuf>,
     /// The field of the replacement is shown.
     pub replacing: bool,
+    /// Where the field of the search is in the searches typed before.
+    recall: crate::recall::Recall,
+    /// Where the field of the replacement is in the replacements before.
+    recall_replace: crate::recall::Recall,
     /// What the matches become.
     pub replace: String,
     /// A replacement keeps the case of what it replaces.
@@ -359,6 +363,14 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             wb.search.confirm = false;
         }
         let id = Id::unique("vyron-project-search");
+        let searches = wb.state.searches.clone();
+        crate::recall::keys(
+            ui,
+            id,
+            &mut wb.search.query,
+            &searches,
+            &mut wb.search.recall,
+        );
         let r = ui.add(
             TextEdit::singleline(&mut wb.search.query)
                 .hint_text(t.project_search_hint)
@@ -369,6 +381,14 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         );
         if std::mem::take(&mut wb.search.focus) {
             r.request_focus();
+        }
+        if r.changed() {
+            wb.search.recall.typed();
+        }
+        // Left, or Enter: kept for the next times.
+        if r.lost_focus() && wb.search.query.chars().count() >= 2 {
+            let query = wb.search.query.clone();
+            wb.remember_search(&query);
         }
         let case = wb.search.case_sensitive;
         if icon_button(ui, CASE, t.match_case, 24.0, case, colors).clicked() {
@@ -695,16 +715,30 @@ fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui.spacing_mut().item_spacing.x = 4.0;
         // Under the field of the search, its right edge on the same line.
         ui.add_space(20.0);
+        let id = Id::unique("vyron-project-replace");
+        let replacements = wb.state.replacements.clone();
+        crate::recall::keys(
+            ui,
+            id,
+            &mut wb.search.replace,
+            &replacements,
+            &mut wb.search.recall_replace,
+        );
         let r = ui.add(
             TextEdit::singleline(&mut wb.search.replace)
                 .hint_text(t.replace_hint)
                 .font(FontId::proportional(13.5))
                 .desired_width(ui.available_width() - 3.0 * 28.0)
                 .margin(Margin::symmetric(6, 5))
-                .id(Id::unique("vyron-project-replace")),
+                .id(id),
         );
         if r.changed() {
             wb.search.confirm = false;
+            wb.search.recall_replace.typed();
+        }
+        if r.lost_focus() {
+            let replace = wb.search.replace.clone();
+            wb.remember_replacement(&replace);
         }
         let keep = wb.search.preserve_case;
         if icon_button(

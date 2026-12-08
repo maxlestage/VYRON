@@ -1441,3 +1441,9 @@ test "the editor text zoom is in the news, in three languages"
   assert(client.get("/en/").body.contains("Editor text zoom") "English")
   assert(client.get("/es/").body.contains("Zoom del texto del editor") "Spanish")
 end
+
+test "the search history is in the news, in three languages"
+  assert(client.get("/").body.contains("Historique des recherches") "French")
+  assert(client.get("/en/").body.contains("Search history") "English")
+  assert(client.get("/es/").body.contains("Historial de búsquedas") "Spanish")
+end

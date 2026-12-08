@@ -63,6 +63,10 @@ pub struct FindState {
     /// change.
     pub scope: Option<(usize, usize)>,
     found: Option<Found>,
+    /// Where the field of the search is in the searches typed before.
+    recall: crate::recall::Recall,
+    /// Where the field of the replacement is in the replacements before.
+    recall_replace: crate::recall::Recall,
 }
 
 impl FindState {
@@ -342,6 +346,8 @@ pub fn bar(
         return;
     };
     let mut asked = Asked::default();
+    let searches = wb.state.searches.clone();
+    let replacements = wb.state.replacements.clone();
     // In the selection, keep the case: taken before the fields see the
     // letter of the key.
     let (keys, keys_label) = bar_keys();
@@ -400,6 +406,7 @@ pub fn bar(
                 }
                 let field = ui.available_width() - 6.0 * 28.0 - 70.0;
                 let id = Id::unique("vyron-find-query");
+                crate::recall::keys(ui, id, &mut find.query, &searches, &mut find.recall);
                 let r = ui.add(
                     TextEdit::singleline(&mut find.query)
                         .hint_text(t.find_hint)
@@ -408,6 +415,9 @@ pub fn bar(
                         .margin(Margin::symmetric(6, 4))
                         .id(id),
                 );
+                if r.changed() {
+                    find.recall.typed();
+                }
                 if std::mem::take(&mut find.focus) {
                     r.request_focus();
                     let mut state =
@@ -484,14 +494,20 @@ pub fn bar(
                 ui.horizontal(|ui| {
                     ui.add_space(28.0);
                     let field = ui.available_width() - 3.0 * 28.0;
+                    let id = Id::unique("vyron-find-replace");
+                    let recall = &mut find.recall_replace;
+                    crate::recall::keys(ui, id, &mut find.replace, &replacements, recall);
                     let r = ui.add(
                         TextEdit::singleline(&mut find.replace)
                             .hint_text(t.replace_hint)
                             .font(FontId::proportional(13.5))
                             .desired_width(field)
                             .margin(Margin::symmetric(6, 4))
-                            .id(Id::unique("vyron-find-replace")),
+                            .id(id),
                     );
+                    if r.changed() {
+                        find.recall_replace.typed();
+                    }
                     if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         asked.replace_one = true;
                         r.request_focus();
@@ -519,6 +535,13 @@ pub fn bar(
     // Escape anywhere closes the bar, when the editor has the keyboard.
     if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         asked.close = true;
+    }
+    // What was looked for, and what replaced it, kept for the next times.
+    if asked.close || asked.step.is_some() || asked.replace_one || asked.replace_all {
+        wb.remember_search(&find.query);
+    }
+    if asked.replace_one || asked.replace_all {
+        wb.remember_replacement(&find.replace);
     }
     wb.find = Some(find);
     if asked.close {

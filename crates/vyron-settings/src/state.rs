@@ -21,6 +21,12 @@ pub struct State {
     pub sessions: Vec<Session>,
     /// Whether the Work Journal stopped writing down the activity.
     pub journal_paused: bool,
+    /// The searches typed lately, the most recent first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub searches: Vec<String>,
+    /// The replacements typed lately, the most recent first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub replacements: Vec<String>,
 }
 
 /// The tabs of a folder, as they were left.
@@ -275,6 +281,8 @@ mod tests {
             }),
         });
         s.remember_session(Session::default());
+        s.searches = vec!["fn main".into(), "a \"quoted\" one".into()];
+        s.replacements = vec!["run".into()];
         s.save(&path).unwrap();
         assert_eq!(State::load(&path), s);
         std::fs::write(&path, "not = [toml").unwrap();
