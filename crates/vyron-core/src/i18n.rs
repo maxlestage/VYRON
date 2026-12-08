@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 279],
+    pub commands: [&'static str; 280],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5422,6 +5422,8 @@ pub struct Strings {
     pub iv_color: &'static str,
     /// A value to insert: placeholder text.
     pub iv_lorem: &'static str,
+    /// Rewrap found no comment or paragraph.
+    pub rewrap_nothing: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5798,6 +5800,7 @@ pub static FR: Strings = Strings {
         "Encoder la sélection…",
         "Décoder la sélection",
         "Insérer une valeur…",
+        "Reformater le paragraphe",
         "Trier les lignes (A → Z)",
         "Trier les lignes (Z → A)",
         "Supprimer les lignes en double",
@@ -8774,6 +8777,7 @@ Alt+Maj+glisser : sélection en colonne
     iv_unix_ms: "Horodatage Unix (millisecondes)",
     iv_color: "Couleur au hasard",
     iv_lorem: "Texte de remplissage (lorem ipsum)",
+    rewrap_nothing: "Rien à reformater ici : placez le curseur dans un commentaire ou un paragraphe de texte.",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     l_word_count: "Compter les mots",
@@ -8998,6 +9002,7 @@ pub static EN: Strings = Strings {
         "Encode Selection…",
         "Decode Selection",
         "Insert Value…",
+        "Rewrap Paragraph",
         "Sort Lines Ascending",
         "Sort Lines Descending",
         "Remove Duplicate Lines",
@@ -11974,6 +11979,7 @@ Escape: back to one caret",
     iv_unix_ms: "Unix timestamp (milliseconds)",
     iv_color: "Random colour",
     iv_lorem: "Placeholder text (lorem ipsum)",
+    rewrap_nothing: "Nothing to rewrap here: put the caret in a comment or a paragraph of text.",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     l_word_count: "Word count",
@@ -12198,6 +12204,7 @@ pub static ES: Strings = Strings {
         "Codificar la selección…",
         "Decodificar la selección",
         "Insertar un valor…",
+        "Reajustar el párrafo",
         "Ordenar líneas (A → Z)",
         "Ordenar líneas (Z → A)",
         "Quitar líneas repetidas",
@@ -15174,6 +15181,7 @@ Esc: volver a un solo cursor",
     iv_unix_ms: "Marca de tiempo Unix (milisegundos)",
     iv_color: "Color al azar",
     iv_lorem: "Texto de relleno (lorem ipsum)",
+    rewrap_nothing: "Nada que reajustar aquí: pon el cursor en un comentario o un párrafo de texto.",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     l_word_count: "Contar las palabras",

@@ -1774,6 +1774,7 @@ impl Workbench {
             CommandId::EncodeSelection => self.encode_selection_pick(),
             CommandId::DecodeSelection => self.decode_selection(),
             CommandId::InsertValue => self.insert_value_pick(),
+            CommandId::Rewrap => self.rewrap(),
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Clipboard);

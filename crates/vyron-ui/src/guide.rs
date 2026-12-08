@@ -70,6 +70,7 @@ const TOPICS: &[Topic] = &[
             C::InsertValue,
             C::SortLinesAscending,
             C::JoinLines,
+            C::Rewrap,
             C::Uppercase,
             C::SnakeCase,
             C::CamelCase,

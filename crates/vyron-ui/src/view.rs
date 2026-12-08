@@ -417,6 +417,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::ReverseLines,
                 CommandId::UniqueLines,
                 CommandId::JoinLines,
+                CommandId::Rewrap,
             ] {
                 item(ui, wb, t, c);
             }

@@ -1483,3 +1483,9 @@ test "inserting a value is in the news, in three languages"
   assert(client.get("/en/").body.contains("Insert a value") "English")
   assert(client.get("/es/").body.contains("Insertar un valor") "Spanish")
 end
+
+test "rewrapping a paragraph is in the news, in three languages"
+  assert(client.get("/").body.contains("Reformater le paragraphe") "French")
+  assert(client.get("/en/").body.contains("Rewrap a paragraph") "English")
+  assert(client.get("/es/").body.contains("Reajustar un párrafo") "Spanish")
+end

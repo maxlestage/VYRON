@@ -9097,3 +9097,34 @@ fn the_editor_splits_down_turns_and_shares_its_room() {
     settle(&mut h);
     assert_eq!(rects(&h).len(), 1);
 }
+
+#[test]
+fn rewrap_lays_a_paragraph_out_again_to_the_width() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    let long = "Nora Petit writes words ".repeat(8);
+    h.event(Event::Text(long.trim_end().into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.event(Event::Text("next".into()));
+    h.run();
+    h.key_press(Key::ArrowUp);
+    h.key_press(Key::ArrowUp);
+    h.run();
+    h.state_mut().run(CommandId::Rewrap);
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 5, "{text}");
+    assert!(lines[..3].iter().all(|l| l.len() <= 80), "{text}");
+    assert_eq!(lines[..3].join(" "), long.trim_end(), "the words kept");
+    assert_eq!(&lines[3..], ["", "next"], "the next paragraph left");
+    // Once more: nothing changes.
+    h.state_mut().run(CommandId::Rewrap);
+    h.run();
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), text);
+}
