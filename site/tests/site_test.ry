@@ -1555,3 +1555,10 @@ test "deleting to the edge of the line is in the news, in three languages"
   assert(client.get("/en/").body.contains("Delete to the edge of the line") "English")
   assert(client.get("/es/").body.contains("Borrar hasta el borde de la línea") "Spanish")
 end
+
+test "removing accents and transposing is in the news, in three languages"
+  assert(client.get("/").body.contains("Retirer les accents, transposer deux lettres") "French")
+  assert(client.get("/en/").body.contains("Remove accents, transpose two letters") "English")
+  assert(client.get("/es/").body.contains("Quitar los acentos, transponer dos letras") "Spanish")
+end
+

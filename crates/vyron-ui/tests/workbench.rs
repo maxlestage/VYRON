@@ -9596,3 +9596,30 @@ fn the_line_is_removed_up_to_its_start_or_its_end() {
     h.run();
     assert_eq!(text(&h), "def a():\n    \n");
 }
+
+#[test]
+fn accents_are_removed_and_characters_transposed() {
+    let dir = temp("accents");
+    let file = dir.join("noms.txt");
+    std::fs::write(&file, "Hélène Garçon\nteh\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run();
+    h.state_mut().run(CommandId::RemoveAccents);
+    h.run();
+    assert_eq!(text(&h), "Helene Garcon\nteh\n");
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::End);
+    h.run();
+    h.state_mut().run(CommandId::TransposeCharacters);
+    h.run();
+    assert_eq!(text(&h), "Helene Garcon\nthe\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "Helene Garcon\nteh\n");
+}

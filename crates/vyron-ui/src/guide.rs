@@ -82,6 +82,8 @@ const TOPICS: &[Topic] = &[
             C::Rewrap,
             C::Uppercase,
             C::SwapCase,
+            C::RemoveAccents,
+            C::TransposeCharacters,
             C::RemoveBlankLines,
             C::SnakeCase,
             C::CamelCase,

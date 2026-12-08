@@ -2128,6 +2128,16 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::RemoveAccents | CommandId::TransposeCharacters => {
+                if let Some(d) = self.active_document_mut() {
+                    if command == CommandId::RemoveAccents {
+                        d.buffer.remove_accents();
+                    } else {
+                        d.buffer.transpose_characters();
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::RemoveBlankLines => {
                 let t = self.strings();
                 if let Some(d) = self.active_document_mut() {

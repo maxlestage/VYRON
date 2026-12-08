@@ -221,6 +221,10 @@ pub enum CommandId {
     Lowercase,
     /// Inverts the case of the selection, or of the word of the caret.
     SwapCase,
+    /// Writes the selection, or the word of the caret, without accents: é becomes e, œ oe, ß ss.
+    RemoveAccents,
+    /// Swaps the characters on each side of the caret; at the end of a line, the last two.
+    TransposeCharacters,
     /// Add one to the number at each caret.
     IncrementNumber,
     /// Take one from the number at each caret.
@@ -658,7 +662,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 295] = [
+    pub const ALL: [CommandId; 297] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -760,6 +764,8 @@ impl CommandId {
         CommandId::Uppercase,
         CommandId::Lowercase,
         CommandId::SwapCase,
+        CommandId::RemoveAccents,
+        CommandId::TransposeCharacters,
         CommandId::IncrementNumber,
         CommandId::DecrementNumber,
         CommandId::PasteFromHistory,
@@ -1075,6 +1081,8 @@ impl CommandId {
             CommandId::Uppercase => "edit.uppercase",
             CommandId::Lowercase => "edit.lowercase",
             CommandId::SwapCase => "edit.swap_case",
+            CommandId::RemoveAccents => "edit.remove_accents",
+            CommandId::TransposeCharacters => "edit.transpose_characters",
             CommandId::IncrementNumber => "edit.increment_number",
             CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::PasteFromHistory => "edit.paste_from_history",

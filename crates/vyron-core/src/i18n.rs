@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 295],
+    pub commands: [&'static str; 297],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5872,6 +5872,8 @@ pub static FR: Strings = Strings {
         "Mettre en majuscules",
         "Mettre en minuscules",
         "Inverser la casse",
+        "Retirer les accents",
+        "Transposer les caractères",
         "Augmenter le nombre",
         "Diminuer le nombre",
         "Coller depuis l'historique",
@@ -9115,6 +9117,8 @@ pub static EN: Strings = Strings {
         "Uppercase",
         "Lowercase",
         "Swap Case",
+        "Remove Accents",
+        "Transpose Characters",
         "Increment Number",
         "Decrement Number",
         "Paste from History",
@@ -12358,6 +12362,8 @@ pub static ES: Strings = Strings {
         "Pasar a mayúsculas",
         "Pasar a minúsculas",
         "Invertir mayúsculas y minúsculas",
+        "Quitar los acentos",
+        "Transponer los caracteres",
         "Aumentar el número",
         "Disminuir el número",
         "Pegar desde el historial",

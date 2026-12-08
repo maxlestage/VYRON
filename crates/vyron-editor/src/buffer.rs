@@ -2610,6 +2610,46 @@ impl Buffer {
         self.each(false, |b, _| b.recase_one(swap_case));
     }
 
+    /// The selections, or the words of the carets, without accents:
+    /// `Élodie, garçon, œuvre` becomes `Elodie, garcon, oeuvre`.
+    pub fn remove_accents(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.recase_one(without_accents));
+    }
+
+    /// Swaps the characters on each side of each caret, which moves on by
+    /// one: `ab|c` gives `acb|`. At the end of a line, the last two swap.
+    pub fn transpose_characters(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.transpose_one());
+    }
+
+    fn transpose_one(&mut self) {
+        if !self.selection.is_empty() {
+            return;
+        }
+        let at = self.selection.head;
+        let (line, column) = self.position_of(at);
+        let len = self.rope.line_len(line);
+        if len < 2 || column == 0 {
+            return;
+        }
+        let first = if column >= len { at - 2 } else { at - 1 };
+        let (Some(a), Some(b)) = (self.rope.char_at(first), self.rope.char_at(first + 1)) else {
+            return;
+        };
+        self.remember(Kind::Other);
+        self.selection = Selection {
+            anchor: first,
+            head: first + 2,
+        };
+        self.replace_selection(&format!("{b}{a}"));
+    }
+
     /// Capitals (or small letters) for the selections, or the words of the
     /// carets.
     pub fn change_case(&mut self, upper: bool) {
@@ -2725,8 +2765,51 @@ impl Buffer {
     }
 }
 
-/// The first letter of each word in capitals, the others small: an
-/// apostrophe stays inside its word (`l'été` → `L'été`).
+/// The text with its Latin letters stripped of their accents, and the
+/// letters made of two written in two: `æ` → `ae`, `ß` → `ss`. The case
+/// stays: `Œuvre` → `OEuvre`.
+fn without_accents(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let lower = c.to_lowercase().next().unwrap_or(c);
+        let plain = match lower {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' | 'ǎ' => "a",
+            'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
+            'ď' | 'đ' | 'ð' => "d",
+            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
+            'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
+            'ĥ' | 'ħ' => "h",
+            'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' | 'ǐ' => "i",
+            'ĵ' => "j",
+            'ķ' => "k",
+            'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
+            'ñ' | 'ń' | 'ņ' | 'ň' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' | 'ŏ' | 'ő' | 'ǒ' => "o",
+            'ŕ' | 'ŗ' | 'ř' => "r",
+            'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
+            'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
+            'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' | 'ǔ' => "u",
+            'ŵ' => "w",
+            'ý' | 'ÿ' | 'ŷ' => "y",
+            'ź' | 'ż' | 'ž' => "z",
+            'æ' => "ae",
+            'œ' => "oe",
+            'ß' => "ss",
+            'þ' => "th",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        if c.is_uppercase() {
+            out.push_str(&plain.to_uppercase());
+        } else {
+            out.push_str(plain);
+        }
+    }
+    out
+}
+
 /// Each letter in the other case; `ß` and the like keep their form.
 fn swap_case(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -2742,6 +2825,8 @@ fn swap_case(text: &str) -> String {
     out
 }
 
+/// The first letter of each word in capitals, the others small: an
+/// apostrophe stays inside its word (`l'été` → `L'été`).
 fn title(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_word = false;
@@ -3484,6 +3569,39 @@ mod tests {
         let mut b = with_caret("x|");
         b.delete_to_line_end();
         assert_eq!(show(&b), "x|");
+    }
+
+    #[test]
+    fn removes_accents_and_transposes() {
+        let mut b = with_caret("Élodie mange une crème brûlée|");
+        b.select_all();
+        b.remove_accents();
+        assert_eq!(b.text(), "Elodie mange une creme brulee");
+        // The word of the caret; the case stays, the letters of two are two.
+        let mut b = with_caret("let Œuv|re = \"straße\";");
+        b.remove_accents();
+        assert_eq!(b.text(), "let OEuvre = \"straße\";");
+        assert_eq!(
+            without_accents("Ñandú, garçon, Łódź, æ, ß"),
+            "Nandu, garcon, Lodz, ae, ss"
+        );
+        // Around the caret, then the last two at the end of the line.
+        let mut b = with_caret("fn|uction");
+        b.transpose_characters();
+        assert_eq!(show(&b), "fun|ction");
+        let mut b = with_caret("teh|\nnext");
+        b.transpose_characters();
+        assert_eq!(show(&b), "the|\nnext");
+        // At the start of a line, or with a selection: nothing.
+        let mut b = with_caret("ab\n|cd");
+        b.transpose_characters();
+        assert_eq!(show(&b), "ab\n|cd");
+        // Each caret on its own.
+        let mut b = with_carets("ab|c\nxy|z");
+        b.transpose_characters();
+        assert_eq!(b.text(), "acb\nxzy");
+        b.undo();
+        assert_eq!(b.text(), "abc\nxyz");
     }
 
     #[test]

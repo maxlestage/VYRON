@@ -429,6 +429,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::Uppercase);
             item(ui, wb, t, CommandId::Lowercase);
             item(ui, wb, t, CommandId::SwapCase);
+            item(ui, wb, t, CommandId::RemoveAccents);
+            item(ui, wb, t, CommandId::TransposeCharacters);
             item(ui, wb, t, CommandId::TitleCase);
             ui.separator();
             item(ui, wb, t, CommandId::IncrementNumber);
