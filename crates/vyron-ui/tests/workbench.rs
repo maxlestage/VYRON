@@ -708,6 +708,63 @@ fn read_only_files_refuse_changes_until_the_lock_is_opened() {
 }
 
 #[test]
+fn the_text_of_the_editor_zooms_alone() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("one\ntwo\nthree\n".into()));
+    h.run();
+    let size = |h: &Harness<'static, Workbench>| h.state().settings().appearance.editor_font_size;
+    let scale = h.state().settings().appearance.ui_scale;
+    assert_eq!(size(&h), 14.0);
+
+    // The commands: one point at a time, then back.
+    h.state_mut().run(CommandId::EditorZoomIn);
+    h.state_mut().run(CommandId::EditorZoomIn);
+    h.run();
+    assert_eq!(size(&h), 16.0);
+    assert!(h.state().message().unwrap().text.contains("16 pt"));
+    h.state_mut().run(CommandId::EditorZoomOut);
+    h.run();
+    assert_eq!(size(&h), 15.0);
+    h.state_mut().run(CommandId::EditorZoomReset);
+    h.run();
+    assert_eq!(size(&h), 14.0);
+
+    // Control+wheel over the editor, up then down; the window keeps its size.
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    let wheel = |h: &mut Harness<'static, Workbench>, at: egui::Pos2, y: f32| {
+        h.event(Event::PointerMoved(at));
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, y),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::COMMAND,
+        });
+        h.run_steps(30);
+    };
+    wheel(&mut h, editor.center(), 1.0);
+    assert_eq!(size(&h), 15.0, "one notch, one point");
+    wheel(&mut h, editor.center(), -1.0);
+    wheel(&mut h, editor.center(), -1.0);
+    assert_eq!(size(&h), 13.0);
+    // Away from the editor: nothing.
+    wheel(&mut h, egui::pos2(20.0, 200.0), 1.0);
+    assert_eq!(size(&h), 13.0);
+    assert_eq!(h.state().settings().appearance.ui_scale, scale);
+
+    // Off: the wheel changes nothing.
+    h.state_mut().run(CommandId::EditorZoomReset);
+    h.state_mut()
+        .change_settings(|s| s.editor.mouse_wheel_zoom = false);
+    h.run();
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    wheel(&mut h, editor.center(), 2.0);
+    assert_eq!(size(&h), 14.0);
+}
+
+#[test]
 fn files_save_themselves_when_asked_to() {
     use vyron_settings::AutoSave;
     let dir = project();

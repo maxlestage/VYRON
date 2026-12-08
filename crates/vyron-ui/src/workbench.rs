@@ -358,6 +358,11 @@ pub struct Workbench {
     pub comfort: Comfort,
     /// The time of the frame being drawn, on egui's clock.
     pub(crate) now: f64,
+    /// Control+scroll of a trackpad over the editor, gathered until it
+    /// makes one step.
+    pub(crate) wheel_points: f32,
+    /// The frame the wheel last zoomed the editor in.
+    pub(crate) wheel_pass: Option<u64>,
     /// Git: the state of the repository.
     pub(crate) git: crate::git::GitState,
     /// The terminals of the bottom panel.
@@ -547,6 +552,8 @@ impl Workbench {
             focus: false,
             comfort: Comfort::default(),
             now: 0.0,
+            wheel_points: 0.0,
+            wheel_pass: None,
             git: Default::default(),
             terminal: Default::default(),
             auto_save: Default::default(),
@@ -2121,6 +2128,9 @@ impl Workbench {
                     ((s.appearance.ui_scale - 0.1).max(0.5) * 10.0).round() / 10.0
             }),
             CommandId::ZoomReset => self.change_settings(|s| s.appearance.ui_scale = 1.0),
+            CommandId::EditorZoomIn => self.editor_zoom(1.0),
+            CommandId::EditorZoomOut => self.editor_zoom(-1.0),
+            CommandId::EditorZoomReset => self.editor_zoom(0.0),
             CommandId::NextTab | CommandId::PreviousTab => {
                 if let Some(i) = active {
                     let n = self.docs.len();
@@ -2672,6 +2682,9 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::ZoomIn
             | CommandId::ZoomOut
             | CommandId::ZoomReset
+            | CommandId::EditorZoomIn
+            | CommandId::EditorZoomOut
+            | CommandId::EditorZoomReset
             | CommandId::OpenSettings
             | CommandId::NextTab
             | CommandId::PreviousTab

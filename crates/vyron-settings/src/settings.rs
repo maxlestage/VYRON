@@ -148,6 +148,9 @@ pub struct EditorSettings {
     /// The lines longer than the editor is wide go on over several rows,
     /// cut after a space; nothing scrolls to the side.
     pub word_wrap: bool,
+    /// Control+wheel (Command+wheel on a Mac) over the editor makes its
+    /// text bigger or smaller.
+    pub mouse_wheel_zoom: bool,
     /// The spaces and tabs are drawn, as dots and arrows, everywhere; they
     /// always are in the text selected.
     pub render_whitespace: bool,
@@ -211,6 +214,7 @@ impl Default for EditorSettings {
             code_lens: true,
             semantic_highlighting: true,
             word_wrap: false,
+            mouse_wheel_zoom: true,
             render_whitespace: false,
             color_swatches: true,
             close_tags: true,

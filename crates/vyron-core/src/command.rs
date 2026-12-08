@@ -243,6 +243,12 @@ pub enum CommandId {
     ZoomOut,
     /// Give the interface its normal size.
     ZoomReset,
+    /// Makes the text of the editor one point bigger.
+    EditorZoomIn,
+    /// Makes the text of the editor one point smaller.
+    EditorZoomOut,
+    /// Gives the text of the editor its first size back.
+    EditorZoomReset,
     /// Go to the next tab.
     NextTab,
     /// Go to the previous tab.
@@ -600,7 +606,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 272] = [
+    pub const ALL: [CommandId; 275] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -717,6 +723,9 @@ impl CommandId {
         CommandId::ZoomIn,
         CommandId::ZoomOut,
         CommandId::ZoomReset,
+        CommandId::EditorZoomIn,
+        CommandId::EditorZoomOut,
+        CommandId::EditorZoomReset,
         CommandId::NextTab,
         CommandId::PreviousTab,
         CommandId::OpenSettings,
@@ -1009,6 +1018,9 @@ impl CommandId {
             CommandId::ZoomIn => "view.zoom_in",
             CommandId::ZoomOut => "view.zoom_out",
             CommandId::ZoomReset => "view.zoom_reset",
+            CommandId::EditorZoomIn => "editor.zoom_in",
+            CommandId::EditorZoomOut => "editor.zoom_out",
+            CommandId::EditorZoomReset => "editor.zoom_reset",
             CommandId::NextTab => "view.next_tab",
             CommandId::PreviousTab => "view.previous_tab",
             CommandId::OpenSettings => "app.settings",

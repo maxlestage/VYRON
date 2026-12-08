@@ -30,6 +30,7 @@ pub mod decoder;
 pub(crate) mod disk;
 pub mod document;
 pub mod editor;
+mod editor_zoom;
 mod emmet;
 mod encodings;
 pub mod env_inspector;

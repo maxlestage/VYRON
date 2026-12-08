@@ -565,6 +565,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ZoomIn,
             CommandId::ZoomOut,
             CommandId::ZoomReset,
+            CommandId::EditorZoomIn,
+            CommandId::EditorZoomOut,
+            CommandId::EditorZoomReset,
         ] {
             item(ui, wb, t, c);
         }
@@ -2623,6 +2626,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let label = doc.title();
     let doc_id = doc.id;
     let out = editor::show(&mut left, doc, options, colors, &label);
+    wb.editor_wheel_zoom(&left, left.min_rect());
     if let Some(id) = out.pin {
         wb.show_memory(Some(id));
     }
@@ -2781,6 +2785,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let label = doc.title();
     let doc_id = doc.id;
     let out = editor::show(&mut side, doc, options, colors, &label);
+    wb.editor_wheel_zoom(&side, side.min_rect());
     if let Some(id) = out.pin {
         wb.show_memory(Some(id));
     }
@@ -5644,6 +5649,21 @@ fn settings_rows(
         t.d_word_wrap,
         "editor.word_wrap",
         |ui| toggle(ui, &mut d.editor.word_wrap, colors, t.l_word_wrap),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_mouse_wheel_zoom,
+        t.d_mouse_wheel_zoom,
+        "editor.mouse_wheel_zoom",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.mouse_wheel_zoom,
+                colors,
+                t.l_mouse_wheel_zoom,
+            )
+        },
     );
     rows.row(
         ui,
