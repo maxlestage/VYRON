@@ -1569,14 +1569,16 @@ fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                     FontId::monospace(8.0),
                     tint,
                 );
-                let name = painter.layout_no_wrap(
-                    title.clone(),
+                let name = italic_if(
+                    painter,
+                    &title,
                     FontId::proportional(13.0),
                     if selected {
                         colors.text
                     } else {
                         mix(colors.text, colors.text_muted, 0.25)
                     },
+                    doc.preview,
                 );
                 let name_w = name.size().x;
                 painter.galley(
@@ -2727,22 +2729,7 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                         colors.text_muted
                     };
                     // A preview tab: in italics, until it is kept.
-                    let galley = if doc.preview {
-                        let mut job = egui::text::LayoutJob::default();
-                        job.append(
-                            &title,
-                            0.0,
-                            egui::TextFormat {
-                                font_id: font,
-                                color,
-                                italics: true,
-                                ..Default::default()
-                            },
-                        );
-                        ui.painter().layout_job(job)
-                    } else {
-                        ui.painter().layout_no_wrap(title.clone(), font, color)
-                    };
+                    let galley = italic_if(ui.painter(), &title, font, color, doc.preview);
                     let width = galley.size().x + 66.0;
                     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
                     // Its own id: the drag follows the tab when it moves.
@@ -2901,6 +2888,31 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         let ctx = ui.ctx().clone();
         wb.file_action(action, &ctx);
     }
+}
+
+/// A name laid out on one line, in italics for a preview tab.
+fn italic_if(
+    painter: &egui::Painter,
+    text: &str,
+    font: FontId,
+    color: Color32,
+    italics: bool,
+) -> std::sync::Arc<egui::Galley> {
+    if !italics {
+        return painter.layout_no_wrap(text.to_owned(), font, color);
+    }
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        text,
+        0.0,
+        egui::TextFormat {
+            font_id: font,
+            color,
+            italics: true,
+            ..Default::default()
+        },
+    );
+    painter.layout_job(job)
 }
 
 /// What the menu of a tab asked for.
