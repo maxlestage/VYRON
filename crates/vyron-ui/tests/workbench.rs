@@ -9623,3 +9623,45 @@ fn accents_are_removed_and_characters_transposed() {
     h.run();
     assert_eq!(text(&h), "Helene Garcon\nteh\n");
 }
+
+#[test]
+fn a_list_is_split_into_lines_and_lines_shuffled() {
+    let dir = temp("split-items");
+    let file = dir.join("app.py");
+    std::fs::write(&file, "send(nora, \"a, b\", 3)\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    for _ in 0..6 {
+        h.key_press(Key::ArrowRight);
+    }
+    h.run();
+    h.state_mut().run(CommandId::SplitIntoLines);
+    h.run();
+    assert_eq!(text(&h), "send(\n    nora,\n    \"a, b\",\n    3\n)\n");
+    // Join Lines gives the list back on one line.
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "send(nora, \"a, b\", 3)\n");
+    // Nothing to split: said so.
+    h.key_press(Key::End);
+    h.run();
+    h.state_mut().run(CommandId::SplitIntoLines);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No list to split"), "{said}");
+    // Shuffled: the same lines, in another order.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(egui::Event::Paste("one\ntwo\nthree\nfour".into()));
+    h.run();
+    h.state_mut().run(CommandId::ShuffleLines);
+    h.run();
+    let shuffled = text(&h);
+    assert_ne!(shuffled, "one\ntwo\nthree\nfour");
+    let mut lines: Vec<&str> = shuffled.lines().collect();
+    lines.sort();
+    assert_eq!(lines, ["four", "one", "three", "two"]);
+}

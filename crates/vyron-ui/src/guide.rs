@@ -79,6 +79,8 @@ const TOPICS: &[Topic] = &[
             C::KeepMatchingLines,
             C::SortLinesAscending,
             C::JoinLines,
+            C::SplitIntoLines,
+            C::ShuffleLines,
             C::Rewrap,
             C::Uppercase,
             C::SwapCase,

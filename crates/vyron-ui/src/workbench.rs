@@ -2106,6 +2106,7 @@ impl Workbench {
             | CommandId::SortLinesByLength
             | CommandId::ReverseLines
             | CommandId::JoinLines
+            | CommandId::ShuffleLines
             | CommandId::Uppercase
             | CommandId::Lowercase => {
                 if let Some(d) = self.active_document_mut() {
@@ -2116,12 +2117,16 @@ impl Workbench {
                         CommandId::SortLinesByLength => d.buffer.sort_lines_by_length(false),
                         CommandId::ReverseLines => d.buffer.reverse_lines(),
                         CommandId::JoinLines => d.buffer.join_lines(),
+                        CommandId::ShuffleLines => {
+                            d.buffer.shuffle_lines(crate::snippets::random())
+                        }
                         CommandId::Uppercase => d.buffer.change_case(true),
                         _ => d.buffer.change_case(false),
                     }
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::SplitIntoLines => self.split_into_lines(),
             CommandId::SwapCase => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.swap_case();

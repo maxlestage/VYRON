@@ -1562,3 +1562,9 @@ test "removing accents and transposing is in the news, in three languages"
   assert(client.get("/es/").body.contains("Quitar los acentos, transponer dos letras") "Spanish")
 end
 
+test "splitting into lines is in the news, in three languages"
+  assert(client.get("/").body.contains("Un argument par ligne") "French")
+  assert(client.get("/en/").body.contains("One argument per line") "English")
+  assert(client.get("/es/").body.contains("Un argumento por línea") "Spanish")
+end
+

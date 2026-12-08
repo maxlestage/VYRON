@@ -108,6 +108,7 @@ pub(crate) mod session;
 mod snippets;
 pub mod spell;
 pub(crate) mod split;
+mod split_items;
 pub mod swatch;
 pub mod symbol_marks;
 mod tab_switcher;

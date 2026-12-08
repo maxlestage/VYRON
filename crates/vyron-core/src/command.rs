@@ -213,8 +213,12 @@ pub enum CommandId {
     SortLinesByLength,
     /// Puts the lines in the reverse order, in the selection or everywhere.
     ReverseLines,
+    /// Puts the selected lines, or all lines, in a random order.
+    ShuffleLines,
     /// Join the selected lines, or the line of the caret with the next.
     JoinLines,
+    /// Puts a list on one line one item per line: the arguments around the caret, the selection, or the line, split at its commas, semicolons, pipes or tabs.
+    SplitIntoLines,
     /// Put the selection, or the word of the caret, in capitals.
     Uppercase,
     /// Put the selection, or the word of the caret, in small letters.
@@ -662,7 +666,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 297] = [
+    pub const ALL: [CommandId; 299] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -760,7 +764,9 @@ impl CommandId {
         CommandId::RemoveBlankLines,
         CommandId::SortLinesByLength,
         CommandId::ReverseLines,
+        CommandId::ShuffleLines,
         CommandId::JoinLines,
+        CommandId::SplitIntoLines,
         CommandId::Uppercase,
         CommandId::Lowercase,
         CommandId::SwapCase,
@@ -1077,7 +1083,9 @@ impl CommandId {
             CommandId::RemoveBlankLines => "edit.remove_blank_lines",
             CommandId::SortLinesByLength => "edit.sort_lines_by_length",
             CommandId::ReverseLines => "edit.reverse_lines",
+            CommandId::ShuffleLines => "edit.shuffle_lines",
             CommandId::JoinLines => "edit.join_lines",
+            CommandId::SplitIntoLines => "edit.split_into_lines",
             CommandId::Uppercase => "edit.uppercase",
             CommandId::Lowercase => "edit.lowercase",
             CommandId::SwapCase => "edit.swap_case",

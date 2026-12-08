@@ -975,6 +975,28 @@ impl Buffer {
     }
 
     /// The lines, last first.
+    /// Puts the lines in an order drawn from `seed`, different from the
+    /// one they had when the lines are not all the same.
+    fn shuffle_lines_one(&mut self, seed: u64) {
+        let (first, last) = self.lines_to_rework();
+        let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        if lines.iter().all(|l| *l == lines[0]) {
+            return;
+        }
+        let mut state = seed | 1;
+        let mut out = lines.clone();
+        while out == lines {
+            // Fisher–Yates, drawn with xorshift.
+            for i in (1..out.len()).rev() {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                out.swap(i, (state % (i as u64 + 1)) as usize);
+            }
+        }
+        self.rewrite_and_select(first, last, &out);
+    }
+
     fn reverse_lines_one(&mut self) {
         let (first, last) = self.lines_to_rework();
         let out: Vec<String> = (first..=last).rev().map(|l| self.rope.line(l)).collect();
@@ -2569,6 +2591,17 @@ impl Buffer {
         self.each(true, |b, _| b.sort_lines_by_length_one(descending));
     }
 
+    /// Puts the lines in a random order drawn from `seed`, in the selection
+    /// or everywhere.
+    pub fn shuffle_lines(&mut self, seed: u64) {
+        if self.refuse() {
+            return;
+        }
+        self.each(true, |b, k| {
+            b.shuffle_lines_one(seed.wrapping_add(k as u64))
+        });
+    }
+
     /// Puts the lines in the reverse order, in the selection or everywhere.
     pub fn reverse_lines(&mut self) {
         if self.refuse() {
@@ -3602,6 +3635,25 @@ mod tests {
         assert_eq!(b.text(), "acb\nxzy");
         b.undo();
         assert_eq!(b.text(), "abc\nxyz");
+    }
+
+    #[test]
+    fn shuffles_lines() {
+        let text = "a\nb\nc\nd\ne\n";
+        for seed in 0..50 {
+            let mut b = with_caret(&format!("|{text}"));
+            b.shuffle_lines(seed);
+            let shuffled = b.text();
+            assert_ne!(shuffled, text, "seed {seed}");
+            assert!(shuffled.ends_with('\n'));
+            let mut got: Vec<&str> = shuffled.lines().collect();
+            got.sort();
+            assert_eq!(got, ["a", "b", "c", "d", "e"]);
+        }
+        // Lines all the same: nothing to do.
+        let mut b = with_caret("x\nx|");
+        b.shuffle_lines(7);
+        assert_eq!(b.text(), "x\nx");
     }
 
     #[test]
