@@ -135,6 +135,9 @@ pub struct Document {
     pub breakpoints: crate::debug::Breakpoints,
     /// Its indentation comes from a `.editorconfig` file.
     pub indent_from_editorconfig: bool,
+    /// A preview tab: opened by one click, taken over by the next file
+    /// opened so until it is edited, double-clicked or pinned.
+    pub preview: bool,
     /// Its bookmarks: lines to come back to; they follow the text too.
     pub bookmarks: crate::debug::Breakpoints,
     /// The entries of Project Memory pinned to its lines.
@@ -163,6 +166,7 @@ impl Document {
             git: Default::default(),
             breakpoints: Default::default(),
             indent_from_editorconfig: false,
+            preview: false,
             bookmarks: Default::default(),
             pins: Default::default(),
             pinned: false,
@@ -190,6 +194,7 @@ impl Document {
             git: Default::default(),
             breakpoints: Default::default(),
             indent_from_editorconfig: false,
+            preview: false,
             bookmarks: Default::default(),
             pins: Default::default(),
             pinned: false,

@@ -7693,3 +7693,70 @@ fn editorconfig_sets_the_indentation_and_tidies_the_save() {
     assert!(doc.buffer.indent.insert_spaces);
     assert!(!doc.indent_from_editorconfig);
 }
+
+#[test]
+fn one_click_opens_a_preview_tab_that_the_next_takes_over() {
+    let dir = temp("preview");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.join(name), format!("{name}\n")).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<(String, bool)> {
+        h.state()
+            .documents()
+            .iter()
+            .map(|d| (d.title(), d.preview))
+            .collect()
+    };
+
+    h.get_by_label("a.txt").click();
+    settle(&mut h);
+    assert_eq!(titles(&h), [("a.txt".to_owned(), true)]);
+    h.get_by_label("b.txt").click();
+    settle(&mut h);
+    assert_eq!(titles(&h), [("b.txt".to_owned(), true)], "takes its place");
+
+    // An edit keeps it.
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.get_by_label("c.txt").click();
+    settle(&mut h);
+    assert_eq!(
+        titles(&h),
+        [("b.txt".to_owned(), false), ("c.txt".to_owned(), true)]
+    );
+    // Asked for in earnest (the palette, a search…): kept as well.
+    h.state_mut().open_path(dir.join("c.txt"));
+    settle(&mut h);
+    assert_eq!(
+        titles(&h),
+        [("b.txt".to_owned(), false), ("c.txt".to_owned(), false)]
+    );
+    h.state_mut().open_path_preview(dir.join("a.txt"));
+    settle(&mut h);
+    assert_eq!(h.state().documents().len(), 3);
+    // A double click while the first click still opens it.
+    std::fs::write(dir.join("e.txt"), "e\n").unwrap();
+    h.state_mut().open_path_preview(dir.join("e.txt"));
+    h.state_mut().open_path_kept(dir.join("e.txt"));
+    settle(&mut h);
+    let e = h.state().documents().iter().find(|d| d.title() == "e.txt");
+    assert!(e.is_some_and(|d| !d.preview));
+
+    // Turned off: one click opens for good.
+    h.state_mut()
+        .change_settings(|s| s.explorer.preview_tabs = false);
+    let d = dir.join("d.txt");
+    std::fs::write(&d, "d\n").unwrap();
+    h.state_mut().open_path_preview(d);
+    settle(&mut h);
+    assert!(
+        h.state()
+            .documents()
+            .iter()
+            .all(|d| d.title() != "d.txt" || !d.preview)
+    );
+    h.state_mut().answer(Answer::DontSave);
+}

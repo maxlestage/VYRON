@@ -1347,6 +1347,8 @@ enum TreeAction {
     Toggle(PathBuf),
     ToggleNest(PathBuf),
     Open(PathBuf),
+    /// One click on a file: a preview tab.
+    Preview(PathBuf),
     File(crate::files::FileAction),
 }
 
@@ -1450,7 +1452,8 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     tree.toggle_nest(&file);
                 }
             }
-            TreeAction::Open(path) => wb.open_path(path),
+            TreeAction::Open(path) => wb.open_path_kept(path),
+            TreeAction::Preview(path) => wb.open_path_preview(path),
             TreeAction::File(action) => wb.file_action(action, &ui.ctx().clone()),
         }
     }
@@ -1689,13 +1692,15 @@ fn entry_rows(
             actions.push(TreeAction::File(a));
         }
     });
-    if r.clicked() {
+    if r.double_clicked() && !entry.is_dir && !(nested && on_chevron) {
+        actions.push(TreeAction::Open(entry.path.clone()));
+    } else if r.clicked() {
         actions.push(if entry.is_dir {
             TreeAction::Toggle(entry.path.clone())
         } else if nested && on_chevron {
             TreeAction::ToggleNest(entry.path.clone())
         } else {
-            TreeAction::Open(entry.path.clone())
+            TreeAction::Preview(entry.path.clone())
         });
     }
     if open_dir {
@@ -2688,6 +2693,7 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut close_many = None;
     let mut file_action = None;
     let mut pin = None;
+    let mut keep = None;
     let mut rects = Vec::with_capacity(wb.docs.len());
     let mut dragged = None;
     let height = 42.0;
@@ -2713,15 +2719,28 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                     } else {
                         FontId::proportional(13.0)
                     };
-                    let galley = ui.painter().layout_no_wrap(
-                        title.clone(),
-                        font,
-                        if selected {
-                            colors.text
-                        } else {
-                            colors.text_muted
-                        },
-                    );
+                    let color = if selected {
+                        colors.text
+                    } else {
+                        colors.text_muted
+                    };
+                    // A preview tab: in italics, until it is kept.
+                    let galley = if doc.preview {
+                        let mut job = egui::text::LayoutJob::default();
+                        job.append(
+                            &title,
+                            0.0,
+                            egui::TextFormat {
+                                font_id: font,
+                                color,
+                                italics: true,
+                                ..Default::default()
+                            },
+                        );
+                        ui.painter().layout_job(job)
+                    } else {
+                        ui.painter().layout_no_wrap(title.clone(), font, color)
+                    };
                     let width = galley.size().x + 66.0;
                     let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
                     // Its own id: the drag follows the tab when it moves.
@@ -2822,6 +2841,12 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                     } else if r.clicked() {
                         activate = Some(i);
                     }
+                    if r.double_clicked() && doc.preview {
+                        keep = Some(i);
+                    }
+                    if doc.preview && r.hovered() {
+                        r.clone().on_hover_text(t.tab_preview);
+                    }
                     if r.middle_clicked() && !doc.pinned {
                         close = Some(i);
                     }
@@ -2862,6 +2887,9 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     }
     if let Some(i) = pin {
         wb.toggle_pin(i);
+    }
+    if let Some(i) = keep {
+        wb.keep_tab(i);
     }
     if let Some((command, i)) = close_many {
         let ids = wb.tabs_to_close(command, Some(i));
@@ -5473,6 +5501,14 @@ fn settings_rows(
         },
     );
     // Explorer.
+    rows.row(
+        ui,
+        C::Explorer,
+        t.l_preview_tabs,
+        t.d_preview_tabs,
+        "explorer.preview_tabs",
+        |ui| toggle(ui, &mut d.explorer.preview_tabs, colors, t.l_preview_tabs),
+    );
     let nest = &mut d.explorer.file_nesting;
     rows.row(
         ui,

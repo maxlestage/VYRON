@@ -76,6 +76,7 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 - **Des pauses** : VYRON compte le temps de travail et propose une pause (toutes les 50 minutes par défaut, pendant 5 minutes, réglables dans *Préférences → Confort*) ; pendant la pause, un cercle de respiration et un compte à rebours. Toutes les 20 minutes, un rappel de regarder au loin 20 secondes pour reposer les yeux. Un moment sans rien toucher compte comme une pause.
 - **Un écran d'accueil** avec de grandes tuiles (nouveau fichier, ouvrir un dossier, ouvrir un fichier, commandes), les dossiers récents, les thèmes et quelques astuces.
 - **Ouvrir un dossier récent** (`Ctrl+Maj+Alt+O`, ou *Fichier › Ouvrir un dossier récent…*) : les dossiers déjà ouverts, dans une palette ; tapez quelques lettres du nom, `Entrée` l'ouvre. Chaque ligne montre aussi le dossier parent, plus discret, pour distinguer deux projets du même nom.
+- **Onglets d'aperçu** : un clic sur un fichier dans l'explorateur l'ouvre dans un onglet en *italique*, que le fichier suivant ouvert ainsi remplace, à la même place : parcourir un projet n'empile plus les onglets. Un double clic (dans l'explorateur ou sur l'onglet), une modification ou l'épinglage le gardent ; un fichier ouvert depuis la palette, une recherche ou un lien est gardé tout de suite. *Onglets d'aperçu*, dans les préférences (Explorateur), les désactive.
 - **Le logo** : un V dans un hexagone, du cyan au rose, sur une tuile de nuit éclairée de violet et de turquoise ; c'est aussi l'icône de la fenêtre.
 
 ### Naviguer et chercher

@@ -76,6 +76,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **Pausas**: VYRON cuenta el tiempo de trabajo y propone una pausa (cada 50 minutos por defecto, durante 5 minutos, ajustables en *Preferencias → Confort*); durante la pausa, un círculo de respiración y una cuenta atrás. Cada 20 minutos, un aviso para mirar a lo lejos 20 segundos y descansar la vista. Un rato sin tocar nada cuenta como pausa.
 - **Una pantalla de bienvenida** con grandes mosaicos (nuevo archivo, abrir una carpeta, abrir un archivo, comandos), las carpetas recientes, los temas y algunos consejos.
 - **Abrir una carpeta reciente** (`Ctrl+Mayús+Alt+O`, o *Archivo › Abrir una carpeta reciente…*): las carpetas ya abiertas, en una paleta; escribe unas letras del nombre, `Intro` la abre. Cada línea muestra también la carpeta superior, más discreta, para distinguir dos proyectos con el mismo nombre.
+- **Pestañas de vista previa**: un clic en un archivo del explorador lo abre en una pestaña en *cursiva*, que el siguiente archivo abierto así reemplaza, en el mismo lugar: recorrer un proyecto ya no amontona pestañas. Un doble clic (en el explorador o en la pestaña), un cambio o fijarla la conservan; un archivo abierto desde la paleta, una búsqueda o un enlace se conserva enseguida. *Pestañas de vista previa*, en las preferencias (Explorador), las desactiva.
 - **El logo**: una V dentro de un hexágono, del cian al rosa, sobre una tesela de noche iluminada de violeta y turquesa; es también el icono de la ventana.
 
 ### Navegar y buscar

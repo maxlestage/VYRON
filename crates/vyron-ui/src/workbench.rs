@@ -195,6 +195,8 @@ pub struct Workbench {
     next_id: u64,
     untitled: usize,
     pub(crate) opening: HashSet<PathBuf>,
+    /// The file being opened in a preview tab.
+    pub(crate) preview_wanted: Option<PathBuf>,
     pub(crate) left: LeftView,
     pub(crate) right: RightView,
     /// The assistant.
@@ -441,6 +443,7 @@ impl Workbench {
             next_id: 1,
             untitled: 0,
             opening: HashSet::new(),
+            preview_wanted: None,
             left: LeftView::Explorer,
             right: RightView::Outline,
             assistant: Default::default(),
@@ -931,9 +934,77 @@ impl Workbench {
         self.activate(self.docs.len() - 1);
     }
 
+    /// Opens a file in a preview tab (one click in the explorer): it takes
+    /// the place of the preview tab before, if that one was not edited. A
+    /// file already open is only shown.
+    pub fn open_path_preview(&mut self, path: PathBuf) {
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
+            self.activate(i);
+            return;
+        }
+        if !self.settings.explorer.preview_tabs || path.is_dir() {
+            self.open_path(path);
+            return;
+        }
+        self.preview_wanted = Some(path.clone());
+        self.open_path(path);
+        if self.preview_wanted.is_some()
+            && !self
+                .opening
+                .iter()
+                .any(|p| Some(p) == self.preview_wanted.as_ref())
+        {
+            // Opened elsewhere than in a tab (a picture, Neovim).
+            self.preview_wanted = None;
+        }
+    }
+
+    /// Opens a file in a tab that stays (a double click in the explorer),
+    /// even while the click before still opens it as a preview.
+    pub fn open_path_kept(&mut self, path: PathBuf) {
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if self.preview_wanted.as_ref() == Some(&path) {
+            self.preview_wanted = None;
+        }
+        self.open_path(path);
+    }
+
+    /// Makes a preview tab a tab like the others.
+    pub fn keep_tab(&mut self, index: usize) {
+        if let Some(doc) = self.docs.get_mut(index) {
+            doc.preview = false;
+        }
+    }
+
+    /// A tab opened as a preview: the preview tab before leaves, if it
+    /// holds no changes.
+    fn became_preview(&mut self, index: usize) {
+        let id = self.docs[index].id;
+        self.docs[index].preview = true;
+        let old: Vec<usize> = (0..self.docs.len())
+            .filter(|&i| i != index && self.docs[i].preview && !self.docs[i].is_dirty())
+            .collect();
+        let place = old.first().copied();
+        for i in old.into_iter().rev() {
+            self.remove(i);
+        }
+        // In the place of the one it replaces.
+        if let (Some(place), Some(from)) = (place, self.index_of(id)) {
+            self.move_tab(from, place.min(self.docs.len() - 1));
+        }
+    }
+
     /// Opens a file (or a folder): in its tab if it is open already.
     pub fn open_path(&mut self, path: PathBuf) {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
+        if self.preview_wanted.as_ref() != Some(&path) {
+            // Asked for in earnest (a double click, a search): kept.
+            self.preview_wanted = None;
+            if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
+                self.docs[i].preview = false;
+            }
+        }
         if path.is_dir() {
             self.open_folder(path);
             return;
@@ -1121,6 +1192,7 @@ impl Workbench {
             return;
         };
         doc.pinned ^= true;
+        doc.preview = false;
         let pinned = doc.pinned;
         let before = self.docs.iter().filter(|d| d.pinned).count();
         let to = if pinned { before - 1 } else { before };
@@ -1293,6 +1365,12 @@ impl Workbench {
         for response in self.worker.answers() {
             self.on_response(response);
         }
+        // An edit keeps a preview tab.
+        for doc in &mut self.docs {
+            if doc.preview && doc.is_dirty() {
+                doc.preview = false;
+            }
+        }
     }
 
     /// Waits for the files thread to finish what it was asked (tests, scripts).
@@ -1334,8 +1412,14 @@ impl Workbench {
                         doc.breakpoints = self.debug.restore(&path);
                         self.docs.push(doc);
                         self.set_indent(self.docs.len() - 1);
+                        if self.preview_wanted.as_ref() == Some(&path) {
+                            self.preview_wanted = None;
+                            self.became_preview(self.docs.len() - 1);
+                        }
                         self.stamp(id, &path);
-                        self.activate(self.docs.len() - 1);
+                        if let Some(i) = self.index_of(id) {
+                            self.activate(i);
+                        }
                         self.restored(Some(&path));
                         self.apply_goto();
                         self.git_refresh();

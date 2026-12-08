@@ -1308,3 +1308,9 @@ test "the natural sort is in the news, in three languages"
   assert(client.get("/en/").body.contains("Natural line sorting") "English")
   assert(client.get("/es/").body.contains("Orden natural de líneas") "Spanish")
 end
+
+test "the preview tabs are in the news, in three languages"
+  assert(client.get("/").body.contains("empile plus les onglets") "French")
+  assert(client.get("/en/").body.contains("Preview tabs") "English")
+  assert(client.get("/es/").body.contains("Pestañas de vista previa") "Spanish")
+end

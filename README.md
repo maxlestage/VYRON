@@ -93,6 +93,7 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Breaks**: VYRON counts the time spent working and proposes a break (every 50 minutes by default, for 5 minutes, both in *Preferences → Comfort*); during the break, a breathing circle and a countdown. Every 20 minutes, a reminder to look 20 seconds into the distance to rest the eyes. A moment without touching anything counts as a break.
 - **A welcome screen** with large tiles (new file, open a folder, open a file, commands), the recent folders, the themes and a few tips.
 - **Open Recent** (`Ctrl+Shift+Alt+O`, or *File › Open Recent…*): the folders opened before, in a palette; type a few letters of the name, `Enter` opens it. Each line shows the folder above in quieter text, so two projects with the same name stay apart.
+- **Preview tabs**: one click on a file in the explorer opens it in a tab in *italics*, which the next file opened so takes over, in the same place: browsing a project no longer piles up tabs. A double click (in the explorer or on the tab), an edit or pinning keeps it; a file opened from the palette, a search or a link is kept at once. *Preview tabs*, in the preferences (Explorer), turns them off.
 - **The logo**: a V in a hexagon, from cyan to pink, on a night tile lit in violet and teal; it is also the icon of the window.
 
 ### Find your way

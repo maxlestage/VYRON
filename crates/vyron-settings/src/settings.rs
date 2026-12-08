@@ -510,11 +510,23 @@ impl Default for FileNesting {
 }
 
 /// The explorer.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ExplorerSettings {
     /// Files shown under others.
     pub file_nesting: FileNesting,
+    /// One click opens a file in a preview tab, in italics, that the next
+    /// file takes over until it is edited or double-clicked.
+    pub preview_tabs: bool,
+}
+
+impl Default for ExplorerSettings {
+    fn default() -> Self {
+        ExplorerSettings {
+            file_nesting: FileNesting::default(),
+            preview_tabs: true,
+        }
+    }
 }
 
 /// Every setting of VYRON.
