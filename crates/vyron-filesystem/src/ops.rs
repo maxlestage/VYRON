@@ -113,6 +113,89 @@ pub fn moved(path: &Path, from: &Path, to: &Path) -> Option<PathBuf> {
     })
 }
 
+/// A name free in `dir` for a copy of `name`: `notes.md` gives
+/// `notes copy.md`, then `notes copy 2.md`; a folder `src` gives `src copy`.
+pub fn copy_path(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
+    let (stem, ext) = match name.rfind('.') {
+        Some(dot) if dot > 0 && !is_dir => (&name[..dot], &name[dot..]),
+        _ => (name, ""),
+    };
+    let free = |candidate: String| {
+        let p = dir.join(candidate);
+        (std::fs::symlink_metadata(&p).is_err()).then_some(p)
+    };
+    if let Some(p) = free(name.to_owned()) {
+        return p;
+    }
+    if let Some(p) = free(format!("{stem} copy{ext}")) {
+        return p;
+    }
+    (2..)
+        .find_map(|n| free(format!("{stem} copy {n}{ext}")))
+        .expect("a free name")
+}
+
+/// Where a file or a folder copied or cut goes when pasted in `dir`: its
+/// own name if free, else a name for a copy. `None` when it cannot go
+/// there: a folder into itself, or something cut pasted where it is.
+pub fn paste_path(from: &Path, dir: &Path, cut: bool) -> Option<PathBuf> {
+    let name = from.file_name()?.to_string_lossy().into_owned();
+    if from.is_dir() && dir.starts_with(from) {
+        return None;
+    }
+    if cut && from.parent() == Some(dir) {
+        return None;
+    }
+    if cut {
+        let to = dir.join(&name);
+        return std::fs::symlink_metadata(&to).is_err().then_some(to);
+    }
+    Some(copy_path(dir, &name, from.is_dir()))
+}
+
+/// Copies a file, or a folder and all it holds, to `to`, which must not
+/// exist. Links are copied as links, not followed.
+pub fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    if std::fs::symlink_metadata(to).is_ok() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            to.display().to_string(),
+        ));
+    }
+    if to.starts_with(from) && from.is_dir() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            from.display().to_string(),
+        ));
+    }
+    copy_one(from, to)
+}
+
+fn copy_one(from: &Path, to: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(from)?;
+    if meta.file_type().is_symlink() {
+        let target = std::fs::read_link(from)?;
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, to);
+        #[cfg(windows)]
+        return if from.is_dir() {
+            std::os::windows::fs::symlink_dir(target, to)
+        } else {
+            std::os::windows::fs::symlink_file(target, to)
+        };
+    }
+    if meta.is_dir() {
+        std::fs::create_dir(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            copy_one(&entry.path(), &to.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        std::fs::copy(from, to).map(|_| ())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,5 +267,75 @@ mod tests {
         );
         assert_eq!(moved(from, from, to), Some(to.to_path_buf()));
         assert_eq!(moved(Path::new("/p/srcs/a.rs"), from, to), None);
+    }
+
+    #[test]
+    fn copies_get_a_free_name() {
+        let dir = temp("copyname");
+        std::fs::write(dir.join("notes.md"), "").unwrap();
+        assert_eq!(
+            copy_path(&dir, "notes.md", false),
+            dir.join("notes copy.md")
+        );
+        std::fs::write(dir.join("notes copy.md"), "").unwrap();
+        assert_eq!(
+            copy_path(&dir, "notes.md", false),
+            dir.join("notes copy 2.md")
+        );
+        assert_eq!(copy_path(&dir, "new.md", false), dir.join("new.md"));
+        std::fs::create_dir(dir.join("v1.2")).unwrap();
+        assert_eq!(copy_path(&dir, "v1.2", true), dir.join("v1.2 copy"));
+        std::fs::write(dir.join(".env"), "").unwrap();
+        assert_eq!(copy_path(&dir, ".env", false), dir.join(".env copy"));
+    }
+
+    #[test]
+    fn a_folder_is_copied_with_all_it_holds() {
+        let dir = temp("copyall");
+        std::fs::create_dir_all(dir.join("src/deep")).unwrap();
+        std::fs::write(dir.join("src/a.rs"), "fn a() {}").unwrap();
+        std::fs::write(dir.join("src/deep/b.rs"), "fn b() {}").unwrap();
+        copy_all(&dir.join("src"), &dir.join("src copy")).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src copy/deep/b.rs")).unwrap(),
+            "fn b() {}"
+        );
+        assert!(dir.join("src/a.rs").exists(), "the original stays");
+        // Never over something, never into itself.
+        assert!(copy_all(&dir.join("src"), &dir.join("src copy")).is_err());
+        assert!(copy_all(&dir.join("src"), &dir.join("src/deep/src")).is_err());
+    }
+
+    #[test]
+    fn where_a_paste_goes() {
+        let dir = temp("paste");
+        std::fs::create_dir_all(dir.join("src/inner")).unwrap();
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("src/a.rs"), "").unwrap();
+        let a = dir.join("src/a.rs");
+        // Copied: next to itself as a copy, elsewhere with its name.
+        assert_eq!(
+            paste_path(&a, &dir.join("src"), false),
+            Some(dir.join("src/a copy.rs"))
+        );
+        assert_eq!(
+            paste_path(&a, &dir.join("docs"), false),
+            Some(dir.join("docs/a.rs"))
+        );
+        // Cut: moved elsewhere, nothing to do where it is.
+        assert_eq!(
+            paste_path(&a, &dir.join("docs"), true),
+            Some(dir.join("docs/a.rs"))
+        );
+        assert_eq!(paste_path(&a, &dir.join("src"), true), None);
+        // A folder never goes into itself.
+        assert_eq!(
+            paste_path(&dir.join("src"), &dir.join("src/inner"), false),
+            None
+        );
+        assert_eq!(paste_path(&dir.join("src"), &dir.join("src"), true), None);
+        // A cut over a name taken does not overwrite.
+        std::fs::write(dir.join("docs/a.rs"), "").unwrap();
+        assert_eq!(paste_path(&a, &dir.join("docs"), true), None);
     }
 }

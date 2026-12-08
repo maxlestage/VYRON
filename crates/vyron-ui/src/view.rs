@@ -1407,6 +1407,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         return;
     };
     let mut root_action = None;
+    let clip = wb.file_clip.as_ref();
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         let r = ui.add(
@@ -1418,7 +1419,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             .sense(Sense::click()),
         );
         let root = tree.root();
-        r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true, None));
+        r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true, None, clip));
     });
     ui.add_space(2.0);
     let active = match wb.nvim_file() {
@@ -1438,6 +1439,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 git: &wb.git,
                 active: active.as_deref(),
                 picked: wb.compare.picked.as_deref(),
+                clip: wb.file_clip.as_ref(),
                 expand: wb.settings.explorer.file_nesting.expand,
                 t,
                 colors,
@@ -1623,6 +1625,8 @@ struct TreeCtx<'a> {
     active: Option<&'a Path>,
     /// The file chosen in the explorer to be compared.
     picked: Option<&'a Path>,
+    /// What was copied or cut: a cut one is drawn faded.
+    clip: Option<&'a crate::files::FileClip>,
     expand: bool,
     t: &'a Strings,
     colors: &'a Palette,
@@ -1677,6 +1681,7 @@ fn entry_rows(
             }
         },
         selected,
+        cut: cx.clip.is_some_and(|c| c.cut && c.path == entry.path),
         git: cx.git.mark(&entry.path),
     };
     let (r, on_chevron) = tree_row(ui, &row, cx.colors);
@@ -1690,7 +1695,7 @@ fn entry_rows(
         } else {
             entry.path.parent().unwrap_or(&entry.path)
         };
-        if let Some(a) = crate::files::menu(ui, cx.t, &entry.path, dir, false, cx.picked) {
+        if let Some(a) = crate::files::menu(ui, cx.t, &entry.path, dir, false, cx.picked, cx.clip) {
             actions.push(TreeAction::File(a));
         }
     });
@@ -1721,6 +1726,8 @@ struct Row<'a> {
     name: &'a str,
     kind: RowKind,
     selected: bool,
+    /// Cut, waiting to be pasted elsewhere: faded.
+    cut: bool,
     /// What Git says of it: its change, and whether it is a folder holding one.
     git: Option<(vyron_git::Change, bool)>,
 }
@@ -1910,6 +1917,11 @@ fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) 
         (Some(c), Some((_, false))) => mix(c, colors.text, if row.selected { 0.25 } else { 0.1 }),
         _ if row.selected => colors.text,
         _ => mix(colors.text, colors.text_muted, 0.25),
+    };
+    let name_color = if row.cut {
+        name_color.gamma_multiply(0.45)
+    } else {
+        name_color
     };
     // The mark of Git, on the right: a letter, or a dot for a folder.
     let mark_width = match (row.git, git_color) {

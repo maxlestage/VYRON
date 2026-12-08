@@ -149,6 +149,16 @@ pub struct Strings {
     pub ex_copy_path: &'static str,
     /// Explorer menu: copy the path from the project.
     pub ex_copy_relative: &'static str,
+    /// Explorer menu: cut a file or a folder to move it.
+    pub ex_cut: &'static str,
+    /// Explorer menu: copy a file or a folder to paste it elsewhere.
+    pub ex_copy: &'static str,
+    /// Explorer menu: paste here what was copied or cut; {} is its name.
+    pub ex_paste_named: &'static str,
+    /// Explorer menu: a copy next to it, then its name asked.
+    pub ex_duplicate: &'static str,
+    /// When what was copied or cut cannot go to that folder; {} is its name.
+    pub ex_paste_cannot: &'static str,
     /// The menu of a tab: close the tabs after it.
     pub tab_close_right: &'static str,
     /// The menu of a tab: pin it.
@@ -5894,6 +5904,11 @@ pub static FR: Strings = Strings {
     ex_trash: "Mettre à la corbeille",
     ex_copy_path: "Copier le chemin",
     ex_copy_relative: "Copier le chemin relatif",
+    ex_cut: "Couper",
+    ex_copy: "Copier",
+    ex_paste_named: "Coller « {} »",
+    ex_duplicate: "Dupliquer…",
+    ex_paste_cannot: "« {} » ne peut pas aller là : dans lui-même, déjà à cet endroit, ou un nom déjà pris.",
     tab_close_right: "Fermer les onglets à droite",
     tab_pin: "Épingler",
     tab_unpin: "Désépingler",
@@ -9007,6 +9022,11 @@ pub static EN: Strings = Strings {
     ex_trash: "Move to Trash",
     ex_copy_path: "Copy Path",
     ex_copy_relative: "Copy Relative Path",
+    ex_cut: "Cut",
+    ex_copy: "Copy",
+    ex_paste_named: "Paste “{}”",
+    ex_duplicate: "Duplicate…",
+    ex_paste_cannot: "“{}” cannot go there: into itself, already in that place, or a name already taken.",
     tab_close_right: "Close Tabs to the Right",
     tab_pin: "Pin",
     tab_unpin: "Unpin",
@@ -12120,6 +12140,11 @@ pub static ES: Strings = Strings {
     ex_trash: "Mover a la papelera",
     ex_copy_path: "Copiar la ruta",
     ex_copy_relative: "Copiar la ruta relativa",
+    ex_cut: "Cortar",
+    ex_copy: "Copiar",
+    ex_paste_named: "Pegar «{}»",
+    ex_duplicate: "Duplicar…",
+    ex_paste_cannot: "«{}» no puede ir ahí: dentro de sí mismo, ya está en ese lugar, o un nombre ya usado.",
     tab_close_right: "Cerrar las pestañas a la derecha",
     tab_pin: "Fijar",
     tab_unpin: "Desfijar",

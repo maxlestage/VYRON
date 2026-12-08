@@ -7787,3 +7787,51 @@ fn a_part_of_the_breadcrumbs_lists_its_folder() {
     assert!(h.state().crumb_menu.is_none());
     assert_eq!(h.state().active_document().unwrap().title(), "view.rs");
 }
+
+#[test]
+fn the_explorer_copies_cuts_pastes_and_duplicates() {
+    let dir = std::fs::canonicalize(temp("clip")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let menu = |h: &mut Harness<'static, Workbench>, row: &str, item: &str| {
+        h.get_by_role_and_label(Role::Button, row).click_secondary();
+        h.run();
+        h.get_by_label(item).click();
+        settle(h);
+    };
+
+    // Duplicated: a copy next to it, its name asked at once.
+    menu(&mut h, "notes.md", "Duplicate…");
+    h.get_by_label("Rename notes copy.md");
+    h.event(Event::Text("draft".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("draft.md")).unwrap(),
+        "# Notes\n"
+    );
+    assert!(!dir.join("notes copy.md").exists());
+
+    // Cut, then pasted in a folder: moved, its open document with it.
+    h.state_mut().open_path(dir.join("notes.md"));
+    settle(&mut h);
+    menu(&mut h, "notes.md", "Cut");
+    menu(&mut h, "▸ src", "Paste “notes.md”");
+    assert!(dir.join("src/notes.md").is_file());
+    assert!(!dir.join("notes.md").exists());
+    let shown = h.state().active_document().unwrap().path.clone();
+    assert_eq!(shown, Some(dir.join("src/notes.md")));
+
+    // Copied: pasted as often as wanted, the original stays.
+    menu(&mut h, "draft.md", "Copy");
+    menu(&mut h, "▸ docs", "Paste “draft.md”");
+    assert!(dir.join("docs/draft.md").is_file());
+    menu(&mut h, "▾ docs", "Paste “draft.md”");
+    assert!(dir.join("docs/draft copy.md").is_file());
+    assert!(dir.join("draft.md").is_file());
+}

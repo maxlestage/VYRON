@@ -49,6 +49,21 @@ pub(crate) enum FileAction {
     Hex(PathBuf),
     /// Search the files of this folder only.
     SearchIn(PathBuf),
+    /// Keep a file or a folder to paste a copy of it elsewhere.
+    Copy(PathBuf),
+    /// Keep a file or a folder to move it where it is pasted.
+    Cut(PathBuf),
+    /// Paste in this folder what was copied or cut.
+    Paste(PathBuf),
+    /// A copy next to it, then its name asked.
+    Duplicate(PathBuf),
+}
+
+/// A file or a folder copied or cut in the explorer, to be pasted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileClip {
+    pub path: PathBuf,
+    pub cut: bool,
 }
 
 /// The menu of a row of the explorer: `path` is the file or the folder,
@@ -60,8 +75,10 @@ pub(crate) fn menu(
     dir: &Path,
     is_root: bool,
     picked: Option<&Path>,
+    clip: Option<&FileClip>,
 ) -> Option<FileAction> {
     let mut chosen = None;
+    let mut pasted = None;
     let mut item = |ui: &mut egui::Ui, label: &str, action: FileAction| {
         if ui.button(label).clicked() {
             chosen = Some(action);
@@ -108,6 +125,31 @@ pub(crate) fn menu(
         );
     }
     ui.separator();
+    if !is_root {
+        item(ui, t.ex_cut, FileAction::Cut(path.to_path_buf()));
+        item(ui, t.ex_copy, FileAction::Copy(path.to_path_buf()));
+    }
+    if let Some(clip) = clip {
+        let name = clip
+            .path
+            .file_name()
+            .map(|n| n.to_string_lossy())
+            .unwrap_or_default();
+        let fits = ops::paste_path(&clip.path, dir, clip.cut).is_some();
+        let label = fill(t.ex_paste_named, &[&name]);
+        if ui.add_enabled(fits, egui::Button::new(label)).clicked() {
+            pasted = Some(FileAction::Paste(dir.to_path_buf()));
+            ui.close();
+        }
+    }
+    if !is_root {
+        item(
+            ui,
+            t.ex_duplicate,
+            FileAction::Duplicate(path.to_path_buf()),
+        );
+    }
+    ui.separator();
     item(ui, t.ex_copy_path, FileAction::CopyPath(path.to_path_buf()));
     item(
         ui,
@@ -119,7 +161,7 @@ pub(crate) fn menu(
         item(ui, t.ex_rename, FileAction::Rename(path.to_path_buf()));
         item(ui, t.ex_trash, FileAction::Trash(path.to_path_buf()));
     }
-    chosen
+    chosen.or(pasted)
 }
 
 /// What is wrong with a name, in words.
@@ -173,7 +215,60 @@ impl Workbench {
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
             FileAction::Hex(path) => self.hex_open(path),
             FileAction::SearchIn(dir) => self.search_in_folder(&dir),
+            FileAction::Copy(path) => self.file_clip = Some(FileClip { path, cut: false }),
+            FileAction::Cut(path) => self.file_clip = Some(FileClip { path, cut: true }),
+            FileAction::Paste(dir) => self.paste_file(&dir),
+            FileAction::Duplicate(path) => self.duplicate_file(&path),
         }
+    }
+
+    /// Pastes in `dir` the file or the folder copied or cut: a copy, or the
+    /// thing itself moved, its documents with it.
+    pub(crate) fn paste_file(&mut self, dir: &Path) {
+        let Some(clip) = self.file_clip.clone() else {
+            return;
+        };
+        let t = self.strings();
+        let root = self.root();
+        let Some(to) = ops::paste_path(&clip.path, dir, clip.cut) else {
+            let name = shown(&clip.path, root.as_deref());
+            self.say(Level::Warn, fill(t.ex_paste_cannot, &[&name]));
+            return;
+        };
+        if clip.cut {
+            // Moved once: the next paste would find nothing there.
+            if self.rename_path(&clip.path, &to) {
+                self.file_clip = None;
+            }
+            return;
+        }
+        match ops::copy_all(&clip.path, &to) {
+            Ok(()) => {
+                self.explorer_changed(&to);
+                self.git_refresh();
+            }
+            Err(e) => {
+                let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
+                self.say(Level::Error, text);
+            }
+        }
+    }
+
+    /// Makes a copy of a file or a folder next to it, then asks its name.
+    pub(crate) fn duplicate_file(&mut self, path: &Path) {
+        let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+            return;
+        };
+        let to = ops::copy_path(dir, &name.to_string_lossy(), path.is_dir());
+        if let Err(e) = ops::copy_all(path, &to) {
+            let t = self.strings();
+            let text = fill(t.ex_failed, &[&shown(&to, self.root().as_deref()), &e]);
+            self.say(Level::Error, text);
+            return;
+        }
+        self.explorer_changed(&to);
+        self.git_refresh();
+        self.ask_name(Naming::Rename(to));
     }
 
     /// Opens the window that asks for a name.

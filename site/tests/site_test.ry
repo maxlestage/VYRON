@@ -1326,3 +1326,9 @@ test "the room around the caret is in the news, in three languages"
   assert(client.get("/en/").body.contains("Room around the caret") "English")
   assert(client.get("/es/").body.contains("Aire alrededor del cursor") "Spanish")
 end
+
+test "copying files in the explorer is in the news, in three languages"
+  assert(client.get("/").body.contains("Copier-coller de fichiers") "French")
+  assert(client.get("/en/").body.contains("Copy and paste files") "English")
+  assert(client.get("/es/").body.contains("Copiar y pegar archivos") "Spanish")
+end

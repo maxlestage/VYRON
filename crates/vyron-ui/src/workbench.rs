@@ -373,6 +373,8 @@ pub struct Workbench {
     pub(crate) pane: usize,
     /// The window that asks for the name of a new file, a new folder, a rename.
     pub(crate) naming: Option<crate::files::NameBox>,
+    /// A file or a folder copied or cut in the explorer.
+    pub(crate) file_clip: Option<crate::files::FileClip>,
     /// What is about to go to the trash, once confirmed.
     pub(crate) trashing: Option<PathBuf>,
     /// The tasks of the project.
@@ -545,6 +547,7 @@ impl Workbench {
             nav: Default::default(),
             preview: Default::default(),
             naming: None,
+            file_clip: None,
             trashing: None,
             tasks: Default::default(),
             lsp: Default::default(),
