@@ -691,6 +691,53 @@ fn the_split_editor_comes_back_at_the_next_launch() {
 }
 
 #[test]
+fn the_words_of_prose_are_counted_in_the_status_bar() {
+    let dir = project();
+    std::fs::write(
+        dir.join("notes.md"),
+        "# Notes\n\nNora Petit writes a page.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    let notes = std::fs::canonicalize(dir.join("notes.md")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+
+    h.state_mut().open_path(notes);
+    settle(&mut h);
+    h.get_by_label("6 words");
+    // The selection is counted too.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(9, 19);
+    h.run();
+    h.get_by_label("2 of 6 words");
+    // Typed: counted again.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select_all();
+    h.event(Event::Text("Bonjour".into()));
+    h.run();
+    h.get_by_label("1 word");
+
+    // Code is not prose.
+    h.state_mut().open_path(lib);
+    settle(&mut h);
+    assert!(h.query_by_label_contains(" word").is_none());
+    h.state_mut()
+        .change_settings(|s| s.editor.word_count = false);
+    h.state_mut().run(CommandId::PreviousTab);
+    h.run();
+    assert!(h.query_by_label_contains(" word").is_none());
+}
+
+#[test]
 fn read_only_files_refuse_changes_until_the_lock_is_opened() {
     let dir = project();
     std::fs::write(dir.join("Cargo.lock"), "version = 4\n").unwrap();

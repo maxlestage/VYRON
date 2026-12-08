@@ -110,6 +110,7 @@ pub mod tours;
 pub mod unicode_guard;
 pub mod view;
 pub mod web_security;
+pub(crate) mod word_count;
 pub(crate) mod words;
 pub mod work_journal;
 pub mod workbench;

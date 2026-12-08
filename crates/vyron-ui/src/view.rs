@@ -870,6 +870,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
     let mut open_mode = None;
     let mut open_ai_settings = false;
     let mut chosen_locale: Option<Locale> = None;
+    let words = wb.word_stats();
     egui::Panel::bottom("vyron-status")
         .exact_size(28.0)
         .resizable(false)
@@ -1161,6 +1162,27 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if r.clicked() {
                         open_editor_settings = true;
+                    }
+                    if let Some((whole, picked)) = words {
+                        let text = match picked {
+                            Some(p) => fill(t.wc_some_words, &[&p.words, &whole.words]),
+                            None if whole.words == 1 => t.wc_one_word.to_owned(),
+                            None => fill(t.wc_words, &[&whole.words]),
+                        };
+                        let s = picked.unwrap_or(whole);
+                        let tip = fill(
+                            t.wc_tip,
+                            &[
+                                &s.words,
+                                &s.chars,
+                                &s.chars_no_spaces,
+                                &s.lines,
+                                &s.paragraphs,
+                                &s.reading_minutes(),
+                            ],
+                        );
+                        let r = ui.label(small(text.clone())).on_hover_text(tip);
+                        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
                     }
                     let selected = doc.buffer.selection().range().len();
                     if selected > 0 {
@@ -5700,6 +5722,14 @@ fn settings_rows(
         t.d_word_wrap,
         "editor.word_wrap",
         |ui| toggle(ui, &mut d.editor.word_wrap, colors, t.l_word_wrap),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_word_count,
+        t.d_word_count,
+        "editor.word_count",
+        |ui| toggle(ui, &mut d.editor.word_count, colors, t.l_word_count),
     );
     rows.row(
         ui,

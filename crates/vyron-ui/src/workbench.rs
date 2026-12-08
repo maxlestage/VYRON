@@ -361,6 +361,8 @@ pub struct Workbench {
     /// Control+scroll of a trackpad over the editor, gathered until it
     /// makes one step.
     pub(crate) wheel_points: f32,
+    /// The words of the document shown, counted at a version of it.
+    pub(crate) word_stats_cache: Option<((u64, u64), crate::word_count::Stats)>,
     /// The frame the wheel last zoomed the editor in.
     pub(crate) wheel_pass: Option<u64>,
     /// Git: the state of the repository.
@@ -553,6 +555,7 @@ impl Workbench {
             comfort: Comfort::default(),
             now: 0.0,
             wheel_points: 0.0,
+            word_stats_cache: None,
             wheel_pass: None,
             git: Default::default(),
             terminal: Default::default(),

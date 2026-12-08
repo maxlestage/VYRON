@@ -151,6 +151,9 @@ pub struct EditorSettings {
     /// Control+wheel (Command+wheel on a Mac) over the editor makes its
     /// text bigger or smaller.
     pub mouse_wheel_zoom: bool,
+    /// The words of Markdown, text and LaTeX files are counted in the
+    /// status bar.
+    pub word_count: bool,
     /// The spaces and tabs are drawn, as dots and arrows, everywhere; they
     /// always are in the text selected.
     pub render_whitespace: bool,
@@ -215,6 +218,7 @@ impl Default for EditorSettings {
             semantic_highlighting: true,
             word_wrap: false,
             mouse_wheel_zoom: true,
+            word_count: true,
             render_whitespace: false,
             color_swatches: true,
             close_tags: true,

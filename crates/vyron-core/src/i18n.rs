@@ -5400,6 +5400,18 @@ pub struct Strings {
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
     pub d_mouse_wheel_zoom: &'static str,
+    /// Setting: count the words.
+    pub l_word_count: &'static str,
+    /// Setting: count the words, described.
+    pub d_word_count: &'static str,
+    /// The words of the document, in the status bar.
+    pub wc_words: &'static str,
+    /// A single word in the document.
+    pub wc_one_word: &'static str,
+    /// The words of the selection and of the document.
+    pub wc_some_words: &'static str,
+    /// Hover of the word count: words, characters, without spaces, lines, paragraphs, minutes.
+    pub wc_tip: &'static str,
     /// Said when the text of the editor changes size; {} is the size in points.
     pub editor_font_size_now: &'static str,
     /// The setting of the files opened read only.
@@ -8722,6 +8734,12 @@ Alt+Maj+glisser : sélection en colonne
     copy_colors_failed: "Impossible de copier avec les couleurs : {}",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
+    l_word_count: "Compter les mots",
+    d_word_count: "Dans un fichier Markdown, texte ou LaTeX, la barre d'état compte les mots (ceux de la sélection aussi) ; au survol, les caractères, les lignes, les paragraphes et le temps de lecture.",
+    wc_words: "{} mots",
+    wc_one_word: "1 mot",
+    wc_some_words: "{} sur {} mots",
+    wc_tip: "Mots : {}\nCaractères : {} ({} sans les espaces)\nLignes : {}\nParagraphes : {}\nLecture : environ {} min",
     editor_font_size_now: "Texte de l'éditeur : {} pt",
     l_read_only_files: "Fichiers en lecture seule",
     d_read_only_files: "Fichiers ouverts en lecture seule, un motif par ligne, comme dans la recherche : *.lock, generated/**, ./dist. Les fichiers protégés en écriture sur le disque le sont aussi. Le cadenas de la barre d'état les rend modifiables.",
@@ -11900,6 +11918,12 @@ Escape: back to one caret",
     copy_colors_failed: "Could not copy with the colors: {}",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
+    l_word_count: "Word count",
+    d_word_count: "In a Markdown, text or LaTeX file, the status bar counts the words (those of the selection too); hover it for the characters, lines, paragraphs and reading time.",
+    wc_words: "{} words",
+    wc_one_word: "1 word",
+    wc_some_words: "{} of {} words",
+    wc_tip: "Words: {}\nCharacters: {} ({} without spaces)\nLines: {}\nParagraphs: {}\nReading: about {} min",
     editor_font_size_now: "Editor text: {} pt",
     l_read_only_files: "Read-only files",
     d_read_only_files: "Files opened read only, one pattern per line, as in the search: *.lock, generated/**, ./dist. Files the disk protects from writing are too. The lock in the status bar makes them editable.",
@@ -15078,6 +15102,12 @@ Esc: volver a un solo cursor",
     copy_colors_failed: "No se pudo copiar con los colores: {}",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
+    l_word_count: "Contar las palabras",
+    d_word_count: "En un archivo Markdown, de texto o LaTeX, la barra de estado cuenta las palabras (también las de la selección); al pasar el ratón, los caracteres, las líneas, los párrafos y el tiempo de lectura.",
+    wc_words: "{} palabras",
+    wc_one_word: "1 palabra",
+    wc_some_words: "{} de {} palabras",
+    wc_tip: "Palabras: {}\nCaracteres: {} ({} sin espacios)\nLíneas: {}\nPárrafos: {}\nLectura: unos {} min",
     editor_font_size_now: "Texto del editor: {} pt",
     l_read_only_files: "Archivos de solo lectura",
     d_read_only_files: "Archivos abiertos en solo lectura, un patrón por línea, como en la búsqueda: *.lock, generated/**, ./dist. Los archivos protegidos contra escritura en el disco también. El candado de la barra de estado los vuelve editables.",

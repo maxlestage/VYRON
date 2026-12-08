@@ -1465,3 +1465,9 @@ test "copy with colors is in the news, in three languages"
   assert(client.get("/en/").body.contains("Copy with Colors") "English")
   assert(client.get("/es/").body.contains("Copiar con los colores") "Spanish")
 end
+
+test "the word count is in the news, in three languages"
+  assert(client.get("/").body.contains("Compter les mots") "French")
+  assert(client.get("/en/").body.contains("Word count") "English")
+  assert(client.get("/es/").body.contains("Contar las palabras") "Spanish")
+end
