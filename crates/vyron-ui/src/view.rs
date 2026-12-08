@@ -4225,6 +4225,17 @@ fn palette_items(
                 .filter(|c| wb.settings.layout.security_tools || !c.is_security())
                 .map(|c| (t.command(*c).to_owned(), None, Some(*c)))
                 .collect();
+            // Nothing typed: the commands chosen lately come first.
+            let used = if state.query.trim().is_empty() {
+                wb.used_commands()
+            } else {
+                Vec::new()
+            };
+            let rank = |c: &Option<CommandId>| {
+                c.and_then(|c| used.iter().position(|u| *u == c))
+                    .unwrap_or(usize::MAX)
+            };
+            all.sort_by_key(|(_, _, c)| rank(c));
             all.extend(
                 added
                     .iter()
@@ -4245,7 +4256,11 @@ fn palette_items(
                         Item {
                             category: format!("{}:", category_of(c, t)),
                             name: t.command(c).to_owned(),
-                            detail: String::new(),
+                            detail: if used.contains(&c) {
+                                t.recently_used.to_owned()
+                            } else {
+                                String::new()
+                            },
                             keys: wb.keymap.label(c).map(str::to_owned),
                             choice: Choice::Command(c),
                         }
@@ -4773,9 +4788,9 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             ui.painter()
                 .rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(70));
         });
-    // A window of its own for each mode: the size of the last one (two
+    // A window of its own for each opening: the size of the last one (two
     // lines) is not kept for the next, longer list.
-    egui::Area::new(Id::unique(("vyron-palette", format!("{:?}", state.mode))))
+    egui::Area::new(Id::unique(("vyron-palette", state.opening)))
         .order(Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 64.0))
         .show(ctx, |ui| {
@@ -4832,11 +4847,11 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                         });
                         ui.add_space(6.0);
                     }
-                    // A list of its own for each mode: the size of the
+                    // A list of its own for each opening: the size of the
                     // last one (two lines) is not kept for the next.
                     let list = ScrollArea::vertical()
                         .max_height(380.0)
-                        .id_salt(("vyron-palette-list", format!("{:?}", state.mode)));
+                        .id_salt(("vyron-palette-list", state.opening));
                     list.show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         for (i, item) in found.iter().enumerate() {
@@ -4965,7 +4980,12 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
     if let Some(choice) = chosen {
         keep = false;
         match choice {
-            Choice::Command(command) => wb.queue.push(command),
+            Choice::Command(command) => {
+                if state.mode == Mode::Commands {
+                    wb.remember_command(command);
+                }
+                wb.queue.push(command);
+            }
             Choice::File(path) if state.mode == Mode::CompareWith => wb.compare_files(None, path),
             Choice::File(path) => wb.open_path(path),
             Choice::Line(line, column) => {

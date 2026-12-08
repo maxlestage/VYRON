@@ -5390,6 +5390,8 @@ pub struct Strings {
     pub recent_file: &'static str,
     /// The last line of Open Recent: empties the list.
     pub forget_recent: &'static str,
+    /// Beside a command of the palette chosen lately.
+    pub recently_used: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -6084,7 +6086,7 @@ pub static FR: Strings = Strings {
     gt_terminal: "Terminal",
     gt_comfort: "Confort",
     gt_all: "Tous les raccourcis",
-    gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un, un clic droit crée, renomme ou met à la corbeille. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez.",
+    gi_start: "Ouvrez un dossier : c'est votre projet. L'explorateur, à gauche, montre ses fichiers ; un clic en ouvre un, un clic droit crée, renomme ou met à la corbeille. Vous ne savez pas où trouver quelque chose ? La palette de commandes connaît tout ce que VYRON sait faire : tapez quelques lettres de ce que vous cherchez. Ouverte sans rien taper, elle montre d'abord les dernières commandes choisies.",
     gi_write: "Les parenthèses et les guillemets se ferment seuls, l'indentation suit la ligne précédente. Un point devant le nom de l'onglet signale un fichier non enregistré ; rien n'est perdu si vous fermez par erreur, VYRON demande d'abord. Annuler remonte aussi loin que vous voulez. Les fautes d'orthographe de la prose sont soulignées en français, anglais et espagnol : clic droit pour les suggestions. Un préfixe puis Tab écrit un snippet (fn, for, test…), et Tab passe au champ suivant. Emmet écrit le HTML et le CSS pour vous : tapez ul>li*3 ou m10, puis Tab. Les balises se ferment seules (> après <div écrit </div>) et se renomment par paire.",
     gi_carets: "Plusieurs curseurs écrivent au même moment à plusieurs endroits : pour renommer une variable dans une fonction, ajouter un mot au bout de dix lignes… Placez le curseur sur un mot et ajoutez l'occurrence suivante, autant de fois que nécessaire. Échap revient à un seul curseur.
 
@@ -8710,6 +8712,7 @@ Alt+Maj+glisser : sélection en colonne
     recent_folder: "Dossier",
     recent_file: "Fichier",
     forget_recent: "Oublier les dossiers et les fichiers récents",
+    recently_used: "récemment utilisée",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     editor_font_size_now: "Texte de l'éditeur : {} pt",
@@ -9258,7 +9261,7 @@ pub static EN: Strings = Strings {
     gt_terminal: "Terminal",
     gt_comfort: "Comfort",
     gt_all: "Every shortcut",
-    gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one, a right click creates, renames or moves to the trash. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for.",
+    gi_start: "Open a folder: it is your project. The Explorer, on the left, shows its files; a click opens one, a right click creates, renames or moves to the trash. Not sure where something is? The command palette knows everything VYRON can do: type a few letters of what you are looking for. Opened with nothing typed, it shows first the last commands chosen.",
     gi_write: "Brackets and quotes close by themselves, indentation follows the line above. A dot on a tab means the file is not saved; nothing is lost if you close by mistake, VYRON asks first. Undo goes back as far as you want. Spelling mistakes in prose are underlined in French, English and Spanish: right-click for suggestions. A prefix then Tab writes a snippet (fn, for, test…), and Tab goes on to the next place. Emmet writes HTML and CSS for you: type ul>li*3 or m10, then Tab. Tags close themselves (> after <div writes </div>) and are renamed in pairs.",
     gi_carets: "Several carets type at the same time in several places: to rename a variable in a function, add a word at the end of ten lines… Put the caret on a word and add the next occurrence, as many times as needed. Escape goes back to one caret.
 
@@ -11884,6 +11887,7 @@ Escape: back to one caret",
     recent_folder: "Folder",
     recent_file: "File",
     forget_recent: "Forget the recent folders and files",
+    recently_used: "recently used",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     editor_font_size_now: "Editor text: {} pt",
@@ -12432,7 +12436,7 @@ pub static ES: Strings = Strings {
     gt_terminal: "Terminal",
     gt_comfort: "Comodidad",
     gt_all: "Todos los atajos",
-    gi_start: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno, un clic derecho crea, renombra o mueve a la papelera. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas.",
+    gi_start: "Abre una carpeta: es tu proyecto. El explorador, a la izquierda, muestra sus archivos; un clic abre uno, un clic derecho crea, renombra o mueve a la papelera. ¿No sabes dónde está algo? La paleta de comandos conoce todo lo que VYRON sabe hacer: escribe unas letras de lo que buscas. Abierta sin escribir nada, muestra primero los últimos comandos elegidos.",
     gi_write: "Los paréntesis y las comillas se cierran solos, la sangría sigue la línea anterior. Un punto en la pestaña indica un archivo sin guardar; nada se pierde si cierras por error, VYRON pregunta antes. Deshacer retrocede tanto como quieras. Las faltas de ortografía de la prosa se subrayan en francés, inglés y español: clic derecho para las sugerencias. Un prefijo y luego Tab escribe un fragmento (fn, for, test…), y Tab pasa al campo siguiente. Emmet escribe el HTML y el CSS por ti: escribe ul>li*3 o m10 y luego Tab. Las etiquetas se cierran solas (> después de <div escribe </div>) y se renombran por parejas.",
     gi_carets: "Varios cursores escriben a la vez en varios sitios: para renombrar una variable en una función, añadir una palabra al final de diez líneas… Pon el cursor en una palabra y añade la siguiente aparición, tantas veces como haga falta. Esc vuelve a un solo cursor.
 
@@ -15058,6 +15062,7 @@ Esc: volver a un solo cursor",
     recent_folder: "Carpeta",
     recent_file: "Archivo",
     forget_recent: "Olvidar las carpetas y los archivos recientes",
+    recently_used: "usado recientemente",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     editor_font_size_now: "Texto del editor: {} pt",

@@ -645,6 +645,21 @@ impl Workbench {
         &self.state.recent_files
     }
 
+    /// The commands chosen lately in the palette, the most recent first.
+    pub fn used_commands(&self) -> Vec<CommandId> {
+        self.state
+            .used_commands
+            .iter()
+            .filter_map(|id| CommandId::ALL.iter().find(|c| c.id() == id).copied())
+            .collect()
+    }
+
+    /// Puts a command first among those chosen lately.
+    pub(crate) fn remember_command(&mut self, command: CommandId) {
+        self.state.remember_command(command.id());
+        self.save_state();
+    }
+
     /// Forgets the recent folders and files.
     pub(crate) fn forget_recent(&mut self) {
         self.state.recent_folders.clear();

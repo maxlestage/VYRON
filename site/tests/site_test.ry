@@ -1453,3 +1453,9 @@ test "the recent files are in the news, in three languages"
   assert(client.get("/en/").body.contains("Recent files") "English")
   assert(client.get("/es/").body.contains("Archivos recientes") "Spanish")
 end
+
+test "the recent commands are in the news, in three languages"
+  assert(client.get("/").body.contains("Commandes récentes") "French")
+  assert(client.get("/en/").body.contains("Recent commands") "English")
+  assert(client.get("/es/").body.contains("Comandos recientes") "Spanish")
+end

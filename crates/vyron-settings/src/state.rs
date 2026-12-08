@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 const RECENT: usize = 10;
 /// The most recent files kept.
 const RECENT_FILES: usize = 20;
+/// The commands chosen lately kept.
+const USED_COMMANDS: usize = 8;
 
 /// What VYRON remembers between two launches.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -32,6 +34,9 @@ pub struct State {
     /// The replacements typed lately, the most recent first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub replacements: Vec<String>,
+    /// The commands chosen lately in the palette, the most recent first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub used_commands: Vec<String>,
 }
 
 /// The tabs of a folder, as they were left.
@@ -153,6 +158,13 @@ impl State {
         self.recent_files.truncate(RECENT_FILES);
     }
 
+    /// Puts a command first among those chosen lately.
+    pub fn remember_command(&mut self, id: &str) {
+        self.used_commands.retain(|c| c != id);
+        self.used_commands.insert(0, id.to_owned());
+        self.used_commands.truncate(USED_COMMANDS);
+    }
+
     /// Forgets the folders and the files that no longer exist.
     pub fn forget_missing(&mut self) {
         self.recent_folders.retain(|f| f.is_dir());
@@ -180,6 +192,22 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn used_commands_are_unique_and_limited() {
+        let mut s = State::default();
+        for i in 0..12 {
+            s.remember_command(&format!("edit.c{i}"));
+        }
+        s.remember_command("edit.c5");
+        assert_eq!(s.used_commands.len(), USED_COMMANDS);
+        assert_eq!(s.used_commands[0], "edit.c5");
+        assert_eq!(s.used_commands[1], "edit.c11");
+        assert_eq!(
+            s.used_commands.iter().filter(|c| *c == "edit.c5").count(),
+            1
+        );
+    }
 
     #[test]
     fn recent_files_are_unique_limited_and_forgotten_once_gone() {

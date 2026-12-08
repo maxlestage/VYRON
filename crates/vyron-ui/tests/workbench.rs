@@ -249,6 +249,52 @@ fn the_palette_finds_and_runs_commands() {
 }
 
 #[test]
+fn the_palette_puts_the_commands_used_lately_first() {
+    let config = temp("used-commands");
+    let paths = Paths::under(&config, &config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    palette_run(&mut h, "new fi");
+    h.run();
+    palette_run(&mut h, "light / dark");
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Light");
+    assert_eq!(
+        h.state().used_commands(),
+        vec![CommandId::ToggleTheme, CommandId::NewFile]
+    );
+    // Nothing typed: the last one comes first and Enter runs it; the one
+    // before comes next.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Dark");
+    assert_eq!(h.state().documents().len(), 1);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(h.state().documents().len(), 2, "New File ran again");
+    assert_eq!(
+        h.state().used_commands(),
+        vec![CommandId::NewFile, CommandId::ToggleTheme]
+    );
+    // Kept for the next launch.
+    let saved = std::fs::read_to_string(&paths.state).unwrap();
+    assert!(saved.contains("view.toggle_theme"), "{saved}");
+}
+
+#[test]
 fn panels_toggle_and_are_remembered() {
     let config = temp("config");
     let paths = Paths::under(&config, &config);

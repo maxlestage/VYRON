@@ -123,7 +123,7 @@ pub enum Mode {
 }
 
 /// The state of the palette while it is open.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct PaletteState {
     /// What it lists.
     pub mode: Mode,
@@ -134,6 +134,22 @@ pub struct PaletteState {
     /// The files found for the query, best first, and what they were found
     /// in: the query and the length of the list.
     pub found_files: Option<(String, usize, Vec<usize>)>,
+    /// Which opening of the palette this is: each one gets a window of its
+    /// own, so the size of a short list typed before is not kept.
+    pub opening: u64,
+}
+
+impl Default for PaletteState {
+    fn default() -> Self {
+        static OPENINGS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        Self {
+            mode: Mode::default(),
+            query: String::new(),
+            selected: 0,
+            found_files: None,
+            opening: OPENINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        }
+    }
 }
 
 /// The most files the palette shows.
