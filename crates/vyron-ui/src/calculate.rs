@@ -301,7 +301,8 @@ impl Workbench {
             let before = rope.slice(line_start, at).to_string();
             match after_caret(&before) {
                 Some(text) => {
-                    let caret = at + text.chars().count();
+                    // The caret after the value.
+                    let caret = text.chars().count();
                     d.buffer.replace_with_caret(at..at, &text, caret);
                     true
                 }

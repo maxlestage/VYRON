@@ -380,7 +380,6 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::CopyWithColors);
         item(ui, wb, t, CommandId::InsertValue);
-        item(ui, wb, t, CommandId::Calculate);
         item(ui, wb, t, CommandId::PasteFromHistory);
         ui.separator();
         item(ui, wb, t, CommandId::ToggleMacroRecording);
@@ -446,6 +445,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::EncodeSelection);
             item(ui, wb, t, CommandId::DecodeSelection);
+            ui.separator();
+            item(ui, wb, t, CommandId::Calculate);
+            item(ui, wb, t, CommandId::ToggleQuotes);
         });
         ui.menu_button(t.folding, |ui| {
             for c in [
@@ -4594,7 +4596,7 @@ fn palette_items(
                 .map(|(v, name)| Item {
                     category: String::new(),
                     name: name.clone(),
-                    detail: v.make(&now),
+                    detail: v.shown(&now),
                     keys: None,
                     choice: Choice::InsertValue(*v),
                 })

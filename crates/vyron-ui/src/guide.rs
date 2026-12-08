@@ -69,6 +69,7 @@ const TOPICS: &[Topic] = &[
             C::CopyWithColors,
             C::InsertValue,
             C::Calculate,
+            C::ToggleQuotes,
             C::SortLinesAscending,
             C::JoinLines,
             C::Rewrap,

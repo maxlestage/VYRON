@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 281],
+    pub commands: [&'static str; 282],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5422,10 +5422,16 @@ pub struct Strings {
     pub iv_color: &'static str,
     /// A value to insert: placeholder text.
     pub iv_lorem: &'static str,
+    /// Insert Value: numbers, one for each caret.
+    pub iv_numbers: &'static str,
     /// Rewrap found no comment or paragraph.
     pub rewrap_nothing: &'static str,
     /// Calculate found no calculation.
     pub calc_nothing: &'static str,
+    /// Toggle Quotes found no string at the caret.
+    pub quotes_none: &'static str,
+    /// The language has one kind of quote for strings.
+    pub quotes_not_here: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5804,6 +5810,7 @@ pub static FR: Strings = Strings {
         "Insérer une valeur…",
         "Reformater le paragraphe",
         "Calculer",
+        "Changer les guillemets",
         "Trier les lignes (A → Z)",
         "Trier les lignes (Z → A)",
         "Supprimer les lignes en double",
@@ -8780,8 +8787,11 @@ Alt+Maj+glisser : sélection en colonne
     iv_unix_ms: "Horodatage Unix (millisecondes)",
     iv_color: "Couleur au hasard",
     iv_lorem: "Texte de remplissage (lorem ipsum)",
+    iv_numbers: "Numéros (un par curseur)",
     rewrap_nothing: "Rien à reformater ici : placez le curseur dans un commentaire ou un paragraphe de texte.",
     calc_nothing: "Aucun calcul ici : sélectionnez une expression comme 12*3+4, ou placez le curseur juste après.",
+    quotes_none: "Pas de chaîne entre guillemets au curseur.",
+    quotes_not_here: "Dans ce langage, les guillemets ne s'échangent pas : chacun a son sens.",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     l_word_count: "Compter les mots",
@@ -9008,6 +9018,7 @@ pub static EN: Strings = Strings {
         "Insert Value…",
         "Rewrap Paragraph",
         "Calculate",
+        "Toggle Quotes",
         "Sort Lines Ascending",
         "Sort Lines Descending",
         "Remove Duplicate Lines",
@@ -11984,8 +11995,11 @@ Escape: back to one caret",
     iv_unix_ms: "Unix timestamp (milliseconds)",
     iv_color: "Random colour",
     iv_lorem: "Placeholder text (lorem ipsum)",
+    iv_numbers: "Numbers (one per caret)",
     rewrap_nothing: "Nothing to rewrap here: put the caret in a comment or a paragraph of text.",
     calc_nothing: "No calculation here: select an expression such as 12*3+4, or put the caret just after it.",
+    quotes_none: "No quoted string at the caret.",
+    quotes_not_here: "In this language, quotes do not swap: each has its own meaning.",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     l_word_count: "Word count",
@@ -12212,6 +12226,7 @@ pub static ES: Strings = Strings {
         "Insertar un valor…",
         "Reajustar el párrafo",
         "Calcular",
+        "Cambiar las comillas",
         "Ordenar líneas (A → Z)",
         "Ordenar líneas (Z → A)",
         "Quitar líneas repetidas",
@@ -15188,8 +15203,11 @@ Esc: volver a un solo cursor",
     iv_unix_ms: "Marca de tiempo Unix (milisegundos)",
     iv_color: "Color al azar",
     iv_lorem: "Texto de relleno (lorem ipsum)",
+    iv_numbers: "Números (uno por cursor)",
     rewrap_nothing: "Nada que reajustar aquí: pon el cursor en un comentario o un párrafo de texto.",
     calc_nothing: "Ningún cálculo aquí: selecciona una expresión como 12*3+4, o pon el cursor justo después.",
+    quotes_none: "No hay ninguna cadena entre comillas en el cursor.",
+    quotes_not_here: "En este lenguaje, las comillas no se intercambian: cada una tiene su sentido.",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     l_word_count: "Contar las palabras",

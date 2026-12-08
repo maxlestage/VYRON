@@ -1495,3 +1495,9 @@ test "calculating in the text is in the news, in three languages"
   assert(client.get("/en/").body.contains("Calculate in the text") "English")
   assert(client.get("/es/").body.contains("Calcular en el texto") "Spanish")
 end
+
+test "toggling quotes is in the news, in three languages"
+  assert(client.get("/").body.contains("Changer les guillemets") "French")
+  assert(client.get("/en/").body.contains("Toggle quotes") "English")
+  assert(client.get("/es/").body.contains("Cambiar las comillas") "Spanish")
+end

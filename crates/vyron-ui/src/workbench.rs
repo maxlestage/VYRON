@@ -1776,6 +1776,7 @@ impl Workbench {
             CommandId::InsertValue => self.insert_value_pick(),
             CommandId::Rewrap => self.rewrap(),
             CommandId::Calculate => self.calculate(),
+            CommandId::ToggleQuotes => self.toggle_quotes(),
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Clipboard);

@@ -86,6 +86,7 @@ pub mod pipeline;
 pub mod port_monitor;
 pub mod project;
 pub mod project_graph;
+mod quotes;
 pub mod radar;
 mod read_only;
 mod recall;

@@ -9155,3 +9155,53 @@ fn calculate_writes_the_value_after_the_caret_or_in_the_selection() {
     h.run();
     assert_eq!(text(&h), "128");
 }
+
+#[test]
+fn toggle_quotes_turns_the_string_at_the_caret() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste(r#"name = "it's Nora""#.into()));
+    h.run();
+    h.key_press(Key::ArrowLeft);
+    h.key_press(Key::ArrowLeft);
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    h.state_mut().run(CommandId::ToggleQuotes);
+    h.run();
+    assert_eq!(text(&h), r#"name = 'it\'s Nora'"#);
+    h.state_mut().run(CommandId::ToggleQuotes);
+    h.run();
+    assert_eq!(
+        text(&h),
+        r#"name = "it's Nora""#,
+        "back, plain text has two"
+    );
+    // Outside a string: nothing.
+    h.key_press(Key::Home);
+    h.run();
+    h.state_mut().run(CommandId::ToggleQuotes);
+    h.run();
+    assert_eq!(text(&h), r#"name = "it's Nora""#);
+}
+
+#[test]
+fn numbers_are_inserted_one_for_each_caret() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("a\nb\nc".into()));
+    h.run();
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::CaretsAtLineEnds);
+    h.run();
+    h.state_mut().run(CommandId::InsertValue);
+    h.run();
+    h.event(Event::Text("numbers".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text, "a1\nb2\nc3");
+}

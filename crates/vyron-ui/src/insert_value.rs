@@ -15,6 +15,8 @@ pub enum Value {
     UnixMillis,
     Color,
     Lorem,
+    /// 1, 2, 3…: one number for each caret, in the order of the text.
+    Numbers,
 }
 
 /// Placeholder text, the classic one.
@@ -24,7 +26,7 @@ exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.";
 
 impl Value {
     /// Every value, in the order of the list.
-    pub const ALL: [Value; 8] = [
+    pub const ALL: [Value; 9] = [
         Value::Uuid,
         Value::Date,
         Value::DateTime,
@@ -33,6 +35,7 @@ impl Value {
         Value::UnixMillis,
         Value::Color,
         Value::Lorem,
+        Value::Numbers,
     ];
 
     /// Its name in the list.
@@ -46,6 +49,7 @@ impl Value {
             Value::UnixMillis => t.iv_unix_ms,
             Value::Color => t.iv_color,
             Value::Lorem => t.iv_lorem,
+            Value::Numbers => t.iv_numbers,
         }
     }
 
@@ -60,6 +64,15 @@ impl Value {
             Value::UnixMillis => now.timestamp().as_millisecond().to_string(),
             Value::Color => format!("#{:06x}", crate::snippets::random() & 0xff_ffff),
             Value::Lorem => LOREM.to_owned(),
+            Value::Numbers => "1".to_owned(),
+        }
+    }
+
+    /// How it looks in the list.
+    pub fn shown(self, now: &jiff::ZonedDateTime) -> String {
+        match self {
+            Value::Numbers => "1, 2, 3…".to_owned(),
+            _ => self.make(now),
         }
     }
 }
@@ -83,7 +96,15 @@ impl Workbench {
         let Some(d) = self.active_document_mut() else {
             return;
         };
-        if d.buffer.put_each(&mut || value.make(&now)) > 0 {
+        let mut n = 0u64;
+        let mut next = || match value {
+            Value::Numbers => {
+                n += 1;
+                n.to_string()
+            }
+            _ => value.make(&now),
+        };
+        if d.buffer.put_each(&mut next) > 0 {
             d.view.scroll_to_caret = true;
         }
     }

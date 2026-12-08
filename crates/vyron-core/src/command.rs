@@ -183,6 +183,9 @@ pub enum CommandId {
     /// Calculates the selected expressions, or the calculation that ends at the
     /// caret, and writes the value.
     Calculate,
+    /// Turns the quotes of the string at the caret to the next kind its
+    /// language allows, escapes moved with them.
+    ToggleQuotes,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -625,7 +628,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 281] = [
+    pub const ALL: [CommandId; 282] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -709,6 +712,7 @@ impl CommandId {
         CommandId::InsertValue,
         CommandId::Rewrap,
         CommandId::Calculate,
+        CommandId::ToggleQuotes,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -1010,6 +1014,7 @@ impl CommandId {
             CommandId::InsertValue => "edit.insert_value",
             CommandId::Rewrap => "edit.rewrap",
             CommandId::Calculate => "edit.calculate",
+            CommandId::ToggleQuotes => "edit.toggle_quotes",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",
@@ -1356,6 +1361,7 @@ impl CommandId {
             CommandId::ShowIncomingCalls => "Shift+Alt+H",
             CommandId::ToggleWordWrap => "Alt+Z",
             CommandId::Rewrap => "Alt+Q",
+            CommandId::ToggleQuotes => "Alt+Shift+Q",
             CommandId::RenameSymbol => "F2",
             CommandId::CodeAction => "Mod+Period",
             CommandId::FormatDocument => "Shift+Alt+F",
