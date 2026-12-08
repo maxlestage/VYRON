@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 247],
+    pub commands: [&'static str; 249],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5579,6 +5579,8 @@ pub static FR: Strings = Strings {
         "Occurrence suivante",
         "Occurrence précédente",
         "Sélectionner l'occurrence suivante",
+        "Annuler le déplacement du curseur",
+        "Rétablir le déplacement du curseur",
         "Sélectionner toutes les occurrences",
         "Étendre la sélection",
         "Réduire la sélection",
@@ -8660,6 +8662,8 @@ pub static EN: Strings = Strings {
         "Find Next",
         "Find Previous",
         "Select Next Occurrence",
+        "Cursor Undo",
+        "Cursor Redo",
         "Select All Occurrences",
         "Expand Selection",
         "Shrink Selection",
@@ -11741,6 +11745,8 @@ pub static ES: Strings = Strings {
         "Buscar siguiente",
         "Buscar anterior",
         "Seleccionar la siguiente aparición",
+        "Deshacer el movimiento del cursor",
+        "Rehacer el movimiento del cursor",
         "Seleccionar todas las apariciones",
         "Expandir la selección",
         "Reducir la selección",

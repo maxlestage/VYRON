@@ -83,6 +83,10 @@ pub enum CommandId {
     FindPrevious,
     /// Select the word, then its next occurrence.
     SelectNextOccurrence,
+    /// Puts the carets back where they were (a caret added too many, a click elsewhere).
+    CursorUndo,
+    /// Moves the carets forth again after Cursor Undo.
+    CursorRedo,
     /// Select every place of the word, with a caret at each.
     SelectAllOccurrences,
     /// Grow the selection one step: word, string, brackets, line, all.
@@ -539,7 +543,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 247] = [
+    pub const ALL: [CommandId; 249] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -576,6 +580,8 @@ impl CommandId {
         CommandId::FindNext,
         CommandId::FindPrevious,
         CommandId::SelectNextOccurrence,
+        CommandId::CursorUndo,
+        CommandId::CursorRedo,
         CommandId::SelectAllOccurrences,
         CommandId::ExpandSelection,
         CommandId::ShrinkSelection,
@@ -843,6 +849,8 @@ impl CommandId {
             CommandId::FindNext => "edit.find_next",
             CommandId::FindPrevious => "edit.find_previous",
             CommandId::SelectNextOccurrence => "edit.select_next",
+            CommandId::CursorUndo => "edit.cursor_undo",
+            CommandId::CursorRedo => "edit.cursor_redo",
             CommandId::SelectAllOccurrences => "edit.select_all_occurrences",
             CommandId::ExpandSelection => "edit.expand_selection",
             CommandId::ShrinkSelection => "edit.shrink_selection",
@@ -1088,6 +1096,8 @@ impl CommandId {
             CommandId::FindNext => "F3",
             CommandId::FindPrevious => "Shift+F3",
             CommandId::SelectNextOccurrence => "Mod+D",
+            CommandId::CursorUndo => "Mod+U",
+            CommandId::CursorRedo => "Mod+Shift+U",
             CommandId::FindInProject => "Mod+Shift+F",
             CommandId::ReplaceInProject => "Mod+Shift+H",
             CommandId::ToggleComment => "Mod+Slash",

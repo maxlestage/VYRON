@@ -93,6 +93,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_carets,
         commands: &[
             C::SelectNextOccurrence,
+            C::CursorUndo,
             C::SelectAllOccurrences,
             C::ExpandSelection,
             C::ShrinkSelection,

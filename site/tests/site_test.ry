@@ -1244,3 +1244,9 @@ test "the selection lighting its twins is in the news, in three languages"
   assert(client.get("/en/").body.contains("The selection lights its twins") "English")
   assert(client.get("/es/").body.contains("La selección ilumina sus copias") "Spanish")
 end
+
+test "cursor undo is in the news, in three languages"
+  assert(client.get("/").body.contains("Annuler un déplacement du curseur") "French")
+  assert(client.get("/en/").body.contains("Cursor undo") "English")
+  assert(client.get("/es/").body.contains("Deshacer un movimiento del cursor") "Spanish")
+end

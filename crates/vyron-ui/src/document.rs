@@ -34,6 +34,8 @@ pub struct View {
     pub found_current: Option<usize>,
     /// The part of the text the search keeps to, when it is in a selection.
     pub found_scope: Option<std::ops::Range<usize>>,
+    /// Where the carets were, to go back there.
+    pub carets: crate::caret_history::CaretHistory,
     /// What a drag of the mouse does, from the press that started it.
     pub drag: Drag,
     /// The problems the language server found, placed in the text.

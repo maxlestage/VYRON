@@ -13,6 +13,7 @@ pub mod ai_tools;
 pub(crate) mod autosave;
 mod bookmarks;
 pub mod build_flow;
+pub mod caret_history;
 pub mod changelog_writer;
 pub(crate) mod chrome;
 pub mod clipboard;

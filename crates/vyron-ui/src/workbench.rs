@@ -1459,6 +1459,16 @@ impl Workbench {
             CommandId::FindNext => self.find_step(true),
             CommandId::FindPrevious => self.find_step(false),
             CommandId::SelectNextOccurrence => self.select_next_occurrence(),
+            CommandId::CursorUndo | CommandId::CursorRedo => {
+                if let Some(d) = self.active.and_then(|i| self.docs.get_mut(i)) {
+                    let moved = if command == CommandId::CursorUndo {
+                        d.view.carets.undo(&mut d.buffer)
+                    } else {
+                        d.view.carets.redo(&mut d.buffer)
+                    };
+                    d.view.scroll_to_caret |= moved;
+                }
+            }
             CommandId::SelectAllOccurrences => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.select_all_occurrences();
@@ -2288,6 +2298,8 @@ impl Workbench {
                     | CommandId::Redo
                     | CommandId::SelectAll
                     | CommandId::SelectNextOccurrence
+                    | CommandId::CursorUndo
+                    | CommandId::CursorRedo
                     | CommandId::SelectAllOccurrences
                     | CommandId::ExpandSelection
                     | CommandId::ShrinkSelection
