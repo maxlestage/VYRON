@@ -164,6 +164,44 @@ fn class(c: char) -> Class {
     }
 }
 
+/// The order of people: letters without minding their case, numbers by
+/// their value (`file2` before `file10`), then the exact text.
+pub fn natural_order(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (mut x, mut y) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (x.peek().copied(), y.peek().copied()) {
+            (None, None) => return a.cmp(b),
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(c), Some(d)) if c.is_ascii_digit() && d.is_ascii_digit() => {
+                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut n = String::new();
+                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
+                        n.push(c);
+                        it.next();
+                    }
+                    n
+                };
+                let (m, n) = (take(&mut x), take(&mut y));
+                let (m0, n0) = (m.trim_start_matches('0'), n.trim_start_matches('0'));
+                let order = m0.len().cmp(&n0.len()).then_with(|| m0.cmp(n0));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(c), Some(d)) => {
+                let order = c.to_lowercase().cmp(d.to_lowercase());
+                if order != Ordering::Equal {
+                    return order;
+                }
+                x.next();
+                y.next();
+            }
+        }
+    }
+}
+
 /// The pairs that close by themselves: what opens, and what closes.
 /// The single quote is left out: it is also an apostrophe and a lifetime.
 const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')];
@@ -842,7 +880,13 @@ impl Buffer {
     /// whole text for a single caret with nothing selected.
     fn lines_to_rework(&self) -> (usize, usize) {
         if self.selection.is_empty() && self.batch.is_none() {
-            (0, self.rope.len_lines() - 1)
+            // The empty line after the last line break is not a line of
+            // the text: sorted, it would climb to the top.
+            let mut last = self.rope.len_lines() - 1;
+            if last > 0 && self.rope.line_len(last) == 0 {
+                last -= 1;
+            }
+            (0, last)
         } else {
             self.selected_lines()
         }
@@ -862,12 +906,27 @@ impl Buffer {
         let (first, last) = self.lines_to_rework();
         let mut out: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
         out.sort_by(|a, b| {
-            let order = a
-                .to_lowercase()
-                .cmp(&b.to_lowercase())
-                .then_with(|| a.cmp(b));
+            let order = natural_order(a, b);
             if descending { order.reverse() } else { order }
         });
+        self.rewrite_and_select(first, last, &out);
+    }
+
+    /// The lines, shortest first (or last); lines as long keep their order.
+    fn sort_lines_by_length_one(&mut self, descending: bool) {
+        let (first, last) = self.lines_to_rework();
+        let mut out: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        out.sort_by(|a, b| {
+            let order = a.chars().count().cmp(&b.chars().count());
+            if descending { order.reverse() } else { order }
+        });
+        self.rewrite_and_select(first, last, &out);
+    }
+
+    /// The lines, last first.
+    fn reverse_lines_one(&mut self) {
+        let (first, last) = self.lines_to_rework();
+        let out: Vec<String> = (first..=last).rev().map(|l| self.rope.line(l)).collect();
         self.rewrite_and_select(first, last, &out);
     }
 
@@ -1967,6 +2026,29 @@ impl Buffer {
         });
     }
 
+    /// Removes the selection, or the part of a word before the caret:
+    /// `parseHttp|` leaves `parse|`.
+    pub fn backspace_subword(&mut self) {
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                let at = b.subword_start_before(b.selection.head);
+                b.selection.anchor = at;
+            }
+            b.backspace_one();
+        });
+    }
+
+    /// Removes the selection, or the part of a word after the caret.
+    pub fn delete_subword(&mut self) {
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                let at = b.subword_end_after(b.selection.head);
+                b.selection.anchor = at;
+            }
+            b.delete_one();
+        });
+    }
+
     /// Removes the selection, or the word after the caret.
     pub fn delete_word(&mut self) {
         self.each(false, |b, _| {
@@ -2177,6 +2259,16 @@ impl Buffer {
     /// Sorts the selected lines, or every line when nothing is selected.
     pub fn sort_lines(&mut self, descending: bool) {
         self.each(true, |b, _| b.sort_lines_one(descending));
+    }
+
+    /// Sorts the lines by their length, in the selection or everywhere.
+    pub fn sort_lines_by_length(&mut self, descending: bool) {
+        self.each(true, |b, _| b.sort_lines_by_length_one(descending));
+    }
+
+    /// Puts the lines in the reverse order, in the selection or everywhere.
+    pub fn reverse_lines(&mut self) {
+        self.each(true, |b, _| b.reverse_lines_one());
     }
 
     /// Removes the lines seen above them, in the selection or everywhere.
@@ -2962,6 +3054,31 @@ mod tests {
         let mut b = with_caret("a|\nb\na\nc\nb");
         b.unique_lines();
         assert_eq!(b.text(), "a\nb\nc");
+        // Numbers by their value.
+        let mut b = with_caret("file10|\nfile2\nFile1\nfile02b\nnote");
+        b.sort_lines(false);
+        assert_eq!(b.text(), "File1\nfile2\nfile02b\nfile10\nnote");
+        b.sort_lines_by_length(false);
+        assert_eq!(b.text(), "note\nFile1\nfile2\nfile10\nfile02b");
+        b.sort_lines_by_length(true);
+        assert_eq!(b.text(), "file02b\nfile10\nFile1\nfile2\nnote");
+        b.reverse_lines();
+        assert_eq!(b.text(), "note\nfile2\nFile1\nfile10\nfile02b");
+        // The final line break stays at the end.
+        let mut b = with_caret("b|\na\n");
+        b.sort_lines(false);
+        assert_eq!(b.text(), "a\nb\n");
+    }
+
+    #[test]
+    fn removes_parts_of_words() {
+        let mut b = with_caret("let parseHttp|Request = 1;");
+        b.backspace_subword();
+        assert_eq!(show(&b), "let parse|Request = 1;");
+        b.delete_subword();
+        assert_eq!(show(&b), "let parse| = 1;");
+        b.undo();
+        assert_eq!(b.text(), "let parseRequest = 1;");
     }
 
     #[test]

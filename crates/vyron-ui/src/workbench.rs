@@ -1475,6 +1475,16 @@ impl Workbench {
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
+            CommandId::DeleteSubwordLeft | CommandId::DeleteSubwordRight => {
+                if let Some(d) = self.active_document_mut() {
+                    if command == CommandId::DeleteSubwordLeft {
+                        d.buffer.backspace_subword();
+                    } else {
+                        d.buffer.delete_subword();
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::SubwordLeft
             | CommandId::SubwordRight
             | CommandId::SelectSubwordLeft
@@ -1899,6 +1909,8 @@ impl Workbench {
             CommandId::SortLinesAscending
             | CommandId::SortLinesDescending
             | CommandId::UniqueLines
+            | CommandId::SortLinesByLength
+            | CommandId::ReverseLines
             | CommandId::JoinLines
             | CommandId::Uppercase
             | CommandId::Lowercase => {
@@ -1907,6 +1919,8 @@ impl Workbench {
                         CommandId::SortLinesAscending => d.buffer.sort_lines(false),
                         CommandId::SortLinesDescending => d.buffer.sort_lines(true),
                         CommandId::UniqueLines => d.buffer.unique_lines(),
+                        CommandId::SortLinesByLength => d.buffer.sort_lines_by_length(false),
+                        CommandId::ReverseLines => d.buffer.reverse_lines(),
                         CommandId::JoinLines => d.buffer.join_lines(),
                         CommandId::Uppercase => d.buffer.change_case(true),
                         _ => d.buffer.change_case(false),
@@ -2363,6 +2377,8 @@ impl Workbench {
                     | CommandId::SubwordRight
                     | CommandId::SelectSubwordLeft
                     | CommandId::SelectSubwordRight
+                    | CommandId::DeleteSubwordLeft
+                    | CommandId::DeleteSubwordRight
                     | CommandId::SelectAllOccurrences
                     | CommandId::ExpandSelection
                     | CommandId::ShrinkSelection

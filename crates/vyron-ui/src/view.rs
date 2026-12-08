@@ -402,6 +402,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             for c in [
                 CommandId::SortLinesAscending,
                 CommandId::SortLinesDescending,
+                CommandId::SortLinesByLength,
+                CommandId::ReverseLines,
                 CommandId::UniqueLines,
                 CommandId::JoinLines,
             ] {
@@ -490,6 +492,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SubwordRight,
             CommandId::SelectSubwordLeft,
             CommandId::SelectSubwordRight,
+            CommandId::DeleteSubwordLeft,
+            CommandId::DeleteSubwordRight,
         ] {
             item(ui, wb, t, c);
         }

@@ -1302,3 +1302,9 @@ test "pasting at the right depth is in the news, in three languages"
   assert(client.get("/en/").body.contains("Paste at the right depth") "English")
   assert(client.get("/es/").body.contains("Pegar al nivel correcto") "Spanish")
 end
+
+test "the natural sort is in the news, in three languages"
+  assert(client.get("/").body.contains("Tri naturel des lignes") "French")
+  assert(client.get("/en/").body.contains("Natural line sorting") "English")
+  assert(client.get("/es/").body.contains("Orden natural de líneas") "Spanish")
+end

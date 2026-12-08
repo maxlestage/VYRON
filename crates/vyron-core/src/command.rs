@@ -97,6 +97,10 @@ pub enum CommandId {
     SelectSubwordLeft,
     /// Extends the selection to the part of a word on the right.
     SelectSubwordRight,
+    /// Removes the part of a word before the caret.
+    DeleteSubwordLeft,
+    /// Removes the part of a word after the caret.
+    DeleteSubwordRight,
     /// Select every place of the word, with a caret at each.
     SelectAllOccurrences,
     /// Grow the selection one step: word, string, brackets, line, all.
@@ -167,6 +171,10 @@ pub enum CommandId {
     SortLinesDescending,
     /// Remove the lines already seen above them.
     UniqueLines,
+    /// Sorts the lines, shortest first, in the selection or everywhere.
+    SortLinesByLength,
+    /// Puts the lines in the reverse order, in the selection or everywhere.
+    ReverseLines,
     /// Join the selected lines, or the line of the caret with the next.
     JoinLines,
     /// Put the selection, or the word of the caret, in capitals.
@@ -553,7 +561,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 254] = [
+    pub const ALL: [CommandId; 258] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -597,6 +605,8 @@ impl CommandId {
         CommandId::SubwordRight,
         CommandId::SelectSubwordLeft,
         CommandId::SelectSubwordRight,
+        CommandId::DeleteSubwordLeft,
+        CommandId::DeleteSubwordRight,
         CommandId::SelectAllOccurrences,
         CommandId::ExpandSelection,
         CommandId::ShrinkSelection,
@@ -632,6 +642,8 @@ impl CommandId {
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
+        CommandId::SortLinesByLength,
+        CommandId::ReverseLines,
         CommandId::JoinLines,
         CommandId::Uppercase,
         CommandId::Lowercase,
@@ -871,6 +883,8 @@ impl CommandId {
             CommandId::SubwordRight => "edit.subword_right",
             CommandId::SelectSubwordLeft => "edit.select_subword_left",
             CommandId::SelectSubwordRight => "edit.select_subword_right",
+            CommandId::DeleteSubwordLeft => "edit.delete_subword_left",
+            CommandId::DeleteSubwordRight => "edit.delete_subword_right",
             CommandId::SelectAllOccurrences => "edit.select_all_occurrences",
             CommandId::ExpandSelection => "edit.expand_selection",
             CommandId::ShrinkSelection => "edit.shrink_selection",
@@ -906,6 +920,8 @@ impl CommandId {
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",
+            CommandId::SortLinesByLength => "edit.sort_lines_by_length",
+            CommandId::ReverseLines => "edit.reverse_lines",
             CommandId::JoinLines => "edit.join_lines",
             CommandId::Uppercase => "edit.uppercase",
             CommandId::Lowercase => "edit.lowercase",
@@ -1121,6 +1137,7 @@ impl CommandId {
             CommandId::CursorRedo => "Mod+Shift+U",
             CommandId::SubwordLeft => "Ctrl+Alt+Left",
             CommandId::SubwordRight => "Ctrl+Alt+Right",
+            CommandId::DeleteSubwordLeft => "Ctrl+Alt+Backspace",
             CommandId::FindInProject => "Mod+Shift+F",
             CommandId::ReplaceInProject => "Mod+Shift+H",
             CommandId::ToggleComment => "Mod+Slash",
