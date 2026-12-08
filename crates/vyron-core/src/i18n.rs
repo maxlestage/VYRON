@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 286],
+    pub commands: [&'static str; 288],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5432,6 +5432,12 @@ pub struct Strings {
     pub align_nothing: &'static str,
     /// Align: the lines were aligned already.
     pub align_already: &'static str,
+    /// Filter lines: no search to filter with.
+    pub filter_no_search: &'static str,
+    /// Filter lines: no line would change.
+    pub filter_nothing: &'static str,
+    /// Filter lines: lines kept, then removed.
+    pub filter_done: &'static str,
     /// Toggle Quotes found no string at the caret.
     pub quotes_none: &'static str,
     /// The language has one kind of quote for strings.
@@ -5838,6 +5844,8 @@ pub static FR: Strings = Strings {
         "Calculer",
         "Changer les guillemets",
         "Aligner sur = ou :",
+        "Garder les lignes trouvées",
+        "Supprimer les lignes trouvées",
         "Trier les lignes (A → Z)",
         "Trier les lignes (Z → A)",
         "Supprimer les lignes en double",
@@ -8822,6 +8830,9 @@ Alt+Maj+glisser : sélection en colonne
     calc_nothing: "Aucun calcul ici : sélectionnez une expression comme 12*3+4, ou placez le curseur juste après.",
     align_nothing: "Rien à aligner : sélectionnez des lignes qui ont un =, un => ou un :, ou placez le curseur dans un tel bloc.",
     align_already: "Ces lignes sont déjà alignées.",
+    filter_no_search: "Cherchez d'abord ce que les lignes doivent contenir (Ctrl+F), puis gardez ou supprimez les lignes trouvées.",
+    filter_nothing: "Aucune ligne ne change : la recherche les trouve toutes, ou aucune.",
+    filter_done: "Lignes gardées : {} ; supprimées : {}.",
     quotes_none: "Pas de chaîne entre guillemets au curseur.",
     quotes_not_here: "Dans ce langage, les guillemets ne s'échangent pas : chacun a son sens.",
     rl_copied: "Lien copié : {}",
@@ -9063,6 +9074,8 @@ pub static EN: Strings = Strings {
         "Calculate",
         "Toggle Quotes",
         "Align on = or :",
+        "Keep Lines Matching the Search",
+        "Delete Lines Matching the Search",
         "Sort Lines Ascending",
         "Sort Lines Descending",
         "Remove Duplicate Lines",
@@ -12047,6 +12060,9 @@ Escape: back to one caret",
     calc_nothing: "No calculation here: select an expression such as 12*3+4, or put the caret just after it.",
     align_nothing: "Nothing to align: select lines that have an =, a => or a :, or put the caret in such a block.",
     align_already: "These lines are aligned already.",
+    filter_no_search: "First search for what the lines must contain (Ctrl+F), then keep or delete the lines found.",
+    filter_nothing: "No line changes: the search finds all of them, or none.",
+    filter_done: "Lines kept: {}; removed: {}.",
     quotes_none: "No quoted string at the caret.",
     quotes_not_here: "In this language, quotes do not swap: each has its own meaning.",
     rl_copied: "Link copied: {}",
@@ -12288,6 +12304,8 @@ pub static ES: Strings = Strings {
         "Calcular",
         "Cambiar las comillas",
         "Alinear en = o :",
+        "Conservar las líneas encontradas",
+        "Borrar las líneas encontradas",
         "Ordenar líneas (A → Z)",
         "Ordenar líneas (Z → A)",
         "Quitar líneas repetidas",
@@ -15272,6 +15290,9 @@ Esc: volver a un solo cursor",
     calc_nothing: "Ningún cálculo aquí: selecciona una expresión como 12*3+4, o pon el cursor justo después.",
     align_nothing: "Nada que alinear: selecciona líneas que tengan un =, un => o un :, o pon el cursor en un bloque así.",
     align_already: "Estas líneas ya están alineadas.",
+    filter_no_search: "Busca primero lo que deben contener las líneas (Ctrl+F) y luego conserva o borra las líneas encontradas.",
+    filter_nothing: "Ninguna línea cambia: la búsqueda las encuentra todas, o ninguna.",
+    filter_done: "Líneas conservadas: {}; borradas: {}.",
     quotes_none: "No hay ninguna cadena entre comillas en el cursor.",
     quotes_not_here: "En este lenguaje, las comillas no se intercambian: cada una tiene su sentido.",
     rl_copied: "Enlace copiado: {}",

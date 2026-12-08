@@ -418,6 +418,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::UniqueLines,
                 CommandId::JoinLines,
                 CommandId::Rewrap,
+                CommandId::KeepMatchingLines,
+                CommandId::DeleteMatchingLines,
             ] {
                 item(ui, wb, t, c);
             }

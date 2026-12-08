@@ -40,6 +40,7 @@ pub mod env_inspector;
 mod explorer_keys;
 mod extensions;
 pub(crate) mod files;
+mod filter_lines;
 pub mod find;
 pub mod fold;
 pub mod game_studio;

@@ -1519,3 +1519,9 @@ test "aligning on equals signs is in the news, in three languages"
   assert(client.get("/en/").body.contains("Align on = or :") "English")
   assert(client.get("/es/").body.contains("Alinear en = o :") "Spanish")
 end
+
+test "keeping the lines found is in the news, in three languages"
+  assert(client.get("/").body.contains("Garder les lignes trouvées") "French")
+  assert(client.get("/en/").body.contains("Keep the lines found") "English")
+  assert(client.get("/es/").body.contains("Conservar las líneas encontradas") "Spanish")
+end

@@ -9347,3 +9347,59 @@ fn the_block_of_the_caret_is_aligned_on_its_equals_signs() {
             .contains("    name = \"Nora")
     );
 }
+
+#[test]
+fn the_lines_found_by_the_search_are_kept_or_deleted() {
+    let dir = temp("filter-lines");
+    let file = dir.join("app.log");
+    std::fs::write(
+        &file,
+        "INFO start\nERROR disk full\nINFO mail to nora@example.com\nerror retry\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // No search yet.
+    h.state_mut().run(CommandId::KeepMatchingLines);
+    h.run();
+    assert!(h.state().message().unwrap().text.contains("First search"));
+    h.state_mut().run(CommandId::Find);
+    h.run();
+    h.event(Event::Text("error".into()));
+    h.run();
+    h.state_mut().run(CommandId::KeepMatchingLines);
+    h.run();
+    assert_eq!(text(&h), "ERROR disk full\nerror retry\n");
+    assert!(
+        h.state()
+            .message()
+            .unwrap()
+            .text
+            .contains("kept: 2; removed: 2")
+    );
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    h.state_mut().run(CommandId::DeleteMatchingLines);
+    h.run();
+    assert_eq!(text(&h), "INFO start\nINFO mail to nora@example.com\n");
+    // No line found any more: nothing changes, kept or deleted.
+    for c in [CommandId::DeleteMatchingLines, CommandId::KeepMatchingLines] {
+        h.state_mut().run(c);
+        h.run();
+        let said = h.state().message().unwrap().text.clone();
+        assert!(said.contains("No line changes"), "{said}");
+    }
+    assert_eq!(text(&h), "INFO start\nINFO mail to nora@example.com\n");
+    // Every line found and deleted: an empty file, no line break left.
+    h.state_mut().run(CommandId::Find);
+    h.run();
+    h.event(Event::Text("INFO".into()));
+    h.run();
+    h.state_mut().run(CommandId::DeleteMatchingLines);
+    h.run();
+    assert_eq!(text(&h), "");
+}

@@ -189,6 +189,10 @@ pub enum CommandId {
     /// Aligns the selected lines, or the block of the caret, on their `=`, `=>`,
     /// `:=` or `:`.
     AlignLines,
+    /// Keeps only the lines where the search of the file finds something.
+    KeepMatchingLines,
+    /// Removes the lines where the search of the file finds something.
+    DeleteMatchingLines,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -640,7 +644,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 286] = [
+    pub const ALL: [CommandId; 288] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -726,6 +730,8 @@ impl CommandId {
         CommandId::Calculate,
         CommandId::ToggleQuotes,
         CommandId::AlignLines,
+        CommandId::KeepMatchingLines,
+        CommandId::DeleteMatchingLines,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -1032,6 +1038,8 @@ impl CommandId {
             CommandId::Calculate => "edit.calculate",
             CommandId::ToggleQuotes => "edit.toggle_quotes",
             CommandId::AlignLines => "edit.align",
+            CommandId::KeepMatchingLines => "edit.keep_matching_lines",
+            CommandId::DeleteMatchingLines => "edit.delete_matching_lines",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",
