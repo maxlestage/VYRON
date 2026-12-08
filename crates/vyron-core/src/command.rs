@@ -186,6 +186,9 @@ pub enum CommandId {
     /// Turns the quotes of the string at the caret to the next kind its
     /// language allows, escapes moved with them.
     ToggleQuotes,
+    /// Aligns the selected lines, or the block of the caret, on their `=`, `=>`,
+    /// `:=` or `:`.
+    AlignLines,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -637,7 +640,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 285] = [
+    pub const ALL: [CommandId; 286] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -722,6 +725,7 @@ impl CommandId {
         CommandId::Rewrap,
         CommandId::Calculate,
         CommandId::ToggleQuotes,
+        CommandId::AlignLines,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -1027,6 +1031,7 @@ impl CommandId {
             CommandId::Rewrap => "edit.rewrap",
             CommandId::Calculate => "edit.calculate",
             CommandId::ToggleQuotes => "edit.toggle_quotes",
+            CommandId::AlignLines => "edit.align",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",

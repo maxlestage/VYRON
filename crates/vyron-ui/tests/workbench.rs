@@ -9297,3 +9297,53 @@ fn the_keys_of_a_json_document_are_sorted() {
             .starts_with("{\n  \"name\"")
     );
 }
+
+#[test]
+fn the_block_of_the_caret_is_aligned_on_its_equals_signs() {
+    let dir = temp("align");
+    let file = dir.join("config.py");
+    std::fs::write(
+        &file,
+        "def setup():\n    name = \"Nora Petit\"\n    email = \"nora@example.com\"\n    n += 1\n\nx = 1\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.state_mut().run(CommandId::AlignLines);
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(
+        text,
+        "def setup():\n    name   = \"Nora Petit\"\n    email  = \"nora@example.com\"\n    n     += 1\n\nx = 1\n"
+    );
+    h.state_mut().run(CommandId::AlignLines);
+    h.run();
+    assert!(h.state().message().unwrap().text.contains("already"));
+    // A line alone: nothing to align.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.key_press(Key::ArrowUp);
+    h.run();
+    h.state_mut().run(CommandId::AlignLines);
+    h.run();
+    assert!(
+        h.state()
+            .message()
+            .unwrap()
+            .text
+            .contains("Nothing to align")
+    );
+    // Undone in one step.
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert!(
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .contains("    name = \"Nora")
+    );
+}

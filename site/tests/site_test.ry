@@ -1513,3 +1513,9 @@ test "sorting JSON keys is in the news, in three languages"
   assert(client.get("/en/").body.contains("Sort JSON keys") "English")
   assert(client.get("/es/").body.contains("Ordenar las claves JSON") "Spanish")
 end
+
+test "aligning on equals signs is in the news, in three languages"
+  assert(client.get("/").body.contains("Aligner sur = ou :") "French")
+  assert(client.get("/en/").body.contains("Align on = or :") "English")
+  assert(client.get("/es/").body.contains("Alinear en = o :") "Spanish")
+end

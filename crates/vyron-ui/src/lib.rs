@@ -10,6 +10,7 @@ mod ai_context;
 mod ai_edit;
 pub mod ai_job;
 pub mod ai_tools;
+mod align;
 pub(crate) mod autosave;
 mod bookmarks;
 pub mod build_flow;

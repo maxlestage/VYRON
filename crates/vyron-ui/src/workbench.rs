@@ -1778,6 +1778,7 @@ impl Workbench {
             CommandId::InsertValue => self.insert_value_pick(),
             CommandId::Rewrap => self.rewrap(),
             CommandId::Calculate => self.calculate(),
+            CommandId::AlignLines => self.align_lines(),
             CommandId::ToggleQuotes => self.toggle_quotes(),
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {

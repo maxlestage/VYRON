@@ -448,6 +448,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::Calculate);
             item(ui, wb, t, CommandId::ToggleQuotes);
+            item(ui, wb, t, CommandId::AlignLines);
         });
         ui.menu_button(t.folding, |ui| {
             for c in [

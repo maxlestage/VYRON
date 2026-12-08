@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 285],
+    pub commands: [&'static str; 286],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5428,6 +5428,10 @@ pub struct Strings {
     pub rewrap_nothing: &'static str,
     /// Calculate found no calculation.
     pub calc_nothing: &'static str,
+    /// Align: no `=`, `=>`, `:=` or `:` on two lines to align on.
+    pub align_nothing: &'static str,
+    /// Align: the lines were aligned already.
+    pub align_already: &'static str,
     /// Toggle Quotes found no string at the caret.
     pub quotes_none: &'static str,
     /// The language has one kind of quote for strings.
@@ -5833,6 +5837,7 @@ pub static FR: Strings = Strings {
         "Reformater le paragraphe",
         "Calculer",
         "Changer les guillemets",
+        "Aligner sur = ou :",
         "Trier les lignes (A → Z)",
         "Trier les lignes (Z → A)",
         "Supprimer les lignes en double",
@@ -8815,6 +8820,8 @@ Alt+Maj+glisser : sélection en colonne
     iv_numbers: "Numéros (un par curseur)",
     rewrap_nothing: "Rien à reformater ici : placez le curseur dans un commentaire ou un paragraphe de texte.",
     calc_nothing: "Aucun calcul ici : sélectionnez une expression comme 12*3+4, ou placez le curseur juste après.",
+    align_nothing: "Rien à aligner : sélectionnez des lignes qui ont un =, un => ou un :, ou placez le curseur dans un tel bloc.",
+    align_already: "Ces lignes sont déjà alignées.",
     quotes_none: "Pas de chaîne entre guillemets au curseur.",
     quotes_not_here: "Dans ce langage, les guillemets ne s'échangent pas : chacun a son sens.",
     rl_copied: "Lien copié : {}",
@@ -9055,6 +9062,7 @@ pub static EN: Strings = Strings {
         "Rewrap Paragraph",
         "Calculate",
         "Toggle Quotes",
+        "Align on = or :",
         "Sort Lines Ascending",
         "Sort Lines Descending",
         "Remove Duplicate Lines",
@@ -12037,6 +12045,8 @@ Escape: back to one caret",
     iv_numbers: "Numbers (one per caret)",
     rewrap_nothing: "Nothing to rewrap here: put the caret in a comment or a paragraph of text.",
     calc_nothing: "No calculation here: select an expression such as 12*3+4, or put the caret just after it.",
+    align_nothing: "Nothing to align: select lines that have an =, a => or a :, or put the caret in such a block.",
+    align_already: "These lines are aligned already.",
     quotes_none: "No quoted string at the caret.",
     quotes_not_here: "In this language, quotes do not swap: each has its own meaning.",
     rl_copied: "Link copied: {}",
@@ -12277,6 +12287,7 @@ pub static ES: Strings = Strings {
         "Reajustar el párrafo",
         "Calcular",
         "Cambiar las comillas",
+        "Alinear en = o :",
         "Ordenar líneas (A → Z)",
         "Ordenar líneas (Z → A)",
         "Quitar líneas repetidas",
@@ -15259,6 +15270,8 @@ Esc: volver a un solo cursor",
     iv_numbers: "Números (uno por cursor)",
     rewrap_nothing: "Nada que reajustar aquí: pon el cursor en un comentario o un párrafo de texto.",
     calc_nothing: "Ningún cálculo aquí: selecciona una expresión como 12*3+4, o pon el cursor justo después.",
+    align_nothing: "Nada que alinear: selecciona líneas que tengan un =, un => o un :, o pon el cursor en un bloque así.",
+    align_already: "Estas líneas ya están alineadas.",
     quotes_none: "No hay ninguna cadena entre comillas en el cursor.",
     quotes_not_here: "En este lenguaje, las comillas no se intercambian: cada una tiene su sentido.",
     rl_copied: "Enlace copiado: {}",

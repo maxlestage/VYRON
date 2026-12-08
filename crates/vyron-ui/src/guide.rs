@@ -70,6 +70,7 @@ const TOPICS: &[Topic] = &[
             C::InsertValue,
             C::Calculate,
             C::ToggleQuotes,
+            C::AlignLines,
             C::SortLinesAscending,
             C::JoinLines,
             C::Rewrap,
