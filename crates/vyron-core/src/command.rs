@@ -180,6 +180,9 @@ pub enum CommandId {
     /// width of the first ruler (80 without one): comments keep their marker,
     /// quotes and list items their prefix.
     Rewrap,
+    /// Calculates the selected expressions, or the calculation that ends at the
+    /// caret, and writes the value.
+    Calculate,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -622,7 +625,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 280] = [
+    pub const ALL: [CommandId; 281] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -705,6 +708,7 @@ impl CommandId {
         CommandId::DecodeSelection,
         CommandId::InsertValue,
         CommandId::Rewrap,
+        CommandId::Calculate,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -1005,6 +1009,7 @@ impl CommandId {
             CommandId::DecodeSelection => "edit.decode_selection",
             CommandId::InsertValue => "edit.insert_value",
             CommandId::Rewrap => "edit.rewrap",
+            CommandId::Calculate => "edit.calculate",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",

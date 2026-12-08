@@ -9128,3 +9128,30 @@ fn rewrap_lays_a_paragraph_out_again_to_the_width() {
     h.run();
     assert_eq!(h.state().active_document().unwrap().buffer.text(), text);
 }
+
+#[test]
+fn calculate_writes_the_value_after_the_caret_or_in_the_selection() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("price: 19.99 * 3".into()));
+    h.run();
+    h.state_mut().run(CommandId::Calculate);
+    h.run();
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text(&h), "price: 19.99 * 3 = 59.97");
+    // Not a calculation: nothing changes.
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::Calculate);
+    h.run();
+    assert_eq!(text(&h), "price: 19.99 * 3 = 59.97");
+    // A selection takes its value.
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("(1_000 + 0x18) / 8".into()));
+    h.run();
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::Calculate);
+    h.run();
+    assert_eq!(text(&h), "128");
+}

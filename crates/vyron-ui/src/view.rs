@@ -380,6 +380,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::CopyWithColors);
         item(ui, wb, t, CommandId::InsertValue);
+        item(ui, wb, t, CommandId::Calculate);
         item(ui, wb, t, CommandId::PasteFromHistory);
         ui.separator();
         item(ui, wb, t, CommandId::ToggleMacroRecording);
@@ -1011,8 +1012,18 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         }
                     }
                     None => {
-                        ui.label(small(t.ready.to_owned(), colors.text_muted));
-                        if let Some(keys) = wb.keymap.label(CommandId::ShowGuide) {
+                        // Left out when the right of the bar (as wide as at
+                        // the last frame) needs the room.
+                        let right = ui
+                            .data(|d| d.get_temp::<f32>(status_right_id()))
+                            .unwrap_or(420.0);
+                        let room = |ui: &Ui| ui.available_width() - right - 24.0;
+                        if room(ui) > 60.0 {
+                            ui.label(small(t.ready.to_owned(), colors.text_muted));
+                        }
+                        if let Some(keys) = wb.keymap.label(CommandId::ShowGuide)
+                            && room(ui) > 90.0
+                        {
                             let hint = fill(t.guide_help_hint, &[&keys]);
                             let r = ui
                                 .add(
