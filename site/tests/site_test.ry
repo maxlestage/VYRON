@@ -1256,3 +1256,9 @@ test "drag and drop of text is in the news, in three languages"
   assert(client.get("/en/").body.contains("Drag and drop text") "English")
   assert(client.get("/es/").body.contains("Arrastrar y soltar texto") "Spanish")
 end
+
+test "the line height is in the news, in three languages"
+  assert(client.get("/").body.contains("Hauteur de ligne réglable") "French")
+  assert(client.get("/en/").body.contains("Adjustable line height") "English")
+  assert(client.get("/es/").body.contains("Altura de línea ajustable") "Spanish")
+end

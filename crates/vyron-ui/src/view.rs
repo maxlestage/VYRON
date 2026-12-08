@@ -2279,6 +2279,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         font_size: settings.appearance.editor_font_size,
         line_numbers: settings.editor.line_numbers,
         relative_numbers: settings.editor.relative_line_numbers,
+        line_height: settings.editor.line_height,
         highlight_current_line: settings.editor.highlight_current_line,
         cursor_blink: settings.editor.cursor_blink,
         minimap: settings.editor.minimap,
@@ -4947,6 +4948,16 @@ fn settings_rows(
                 colors,
                 t.l_relative_numbers,
             )
+        },
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_line_height,
+        t.d_line_height,
+        "editor.line_height",
+        |ui| {
+            ui.add(egui::Slider::new(&mut d.editor.line_height, 1.0..=2.5).step_by(0.01));
         },
     );
     rows.row(

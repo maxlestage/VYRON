@@ -28,6 +28,8 @@ pub struct Options {
     pub line_numbers: bool,
     /// The numbers count from the line of the caret.
     pub relative_numbers: bool,
+    /// The height of a line, times that of the font (0: the usual 1.12).
+    pub line_height: f32,
     /// Highlight the line of the caret.
     pub highlight_current_line: bool,
     /// Make the caret blink.
@@ -517,6 +519,15 @@ fn gutter_number(line: usize, caret: usize, relative: bool) -> usize {
     }
 }
 
+/// The height of a line, times that of the font, kept within reason.
+fn line_spacing(asked: f32) -> f32 {
+    if asked.is_finite() && asked > 0.0 {
+        asked.clamp(1.0, 2.5)
+    } else {
+        1.12
+    }
+}
+
 /// Shows a document in the editor.
 pub fn show(
     ui: &mut Ui,
@@ -528,7 +539,7 @@ pub fn show(
     crate::conflict::update(doc);
     let font = FontId::monospace(options.font_size);
     let (row, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
-    let row = (row * 1.12).ceil();
+    let row = (row * line_spacing(options.line_height)).ceil();
     let lines = doc.buffer.rope().len_lines();
     let digits = lines.to_string().len().max(3);
     // The column of the folds, between the numbers and the text.
@@ -2914,6 +2925,15 @@ pub(crate) fn carets_out_of_folds(doc: &mut Document) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_line_height_stays_within_reason() {
+        assert_eq!(line_spacing(1.5), 1.5);
+        assert_eq!(line_spacing(9.0), 2.5);
+        assert_eq!(line_spacing(0.5), 1.0);
+        assert_eq!(line_spacing(0.0), 1.12);
+        assert_eq!(line_spacing(f32::NAN), 1.12);
+    }
 
     #[test]
     fn relative_numbers_count_from_the_caret() {

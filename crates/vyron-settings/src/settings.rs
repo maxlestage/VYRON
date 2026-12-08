@@ -99,6 +99,9 @@ pub struct EditorSettings {
     /// The numbers count the lines from the caret's (its own keeps its
     /// number): how many to go up or down.
     pub relative_line_numbers: bool,
+    /// The height of a line, times the size of the text (1.0 to 2.5): more
+    /// air between the lines.
+    pub line_height: f32,
     /// A background on the line of the caret.
     pub highlight_current_line: bool,
     /// Whether the caret blinks.
@@ -180,6 +183,7 @@ impl Default for EditorSettings {
             detect_indentation: true,
             line_numbers: true,
             relative_line_numbers: false,
+            line_height: 1.12,
             highlight_current_line: true,
             cursor_blink: true,
             markdown_toolbar: true,
