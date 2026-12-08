@@ -8379,3 +8379,42 @@ fn the_output_of_the_terminal_opens_in_the_editor() {
         "no empty lines at the end"
     );
 }
+
+#[test]
+fn the_path_of_a_picture_shows_the_picture() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    // A picture of four pixels by one.
+    let png: [u8; 77] = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 249, 60, 15, 205, 0, 0, 0, 20, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
+        31, 12, 25, 254, 3, 1, 195, 127, 0, 67, 205, 8, 248, 104, 90, 59, 110, 0, 0, 0, 0, 73, 69,
+        78, 68, 174, 66, 96, 130,
+    ];
+    std::fs::write(dir.join("assets/logo.png"), png).unwrap();
+    std::fs::write(dir.join("page.html"), "<img src=\"assets/logo.png\">\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("page.html"));
+    settle(&mut h);
+    h.state_mut()
+        .active_document_mut()
+        .expect("the page")
+        .buffer
+        .set_caret(15, false);
+    h.state_mut().run(CommandId::ShowHover);
+    h.run_steps(3);
+    h.get_by_label("logo.png  ·  4 × 1  ·  PNG  ·  77 B");
+    // A word that names no picture shows none.
+    h.key_press(Key::Escape);
+    h.state_mut()
+        .active_document_mut()
+        .expect("the page")
+        .buffer
+        .set_caret(2, false);
+    h.state_mut().run(CommandId::ShowHover);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("logo.png  ·").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}

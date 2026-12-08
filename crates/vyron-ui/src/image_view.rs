@@ -142,7 +142,7 @@ pub fn hex(p: [u8; 4]) -> String {
 }
 
 /// A size in bytes, for people.
-fn size(bytes: u64) -> String {
+pub(crate) fn size(bytes: u64) -> String {
     match bytes {
         b if b < 1024 => format!("{b} B"),
         b if b < 1_048_576 => format!("{:.1} KB", b as f64 / 1024.0),

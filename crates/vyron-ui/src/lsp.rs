@@ -322,7 +322,19 @@ pub(crate) struct Card {
     /// Opened with the keyboard: it stays until Escape or a move.
     keyboard: bool,
     caret: usize,
+    /// The picture the word names, `assets/logo.png`, shown in the card.
+    image: Option<CardImage>,
 }
+
+/// A picture named in the code, read to be shown in a card.
+pub(crate) struct CardImage {
+    path: PathBuf,
+    read: Result<crate::image_view::Decoded, String>,
+    texture: Option<egui::TextureHandle>,
+}
+
+/// The largest side of a picture shown in a card, in pixels.
+const CARD_IMAGE: usize = 1024;
 
 /// The signature of the call being typed.
 pub(crate) struct Signature {
@@ -2737,8 +2749,23 @@ impl Workbench {
             .map(|m| (m.severity, m.message.clone()))
             .collect();
         let doc_id = doc.id;
+        // A path to a picture: the picture, read now.
+        let image = match self.link_target(index, at) {
+            Some((_, _, crate::links::Target::File(path, _, _)))
+                if crate::image_view::is_image(&path) =>
+            {
+                let read = crate::image_view::decode(&path, CARD_IMAGE);
+                Some(CardImage {
+                    path,
+                    read,
+                    texture: None,
+                })
+            }
+            _ => None,
+        };
         let mut loading = false;
-        if let Some((index, s)) = self.lsp_active(keyboard)
+        // The help to install a server would hide the picture.
+        if let Some((index, s)) = self.lsp_active(keyboard && image.is_none())
             && self.lsp.servers[s].caps.hover
             && !self.docs[index]
                 .buffer
@@ -2758,7 +2785,7 @@ impl Workbench {
             self.lsp_request(s, "textDocument/hover", params, pending);
             loading = true;
         }
-        if problems.is_empty() && !loading {
+        if problems.is_empty() && !loading && image.is_none() {
             self.lsp.card = None;
             return;
         }
@@ -2771,6 +2798,7 @@ impl Workbench {
             loading,
             keyboard,
             caret: at,
+            image,
         });
     }
 
@@ -3427,6 +3455,21 @@ fn hover_card(
     let width = 460.0;
     let mut at = card.at;
     at.x = at.x.min(screen.right() - width - 20.0).max(screen.left());
+    // The texture of its picture, made once.
+    if let Some(card) = &mut wb.lsp.card
+        && let Some(image) = &mut card.image
+        && image.texture.is_none()
+        && let Ok(read) = &image.read
+    {
+        image.texture = Some(ctx.load_texture(
+            format!("vyron-card-image-{}", image.path.display()),
+            read.texture_image(),
+            egui::TextureOptions::LINEAR,
+        ));
+    }
+    let Some(card) = &wb.lsp.card else {
+        return;
+    };
     let r = egui::Area::new(Id::unique("vyron-hover"))
         .order(egui::Order::Foreground)
         .fixed_pos(at)
@@ -3434,6 +3477,12 @@ fn hover_card(
             popup_frame(colors).show(ui, |ui| {
                 ui.set_min_width(280.0);
                 ui.set_max_width(width);
+                if let Some(image) = &card.image {
+                    image_in_card(ui, image, t, colors);
+                    if !card.problems.is_empty() || card.help.is_some() || card.loading {
+                        ui.separator();
+                    }
+                }
                 for (sev, message) in &card.problems {
                     ui.horizontal_wrapped(|ui| {
                         ui.label(
@@ -3478,6 +3527,77 @@ fn hover_card(
         ctx.request_repaint();
     }
     wb.lsp.card_rect = Some(rect);
+}
+
+/// A picture named in the code: itself, at most 320 × 220 and never
+/// larger than it is, then its name, size, format and weight.
+fn image_in_card(ui: &mut Ui, image: &CardImage, t: &Strings, colors: &Palette) {
+    let name = image
+        .path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match (&image.read, &image.texture) {
+        (Ok(read), Some(texture)) => {
+            let size = texture.resolution_vec2();
+            let k = (320.0 / size.x).min(220.0 / size.y).min(1.0);
+            let shown = size * k;
+            // A checkerboard behind: transparent parts stay visible.
+            let (rect, _) = ui.allocate_exact_size(shown, Sense::hover());
+            let painter = ui.painter_at(rect);
+            let cell = 8.0;
+            let (light, dark) = (Color32::from_gray(200), Color32::from_gray(160));
+            let mut y = rect.top();
+            let mut row = 0;
+            while y < rect.bottom() {
+                let mut x = rect.left();
+                let mut col = row;
+                while x < rect.right() {
+                    let c = Rect::from_min_max(
+                        pos2(x, y),
+                        pos2((x + cell).min(rect.right()), (y + cell).min(rect.bottom())),
+                    );
+                    painter.rect_filled(c, 0.0, if col % 2 == 0 { light } else { dark });
+                    x += cell;
+                    col += 1;
+                }
+                y += cell;
+                row += 1;
+            }
+            painter.image(
+                texture.id(),
+                rect,
+                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
+            ui.label(
+                RichText::new(format!(
+                    "{name}  ·  {} × {}  ·  {}  ·  {}",
+                    read.width,
+                    read.height,
+                    read.format,
+                    crate::image_view::size(read.bytes)
+                ))
+                .size(11.5)
+                .color(colors.text_muted),
+            );
+            ui.label(
+                RichText::new(t.term_open_hint)
+                    .size(11.0)
+                    .color(colors.text_muted),
+            );
+        }
+        (Err(e), _) => {
+            ui.label(
+                RichText::new(vyron_core::i18n::fill(t.img_unreadable, &[&name, e]))
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+        }
+        _ => {
+            ui.spinner();
+        }
+    }
 }
 
 fn signature_card(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette, font_size: f32) {

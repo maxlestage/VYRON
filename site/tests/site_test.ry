@@ -1398,3 +1398,9 @@ test "terminals found again are in the news, in three languages"
   assert(client.get("/en/").body.contains("Terminals found again") "English")
   assert(client.get("/es/").body.contains("Terminales recuperados") "Spanish")
 end
+
+test "pictures on hover are in the news, in three languages"
+  assert(client.get("/").body.contains("Images au survol") "French")
+  assert(client.get("/en/").body.contains("Pictures on hover") "English")
+  assert(client.get("/es/").body.contains("Imágenes al pasar el ratón") "Spanish")
+end
