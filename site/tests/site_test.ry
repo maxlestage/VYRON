@@ -1417,3 +1417,9 @@ test "files dragged into the code are in the news, in three languages"
   assert(client.get("/es/").body.contains("Archivos arrastrados al código") "Spanish")
   assert(client.get("/").body.contains("&lt;img&gt; en HTML") "the tag is shown, not drawn")
 end
+
+test "the editor split down is in the news, in three languages"
+  assert(client.get("/").body.contains("Éditeur divisé vers le bas") "French")
+  assert(client.get("/en/").body.contains("Editor split down") "English")
+  assert(client.get("/es/").body.contains("Editor dividido hacia abajo") "Spanish")
+end

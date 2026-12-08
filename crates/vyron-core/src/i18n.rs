@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 269],
+    pub commands: [&'static str; 271],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5748,6 +5748,8 @@ pub static FR: Strings = Strings {
         "Replier au niveau 7",
         "Palette de commandes",
         "Diviser l'éditeur",
+        "Diviser l'éditeur vers le bas",
+        "Basculer la disposition de l'éditeur divisé",
         "Choisir le côté gauche",
         "Choisir le côté droit",
         "Barre latérale gauche",
@@ -8901,6 +8903,8 @@ pub static EN: Strings = Strings {
         "Fold Level 7",
         "Command Palette",
         "Split Editor",
+        "Split Editor Down",
+        "Toggle Split Editor Layout",
         "Focus Left Side",
         "Focus Right Side",
         "Left Sidebar",
@@ -12054,6 +12058,8 @@ pub static ES: Strings = Strings {
         "Plegar nivel 7",
         "Paleta de comandos",
         "Dividir el editor",
+        "Dividir el editor hacia abajo",
+        "Alternar la disposición del editor dividido",
         "Elegir el lado izquierdo",
         "Elegir el lado derecho",
         "Barra lateral izquierda",

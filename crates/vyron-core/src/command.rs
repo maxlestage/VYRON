@@ -221,6 +221,10 @@ pub enum CommandId {
     CommandPalette,
     /// Split the editor in two, or join its two sides.
     SplitEditor,
+    /// Split the editor in two, one side above the other; or join them.
+    SplitEditorDown,
+    /// Put the two sides of the split editor side by side, or one above the other.
+    ToggleSplitOrientation,
     /// Choose the left side of the split editor.
     FocusLeftSide,
     /// Choose the right side of the split editor.
@@ -594,7 +598,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 269] = [
+    pub const ALL: [CommandId; 271] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -700,6 +704,8 @@ impl CommandId {
         CommandId::FoldLevel7,
         CommandId::CommandPalette,
         CommandId::SplitEditor,
+        CommandId::SplitEditorDown,
+        CommandId::ToggleSplitOrientation,
         CommandId::FocusLeftSide,
         CommandId::FocusRightSide,
         CommandId::ToggleLeftSidebar,
@@ -989,6 +995,8 @@ impl CommandId {
             CommandId::FoldLevel7 => "editor.fold_level_7",
             CommandId::CommandPalette => "view.command_palette",
             CommandId::SplitEditor => "view.split_editor",
+            CommandId::SplitEditorDown => "view.split_editor_down",
+            CommandId::ToggleSplitOrientation => "view.toggle_split_orientation",
             CommandId::FocusLeftSide => "view.focus_left_side",
             CommandId::FocusRightSide => "view.focus_right_side",
             CommandId::ToggleLeftSidebar => "view.toggle_left_sidebar",
@@ -1245,6 +1253,7 @@ impl CommandId {
             CommandId::PinNote => "Mod+Alt+K",
             CommandId::MarkdownPreview => "Mod+Shift+V",
             CommandId::SplitEditor => "Mod+Backslash",
+            CommandId::SplitEditorDown => "Mod+Alt+Backslash",
             // Alt+\ writes a character on a Mac.
             CommandId::SuggestCode if cfg!(target_os = "macos") => "Ctrl+Backslash",
             CommandId::SuggestCode => "Alt+Backslash",

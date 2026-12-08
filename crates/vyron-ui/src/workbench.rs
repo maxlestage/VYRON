@@ -2068,7 +2068,9 @@ impl Workbench {
             | CommandId::FoldLevel5
             | CommandId::FoldLevel6
             | CommandId::FoldLevel7 => self.fold_command(command),
-            CommandId::SplitEditor => self.split_editor(),
+            CommandId::SplitEditor => self.split_editor(false),
+            CommandId::SplitEditorDown => self.split_editor(true),
+            CommandId::ToggleSplitOrientation => self.turn_split(),
             CommandId::FocusLeftSide => self.choose_side(0),
             CommandId::FocusRightSide => self.choose_side(1),
             CommandId::GoBack => self.navigate(true),

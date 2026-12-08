@@ -22,7 +22,14 @@ pub(crate) struct Split {
     /// The text its carets were placed in, to move them with what is
     /// typed on the chosen side.
     pub text: Rope,
+    /// One side above the other, rather than side by side.
+    pub down: bool,
+    /// The share of the first side (left or top), from 0.15 to 0.85.
+    pub share: f32,
 }
+
+/// The smallest share of a side of the split editor.
+pub(crate) const SHARE_LEAST: f32 = 0.15;
 
 impl Split {
     /// Moves the carets of this side with the changes of the text made on
@@ -68,11 +75,18 @@ impl Split {
 }
 
 impl Workbench {
-    /// Splits the editor in two, the active document on both sides; or
-    /// joins the two sides, keeping the chosen one.
-    pub(crate) fn split_editor(&mut self) {
+    /// Splits the editor in two, the active document on both sides, side by
+    /// side or one above the other (`down`); split the other way already,
+    /// the sides turn; split this way, they are joined, keeping the chosen
+    /// one.
+    pub(crate) fn split_editor(&mut self, down: bool) {
         self.focus_editor = true;
-        if self.split.take().is_some() {
+        if let Some(split) = &mut self.split {
+            if split.down != down {
+                split.down = down;
+                return;
+            }
+            self.split = None;
             self.pane = 0;
             return;
         }
@@ -87,12 +101,23 @@ impl Workbench {
             main,
             extra,
             text: doc.buffer.rope().clone(),
+            down,
+            share: 0.5,
         });
-        // The new side, on the right, is chosen.
+        // The new side, on the right (or below), is chosen.
         self.pane = 1;
     }
 
-    /// Chooses a side: 0 the left one, 1 the right one.
+    /// Side by side, or one above the other: the split editor turns.
+    pub(crate) fn turn_split(&mut self) {
+        match &mut self.split {
+            Some(split) => split.down = !split.down,
+            None => self.split_editor(true),
+        }
+        self.focus_editor = true;
+    }
+
+    /// Chooses a side: 0 the left (top) one, 1 the right (bottom) one.
     pub(crate) fn choose_side(&mut self, side: usize) {
         if self.split.is_none() || side == self.pane {
             self.focus_editor = true;

@@ -477,6 +477,8 @@ const TOPICS: &[Topic] = &[
             C::ToggleFocus,
             C::ToggleWordWrap,
             C::SplitEditor,
+            C::SplitEditorDown,
+            C::ToggleSplitOrientation,
             C::FocusLeftSide,
             C::FocusRightSide,
             C::MarkdownPreview,

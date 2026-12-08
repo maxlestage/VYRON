@@ -540,6 +540,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         for c in [
             CommandId::SplitEditor,
+            CommandId::SplitEditorDown,
+            CommandId::ToggleSplitOrientation,
             CommandId::FocusLeftSide,
             CommandId::FocusRightSide,
         ] {
@@ -2642,18 +2644,81 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         return;
     };
     let rect = ui.available_rect_before_wrap();
-    let middle = rect.center().x.round();
-    let halves = [
-        Rect::from_min_max(rect.min, pos2(middle - 3.0, rect.max.y)),
-        Rect::from_min_max(pos2(middle + 3.0, rect.min.y), rect.max),
-    ];
-    ui.painter().line_segment(
-        [
-            pos2(middle, rect.top() + 4.0),
-            pos2(middle, rect.bottom() - 4.0),
-        ],
-        Stroke::new(1.0, mix(colors.background, colors.border, 0.8)),
-    );
+    let (down, share) = wb
+        .split
+        .as_ref()
+        .map_or((false, 0.5), |s| (s.down, s.share));
+    // The line between the sides: dragged, it gives one more room; a
+    // double click puts it back in the middle.
+    let (halves, line) = if down {
+        let middle = (rect.top() + rect.height() * share).round();
+        (
+            [
+                Rect::from_min_max(rect.min, pos2(rect.max.x, middle - 3.0)),
+                Rect::from_min_max(pos2(rect.min.x, middle + 3.0), rect.max),
+            ],
+            Rect::from_min_max(
+                pos2(rect.left(), middle - 3.0),
+                pos2(rect.right(), middle + 3.0),
+            ),
+        )
+    } else {
+        let middle = (rect.left() + rect.width() * share).round();
+        (
+            [
+                Rect::from_min_max(rect.min, pos2(middle - 3.0, rect.max.y)),
+                Rect::from_min_max(pos2(middle + 3.0, rect.min.y), rect.max),
+            ],
+            Rect::from_min_max(
+                pos2(middle - 3.0, rect.top()),
+                pos2(middle + 3.0, rect.bottom()),
+            ),
+        )
+    };
+    let grip = ui
+        .interact(
+            line,
+            Id::unique("vyron-split-line"),
+            Sense::click_and_drag(),
+        )
+        .on_hover_cursor(if down {
+            egui::CursorIcon::ResizeRow
+        } else {
+            egui::CursorIcon::ResizeColumn
+        });
+    let lit = grip.hovered() || grip.dragged();
+    let stroke = if lit {
+        Stroke::new(2.0, colors.accent)
+    } else {
+        Stroke::new(1.0, mix(colors.background, colors.border, 0.8))
+    };
+    if down {
+        ui.painter().hline(
+            (line.left() + 4.0)..=(line.right() - 4.0),
+            line.center().y,
+            stroke,
+        );
+    } else {
+        ui.painter().vline(
+            line.center().x,
+            (line.top() + 4.0)..=(line.bottom() - 4.0),
+            stroke,
+        );
+    }
+    if let Some(split) = wb.split.as_mut() {
+        if grip.double_clicked() {
+            split.share = 0.5;
+        } else if grip.dragged()
+            && let Some(pos) = grip.interact_pointer_pos()
+        {
+            let share = if down {
+                (pos.y - rect.top()) / rect.height()
+            } else {
+                (pos.x - rect.left()) / rect.width()
+            };
+            split.share = share.clamp(crate::split::SHARE_LEAST, 1.0 - crate::split::SHARE_LEAST);
+        }
+    }
     let chosen = wb.pane.min(1);
 
     // The chosen side: its breadcrumbs, its editor, everything as usual.

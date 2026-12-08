@@ -1811,7 +1811,7 @@ fn the_editor_splits_in_two_sides_of_their_own() {
     // the keyboard.
     h.get_by_label("View").click();
     h.run();
-    h.get(egui_kittest::kittest::by().label_contains("Split Editor"))
+    h.get(egui_kittest::kittest::by().label_contains("Split Editor Ctrl"))
         .click();
     settle(&mut h);
     assert_eq!(editors(&h), 2);
@@ -8530,4 +8530,83 @@ fn a_file_dragged_into_the_editor_is_written_as_the_language_wants() {
     assert!(dir.join("assets/logo.png").exists());
     assert_eq!(h.state().active_document().unwrap().title(), "page.html");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_editor_splits_down_turns_and_shares_its_room() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("one\ntwo\nthree\n".into()));
+    h.run();
+    let rects = |h: &Harness<'static, Workbench>| -> Vec<egui::Rect> {
+        h.query_all_by_role(Role::MultilineTextInput)
+            .map(|n| n.rect())
+            .collect()
+    };
+
+    // One above the other.
+    h.state_mut().run(CommandId::SplitEditorDown);
+    settle(&mut h);
+    let r = rects(&h);
+    assert_eq!(r.len(), 2);
+    let (top, bottom) = if r[0].top() < r[1].top() {
+        (r[0], r[1])
+    } else {
+        (r[1], r[0])
+    };
+    assert!(bottom.top() > top.top() + 200.0, "{top:?} {bottom:?}");
+    assert!((top.left() - bottom.left()).abs() < 1.0);
+
+    // The line between them, dragged up: the top side gets smaller.
+    let line_y = top.bottom() - 40.0;
+    let x = top.center().x;
+    let mut found = None;
+    for dy in 0..80 {
+        let y = line_y + dy as f32;
+        h.event(Event::PointerMoved(egui::pos2(x, y)));
+        h.run();
+        if h.output().platform_output.cursor_icon == egui::CursorIcon::ResizeRow {
+            found = Some(y);
+            break;
+        }
+    }
+    let y = found.expect("the line between the sides");
+    let button = |y: f32, pressed| Event::PointerButton {
+        pos: egui::pos2(x, y),
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    h.event(button(y, true));
+    h.run();
+    for k in 1..=10 {
+        h.event(Event::PointerMoved(egui::pos2(x, y - 8.0 * k as f32)));
+        h.run();
+    }
+    h.event(button(y - 80.0, false));
+    settle(&mut h);
+    let r = rects(&h);
+    let smaller = r.iter().map(|r| r.height()).fold(f32::MAX, f32::min);
+    assert!(
+        smaller < top.height() - 40.0,
+        "{smaller} vs {}",
+        top.height()
+    );
+
+    // Turned: side by side.
+    h.state_mut().run(CommandId::ToggleSplitOrientation);
+    settle(&mut h);
+    let r = rects(&h);
+    assert_eq!(r.len(), 2);
+    assert!((r[0].top() - r[1].top()).abs() < 1.0);
+    assert!((r[0].left() - r[1].left()).abs() > 100.0);
+
+    // Split Editor Down while side by side turns them again; twice, joins.
+    h.state_mut().run(CommandId::SplitEditorDown);
+    settle(&mut h);
+    assert_eq!(rects(&h).len(), 2);
+    h.state_mut().run(CommandId::SplitEditorDown);
+    settle(&mut h);
+    assert_eq!(rects(&h).len(), 1);
 }
