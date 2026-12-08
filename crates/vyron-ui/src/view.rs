@@ -118,6 +118,8 @@ pub struct Preferences {
     exclude: String,
     /// The columns of the rulers, as typed.
     rulers: String,
+    /// The font of the editor, as typed: applied when the field is left.
+    editor_font: String,
     /// The nesting rules, as rows.
     patterns: Vec<(String, String)>,
     /// The shortcut of each command, as typed.
@@ -142,6 +144,7 @@ impl Preferences {
             base: user.clone(),
             draft: user.clone(),
             exclude: user.files.exclude.join("\n"),
+            editor_font: user.appearance.editor_font.clone(),
             rulers: user
                 .editor
                 .rulers
@@ -825,6 +828,11 @@ fn work_ring(ui: &mut Ui, done: f32, colors: &Palette) -> egui::Response {
     r
 }
 
+/// Where the width of the right of the status bar is kept between frames.
+fn status_right_id() -> egui::Id {
+    egui::Id::unique("vyron-status-right")
+}
+
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let mut open_editor_settings = false;
     let mut open_mode = None;
@@ -943,13 +951,25 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         ui.add_space(-12.0);
                         // One line in the bar: the rest of a long message
                         // (git's, a compiler's) on hover, and in the output.
+                        // It stops before the right of the bar (as wide as at
+                        // the last frame) with an ellipsis.
                         let mut lines = m.text.lines().map(str::trim).filter(|l| !l.is_empty());
                         let first = lines.next().unwrap_or_default();
-                        if lines.next().is_some() {
-                            ui.label(small(format!("{first} …"), color))
-                                .on_hover_text(m.text.trim());
-                        } else {
-                            ui.label(small(first.to_owned(), color));
+                        let text = match lines.next() {
+                            Some(_) => format!("{first} …"),
+                            None => first.to_owned(),
+                        };
+                        let right = ui
+                            .data(|d| d.get_temp::<f32>(status_right_id()))
+                            .unwrap_or(420.0);
+                        let room = (ui.available_width() - right - 24.0).max(40.0);
+                        let r = ui
+                            .allocate_ui(egui::vec2(room, ui.available_height()), |ui| {
+                                ui.add(egui::Label::new(small(text, color)).truncate())
+                            })
+                            .inner;
+                        if r.hovered() {
+                            r.on_hover_text(m.text.trim());
                         }
                     }
                     None => {
@@ -971,7 +991,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         }
                     }
                 }
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 16.0;
                     let small = |s: String| RichText::new(s).size(11.5).color(colors.text_muted);
                     // The time of work, and the rest for the eyes.
@@ -1102,6 +1122,8 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     let (line, col) = doc.buffer.caret_position();
                     ui.label(small(fill(t.line_col, &[&(line + 1), &(col + 1)])));
                 });
+                let width = right.response.rect.width();
+                ui.data_mut(|d| d.insert_temp(status_right_id(), width));
             });
         });
     if open_editor_settings {
@@ -4844,6 +4866,24 @@ fn settings_rows(
         "appearance.editor_font_size",
         |ui| {
             ui.add(egui::Slider::new(&mut d.appearance.editor_font_size, 8.0..=48.0).step_by(1.0));
+        },
+    );
+    let typed = &mut prefs.editor_font;
+    rows.row(
+        ui,
+        C::Appearance,
+        t.l_editor_font,
+        t.d_editor_font,
+        "appearance.editor_font",
+        |ui| {
+            let field = ui.add(
+                TextEdit::singleline(typed)
+                    .hint_text("JetBrains Mono")
+                    .desired_width(200.0),
+            );
+            if field.lost_focus() {
+                d.appearance.editor_font = typed.trim().to_owned();
+            }
         },
     );
     // Editor.

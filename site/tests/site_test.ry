@@ -1226,3 +1226,9 @@ test "relative line numbers are in the news, in three languages"
   assert(client.get("/en/").body.contains("Relative line numbers") "English")
   assert(client.get("/es/").body.contains("Números de línea relativos") "Spanish")
 end
+
+test "the editor font is in the news, in three languages"
+  assert(client.get("/").body.contains("diteur au choix") "French")
+  assert(client.get("/en/").body.contains("Choose the editor font") "English")
+  assert(client.get("/es/").body.contains("Elige la fuente del editor") "Spanish")
+end

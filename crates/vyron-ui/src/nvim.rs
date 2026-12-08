@@ -300,7 +300,9 @@ impl Workbench {
             self.nvim.font_size = size.clamp(4.0, 96.0);
             families
         });
-        if force || (wanted.is_some() && wanted != self.nvim.fonts) {
+        let editor = self.settings.appearance.editor_font.trim().to_owned();
+        let editor_changed = self.editor_font.as_deref() != Some(editor.as_str());
+        if force || editor_changed || (wanted.is_some() && wanted != self.nvim.fonts) {
             let loaded = wanted
                 .as_deref()
                 .map(crate::nvim_view::load_fonts)
@@ -312,8 +314,21 @@ impl Workbench {
             if let Some(view) = &mut self.nvim.view {
                 view.faces = faces;
             }
-            ctx.set_fonts(crate::look::fonts_with(loaded));
+            let editor_font = if editor.is_empty() {
+                None
+            } else {
+                crate::nvim_view::load_fonts(std::slice::from_ref(&editor))
+                    .into_iter()
+                    .next()
+            };
+            if editor_changed && !editor.is_empty() && editor_font.is_none() {
+                let t = self.strings();
+                let text = vyron_core::i18n::fill(t.font_missing, &[&editor]);
+                self.say(vyron_core::log::Level::Warn, text);
+            }
+            ctx.set_fonts(crate::look::fonts_with(loaded, editor_font));
             self.nvim.fonts = wanted;
+            self.editor_font = Some(editor);
         }
     }
 

@@ -340,6 +340,8 @@ pub struct Workbench {
     pub(crate) queue: Vec<CommandId>,
     applied: Option<(String, f32)>,
     fonts_set: bool,
+    /// The font of the editor in use, as the settings name it.
+    pub(crate) editor_font: Option<String>,
     title: String,
     pub(crate) focus_editor: bool,
     /// Whether the "Open Editors" part of the explorer is unfolded.
@@ -521,6 +523,7 @@ impl Workbench {
             queue: Vec::new(),
             applied: None,
             fonts_set: false,
+            editor_font: None,
             title: String::new(),
             focus_editor: false,
             split: None,

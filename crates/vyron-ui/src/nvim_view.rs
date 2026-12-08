@@ -562,14 +562,13 @@ fn pick_font<'a>(family: &str, face: Face, fonts: &'a [(String, PathBuf)]) -> Op
     if family.is_empty() {
         return None;
     }
-    const OTHER: [&str; 11] = [
+    const OTHER: [&str; 10] = [
         "light",
         "thin",
         "medium",
         "semibold",
         "extrabold",
         "black",
-        "oblique",
         "heavy",
         "condensed",
         "extralight",
@@ -581,7 +580,8 @@ fn pick_font<'a>(family: &str, face: Face, fonts: &'a [(String, PathBuf)]) -> Op
             let rest = name.strip_prefix(&family)?;
             let rest = rest.strip_suffix("regular").unwrap_or(rest);
             let bold = rest.contains("bold");
-            let italic = rest.contains("italic");
+            // DejaVu and others name their italic "Oblique".
+            let italic = rest.contains("italic") || rest.contains("oblique");
             let wanted = match face {
                 Face::Regular => !bold && !italic,
                 Face::Bold => bold && !italic,
@@ -1685,6 +1685,9 @@ mod tests {
             "JetBrainsMonoNerdFont-LightItalic",
             "Hack-Regular",
             "FiraCode-Retina",
+            "DejaVuSansMono",
+            "DejaVuSansMono-Oblique",
+            "DejaVuSansMono-BoldOblique",
         ]
         .iter()
         .map(|n| (simplify(n), PathBuf::from(format!("{n}.ttf"))))
@@ -1711,6 +1714,14 @@ mod tests {
         assert_eq!(
             pick("Fira Code", Face::Regular),
             Some(Path::new("FiraCode-Retina.ttf"))
+        );
+        assert_eq!(
+            pick("DejaVu Sans Mono", Face::Italic),
+            Some(Path::new("DejaVuSansMono-Oblique.ttf"))
+        );
+        assert_eq!(
+            pick("DejaVu Sans Mono", Face::Regular),
+            Some(Path::new("DejaVuSansMono.ttf"))
         );
         assert_eq!(pick("Iosevka", Face::Regular), None);
         assert_eq!(pick("", Face::Regular), None);

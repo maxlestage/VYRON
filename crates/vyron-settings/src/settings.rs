@@ -63,6 +63,10 @@ pub struct Appearance {
     pub ui_scale: f32,
     /// The size of the text of the editor, in points.
     pub editor_font_size: f32,
+    /// The font of the editor and the terminal, by the name of its family
+    /// as installed (`Fira Code`, `Cascadia Code`); empty: JetBrains Mono,
+    /// which comes with VYRON.
+    pub editor_font: String,
 }
 
 impl Default for Appearance {
@@ -74,6 +78,7 @@ impl Default for Appearance {
             locale: None,
             ui_scale: 1.0,
             editor_font_size: 14.0,
+            editor_font: String::new(),
         }
     }
 }

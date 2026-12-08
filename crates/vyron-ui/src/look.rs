@@ -191,13 +191,17 @@ pub fn icon(size: f32) -> egui::FontId {
 /// The fonts of VYRON: egui's, with Hack as a last resort for the
 /// interface, so that every symbol of the interface has a glyph.
 pub fn fonts() -> egui::FontDefinitions {
-    fonts_with(Vec::new())
+    fonts_with(Vec::new(), None)
 }
 
 /// The fonts of VYRON, and those of Neovim's screen: the font of the user
 /// that `guifont` asks (its regular, bold and italic faces), then JetBrains
-/// Mono, the Nerd Font symbols and emoji.
-pub(crate) fn fonts_with(user: Vec<crate::nvim_view::UserFont>) -> egui::FontDefinitions {
+/// Mono, the Nerd Font symbols and emoji. The font chosen for the editor
+/// comes before JetBrains Mono in the code and the terminal.
+pub(crate) fn fonts_with(
+    user: Vec<crate::nvim_view::UserFont>,
+    editor: Option<crate::nvim_view::UserFont>,
+) -> egui::FontDefinitions {
     use egui::{FontData, FontFamily};
     use std::sync::Arc;
     let mut fonts = egui::FontDefinitions::default();
@@ -219,12 +223,34 @@ pub(crate) fn fonts_with(user: Vec<crate::nvim_view::UserFont>) -> egui::FontDef
         "mono-italic".to_owned(),
         Arc::new(FontData::from_static(MONO_ITALIC)),
     );
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
         family.insert(0, "mono".to_owned());
+    }
+    // The font of the editor, its italic for the comments (its regular
+    // when it has none).
+    let mut editor_italic = None;
+    if let Some(font) = editor {
+        fonts.font_data.insert(
+            "editor".to_owned(),
+            Arc::new(FontData::from_owned(font.regular)),
+        );
+        editor_italic = Some(match font.italic {
+            Some(bytes) => {
+                fonts.font_data.insert(
+                    "editor-italic".to_owned(),
+                    Arc::new(FontData::from_owned(bytes)),
+                );
+                "editor-italic"
+            }
+            None => "editor",
+        });
+        if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+            family.insert(0, "editor".to_owned());
+        }
     }
     let fallbacks = fonts
         .families
-        .get(&FontFamily::Proportional)
+        .get(&egui::FontFamily::Proportional)
         .cloned()
         .unwrap_or_default();
     let mut ui_family = vec!["inter".to_owned()];
@@ -243,14 +269,15 @@ pub(crate) fn fonts_with(user: Vec<crate::nvim_view::UserFont>) -> egui::FontDef
     fonts
         .families
         .insert(FontFamily::Name(STRONG.into()), strong_family);
-    if let Some(family) = fonts.families.get_mut(&FontFamily::Monospace) {
+    if let Some(family) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
         family.push("nerd-symbols".to_owned());
     }
-    let mut italic = vec!["mono-italic".to_owned()];
+    let mut italic: Vec<String> = editor_italic.map(str::to_owned).into_iter().collect();
+    italic.push("mono-italic".to_owned());
     italic.extend(
         fonts
             .families
-            .get(&FontFamily::Monospace)
+            .get(&egui::FontFamily::Monospace)
             .cloned()
             .unwrap_or_default(),
     );
@@ -259,7 +286,7 @@ pub(crate) fn fonts_with(user: Vec<crate::nvim_view::UserFont>) -> egui::FontDef
         .insert(FontFamily::Name(MONO_ITALIC_FAMILY.into()), italic.clone());
     let monospace = fonts
         .families
-        .get(&FontFamily::Monospace)
+        .get(&egui::FontFamily::Monospace)
         .cloned()
         .unwrap_or_default();
     let mut regular = Vec::new();
@@ -435,6 +462,24 @@ mod tests {
             assert_eq!(v.dark_mode, theme.kind == ThemeKind::Dark, "{}", theme.name);
             assert_eq!(v.panel_fill, Palette::of(theme).base);
         }
+    }
+
+    #[test]
+    fn the_editor_font_comes_first() {
+        let bytes = || INTER.to_vec();
+        let font = crate::nvim_view::UserFont {
+            name: "Mine".to_owned(),
+            regular: bytes(),
+            bold: None,
+            italic: None,
+        };
+        let fonts = fonts_with(Vec::new(), Some(font));
+        let mono = &fonts.families[&egui::FontFamily::Monospace];
+        assert_eq!(mono[..2], ["editor".to_owned(), "mono".to_owned()]);
+        let italic = &fonts.families[&egui::FontFamily::Name(MONO_ITALIC_FAMILY.into())];
+        assert_eq!(italic[0], "editor");
+        let plain = fonts_with(Vec::new(), None);
+        assert_eq!(plain.families[&egui::FontFamily::Monospace][0], "mono");
     }
 
     #[test]
