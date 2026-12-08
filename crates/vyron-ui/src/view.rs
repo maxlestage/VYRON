@@ -1437,7 +1437,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true, None, clip));
         drop_target(ui, &r, root, colors, &mut root_drop);
     });
-    dragged_label(ui.ctx(), colors);
+    dragged_label(ui.ctx(), t, colors);
     ui.add_space(2.0);
     let active = match wb.nvim_file() {
         Some(file) => Some(file.to_path_buf()),
@@ -1855,7 +1855,7 @@ fn drop_target(
 }
 
 /// The name of what is dragged in the explorer, next to the pointer.
-fn dragged_label(ctx: &egui::Context, colors: &Palette) {
+fn dragged_label(ctx: &egui::Context, t: &Strings, colors: &Palette) {
     let Some(held) = egui::DragAndDrop::payload::<crate::files::Dragged>(ctx) else {
         return;
     };
@@ -1874,10 +1874,25 @@ fn dragged_label(ctx: &egui::Context, colors: &Palette) {
         Id::unique("vyron-dragged-file"),
     ));
     let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.5), colors.text);
-    let rect =
-        egui::Rect::from_min_size(pos + vec2(14.0, 10.0), galley.size()).expand2(vec2(8.0, 4.0));
+    // A file: what Shift does over the text.
+    let hint = (!held.0.is_dir()).then(|| {
+        painter.layout_no_wrap(
+            t.drop_shift_hint.to_owned(),
+            egui::FontId::proportional(11.0),
+            colors.text_muted,
+        )
+    });
+    let mut size = galley.size();
+    if let Some(h) = &hint {
+        size = vec2(size.x.max(h.size().x), size.y + h.size().y + 2.0);
+    }
+    let rect = egui::Rect::from_min_size(pos + vec2(14.0, 10.0), size).expand2(vec2(8.0, 4.0));
     painter.rect_filled(rect, 6.0, mix(colors.surface, colors.accent, 0.22));
+    let below = rect.min + vec2(8.0, 4.0 + galley.size().y + 2.0);
     painter.galley(rect.min + vec2(8.0, 4.0), galley, colors.text);
+    if let Some(h) = hint {
+        painter.galley(below, h, colors.text_muted);
+    }
 }
 
 /// One row of the explorer.
@@ -2893,6 +2908,9 @@ fn dropped_on(ctx: &egui::Context, rect: Rect, colors: &Palette) -> Option<PathB
         return None;
     }
     if !ctx.input(|i| i.pointer.any_released()) {
+        if ctx.input(|i| i.modifiers.shift) {
+            return None;
+        }
         let painter = ctx.layer_painter(egui::LayerId::new(
             egui::Order::Foreground,
             Id::unique("vyron-drop-editor"),

@@ -1,6 +1,10 @@
 //! The path of a file being typed in the code: in a string
 //! (`"./assets/lo`), a Markdown link (`](docs/gu`) or a CSS `url(img/`.
-//! The editor lists the files of its folder as one types.
+//! The editor lists the files of its folder as one types. And what a
+//! file dropped from the explorer writes in a document.
+
+use crate::language::Language;
+use std::path::{Component, Path};
 
 /// The path typed just before the caret, from the text of the line
 /// before it: what follows the opening quote, `](` or `url(`. Only what
@@ -65,6 +69,136 @@ pub fn split(path: &str) -> (&str, &str) {
     }
 }
 
+/// The path of `to` from the folder `from`, with `/` between its parts:
+/// `../assets/logo.png`. A path on another drive stays whole.
+pub fn relative(from: &Path, to: &Path) -> String {
+    let a: Vec<Component> = from.components().collect();
+    let b: Vec<Component> = to.components().collect();
+    let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    if same == 0 {
+        return to.to_string_lossy().replace('\\', "/");
+    }
+    let mut parts: Vec<String> = vec!["..".to_owned(); a.len() - same];
+    parts.extend(
+        b[same..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    parts.join("/")
+}
+
+/// A name for the code from the name of a file: `user-card` →
+/// `userCard`, or `UserCard` for a component.
+fn identifier(stem: &str, component: bool) -> String {
+    let mut out = String::new();
+    for (i, word) in stem
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .enumerate()
+    {
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            if i == 0 && !component {
+                out.extend(first.to_lowercase());
+            } else {
+                out.extend(first.to_uppercase());
+            }
+            out.push_str(chars.as_str());
+        }
+    }
+    if out.is_empty() || out.starts_with(|c: char| c.is_ascii_digit()) {
+        out.insert(0, '_');
+    }
+    out
+}
+
+const PICTURES: &[&str] = &[
+    "png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif",
+];
+
+/// What a file dropped into a document of `language`, in the folder
+/// `from`, writes there: a picture in HTML is an `<img>`, in Markdown a
+/// `![…](…)`, a module in JavaScript an `import`; elsewhere its path.
+pub fn dropped(language: Language, from: &Path, file: &Path) -> String {
+    let rel = relative(from, file);
+    let name = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem = file
+        .file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = file
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    let picture = PICTURES.contains(&ext.as_str());
+    let module = matches!(
+        ext.as_str(),
+        "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "mts" | "cts"
+    );
+    let component = matches!(ext.as_str(), "vue" | "svelte" | "astro" | "jsx" | "tsx");
+    // In an import, a path of the same folder starts with ./
+    let spec = if rel.starts_with("../") {
+        rel.clone()
+    } else {
+        format!("./{rel}")
+    };
+    let import = |spec: &str| {
+        let id = identifier(&stem, component);
+        format!("import {id} from \"{spec}\";")
+    };
+    let without_ext = |spec: &str| {
+        spec.strip_suffix(&format!(".{ext}"))
+            .unwrap_or(spec)
+            .to_owned()
+    };
+    match language {
+        Language::Markdown => {
+            // A path with spaces goes between < >.
+            let target = if rel.contains(' ') {
+                format!("<{rel}>")
+            } else {
+                rel
+            };
+            if picture {
+                format!("![{stem}]({target})")
+            } else {
+                format!("[{name}]({target})")
+            }
+        }
+        Language::Html | Language::Php if !(module || component) || language == Language::Html => {
+            if picture {
+                format!("<img src=\"{rel}\" alt=\"{stem}\">")
+            } else if ext == "css" {
+                format!("<link rel=\"stylesheet\" href=\"{rel}\">")
+            } else if module {
+                format!("<script src=\"{rel}\"></script>")
+            } else {
+                format!("<a href=\"{rel}\">{name}</a>")
+            }
+        }
+        Language::Css => {
+            if matches!(ext.as_str(), "css" | "scss" | "sass" | "less") {
+                format!("@import \"{rel}\";")
+            } else {
+                format!("url(\"{rel}\")")
+            }
+        }
+        Language::JavaScript | Language::TypeScript => {
+            if matches!(ext.as_str(), "css" | "scss" | "sass" | "less") {
+                format!("import \"{spec}\";")
+            } else if module {
+                import(&without_ext(&spec))
+            } else {
+                import(&spec)
+            }
+        }
+        _ => rel,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -98,5 +232,67 @@ mod tests {
         assert_eq!(split("./"), ("./", ""));
         assert_eq!(split("../a/b/c.p"), ("../a/b/", "c.p"));
         assert_eq!(split("x"), ("", "x"));
+    }
+
+    #[test]
+    fn a_path_is_written_from_the_folder_of_the_file() {
+        let p = Path::new;
+        assert_eq!(relative(p("/w/site"), p("/w/site/img/a.png")), "img/a.png");
+        assert_eq!(
+            relative(p("/w/site/pages"), p("/w/site/img/a.png")),
+            "../img/a.png"
+        );
+        assert_eq!(relative(p("/w/a/b"), p("/w/c.txt")), "../../c.txt");
+    }
+
+    #[test]
+    fn a_dropped_file_is_written_as_its_language_wants() {
+        let d = |l, f: &str| dropped(l, Path::new("/w/src"), Path::new(f));
+        assert_eq!(
+            d(Language::Html, "/w/src/img/logo.png"),
+            r#"<img src="img/logo.png" alt="logo">"#
+        );
+        assert_eq!(
+            d(Language::Html, "/w/css/site.css"),
+            r#"<link rel="stylesheet" href="../css/site.css">"#
+        );
+        assert_eq!(
+            d(Language::Html, "/w/src/app.js"),
+            r#"<script src="app.js"></script>"#
+        );
+        assert_eq!(
+            d(Language::Html, "/w/src/a b.pdf"),
+            r#"<a href="a b.pdf">a b.pdf</a>"#
+        );
+        assert_eq!(
+            d(Language::Markdown, "/w/src/shot.png"),
+            "![shot](shot.png)"
+        );
+        assert_eq!(
+            d(Language::Markdown, "/w/docs/My Guide.md"),
+            "[My Guide.md](<../docs/My Guide.md>)"
+        );
+        assert_eq!(d(Language::Css, "/w/src/bg.webp"), r#"url("bg.webp")"#);
+        assert_eq!(
+            d(Language::Css, "/w/src/reset.css"),
+            r#"@import "reset.css";"#
+        );
+        assert_eq!(
+            d(Language::TypeScript, "/w/src/user-card.tsx"),
+            r#"import UserCard from "./user-card";"#
+        );
+        assert_eq!(
+            d(Language::JavaScript, "/w/lib/format-date.js"),
+            r#"import formatDate from "../lib/format-date";"#
+        );
+        assert_eq!(
+            d(Language::JavaScript, "/w/src/app.css"),
+            r#"import "./app.css";"#
+        );
+        assert_eq!(
+            d(Language::TypeScript, "/w/src/3d-logo.svg"),
+            r#"import _3dLogo from "./3d-logo.svg";"#
+        );
+        assert_eq!(d(Language::Rust, "/w/data/x.json"), "../data/x.json");
     }
 }

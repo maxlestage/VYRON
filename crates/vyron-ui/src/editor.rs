@@ -1068,6 +1068,42 @@ pub fn show(
                 doc.view.drag = Drag::Text;
             }
         }
+        // A file of the explorer held over the text with Shift: a line shows
+        // where it would go; let go, it is written there as the language
+        // wants it (`<img>`, `![…](…)`, `import`…), its path alone with Alt
+        // too. Without Shift, it opens (see the view).
+        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+        let file_held = shift
+            && response
+                .dnd_hover_payload::<crate::files::Dragged>()
+                .is_some();
+        if file_held && let Some(pos) = ui.ctx().pointer_latest_pos() {
+            doc.view.drop_at = Some(position_at(ui, doc, pos));
+        }
+        if shift
+            && let Some(dropped) = response.dnd_release_payload::<crate::files::Dragged>()
+            && let Some(pos) = ui.ctx().pointer_latest_pos()
+        {
+            let at = position_at(ui, doc, pos);
+            let from = doc
+                .path
+                .as_ref()
+                .and_then(|p| p.parent())
+                .map(std::path::Path::to_path_buf)
+                .unwrap_or_default();
+            let text = if alt {
+                vyron_core::paths::relative(&from, &dropped.0)
+            } else {
+                vyron_core::paths::dropped(doc.language, &from, &dropped.0)
+            };
+            let n = text.chars().count();
+            doc.buffer.replace_with_caret(at..at, &text, n);
+            doc.view.drop_at = None;
+            output.changed = true;
+            response.request_focus();
+        } else if !file_held && !matches!(doc.view.drag, Drag::Move(..)) {
+            doc.view.drop_at = None;
+        }
         if response.clicked() {
             response.request_focus();
         }
@@ -1834,7 +1870,8 @@ pub fn show(
                 caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
             }
             // Where the text dragged would go.
-            if let (Some(drop), Drag::Move(..)) = (doc.view.drop_at, doc.view.drag)
+            if let Some(drop) = doc.view.drop_at
+                && (file_held || matches!(doc.view.drag, Drag::Move(..)))
                 && (start..=end).contains(&drop)
             {
                 let at = laid.pos(drop - start);

@@ -8481,3 +8481,53 @@ fn a_path_typed_lists_the_files_of_its_folder() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_file_dragged_into_the_editor_is_written_as_the_language_wants() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    std::fs::write(dir.join("assets/logo.png"), "png").unwrap();
+    std::fs::write(dir.join("page.html"), "<p>Hi</p>\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("page.html"));
+    settle(&mut h);
+    h.get_by_label("▸ assets").click();
+    h.run_steps(2);
+    let from = h.get_by_label("logo.png").rect().center();
+    let to = h
+        .get_by_role_and_label(Role::MultilineTextInput, "page.html")
+        .rect();
+    // Low in the editor: after the last line.
+    let target = egui::pos2(to.left() + 120.0, to.bottom() - 20.0);
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::SHIFT,
+    };
+    // Shift held: written in the file, not opened.
+    h.event(Event::ModifiersChanged(Modifiers::SHIFT));
+    h.event(Event::PointerMoved(from));
+    h.run();
+    h.event(button(from, true));
+    h.run();
+    for k in 1..=20 {
+        let pos = from + (target - from) * (k as f32 / 20.0);
+        h.event(Event::PointerMoved(pos));
+        h.run();
+    }
+    h.event(button(target, false));
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run_steps(2);
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(
+        text,
+        "<p>Hi</p>\n<img src=\"assets/logo.png\" alt=\"logo\">"
+    );
+    // The file stays where it was, and the page stays shown.
+    assert!(dir.join("assets/logo.png").exists());
+    assert_eq!(h.state().active_document().unwrap().title(), "page.html");
+    let _ = std::fs::remove_dir_all(&dir);
+}

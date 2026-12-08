@@ -452,6 +452,8 @@ pub struct Strings {
     pub words_menu_hint: &'static str,
     /// The hint under the list of the files of a folder, while a path is typed.
     pub paths_menu_hint: &'static str,
+    /// Beside a file dragged from the explorer: what Shift does when it is let go in the text.
+    pub drop_shift_hint: &'static str,
     /// Title: no server for {}.
     pub lsp_missing_title: &'static str,
     /// Message.
@@ -6146,6 +6148,7 @@ pub static FR: Strings = Strings {
     lsp_menu_hint: "↑↓ choisir · Entrée ou Tab insérer · Échap fermer",
     words_menu_hint: "↑↓ choisir · Tab insérer · Entrée nouvelle ligne · Échap fermer",
     paths_menu_hint: "Fichiers du dossier · ↑↓ choisir · Tab ou Entrée insérer · Échap fermer",
+    drop_shift_hint: "Maj : l'écrire dans le fichier",
     lsp_missing_title: "Aucun serveur de langage pour {}",
     lsp_no_definition: "Aucune définition trouvée ici. Placez le curseur sur un nom.",
     lsp_no_problem_here: "Aucune erreur ni aucun avertissement dans ce fichier.",
@@ -9298,6 +9301,7 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_menu_hint: "↑↓ choose · Enter or Tab insert · Escape close",
     words_menu_hint: "↑↓ choose · Tab insert · Enter new line · Escape close",
     paths_menu_hint: "Files of the folder · ↑↓ choose · Tab or Enter insert · Escape close",
+    drop_shift_hint: "Shift: write it in the file",
     lsp_missing_title: "No language server for {}",
     lsp_no_definition: "No definition found here. Put the caret on a name.",
     lsp_no_problem_here: "No error or warning in this file.",
@@ -12450,6 +12454,7 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_menu_hint: "↑↓ elegir · Intro o Tab insertar · Esc cerrar",
     words_menu_hint: "↑↓ elegir · Tab insertar · Intro nueva línea · Esc cerrar",
     paths_menu_hint: "Archivos de la carpeta · ↑↓ elegir · Tab o Intro insertar · Esc cerrar",
+    drop_shift_hint: "Mayús: escribirlo en el archivo",
     lsp_missing_title: "Ningún servidor de lenguaje para {}",
     lsp_no_definition: "No se encontró ninguna definición aquí. Pon el cursor sobre un nombre.",
     lsp_no_problem_here: "Ningún error ni aviso en este archivo.",

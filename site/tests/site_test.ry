@@ -1410,3 +1410,10 @@ test "completed paths are in the news, in three languages"
   assert(client.get("/en/").body.contains("Paths completed") "English")
   assert(client.get("/es/").body.contains("Rutas completadas") "Spanish")
 end
+
+test "files dragged into the code are in the news, in three languages"
+  assert(client.get("/").body.contains("Fichiers glissés dans le code") "French")
+  assert(client.get("/en/").body.contains("Files dragged into the code") "English")
+  assert(client.get("/es/").body.contains("Archivos arrastrados al código") "Spanish")
+  assert(client.get("/").body.contains("&lt;img&gt; en HTML") "the tag is shown, not drawn")
+end
