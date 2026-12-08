@@ -7942,3 +7942,77 @@ fn go_to_last_edit_location_walks_back_through_the_changes() {
     settle(&mut h);
     assert_eq!(place(&h), ("c.txt".to_owned(), 50));
 }
+
+#[test]
+fn the_explorer_works_at_the_keyboard() {
+    let dir = std::fs::canonicalize(temp("explorerkeys")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(dir.join("README.md"), "# Demo\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let cursor = |h: &Harness<'static, Workbench>| h.state().explorer_cursor();
+    let press = |h: &mut Harness<'static, Workbench>, key: Key| {
+        h.key_press(key);
+        settle(h);
+    };
+
+    // Ctrl+Shift+E gives it the keyboard; the arrows go through the rows.
+    h.state_mut().run(CommandId::ShowExplorer);
+    settle(&mut h);
+    press(&mut h, Key::ArrowDown);
+    assert_eq!(cursor(&h), Some(dir.join("docs")));
+    press(&mut h, Key::ArrowDown);
+    assert_eq!(cursor(&h), Some(dir.join("src")));
+    // → opens the folder, then goes into it; ← goes back up.
+    press(&mut h, Key::ArrowRight);
+    press(&mut h, Key::ArrowRight);
+    assert_eq!(cursor(&h), Some(dir.join("src/lib.rs")));
+    press(&mut h, Key::ArrowLeft);
+    assert_eq!(cursor(&h), Some(dir.join("src")));
+
+    // Letters typed go to a name; Space shows it, the explorer keeps the
+    // keyboard.
+    h.event(Event::Text("m".into()));
+    settle(&mut h);
+    assert_eq!(cursor(&h), Some(dir.join("src/main.rs")));
+    press(&mut h, Key::Space);
+    assert_eq!(
+        h.state().active_document().unwrap().path,
+        Some(dir.join("src/main.rs"))
+    );
+    press(&mut h, Key::ArrowUp);
+    assert_eq!(cursor(&h), Some(dir.join("src/lib.rs")));
+
+    // Copied, then pasted on a folder.
+    h.event(Event::Copy);
+    settle(&mut h);
+    press(&mut h, Key::Home);
+    assert_eq!(cursor(&h), Some(dir.join("docs")));
+    h.event(Event::Paste(String::new()));
+    settle(&mut h);
+    assert!(dir.join("docs/lib.rs").is_file());
+
+    // F2 renames.
+    press(&mut h, Key::End);
+    assert_eq!(cursor(&h), Some(dir.join("README.md")));
+    press(&mut h, Key::F2);
+    h.get_by_label("Rename README.md");
+    h.key_press(Key::Escape);
+    settle(&mut h);
+
+    // Enter opens and gives the keyboard to the editor.
+    press(&mut h, Key::Enter);
+    let d = h.state().active_document().unwrap();
+    assert_eq!(d.path, Some(dir.join("README.md")));
+    assert!(!d.preview);
+    h.event(Event::Text("x".into()));
+    settle(&mut h);
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "x# Demo\n"
+    );
+}

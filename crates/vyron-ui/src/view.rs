@@ -1351,6 +1351,9 @@ enum TreeAction {
     /// One click on a file: a preview tab.
     Preview(PathBuf),
     File(crate::files::FileAction),
+    /// A row clicked: the row of the keyboard; a folder (or a menu) also
+    /// gives it the keyboard, a file leaves it to the editor.
+    Focus(PathBuf, bool),
 }
 
 fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
@@ -1432,13 +1435,20 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         None => wb.active_document().and_then(|d| d.path.clone()),
     };
     let mut actions = root_drop;
-    ScrollArea::vertical()
+    let keys_here = ui.memory(|m| m.has_focus(crate::explorer_keys::focus_id()));
+    let cursor = wb.explorer_keys.cursor.clone().filter(|_| keys_here);
+    let scroll = std::mem::take(&mut wb.explorer_keys.scroll);
+    let mut visible = Vec::new();
+    let area = ScrollArea::vertical()
         .id_salt("vyron-explorer")
         .auto_shrink(false)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let root = tree.root().to_path_buf();
             let cx = TreeCtx {
+                rows: Default::default(),
+                cursor: cursor.as_deref(),
+                scroll,
                 tree,
                 git: &wb.git,
                 active: active.as_deref(),
@@ -1449,7 +1459,28 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 colors,
             };
             folder_rows(ui, &cx, &root, 0, &mut actions);
+            visible = cx.rows.into_inner();
         });
+    wb.explorer_keys.rows = visible;
+    // The keyboard of the explorer: its arrows are its own.
+    let keys = ui.interact(
+        area.inner_rect,
+        crate::explorer_keys::focus_id(),
+        Sense::focusable_noninteractive(),
+    );
+    if keys.has_focus() {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                crate::explorer_keys::focus_id(),
+                egui::EventFilter {
+                    tab: false,
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    escape: true,
+                },
+            )
+        });
+    }
     for action in actions {
         match action {
             TreeAction::Toggle(dir) => wb.toggle_folder(&dir),
@@ -1458,7 +1489,16 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     tree.toggle_nest(&file);
                 }
             }
-            TreeAction::Open(path) => wb.open_path_kept(path),
+            TreeAction::Open(path) => {
+                // Opened in earnest: the keyboard goes to the editor.
+                ui.memory_mut(|m| m.surrender_focus(crate::explorer_keys::focus_id()));
+                wb.open_path_kept(path)
+            }
+            TreeAction::Focus(path, true) => wb.focus_explorer(&ui.ctx().clone(), Some(path)),
+            TreeAction::Focus(path, false) => {
+                ui.memory_mut(|m| m.surrender_focus(crate::explorer_keys::focus_id()));
+                wb.explorer_keys.cursor = Some(path);
+            }
             TreeAction::Preview(path) => wb.open_path_preview(path),
             TreeAction::File(action) => wb.file_action(action, &ui.ctx().clone()),
         }
@@ -1631,6 +1671,12 @@ struct TreeCtx<'a> {
     picked: Option<&'a Path>,
     /// What was copied or cut: a cut one is drawn faded.
     clip: Option<&'a crate::files::FileClip>,
+    /// The rows drawn, for the keyboard.
+    rows: std::cell::RefCell<Vec<crate::explorer_keys::Visible>>,
+    /// The row of the keyboard, when the explorer has it.
+    cursor: Option<&'a Path>,
+    /// That row comes into view.
+    scroll: bool,
     expand: bool,
     t: &'a Strings,
     colors: &'a Palette,
@@ -1686,9 +1732,23 @@ fn entry_rows(
         },
         selected,
         cut: cx.clip.is_some_and(|c| c.cut && c.path == entry.path),
+        cursor: cx.cursor == Some(entry.path.as_path()),
         git: cx.git.mark(&entry.path),
     };
+    cx.rows.borrow_mut().push(crate::explorer_keys::Visible {
+        path: entry.path.clone(),
+        is_dir: entry.is_dir,
+        open: open_dir,
+        depth,
+    });
     let (r, on_chevron) = tree_row(ui, &row, cx.colors);
+    if row.cursor && cx.scroll {
+        r.scroll_to_me(None);
+    }
+    if r.clicked() || r.secondary_clicked() {
+        let take = entry.is_dir || r.secondary_clicked();
+        actions.push(TreeAction::Focus(entry.path.clone(), take));
+    }
     // Dragged onto a folder (or a file of it): moved there.
     r.dnd_set_drag_payload(crate::files::Dragged(entry.path.clone()));
     let dir = if entry.is_dir {
@@ -1797,6 +1857,8 @@ struct Row<'a> {
     selected: bool,
     /// Cut, waiting to be pasted elsewhere: faded.
     cut: bool,
+    /// The row of the keyboard: framed.
+    cursor: bool,
     /// What Git says of it: its change, and whether it is a folder holding one.
     git: Option<(vyron_git::Change, bool)>,
 }
@@ -1975,6 +2037,14 @@ fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) 
         painter.line_segment(
             [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
             Stroke::new(1.0, guide),
+        );
+    }
+    if row.cursor {
+        painter.rect_stroke(
+            rect.shrink2(vec2(4.0, 1.0)),
+            6.0,
+            Stroke::new(1.0, colors.accent),
+            egui::StrokeKind::Inside,
         );
     }
     let mid = rect.center().y;
@@ -2448,7 +2518,10 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let clicking = ui.input(|i| i.pointer.any_pressed() || i.pointer.any_click());
     if clicking && wb.focus_editor {
         ui.ctx().request_repaint();
-    } else if std::mem::take(&mut wb.focus_editor) {
+    } else if std::mem::take(&mut wb.focus_editor)
+        && !ui.memory(|m| m.has_focus(crate::explorer_keys::focus_id()))
+    {
+        // (The explorer keeps the keyboard while it shows files.)
         let id = editor::id(wb.docs[index].id, wb.pane);
         ui.memory_mut(|m| m.request_focus(id));
     }

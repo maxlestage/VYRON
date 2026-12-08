@@ -33,6 +33,7 @@ pub mod editor;
 mod emmet;
 mod encodings;
 pub mod env_inspector;
+mod explorer_keys;
 mod extensions;
 pub(crate) mod files;
 pub mod find;

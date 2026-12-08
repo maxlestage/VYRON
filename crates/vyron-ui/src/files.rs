@@ -423,6 +423,16 @@ impl Workbench {
 pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     name_window(wb, ctx, t);
     trash_window(wb, ctx, t);
+    // The frame after the window closes: until then, what is under it
+    // cannot take the keyboard.
+    if wb.explorer_keys.back > 0 && wb.naming.is_none() && wb.trashing.is_none() {
+        wb.explorer_keys.back -= 1;
+        if wb.explorer_keys.back == 0 {
+            wb.focus_explorer(ctx, None);
+        } else {
+            ctx.request_repaint();
+        }
+    }
 }
 
 fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {

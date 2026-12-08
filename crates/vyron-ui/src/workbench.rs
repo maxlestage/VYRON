@@ -375,6 +375,8 @@ pub struct Workbench {
     pub(crate) naming: Option<crate::files::NameBox>,
     /// A file or a folder copied or cut in the explorer.
     pub(crate) file_clip: Option<crate::files::FileClip>,
+    /// The explorer at the keyboard: its row, its rows.
+    pub(crate) explorer_keys: crate::explorer_keys::ExplorerKeys,
     /// What is about to go to the trash, once confirmed.
     pub(crate) trashing: Option<PathBuf>,
     /// The tasks of the project.
@@ -548,6 +550,7 @@ impl Workbench {
             preview: Default::default(),
             naming: None,
             file_clip: None,
+            explorer_keys: Default::default(),
             trashing: None,
             tasks: Default::default(),
             lsp: Default::default(),
@@ -2105,6 +2108,13 @@ impl Workbench {
                 if !self.settings.layout.left_sidebar {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }
+                // The keyboard goes there, on the file being edited.
+                if self.tree.is_some()
+                    && let Some(ctx) = self.repaint.get().cloned()
+                {
+                    let here = self.active_document().and_then(|d| d.path.clone());
+                    self.focus_explorer(&ctx, here.or(self.explorer_keys.cursor.clone()));
+                }
             }
             CommandId::AskAssistant => self.ask_assistant(),
             CommandId::EditWithAssistant => self.edit_with_assistant(),
@@ -2291,6 +2301,7 @@ impl Workbench {
         self.apply_look(&ctx);
         self.handle_window(&ctx);
         self.macro_tick(&ctx);
+        self.explorer_keys(&ctx);
         self.handle_shortcuts(&ctx);
         self.comfort_tick(&ctx);
         let focused = ctx.input(|i| i.focused);

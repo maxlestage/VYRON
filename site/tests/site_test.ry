@@ -1338,3 +1338,9 @@ test "the last edit location is in the news, in three languages"
   assert(client.get("/en/").body.contains("Last edit location") "English")
   assert(client.get("/es/").body.contains("Último lugar editado") "Spanish")
 end
+
+test "the explorer at the keyboard is in the news, in three languages"
+  assert(client.get("/").body.contains("explorateur au clavier") "French")
+  assert(client.get("/en/").body.contains("The explorer at the keyboard") "English")
+  assert(client.get("/es/").body.contains("El explorador con el teclado") "Spanish")
+end
