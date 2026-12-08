@@ -15,6 +15,7 @@ pub mod json;
 pub mod language;
 pub mod links;
 pub mod log;
+pub mod paths;
 pub mod regex_lab;
 pub mod search;
 pub mod shortcut;

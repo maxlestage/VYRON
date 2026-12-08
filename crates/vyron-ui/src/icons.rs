@@ -4,6 +4,8 @@
 #![allow(missing_docs)]
 
 pub const FILES: &str = "\u{EAF0}";
+/// One page (`file`): a file.
+pub const FILE: &str = "\u{EA7B}";
 pub const SEARCH: &str = "\u{EA6D}";
 /// Three dots: more fields.
 pub const ELLIPSIS: &str = "\u{EA7C}";

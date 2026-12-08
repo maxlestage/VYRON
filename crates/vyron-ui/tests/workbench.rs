@@ -8418,3 +8418,66 @@ fn the_path_of_a_picture_shows_the_picture() {
     assert!(h.query_by_label_contains("logo.png  ·").is_none());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_path_typed_lists_the_files_of_its_folder() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join("assets/icons")).unwrap();
+    std::fs::write(dir.join("assets/logo.png"), "png").unwrap();
+    std::fs::write(dir.join("assets/.hidden"), "").unwrap();
+    std::fs::write(dir.join("page.html"), "\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("page.html"));
+    settle(&mut h);
+    h.state_mut()
+        .active_document_mut()
+        .expect("the page")
+        .buffer
+        .set_caret(0, false);
+    for c in "<img src=\"./".chars() {
+        h.event(Event::Text(c.to_string()));
+        h.run();
+    }
+    // The folder of the page: its folders first, then its files.
+    h.get_by_role_and_label(Role::ListItem, "assets/");
+    h.get_by_role_and_label(Role::ListItem, "src/");
+    h.get_by_role_and_label(Role::ListItem, "Cargo.toml");
+    h.get_by_role_and_label(Role::ListItem, "page.html");
+    // A folder chosen lists its own files; the hidden ones stay hidden.
+    h.event(Event::Text("as".into()));
+    h.run();
+    h.key_press(Key::Tab);
+    h.run_steps(2);
+    h.get_by_role_and_label(Role::ListItem, "icons/");
+    h.get_by_role_and_label(Role::ListItem, "logo.png");
+    assert!(
+        h.query_by_role_and_label(Role::ListItem, ".hidden")
+            .is_none()
+    );
+    h.event(Event::Text("lo".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.starts_with("<img src=\"./assets/logo.png\""), "{text}");
+    // Not in a path: no list of files.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_text("say(\"hello");
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(10, false);
+    h.event(Event::Text("o".into()));
+    h.run_steps(2);
+    assert!(
+        h.query_by_role_and_label(Role::ListItem, "assets/")
+            .is_none()
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

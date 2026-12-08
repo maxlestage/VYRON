@@ -303,10 +303,21 @@ pub(crate) struct Menu {
     incomplete: bool,
 }
 
+/// The `server` of a list of the files of a folder, while a path is typed.
+const PATHS: usize = usize::MAX - 1;
+
+/// At most so many files of a folder are listed.
+const PATHS_MOST: usize = 2000;
+
 impl Menu {
     /// The words of the open files, not a server's list.
     fn of_words(&self) -> bool {
         self.server == usize::MAX
+    }
+
+    /// The files of a folder, while a path is typed.
+    fn of_paths(&self) -> bool {
+        self.server == PATHS
     }
 }
 
@@ -1810,6 +1821,9 @@ impl Workbench {
     /// With no language server ready to complete, the words of the open
     /// files are offered.
     pub(crate) fn lsp_complete(&mut self, trigger: Option<char>, tell: bool) {
+        if trigger.is_none() && tell && self.paths_complete() {
+            return;
+        }
         let ready = self
             .lsp_active(false)
             .filter(|&(_, s)| self.lsp.servers[s].caps.completion);
@@ -1896,6 +1910,106 @@ impl Workbench {
         });
         self.lsp_filter();
         self.lsp.menu.is_some()
+    }
+
+    /// In a path being typed (`"./assets/lo`), lists the files of its
+    /// folder, the folders first; whether the caret is in one. A path that
+    /// starts with `/` starts at the project; the others at the folder of
+    /// the file.
+    pub(crate) fn paths_complete(&mut self) -> bool {
+        let Some(index) = self.active else {
+            return false;
+        };
+        let doc = &self.docs[index];
+        let s = doc.buffer.selection();
+        let in_paths = self.lsp.menu.as_ref().is_some_and(Menu::of_paths);
+        let none = |wb: &mut Workbench| {
+            if in_paths {
+                wb.lsp.menu = None;
+            }
+            false
+        };
+        if doc.buffer.caret_count() > 1 || s.anchor != s.head {
+            return none(self);
+        }
+        let caret = s.head;
+        let rope = doc.buffer.rope();
+        let line_start = rope.line_to_char(rope.char_to_line(caret));
+        let before = rope.slice(line_start, caret).to_string();
+        let Some(path) = vyron_core::paths::typed(&before) else {
+            return none(self);
+        };
+        let (folder, name) = vyron_core::paths::split(path);
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let here = doc
+            .path
+            .as_ref()
+            .and_then(|p| p.parent())
+            .map(Path::to_path_buf);
+        let base = if folder.starts_with('/') {
+            root.or(here)
+        } else {
+            here.or(root)
+        };
+        let Some(base) = base else {
+            return none(self);
+        };
+        let dir = base.join(folder.trim_start_matches('/'));
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            return none(self);
+        };
+        let hidden = name.starts_with('.');
+        let mut found: Vec<(bool, String, u64)> = entries
+            .flatten()
+            .filter_map(|e| {
+                let n = e.file_name().to_string_lossy().into_owned();
+                if n == ".git" || n.starts_with('.') && !hidden {
+                    return None;
+                }
+                let meta = std::fs::metadata(e.path()).ok()?;
+                Some((meta.is_dir(), n, meta.len()))
+            })
+            .take(PATHS_MOST)
+            .collect();
+        found.sort_by(|a, b| {
+            b.0.cmp(&a.0)
+                .then_with(|| vyron_editor::buffer::natural_order(&a.1, &b.1))
+        });
+        let items = found
+            .into_iter()
+            .enumerate()
+            .map(|(rank, (is_dir, n, len))| {
+                let text = if is_dir { format!("{n}/") } else { n.clone() };
+                proto::Completion {
+                    label: text.clone(),
+                    kind: if is_dir { 19 } else { 17 },
+                    detail: (!is_dir).then(|| crate::image_view::size(len)),
+                    documentation: None,
+                    insert: text,
+                    snippet: false,
+                    edit: None,
+                    filter: n,
+                    sort: format!("{rank:05}"),
+                    more: Vec::new(),
+                    deprecated: false,
+                }
+            })
+            .collect();
+        let start = caret - name.chars().count();
+        let doc = self.docs[index].id;
+        let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
+        self.lsp.menu = Some(Menu {
+            doc,
+            server: PATHS,
+            start,
+            items,
+            shown: Vec::new(),
+            selected: 0,
+            anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+            incomplete: false,
+        });
+        self.lsp_filter();
+        true
     }
 
     /// Filters and orders the list for the word typed so far.
@@ -1997,6 +2111,13 @@ impl Workbench {
             doc.buffer.set_caret(start + stop.end, true);
         }
         doc.view.scroll_to_caret = true;
+        // A folder chosen: its files, at once.
+        if menu.of_paths() {
+            if text.ends_with('/') {
+                self.paths_complete();
+            }
+            return;
+        }
         // Inside parentheses: the signature helps with what comes.
         if text.contains('(') {
             self.lsp_signature();
@@ -3041,7 +3162,14 @@ pub(crate) fn after_editor(
             })
             .unwrap_or_default();
         let word_char = |c: char| c.is_alphanumeric() || c == '_';
+        // A path being typed: the files of its folder.
+        let path_typed = match typed {
+            Some(c) if c.is_whitespace() => false,
+            Some(_) => wb.paths_complete(),
+            None => wb.lsp.menu.as_ref().is_some_and(Menu::of_paths) && wb.paths_complete(),
+        };
         match typed {
+            _ if path_typed => {}
             Some(c) if triggers.contains(&c) => {
                 wb.lsp.menu = None;
                 wb.lsp_complete(Some(c), false);
@@ -3289,6 +3417,7 @@ fn completion_menu(
         return;
     };
     let of_words = menu.of_words();
+    let of_paths = menu.of_paths();
     let row = 24.0;
     let shown = menu.shown.len();
     let visible = shown.min(10);
@@ -3311,7 +3440,8 @@ fn completion_menu(
                 .show(ui, |ui| {
                     ui.set_width(width);
                     ScrollArea::vertical()
-                        .max_height(visible as f32 * row)
+                        // Each row and the space after it: the last one whole.
+                        .max_height(visible as f32 * (row + ui.spacing().item_spacing.y))
                         .auto_shrink([false, true])
                         .show_rows(ui, row, shown, |ui, range| {
                             for k in range {
@@ -3333,13 +3463,26 @@ fn completion_menu(
                                     );
                                 }
                                 let kind = proto::kind_name(item.kind);
-                                let letter =
-                                    kind.chars().next().unwrap_or('·').to_ascii_uppercase();
+                                let letter = match item.kind {
+                                    17 if of_paths => crate::icons::FILE.to_owned(),
+                                    19 if of_paths => crate::icons::FOLDER.to_owned(),
+                                    _ => kind
+                                        .chars()
+                                        .next()
+                                        .unwrap_or('·')
+                                        .to_ascii_uppercase()
+                                        .to_string(),
+                                };
+                                let font = if of_paths {
+                                    FontId::proportional(12.5)
+                                } else {
+                                    FontId::monospace(11.0)
+                                };
                                 ui.painter().text(
                                     pos2(rect.left() + 12.0, rect.center().y),
                                     Align2::CENTER_CENTER,
                                     letter,
-                                    FontId::monospace(11.0),
+                                    font,
                                     kind_color(item.kind, colors),
                                 );
                                 let mut label_color = colors.text;
@@ -3385,6 +3528,8 @@ fn completion_menu(
                     ui.add_space(2.0);
                     let hint = if of_words {
                         t.words_menu_hint
+                    } else if of_paths {
+                        t.paths_menu_hint
                     } else {
                         t.lsp_menu_hint
                     };
@@ -3394,6 +3539,7 @@ fn completion_menu(
     let menu_rect = r.response.rect;
     // The documentation of the chosen item, beside the list.
     if let Some(item) = items.get(selected)
+        && !of_paths
         && (item.documentation.is_some() || item.detail.is_some())
     {
         let side = 340.0;
