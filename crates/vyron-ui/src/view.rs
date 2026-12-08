@@ -1734,7 +1734,7 @@ enum RowKind {
 }
 
 /// The short mark of a language, on the badge of its files.
-fn badge(language: Language) -> &'static str {
+pub(crate) fn badge(language: Language) -> &'static str {
     match language {
         Language::Rust => "RS",
         Language::Python => "PY",
@@ -2454,6 +2454,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(halves[chosen]));
     side.set_clip_rect(halves[chosen]);
     breadcrumbs(wb, &mut side, colors);
+    crate::crumbs::show(wb, side.ctx(), colors);
     crate::json_tools::crammed_banner(wb, &mut side, t, colors);
     crate::lsp::install_banner(wb, &mut side, t, colors);
     active_editor(wb, &mut side, t, colors);
@@ -2672,6 +2673,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     split_editors(wb, ui, t, colors);
                 } else {
                     breadcrumbs(wb, ui, colors);
+                    crate::crumbs::show(wb, ui.ctx(), colors);
                     crate::json_tools::crammed_banner(wb, ui, t, colors);
                     if wb.notebook_shown() {
                         crate::notebook::show(wb, ui, t, colors);
@@ -2967,26 +2969,35 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         return;
     };
     let mut parts: Vec<String> = Vec::new();
+    // The place of each part, to list it on a click.
+    let mut places: Vec<PathBuf> = Vec::new();
     match (&doc.path, &wb.tree) {
         (Some(path), Some(tree)) if path.starts_with(tree.root()) => {
             parts.push(tree.name());
+            places.push(tree.root().to_path_buf());
             if let Ok(rel) = path.strip_prefix(tree.root()) {
-                parts.extend(rel.iter().map(|p| p.to_string_lossy().into_owned()));
+                let mut at = tree.root().to_path_buf();
+                for p in rel.iter() {
+                    at.push(p);
+                    parts.push(p.to_string_lossy().into_owned());
+                    places.push(at.clone());
+                }
             }
         }
         (Some(path), _) => {
-            parts.extend(
-                path.iter()
-                    .rev()
-                    .take(3)
-                    .map(|p| p.to_string_lossy().into_owned())
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev(),
-            );
+            let shown: Vec<&Path> = path.ancestors().take(3).collect();
+            for at in shown.into_iter().rev() {
+                parts.push(
+                    at.file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| at.display().to_string()),
+                );
+                places.push(at.to_path_buf());
+            }
         }
         (None, _) => parts.push(doc.title()),
     }
+    let mut crumb = None;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
     let painter = ui.painter_at(rect);
     let mut x = rect.left() + 16.0;
@@ -3011,6 +3022,37 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         }
         let g = painter.layout_no_wrap(part.clone(), FontId::proportional(12.0), color);
         painter.galley(pos2(x, y - g.size().y / 2.0), g.clone(), color);
+        if let Some(place) = places.get(i) {
+            let area = Rect::from_min_max(
+                pos2(x - 2.0, rect.top()),
+                pos2(x + g.size().x + 2.0, rect.bottom()),
+            );
+            let r = ui.interact(area, Id::unique(("vyron-crumb-part", i)), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Link, true, part));
+            let r = r
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(wb.strings().crumb_hint);
+            if r.hovered() {
+                ui.painter().line_segment(
+                    [
+                        pos2(x, area.bottom() - 4.0),
+                        pos2(x + g.size().x, area.bottom() - 4.0),
+                    ],
+                    Stroke::new(1.0, colors.text_muted.gamma_multiply(0.6)),
+                );
+            }
+            if r.clicked() {
+                // A folder lists itself; the file, the folder it is in.
+                let (folder, current) = if i == last {
+                    (place.parent().map(Path::to_path_buf), Some(part.clone()))
+                } else {
+                    (Some(place.clone()), None)
+                };
+                if let Some(folder) = folder {
+                    crumb = Some((folder, current, pos2(x - 6.0, rect.bottom() + 2.0)));
+                }
+            }
+        }
         x += g.size().x;
         if i != last {
             painter.text(
@@ -3112,6 +3154,10 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         return;
     }
     let language = doc.language;
+    if let Some((folder, current, at)) = crumb {
+        let frame = ui.ctx().cumulative_frame_nr();
+        wb.crumb_open(folder, current, at, frame);
+    }
     // The preview of Markdown, one click away.
     if language == Language::Markdown {
         let t = wb.strings();

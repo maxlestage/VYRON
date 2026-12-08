@@ -21,6 +21,7 @@ pub mod code_playground;
 pub mod color_studio;
 pub mod compare;
 mod conflict;
+pub mod crumbs;
 pub mod data_viewer;
 pub mod database_studio;
 pub mod database_tools;

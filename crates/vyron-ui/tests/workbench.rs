@@ -7760,3 +7760,30 @@ fn one_click_opens_a_preview_tab_that_the_next_takes_over() {
     );
     h.state_mut().answer(Answer::DontSave);
 }
+
+#[test]
+fn a_part_of_the_breadcrumbs_lists_its_folder() {
+    let dir = temp("crumbs");
+    std::fs::create_dir_all(dir.join("src/ui")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(dir.join("src/ui/view.rs"), "// view\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    settle(&mut h);
+
+    h.get_by_role_and_label(Role::Link, "main.rs").click();
+    h.run();
+    let menu = h.state().crumb_menu.clone().expect("the list is open");
+    assert_eq!(menu.folder, std::fs::canonicalize(dir.join("src")).unwrap());
+    assert_eq!(menu.current.as_deref(), Some("main.rs"));
+    assert_eq!(menu.entries[0].name, "ui", "folders first");
+
+    h.get_by_role_and_label(Role::MenuItem, "ui").click();
+    h.run();
+    h.get_by_role_and_label(Role::MenuItem, "view.rs").click();
+    settle(&mut h);
+    assert!(h.state().crumb_menu.is_none());
+    assert_eq!(h.state().active_document().unwrap().title(), "view.rs");
+}

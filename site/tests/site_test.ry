@@ -1314,3 +1314,9 @@ test "the preview tabs are in the news, in three languages"
   assert(client.get("/en/").body.contains("Preview tabs") "English")
   assert(client.get("/es/").body.contains("Pestañas de vista previa") "Spanish")
 end
+
+test "the clickable breadcrumbs are in the news, in three languages"
+  assert(client.get("/").body.contains("descendez, remontez") "French")
+  assert(client.get("/en/").body.contains("Clickable breadcrumbs") "English")
+  assert(client.get("/es/").body.contains("Ruta de navegación clicable") "Spanish")
+end

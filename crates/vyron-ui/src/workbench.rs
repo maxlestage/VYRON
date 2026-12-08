@@ -197,6 +197,8 @@ pub struct Workbench {
     pub(crate) opening: HashSet<PathBuf>,
     /// The file being opened in a preview tab.
     pub(crate) preview_wanted: Option<PathBuf>,
+    /// The list of a folder open under the breadcrumbs.
+    pub crumb_menu: Option<crate::crumbs::Menu>,
     pub(crate) left: LeftView,
     pub(crate) right: RightView,
     /// The assistant.
@@ -444,6 +446,7 @@ impl Workbench {
             untitled: 0,
             opening: HashSet::new(),
             preview_wanted: None,
+            crumb_menu: None,
             left: LeftView::Explorer,
             right: RightView::Outline,
             assistant: Default::default(),
