@@ -8561,7 +8561,8 @@ fn a_file_dragged_into_the_editor_is_written_as_the_language_wants() {
     h.state_mut().open_path(dir.join("page.html"));
     settle(&mut h);
     h.get_by_label("▸ assets").click();
-    h.run_steps(2);
+    // The folder is read in the background.
+    settle(&mut h);
     let from = h.get_by_label("logo.png").rect().center();
     let to = h
         .get_by_role_and_label(Role::MultilineTextInput, "page.html")
