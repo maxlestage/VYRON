@@ -303,6 +303,13 @@ pub(crate) struct Menu {
     incomplete: bool,
 }
 
+impl Menu {
+    /// The words of the open files, not a server's list.
+    fn of_words(&self) -> bool {
+        self.server == usize::MAX
+    }
+}
+
 /// The card of help under the pointer, or at the caret.
 pub(crate) struct Card {
     doc: u64,
@@ -1788,13 +1795,18 @@ impl Workbench {
     }
 
     /// Asks for completion at the caret.
+    /// With no language server ready to complete, the words of the open
+    /// files are offered.
     pub(crate) fn lsp_complete(&mut self, trigger: Option<char>, tell: bool) {
-        let Some((index, s)) = self.lsp_active(tell) else {
+        let ready = self
+            .lsp_active(false)
+            .filter(|&(_, s)| self.lsp.servers[s].caps.completion);
+        let Some((index, s)) = ready else {
+            if trigger.is_none() && !self.words_complete(tell) && tell {
+                self.lsp_active(true);
+            }
             return;
         };
-        if !self.lsp.servers[s].caps.completion {
-            return;
-        }
         let enc = self.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let caret = doc.buffer.selection().head;
@@ -1803,6 +1815,75 @@ impl Workbench {
         let params = proto::completion(&path, to_lsp(doc, caret, enc), trigger);
         let pending = Pending::Completion { doc: doc.id, start };
         self.lsp_request(s, "textDocument/completion", params, pending);
+    }
+
+    /// Offers the words of the open files that start like the one at the
+    /// caret (two letters typed at least, one when asked); whether there
+    /// were some.
+    fn words_complete(&mut self, asked: bool) -> bool {
+        if !self.settings.editor.word_suggestions {
+            return false;
+        }
+        let Some(index) = self.active else {
+            return false;
+        };
+        let doc = &self.docs[index];
+        let caret = doc.buffer.selection().head;
+        let start = word_start(doc, caret);
+        let typed = doc.buffer.rope().slice(start, caret);
+        if typed.chars().count() < if asked { 1 } else { 2 } {
+            return false;
+        }
+        let current = doc.buffer.text();
+        let others: Vec<(String, String)> = self
+            .docs
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != index)
+            .take(20)
+            .map(|(_, d)| (d.title(), d.buffer.text()))
+            .collect();
+        let words = crate::words::offer(
+            &typed,
+            &current,
+            caret,
+            others.iter().map(|(n, t)| (n.as_str(), t.as_str())),
+        );
+        if words.is_empty() {
+            self.lsp.menu = None;
+            return false;
+        }
+        let items = words
+            .into_iter()
+            .enumerate()
+            .map(|(rank, w)| proto::Completion {
+                label: w.text.clone(),
+                kind: 1,
+                detail: w.from,
+                documentation: None,
+                insert: w.text.clone(),
+                snippet: false,
+                edit: None,
+                filter: w.text,
+                sort: format!("{rank:05}"),
+                more: Vec::new(),
+                deprecated: false,
+            })
+            .collect();
+        let doc = self.docs[index].id;
+        let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
+        self.lsp.menu = Some(Menu {
+            doc,
+            server: usize::MAX,
+            start,
+            items,
+            shown: Vec::new(),
+            selected: 0,
+            anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+            incomplete: false,
+        });
+        self.lsp_filter();
+        self.lsp.menu.is_some()
     }
 
     /// Filters and orders the list for the word typed so far.
@@ -2839,6 +2920,8 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
         .menu
         .as_ref()
         .is_some_and(|m| m.doc == wb.docs[index].id);
+    // A list of words leaves Enter to the text: one writes on.
+    let of_words = wb.lsp.menu.as_ref().is_some_and(Menu::of_words);
     let mut accept = false;
     let mut close_menu = false;
     let mut close_cards = false;
@@ -2863,6 +2946,10 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
                     Key::ArrowUp => step -= 1,
                     Key::PageDown => step += 8,
                     Key::PageUp => step -= 8,
+                    Key::Enter if of_words => {
+                        close_menu = true;
+                        return true;
+                    }
                     Key::Enter | Key::Tab if *modifiers == Modifiers::NONE => accept = true,
                     Key::Escape => close_menu = true,
                     _ => return true,
@@ -3173,6 +3260,7 @@ fn completion_menu(
     let Some(menu) = &wb.lsp.menu else {
         return;
     };
+    let of_words = menu.of_words();
     let row = 24.0;
     let shown = menu.shown.len();
     let visible = shown.min(10);
@@ -3267,11 +3355,12 @@ fn completion_menu(
                             }
                         });
                     ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(t.lsp_menu_hint)
-                            .size(10.5)
-                            .color(colors.text_muted),
-                    );
+                    let hint = if of_words {
+                        t.words_menu_hint
+                    } else {
+                        t.lsp_menu_hint
+                    };
+                    ui.label(RichText::new(hint).size(10.5).color(colors.text_muted));
                 });
         });
     let menu_rect = r.response.rect;

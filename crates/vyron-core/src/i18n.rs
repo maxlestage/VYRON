@@ -364,6 +364,10 @@ pub struct Strings {
     pub d_restore_session: &'static str,
     /// Its description.
     pub d_inline_problems: &'static str,
+    /// Settings: completion from the words of the open files.
+    pub l_word_suggestions: &'static str,
+    /// Settings: what completion from words does.
+    pub d_word_suggestions: &'static str,
     /// What the author of the line at its end does.
     pub d_inline_blame: &'static str,
     pub d_sticky_scroll: &'static str,
@@ -426,6 +430,8 @@ pub struct Strings {
     pub lsp_loading: &'static str,
     /// Under the completion list.
     pub lsp_menu_hint: &'static str,
+    /// The keys of the list of words of the open files.
+    pub words_menu_hint: &'static str,
     /// Title: no server for {}.
     pub lsp_missing_title: &'static str,
     /// Message.
@@ -5949,6 +5955,8 @@ pub static FR: Strings = Strings {
     d_format_on_save: "Avant d'enregistrer, le serveur de langage met le fichier en forme (rustfmt, gofmt, Prettier…). Sans serveur prêt, ou s'il ne répond pas dans les deux secondes, le fichier est enregistré tel quel.",
     d_restore_session: "Au lancement, rouvre le dernier dossier et ses fichiers, avec le curseur là où il était. Chaque dossier récent retrouve aussi ses onglets.",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
+    l_word_suggestions: "Mots des fichiers ouverts",
+    d_word_suggestions: "Sans serveur de langage pour compléter, les mots des fichiers ouverts sont proposés pendant la frappe, les plus proches du curseur d'abord.",
     d_inline_blame: "À la fin de la ligne du curseur : qui l'a changée en dernier, quand, et le message du commit (Git). Le survol donne le détail.",
     d_sticky_scroll: "En faisant défiler, les premières lignes des blocs où l'on se trouve (fonction, classe…) restent en haut de l'éditeur ; un clic y mène.",
     blame_uncommitted: "Vous, pas encore validé",
@@ -6007,6 +6015,7 @@ pub static FR: Strings = Strings {
     lsp_keys: "Ctrl+Espace : suggestions · F12 ou Ctrl+clic : définition · Ctrl+F12 : implémentations · Maj+F12 : références · Maj+Alt+H : appels · F2 : renommer · Maj+Alt+F : mettre en forme · Ctrl+I : aide du symbole · F8 : problème suivant. (Cmd au lieu de Ctrl sur Mac.)",
     lsp_loading: "Le serveur réfléchit…",
     lsp_menu_hint: "↑↓ choisir · Entrée ou Tab insérer · Échap fermer",
+    words_menu_hint: "↑↓ choisir · Tab insérer · Entrée nouvelle ligne · Échap fermer",
     lsp_missing_title: "Aucun serveur de langage pour {}",
     lsp_no_definition: "Aucune définition trouvée ici. Placez le curseur sur un nom.",
     lsp_no_problem_here: "Aucune erreur ni aucun avertissement dans ce fichier.",
@@ -9027,6 +9036,8 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     d_format_on_save: "Before saving, the language server formats the file (rustfmt, gofmt, Prettier…). With no server ready, or if it does not answer within two seconds, the file is saved as it is.",
     d_restore_session: "At launch, opens the last folder and its files again, with the caret where it was. Each recent folder also finds its tabs again.",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
+    l_word_suggestions: "Words of the open files",
+    d_word_suggestions: "Without a language server to complete, the words of the open files are offered as you type, the closest to the caret first.",
     d_inline_blame: "At the end of the line of the caret: who changed it last, when, and the message of the commit (Git). Hover it for the details.",
     d_sticky_scroll: "While scrolling, the first lines of the blocks you are in (function, class…) stay at the top of the editor; a click goes there.",
     blame_uncommitted: "You, not committed yet",
@@ -9085,6 +9096,7 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_keys: "Ctrl+Space: suggestions · F12 or Ctrl+click: definition · Ctrl+F12: implementations · Shift+F12: references · Shift+Alt+H: calls · F2: rename · Shift+Alt+F: format · Ctrl+I: help on the symbol · F8: next problem. (Cmd instead of Ctrl on a Mac.)",
     lsp_loading: "The server is thinking…",
     lsp_menu_hint: "↑↓ choose · Enter or Tab insert · Escape close",
+    words_menu_hint: "↑↓ choose · Tab insert · Enter new line · Escape close",
     lsp_missing_title: "No language server for {}",
     lsp_no_definition: "No definition found here. Put the caret on a name.",
     lsp_no_problem_here: "No error or warning in this file.",
@@ -12105,6 +12117,8 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     d_format_on_save: "Antes de guardar, el servidor de lenguaje formatea el archivo (rustfmt, gofmt, Prettier…). Sin servidor listo, o si no responde en dos segundos, el archivo se guarda tal cual.",
     d_restore_session: "Al iniciar, vuelve a abrir la última carpeta y sus archivos, con el cursor donde estaba. Cada carpeta reciente recupera también sus pestañas.",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",
+    l_word_suggestions: "Palabras de los archivos abiertos",
+    d_word_suggestions: "Sin servidor de lenguaje que complete, se proponen las palabras de los archivos abiertos mientras escribes, primero las más cercanas al cursor.",
     d_inline_blame: "Al final de la línea del cursor: quién la cambió por última vez, cuándo, y el mensaje del commit (Git). Pasa el ratón para ver el detalle.",
     d_sticky_scroll: "Al desplazarte, las primeras líneas de los bloques donde estás (función, clase…) se quedan arriba del editor; un clic lleva allí.",
     blame_uncommitted: "Tú, aún sin confirmar",
@@ -12163,6 +12177,7 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_keys: "Ctrl+Espacio: sugerencias · F12 o Ctrl+clic: definición · Ctrl+F12: implementaciones · Mayús+F12: referencias · Mayús+Alt+H: llamadas · F2: renombrar · Mayús+Alt+F: formatear · Ctrl+I: ayuda del símbolo · F8: siguiente problema. (Cmd en lugar de Ctrl en Mac.)",
     lsp_loading: "El servidor está pensando…",
     lsp_menu_hint: "↑↓ elegir · Intro o Tab insertar · Esc cerrar",
+    words_menu_hint: "↑↓ elegir · Tab insertar · Intro nueva línea · Esc cerrar",
     lsp_missing_title: "Ningún servidor de lenguaje para {}",
     lsp_no_definition: "No se encontró ninguna definición aquí. Pon el cursor sobre un nombre.",
     lsp_no_problem_here: "Ningún error ni aviso en este archivo.",

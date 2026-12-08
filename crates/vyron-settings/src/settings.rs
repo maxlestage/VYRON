@@ -150,6 +150,9 @@ pub struct EditorSettings {
     /// The errors and warnings of the language server are written at the
     /// end of their line.
     pub inline_problems: bool,
+    /// Without a language server to complete, the words of the open files
+    /// are offered as one types.
+    pub word_suggestions: bool,
     /// Who last changed the line of the caret, and when, is written at its
     /// end (from Git).
     pub inline_blame: bool,
@@ -197,6 +200,7 @@ impl Default for EditorSettings {
             color_swatches: true,
             close_tags: true,
             inline_problems: true,
+            word_suggestions: true,
             inline_blame: true,
             sticky_scroll: true,
             format_on_save: false,

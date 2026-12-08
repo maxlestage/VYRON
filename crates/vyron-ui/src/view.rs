@@ -5140,6 +5140,21 @@ fn settings_rows(
     rows.row(
         ui,
         C::Editor,
+        t.l_word_suggestions,
+        t.d_word_suggestions,
+        "editor.word_suggestions",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.word_suggestions,
+                colors,
+                t.l_word_suggestions,
+            )
+        },
+    );
+    rows.row(
+        ui,
+        C::Editor,
         t.l_inline_blame,
         t.d_inline_blame,
         "editor.inline_blame",

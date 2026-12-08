@@ -1232,3 +1232,9 @@ test "the editor font is in the news, in three languages"
   assert(client.get("/en/").body.contains("Choose the editor font") "English")
   assert(client.get("/es/").body.contains("Elige la fuente del editor") "Spanish")
 end
+
+test "completion from words is in the news, in three languages"
+  assert(client.get("/").body.contains("Complétion par les mots") "French")
+  assert(client.get("/en/").body.contains("Completion from words") "English")
+  assert(client.get("/es/").body.contains("Completado por palabras") "Spanish")
+end
