@@ -1057,10 +1057,37 @@ impl Workbench {
         if from >= self.docs.len() || to >= self.docs.len() || from == to {
             return;
         }
+        // The pinned tabs stay together, at the left.
+        let pinned = self.docs.iter().filter(|d| d.pinned).count();
+        let to = if self.docs[from].pinned {
+            to.min(pinned - 1)
+        } else {
+            to.max(pinned)
+        };
+        if from == to {
+            return;
+        }
         let active = self.active.map(|a| self.docs[a].id);
         let doc = self.docs.remove(from);
         self.docs.insert(to, doc);
         self.active = active.and_then(|id| self.index_of(id));
+    }
+
+    /// Pins a tab at the left, after the others pinned, or unpins it: it
+    /// goes back after them.
+    pub fn toggle_pin(&mut self, index: usize) {
+        let Some(doc) = self.docs.get_mut(index) else {
+            return;
+        };
+        doc.pinned ^= true;
+        let pinned = doc.pinned;
+        let before = self.docs.iter().filter(|d| d.pinned).count();
+        let to = if pinned { before - 1 } else { before };
+        let active = self.active.map(|a| self.docs[a].id);
+        let doc = self.docs.remove(index);
+        self.docs.insert(to.min(self.docs.len()), doc);
+        self.active = active.and_then(|id| self.index_of(id));
+        self.remember_session();
     }
 
     /// Opens again the last file closed that is not open, and still there.
@@ -1089,6 +1116,8 @@ impl Workbench {
         self.docs
             .iter()
             .enumerate()
+            // A pinned tab is closed only one by one.
+            .filter(|(_, d)| !d.pinned)
             .filter(|(i, d)| match command {
                 CommandId::CloseOtherTabs => Some(*i) != from,
                 CommandId::CloseSavedTabs => !d.is_dirty(),
@@ -1396,6 +1425,11 @@ impl Workbench {
             CommandId::CloseOtherTabs | CommandId::CloseSavedTabs | CommandId::CloseAllTabs => {
                 let ids = self.tabs_to_close(command, active);
                 self.close_many(ids);
+            }
+            CommandId::TogglePinTab => {
+                if let Some(i) = active {
+                    self.toggle_pin(i);
+                }
             }
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::CloseFolder => self.close_folder(),

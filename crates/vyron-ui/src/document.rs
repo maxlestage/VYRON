@@ -130,6 +130,8 @@ pub struct Document {
     pub bookmarks: crate::debug::Breakpoints,
     /// The entries of Project Memory pinned to its lines.
     pub pins: crate::memory::DocPins,
+    /// Its tab is pinned: at the left, closed only one by one.
+    pub pinned: bool,
     /// The lines of its requests, when it is a file of HTTP requests.
     pub http: crate::http::DocHttp,
 }
@@ -153,6 +155,7 @@ impl Document {
             breakpoints: Default::default(),
             bookmarks: Default::default(),
             pins: Default::default(),
+            pinned: false,
             http: Default::default(),
         }
     }
@@ -178,6 +181,7 @@ impl Document {
             breakpoints: Default::default(),
             bookmarks: Default::default(),
             pins: Default::default(),
+            pinned: false,
             http: Default::default(),
         }
     }

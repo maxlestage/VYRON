@@ -9,8 +9,9 @@ use vyron_settings::{OpenFile, Session};
 /// The files of a session still being opened.
 #[derive(Debug, Default)]
 pub(crate) struct Restoring {
-    /// Where to put the caret of each file, once read.
-    carets: HashMap<PathBuf, (usize, usize, Vec<usize>)>,
+    /// Where to put the caret of each file, once read, its bookmarks, and
+    /// whether its tab is pinned.
+    carets: HashMap<PathBuf, (usize, usize, Vec<usize>, bool)>,
     /// The tab to show once they are all there.
     active: Option<PathBuf>,
 }
@@ -33,6 +34,7 @@ impl Workbench {
                 line,
                 column,
                 bookmarks: doc.bookmarks.lines(),
+                pinned: doc.pinned,
             });
         }
         Session {
@@ -81,7 +83,7 @@ impl Workbench {
             }
             restoring.carets.insert(
                 path.clone(),
-                (file.line, file.column, file.bookmarks.clone()),
+                (file.line, file.column, file.bookmarks.clone(), file.pinned),
             );
             paths.push(path);
         }
@@ -102,10 +104,11 @@ impl Workbench {
             return;
         };
         if let Some(path) = path
-            && let Some((line, column, bookmarks)) = restoring.carets.remove(path)
+            && let Some((line, column, bookmarks, pinned)) = restoring.carets.remove(path)
             && let Some(d) = self.docs.iter_mut().find(|d| d.is_file(path))
         {
             d.bookmarks = crate::debug::Breakpoints::at(&bookmarks);
+            d.pinned = pinned;
             let at = d.buffer.position_at(line, column);
             d.buffer.set_caret(at, false);
             d.view.scroll_to_caret = true;

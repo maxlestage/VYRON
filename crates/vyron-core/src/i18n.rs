@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 246],
+    pub commands: [&'static str; 247],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -151,6 +151,10 @@ pub struct Strings {
     pub ex_copy_relative: &'static str,
     /// The menu of a tab: close the tabs after it.
     pub tab_close_right: &'static str,
+    /// The menu of a tab: pin it.
+    pub tab_pin: &'static str,
+    /// The menu of a tab: unpin it; the tip of its pin.
+    pub tab_unpin: &'static str,
     /// Explorer menu: show in the file manager of the system.
     pub ex_reveal: &'static str,
     /// The menu of the explorer: search the files of this folder only.
@@ -5535,6 +5539,7 @@ pub static FR: Strings = Strings {
         "Fermer les autres onglets",
         "Fermer les onglets enregistrés",
         "Fermer tous les onglets",
+        "Épingler ou désépingler l'onglet",
         "Rouvrir l'onglet fermé",
         "Fermer le dossier",
         "Quitter",
@@ -5821,6 +5826,8 @@ pub static FR: Strings = Strings {
     ex_copy_path: "Copier le chemin",
     ex_copy_relative: "Copier le chemin relatif",
     tab_close_right: "Fermer les onglets à droite",
+    tab_pin: "Épingler",
+    tab_unpin: "Désépingler",
     ex_reveal: "Montrer dans le gestionnaire de fichiers",
     ex_search_in: "Rechercher dans le dossier…",
     ex_terminal: "Ouvrir un terminal ici",
@@ -8605,6 +8612,7 @@ pub static EN: Strings = Strings {
         "Close Other Tabs",
         "Close Saved Tabs",
         "Close All Tabs",
+        "Pin or Unpin Tab",
         "Reopen Closed Tab",
         "Close Folder",
         "Quit",
@@ -8891,6 +8899,8 @@ pub static EN: Strings = Strings {
     ex_copy_path: "Copy Path",
     ex_copy_relative: "Copy Relative Path",
     tab_close_right: "Close Tabs to the Right",
+    tab_pin: "Pin",
+    tab_unpin: "Unpin",
     ex_reveal: "Show in the File Manager",
     ex_search_in: "Find in Folder…",
     ex_terminal: "Open a Terminal Here",
@@ -11675,6 +11685,7 @@ pub static ES: Strings = Strings {
         "Cerrar las demás pestañas",
         "Cerrar las pestañas guardadas",
         "Cerrar todas las pestañas",
+        "Fijar o desfijar la pestaña",
         "Reabrir la pestaña cerrada",
         "Cerrar carpeta",
         "Salir",
@@ -11961,6 +11972,8 @@ pub static ES: Strings = Strings {
     ex_copy_path: "Copiar la ruta",
     ex_copy_relative: "Copiar la ruta relativa",
     tab_close_right: "Cerrar las pestañas a la derecha",
+    tab_pin: "Fijar",
+    tab_unpin: "Desfijar",
     ex_reveal: "Mostrar en el gestor de archivos",
     ex_search_in: "Buscar en la carpeta…",
     ex_terminal: "Abrir un terminal aquí",

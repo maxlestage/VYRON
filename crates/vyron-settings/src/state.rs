@@ -49,6 +49,9 @@ pub struct OpenFile {
     /// The lines of its bookmarks, from 0.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub bookmarks: Vec<usize>,
+    /// Its tab is pinned.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
 }
 
 impl State {
@@ -129,6 +132,7 @@ mod tests {
             line,
             column: 2,
             bookmarks: Vec::new(),
+            pinned: false,
         };
         s.remember_session(Session {
             folder: Some(PathBuf::from("/a")),
@@ -187,6 +191,7 @@ mod tests {
                 line: 12,
                 column: 4,
                 bookmarks: vec![3, 40],
+                pinned: true,
             }],
             active: Some(0),
         });

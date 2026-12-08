@@ -34,6 +34,9 @@ pub enum CommandId {
     CloseSavedTabs,
     /// Close every tab.
     CloseAllTabs,
+    /// Pin the active tab at the left, out of reach of the closings of several
+    /// tabs, or unpin it.
+    TogglePinTab,
     /// Open again the last file whose tab was closed, the caret where it was.
     ReopenClosedTab,
     /// Close the project folder.
@@ -536,7 +539,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 246] = [
+    pub const ALL: [CommandId; 247] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -549,6 +552,7 @@ impl CommandId {
         CommandId::CloseOtherTabs,
         CommandId::CloseSavedTabs,
         CommandId::CloseAllTabs,
+        CommandId::TogglePinTab,
         CommandId::ReopenClosedTab,
         CommandId::CloseFolder,
         CommandId::Quit,
@@ -815,6 +819,7 @@ impl CommandId {
             CommandId::CloseOtherTabs => "file.close_other_tabs",
             CommandId::CloseSavedTabs => "file.close_saved_tabs",
             CommandId::CloseAllTabs => "file.close_all_tabs",
+            CommandId::TogglePinTab => "file.toggle_pin_tab",
             CommandId::ReopenClosedTab => "file.reopen_closed_tab",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",

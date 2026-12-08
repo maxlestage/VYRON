@@ -1057,6 +1057,64 @@ fn tabs_close_by_the_handful() {
 }
 
 #[test]
+fn pinned_tabs_stay_at_the_left_and_come_back() {
+    let config = temp("pin-config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = temp("pin");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.join(name), name).unwrap();
+    }
+    let names = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    let mut h = harness(with_paths(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    // c.txt pinned: first, with a pin in place of its cross.
+    h.state_mut().run(CommandId::TogglePinTab);
+    h.run();
+    assert_eq!(names(&h), ["c.txt", "a.txt", "b.txt"]);
+    assert_eq!(h.state().active_document().unwrap().title(), "c.txt");
+    h.get_by_label("Unpin c.txt");
+    // From the menu of b.txt: after c.txt.
+    h.get_by_role_and_label(Role::Tab, "b.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Pin").click();
+    h.run();
+    assert_eq!(names(&h), ["c.txt", "b.txt", "a.txt"]);
+    // A drag does not take a tab across the pinned ones.
+    h.state_mut().move_tab(2, 0);
+    assert_eq!(names(&h), ["c.txt", "b.txt", "a.txt"]);
+    h.state_mut().move_tab(1, 0);
+    assert_eq!(names(&h), ["b.txt", "c.txt", "a.txt"]);
+    // Closing them all leaves the pinned ones.
+    h.state_mut().run(CommandId::CloseAllTabs);
+    h.run();
+    assert_eq!(names(&h), ["b.txt", "c.txt"]);
+    // The next launch pins them again.
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    h.run();
+    assert_eq!(names(&h), ["b.txt", "c.txt"]);
+    assert!(h.state().documents().iter().all(|d| d.pinned));
+    // Its pin unpins it: after the others pinned.
+    h.get_by_label("Unpin b.txt").click();
+    h.run();
+    assert_eq!(names(&h), ["c.txt", "b.txt"]);
+    assert!(!h.state().documents()[1].pinned);
+}
+
+#[test]
 fn closed_tabs_come_back() {
     let dir = temp("reopen");
     let long: String = (1..=20).map(|i| format!("{i}\n")).collect();

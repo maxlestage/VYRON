@@ -1214,3 +1214,9 @@ test "preserve case is in the news, in three languages"
   assert(client.get("/en/").body.contains("Replace and keep the case") "English")
   assert(client.get("/es/").body.contains("Reemplazar conservando may") "Spanish")
 end
+
+test "pinned tabs are in the news, in three languages"
+  assert(client.get("/").body.contains("Onglets épinglés") "French")
+  assert(client.get("/en/").body.contains("Pinned tabs") "English")
+  assert(client.get("/es/").body.contains("as fijadas") "Spanish")
+end

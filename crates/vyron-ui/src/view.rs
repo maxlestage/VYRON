@@ -2642,6 +2642,7 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut close = None;
     let mut close_many = None;
     let mut file_action = None;
+    let mut pin = None;
     let mut rects = Vec::with_capacity(wb.docs.len());
     let mut dragged = None;
     let height = 42.0;
@@ -2735,7 +2736,11 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                         Id::unique(("vyron-tab-close", doc.id)),
                         Sense::click(),
                     );
-                    let x_label = format!("× {title}");
+                    let x_label = if doc.pinned {
+                        format!("{} {title}", t.tab_unpin)
+                    } else {
+                        format!("× {title}")
+                    };
                     x.widget_info(|| WidgetInfo::labeled(Role::Button, true, &x_label));
                     let painter = ui.painter();
                     if x.hovered() {
@@ -2743,6 +2748,19 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                     }
                     if dirty && !x.hovered() {
                         painter.circle_filled(x_rect.center(), 4.0, colors.accent);
+                    } else if doc.pinned {
+                        // The pin, which unpins.
+                        painter.text(
+                            x_rect.center(),
+                            Align2::CENTER_CENTER,
+                            icons::PINNED,
+                            FontId::proportional(12.5),
+                            if x.hovered() {
+                                colors.text
+                            } else {
+                                colors.text_muted
+                            },
+                        );
                     } else if selected || r.hovered() || x.hovered() {
                         painter.text(
                             x_rect.center(),
@@ -2752,20 +2770,28 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                             colors.text_muted,
                         );
                     }
-                    if x.clicked() {
+                    if x.clicked() && doc.pinned {
+                        pin = Some(i);
+                    } else if x.clicked() {
                         close = Some(i);
                     } else if r.clicked() {
                         activate = Some(i);
                     }
-                    if r.middle_clicked() {
+                    if r.middle_clicked() && !doc.pinned {
                         close = Some(i);
                     }
-                    r.context_menu(|ui| match tab_menu(ui, t, doc.path.as_deref()) {
-                        Some(TabAction::Close) => close = Some(i),
-                        Some(TabAction::Many(c)) => close_many = Some((c, i)),
-                        Some(TabAction::File(a)) => file_action = Some(a),
-                        None => {}
-                    });
+                    if doc.pinned && x.hovered() {
+                        x.clone().on_hover_text(t.tab_unpin);
+                    }
+                    r.context_menu(
+                        |ui| match tab_menu(ui, t, doc.path.as_deref(), doc.pinned) {
+                            Some(TabAction::Close) => close = Some(i),
+                            Some(TabAction::Pin) => pin = Some(i),
+                            Some(TabAction::Many(c)) => close_many = Some((c, i)),
+                            Some(TabAction::File(a)) => file_action = Some(a),
+                            None => {}
+                        },
+                    );
                 }
             });
         });
@@ -2789,6 +2815,9 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     if let Some(i) = close {
         wb.close(i);
     }
+    if let Some(i) = pin {
+        wb.toggle_pin(i);
+    }
     if let Some((command, i)) = close_many {
         let ids = wb.tabs_to_close(command, Some(i));
         wb.close_many(ids);
@@ -2802,13 +2831,15 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
 /// What the menu of a tab asked for.
 enum TabAction {
     Close,
+    /// Pin the tab, or unpin it.
+    Pin,
     /// Close several; `CloseTab` stands for the tabs to the right.
     Many(CommandId),
     File(crate::files::FileAction),
 }
 
 /// The menu of a tab.
-fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>) -> Option<TabAction> {
+fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>, pinned: bool) -> Option<TabAction> {
     use crate::files::FileAction;
     let mut chosen = None;
     let mut item = |ui: &mut Ui, label: &str, action: TabAction| {
@@ -2826,6 +2857,9 @@ fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>) -> Option<TabAction> 
         item(ui, t.command(c), TabAction::Many(c));
     }
     item(ui, t.tab_close_right, TabAction::Many(CommandId::CloseTab));
+    ui.separator();
+    let pin = if pinned { t.tab_unpin } else { t.tab_pin };
+    item(ui, pin, TabAction::Pin);
     if let Some(path) = path {
         let path = path.to_path_buf();
         ui.separator();
