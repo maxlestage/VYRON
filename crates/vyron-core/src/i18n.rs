@@ -2458,6 +2458,10 @@ pub struct Strings {
     pub l_indent_on_paste: &'static str,
     /// Description of the setting that reindents pasted lines.
     pub d_indent_on_paste: &'static str,
+    /// Name of the setting: lines kept in view around the caret.
+    pub l_surrounding_lines: &'static str,
+    /// Description of the setting: lines kept in view around the caret.
+    pub d_surrounding_lines: &'static str,
     /// Label of the Emmet setting.
     pub l_emmet: &'static str,
     /// Description of the Emmet setting.
@@ -7115,6 +7119,8 @@ Alt+Maj+glisser : sélection en colonne
     d_auto_close: "Parenthèses, crochets, accolades et guillemets se ferment d'eux-mêmes ; une sélection est entourée.",
     l_indent_on_paste: "Indenter le texte collé",
     d_indent_on_paste: "Des lignes collées prennent l'indentation de l'endroit où elles arrivent, leurs propres retraits gardés. Des lignes entières collées en début de ligne restent telles quelles.",
+    l_surrounding_lines: "Lignes visibles autour du curseur",
+    d_surrounding_lines: "Quand le curseur se déplace au clavier, le texte défile avant qu'il n'atteigne le bord : ce nombre de lignes reste visible au-dessus et au-dessous de lui. 0 : le texte défile seulement quand le curseur sort de la vue.",
     l_emmet: "Emmet",
     d_emmet: "En HTML, JSX, Vue, Svelte, Astro et PHP, une abréviation suivie de Tab devient du HTML : ul>li.item$*3, nav>a{Accueil}+a{Contact}, ! pour une page entière. En CSS, m10 devient margin: 10px; et df display: flex;.",
     l_snippets: "Snippets",
@@ -10226,6 +10232,8 @@ Escape: back to one caret",
     d_auto_close: "Brackets, braces and quotes close by themselves; a selection is wrapped.",
     l_indent_on_paste: "Indent pasted text",
     d_indent_on_paste: "Lines pasted take the indentation of the place they go to, keeping their own steps. Whole lines pasted at the start of a line stay as they are.",
+    l_surrounding_lines: "Lines around the caret",
+    d_surrounding_lines: "When the caret moves with the keyboard, the text scrolls before it reaches the edge: this many lines stay visible above and below it. 0: the text scrolls only when the caret leaves the view.",
     l_emmet: "Emmet",
     d_emmet: "In HTML, JSX, Vue, Svelte, Astro and PHP, an abbreviation followed by Tab becomes HTML: ul>li.item$*3, nav>a{Home}+a{Contact}, ! for a whole page. In CSS, m10 becomes margin: 10px; and df display: flex;.",
     l_snippets: "Snippets",
@@ -13337,6 +13345,8 @@ Esc: volver a un solo cursor",
     d_auto_close: "Paréntesis, corchetes, llaves y comillas se cierran solos; una selección queda envuelta.",
     l_indent_on_paste: "Sangrar el texto pegado",
     d_indent_on_paste: "Las líneas pegadas toman la sangría del lugar al que llegan, conservando sus propios niveles. Las líneas enteras pegadas al principio de una línea se quedan como están.",
+    l_surrounding_lines: "Líneas visibles alrededor del cursor",
+    d_surrounding_lines: "Cuando el cursor se mueve con el teclado, el texto se desplaza antes de que llegue al borde: este número de líneas sigue visible encima y debajo de él. 0: el texto solo se desplaza cuando el cursor sale de la vista.",
     l_emmet: "Emmet",
     d_emmet: "En HTML, JSX, Vue, Svelte, Astro y PHP, una abreviatura seguida de Tab se convierte en HTML: ul>li.item$*3, nav>a{Inicio}+a{Contacto}, ! para una página entera. En CSS, m10 se convierte en margin: 10px; y df en display: flex;.",
     l_snippets: "Fragmentos",

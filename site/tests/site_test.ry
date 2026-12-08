@@ -1320,3 +1320,9 @@ test "the clickable breadcrumbs are in the news, in three languages"
   assert(client.get("/en/").body.contains("Clickable breadcrumbs") "English")
   assert(client.get("/es/").body.contains("Ruta de navegación clicable") "Spanish")
 end
+
+test "the room around the caret is in the news, in three languages"
+  assert(client.get("/").body.contains("air autour du curseur") "French")
+  assert(client.get("/en/").body.contains("Room around the caret") "English")
+  assert(client.get("/es/").body.contains("Aire alrededor del cursor") "Spanish")
+end

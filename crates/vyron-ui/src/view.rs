@@ -2300,6 +2300,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         line_numbers: settings.editor.line_numbers,
         relative_numbers: settings.editor.relative_line_numbers,
         line_height: settings.editor.line_height,
+        cursor_surrounding_lines: settings.editor.cursor_surrounding_lines,
         highlight_current_line: settings.editor.highlight_current_line,
         cursor_blink: settings.editor.cursor_blink,
         cursor_style: settings.editor.cursor_style,
@@ -5094,6 +5095,19 @@ fn settings_rows(
         "editor.line_height",
         |ui| {
             ui.add(egui::Slider::new(&mut d.editor.line_height, 1.0..=2.5).step_by(0.01));
+        },
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_surrounding_lines,
+        t.d_surrounding_lines,
+        "editor.cursor_surrounding_lines",
+        |ui| {
+            ui.add(egui::Slider::new(
+                &mut d.editor.cursor_surrounding_lines,
+                0..=20,
+            ));
         },
     );
     rows.row(

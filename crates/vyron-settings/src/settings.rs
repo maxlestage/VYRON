@@ -102,6 +102,10 @@ pub struct EditorSettings {
     /// The height of a line, times the size of the text (1.0 to 2.5): more
     /// air between the lines.
     pub line_height: f32,
+    /// How many lines stay visible above and below the caret when it moves
+    /// with the keyboard (0 to 20): the text scrolls before the caret
+    /// reaches the edge.
+    pub cursor_surrounding_lines: usize,
     /// A background on the line of the caret.
     pub highlight_current_line: bool,
     /// Whether the caret blinks.
@@ -188,6 +192,7 @@ impl Default for EditorSettings {
             line_numbers: true,
             relative_line_numbers: false,
             line_height: 1.12,
+            cursor_surrounding_lines: 3,
             highlight_current_line: true,
             cursor_blink: true,
             cursor_style: CursorStyle::Line,

@@ -30,6 +30,8 @@ pub struct Options {
     pub relative_numbers: bool,
     /// The height of a line, times that of the font (0: the usual 1.12).
     pub line_height: f32,
+    /// Lines kept in view above and below the caret moved by the keyboard.
+    pub cursor_surrounding_lines: usize,
     /// Highlight the line of the caret.
     pub highlight_current_line: bool,
     /// Make the caret blink.
@@ -547,6 +549,17 @@ fn line_spacing(asked: f32) -> f32 {
     } else {
         1.12
     }
+}
+
+/// The lines kept in view above and below the caret: as asked, up to 20,
+/// and never so many that the caret could not move inside a short view.
+fn surrounding_lines(asked: usize, height: f32, row: f32) -> usize {
+    let rows = if row > 0.0 && height.is_finite() {
+        (height / row).floor().max(0.0) as usize
+    } else {
+        0
+    };
+    asked.min(20).min(rows.saturating_sub(1) / 2)
 }
 
 /// Shows a document in the editor.
@@ -2154,7 +2167,14 @@ pub fn show(
             }
             if doc.view.scroll_to_caret {
                 // Not under the lines that stay at the top.
-                let mut wanted = caret.expand2(vec2(char_w * 4.0 + gutter, row));
+                // Lines kept in view around it, but not while the mouse
+                // selects: the text would run away under the pointer.
+                let lines = if ui.input(|i| i.pointer.any_down()) {
+                    1
+                } else {
+                    surrounding_lines(options.cursor_surrounding_lines, viewport.height(), row)
+                };
+                let mut wanted = caret.expand2(vec2(char_w * 4.0 + gutter, row * lines as f32));
                 wanted.min.y -= sticky.len() as f32 * row;
                 ui.scroll_to_rect(wanted, None);
                 doc.view.scroll_to_caret = false;
@@ -2981,6 +3001,16 @@ mod tests {
         let under = caret_shape(line, CursorStyle::Underline, 8.0);
         assert_eq!((under.min.y, under.max.y), (37.0, 39.0));
         assert_eq!(under.width(), 8.0);
+    }
+
+    #[test]
+    fn the_lines_around_the_caret_fit_the_view() {
+        assert_eq!(surrounding_lines(3, 400.0, 20.0), 3);
+        assert_eq!(surrounding_lines(50, 4000.0, 20.0), 20);
+        // Seven rows: three above, three below, the caret in the middle.
+        assert_eq!(surrounding_lines(10, 140.0, 20.0), 3);
+        assert_eq!(surrounding_lines(3, 0.0, 20.0), 0);
+        assert_eq!(surrounding_lines(3, 400.0, 0.0), 0);
     }
 
     #[test]
