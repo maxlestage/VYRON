@@ -7883,3 +7883,51 @@ fn a_file_dragged_onto_a_folder_of_the_explorer_moves_there() {
     assert!(dir.join("src/todo.md").is_file());
     assert!(dir.join("todo.md").is_file());
 }
+
+#[test]
+fn go_to_last_edit_location_walks_back_through_the_changes() {
+    let dir = temp("lastedit");
+    let long: String = (1..=60).map(|n| format!("line {n}\n")).collect();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.join(name), &long).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![]);
+    let go = |h: &mut Harness<'static, Workbench>, name: &str, line: usize| {
+        h.state_mut().open_path(dir.join(name));
+        settle(h);
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(line, 0);
+        d.buffer.set_caret(at, false);
+        h.run();
+    };
+    let place = |h: &Harness<'static, Workbench>| {
+        let d = h.state().active_document().unwrap();
+        (d.title(), d.buffer.caret_position().0)
+    };
+    // A change at line 5 of a.txt, then at line 40 of b.txt.
+    for (name, line) in [("a.txt", 5), ("b.txt", 40)] {
+        go(&mut h, name, line);
+        h.event(Event::Text("x".into()));
+        h.run();
+    }
+    // Elsewhere, then back to them, the latest first.
+    go(&mut h, "c.txt", 20);
+    h.state_mut().run(CommandId::GoLastEdit);
+    settle(&mut h);
+    assert_eq!(place(&h), ("b.txt".to_owned(), 40));
+    h.state_mut().run(CommandId::GoLastEdit);
+    settle(&mut h);
+    assert_eq!(place(&h), ("a.txt".to_owned(), 5));
+    // Nothing before: it stays, and says so.
+    h.state_mut().run(CommandId::GoLastEdit);
+    settle(&mut h);
+    assert_eq!(place(&h), ("a.txt".to_owned(), 5));
+    // A new change starts again from the latest.
+    go(&mut h, "c.txt", 50);
+    h.event(Event::Text("y".into()));
+    h.run();
+    go(&mut h, "c.txt", 2);
+    h.state_mut().run(CommandId::GoLastEdit);
+    settle(&mut h);
+    assert_eq!(place(&h), ("c.txt".to_owned(), 50));
+}

@@ -63,6 +63,8 @@ pub enum CommandId {
     GoBack,
     /// Go forward again, after going back.
     GoForward,
+    /// Goes to where the text was last changed; again, to the change before.
+    GoLastEdit,
     /// Go to the next block of lines changed since the last commit.
     NextChange,
     /// Go to the previous block of lines changed since the last commit.
@@ -561,7 +563,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 258] = [
+    pub const ALL: [CommandId; 259] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -588,6 +590,7 @@ impl CommandId {
         CommandId::GoToSymbolInProject,
         CommandId::GoBack,
         CommandId::GoForward,
+        CommandId::GoLastEdit,
         CommandId::NextChange,
         CommandId::PreviousChange,
         CommandId::ToggleBookmark,
@@ -866,6 +869,7 @@ impl CommandId {
             CommandId::GoToSymbolInProject => "go.project_symbol",
             CommandId::GoBack => "go.back",
             CommandId::GoForward => "go.forward",
+            CommandId::GoLastEdit => "go.last_edit",
             CommandId::NextChange => "go.next_change",
             CommandId::PreviousChange => "go.previous_change",
             CommandId::ToggleBookmark => "go.toggle_bookmark",
@@ -1128,6 +1132,7 @@ impl CommandId {
             CommandId::GoBack => "Alt+Left",
             CommandId::GoForward if cfg!(target_os = "macos") => "Ctrl+Shift+Minus",
             CommandId::GoForward => "Alt+Right",
+            CommandId::GoLastEdit => "Mod+Shift+Backspace",
             CommandId::Find => "Mod+F",
             CommandId::Replace => "Mod+Alt+F",
             CommandId::FindNext => "F3",

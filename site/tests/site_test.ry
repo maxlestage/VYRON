@@ -1332,3 +1332,9 @@ test "copying files in the explorer is in the news, in three languages"
   assert(client.get("/en/").body.contains("Copy and paste files") "English")
   assert(client.get("/es/").body.contains("Copiar y pegar archivos") "Spanish")
 end
+
+test "the last edit location is in the news, in three languages"
+  assert(client.get("/").body.contains("Dernier endroit modifié") "French")
+  assert(client.get("/en/").body.contains("Last edit location") "English")
+  assert(client.get("/es/").body.contains("Último lugar editado") "Spanish")
+end

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 258],
+    pub commands: [&'static str; 259],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -159,6 +159,8 @@ pub struct Strings {
     pub ex_duplicate: &'static str,
     /// When what was copied or cut cannot go to that folder; {} is its name.
     pub ex_paste_cannot: &'static str,
+    /// Said when there is no earlier place where the text was changed to go to.
+    pub no_edit_location: &'static str,
     /// The menu of a tab: close the tabs after it.
     pub tab_close_right: &'static str,
     /// The menu of a tab: pin it.
@@ -5621,6 +5623,7 @@ pub static FR: Strings = Strings {
         "Aller au symbole dans le projet…",
         "Revenir en arrière",
         "Aller en avant",
+        "Aller au dernier endroit modifié",
         "Aller au changement suivant",
         "Aller au changement précédent",
         "Poser / retirer un marque-page",
@@ -5909,6 +5912,7 @@ pub static FR: Strings = Strings {
     ex_paste_named: "Coller « {} »",
     ex_duplicate: "Dupliquer…",
     ex_paste_cannot: "« {} » ne peut pas aller là : dans lui-même, déjà à cet endroit, ou un nom déjà pris.",
+    no_edit_location: "Aucun autre endroit modifié.",
     tab_close_right: "Fermer les onglets à droite",
     tab_pin: "Épingler",
     tab_unpin: "Désépingler",
@@ -8739,6 +8743,7 @@ pub static EN: Strings = Strings {
         "Go to Symbol in Project…",
         "Go Back",
         "Go Forward",
+        "Go to Last Edit Location",
         "Go to Next Change",
         "Go to Previous Change",
         "Toggle Bookmark",
@@ -9027,6 +9032,7 @@ pub static EN: Strings = Strings {
     ex_paste_named: "Paste “{}”",
     ex_duplicate: "Duplicate…",
     ex_paste_cannot: "“{}” cannot go there: into itself, already in that place, or a name already taken.",
+    no_edit_location: "No other edit location.",
     tab_close_right: "Close Tabs to the Right",
     tab_pin: "Pin",
     tab_unpin: "Unpin",
@@ -11857,6 +11863,7 @@ pub static ES: Strings = Strings {
         "Ir al símbolo en el proyecto…",
         "Volver atrás",
         "Ir adelante",
+        "Ir al último lugar editado",
         "Ir al cambio siguiente",
         "Ir al cambio anterior",
         "Poner / quitar un marcador",
@@ -12145,6 +12152,7 @@ pub static ES: Strings = Strings {
     ex_paste_named: "Pegar «{}»",
     ex_duplicate: "Duplicar…",
     ex_paste_cannot: "«{}» no puede ir ahí: dentro de sí mismo, ya está en ese lugar, o un nombre ya usado.",
+    no_edit_location: "Ningún otro lugar editado.",
     tab_close_right: "Cerrar las pestañas a la derecha",
     tab_pin: "Fijar",
     tab_unpin: "Desfijar",

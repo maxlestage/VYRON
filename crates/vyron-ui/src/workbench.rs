@@ -2033,6 +2033,7 @@ impl Workbench {
             CommandId::FocusRightSide => self.choose_side(1),
             CommandId::GoBack => self.navigate(true),
             CommandId::GoForward => self.navigate(false),
+            CommandId::GoLastEdit => self.go_last_edit(),
             CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
             CommandId::GoToLine => {
                 if self.active.is_some() {
@@ -2494,6 +2495,7 @@ impl Workbench {
                     | CommandId::GoToBracket
                     | CommandId::GoBack
                     | CommandId::GoForward
+                    | CommandId::GoLastEdit
             );
             if local && text_field_focused {
                 continue;

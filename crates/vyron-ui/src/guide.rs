@@ -156,6 +156,7 @@ const TOPICS: &[Topic] = &[
             C::ToggleInlineSuggestions,
             C::GoBack,
             C::GoForward,
+            C::GoLastEdit,
             C::FindReferences,
             C::RenameSymbol,
             C::CodeAction,

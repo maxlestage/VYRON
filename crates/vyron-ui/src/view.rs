@@ -463,6 +463,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::GoBack);
         item(ui, wb, t, CommandId::GoForward);
+        item(ui, wb, t, CommandId::GoLastEdit);
         item(ui, wb, t, CommandId::GoToBracket);
         ui.separator();
         for c in [

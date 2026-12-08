@@ -4,6 +4,9 @@
 //! another document, or far from where it was without the text changing (a
 //! definition, a symbol, a line, a click further down), the place it left
 //! is kept.
+//!
+//! The places where the text changed are kept apart: *Go to Last Edit
+//! Location* goes back to them, the latest first.
 
 use crate::workbench::Workbench;
 use std::path::PathBuf;
@@ -38,6 +41,11 @@ pub(crate) struct NavState {
     last: Option<(Place, u64)>,
     /// A step back or forward is under way: what it brings is not a jump.
     stepping: bool,
+    /// Where the text changed, the latest last.
+    edits: Vec<Place>,
+    /// How far back the last steps through the edits went; a new edit
+    /// starts again from the latest.
+    edit_step: Option<usize>,
 }
 
 impl Workbench {
@@ -65,6 +73,10 @@ impl Workbench {
         }
         if let (Some((before, version)), Some((now, now_version))) = (&self.nav.last, &here) {
             let typed = before.doc == now.doc && version != now_version;
+            if typed {
+                keep(&mut self.nav.edits, now.clone());
+                self.nav.edit_step = None;
+            }
             if !typed && !before.near(now) {
                 let before = before.clone();
                 keep(&mut self.nav.back, before);
@@ -102,6 +114,29 @@ impl Workbench {
             self.reach(place);
             return;
         }
+    }
+
+    /// Goes to where the text was last changed; again, to the change
+    /// before, and so on.
+    pub(crate) fn go_last_edit(&mut self) {
+        let here = self.here().map(|(p, _)| p);
+        let start = self.nav.edit_step.unwrap_or(self.nav.edits.len());
+        let found = (0..start).rev().find(|&i| {
+            let place = &self.nav.edits[i];
+            // Already there: the one before.
+            !here
+                .as_ref()
+                .is_some_and(|h| h.near(place) && h.line == place.line)
+                && self.can_reach(place)
+        });
+        let Some(i) = found else {
+            let t = self.strings();
+            self.say(vyron_core::log::Level::Info, t.no_edit_location.to_owned());
+            return;
+        };
+        self.nav.edit_step = Some(i);
+        let place = self.nav.edits[i].clone();
+        self.reach(place);
     }
 
     fn can_reach(&self, place: &Place) -> bool {
