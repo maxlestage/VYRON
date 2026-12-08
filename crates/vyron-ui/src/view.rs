@@ -2722,7 +2722,7 @@ fn follow_link(
 }
 
 fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    egui::CentralPanel::default()
+    let panel = egui::CentralPanel::default()
         .frame(Frame::new().fill(colors.base))
         .show(ui, |ui| {
             if let Some(view) = &mut wb.nvim.view {
@@ -2773,6 +2773,35 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                 }
             });
         });
+    // A file dragged from the explorer and let go over the editor opens.
+    if wb.nvim.view.is_none()
+        && let Some(path) = dropped_on(ui.ctx(), panel.response.rect, colors)
+    {
+        wb.open_path_kept(path);
+    }
+}
+
+/// A file of the explorer let go over `rect`: framed while it is held
+/// there, given when it is let go.
+fn dropped_on(ctx: &egui::Context, rect: Rect, colors: &Palette) -> Option<PathBuf> {
+    let held = egui::DragAndDrop::payload::<crate::files::Dragged>(ctx)?;
+    if held.0.is_dir() || !ctx.pointer_latest_pos().is_some_and(|p| rect.contains(p)) {
+        return None;
+    }
+    if !ctx.input(|i| i.pointer.any_released()) {
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Foreground,
+            Id::unique("vyron-drop-editor"),
+        ));
+        painter.rect_stroke(
+            rect.shrink(6.0),
+            10.0,
+            Stroke::new(2.0, colors.accent.gamma_multiply(0.7)),
+            egui::StrokeKind::Inside,
+        );
+        return None;
+    }
+    egui::DragAndDrop::take_payload::<crate::files::Dragged>(ctx).map(|d| d.0.clone())
 }
 
 fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {

@@ -7842,12 +7842,12 @@ fn a_file_dragged_onto_a_folder_of_the_explorer_moves_there() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
     std::fs::write(dir.join("todo.md"), "- a\n").unwrap();
+    std::fs::write(dir.join("plan.md"), "1. b\n").unwrap();
     let mut h = harness(Options::default(), vec![Some(dir.clone())]);
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
-    let drag = |h: &mut Harness<'static, Workbench>, from: &str, to: &str, modifiers| {
+    let drag_to = |h: &mut Harness<'static, Workbench>, from: &str, to: egui::Pos2, modifiers| {
         let from = h.get_by_role_and_label(Role::Button, from).rect().center();
-        let to = h.get_by_role_and_label(Role::Button, to).rect().center();
         let button = |pos, pressed| Event::PointerButton {
             pos,
             button: egui::PointerButton::Primary,
@@ -7869,6 +7869,11 @@ fn a_file_dragged_onto_a_folder_of_the_explorer_moves_there() {
         settle(h);
     };
 
+    let drag = |h: &mut Harness<'static, Workbench>, from: &str, to: &str, modifiers| {
+        let to = h.get_by_role_and_label(Role::Button, to).rect().center();
+        drag_to(h, from, to, modifiers);
+    };
+
     // Moved, its open document with it.
     h.state_mut().open_path(dir.join("notes.md"));
     settle(&mut h);
@@ -7882,6 +7887,12 @@ fn a_file_dragged_onto_a_folder_of_the_explorer_moves_there() {
     drag(&mut h, "todo.md", "▾ src", Modifiers::COMMAND);
     assert!(dir.join("src/todo.md").is_file());
     assert!(dir.join("todo.md").is_file());
+
+    // Let go over the editor: opened, and nothing moves.
+    drag_to(&mut h, "plan.md", egui::pos2(900.0, 400.0), Modifiers::NONE);
+    let shown = h.state().active_document().unwrap().path.clone();
+    assert_eq!(shown, Some(dir.join("plan.md")));
+    assert!(dir.join("plan.md").is_file());
 }
 
 #[test]
