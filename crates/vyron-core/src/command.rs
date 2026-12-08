@@ -203,6 +203,20 @@ pub enum CommandId {
     FoldAll,
     /// Open every folded block.
     UnfoldAll,
+    /// Fold the blocks at depth 1, the outer ones open.
+    FoldLevel1,
+    /// Fold the blocks at depth 2, the outer ones open.
+    FoldLevel2,
+    /// Fold the blocks at depth 3, the outer ones open.
+    FoldLevel3,
+    /// Fold the blocks at depth 4, the outer ones open.
+    FoldLevel4,
+    /// Fold the blocks at depth 5, the outer ones open.
+    FoldLevel5,
+    /// Fold the blocks at depth 6, the outer ones open.
+    FoldLevel6,
+    /// Fold the blocks at depth 7, the outer ones open.
+    FoldLevel7,
     /// Show the commands, to search and run one.
     CommandPalette,
     /// Split the editor in two, or join its two sides.
@@ -562,8 +576,19 @@ pub enum CommandId {
 }
 
 impl CommandId {
+    /// The commands that fold to a level, from 1 to 7.
+    pub const FOLD_LEVELS: [CommandId; 7] = [
+        CommandId::FoldLevel1,
+        CommandId::FoldLevel2,
+        CommandId::FoldLevel3,
+        CommandId::FoldLevel4,
+        CommandId::FoldLevel5,
+        CommandId::FoldLevel6,
+        CommandId::FoldLevel7,
+    ];
+
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 259] = [
+    pub const ALL: [CommandId; 266] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -660,6 +685,13 @@ impl CommandId {
         CommandId::Unfold,
         CommandId::FoldAll,
         CommandId::UnfoldAll,
+        CommandId::FoldLevel1,
+        CommandId::FoldLevel2,
+        CommandId::FoldLevel3,
+        CommandId::FoldLevel4,
+        CommandId::FoldLevel5,
+        CommandId::FoldLevel6,
+        CommandId::FoldLevel7,
         CommandId::CommandPalette,
         CommandId::SplitEditor,
         CommandId::FocusLeftSide,
@@ -939,6 +971,13 @@ impl CommandId {
             CommandId::Unfold => "editor.unfold",
             CommandId::FoldAll => "editor.fold_all",
             CommandId::UnfoldAll => "editor.unfold_all",
+            CommandId::FoldLevel1 => "editor.fold_level_1",
+            CommandId::FoldLevel2 => "editor.fold_level_2",
+            CommandId::FoldLevel3 => "editor.fold_level_3",
+            CommandId::FoldLevel4 => "editor.fold_level_4",
+            CommandId::FoldLevel5 => "editor.fold_level_5",
+            CommandId::FoldLevel6 => "editor.fold_level_6",
+            CommandId::FoldLevel7 => "editor.fold_level_7",
             CommandId::CommandPalette => "view.command_palette",
             CommandId::SplitEditor => "view.split_editor",
             CommandId::FocusLeftSide => "view.focus_left_side",

@@ -76,6 +76,7 @@ const TOPICS: &[Topic] = &[
             C::Fold,
             C::FoldAll,
             C::UnfoldAll,
+            C::FoldLevel2,
             C::FormatDocument,
             C::FormatSelection,
             C::OrganizeImports,

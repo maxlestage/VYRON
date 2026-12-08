@@ -2045,6 +2045,13 @@ impl Workbench {
             CommandId::Fold | CommandId::Unfold | CommandId::FoldAll | CommandId::UnfoldAll => {
                 self.fold_command(command)
             }
+            CommandId::FoldLevel1
+            | CommandId::FoldLevel2
+            | CommandId::FoldLevel3
+            | CommandId::FoldLevel4
+            | CommandId::FoldLevel5
+            | CommandId::FoldLevel6
+            | CommandId::FoldLevel7 => self.fold_command(command),
             CommandId::SplitEditor => self.split_editor(),
             CommandId::FocusLeftSide => self.choose_side(0),
             CommandId::FocusRightSide => self.choose_side(1),

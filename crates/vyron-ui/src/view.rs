@@ -441,6 +441,10 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ] {
                 item(ui, wb, t, c);
             }
+            ui.separator();
+            for c in CommandId::FOLD_LEVELS {
+                item(ui, wb, t, c);
+            }
         });
         ui.separator();
         item(ui, wb, t, CommandId::GoToFile);

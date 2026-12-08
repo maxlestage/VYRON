@@ -1362,3 +1362,9 @@ test "tabs by use are in the news, in three languages"
   assert(client.get("/en/").body.contains("Tabs by use") "English")
   assert(client.get("/es/").body.contains("Pestañas por uso") "Spanish")
 end
+
+test "folding by level is in the news, in three languages"
+  assert(client.get("/").body.contains("Replier par niveau") "French")
+  assert(client.get("/en/").body.contains("Fold by level") "English")
+  assert(client.get("/es/").body.contains("Plegar por nivel") "Spanish")
+end

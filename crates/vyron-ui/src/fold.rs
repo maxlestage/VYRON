@@ -360,6 +360,20 @@ impl Folds {
         self.place(rope, tab);
     }
 
+    /// Folds the blocks at `depth` (0: those not indented), the others
+    /// open: the outline of the text down to that depth. The blocks the
+    /// line `keep` is inside stay open, so it stays in sight.
+    pub fn fold_level(&mut self, rope: &Rope, version: u64, tab: usize, depth: usize, keep: usize) {
+        self.follow(rope, version, tab);
+        self.heads = (0..rope.len_lines())
+            .filter(|&l| {
+                indentation(&rope.line(l), tab).is_some_and(|c| c / tab.max(1) == depth)
+                    && block(rope, l, tab).is_some_and(|end| !(l < keep && keep <= end))
+            })
+            .collect();
+        self.place(rope, tab);
+    }
+
     /// Opens every block.
     pub fn unfold_all(&mut self) {
         self.heads.clear();
@@ -446,7 +460,14 @@ impl crate::workbench::Workbench {
                 folds.unfold(&rope, version, tab, line);
             }
             C::FoldAll => folds.fold_all(&rope, version, tab, None),
-            _ => folds.unfold_all(),
+            C::UnfoldAll => folds.unfold_all(),
+            _ => {
+                let level = C::FOLD_LEVELS
+                    .iter()
+                    .position(|c| *c == command)
+                    .unwrap_or(0);
+                folds.fold_level(&rope, version, tab, level, line);
+            }
         }
         crate::editor::carets_out_of_folds(doc);
         self.focus_editor = true;
@@ -604,5 +625,21 @@ fn other() {
         f.unfold_all();
         f.fold_all(&r, 1, 4, Some(1));
         assert_eq!(f.heads, [0, 9], "only the first level");
+    }
+
+    #[test]
+    fn folding_to_a_level() {
+        let r = rope();
+        let mut f = Folds::default();
+        f.fold_level(&r, 1, 4, 0, 0);
+        assert_eq!(f.heads, [0, 9], "level 1: the functions");
+        f.fold_level(&r, 1, 4, 1, 0);
+        assert_eq!(f.heads, [2], "level 2: the `if`, the functions open");
+        assert!(!f.is_hidden(1) && f.is_hidden(3));
+        // The caret inside `other`: its block stays open.
+        f.fold_level(&r, 1, 4, 0, 10);
+        assert_eq!(f.heads, [0]);
+        f.fold_level(&r, 1, 4, 3, 0);
+        assert!(f.heads.is_empty(), "nothing that deep");
     }
 }
