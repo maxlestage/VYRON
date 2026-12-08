@@ -199,6 +199,8 @@ pub enum CommandId {
     SortLinesDescending,
     /// Remove the lines already seen above them.
     UniqueLines,
+    /// Removes the blank lines of the selection, or of the whole file.
+    RemoveBlankLines,
     /// Sorts the lines, shortest first, in the selection or everywhere.
     SortLinesByLength,
     /// Puts the lines in the reverse order, in the selection or everywhere.
@@ -209,6 +211,8 @@ pub enum CommandId {
     Uppercase,
     /// Put the selection, or the word of the caret, in small letters.
     Lowercase,
+    /// Inverts the case of the selection, or of the word of the caret.
+    SwapCase,
     /// Add one to the number at each caret.
     IncrementNumber,
     /// Take one from the number at each caret.
@@ -644,7 +648,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 288] = [
+    pub const ALL: [CommandId; 290] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -735,11 +739,13 @@ impl CommandId {
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
+        CommandId::RemoveBlankLines,
         CommandId::SortLinesByLength,
         CommandId::ReverseLines,
         CommandId::JoinLines,
         CommandId::Uppercase,
         CommandId::Lowercase,
+        CommandId::SwapCase,
         CommandId::IncrementNumber,
         CommandId::DecrementNumber,
         CommandId::PasteFromHistory,
@@ -1043,11 +1049,13 @@ impl CommandId {
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",
+            CommandId::RemoveBlankLines => "edit.remove_blank_lines",
             CommandId::SortLinesByLength => "edit.sort_lines_by_length",
             CommandId::ReverseLines => "edit.reverse_lines",
             CommandId::JoinLines => "edit.join_lines",
             CommandId::Uppercase => "edit.uppercase",
             CommandId::Lowercase => "edit.lowercase",
+            CommandId::SwapCase => "edit.swap_case",
             CommandId::IncrementNumber => "edit.increment_number",
             CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::PasteFromHistory => "edit.paste_from_history",

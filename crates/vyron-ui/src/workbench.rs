@@ -2109,6 +2109,27 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::SwapCase => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.swap_case();
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::RemoveBlankLines => {
+                let t = self.strings();
+                if let Some(d) = self.active_document_mut() {
+                    let before = d.buffer.rope().len_lines();
+                    d.buffer.remove_blank_lines();
+                    let removed = before - d.buffer.rope().len_lines();
+                    d.view.scroll_to_caret = true;
+                    let text = if removed == 0 {
+                        t.blank_none.to_owned()
+                    } else {
+                        fill(t.blank_removed, &[&removed])
+                    };
+                    self.say(Level::Info, text);
+                }
+            }
             CommandId::TrimTrailingWhitespace => {
                 if let Some(d) = self.active_document_mut() {
                     let n = d.buffer.trim_trailing_whitespace();

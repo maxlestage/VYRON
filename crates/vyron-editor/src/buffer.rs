@@ -976,6 +976,22 @@ impl Buffer {
     }
 
     /// Removes the lines already seen above, keeping the order.
+    /// Removes the blank lines (empty, or only spaces and tabs) of the
+    /// selected lines, or of the whole text.
+    fn remove_blank_lines_one(&mut self) {
+        let (first, last) = self.lines_to_rework();
+        let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let out: Vec<String> = lines
+            .iter()
+            .filter(|l| !l.trim().is_empty())
+            .cloned()
+            .collect();
+        if out.len() == lines.len() {
+            return;
+        }
+        self.rewrite_and_select(first, last, &out);
+    }
+
     fn unique_lines_one(&mut self) {
         let (first, last) = self.lines_to_rework();
         let mut seen = std::collections::HashSet::new();
@@ -2489,6 +2505,23 @@ impl Buffer {
         self.each(true, |b, _| b.join_lines_one());
     }
 
+    /// Removes the blank lines of each selection, or of the whole text.
+    pub fn remove_blank_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(true, |b, _| b.remove_blank_lines_one());
+    }
+
+    /// Inverts the case of each selection, or of the word of each caret:
+    /// `Nora Petit` becomes `nORA pETIT`.
+    pub fn swap_case(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.recase_one(swap_case));
+    }
+
     /// Capitals (or small letters) for the selections, or the words of the
     /// carets.
     pub fn change_case(&mut self, upper: bool) {
@@ -2606,6 +2639,21 @@ impl Buffer {
 
 /// The first letter of each word in capitals, the others small: an
 /// apostrophe stays inside its word (`l'été` → `L'été`).
+/// Each letter in the other case; `ß` and the like keep their form.
+fn swap_case(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_lowercase() {
+            out.extend(c.to_uppercase());
+        } else if c.is_uppercase() {
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 fn title(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_word = false;
@@ -3271,6 +3319,26 @@ mod tests {
         let mut b = with_caret("a|\nb\na\nc\nb");
         b.unique_lines();
         assert_eq!(b.text(), "a\nb\nc");
+        // Blank lines removed, spaces and tabs included; the last line
+        // break stays.
+        let mut b = with_caret("a|\n\n  \nb\n\t\nc\n");
+        b.remove_blank_lines();
+        assert_eq!(b.text(), "a\nb\nc\n");
+        b.undo();
+        assert_eq!(b.text(), "a\n\n  \nb\n\t\nc\n");
+        // Only in the selected lines.
+        let mut b = Buffer::new("a\n\nb\n\nc");
+        b.select(0, 3);
+        b.remove_blank_lines();
+        assert_eq!(b.text(), "a\nb\n\nc");
+        // The case inverted, in the selection or the word of the caret.
+        let mut b = Buffer::new("Nora Petit, ÉTÉ");
+        b.select(0, 10);
+        b.swap_case();
+        assert_eq!(show(&b), "[nORA pETIT], ÉTÉ");
+        let mut b = with_caret("say ÉTÉ|");
+        b.swap_case();
+        assert_eq!(b.text(), "say été");
         // Numbers by their value.
         let mut b = with_caret("file10|\nfile2\nFile1\nfile02b\nnote");
         b.sort_lines(false);

@@ -9403,3 +9403,33 @@ fn the_lines_found_by_the_search_are_kept_or_deleted() {
     h.run();
     assert_eq!(text(&h), "");
 }
+
+#[test]
+fn blank_lines_are_removed_and_the_case_swapped() {
+    let dir = temp("blank-swap");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "Nora Petit\n\n   \nnora@example.com\n\n\nParis\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.state_mut().run(CommandId::RemoveBlankLines);
+    h.run();
+    assert_eq!(text(&h), "Nora Petit\nnora@example.com\nParis\n");
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("removed: 4"), "{said}");
+    h.state_mut().run(CommandId::RemoveBlankLines);
+    h.run();
+    assert!(h.state().message().unwrap().text.contains("No blank line"));
+    // The case of the word of the caret, then undone.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    h.run();
+    h.state_mut().run(CommandId::SwapCase);
+    h.run();
+    assert_eq!(text(&h), "nORA Petit\nnora@example.com\nParis\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "Nora Petit\nnora@example.com\nParis\n");
+}

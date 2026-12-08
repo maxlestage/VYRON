@@ -416,6 +416,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::SortLinesByLength,
                 CommandId::ReverseLines,
                 CommandId::UniqueLines,
+                CommandId::RemoveBlankLines,
                 CommandId::JoinLines,
                 CommandId::Rewrap,
                 CommandId::KeepMatchingLines,
@@ -426,6 +427,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::Uppercase);
             item(ui, wb, t, CommandId::Lowercase);
+            item(ui, wb, t, CommandId::SwapCase);
             item(ui, wb, t, CommandId::TitleCase);
             ui.separator();
             item(ui, wb, t, CommandId::IncrementNumber);

@@ -76,6 +76,8 @@ const TOPICS: &[Topic] = &[
             C::JoinLines,
             C::Rewrap,
             C::Uppercase,
+            C::SwapCase,
+            C::RemoveBlankLines,
             C::SnakeCase,
             C::CamelCase,
             C::TrimTrailingWhitespace,
