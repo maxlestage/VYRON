@@ -819,6 +819,67 @@ fn the_searches_come_back_with_the_arrows_and_the_next_launch() {
 }
 
 #[test]
+fn open_recent_lists_the_files_too_and_forgets_them_when_asked() {
+    let config = temp("config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.state_mut().open_path(lib.clone());
+    settle(&mut h);
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    // At the next launch: the folder, then the files, the one shown aside.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert_eq!(h.state().recent_files()[..2], [lib.clone(), main.clone()]);
+    h.state_mut().run(CommandId::CloseAllTabs);
+    h.run();
+    h.state_mut().run(CommandId::OpenRecent);
+    h.run();
+    // In the palette, right of the explorer, which names them too.
+    let in_palette = |h: &Harness<'static, Workbench>, name: &str| {
+        h.query_all_by_role_and_label(Role::Button, name)
+            .filter(|n| n.rect().left() > 300.0)
+            .count()
+    };
+    assert_eq!(in_palette(&h, "lib.rs"), 1);
+    h.query_all_by_role_and_label(Role::Button, "main.rs")
+        .find(|n| n.rect().left() > 300.0)
+        .expect("main.rs in the palette")
+        .click();
+    settle(&mut h);
+    let shown = h.state().active_document().expect("main.rs open");
+    assert_eq!(shown.path.as_ref(), Some(&main));
+
+    // Forgotten.
+    h.state_mut().run(CommandId::OpenRecent);
+    h.run();
+    assert_eq!(in_palette(&h, "main.rs"), 0, "the file shown is not listed");
+    assert_eq!(in_palette(&h, "lib.rs"), 1);
+    h.get_by_role_and_label(Role::Button, "Forget the recent folders and files")
+        .click();
+    h.run();
+    assert!(h.state().recent_files().is_empty());
+    assert!(h.state().recent_folders().is_empty());
+    h.state_mut().run(CommandId::OpenRecent);
+    h.run();
+    h.get_by_label("No recent folder or file.");
+}
+
+#[test]
 fn files_save_themselves_when_asked_to() {
     use vyron_settings::AutoSave;
     let dir = project();

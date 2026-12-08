@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 /// The most recent folders kept.
 const RECENT: usize = 10;
+/// The most recent files kept.
+const RECENT_FILES: usize = 20;
 
 /// What VYRON remembers between two launches.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -15,6 +17,9 @@ pub struct State {
     pub reopen: Option<PathBuf>,
     /// The folders opened lately, the most recent first.
     pub recent_folders: Vec<PathBuf>,
+    /// The files opened lately, of every folder, the most recent first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub recent_files: Vec<PathBuf>,
     /// The tabs of each folder, the most recent first; the one with no
     /// folder holds the files opened alone.
     #[serde(rename = "session")]
@@ -141,9 +146,17 @@ impl State {
         self.recent_folders.truncate(RECENT);
     }
 
-    /// Forgets the folders that no longer exist.
+    /// Puts a file first among the recent ones.
+    pub fn remember_file(&mut self, file: &Path) {
+        self.recent_files.retain(|f| f != file);
+        self.recent_files.insert(0, file.to_path_buf());
+        self.recent_files.truncate(RECENT_FILES);
+    }
+
+    /// Forgets the folders and the files that no longer exist.
     pub fn forget_missing(&mut self) {
         self.recent_folders.retain(|f| f.is_dir());
+        self.recent_files.retain(|f| f.is_file());
         self.sessions
             .retain(|s| s.folder.as_ref().is_none_or(|f| f.is_dir()));
         if self.reopen.as_ref().is_some_and(|f| !f.is_dir()) {
@@ -167,6 +180,27 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_files_are_unique_limited_and_forgotten_once_gone() {
+        let dir = std::env::temp_dir().join(format!("vyron-recent-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut s = State::default();
+        for i in 0..25 {
+            let file = dir.join(format!("{i}.txt"));
+            std::fs::write(&file, "").unwrap();
+            s.remember_file(&file);
+        }
+        s.remember_file(&dir.join("3.txt"));
+        assert_eq!(s.recent_files.len(), RECENT_FILES);
+        assert_eq!(s.recent_files[0], dir.join("3.txt"));
+        assert_eq!(s.recent_files[1], dir.join("24.txt"));
+        std::fs::remove_file(dir.join("24.txt")).unwrap();
+        s.forget_missing();
+        assert_eq!(s.recent_files.len(), RECENT_FILES - 1);
+        assert!(!s.recent_files.contains(&dir.join("24.txt")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn recent_folders_are_unique_and_limited() {

@@ -1447,3 +1447,9 @@ test "the search history is in the news, in three languages"
   assert(client.get("/en/").body.contains("Search history") "English")
   assert(client.get("/es/").body.contains("Historial de búsquedas") "Spanish")
 end
+
+test "the recent files are in the news, in three languages"
+  assert(client.get("/").body.contains("Fichiers récents") "French")
+  assert(client.get("/en/").body.contains("Recent files") "English")
+  assert(client.get("/es/").body.contains("Archivos recientes") "Spanish")
+end

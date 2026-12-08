@@ -640,6 +640,18 @@ impl Workbench {
         &self.state.recent_folders
     }
 
+    /// The files opened lately, of every folder.
+    pub fn recent_files(&self) -> &[PathBuf] {
+        &self.state.recent_files
+    }
+
+    /// Forgets the recent folders and files.
+    pub(crate) fn forget_recent(&mut self) {
+        self.state.recent_folders.clear();
+        self.state.recent_files.clear();
+        self.save_state();
+    }
+
     /// The question on screen, if any.
     pub fn confirm(&self) -> Option<Confirm> {
         self.confirm
@@ -1448,6 +1460,7 @@ impl Workbench {
                             self.say(Level::Warn, fill(t.file_lossy, &[&name]));
                         }
                         let id = self.new_id();
+                        self.state.remember_file(&path);
                         let mut doc = Document::from_file(id, path.clone(), decoded);
                         doc.breakpoints = self.debug.restore(&path);
                         self.docs.push(doc);

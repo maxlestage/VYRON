@@ -4184,6 +4184,8 @@ enum Choice {
     ClearClipboard,
     /// A folder opened before.
     Folder(PathBuf),
+    /// Forget the recent folders and files.
+    ForgetRecent,
     /// An encoding: to read the file again in, or (true) to save it in.
     Encoding(vyron_filesystem::Encoding, bool),
     /// Line endings for the file.
@@ -4523,34 +4525,61 @@ fn palette_items(
             (items, None)
         }
         Mode::Recent => {
+            // The folders, then the files (those shown aside).
+            let shown_now = wb.active_document().and_then(|d| d.path.clone());
             let folders = wb.recent_folders().to_vec();
-            if folders.is_empty() {
-                return (Vec::new(), Some(t.welcome_no_recent.to_owned()));
-            }
-            let shown: Vec<(String, String, PathBuf)> = folders
-                .into_iter()
-                .map(|folder| {
-                    let name = folder
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| folder.display().to_string());
-                    let parent = folder
-                        .parent()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_default();
-                    (name, parent, folder)
-                })
+            let files: Vec<PathBuf> = wb
+                .recent_files()
+                .iter()
+                .filter(|f| Some(*f) != shown_now.as_ref())
+                .cloned()
                 .collect();
-            let items = filter(&state.query, &shown, |(name, _, _)| name.as_str())
+            if folders.is_empty() && files.is_empty() {
+                return (Vec::new(), Some(t.no_recent.to_owned()));
+            }
+            let named = |path: &PathBuf, folder: bool| {
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string());
+                let parent = path
+                    .parent()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                (name, parent, path.clone(), folder)
+            };
+            let shown: Vec<(String, String, PathBuf, bool)> = folders
+                .iter()
+                .map(|f| named(f, true))
+                .chain(files.iter().map(|f| named(f, false)))
+                .collect();
+            let mut items: Vec<Item> = filter(&state.query, &shown, |(name, ..)| name.as_str())
                 .into_iter()
-                .map(|(name, parent, folder)| Item {
-                    category: String::new(),
+                .map(|(name, parent, path, folder)| Item {
+                    category: if *folder {
+                        format!("{}:", t.recent_folder)
+                    } else {
+                        format!("{}:", t.recent_file)
+                    },
                     name: name.clone(),
                     detail: parent.clone(),
                     keys: None,
-                    choice: Choice::Folder(folder.clone()),
+                    choice: if *folder {
+                        Choice::Folder(path.clone())
+                    } else {
+                        Choice::File(path.clone())
+                    },
                 })
                 .collect();
+            if state.query.is_empty() {
+                items.push(Item {
+                    category: String::new(),
+                    name: t.forget_recent.to_owned(),
+                    detail: String::new(),
+                    keys: None,
+                    choice: Choice::ForgetRecent,
+                });
+            }
             (items, None)
         }
         Mode::Clipboard => {
@@ -4963,6 +4992,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             }
             Choice::ClearClipboard => wb.clipboard.clear(),
             Choice::Folder(folder) => wb.open_folder(folder),
+            Choice::ForgetRecent => wb.forget_recent(),
             Choice::Encoding(e, false) => wb.reopen_with_encoding(e),
             Choice::Encoding(e, true) => wb.save_with_encoding(e),
             Choice::LineEnding(e) => wb.set_line_ending(e),
