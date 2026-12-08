@@ -1380,3 +1380,9 @@ test "naming terminals is in the news, in three languages"
   assert(client.get("/en/").body.contains("Name your terminals") "English")
   assert(client.get("/es/").body.contains("Pon nombre a tus terminales") "Spanish")
 end
+
+test "the split terminal is in the news, in three languages"
+  assert(client.get("/").body.contains("Terminal divisé") "French")
+  assert(client.get("/en/").body.contains("Split terminal") "English")
+  assert(client.get("/es/").body.contains("Terminal dividido") "Spanish")
+end

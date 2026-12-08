@@ -8241,7 +8241,8 @@ fn terminals_get_a_name_and_change_places() {
     h.key_press(Key::Enter);
     h.run();
     assert_eq!(h.state().terminals().0[2], "serveur");
-    h.get_by_label_contains("serveur");
+    // In the head of the panel, cut to the room there is.
+    h.get_by_label_contains("serv");
     // Escape leaves the name as it was.
     h.state_mut().run(CommandId::RenameTerminal);
     h.run();
@@ -8262,4 +8263,36 @@ fn terminals_get_a_name_and_change_places() {
     h.key_press(Key::Enter);
     h.run();
     assert_ne!(h.state().terminals().0[0], "serveur");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_terminal_splits_in_two() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    // Split: a second shell beside the first, with the keyboard.
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    h.run();
+    assert_eq!(h.state().terminals().0.len(), 2);
+    assert_eq!(h.state().terminals().1, 1);
+    assert_eq!(h.state().terminal_beside(), Some(0));
+    // Moved, the two sides follow their tabs.
+    h.state_mut().terminal_move(1, 0);
+    assert_eq!(h.state().terminals().1, 0);
+    assert_eq!(h.state().terminal_beside(), Some(1));
+    // Closing a side ends the split.
+    h.state_mut().run(CommandId::KillTerminal);
+    h.run();
+    assert_eq!(h.state().terminals().0.len(), 1);
+    assert_eq!(h.state().terminal_beside(), None);
+    // Split again, then again: joined back into tabs.
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    assert_eq!(h.state().terminal_beside(), Some(0));
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    assert_eq!(h.state().terminal_beside(), None);
+    assert_eq!(h.state().terminals().0.len(), 2);
 }

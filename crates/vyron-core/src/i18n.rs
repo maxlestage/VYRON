@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 267],
+    pub commands: [&'static str; 268],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5832,6 +5832,7 @@ pub static FR: Strings = Strings {
         "Neovim : éditer avec Neovim (ou revenir)",
         "Afficher ou masquer le terminal",
         "Nouveau terminal",
+        "Diviser le terminal",
         "Fermer le terminal",
         "Effacer le terminal",
         "Renommer le terminal",
@@ -8972,6 +8973,7 @@ pub static EN: Strings = Strings {
         "Neovim: Edit with Neovim (or Go Back)",
         "Toggle Terminal",
         "New Terminal",
+        "Split Terminal",
         "Close Terminal",
         "Clear Terminal",
         "Rename Terminal",
@@ -12112,6 +12114,7 @@ pub static ES: Strings = Strings {
         "Neovim: editar con Neovim (o volver)",
         "Mostrar u ocultar el terminal",
         "Nuevo terminal",
+        "Dividir el terminal",
         "Cerrar el terminal",
         "Borrar el terminal",
         "Cambiar el nombre del terminal",

@@ -125,6 +125,26 @@ pub(crate) struct TerminalState {
     pub renaming: Option<(usize, String)>,
     /// Give the field of the name the keyboard at the next frame.
     rename_focus: bool,
+    /// The tab shown beside the one with the keyboard, when split.
+    pub split: Option<usize>,
+    /// The tab that had the keyboard at the last frame.
+    shown: usize,
+}
+
+impl TerminalState {
+    /// Keeps the two sides of a split apart: a click on the tab of the
+    /// other side swaps them, a side closed ends the split.
+    fn fix_split(&mut self) {
+        let len = self.tabs.len();
+        if let Some(j) = self.split {
+            if j >= len {
+                self.split = None;
+            } else if j == self.active {
+                self.split = (self.shown < len && self.shown != j).then_some(self.shown);
+            }
+        }
+        self.shown = self.active;
+    }
 }
 
 /// A terminal tab being dragged to another place.
@@ -295,18 +315,43 @@ impl Workbench {
         if from == to || from >= t.tabs.len() || to >= t.tabs.len() {
             return;
         }
-        let shown = t.active;
         let tab = t.tabs.remove(from);
         t.tabs.insert(to, tab);
-        t.active = if shown == from {
-            to
-        } else if from < shown && shown <= to {
-            shown - 1
-        } else if to <= shown && shown < from {
-            shown + 1
-        } else {
-            shown
+        let place = |i: usize| {
+            if i == from {
+                to
+            } else if from < i && i <= to {
+                i - 1
+            } else if to <= i && i < from {
+                i + 1
+            } else {
+                i
+            }
         };
+        t.active = place(t.active);
+        t.shown = place(t.shown);
+        t.split = t.split.map(place);
+    }
+
+    /// Splits the terminal: another shell beside the one shown, in the
+    /// same folder; again, the two are joined back into tabs.
+    pub(crate) fn terminal_split(&mut self) {
+        if self.terminal.tabs.is_empty() {
+            self.show_terminal();
+            return;
+        }
+        if self.terminal.split.take().is_some() {
+            self.terminal.focus = true;
+            return;
+        }
+        let beside = self.terminal.active;
+        let folder = self.terminal.tabs[beside]
+            .directory
+            .clone()
+            .or_else(|| self.terminal_folder());
+        self.terminal_open(folder);
+        self.terminal.split = Some(beside);
+        self.terminal.shown = self.terminal.active;
     }
 
     /// Closes every terminal but one.
@@ -317,6 +362,8 @@ impl Workbench {
         let tab = self.terminal.tabs.swap_remove(keep);
         self.terminal.tabs = vec![tab];
         self.terminal.active = 0;
+        self.terminal.shown = 0;
+        self.terminal.split = None;
         self.terminal.renaming = None;
         self.terminal.focus = true;
     }
@@ -341,6 +388,14 @@ impl Workbench {
         self.terminal.tabs.remove(index);
         let t = &mut self.terminal;
         t.renaming = None;
+        t.split = match t.split {
+            Some(j) if j == index => None,
+            Some(j) if j > index => Some(j - 1),
+            other => other,
+        };
+        if t.shown > index {
+            t.shown -= 1;
+        }
         if t.active >= t.tabs.len() {
             t.active = t.tabs.len().saturating_sub(1);
         } else if t.active > index {
@@ -467,6 +522,15 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
                 wb.terminal_find();
             }
         }
+        let split = wb.terminal.split.is_some();
+        let tip = t.command(vyron_core::CommandId::SplitTerminal);
+        let tip = match wb.keymap.label(vyron_core::CommandId::SplitTerminal) {
+            Some(keys) => format!("{tip} ({keys})"),
+            None => tip.to_owned(),
+        };
+        if icon_button(ui, icons::SPLIT, &tip, 24.0, split, colors).clicked() {
+            wb.terminal_split();
+        }
         if icon_button(ui, icons::TRASH, t.term_kill, 24.0, false, colors).clicked() {
             let i = wb.terminal.active;
             wb.terminal_close(i);
@@ -488,6 +552,10 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     let mut others = None;
     let mut rename = None;
     let mut moved = None;
+    // Names cut to share the room left between the views and the buttons.
+    let count = wb.terminal.tabs.len().max(1) as f32;
+    let room = (ui.available_width() - 12.0).max(0.0);
+    let longest = ((room / count - 44.0) / 7.0).clamp(6.0, 18.0) as usize;
     for i in (0..wb.terminal.tabs.len()).rev() {
         if wb.terminal.renaming.as_ref().is_some_and(|(r, _)| *r == i) {
             name_field(wb, ui, i, t, colors);
@@ -497,12 +565,15 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         let active = i == wb.terminal.active;
         let ringing = now - tab.bell < 0.4;
         let mut name = tab.name();
-        if name.chars().count() > 18 {
-            name = name.chars().take(17).collect::<String>() + "…";
+        if name.chars().count() > longest {
+            name = name.chars().take(longest - 1).collect::<String>() + "…";
         }
         let ended = tab.exited().is_some();
+        let beside = wb.terminal.split == Some(i);
         let fill = if active {
             mix(colors.surface_alt, colors.accent, 0.14)
+        } else if beside {
+            mix(colors.surface_alt, colors.accent, 0.06)
         } else if ringing {
             mix(colors.surface_alt, colors.warning, 0.3)
         } else {
@@ -682,6 +753,30 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     let rect = ui.available_rect_before_wrap();
     let rect = Rect::from_min_size(rect.min, vec2(rect.width(), rect.height().max(row_h)));
     ui.allocate_rect(rect, Sense::hover());
+    // Split: the other side is drawn as it is, and a click gives it the
+    // keyboard.
+    wb.terminal.fix_split();
+    let rect = match wb.terminal.split {
+        Some(other) if rect.width() > 24.0 * cell_w => {
+            let half = (rect.width() / 2.0).floor();
+            let left = Rect::from_min_size(rect.min, vec2(half - 1.0, rect.height()));
+            let right = Rect::from_min_max(pos2(rect.left() + half + 1.0, rect.top()), rect.max);
+            let (mine, theirs) = if other < wb.terminal.active {
+                (right, left)
+            } else {
+                (left, right)
+            };
+            ui.painter().vline(
+                rect.left() + half,
+                rect.y_range(),
+                Stroke::new(1.0, colors.border),
+            );
+            let fonts = (&font, &italic, cell_w, row_h);
+            other_side(wb, ui, other, theirs, fonts, colors);
+            mine
+        }
+        _ => rect,
+    };
     let id = focus_id();
     let response = ui.interact(rect, id, Sense::click_and_drag());
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, t.terminal));
@@ -848,6 +943,75 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
             FontId::proportional(12.5),
             colors.text,
         );
+    }
+}
+
+/// The other side of a split terminal: its shell started and drawn at the
+/// size of its half, without the keyboard; a click gives it the keyboard.
+fn other_side(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    index: usize,
+    rect: Rect,
+    (font, italic, cell_w, row_h): (&FontId, &FontId, f32, f32),
+    colors: &Palette,
+) {
+    let columns = ((rect.width() - 12.0) / cell_w).floor().max(2.0) as u16;
+    let lines = ((rect.height() - 4.0) / row_h).floor().max(1.0) as u16;
+    let grid = Size {
+        columns,
+        lines,
+        cell_width: cell_w.round() as u16,
+        cell_height: row_h as u16,
+    };
+    let waker = wb.waker();
+    let dark = wb.theme().kind == ThemeKind::Dark;
+    let palette = ansi_colors(colors, dark);
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, color32(palette.background));
+    let Some(tab) = wb.terminal.tabs.get_mut(index) else {
+        return;
+    };
+    if tab.session.is_none() && tab.error.is_none() {
+        let start = Start {
+            directory: tab.directory.clone(),
+            shell: None,
+            history: HISTORY,
+        };
+        match Session::start(&start, grid, waker) {
+            Ok(s) => tab.session = Some(s),
+            Err(e) => tab.error = Some(e.to_string()),
+        }
+    }
+    if let Some(session) = tab.session.as_mut() {
+        session.resize(grid);
+        let geometry = Geometry {
+            origin: rect.min + vec2(6.0, 2.0),
+            cell_w,
+            row_h,
+            columns,
+            lines,
+        };
+        draw(
+            session,
+            &painter,
+            &geometry,
+            &palette,
+            colors,
+            font,
+            italic,
+            false,
+            &[],
+            None,
+        );
+    }
+    // Dimmed a little: the keyboard is on the other side.
+    painter.rect_filled(rect, 0.0, colors.background.gamma_multiply(0.18));
+    let r = ui.interact(rect, focus_id().with("other side"), Sense::click());
+    if r.clicked() {
+        wb.terminal.active = index;
+        wb.terminal.focus = true;
+        wb.terminal.find = None;
     }
 }
 

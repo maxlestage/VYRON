@@ -86,6 +86,8 @@ pub const BRANCH: &str = "\u{EC6F}";
 pub const SIDEBAR_LEFT: &str = "\u{EBF3}";
 pub const SIDEBAR_RIGHT: &str = "\u{EBF4}";
 pub const PANEL: &str = "\u{EBF2}";
+/// Two panes side by side.
+pub const SPLIT: &str = "\u{EB56}";
 pub const CHECK: &str = "\u{EAB2}";
 pub const EDIT: &str = "\u{EA73}";
 pub const COLOR_MODE: &str = "\u{EAC6}";

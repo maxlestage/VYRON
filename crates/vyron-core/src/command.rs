@@ -462,6 +462,8 @@ pub enum CommandId {
     ToggleTerminal,
     /// Opens another terminal.
     NewTerminal,
+    /// Shows another shell beside the terminal; again, joins them back into tabs.
+    SplitTerminal,
     /// Closes the terminal shown, and stops its shell.
     KillTerminal,
     /// Empties the screen and the history of the terminal shown.
@@ -590,7 +592,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 267] = [
+    pub const ALL: [CommandId; 268] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -802,6 +804,7 @@ impl CommandId {
         CommandId::ToggleNeovim,
         CommandId::ToggleTerminal,
         CommandId::NewTerminal,
+        CommandId::SplitTerminal,
         CommandId::KillTerminal,
         CommandId::ClearTerminal,
         CommandId::RenameTerminal,
@@ -1089,6 +1092,7 @@ impl CommandId {
             CommandId::ToggleNeovim => "view.neovim",
             CommandId::ToggleTerminal => "terminal.toggle",
             CommandId::NewTerminal => "terminal.new",
+            CommandId::SplitTerminal => "terminal.split",
             CommandId::KillTerminal => "terminal.kill",
             CommandId::ClearTerminal => "terminal.clear",
             CommandId::RenameTerminal => "terminal.rename",
@@ -1282,6 +1286,7 @@ impl CommandId {
             CommandId::ShowGit => "Mod+Shift+G",
             CommandId::ToggleTerminal => "Ctrl+Backtick",
             CommandId::NewTerminal => "Ctrl+Shift+Backtick",
+            CommandId::SplitTerminal => "Mod+Shift+5",
             CommandId::RunBuildTask => "Mod+Shift+B",
             CommandId::TriggerSuggest => "Ctrl+Space",
             CommandId::GoToDefinition => "F12",

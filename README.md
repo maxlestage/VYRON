@@ -153,6 +153,7 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **`Ctrl+F` finds in the output** and the whole history: every match lit, the count, case and regular expression options; `Enter` goes up to the previous one, `Shift+Enter` down, `Escape` gives the keys back to the shell.
 - **`Ctrl+click`** on `src/main.rs:12:5` in the output of a compiler opens the file at that line; on an address, the browser.
 - **Tabs of their own**: a double click on a terminal tab names it (`server`, `logs`…; an empty name gives back the program's), a drag moves it, a right click offers *Rename*, *Close* and *Close the Other Terminals*.
+- **Split** (`Ctrl+Shift+5`, or the button in the head of the panel): a second shell beside the first, in the same folder, each at the width of its half. A click on a side gives it the keyboard; the other stays in sight, a little dimmed. Again, and the two go back into tabs.
 - *Run Selection in Terminal* sends the lines chosen in the editor. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
 
 ### Tasks

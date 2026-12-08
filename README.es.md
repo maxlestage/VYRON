@@ -136,6 +136,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **`Ctrl+F` busca en la salida** y en todo el historial: cada resultado resaltado, su número, mayúsculas y expresiones regulares como opción; `Intro` sube al anterior, `Mayús+Intro` baja, `Esc` devuelve las teclas al shell.
 - **`Ctrl+clic`** en `src/main.rs:12:5` en la salida de un compilador abre el archivo en esa línea; en una dirección, el navegador.
 - **Pestañas a tu gusto**: un doble clic en una pestaña de terminal le pone nombre (`servidor`, `logs`…; un nombre vacío devuelve el del programa), arrastrarla la mueve, un clic derecho ofrece *Cambiar el nombre*, *Cerrar* y *Cerrar los demás terminales*.
+- **Dividir** (`Ctrl+Mayús+5`, o el botón de la cabecera del panel): un segundo shell al lado del primero, en la misma carpeta, cada uno al ancho de su mitad. Un clic en un lado le da el teclado; el otro sigue a la vista, algo atenuado. Otra vez, y los dos vuelven a ser pestañas.
 - *Ejecutar la selección en el terminal* envía las líneas elegidas en el editor. Cuando el shell termina, `Intro` inicia otro. El botón `?` lo resume todo.
 
 ### Las tareas

@@ -458,6 +458,7 @@ const TOPICS: &[Topic] = &[
         commands: &[
             C::ToggleTerminal,
             C::NewTerminal,
+            C::SplitTerminal,
             C::RunSelectionInTerminal,
             C::RunTask,
             C::RunBuildTask,

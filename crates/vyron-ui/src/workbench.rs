@@ -654,6 +654,11 @@ impl Workbench {
         (names, self.terminal.active)
     }
 
+    /// The terminal shown beside the one with the keyboard, when split.
+    pub fn terminal_beside(&self) -> Option<usize> {
+        self.terminal.split
+    }
+
     /// Whether the terminal has the keyboard, and whether its search bar is open.
     pub fn terminal_focus(&self) -> (bool, bool) {
         (self.terminal.focused, self.terminal.find.is_some())
@@ -1785,6 +1790,7 @@ impl Workbench {
                 self.terminal_close(i);
             }
             CommandId::ClearTerminal => self.terminal_clear(),
+            CommandId::SplitTerminal => self.terminal_split(),
             CommandId::RenameTerminal => {
                 self.show_terminal();
                 self.terminal_rename(self.terminal.active);
@@ -2644,6 +2650,7 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::ToggleBottomPanel
             | CommandId::ToggleTerminal
             | CommandId::NewTerminal
+            | CommandId::SplitTerminal
             | CommandId::RunTask
             | CommandId::RunBuildTask
             | CommandId::RunTestTask
