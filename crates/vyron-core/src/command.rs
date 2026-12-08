@@ -561,6 +561,9 @@ pub enum CommandId {
     JsonMinify,
     /// Copies the JSON path of the value under the caret, like users[1].name.
     CopyJsonPath,
+    /// Sorts the keys of every object of a JSON document in alphabetical
+    /// order (built-in, no server needed).
+    JsonSortKeys,
     /// Shows the help of the name at the caret.
     ShowHover,
     /// Goes to the next error or warning of the document.
@@ -634,7 +637,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 284] = [
+    pub const ALL: [CommandId; 285] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -890,6 +893,7 @@ impl CommandId {
         CommandId::OrganizeImports,
         CommandId::JsonMinify,
         CommandId::CopyJsonPath,
+        CommandId::JsonSortKeys,
         CommandId::ShowHover,
         CommandId::NextProblem,
         CommandId::PreviousProblem,
@@ -1194,6 +1198,7 @@ impl CommandId {
             CommandId::OrganizeImports => "editor.organize_imports",
             CommandId::JsonMinify => "json.minify",
             CommandId::CopyJsonPath => "json.copy_path",
+            CommandId::JsonSortKeys => "json.sort_keys",
             CommandId::ShowHover => "editor.hover",
             CommandId::NextProblem => "editor.next_problem",
             CommandId::PreviousProblem => "editor.previous_problem",

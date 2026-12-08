@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 284],
+    pub commands: [&'static str; 285],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5448,6 +5448,12 @@ pub struct Strings {
     pub rl_changed: &'static str,
     /// The commit of the link is on no remote branch.
     pub rl_unpushed: &'static str,
+    /// The keys of the JSON were sorted.
+    pub json_sorted: &'static str,
+    /// The keys of the JSON were in order already.
+    pub json_sort_already: &'static str,
+    /// The JSON holds comments: its keys are not sorted.
+    pub json_sort_comments: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5998,6 +6004,7 @@ pub static FR: Strings = Strings {
         "Organiser les imports",
         "JSON : compacter sur une ligne",
         "JSON : copier le chemin",
+        "JSON : trier les clés",
         "Afficher l'aide du symbole",
         "Problème suivant",
         "Problème précédent",
@@ -8818,6 +8825,9 @@ Alt+Maj+glisser : sélection en colonne
     rl_no_commit: "Le dépôt n'a encore aucun commit.",
     rl_changed: "Le fichier a changé depuis le dernier commit : les numéros de ligne peuvent différer sur le site.",
     rl_unpushed: "Ce commit n'est pas encore poussé : la page n'existe peut-être pas encore.",
+    json_sorted: "Clés triées par ordre alphabétique, à toutes les profondeurs.",
+    json_sort_already: "Les clés sont déjà dans l'ordre.",
+    json_sort_comments: "Ce fichier contient des commentaires : trier les clés les ferait perdre, rien n'est changé.",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     l_word_count: "Compter les mots",
@@ -9216,6 +9226,7 @@ pub static EN: Strings = Strings {
         "Organize Imports",
         "JSON: Minify",
         "JSON: Copy Path",
+        "JSON: Sort Keys",
         "Show Symbol Help",
         "Next Problem",
         "Previous Problem",
@@ -12036,6 +12047,9 @@ Escape: back to one caret",
     rl_no_commit: "The repository has no commit yet.",
     rl_changed: "The file changed since the last commit: line numbers may differ on the site.",
     rl_unpushed: "This commit is not pushed yet: the page may not exist yet.",
+    json_sorted: "Keys sorted in alphabetical order, at every depth.",
+    json_sort_already: "The keys are in order already.",
+    json_sort_comments: "This file holds comments: sorting the keys would lose them, nothing is changed.",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     l_word_count: "Word count",
@@ -12434,6 +12448,7 @@ pub static ES: Strings = Strings {
         "Organizar las importaciones",
         "JSON: compactar en una línea",
         "JSON: copiar la ruta",
+        "JSON: ordenar las claves",
         "Mostrar la ayuda del símbolo",
         "Problema siguiente",
         "Problema anterior",
@@ -15254,6 +15269,9 @@ Esc: volver a un solo cursor",
     rl_no_commit: "El repositorio aún no tiene ningún commit.",
     rl_changed: "El archivo cambió desde el último commit: los números de línea pueden diferir en el sitio.",
     rl_unpushed: "Este commit aún no se ha enviado: puede que la página aún no exista.",
+    json_sorted: "Claves ordenadas alfabéticamente, en todos los niveles.",
+    json_sort_already: "Las claves ya están en orden.",
+    json_sort_comments: "Este archivo contiene comentarios: ordenar las claves los perdería, no se cambia nada.",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     l_word_count: "Contar las palabras",

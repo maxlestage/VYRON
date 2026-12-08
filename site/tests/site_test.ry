@@ -1507,3 +1507,9 @@ test "the link to the lines is in the news, in three languages"
   assert(client.get("/en/").body.contains("A link to the lines") "English")
   assert(client.get("/es/").body.contains("El enlace de las líneas") "Spanish")
 end
+
+test "sorting JSON keys is in the news, in three languages"
+  assert(client.get("/").body.contains("Trier les clés JSON") "French")
+  assert(client.get("/en/").body.contains("Sort JSON keys") "English")
+  assert(client.get("/es/").body.contains("Ordenar las claves JSON") "Spanish")
+end

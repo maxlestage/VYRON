@@ -1919,6 +1919,7 @@ impl Workbench {
             CommandId::OrganizeImports => self.lsp_organize_imports(),
             CommandId::JsonMinify => self.json_minify(),
             CommandId::CopyJsonPath => self.json_copy_path(),
+            CommandId::JsonSortKeys => self.json_sort_keys(),
             CommandId::ShowHover => self.lsp_hover_at_caret(),
             CommandId::NextProblem => self.lsp_next_problem(true),
             CommandId::PreviousProblem => self.lsp_next_problem(false),

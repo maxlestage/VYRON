@@ -626,6 +626,105 @@ pub fn minify(text: &str, lenient: bool) -> Result<String, Problem> {
     Ok(out)
 }
 
+/// A value read, for sorting: its keys and items, the rest as written.
+enum Node {
+    Object(Vec<(String, Node)>),
+    Array(Vec<Node>),
+    Leaf(String),
+}
+
+/// Reads the value that starts at `toks[*i]`.
+fn node(toks: &[&Token], c: &[char], i: &mut usize) -> Option<Node> {
+    let text = |t: &Token| c[t.start..t.end].iter().collect::<String>();
+    let t = toks.get(*i)?;
+    *i += 1;
+    match t.tok {
+        Tok::Open('{') => {
+            let mut members = Vec::new();
+            while toks.get(*i)?.tok != Tok::Close('}') {
+                let key = text(toks.get(*i)?);
+                *i += 2; // The key and its colon.
+                members.push((key, node(toks, c, i)?));
+                if toks.get(*i)?.tok == Tok::Comma {
+                    *i += 1;
+                }
+            }
+            *i += 1;
+            Some(Node::Object(members))
+        }
+        Tok::Open(_) => {
+            let mut items = Vec::new();
+            while toks.get(*i)?.tok != Tok::Close(']') {
+                items.push(node(toks, c, i)?);
+                if toks.get(*i)?.tok == Tok::Comma {
+                    *i += 1;
+                }
+            }
+            *i += 1;
+            Some(Node::Array(items))
+        }
+        _ => Some(Node::Leaf(text(t))),
+    }
+}
+
+/// Writes a value on one line, the keys of each object sorted.
+fn write_sorted(n: Node, out: &mut String) {
+    match n {
+        Node::Object(mut members) => {
+            // Stable: keys written twice keep their order.
+            members.sort_by(|a, b| a.0.cmp(&b.0));
+            out.push('{');
+            for (k, (key, value)) in members.into_iter().enumerate() {
+                if k > 0 {
+                    out.push(',');
+                }
+                out.push_str(&key);
+                out.push(':');
+                write_sorted(value, out);
+            }
+            out.push('}');
+        }
+        Node::Array(items) => {
+            out.push('[');
+            for (k, item) in items.into_iter().enumerate() {
+                if k > 0 {
+                    out.push(',');
+                }
+                write_sorted(item, out);
+            }
+            out.push(']');
+        }
+        Node::Leaf(text) => out.push_str(&text),
+    }
+}
+
+/// The text on one line, the keys of every object in alphabetical order
+/// (arrays keep theirs). None when it holds comments, which would have
+/// no place left; the first error if it is not JSON.
+pub fn sort_keys(text: &str, lenient: bool) -> Result<Option<String>, Problem> {
+    if let Some(e) = check(text, lenient)
+        .into_iter()
+        .find(|p| !p.fault.warning())
+    {
+        return Err(e);
+    }
+    let c: Vec<char> = text.chars().collect();
+    let (toks, _) = tokens(&c, lenient);
+    if toks
+        .iter()
+        .any(|t| matches!(t.tok, Tok::LineComment | Tok::BlockComment))
+    {
+        return Ok(None);
+    }
+    let toks: Vec<&Token> = toks.iter().collect();
+    let mut i = 0;
+    let mut out = String::with_capacity(text.len());
+    if let Some(n) = node(&toks, &c, &mut i) {
+        write_sorted(n, &mut out);
+    }
+    Ok(Some(out))
+}
+
 /// Whether a JSON text is crammed on too few lines to be read: worth
 /// formatting.
 pub fn crammed(text: &str) -> bool {
@@ -937,5 +1036,26 @@ mod tests {
         assert!(!crammed(&format(&long, "  ", false).unwrap()));
         assert!(!crammed("{\"a\": 1}"));
         assert!(!crammed(&"x".repeat(2000)));
+    }
+
+    #[test]
+    fn keys_are_sorted_at_every_depth() {
+        let text = r#"{"name": "Nora Petit", "age": 31, "tags": ["b", "a"], "address": {"zip": "75001", "city": "Paris",}}"#;
+        assert_eq!(
+            sort_keys(text, true).unwrap().as_deref(),
+            Some(
+                r#"{"address":{"city":"Paris","zip":"75001"},"age":31,"name":"Nora Petit","tags":["b","a"]}"#
+            )
+        );
+        assert_eq!(
+            sort_keys("[3, 1]", false).unwrap().as_deref(),
+            Some("[3,1]")
+        );
+        assert_eq!(
+            sort_keys("{\"b\": 1, // two\n\"a\": 2}", true).unwrap(),
+            None,
+            "comments"
+        );
+        assert!(sort_keys("{\"a\": }", false).is_err());
     }
 }

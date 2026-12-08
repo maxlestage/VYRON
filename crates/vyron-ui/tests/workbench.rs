@@ -9230,7 +9230,7 @@ fn a_link_to_the_lines_names_the_commit() {
     let head = git(&["rev-parse", "HEAD"]).unwrap();
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().open_path(dir.join("src/main.rs"));
-    h.run();
+    settle(&mut h);
     let said =
         |h: &Harness<'static, Workbench>| h.state().message().expect("a message").text.clone();
 
@@ -9261,4 +9261,39 @@ fn a_link_to_the_lines_names_the_commit() {
     let text = said(&h);
     assert!(text.contains("#L2-L3"), "{text}");
     assert!(text.contains("changed since"), "{text}");
+}
+
+#[test]
+fn the_keys_of_a_json_document_are_sorted() {
+    let dir = temp("json-sort");
+    let file = dir.join("person.json");
+    std::fs::write(
+        &file,
+        "{\n  \"name\": \"Nora Petit\",\n  \"email\": \"nora@example.com\",\n  \"address\": {\"zip\": \"75001\", \"city\": \"Paris\"}\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.state_mut().run(CommandId::JsonSortKeys);
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(
+        text,
+        "{\n  \"address\": {\n    \"city\": \"Paris\",\n    \"zip\": \"75001\"\n  },\n  \"email\": \"nora@example.com\",\n  \"name\": \"Nora Petit\"\n}\n"
+    );
+    h.state_mut().run(CommandId::JsonSortKeys);
+    h.run();
+    assert!(h.state().message().unwrap().text.contains("already"));
+    // Undone in one step.
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert!(
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .starts_with("{\n  \"name\"")
+    );
 }

@@ -63,6 +63,16 @@ fn lenient(doc: &Document) -> bool {
     doc.path.as_deref().is_some_and(json::with_comments)
 }
 
+/// One step of indentation of a document.
+fn unit(doc: &Document) -> String {
+    let indent = doc.buffer.indent;
+    if indent.insert_spaces {
+        " ".repeat(indent.tab_size.max(1))
+    } else {
+        "\t".to_owned()
+    }
+}
+
 /// The place after `n` characters that are not blanks, in a text.
 fn after_solid(text: &str, n: usize) -> usize {
     let mut seen = 0;
@@ -134,13 +144,7 @@ impl Workbench {
         let result = if minify {
             json::minify(&text, lenient)
         } else {
-            let indent = doc.buffer.indent;
-            let unit = if indent.insert_spaces {
-                " ".repeat(indent.tab_size.max(1))
-            } else {
-                "\t".to_owned()
-            };
-            json::format(&text, &unit, lenient)
+            json::format(&text, &unit(doc), lenient)
         };
         match result {
             Ok(new) if new == text => {
@@ -160,23 +164,74 @@ impl Workbench {
                 doc.buffer.set_caret(after_solid(&new, solid), false);
                 doc.view.scroll_to_caret = true;
             }
-            Err(p) if tell => {
-                let doc = &mut self.docs[index];
-                let line = doc
-                    .buffer
-                    .rope()
-                    .char_to_line(p.start.min(text.chars().count()))
-                    + 1;
-                doc.buffer.set_caret(p.start, false);
-                doc.view.scroll_to_caret = true;
-                let message = fault_text(t, &p);
-                self.say(
-                    Level::Warn,
-                    fill(t.json_error_at, &[&line.to_string(), &message]),
-                );
-            }
+            Err(p) if tell => self.json_say_error(index, &text, &p),
             Err(_) => {}
         }
+    }
+
+    /// Puts the caret on a fault of a JSON document and says what it is.
+    fn json_say_error(&mut self, index: usize, text: &str, p: &Problem) {
+        let t = self.strings();
+        let doc = &mut self.docs[index];
+        let line = doc
+            .buffer
+            .rope()
+            .char_to_line(p.start.min(text.chars().count()))
+            + 1;
+        doc.buffer.set_caret(p.start, false);
+        doc.view.scroll_to_caret = true;
+        let message = fault_text(t, p);
+        self.say(
+            Level::Warn,
+            fill(t.json_error_at, &[&line.to_string(), &message]),
+        );
+    }
+
+    /// Sorts the keys of every object of the active JSON document, in
+    /// alphabetical order; a document on several lines comes out
+    /// formatted, one on a line stays on a line.
+    pub(crate) fn json_sort_keys(&mut self) {
+        let t = self.strings();
+        let Some(index) = self
+            .active
+            .filter(|i| self.docs[*i].language == Language::Json)
+        else {
+            self.say(Level::Info, t.json_not_json.to_owned());
+            return;
+        };
+        let doc = &self.docs[index];
+        let text = doc.buffer.rope().to_string();
+        let lenient = lenient(doc);
+        let compact = match json::sort_keys(&text, lenient) {
+            Ok(Some(c)) => c,
+            Ok(None) => {
+                self.say(Level::Info, t.json_sort_comments.to_owned());
+                return;
+            }
+            Err(p) => {
+                self.json_say_error(index, &text, &p);
+                return;
+            }
+        };
+        let new = if text.trim().contains('\n') {
+            json::format(&compact, &unit(doc), lenient).unwrap_or(compact)
+        } else if text.ends_with('\n') {
+            compact + "\n"
+        } else {
+            compact
+        };
+        if new == text {
+            self.say(Level::Info, t.json_sort_already.to_owned());
+            return;
+        }
+        let doc = &mut self.docs[index];
+        let line = doc.buffer.caret_position().0;
+        doc.buffer.set_text(&new);
+        let rope = doc.buffer.rope();
+        let at = rope.line_to_char(line.min(rope.len_lines().saturating_sub(1)));
+        doc.buffer.set_caret(at, false);
+        doc.view.scroll_to_caret = true;
+        self.say(Level::Info, t.json_sorted.to_owned());
     }
 
     /// Copies the path of the value under the caret.
