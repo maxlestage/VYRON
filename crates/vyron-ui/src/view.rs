@@ -210,6 +210,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     let ctx = ui.ctx().clone();
     comfort(wb, &ctx, t, &colors);
     palette(wb, &ctx, t, &colors);
+    crate::tab_switcher::show(wb, &ctx, &colors);
     preferences(wb, &ctx, t, &colors);
     about(wb, &ctx, t, &colors);
     confirm(wb, &ctx, t);

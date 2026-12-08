@@ -379,6 +379,8 @@ pub struct Workbench {
     pub(crate) file_clip: Option<crate::files::FileClip>,
     /// The explorer at the keyboard: its row, its rows.
     pub(crate) explorer_keys: crate::explorer_keys::ExplorerKeys,
+    /// `Ctrl+Tab`: the tabs in the order they were used.
+    pub(crate) tab_switcher: crate::tab_switcher::TabSwitcher,
     /// What is about to go to the trash, once confirmed.
     pub(crate) trashing: Option<PathBuf>,
     /// The tasks of the project.
@@ -554,6 +556,7 @@ impl Workbench {
             naming: None,
             file_clip: None,
             explorer_keys: Default::default(),
+            tab_switcher: Default::default(),
             trashing: None,
             tasks: Default::default(),
             lsp: Default::default(),
@@ -2536,16 +2539,22 @@ impl Workbench {
             {
                 continue;
             }
-            if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
-                ctx.input_mut(|i| drop_alt_text(i, &shortcut));
-                self.queue.push(command);
-            } else if by_place(shortcut.logical_key)
-                && ctx.input_mut(|i| consume_physical(i, &shortcut))
+            // A sign changes with Shift (`[` becomes `{`) and is not on
+            // the same key on every keyboard (AZERTY): its place is enough.
+            let hit = ctx.input_mut(|i| i.consume_shortcut(&shortcut))
+                || (by_place(shortcut.logical_key)
+                    && ctx.input_mut(|i| consume_physical(i, &shortcut)));
+            if !hit {
+                continue;
+            }
+            ctx.input_mut(|i| drop_alt_text(i, &shortcut));
+            let m = shortcut.modifiers;
+            if matches!(command, CommandId::NextTab | CommandId::PreviousTab)
+                && (m.ctrl || m.command || m.alt || m.mac_cmd)
             {
-                // A sign changes with Shift (`[` becomes `{`) and is not on
-                // the same key on every keyboard (AZERTY): its place is
-                // enough.
-                ctx.input_mut(|i| drop_alt_text(i, &shortcut));
+                // Held, the keys show the tabs by use (`Ctrl+Tab`).
+                self.step_tabs(command == CommandId::NextTab);
+            } else {
                 self.queue.push(command);
             }
         }

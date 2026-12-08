@@ -1356,3 +1356,9 @@ test "compact folders are in the news, in three languages"
   assert(client.get("/en/").body.contains("Compact folders") "English")
   assert(client.get("/es/").body.contains("Carpetas compactas") "Spanish")
 end
+
+test "tabs by use are in the news, in three languages"
+  assert(client.get("/").body.contains("Onglets par usage") "French")
+  assert(client.get("/en/").body.contains("Tabs by use") "English")
+  assert(client.get("/es/").body.contains("Pestañas por uso") "Spanish")
+end

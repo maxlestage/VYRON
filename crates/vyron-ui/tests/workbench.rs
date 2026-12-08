@@ -8121,3 +8121,64 @@ fn single_folders_share_one_row_of_the_explorer() {
     h.get_by_label("▾ main");
     h.get_by_label("▾ java");
 }
+
+#[test]
+fn ctrl_tab_goes_through_the_tabs_by_use() {
+    let dir = temp("switcher");
+    for f in ["a.rs", "b.rs", "c.rs"] {
+        std::fs::write(dir.join(f), format!("// {f}\n")).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    for f in ["a.rs", "b.rs", "c.rs"] {
+        h.state_mut().open_path(dir.join(f));
+        settle(&mut h);
+    }
+    let active = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().title();
+    assert_eq!(active(&h), "c.rs");
+    // A quick Ctrl+Tab: back to the tab used before, and again to this one.
+    h.key_press_modifiers(Modifiers::CTRL, Key::Tab);
+    h.run();
+    assert_eq!(active(&h), "b.rs");
+    assert!(!h.state().tab_switcher_open());
+    h.key_press_modifiers(Modifiers::CTRL, Key::Tab);
+    h.run();
+    assert_eq!(active(&h), "c.rs");
+    // Held: the list, the last used first; each Tab one further.
+    let tab = |h: &mut Harness<'static, Workbench>, key| {
+        for pressed in [true, false] {
+            h.event(Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::CTRL,
+            });
+        }
+        h.run();
+    };
+    h.event(Event::ModifiersChanged(Modifiers::CTRL));
+    tab(&mut h, Key::Tab);
+    assert!(h.state().tab_switcher_open());
+    h.get_by_label("Recent tabs");
+    assert_eq!(
+        active(&h),
+        "c.rs",
+        "nothing changes while the keys are held"
+    );
+    tab(&mut h, Key::Tab);
+    // Let go: the one picked, a.rs (c, b, then a).
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run();
+    assert!(!h.state().tab_switcher_open());
+    assert_eq!(active(&h), "a.rs");
+    // Escape leaves things as they were.
+    h.event(Event::ModifiersChanged(Modifiers::CTRL));
+    tab(&mut h, Key::Tab);
+    tab(&mut h, Key::Escape);
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    h.run();
+    assert!(!h.state().tab_switcher_open());
+    assert_eq!(active(&h), "a.rs");
+}
