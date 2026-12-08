@@ -1250,3 +1250,9 @@ test "cursor undo is in the news, in three languages"
   assert(client.get("/en/").body.contains("Cursor undo") "English")
   assert(client.get("/es/").body.contains("Deshacer un movimiento del cursor") "Spanish")
 end
+
+test "drag and drop of text is in the news, in three languages"
+  assert(client.get("/").body.contains("Glisser-déposer du texte") "French")
+  assert(client.get("/en/").body.contains("Drag and drop text") "English")
+  assert(client.get("/es/").body.contains("Arrastrar y soltar texto") "Spanish")
+end

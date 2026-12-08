@@ -958,10 +958,22 @@ pub fn show(
                     doc.view.drag = Drag::Caret;
                     doc.buffer.toggle_caret(at);
                 } else {
-                    doc.view.drag = Drag::Text;
-                    doc.buffer.set_caret(at, shift);
-                    if ui.input(|i| i.modifiers.command) && !shift {
-                        output.go_to = Some(at);
+                    let selected = doc.buffer.selection().range();
+                    let command = ui.input(|i| i.modifiers.command);
+                    if !shift
+                        && !command
+                        && doc.buffer.caret_count() == 1
+                        && selected.start < at
+                        && at < selected.end
+                    {
+                        // In the selection: it may be carried elsewhere.
+                        doc.view.drag = Drag::Move(selected.start, selected.end);
+                    } else {
+                        doc.view.drag = Drag::Text;
+                        doc.buffer.set_caret(at, shift);
+                        if command && !shift {
+                            output.go_to = Some(at);
+                        }
                     }
                 }
                 response.request_focus();
@@ -976,10 +988,40 @@ pub fn show(
                             .select_columns((line, column), (line_at(pos.y), column_at(pos)));
                     }
                     Drag::Caret => {}
+                    Drag::Move(..) => {
+                        doc.view.drop_at = Some(position_at(ui, doc, pos));
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    }
                 }
-                doc.view.scroll_to_caret = true;
+                doc.view.scroll_to_caret = !matches!(doc.view.drag, Drag::Move(..));
             }
             doc.view.last_activity = ui.input(|i| i.time);
+        }
+        if let Drag::Move(from, to) = doc.view.drag {
+            if response.drag_stopped() {
+                // Let go: the text goes there; Ctrl (Option) copies it.
+                let copy = ui.input(|i| {
+                    if cfg!(target_os = "macos") {
+                        i.modifiers.alt
+                    } else {
+                        i.modifiers.ctrl
+                    }
+                });
+                if let Some(at) = doc.view.drop_at.take()
+                    && doc.buffer.move_text(from..to, at, copy)
+                {
+                    output.changed = true;
+                }
+                doc.view.drag = Drag::Text;
+            } else if response.clicked() {
+                // A click in the selection, without a drag: the caret.
+                if let Some(pos) = response.interact_pointer_pos() {
+                    let at = position_at(ui, doc, pos);
+                    doc.buffer.set_caret(at, false);
+                }
+                doc.view.drop_at = None;
+                doc.view.drag = Drag::Text;
+            }
         }
         if response.clicked() {
             response.request_focus();
@@ -1728,6 +1770,17 @@ pub fn show(
                 let at = laid.pos(caret_col);
                 let (x, y) = (origin.x + at.x, y + at.y);
                 caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
+            }
+            // Where the text dragged would go.
+            if let (Some(drop), Drag::Move(..)) = (doc.view.drop_at, doc.view.drag)
+                && (start..=end).contains(&drop)
+            {
+                let at = laid.pos(drop - start);
+                let (x, y) = (origin.x + at.x, y + at.y);
+                painter.line_segment(
+                    [pos2(x, y + 1.0), pos2(x, y + row - 1.0)],
+                    Stroke::new(2.0, colors.accent),
+                );
             }
         }
 

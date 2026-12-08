@@ -34,6 +34,8 @@ pub struct View {
     pub found_current: Option<usize>,
     /// The part of the text the search keeps to, when it is in a selection.
     pub found_scope: Option<std::ops::Range<usize>>,
+    /// Where the text dragged would go, while it is dragged.
+    pub drop_at: Option<usize>,
     /// Where the carets were, to go back there.
     pub carets: crate::caret_history::CaretHistory,
     /// What a drag of the mouse does, from the press that started it.
@@ -95,6 +97,9 @@ pub enum Drag {
     Column(usize, usize),
     /// Alt: a caret was added or taken away; the drag does nothing more.
     Caret,
+    /// Pressed in the selection (from, to): the drag carries its text
+    /// where it is let go; with Ctrl (Option on macOS) a copy.
+    Move(usize, usize),
 }
 
 /// An open document.

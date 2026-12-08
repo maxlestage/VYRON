@@ -1135,6 +1135,42 @@ impl Buffer {
         self.next_version += 1;
     }
 
+    /// Moves the text of `range` to `to`, or copies it there, as one step:
+    /// a selection dragged with the mouse. The text is selected at its new
+    /// place. Nothing happens when `to` is inside the range (or at its
+    /// edges, for a move); returns whether the text changed.
+    pub fn move_text(&mut self, range: Range<usize>, to: usize, copy: bool) -> bool {
+        let len = self.rope.len_chars();
+        let end = range.end.min(len);
+        let start = range.start.min(end);
+        let to = to.min(len);
+        if start == end || start < to && to < end || !copy && (to == start || to == end) {
+            return false;
+        }
+        let text = self.rope.slice(start, end);
+        let n = end - start;
+        self.extra.clear();
+        self.remember(Kind::Other);
+        let at = if copy {
+            self.rope.insert(to, &text);
+            to
+        } else if to > end {
+            self.rope.insert(to, &text);
+            self.rope.remove(start, end);
+            to - n
+        } else {
+            self.rope.remove(start, end);
+            self.rope.insert(to, &text);
+            to
+        };
+        self.selection = Selection {
+            anchor: at,
+            head: at + n,
+        };
+        self.preferred_column = None;
+        true
+    }
+
     /// Replaces a range, as typing does (a completion that was accepted),
     /// and puts the caret `caret` characters into the new text.
     pub fn replace_with_caret(&mut self, range: Range<usize>, text: &str, caret: usize) {
@@ -2244,6 +2280,26 @@ fn recase_names(text: &str, join: fn(&[String]) -> String) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_dragged_moves_or_copies_in_one_step() {
+        let mut b = Buffer::new("one two three");
+        assert!(b.move_text(4..8, 13, false));
+        assert_eq!(b.text(), "one threetwo ");
+        assert_eq!(b.selection().range(), 9..13);
+        b.undo();
+        assert_eq!(b.text(), "one two three");
+        assert!(b.move_text(8..13, 0, false));
+        assert_eq!(b.text(), "threeone two ");
+        assert_eq!(b.selection().range(), 0..5);
+        b.undo();
+        assert!(b.move_text(0..3, 3, true));
+        assert_eq!(b.text(), "oneone two three");
+        b.undo();
+        assert!(!b.move_text(0..7, 3, false));
+        assert!(!b.move_text(0..3, 3, false));
+        assert_eq!(b.text(), "one two three");
+    }
 
     #[test]
     fn a_value_retouched_is_one_step() {
