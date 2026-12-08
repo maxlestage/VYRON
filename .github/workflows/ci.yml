@@ -95,29 +95,43 @@ jobs:
           - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu, exe: vyron }
           - { name: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, exe: vyron }
           - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, exe: vyron.exe }
-          - { name: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, exe: vyron }
-          - { name: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin, exe: vyron }
+          # Both macOS builds on one machine: macOS runners are the scarcest,
+          # and one waits less in the queue than two.
+          - { name: macos, os: macos-latest, target: aarch64-apple-darwin, exe: vyron, package: macos-arm64, target2: x86_64-apple-darwin, package2: macos-x86_64 }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - name: Rust
         shell: bash
-        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+        run: rustup toolchain install && rustup target add ${{ matrix.target }} ${{ matrix.target2 }}
       - uses: Swatinem/rust-cache@v2.9.3
         with:
-          key: ${{ matrix.target }}
+          key: ${{ matrix.name }}
       - name: Build
         shell: bash
-        run: cargo build --release --locked -p vyron-app --target ${{ matrix.target }}
+        run: |
+          targets="--target ${{ matrix.target }}"
+          if [ -n "${{ matrix.target2 }}" ]; then targets="$targets --target ${{ matrix.target2 }}"; fi
+          cargo build --release --locked -p vyron-app $targets
       - name: Package
         shell: bash
         run: |
-          mkdir -p "dist/vyron-${{ matrix.name }}"
-          cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" README.md LICENSE crates/vyron-ui/fonts/SymbolsNerdFont-LICENSE crates/vyron-ui/fonts/Inter-LICENSE.txt crates/vyron-ui/fonts/JetBrainsMono-LICENSE.txt "dist/vyron-${{ matrix.name }}/"
+          pack() {
+            mkdir -p "dist/vyron-$2"
+            cp "target/$1/release/${{ matrix.exe }}" README.md LICENSE crates/vyron-ui/fonts/SymbolsNerdFont-LICENSE crates/vyron-ui/fonts/Inter-LICENSE.txt crates/vyron-ui/fonts/JetBrainsMono-LICENSE.txt "dist/vyron-$2/"
+          }
+          pack "${{ matrix.target }}" "${{ matrix.package || matrix.name }}"
+          if [ -n "${{ matrix.target2 }}" ]; then pack "${{ matrix.target2 }}" "${{ matrix.package2 }}"; fi
       - uses: actions/upload-artifact@v7
         with:
-          name: vyron-${{ matrix.name }}
-          path: dist/vyron-${{ matrix.name }}
+          name: vyron-${{ matrix.package || matrix.name }}
+          path: dist/vyron-${{ matrix.package || matrix.name }}
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: matrix.package2
+        with:
+          name: vyron-${{ matrix.package2 }}
+          path: dist/vyron-${{ matrix.package2 }}
           retention-days: 30
 
   merge:
