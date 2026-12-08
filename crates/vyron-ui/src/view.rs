@@ -5712,6 +5712,14 @@ fn settings_rows(
     rows.row(
         ui,
         C::Files,
+        t.l_hot_exit,
+        t.d_hot_exit,
+        "files.hot_exit",
+        |ui| toggle(ui, &mut d.files.hot_exit, colors, t.l_hot_exit),
+    );
+    rows.row(
+        ui,
+        C::Files,
         t.trim_whitespace,
         t.d_trim,
         "files.trim_trailing_whitespace",

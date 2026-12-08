@@ -374,6 +374,12 @@ pub struct Strings {
     pub d_format_on_save: &'static str,
     /// What it does.
     pub d_restore_session: &'static str,
+    /// Name of the setting: quitting keeps the unsaved changes.
+    pub l_hot_exit: &'static str,
+    /// Description of the setting: quitting keeps the unsaved changes.
+    pub d_hot_exit: &'static str,
+    /// Said at launch; {} is how many documents with unsaved changes came back.
+    pub hot_exit_restored: &'static str,
     /// Its description.
     pub d_inline_problems: &'static str,
     /// Settings: completion from the words of the open files.
@@ -6026,6 +6032,9 @@ pub static FR: Strings = Strings {
     l_format_on_save: "Mettre en forme à l'enregistrement",
     d_format_on_save: "Avant d'enregistrer, le serveur de langage met le fichier en forme (rustfmt, gofmt, Prettier…). Sans serveur prêt, ou s'il ne répond pas dans les deux secondes, le fichier est enregistré tel quel.",
     d_restore_session: "Au lancement, rouvre le dernier dossier et ses fichiers, avec le curseur là où il était. Chaque dossier récent retrouve aussi ses onglets.",
+    l_hot_exit: "Garder les modifications non enregistrées",
+    d_hot_exit: "En quittant, les documents modifiés et non enregistrés (les nouveaux aussi) sont mis de côté sans question, et reviennent tels quels, toujours non enregistrés, au lancement suivant. Désactivé : VYRON demande s'il faut enregistrer.",
+    hot_exit_restored: "Modifications non enregistrées retrouvées : {} document(s).",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
     l_word_suggestions: "Mots des fichiers ouverts",
     d_word_suggestions: "Sans serveur de langage pour compléter, les mots des fichiers ouverts sont proposés pendant la frappe, les plus proches du curseur d'abord.",
@@ -9146,6 +9155,9 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     l_format_on_save: "Format on save",
     d_format_on_save: "Before saving, the language server formats the file (rustfmt, gofmt, Prettier…). With no server ready, or if it does not answer within two seconds, the file is saved as it is.",
     d_restore_session: "At launch, opens the last folder and its files again, with the caret where it was. Each recent folder also finds its tabs again.",
+    l_hot_exit: "Keep unsaved changes",
+    d_hot_exit: "When quitting, documents with unsaved changes (new ones too) are put aside without a question, and come back as they were, still unsaved, at the next launch. Turned off: VYRON asks whether to save.",
+    hot_exit_restored: "Unsaved changes found again: {} document(s).",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
     l_word_suggestions: "Words of the open files",
     d_word_suggestions: "Without a language server to complete, the words of the open files are offered as you type, the closest to the caret first.",
@@ -12266,6 +12278,9 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     l_format_on_save: "Formatear al guardar",
     d_format_on_save: "Antes de guardar, el servidor de lenguaje formatea el archivo (rustfmt, gofmt, Prettier…). Sin servidor listo, o si no responde en dos segundos, el archivo se guarda tal cual.",
     d_restore_session: "Al iniciar, vuelve a abrir la última carpeta y sus archivos, con el cursor donde estaba. Cada carpeta reciente recupera también sus pestañas.",
+    l_hot_exit: "Conservar los cambios sin guardar",
+    d_hot_exit: "Al salir, los documentos con cambios sin guardar (también los nuevos) se apartan sin preguntar, y vuelven tal cual, todavía sin guardar, en el siguiente inicio. Desactivado: VYRON pregunta si hay que guardar.",
+    hot_exit_restored: "Cambios sin guardar recuperados: {} documento(s).",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",
     l_word_suggestions: "Palabras de los archivos abiertos",
     d_word_suggestions: "Sin servidor de lenguaje que complete, se proponen las palabras de los archivos abiertos mientras escribes, primero las más cercanas al cursor.",

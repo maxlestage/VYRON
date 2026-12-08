@@ -1344,3 +1344,9 @@ test "the explorer at the keyboard is in the news, in three languages"
   assert(client.get("/en/").body.contains("The explorer at the keyboard") "English")
   assert(client.get("/es/").body.contains("El explorador con el teclado") "Spanish")
 end
+
+test "quitting without losing anything is in the news, in three languages"
+  assert(client.get("/").body.contains("Quitter sans rien perdre") "French")
+  assert(client.get("/en/").body.contains("Quit without losing anything") "English")
+  assert(client.get("/es/").body.contains("Salir sin perder nada") "Spanish")
+end

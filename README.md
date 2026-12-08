@@ -186,6 +186,7 @@ A language server reads your code like the compiler does. VYRON starts one for e
 - **Code actions** (`Ctrl+.`): what the server offers at the caret or for the selection, the fixes of the problems there first: import a name, add a missing `;`, extract a function, organize imports… Its changes are applied, as one step to undo in each file.
 - **Back and forward** (`Alt+←`, `Alt+→`; `Ctrl+-`, `Ctrl+Shift+-` on macOS; or the side buttons of the mouse): after a definition, a symbol, a line, another file, a click further down, back to where the caret was. Typing is not a jump.
 - **Last edit location** (`Ctrl+Shift+Backspace`, *Edit* menu): back to where the text was last changed, in whatever file, the caret at its place; again, to the change before, and so on (changes a few lines apart count as one place). A new change starts again from the latest; `Alt+←` comes back to where you were.
+- **Quit without losing anything**: closing VYRON with unsaved changes no longer asks anything. The documents changed, new ones without a file too, are put aside (`unsaved.json`, next to the state of VYRON, never in your files) and come back at the next launch exactly as they were, caret included, still marked unsaved: save them, or not, when you choose. *Keep unsaved changes*, in the preferences (Files), turns it off, and the question comes back.
 - When the server of a language is not installed, the status bar says so; a click shows what to install, with the command to copy or to run right away in the terminal.
 
 ### JSON, with no server

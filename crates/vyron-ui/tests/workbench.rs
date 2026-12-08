@@ -8016,3 +8016,70 @@ fn the_explorer_works_at_the_keyboard() {
         "x# Demo\n"
     );
 }
+
+#[test]
+fn quitting_keeps_the_unsaved_changes_for_the_next_launch() {
+    let config = temp("hotexit-config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = temp("hotexit");
+    let notes = std::fs::canonicalize({
+        std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
+        dir.join("notes.md")
+    })
+    .unwrap();
+
+    let mut h = harness(with_paths(), vec![]);
+    h.state_mut().open_path(notes.clone());
+    settle(&mut h);
+    h.key_press(Key::End);
+    h.event(Event::Text(" (draft)".into()));
+    h.run();
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("to do".into()));
+    h.run();
+    // No question: kept aside, and the file itself is untouched.
+    h.state_mut().quit();
+    h.run();
+    assert!(h.state().is_closing());
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "# Notes\n");
+    drop(h);
+
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    let docs: Vec<(String, String, bool)> = h
+        .state()
+        .documents()
+        .iter()
+        .map(|d| (d.title(), d.buffer.text(), d.is_dirty()))
+        .collect();
+    assert!(
+        docs.contains(&("notes.md".into(), "# Notes (draft)\n".into(), true)),
+        "{docs:?}"
+    );
+    assert!(
+        docs.iter()
+            .any(|(_, text, dirty)| text == "to do" && *dirty),
+        "{docs:?}"
+    );
+    drop(h);
+
+    // Read once: the launch after, the file is as on the disk.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert!(h.state().documents().iter().all(|d| !d.is_dirty()));
+
+    // Turned off: the question again.
+    h.state_mut().change_settings(|s| s.files.hot_exit = false);
+    h.state_mut().open_path(notes.clone());
+    settle(&mut h);
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.state_mut().quit();
+    h.run();
+    assert!(!h.state().is_closing());
+}

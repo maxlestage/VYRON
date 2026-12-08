@@ -269,6 +269,9 @@ pub struct FileSettings {
     pub editorconfig: bool,
     /// Opens again, at launch, the folder and the files left open.
     pub restore_session: bool,
+    /// Quitting keeps the changes not saved, of new documents too, and
+    /// gives them back at the next launch, without asking.
+    pub hot_exit: bool,
     /// Saves the files without being asked.
     pub auto_save: AutoSave,
     /// How long after the last change, with `after_delay`, in milliseconds.
@@ -296,6 +299,7 @@ impl Default for FileSettings {
             trim_trailing_whitespace: false,
             editorconfig: true,
             restore_session: true,
+            hot_exit: true,
             auto_save: AutoSave::Off,
             auto_save_delay_ms: 1000,
             local_history: true,

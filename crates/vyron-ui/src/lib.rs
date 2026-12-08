@@ -45,6 +45,7 @@ pub mod guardian;
 pub mod guide;
 pub mod hex_view;
 pub mod highlight;
+mod hot_exit;
 pub mod hotspots;
 pub mod http;
 pub mod icons;

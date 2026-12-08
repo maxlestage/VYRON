@@ -5,7 +5,7 @@ use crate::document::Document;
 use crate::keys::Keymap;
 use crate::look;
 use crate::palette::PaletteState;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::i18n::fill;
@@ -193,8 +193,10 @@ pub struct Workbench {
     pub(crate) docs: Vec<Document>,
     pub(crate) active: Option<usize>,
     next_id: u64,
-    untitled: usize,
+    pub(crate) untitled: usize,
     pub(crate) opening: HashSet<PathBuf>,
+    /// Texts kept aside at the last quit, waiting for their file to be read.
+    pub(crate) unsaved: HashMap<PathBuf, crate::hot_exit::Backup>,
     /// The file being opened in a preview tab.
     pub(crate) preview_wanted: Option<PathBuf>,
     /// The list of a folder open under the breadcrumbs.
@@ -448,6 +450,7 @@ impl Workbench {
             active: None,
             next_id: 1,
             untitled: 0,
+            unsaved: HashMap::new(),
             opening: HashSet::new(),
             preview_wanted: None,
             crumb_menu: None,
@@ -571,6 +574,7 @@ impl Workbench {
         for file in options.files {
             wb.open_path(file);
         }
+        wb.restore_unsaved();
         wb
     }
 
@@ -875,13 +879,13 @@ impl Workbench {
 
     // ── Documents ───────────────────────────────────────────────────────
 
-    fn new_id(&mut self) -> u64 {
+    pub(crate) fn new_id(&mut self) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         id
     }
 
-    fn indent(&self) -> Indent {
+    pub(crate) fn indent(&self) -> Indent {
         Indent {
             tab_size: self.settings.editor.tab_size,
             insert_spaces: self.settings.editor.insert_spaces,
@@ -1284,7 +1288,7 @@ impl Workbench {
     pub fn quit(&mut self) {
         if self.nvim_quit_first() {
             // Neovim asks about its buffers, then VYRON goes on.
-        } else if self.dirty_count() > 0 {
+        } else if self.dirty_count() > 0 && !self.keep_unsaved() {
             self.confirm = Some(Confirm::Quit);
         } else {
             self.closing = true;
@@ -1429,6 +1433,7 @@ impl Workbench {
                         if let Some(i) = self.index_of(id) {
                             self.activate(i);
                         }
+                        self.unsaved_read(&path);
                         self.restored(Some(&path));
                         self.apply_goto();
                         self.git_refresh();
@@ -2388,7 +2393,7 @@ impl Workbench {
             if self.nvim_quit_first() {
                 // As in Neovide: Neovim asks about its unsaved buffers first.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            } else if self.dirty_count() > 0 {
+            } else if self.dirty_count() > 0 && !self.keep_unsaved() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.confirm = Some(Confirm::Quit);
             } else {
