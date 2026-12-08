@@ -574,6 +574,20 @@ pub struct Strings {
     pub term_tab_hint: &'static str,
     /// Menu of a terminal tab: close all the others.
     pub term_close_others: &'static str,
+    /// Tip of the button listing the shells, beside the one opening a terminal.
+    pub term_new_with: &'static str,
+    /// In the menu of the shells, when none was found.
+    pub term_no_shells: &'static str,
+    /// The shell of the system, in the choice of the default shell.
+    pub term_system_shell: &'static str,
+    /// Setting: the shell of new terminals.
+    pub l_term_shell: &'static str,
+    /// Description of the default shell.
+    pub d_term_shell: &'static str,
+    /// Setting: the arguments of the shell.
+    pub l_term_args: &'static str,
+    /// Description of the arguments of the shell.
+    pub d_term_args: &'static str,
     /// Button: empties the screen.
     pub term_clear: &'static str,
     /// Button: shows the help of the terminal.
@@ -6186,6 +6200,13 @@ pub static FR: Strings = Strings {
     term_rename_hint: "Nom du terminal (vide : celui du shell)",
     term_tab_hint: "Double clic pour le renommer, glisser pour le déplacer, clic droit pour plus",
     term_close_others: "Fermer les autres terminaux",
+    term_new_with: "Nouveau terminal avec un autre shell",
+    term_no_shells: "Aucun shell trouvé",
+    term_system_shell: "Celui du système",
+    l_term_shell: "Shell par défaut",
+    d_term_shell: "Le shell des nouveaux terminaux : un programme ou son chemin (zsh, /usr/bin/fish, pwsh.exe). Vide : celui du système. Le menu à côté du + du terminal en ouvre un avec un autre shell. Un projet ne peut pas le changer.",
+    l_term_args: "Arguments du shell",
+    d_term_args: "Ajoutés au lancement du shell, séparés par des espaces : -l pour un shell de connexion, par exemple.",
     term_clear: "Effacer l'écran et l'historique",
     term_help_button: "Comment utiliser le terminal",
     term_help_title: "Le terminal en bref",
@@ -9327,6 +9348,13 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     term_rename_hint: "Name of the terminal (empty: the shell's)",
     term_tab_hint: "Double click to rename it, drag to move it, right click for more",
     term_close_others: "Close the Other Terminals",
+    term_new_with: "New terminal with another shell",
+    term_no_shells: "No shell found",
+    term_system_shell: "The system's",
+    l_term_shell: "Default Shell",
+    d_term_shell: "The shell of new terminals: a program or its path (zsh, /usr/bin/fish, pwsh.exe). Empty: the system's. The menu beside the + of the terminal opens one with another shell. A project cannot change it.",
+    l_term_args: "Shell Arguments",
+    d_term_args: "Added when the shell starts, separated by spaces: -l for a login shell, for instance.",
     term_clear: "Clear the screen and the history",
     term_help_button: "How to use the terminal",
     term_help_title: "The terminal in short",
@@ -12468,6 +12496,13 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     term_rename_hint: "Nombre del terminal (vacío: el del shell)",
     term_tab_hint: "Doble clic para cambiarle el nombre, arrastra para moverlo, clic derecho para más",
     term_close_others: "Cerrar los demás terminales",
+    term_new_with: "Nuevo terminal con otro shell",
+    term_no_shells: "No se encontró ningún shell",
+    term_system_shell: "El del sistema",
+    l_term_shell: "Shell por defecto",
+    d_term_shell: "El shell de los nuevos terminales: un programa o su ruta (zsh, /usr/bin/fish, pwsh.exe). Vacío: el del sistema. El menú junto al + del terminal abre uno con otro shell. Un proyecto no puede cambiarlo.",
+    l_term_args: "Argumentos del shell",
+    d_term_args: "Añadidos al arrancar el shell, separados por espacios: -l para un shell de inicio de sesión, por ejemplo.",
     term_clear: "Borrar la pantalla y el historial",
     term_help_button: "Cómo usar el terminal",
     term_help_title: "El terminal en breve",

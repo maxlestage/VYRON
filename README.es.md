@@ -137,6 +137,7 @@ VYRON es su propio editor: no necesita ningún otro programa ni importa nada de 
 - **`Ctrl+clic`** en `src/main.rs:12:5` en la salida de un compilador abre el archivo en esa línea; en una dirección, el navegador.
 - **Pestañas a tu gusto**: un doble clic en una pestaña de terminal le pone nombre (`servidor`, `logs`…; un nombre vacío devuelve el del programa), arrastrarla la mueve, un clic derecho ofrece *Cambiar el nombre*, *Cerrar* y *Cerrar los demás terminales*.
 - **Dividir** (`Ctrl+Mayús+5`, o el botón de la cabecera del panel): un segundo shell al lado del primero, en la misma carpeta, cada uno al ancho de su mitad. Un clic en un lado le da el teclado; el otro sigue a la vista, algo atenuado. Otra vez, y los dos vuelven a ser pestañas.
+- **Tu shell, u otro**: la flecha junto al `+` lista los shells instalados (bash, zsh, fish, Nushell, PowerShell, Símbolo del sistema, Git Bash, WSL…) y abre un terminal con el elegido; *Shell por defecto*, en el mismo menú o en las preferencias (Terminal, `terminal.shell` y `terminal.args`), fija el de los nuevos terminales.
 - *Ejecutar la selección en el terminal* envía las líneas elegidas en el editor. Cuando el shell termina, `Intro` inicia otro. El botón `?` lo resume todo.
 
 ### Las tareas
@@ -377,7 +378,7 @@ A la derecha, un **minimapa** muestra todo el archivo con el nombre de sus secci
 
 ### Los ajustes
 
-Las *Preferencias* (`Ctrl+,`) tienen partes (apariencia, editor, archivos, explorador, confort, disposición, atajos) y una búsqueda, y cada ajuste muestra su clave. Todo está también en `settings.toml`, que solo guarda lo que difiere de los valores por defecto; un proyecto puede tener los suyos en `.vyron/settings.toml`.
+Las *Preferencias* (`Ctrl+,`) tienen partes (apariencia, editor, archivos, explorador, terminal, confort, disposición, atajos) y una búsqueda, y cada ajuste muestra su clave. Todo está también en `settings.toml`, que solo guarda lo que difiere de los valores por defecto; un proyecto puede tener los suyos en `.vyron/settings.toml`. Un proyecto nunca elige los programas que VYRON arranca, ni adónde envía el código el asistente: su archivo no puede fijar ni el shell, ni el programa de Neovim, sus argumentos o su servidor, ni el asistente.
 
 - **Anidación de archivos** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` bajo `Cargo.toml`, `main.js` bajo `main.ts`, los README y licencias bajo `README.md`. Las reglas se editan en las preferencias (`explorer.file_nesting.patterns`).
 - **Carpetas compactas**: una carpeta que solo contiene una carpeta comparte su fila — `src / main / java` — y un clic las abre o las cierra todas; `explorer.compact_folders` lo desactiva.

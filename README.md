@@ -154,6 +154,7 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **`Ctrl+click`** on `src/main.rs:12:5` in the output of a compiler opens the file at that line; on an address, the browser.
 - **Tabs of their own**: a double click on a terminal tab names it (`server`, `logs`…; an empty name gives back the program's), a drag moves it, a right click offers *Rename*, *Close* and *Close the Other Terminals*.
 - **Split** (`Ctrl+Shift+5`, or the button in the head of the panel): a second shell beside the first, in the same folder, each at the width of its half. A click on a side gives it the keyboard; the other stays in sight, a little dimmed. Again, and the two go back into tabs.
+- **Your shell, or another**: the arrow beside `+` lists the shells installed (bash, zsh, fish, Nushell, PowerShell, Command Prompt, Git Bash, WSL…) and opens a terminal with the one chosen; *Default Shell*, in the same menu or the preferences (Terminal, `terminal.shell` and `terminal.args`), sets the one of new terminals.
 - *Run Selection in Terminal* sends the lines chosen in the editor. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
 
 ### Tasks
@@ -394,7 +395,7 @@ On the right, a **minimap** shows the whole file with the names of its sections 
 
 ### Settings
 
-*Preferences* (`Ctrl+,`) has parts (appearance, editor, files, explorer, comfort, layout, shortcuts) and a search, and every setting shows its key. Everything is also in `settings.toml`, which only keeps what differs from the defaults; a project can have its own in `.vyron/settings.toml`.
+*Preferences* (`Ctrl+,`) has parts (appearance, editor, files, explorer, terminal, comfort, layout, shortcuts) and a search, and every setting shows its key. Everything is also in `settings.toml`, which only keeps what differs from the defaults; a project can have its own in `.vyron/settings.toml`. A project never chooses the programs VYRON starts, nor where the assistant sends the code: its file cannot set the shell, the Neovim program, its arguments or server, nor the assistant.
 
 - **File nesting** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` under `Cargo.toml`, `main.js` under `main.ts`, the READMEs and licences under `README.md`. The rules can be edited in the preferences (`explorer.file_nesting.patterns`).
 - **Compact folders**: a folder that holds only a folder shares its row — `src / main / java` — and one click opens or closes them all; `explorer.compact_folders` turns it off.

@@ -22,6 +22,7 @@ use vyron_terminal::engine::term::cell::Flags;
 use vyron_terminal::engine::vte::ansi::{Color, CursorShape, Rgb};
 use vyron_terminal::keys::{self, Mods};
 use vyron_terminal::links::{self, Link};
+use vyron_terminal::shells::{self, Shell};
 use vyron_terminal::{Colors, Found, Notice, Search, Session, Size, Start};
 
 /// Lines kept above the screen.
@@ -50,6 +51,8 @@ pub(crate) struct Tab {
     pub task: Option<String>,
     /// The name it was given.
     pub label: Option<String>,
+    /// The shell it runs; the system's when none.
+    pub shell: Option<Shell>,
 }
 
 impl Tab {
@@ -63,6 +66,7 @@ impl Tab {
             pending: Vec::new(),
             task: None,
             label: None,
+            shell: None,
         }
     }
 
@@ -78,12 +82,33 @@ impl Tab {
         if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
             return t.clone();
         }
-        shell_name()
+        match &self.shell {
+            Some(shell) => shell.name.clone(),
+            None => shell_name(),
+        }
+    }
+
+    /// How to start its shell.
+    fn start(&self) -> Start {
+        Start {
+            directory: self.directory.clone(),
+            shell: self
+                .shell
+                .as_ref()
+                .map(|s| (s.program.clone(), s.args.clone())),
+            history: HISTORY,
+        }
     }
 
     fn exited(&self) -> Option<Option<i32>> {
         self.session.as_ref().and_then(Session::exited)
     }
+}
+
+/// The shells installed, looked for once.
+pub(crate) fn installed_shells() -> &'static [Shell] {
+    static FOUND: std::sync::OnceLock<Vec<Shell>> = std::sync::OnceLock::new();
+    FOUND.get_or_init(shells::installed)
 }
 
 fn shell_name() -> String {
@@ -242,13 +267,41 @@ impl Workbench {
         self.terminal_open(folder);
     }
 
+    /// The shell of new terminals, from the preferences; the system's when
+    /// none is set.
+    pub(crate) fn default_shell(&self) -> Option<Shell> {
+        let program = self.settings.terminal.shell.trim();
+        if program.is_empty() {
+            return None;
+        }
+        let known = installed_shells()
+            .iter()
+            .find(|s| s.program == program || shells::program_name(&s.program) == program);
+        Some(Shell {
+            name: known.map_or_else(|| shells::program_name(program), |s| s.name.clone()),
+            program: program.to_owned(),
+            args: self.settings.terminal.args.clone(),
+        })
+    }
+
+    /// Opens a terminal with another shell than the usual.
+    pub(crate) fn terminal_new_with(&mut self, shell: Shell) {
+        let folder = self.terminal_folder();
+        self.terminal_open(folder);
+        if let Some(tab) = self.terminal.tabs.last_mut() {
+            tab.shell = Some(shell);
+        }
+    }
+
     /// Opens another terminal in a folder.
     pub(crate) fn terminal_new_in(&mut self, folder: PathBuf) {
         self.terminal_open(Some(folder));
     }
 
     fn terminal_open(&mut self, folder: Option<PathBuf>) {
-        self.terminal.tabs.push(Tab::new(folder));
+        let mut tab = Tab::new(folder);
+        tab.shell = self.default_shell();
+        self.terminal.tabs.push(tab);
         self.terminal.active = self.terminal.tabs.len() - 1;
         self.terminal.closed = false;
         self.bottom = BottomView::Terminal;
@@ -262,6 +315,7 @@ impl Workbench {
     /// the terminal of its last run, if still there, is replaced.
     pub(crate) fn terminal_task(&mut self, title: String, command: String) {
         let mut tab = Tab::new(self.terminal_folder());
+        tab.shell = self.default_shell();
         tab.task = Some(title);
         tab.pending.push(command);
         let t = &mut self.terminal;
@@ -349,7 +403,11 @@ impl Workbench {
             .directory
             .clone()
             .or_else(|| self.terminal_folder());
+        let shell = self.terminal.tabs[beside].shell.clone();
         self.terminal_open(folder);
+        if let Some(tab) = self.terminal.tabs.last_mut() {
+            tab.shell = shell;
+        }
         self.terminal.split = Some(beside);
         self.terminal.shown = self.terminal.active;
     }
@@ -539,6 +597,15 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
             wb.terminal_clear();
         }
     }
+    let r = icon_button(
+        ui,
+        icons::CHEVRON_DOWN,
+        t.term_new_with,
+        16.0,
+        false,
+        colors,
+    );
+    shell_menu(wb, &r, t);
     if icon_button(ui, icons::ADD, t.term_new, 24.0, false, colors).clicked() {
         wb.terminal_new();
     }
@@ -664,6 +731,47 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     } else if let Some(i) = close {
         wb.terminal_close(i);
     }
+}
+
+/// The menu of the shells: a new terminal with one of them, and the one
+/// new terminals start with.
+fn shell_menu(wb: &mut Workbench, button: &egui::Response, t: &Strings) {
+    egui::Popup::menu(button).show(|ui| {
+        ui.set_min_width(200.0);
+        let default = wb.settings.terminal.shell.trim().to_owned();
+        let shells = installed_shells();
+        for shell in shells {
+            if ui.button(&shell.name).clicked() {
+                wb.terminal_new_with(shell.clone());
+                ui.close();
+            }
+        }
+        if shells.is_empty() {
+            ui.label(RichText::new(t.term_no_shells).weak());
+        }
+        ui.separator();
+        ui.menu_button(t.l_term_shell, |ui| {
+            let system = format!("{} ({})", t.term_system_shell, shell_name());
+            if ui.radio(default.is_empty(), system).clicked() {
+                wb.change_settings(|s| {
+                    s.terminal.shell.clear();
+                    s.terminal.args.clear();
+                });
+                ui.close();
+            }
+            for shell in shells {
+                let chosen = default == shell.program;
+                if ui.radio(chosen, &shell.name).clicked() {
+                    let shell = shell.clone();
+                    wb.change_settings(|s| {
+                        s.terminal.shell = shell.program;
+                        s.terminal.args = shell.args;
+                    });
+                    ui.close();
+                }
+            }
+        });
+    });
 }
 
 /// The field naming a terminal tab, in its place: `Enter` or a click
@@ -794,11 +902,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     let waker = wb.waker();
     let tab = &mut wb.terminal.tabs[wb.terminal.active];
     if tab.session.is_none() && tab.error.is_none() {
-        let start = Start {
-            directory: tab.directory.clone(),
-            shell: None,
-            history: HISTORY,
-        };
+        let start = tab.start();
         match Session::start(&start, grid, waker) {
             Ok(s) => tab.session = Some(s),
             Err(e) => tab.error = Some(e.to_string()),
@@ -973,11 +1077,7 @@ fn other_side(
         return;
     };
     if tab.session.is_none() && tab.error.is_none() {
-        let start = Start {
-            directory: tab.directory.clone(),
-            shell: None,
-            history: HISTORY,
-        };
+        let start = tab.start();
         match Session::start(&start, grid, waker) {
             Ok(s) => tab.session = Some(s),
             Err(e) => tab.error = Some(e.to_string()),

@@ -8296,3 +8296,21 @@ fn the_terminal_splits_in_two() {
     assert_eq!(h.state().terminal_beside(), None);
     assert_eq!(h.state().terminals().0.len(), 2);
 }
+
+#[test]
+#[cfg(unix)]
+fn new_terminals_start_the_shell_chosen() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.terminal.shell = "/bin/sh".into());
+    h.state_mut().run(CommandId::NewTerminal);
+    assert_eq!(h.state().terminals().0, ["sh"]);
+    // Split, the other side runs the same shell.
+    h.state_mut().run(CommandId::SplitTerminal);
+    assert_eq!(h.state().terminals().0, ["sh", "sh"]);
+    // Back to the system's.
+    h.state_mut().change_settings(|s| s.terminal.shell.clear());
+    h.state_mut().run(CommandId::NewTerminal);
+    h.run();
+    assert_eq!(h.state().terminals().0.len(), 3);
+}

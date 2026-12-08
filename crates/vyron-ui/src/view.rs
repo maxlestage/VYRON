@@ -31,6 +31,8 @@ pub enum Category {
     Files,
     /// The explorer and its file nesting.
     Explorer,
+    /// The terminal: its shell.
+    Terminal,
     /// Breaks and rest for the eyes.
     Comfort,
     /// The assistant.
@@ -44,12 +46,13 @@ pub enum Category {
 }
 
 impl Category {
-    const ALL: [Category; 10] = [
+    const ALL: [Category; 11] = [
         Category::Common,
         Category::Appearance,
         Category::Editor,
         Category::Files,
         Category::Explorer,
+        Category::Terminal,
         Category::Comfort,
         Category::Assistant,
         Category::Neovim,
@@ -64,6 +67,7 @@ impl Category {
             Category::Editor => icons::EDIT,
             Category::Files => icons::FILES,
             Category::Explorer => icons::LIST_TREE,
+            Category::Terminal => icons::TERMINAL,
             Category::Comfort => icons::COFFEE,
             Category::Assistant => icons::SPARKLE,
             Category::Neovim => icons::TERMINAL,
@@ -79,6 +83,7 @@ impl Category {
             Category::Editor => t.editor_section,
             Category::Files => t.files_section,
             Category::Explorer => t.explorer,
+            Category::Terminal => t.terminal,
             Category::Comfort => t.comfort_section,
             Category::Assistant => t.assistant_section,
             Category::Neovim => t.nvim_section,
@@ -5923,6 +5928,85 @@ fn settings_rows(
         ui.add_space(6.0);
     }
     let d = &mut prefs.draft;
+    // Terminal.
+    rows.row(
+        ui,
+        C::Terminal,
+        t.l_term_shell,
+        t.d_term_shell,
+        "terminal.shell",
+        |ui| {
+            ui.add(
+                TextEdit::singleline(&mut d.terminal.shell)
+                    .hint_text(t.term_system_shell)
+                    .desired_width(220.0)
+                    .font(egui::TextStyle::Monospace),
+            );
+            let shells = crate::terminal::installed_shells();
+            let current = shells
+                .iter()
+                .find(|s| s.program == d.terminal.shell.trim())
+                .map_or(t.term_system_shell, |s| s.name.as_str());
+            let current = if d.terminal.shell.trim().is_empty() {
+                t.term_system_shell
+            } else {
+                current
+            };
+            named(
+                egui::ComboBox::from_id_salt("vyron-terminal-shell")
+                    .selected_text(current)
+                    .show_ui(ui, |ui| {
+                        if ui
+                            .selectable_label(
+                                d.terminal.shell.trim().is_empty(),
+                                t.term_system_shell,
+                            )
+                            .clicked()
+                        {
+                            d.terminal.shell.clear();
+                            d.terminal.args.clear();
+                        }
+                        for shell in shells {
+                            let on = d.terminal.shell.trim() == shell.program;
+                            if ui.selectable_label(on, &shell.name).clicked() {
+                                d.terminal.shell = shell.program.clone();
+                                d.terminal.args = shell.args.clone();
+                            }
+                        }
+                    })
+                    .response,
+                t.l_term_shell,
+            );
+        },
+    );
+    rows.row(
+        ui,
+        C::Terminal,
+        t.l_term_args,
+        t.d_term_args,
+        "terminal.args",
+        |ui| {
+            // The text as typed: spaces between arguments stay while typing.
+            let id = Id::unique("vyron-terminal-args");
+            let mut text = ui
+                .data(|m| m.get_temp::<String>(id))
+                .filter(|t| {
+                    t.split_whitespace()
+                        .eq(d.terminal.args.iter().map(String::as_str))
+                })
+                .unwrap_or_else(|| d.terminal.args.join(" "));
+            let r = ui.add(
+                TextEdit::singleline(&mut text)
+                    .hint_text("-l")
+                    .desired_width(300.0)
+                    .font(egui::TextStyle::Monospace),
+            );
+            if r.changed() {
+                d.terminal.args = text.split_whitespace().map(String::from).collect();
+            }
+            ui.data_mut(|m| m.insert_temp(id, text));
+        },
+    );
     // Comfort.
     rows.row(
         ui,

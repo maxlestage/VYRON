@@ -9,6 +9,7 @@
 
 pub mod keys;
 pub mod links;
+pub mod shells;
 
 use std::borrow::Cow;
 use std::path::PathBuf;

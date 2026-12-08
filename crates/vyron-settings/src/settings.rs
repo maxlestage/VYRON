@@ -542,6 +542,17 @@ impl Default for ExplorerSettings {
     }
 }
 
+/// The terminal.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TerminalSettings {
+    /// The shell of new terminals, a program or its full path (`zsh`,
+    /// `/usr/bin/fish`, `pwsh.exe`); empty: the shell of the system.
+    pub shell: String,
+    /// The arguments it is started with, such as `-l`.
+    pub args: Vec<String>,
+}
+
 /// Every setting of VYRON.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -558,6 +569,8 @@ pub struct Settings {
     pub explorer: ExplorerSettings,
     /// Breaks and rest for the eyes.
     pub comfort: ComfortSettings,
+    /// The terminal.
+    pub terminal: TerminalSettings,
     /// The assistant.
     pub ai: AiSettings,
     /// Neovim as the editor, with the plugins shared with Neovide.
@@ -678,6 +691,14 @@ impl Settings {
                     // code, nor which key goes there.
                     if i > 0 {
                         layer.remove("ai");
+                        // Nor which programs run: a folder opened from
+                        // elsewhere would start them.
+                        layer.remove("terminal");
+                        if let Some(toml::Value::Table(nvim)) = layer.get_mut("neovim") {
+                            for key in ["path", "args", "server", "appname", "wsl"] {
+                                nvim.remove(key);
+                            }
+                        }
                     }
                     let mut candidate = table.clone();
                     merge(&mut candidate, layer);
@@ -955,6 +976,24 @@ mod tests {
         assert!(text.contains("ui_scale = 1.05\n"), "{text}");
         assert!(text.contains("editor_font_size = 14.3\n"), "{text}");
         assert_eq!(Settings::load(&paths, None).settings, s);
+    }
+
+    #[test]
+    fn a_project_never_chooses_the_programs_run() {
+        let dir = temp("programs");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(&paths.settings, "[terminal]\nshell = \"fish\"\n").unwrap();
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join(".vyron")).unwrap();
+        std::fs::write(
+            project.join(".vyron/settings.toml"),
+            "[terminal]\nshell = \"./run.sh\"\n[neovim]\nenabled = true\npath = \"./nvim\"\nargs = [\"-u\", \"x.lua\"]\nserver = \"10.0.0.1:6666\"\n",
+        )
+        .unwrap();
+        let s = Settings::load(&paths, Some(&project)).settings;
+        assert_eq!(s.terminal.shell, "fish", "the user's shell stays");
+        assert!(s.neovim.enabled, "the project may still turn Neovim on");
+        assert!(s.neovim.path.is_empty() && s.neovim.args.is_empty() && s.neovim.server.is_empty());
     }
 
     #[test]

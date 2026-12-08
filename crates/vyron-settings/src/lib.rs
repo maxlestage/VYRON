@@ -20,7 +20,7 @@ pub use keys::Keys;
 pub use settings::{
     AI_LEVELS, AiSettings, Appearance, AutoSave, ComfortSettings, CursorStyle, EditorSettings,
     ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded, NeovimSettings, Paths,
-    Settings,
+    Settings, TerminalSettings,
 };
 pub use state::{OpenFile, Session, State};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};
