@@ -2254,6 +2254,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         strings: Some(wb.strings()),
         font_size: settings.appearance.editor_font_size,
         line_numbers: settings.editor.line_numbers,
+        relative_numbers: settings.editor.relative_line_numbers,
         highlight_current_line: settings.editor.highlight_current_line,
         cursor_blink: settings.editor.cursor_blink,
         minimap: settings.editor.minimap,
@@ -4886,6 +4887,21 @@ fn settings_rows(
         t.d_line_numbers,
         "editor.line_numbers",
         |ui| toggle(ui, &mut d.editor.line_numbers, colors, t.line_numbers),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_relative_numbers,
+        t.d_relative_numbers,
+        "editor.relative_line_numbers",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.relative_line_numbers,
+                colors,
+                t.l_relative_numbers,
+            )
+        },
     );
     rows.row(
         ui,

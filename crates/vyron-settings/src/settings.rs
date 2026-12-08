@@ -91,6 +91,9 @@ pub struct EditorSettings {
     pub detect_indentation: bool,
     /// Line numbers in the gutter.
     pub line_numbers: bool,
+    /// The numbers count the lines from the caret's (its own keeps its
+    /// number): how many to go up or down.
+    pub relative_line_numbers: bool,
     /// A background on the line of the caret.
     pub highlight_current_line: bool,
     /// Whether the caret blinks.
@@ -168,6 +171,7 @@ impl Default for EditorSettings {
             insert_spaces: true,
             detect_indentation: true,
             line_numbers: true,
+            relative_line_numbers: false,
             highlight_current_line: true,
             cursor_blink: true,
             markdown_toolbar: true,

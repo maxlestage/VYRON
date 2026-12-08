@@ -26,6 +26,8 @@ pub struct Options {
     pub font_size: f32,
     /// Show line numbers.
     pub line_numbers: bool,
+    /// The numbers count from the line of the caret.
+    pub relative_numbers: bool,
     /// Highlight the line of the caret.
     pub highlight_current_line: bool,
     /// Make the caret blink.
@@ -504,6 +506,16 @@ const STICKY: usize = 5;
 
 /// The width of the minimap.
 pub const MINIMAP: f32 = 92.0;
+
+/// The number of a line in the gutter, from 1; with relative numbers,
+/// how far it is from the line of the caret, which keeps its own.
+fn gutter_number(line: usize, caret: usize, relative: bool) -> usize {
+    if relative && line != caret {
+        line.abs_diff(caret)
+    } else {
+        line + 1
+    }
+}
 
 /// Shows a document in the editor.
 pub fn show(
@@ -1805,6 +1817,7 @@ pub fn show(
             .hover_pos()
             .is_some_and(|pos| pos.x < visible_left + gutter);
         let gutter_font = FontId::monospace(options.font_size * 0.86);
+        let main_line = doc.buffer.caret_position().0;
         for r in first_row..last_row {
             let line = folds.line_of(r);
             if folds.row_of(line) != r {
@@ -1817,10 +1830,11 @@ pub fn show(
                 } else {
                     colors.gutter
                 };
+                let number = gutter_number(line, main_line, options.relative_numbers);
                 painter.text(
                     pos2(visible_left + gutter - char_w * 1.6 - fold_w, y),
                     Align2::RIGHT_CENTER,
-                    (line + 1).to_string(),
+                    number.to_string(),
                     gutter_font.clone(),
                     color,
                 );
@@ -2826,6 +2840,14 @@ pub(crate) fn carets_out_of_folds(doc: &mut Document) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relative_numbers_count_from_the_caret() {
+        assert_eq!(gutter_number(9, 4, false), 10);
+        assert_eq!(gutter_number(4, 4, true), 5, "the caret's keeps its own");
+        assert_eq!(gutter_number(9, 4, true), 5);
+        assert_eq!(gutter_number(1, 4, true), 3);
+    }
 
     #[test]
     fn hints_move_the_text_on_screen_not_the_columns() {

@@ -1220,3 +1220,9 @@ test "pinned tabs are in the news, in three languages"
   assert(client.get("/en/").body.contains("Pinned tabs") "English")
   assert(client.get("/es/").body.contains("as fijadas") "Spanish")
 end
+
+test "relative line numbers are in the news, in three languages"
+  assert(client.get("/").body.contains("Numéros de ligne relatifs") "French")
+  assert(client.get("/en/").body.contains("Relative line numbers") "English")
+  assert(client.get("/es/").body.contains("Números de línea relativos") "Spanish")
+end
