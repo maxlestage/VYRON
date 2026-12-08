@@ -1568,3 +1568,9 @@ test "splitting into lines is in the news, in three languages"
   assert(client.get("/es/").body.contains("Un argumento por línea") "Spanish")
 end
 
+test "escaping a string is in the news, in three languages"
+  assert(client.get("/").body.contains("Échapper une chaîne") "French")
+  assert(client.get("/en/").body.contains("Escape a string") "English")
+  assert(client.get("/es/").body.contains("Escapar una cadena") "Spanish")
+end
+

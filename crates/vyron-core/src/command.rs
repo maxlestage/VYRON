@@ -177,6 +177,12 @@ pub enum CommandId {
     /// Takes a layer of encoding off each selection (Base64, URL, hexadecimal,
     /// HTML or Unicode escapes), found by itself.
     DecodeSelection,
+    /// Writes each selection as the inside of a string literal:
+    /// backslashes, double quotes, line breaks and tabs escaped.
+    EscapeString,
+    /// Writes the escapes of each selection as the characters they stand
+    /// for: `\n`, `\t`, `\"`, `\u00e9`, `\u{1F600}`, `\x41`.
+    UnescapeString,
     /// Writes a value at each caret, chosen in a list: a UUID, the date, the
     /// time, a Unix timestamp, a colour or placeholder text.
     InsertValue,
@@ -666,7 +672,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 299] = [
+    pub const ALL: [CommandId; 301] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -749,6 +755,8 @@ impl CommandId {
         CommandId::IndentWithTabs,
         CommandId::EncodeSelection,
         CommandId::DecodeSelection,
+        CommandId::EscapeString,
+        CommandId::UnescapeString,
         CommandId::InsertValue,
         CommandId::Rewrap,
         CommandId::Calculate,
@@ -1068,6 +1076,8 @@ impl CommandId {
             CommandId::IndentWithTabs => "edit.indent_with_tabs",
             CommandId::EncodeSelection => "edit.encode_selection",
             CommandId::DecodeSelection => "edit.decode_selection",
+            CommandId::EscapeString => "edit.escape_string",
+            CommandId::UnescapeString => "edit.unescape_string",
             CommandId::InsertValue => "edit.insert_value",
             CommandId::Rewrap => "edit.rewrap",
             CommandId::Calculate => "edit.calculate",

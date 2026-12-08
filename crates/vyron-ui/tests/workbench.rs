@@ -9665,3 +9665,34 @@ fn a_list_is_split_into_lines_and_lines_shuffled() {
     lines.sort();
     assert_eq!(lines, ["four", "one", "three", "two"]);
 }
+
+#[test]
+fn a_selection_is_escaped_into_a_string_and_back() {
+    let dir = temp("escape-string");
+    let file = dir.join("main.rs");
+    std::fs::write(&file, "").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // Nothing selected: said so.
+    h.state_mut().run(CommandId::EscapeString);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("Select the text"), "{said}");
+    h.event(egui::Event::Paste("Bonjour \"Nora\",\nprix :\t12 €".into()));
+    h.run();
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::EscapeString);
+    h.run();
+    assert_eq!(text(&h), "Bonjour \\\"Nora\\\",\\nprix :\\t12 €");
+    h.state_mut().run(CommandId::UnescapeString);
+    h.run();
+    assert_eq!(text(&h), "Bonjour \"Nora\",\nprix :\t12 €");
+    h.state_mut().run(CommandId::UnescapeString);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No escape"), "{said}");
+}

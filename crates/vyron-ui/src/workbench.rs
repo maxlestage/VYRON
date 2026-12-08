@@ -1786,6 +1786,8 @@ impl Workbench {
             CommandId::OpenLineLink => self.open_line_link(),
             CommandId::EncodeSelection => self.encode_selection_pick(),
             CommandId::DecodeSelection => self.decode_selection(),
+            CommandId::EscapeString => self.escape_string(true),
+            CommandId::UnescapeString => self.escape_string(false),
             CommandId::InsertValue => self.insert_value_pick(),
             CommandId::Rewrap => self.rewrap(),
             CommandId::Calculate => self.calculate(),

@@ -92,6 +92,8 @@ const TOPICS: &[Topic] = &[
             C::TrimTrailingWhitespace,
             C::EncodeSelection,
             C::DecodeSelection,
+            C::EscapeString,
+            C::UnescapeString,
             C::IndentWithSpaces,
             C::Fold,
             C::FoldAll,

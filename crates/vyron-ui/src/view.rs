@@ -455,6 +455,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::EncodeSelection);
             item(ui, wb, t, CommandId::DecodeSelection);
+            item(ui, wb, t, CommandId::EscapeString);
+            item(ui, wb, t, CommandId::UnescapeString);
             ui.separator();
             item(ui, wb, t, CommandId::Calculate);
             item(ui, wb, t, CommandId::ToggleQuotes);

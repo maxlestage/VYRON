@@ -37,6 +37,7 @@ mod emmet;
 mod encode_selection;
 mod encodings;
 pub mod env_inspector;
+mod escape_string;
 mod explorer_keys;
 mod extensions;
 pub(crate) mod files;

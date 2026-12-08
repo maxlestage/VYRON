@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 299],
+    pub commands: [&'static str; 301],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5406,6 +5406,10 @@ pub struct Strings {
     pub enc_as_hint: &'static str,
     /// The selection encoded; {} is the way.
     pub enc_done: &'static str,
+    /// Escape String or Unescape String done; {} is how many selections changed.
+    pub esc_done: &'static str,
+    /// Unescape String found no escape in the selection.
+    pub esc_nothing: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -5855,6 +5859,8 @@ pub static FR: Strings = Strings {
         "Convertir l'indentation en tabulations",
         "Encoder la sélection…",
         "Décoder la sélection",
+        "Échapper la chaîne",
+        "Déséchapper la chaîne",
         "Insérer une valeur…",
         "Reformater le paragraphe",
         "Calculer",
@@ -8842,6 +8848,8 @@ Alt+Maj+glisser : sélection en colonne
     enc_select_first: "Sélectionnez d'abord le texte à encoder ou à décoder.",
     enc_as_hint: "Encoder la sélection en…",
     enc_done: "Sélection encodée en {}.",
+    esc_done: "Chaîne réécrite dans {} sélection(s).",
+    esc_nothing: "Aucun échappement à retirer dans la sélection.",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -9103,6 +9111,8 @@ pub static EN: Strings = Strings {
         "Convert Indentation to Tabs",
         "Encode Selection…",
         "Decode Selection",
+        "Escape String",
+        "Unescape String",
         "Insert Value…",
         "Rewrap Paragraph",
         "Calculate",
@@ -12090,6 +12100,8 @@ Escape: back to one caret",
     enc_select_first: "Select the text to encode or decode first.",
     enc_as_hint: "Encode the selection as…",
     enc_done: "Selection encoded as {}.",
+    esc_done: "String rewritten in {} selection(s).",
+    esc_nothing: "No escape to take out in the selection.",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -12351,6 +12363,8 @@ pub static ES: Strings = Strings {
         "Convertir la sangría en tabulaciones",
         "Codificar la selección…",
         "Decodificar la selección",
+        "Escapar la cadena",
+        "Desescapar la cadena",
         "Insertar un valor…",
         "Reajustar el párrafo",
         "Calcular",
@@ -15338,6 +15352,8 @@ Esc: volver a un solo cursor",
     enc_select_first: "Selecciona primero el texto que quieres codificar o decodificar.",
     enc_as_hint: "Codificar la selección como…",
     enc_done: "Selección codificada en {}.",
+    esc_done: "Cadena reescrita en {} selección(es).",
+    esc_nothing: "Ningún escape que quitar en la selección.",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",
