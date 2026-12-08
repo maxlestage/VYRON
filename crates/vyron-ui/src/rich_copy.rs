@@ -142,7 +142,7 @@ fn escape(text: &str) -> String {
 
 /// The ranges to copy in the document shown: the selections, or the line
 /// of each caret when nothing is selected; and their plain text.
-fn pieces(doc: &crate::document::Document) -> (Vec<Range<usize>>, String) {
+pub(crate) fn pieces(doc: &crate::document::Document) -> (Vec<Range<usize>>, String) {
     let b = &doc.buffer;
     let rope = b.rope();
     let all = b.selections();

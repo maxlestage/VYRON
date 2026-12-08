@@ -379,6 +379,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
         ui.separator();
         item(ui, wb, t, CommandId::CopyWithColors);
+        item(ui, wb, t, CommandId::CopyAsMarkdown);
         item(ui, wb, t, CommandId::InsertValue);
         item(ui, wb, t, CommandId::PasteFromHistory);
         ui.separator();

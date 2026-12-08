@@ -9522,3 +9522,47 @@ fn the_number_at_each_caret_changes_base() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("No whole number"), "{said}");
 }
+
+#[test]
+fn the_selection_is_copied_as_a_markdown_code_block() {
+    let dir = temp("markdown-copy");
+    let file = dir.join("main.rs");
+    std::fs::write(
+        &file,
+        "fn main() {\n    let a = 1;\n    println!(\"{a}\");\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.state_mut().run(CommandId::CopyAsMarkdown);
+    h.run();
+    assert_eq!(
+        h.state().clipboard.items().next().unwrap(),
+        "```rust\nfn main() {\n```\n"
+    );
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::ArrowDown);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowUp);
+    h.run();
+    h.state_mut().run(CommandId::CopyAsMarkdown);
+    h.run();
+    assert_eq!(
+        h.state().clipboard.items().next().unwrap(),
+        "```rust\nlet a = 1;\n```\n"
+    );
+    // From after the indentation of a line: its lines keep their places.
+    h.key_press(Key::Home);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run();
+    h.state_mut().run(CommandId::CopyAsMarkdown);
+    h.run();
+    assert_eq!(
+        h.state().clipboard.items().next().unwrap(),
+        "```rust\n    let a = 1;\n    println!(\"{a}\");\n}\n```\n"
+    );
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("Markdown code block (rust)"), "{said}");
+}

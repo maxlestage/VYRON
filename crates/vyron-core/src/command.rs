@@ -226,6 +226,8 @@ pub enum CommandId {
     /// Copies the selection, or the line of the caret, with the colors of the
     /// theme: pasted in a document, a slide or a mail, the code keeps them.
     CopyWithColors,
+    /// Copies the selection, or the line of the caret, as a Markdown block of code.
+    CopyAsMarkdown,
     /// Start or stop recording the keys typed in the editor.
     ToggleMacroRecording,
     /// Play the keys recorded again.
@@ -652,7 +654,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 292] = [
+    pub const ALL: [CommandId; 293] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -756,6 +758,7 @@ impl CommandId {
         CommandId::DecrementNumber,
         CommandId::PasteFromHistory,
         CommandId::CopyWithColors,
+        CommandId::CopyAsMarkdown,
         CommandId::ToggleMacroRecording,
         CommandId::PlayMacro,
         CommandId::TrimTrailingWhitespace,
@@ -1068,6 +1071,7 @@ impl CommandId {
             CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::PasteFromHistory => "edit.paste_from_history",
             CommandId::CopyWithColors => "edit.copy_with_colors",
+            CommandId::CopyAsMarkdown => "edit.copy_as_markdown",
             CommandId::ToggleMacroRecording => "edit.toggle_macro_recording",
             CommandId::PlayMacro => "edit.play_macro",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",

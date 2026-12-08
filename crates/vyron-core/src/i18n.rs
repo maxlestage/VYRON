@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 292],
+    pub commands: [&'static str; 293],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5396,6 +5396,8 @@ pub struct Strings {
     pub copied_with_colors: &'static str,
     /// Copy with Colors failed; {} is the reason.
     pub copy_colors_failed: &'static str,
+    /// Copy as Markdown Code Block done; {} is the language of the fence.
+    pub copied_as_markdown: &'static str,
     /// Encode or decode with nothing selected.
     pub enc_select_first: &'static str,
     /// Hint of the palette of the ways to encode.
@@ -5872,6 +5874,7 @@ pub static FR: Strings = Strings {
         "Diminuer le nombre",
         "Coller depuis l'historique",
         "Copier avec les couleurs",
+        "Copier en bloc de code Markdown",
         "Enregistrer une macro",
         "Rejouer la macro",
         "Retirer les espaces de fin de ligne",
@@ -8826,6 +8829,7 @@ Alt+Maj+glisser : sélection en colonne
     recently_used: "récemment utilisée",
     copied_with_colors: "Copié avec les couleurs : collez-le dans un document, une diapositive ou un e-mail.",
     copy_colors_failed: "Impossible de copier avec les couleurs : {}",
+    copied_as_markdown: "Copié en bloc de code Markdown ({}) : collez-le dans un ticket, un message ou un document.",
     enc_select_first: "Sélectionnez d'abord le texte à encoder ou à décoder.",
     enc_as_hint: "Encoder la sélection en…",
     enc_done: "Sélection encodée en {}.",
@@ -9111,6 +9115,7 @@ pub static EN: Strings = Strings {
         "Decrement Number",
         "Paste from History",
         "Copy with Colors",
+        "Copy as Markdown Code Block",
         "Record Macro",
         "Play Macro",
         "Trim Trailing Whitespace",
@@ -12065,6 +12070,7 @@ Escape: back to one caret",
     recently_used: "recently used",
     copied_with_colors: "Copied with its colors: paste it in a document, a slide or a mail.",
     copy_colors_failed: "Could not copy with the colors: {}",
+    copied_as_markdown: "Copied as a Markdown code block ({}): paste it in an issue, a message or a document.",
     enc_select_first: "Select the text to encode or decode first.",
     enc_as_hint: "Encode the selection as…",
     enc_done: "Selection encoded as {}.",
@@ -12350,6 +12356,7 @@ pub static ES: Strings = Strings {
         "Disminuir el número",
         "Pegar desde el historial",
         "Copiar con los colores",
+        "Copiar como bloque de código Markdown",
         "Grabar una macro",
         "Reproducir la macro",
         "Quitar espacios al final de línea",
@@ -15304,6 +15311,7 @@ Esc: volver a un solo cursor",
     recently_used: "usado recientemente",
     copied_with_colors: "Copiado con sus colores: pégalo en un documento, una diapositiva o un correo.",
     copy_colors_failed: "No se pudo copiar con los colores: {}",
+    copied_as_markdown: "Copiado como bloque de código Markdown ({}): pégalo en una incidencia, un mensaje o un documento.",
     enc_select_first: "Selecciona primero el texto que quieres codificar o decodificar.",
     enc_as_hint: "Codificar la selección como…",
     enc_done: "Selección codificada en {}.",
