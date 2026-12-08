@@ -258,6 +258,9 @@ pub enum AutoSave {
 pub struct FileSettings {
     /// Names hidden from the explorer; `*` and `?` are wildcards.
     pub exclude: Vec<String>,
+    /// Files opened read only: patterns of their path in the project, as in
+    /// the search (`*.lock`, `generated/**`, `./dist`).
+    pub read_only: Vec<String>,
     /// The largest file opened as text, in megabytes.
     pub large_file_mb: u64,
     /// Ends the file with a line break on save.
@@ -294,6 +297,7 @@ impl Default for FileSettings {
             ]
             .map(String::from)
             .to_vec(),
+            read_only: Vec::new(),
             large_file_mb: 64,
             insert_final_newline: false,
             trim_trailing_whitespace: false,

@@ -1392,6 +1392,7 @@ impl Workbench {
         self.threat_model_poll();
         self.game_studio_poll();
         self.ai_tools_poll();
+        self.read_only_poll();
         for response in self.worker.answers() {
             self.on_response(response);
         }
@@ -1453,6 +1454,11 @@ impl Workbench {
                             self.activate(i);
                         }
                         self.unsaved_read(&path);
+                        if self.opens_read_only(&path)
+                            && let Some(i) = self.index_of(id)
+                        {
+                            self.docs[i].buffer.set_read_only(true);
+                        }
                         self.restored(Some(&path));
                         self.apply_goto();
                         self.git_refresh();
@@ -1849,6 +1855,7 @@ impl Workbench {
                     self.say(Level::Info, fill(t.indent_converted, &[&n.to_string()]));
                 }
             }
+            CommandId::ToggleReadOnly => self.toggle_read_only(),
             CommandId::ToggleWordWrap => {
                 let on = !self.settings.editor.word_wrap;
                 self.change_settings(|s| s.editor.word_wrap = on);

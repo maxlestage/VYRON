@@ -511,6 +511,8 @@ pub enum CommandId {
     OpenLink,
     /// Turns word wrap on or off: the long lines go on over several rows.
     ToggleWordWrap,
+    /// Refuses every change of the file shown, or allows them again.
+    ToggleReadOnly,
     /// Renames the name at the caret everywhere it is used.
     RenameSymbol,
     /// Lists what the language server offers to do at the caret: fixes, refactorings.
@@ -598,7 +600,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 271] = [
+    pub const ALL: [CommandId; 272] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -834,6 +836,7 @@ impl CommandId {
         CommandId::ShowSubtypes,
         CommandId::OpenLink,
         CommandId::ToggleWordWrap,
+        CommandId::ToggleReadOnly,
         CommandId::RenameSymbol,
         CommandId::CodeAction,
         CommandId::FormatDocument,
@@ -1125,6 +1128,7 @@ impl CommandId {
             CommandId::ShowSubtypes => "editor.subtypes",
             CommandId::OpenLink => "editor.open_link",
             CommandId::ToggleWordWrap => "editor.word_wrap",
+            CommandId::ToggleReadOnly => "editor.read_only",
             CommandId::RenameSymbol => "editor.rename",
             CommandId::CodeAction => "editor.code_action",
             CommandId::FormatDocument => "editor.format",

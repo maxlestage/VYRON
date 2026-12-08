@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 271],
+    pub commands: [&'static str; 272],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5382,6 +5382,22 @@ pub struct Strings {
     pub l_local_history: &'static str,
     /// Description: local history.
     pub d_local_history: &'static str,
+    /// The setting of the files opened read only.
+    pub l_read_only_files: &'static str,
+    /// What it does.
+    pub d_read_only_files: &'static str,
+    /// Said when a file becomes read only; {} is its name.
+    pub read_only_on: &'static str,
+    /// Said when a file becomes editable again; {} is its name.
+    pub read_only_off: &'static str,
+    /// Said when a change of a read-only file is refused; {} is its name.
+    pub read_only_refused: &'static str,
+    /// The status bar item of a read-only file.
+    pub read_only_badge: &'static str,
+    /// The tooltip of the status bar item: what a click does.
+    pub read_only_tip: &'static str,
+    /// The tooltip of the status bar lock of an editable file.
+    pub read_only_editable_tip: &'static str,
     /// Label: a Neovim already running.
     pub l_nvim_server: &'static str,
     /// Description: a Neovim already running.
@@ -5878,6 +5894,7 @@ pub static FR: Strings = Strings {
         "Afficher les types enfants",
         "Ouvrir le lien sous le curseur",
         "Retour à la ligne automatique",
+        "Basculer la lecture seule",
         "Renommer le symbole",
         "Actions de code…",
         "Mettre en forme le document",
@@ -8672,6 +8689,14 @@ Alt+Maj+glisser : sélection en colonne
     tl_same: "Les deux textes sont identiques.",
     l_local_history: "Historique local",
     d_local_history: "Garde sur cet ordinateur une copie de chaque version enregistrée (les 60 dernières par fichier), pour Code Timeline.",
+    l_read_only_files: "Fichiers en lecture seule",
+    d_read_only_files: "Fichiers ouverts en lecture seule, un motif par ligne, comme dans la recherche : *.lock, generated/**, ./dist. Les fichiers protégés en écriture sur le disque le sont aussi. Le cadenas de la barre d'état les rend modifiables.",
+    read_only_on: "{} est en lecture seule : il ne peut plus être modifié.",
+    read_only_off: "{} peut de nouveau être modifié.",
+    read_only_refused: "{} est en lecture seule. Cliquez le cadenas de la barre d'état pour le modifier.",
+    read_only_badge: "Lecture seule",
+    read_only_tip: "Ce fichier ne peut pas être modifié. Cliquez pour le rendre modifiable.",
+    read_only_editable_tip: "Cliquez pour mettre ce fichier en lecture seule.",
     l_nvim_server: "Neovim déjà lancé (--server)",
     d_nvim_server: "Vide : VYRON lance le sien. Sinon l'adresse d'un Neovim lancé avec --listen : un chemin de socket ou hôte:port, sur cette machine ou une autre.",
     l_nvim_wsl: "Neovim dans WSL",
@@ -9033,6 +9058,7 @@ pub static EN: Strings = Strings {
         "Show Subtypes",
         "Open Link at Caret",
         "Toggle Word Wrap",
+        "Toggle Read-Only",
         "Rename Symbol",
         "Code Actions…",
         "Format Document",
@@ -11827,6 +11853,14 @@ Escape: back to one caret",
     tl_same: "Both texts are the same.",
     l_local_history: "Local history",
     d_local_history: "Keeps on this computer a copy of each version saved (the last 60 of each file), for the Code Timeline.",
+    l_read_only_files: "Read-only files",
+    d_read_only_files: "Files opened read only, one pattern per line, as in the search: *.lock, generated/**, ./dist. Files the disk protects from writing are too. The lock in the status bar makes them editable.",
+    read_only_on: "{} is read-only: it can no longer be changed.",
+    read_only_off: "{} can be changed again.",
+    read_only_refused: "{} is read-only. Click the lock in the status bar to change it.",
+    read_only_badge: "Read-only",
+    read_only_tip: "This file cannot be changed. Click to make it editable.",
+    read_only_editable_tip: "Click to make this file read-only.",
     l_nvim_server: "Neovim already running (--server)",
     d_nvim_server: "Empty: VYRON starts its own. Otherwise the address of a Neovim started with --listen: a socket path or host:port, on this machine or another one.",
     l_nvim_wsl: "Neovim in WSL",
@@ -12188,6 +12222,7 @@ pub static ES: Strings = Strings {
         "Mostrar los subtipos",
         "Abrir el enlace bajo el cursor",
         "Ajuste de línea automático",
+        "Alternar solo lectura",
         "Renombrar el símbolo",
         "Acciones de código…",
         "Formatear el documento",
@@ -14982,6 +15017,14 @@ Esc: volver a un solo cursor",
     tl_same: "Los dos textos son idénticos.",
     l_local_history: "Historial local",
     d_local_history: "Guarda en este ordenador una copia de cada versión guardada (las 60 últimas de cada archivo), para Code Timeline.",
+    l_read_only_files: "Archivos de solo lectura",
+    d_read_only_files: "Archivos abiertos en solo lectura, un patrón por línea, como en la búsqueda: *.lock, generated/**, ./dist. Los archivos protegidos contra escritura en el disco también. El candado de la barra de estado los vuelve editables.",
+    read_only_on: "{} es de solo lectura: ya no se puede modificar.",
+    read_only_off: "{} se puede modificar de nuevo.",
+    read_only_refused: "{} es de solo lectura. Haz clic en el candado de la barra de estado para modificarlo.",
+    read_only_badge: "Solo lectura",
+    read_only_tip: "Este archivo no se puede modificar. Haz clic para volverlo editable.",
+    read_only_editable_tip: "Haz clic para poner este archivo en solo lectura.",
     l_nvim_server: "Neovim ya en marcha (--server)",
     d_nvim_server: "Vacío: VYRON lanza el suyo. Si no, la dirección de un Neovim lanzado con --listen: una ruta de socket o host:puerto, en esta máquina o en otra.",
     l_nvim_wsl: "Neovim en WSL",

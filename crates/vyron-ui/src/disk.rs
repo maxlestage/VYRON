@@ -143,7 +143,7 @@ impl Workbench {
                 let changed = decoded.text != d.buffer.text();
                 if changed {
                     let (line, column) = d.buffer.caret_position();
-                    d.buffer.set_text(&decoded.text);
+                    d.buffer.load(&decoded.text);
                     let at = d.buffer.position_at(line, column);
                     d.buffer.set_caret(at, false);
                 }

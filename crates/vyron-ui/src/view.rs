@@ -121,6 +121,8 @@ pub struct Preferences {
     draft: Settings,
     /// The excluded names, one per line.
     exclude: String,
+    /// The patterns of the files opened read only, one per line.
+    read_only: String,
     /// The columns of the rulers, as typed.
     rulers: String,
     /// The font of the editor, as typed: applied when the field is left.
@@ -149,6 +151,7 @@ impl Preferences {
             base: user.clone(),
             draft: user.clone(),
             exclude: user.files.exclude.join("\n"),
+            read_only: user.files.read_only.join("\n"),
             editor_font: user.appearance.editor_font.clone(),
             rulers: user
                 .editor
@@ -859,6 +862,7 @@ fn status_right_id() -> egui::Id {
 
 fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let mut open_editor_settings = false;
+    let mut toggle_read_only = false;
     let mut open_mode = None;
     let mut open_ai_settings = false;
     let mut chosen_locale: Option<Locale> = None;
@@ -1103,6 +1107,22 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     let r = ui.label(language);
                     let name = doc.language.name();
                     r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+                    if doc.buffer.is_read_only() {
+                        let text = format!("{}  {}", icons::LOCK, t.read_only_badge);
+                        let r = ui
+                            .add(
+                                egui::Label::new(
+                                    RichText::new(&text).size(11.5).color(colors.warning),
+                                )
+                                .sense(Sense::click()),
+                            )
+                            .on_hover_text(t.read_only_tip)
+                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                        r.widget_info(|| {
+                            WidgetInfo::labeled(Role::Button, true, t.read_only_badge)
+                        });
+                        toggle_read_only = r.clicked();
+                    }
                     let eol = doc.line_ending.to_string();
                     let r = ui
                         .add(egui::Label::new(small(eol.clone())).sense(Sense::click()))
@@ -1154,6 +1174,9 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 ui.data_mut(|d| d.insert_temp(status_right_id(), width));
             });
         });
+    if toggle_read_only {
+        wb.run(CommandId::ToggleReadOnly);
+    }
     if open_editor_settings {
         wb.preferences = Some(Preferences::new(&wb.user).on(Category::Editor));
     }
@@ -3114,6 +3137,15 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                             } else {
                                 colors.text_muted
                             },
+                        );
+                    } else if doc.buffer.is_read_only() && !x.hovered() {
+                        // A lock: read only; the cross when pointed at.
+                        painter.text(
+                            x_rect.center(),
+                            Align2::CENTER_CENTER,
+                            icons::LOCK,
+                            FontId::proportional(12.0),
+                            colors.warning,
                         );
                     } else if selected || r.hovered() || x.hovered() {
                         painter.text(
@@ -5853,6 +5885,33 @@ fn settings_rows(
         t.d_editorconfig,
         "files.editorconfig",
         |ui| toggle(ui, &mut d.files.editorconfig, colors, t.l_editorconfig),
+    );
+    let read_only = &mut prefs.read_only;
+    rows.row(
+        ui,
+        C::Files,
+        t.l_read_only_files,
+        t.d_read_only_files,
+        "files.read_only",
+        |ui| {
+            if ui
+                .add(
+                    TextEdit::multiline(read_only)
+                        .desired_rows(3)
+                        .desired_width(f32::INFINITY)
+                        .hint_text("*.lock\ngenerated/**")
+                        .code_editor(),
+                )
+                .changed()
+            {
+                d.files.read_only = read_only
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+            }
+        },
     );
     let exclude = &mut prefs.exclude;
     rows.row(

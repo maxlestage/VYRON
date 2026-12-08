@@ -253,6 +253,10 @@ pub struct Buffer {
     grown: Vec<(Selection, Vec<Selection>, Selection)>,
     /// The selection in columns made from the keyboard, while it holds.
     column_box: Option<ColumnBox>,
+    /// Read only: every change is refused, the carets still move.
+    read_only: bool,
+    /// A change was refused since the last time it was asked.
+    refused: bool,
 }
 
 /// A selection in columns made from the keyboard: its corners (line and
@@ -291,7 +295,33 @@ impl Buffer {
             indent_paste: false,
             grown: Vec::new(),
             column_box: None,
+            read_only: false,
+            refused: false,
         }
+    }
+
+    /// Whether every change is refused.
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
+    /// Refuses every change, or allows them again.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+        self.refused = false;
+    }
+
+    /// Whether a change was refused since the last call.
+    pub fn take_refused(&mut self) -> bool {
+        std::mem::take(&mut self.refused)
+    }
+
+    /// Whether a change must be refused: the buffer is read only.
+    fn refuse(&mut self) -> bool {
+        if self.read_only {
+            self.refused = true;
+        }
+        self.read_only
     }
 
     /// The text.
@@ -411,6 +441,9 @@ impl Buffer {
 
     /// Goes back one step. Returns whether there was one.
     pub fn undo(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
         let Some(step) = self.undo.pop() else {
             return false;
         };
@@ -429,6 +462,9 @@ impl Buffer {
 
     /// Goes forward one step that was undone. Returns whether there was one.
     pub fn redo(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
         let Some(step) = self.redo.pop() else {
             return false;
         };
@@ -458,6 +494,15 @@ impl Buffer {
     /// Replaces the whole text (for example after reading the file again),
     /// as one step of the history.
     pub fn set_text(&mut self, text: &str) {
+        if self.refuse() {
+            return;
+        }
+        self.load(text);
+    }
+
+    /// Replaces the whole text with the file's, read only or not, as one
+    /// step of the history.
+    pub fn load(&mut self, text: &str) {
         self.remember(Kind::Other);
         self.rope = Rope::from(text);
         let end = self.rope.len_chars();
@@ -1023,6 +1068,9 @@ impl Buffer {
 
     /// Moves the selected lines one line up or down. Returns whether they moved.
     pub fn move_lines(&mut self, up: bool) -> bool {
+        if self.refuse() {
+            return false;
+        }
         self.extra.clear();
         let (first, last) = self.selected_lines();
         if up && first == 0 || !up && last + 1 >= self.rope.len_lines() {
@@ -1063,6 +1111,9 @@ impl Buffer {
     /// Puts `with` in place of each range (sorted, apart), as one step.
     /// The caret ends after the last replacement.
     pub fn replace_ranges(&mut self, ranges: &[Range<usize>], with: &str) {
+        if self.refuse() {
+            return;
+        }
         if ranges.is_empty() {
             return;
         }
@@ -1086,6 +1137,9 @@ impl Buffer {
     /// each range of the text as it is now gets its own text, as one step.
     /// The caret stays with the text around it.
     pub fn apply_edits(&mut self, edits: &[(Range<usize>, String)]) {
+        if self.refuse() {
+            return;
+        }
         self.apply_edits_as(edits, Kind::Other);
     }
 
@@ -1093,6 +1147,9 @@ impl Buffer {
     /// chosen (a colour being picked): the changes at the same place are
     /// one step of the history.
     pub fn retouch(&mut self, range: Range<usize>, text: &str) {
+        if self.refuse() {
+            return;
+        }
         let start = range.start;
         self.apply_edits_as(&[(range, text.to_owned())], Kind::Retouch(start));
     }
@@ -1175,6 +1232,9 @@ impl Buffer {
     /// opening one), undone with it. The caret stays with the text around
     /// it.
     pub fn amend(&mut self, range: Range<usize>, text: &str) {
+        if self.refuse() {
+            return;
+        }
         let len = self.rope.len_chars();
         let end = range.end.min(len);
         let start = range.start.min(end);
@@ -1203,6 +1263,9 @@ impl Buffer {
     /// place. Nothing happens when `to` is inside the range (or at its
     /// edges, for a move); returns whether the text changed.
     pub fn move_text(&mut self, range: Range<usize>, to: usize, copy: bool) -> bool {
+        if self.refuse() {
+            return false;
+        }
         let len = self.rope.len_chars();
         let end = range.end.min(len);
         let start = range.start.min(end);
@@ -1237,6 +1300,9 @@ impl Buffer {
     /// Replaces a range, as typing does (a completion that was accepted),
     /// and puts the caret `caret` characters into the new text.
     pub fn replace_with_caret(&mut self, range: Range<usize>, text: &str, caret: usize) {
+        if self.refuse() {
+            return;
+        }
         self.extra.clear();
         self.remember(Kind::Other);
         let len = self.rope.len_chars();
@@ -1856,6 +1922,9 @@ impl Buffer {
     /// line: `9` becomes `10`, `-1` becomes `0`, `007` becomes `008`.
     /// Returns whether a number changed.
     pub fn step_numbers(&mut self, by: i64) -> bool {
+        if self.refuse() {
+            return false;
+        }
         let mut changed = false;
         self.each(false, |b, _| changed |= b.step_number_one(by));
         changed
@@ -1892,6 +1961,9 @@ impl Buffer {
 
     /// Types text: it takes the place of each selection.
     pub fn insert(&mut self, text: &str) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.insert_one(text));
     }
 
@@ -1899,11 +1971,17 @@ impl Buffer {
     /// caret inside, a selection is wrapped in the pair, and typing what
     /// closes just before the same character steps over it.
     pub fn type_char(&mut self, c: char) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.type_char_one(c));
     }
 
     /// Pastes: with as many lines as carets, one line at each caret.
     pub fn paste(&mut self, text: &str) {
+        if self.refuse() {
+            return;
+        }
         let lines: Vec<&str> = text
             .strip_suffix('\n')
             .unwrap_or(text)
@@ -2001,22 +2079,34 @@ impl Buffer {
     /// after an opening bracket, and between two brackets of a pair the
     /// closing one goes to a line of its own.
     pub fn newline(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.newline_one());
     }
 
     /// Removes the selection, or the character before the caret. In the
     /// indentation, with spaces, it goes back to the previous tab stop.
     pub fn backspace(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.backspace_one());
     }
 
     /// Removes the selection, or the character after the caret.
     pub fn delete(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.delete_one());
     }
 
     /// Removes the selection, or the word before the caret.
     pub fn backspace_word(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| {
             if b.selection.is_empty() {
                 let at = b.word_start_before(b.selection.head);
@@ -2029,6 +2119,9 @@ impl Buffer {
     /// Removes the selection, or the part of a word before the caret:
     /// `parseHttp|` leaves `parse|`.
     pub fn backspace_subword(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| {
             if b.selection.is_empty() {
                 let at = b.subword_start_before(b.selection.head);
@@ -2040,6 +2133,9 @@ impl Buffer {
 
     /// Removes the selection, or the part of a word after the caret.
     pub fn delete_subword(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| {
             if b.selection.is_empty() {
                 let at = b.subword_end_after(b.selection.head);
@@ -2051,6 +2147,9 @@ impl Buffer {
 
     /// Removes the selection, or the word after the caret.
     pub fn delete_word(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| {
             if b.selection.is_empty() {
                 let at = b.word_end_after(b.selection.head);
@@ -2062,29 +2161,44 @@ impl Buffer {
 
     /// Tab: indents the selected lines, or inserts an indentation at the caret.
     pub fn indent(&mut self) {
+        if self.refuse() {
+            return;
+        }
         let lines = self.selections().iter().any(|s| !s.is_empty());
         self.each(lines, |b, _| b.indent_one());
     }
 
     /// Shift+Tab: removes one level of indentation from the selected lines.
     pub fn outdent(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.outdent_one());
     }
 
     /// Comments the selected lines with `prefix` (`//`, `#`…), or removes
     /// the comment when every one of them has it. Blank lines are left alone.
     pub fn toggle_comment(&mut self, prefix: &str) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.toggle_comment_one(prefix));
     }
 
     /// Copies the selected lines below them; the selection follows the copy.
     pub fn duplicate_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.duplicate_lines_one());
     }
 
     /// Copies the selected lines above them (the selection stays on the
     /// copy, above) or below them (it follows the copy, below).
     pub fn copy_lines(&mut self, up: bool) {
+        if self.refuse() {
+            return;
+        }
         if !up {
             return self.duplicate_lines();
         }
@@ -2102,6 +2216,9 @@ impl Buffer {
     /// A new line below the line of each caret (or above it), whatever the
     /// caret's place in its line: the caret goes there, indented.
     pub fn insert_line(&mut self, above: bool) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| {
             let line = b.rope.char_to_line(b.selection.head);
             if above {
@@ -2126,6 +2243,9 @@ impl Buffer {
 
     /// The first letter of each word in capitals, the others small.
     pub fn title_case(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.recase_one(title));
     }
 
@@ -2133,6 +2253,9 @@ impl Buffer {
     /// the case of code asked: `snake_case`, `camelCase`, `PascalCase`,
     /// `kebab-case` or `CONSTANT_CASE`.
     pub fn code_case(&mut self, case: Case) {
+        if self.refuse() {
+            return;
+        }
         let f: fn(&str) -> String = match case {
             Case::Snake => |t| recase_names(t, |w| join_words(w, "_", false, false)),
             Case::Camel => |t| recase_names(t, |w| join_words(w, "", true, false)),
@@ -2149,6 +2272,9 @@ impl Buffer {
     /// the spaces left over; new lines are indented the same way from then
     /// on. Returns how many lines changed.
     pub fn convert_indentation(&mut self, spaces: bool) -> usize {
+        if self.refuse() {
+            return 0;
+        }
         let tab = self.indent.tab_size.max(1);
         let mut edits = Vec::new();
         for l in 0..self.rope.len_lines() {
@@ -2182,6 +2308,9 @@ impl Buffer {
     /// Puts each selection (or the line of each caret) between `open` and
     /// `close`, or takes them away when it is between them already.
     pub fn toggle_block_comment(&mut self, open: &str, close: &str) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.toggle_block_comment_one(open, close));
     }
 
@@ -2253,43 +2382,67 @@ impl Buffer {
 
     /// Removes the selected lines, line breaks included.
     pub fn delete_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.delete_lines_one());
     }
 
     /// Sorts the selected lines, or every line when nothing is selected.
     pub fn sort_lines(&mut self, descending: bool) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.sort_lines_one(descending));
     }
 
     /// Sorts the lines by their length, in the selection or everywhere.
     pub fn sort_lines_by_length(&mut self, descending: bool) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.sort_lines_by_length_one(descending));
     }
 
     /// Puts the lines in the reverse order, in the selection or everywhere.
     pub fn reverse_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.reverse_lines_one());
     }
 
     /// Removes the lines seen above them, in the selection or everywhere.
     pub fn unique_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.unique_lines_one());
     }
 
     /// Joins the selected lines, or the line of each caret with the next.
     pub fn join_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
         self.each(true, |b, _| b.join_lines_one());
     }
 
     /// Capitals (or small letters) for the selections, or the words of the
     /// carets.
     pub fn change_case(&mut self, upper: bool) {
+        if self.refuse() {
+            return;
+        }
         self.each(false, |b, _| b.change_case_one(upper));
     }
 
     /// Removes the spaces and tabs at the end of every line; the caret stays
     /// with its text. Returns how many lines changed.
     pub fn trim_trailing_whitespace(&mut self) -> usize {
+        if self.refuse() {
+            return 0;
+        }
         let mut edits = Vec::new();
         for l in 0..self.rope.len_lines() {
             let line = self.rope.line(l);
@@ -2329,6 +2482,9 @@ impl Buffer {
     /// Removes the selected text and gives it back; with nothing selected,
     /// removes the whole line.
     pub fn cut(&mut self) -> String {
+        if self.refuse() {
+            return self.copy();
+        }
         let text = self.copy();
         let lines = self.selections().iter().all(Selection::is_empty);
         self.each(lines, |b, _| {
@@ -3394,5 +3550,41 @@ mod tests {
         let mut b = with_caret("no number| here");
         assert!(!b.step_numbers(1));
         assert_eq!(stepped("170141183460469231731687303715884105727", 1), None);
+    }
+
+    #[test]
+    fn a_read_only_buffer_refuses_every_change_but_lets_the_carets_move() {
+        let mut b = with_caret("one| two");
+        b.insert("!");
+        b.set_read_only(true);
+        assert!(!b.take_refused());
+        let version = b.version();
+        b.type_char('x');
+        b.paste("pasted");
+        b.backspace();
+        b.newline();
+        b.delete_lines();
+        b.sort_lines(false);
+        b.set_text("other");
+        assert!(!b.undo());
+        assert!(!b.step_numbers(1));
+        assert_eq!(b.text(), "one! two");
+        assert_eq!(b.version(), version);
+        assert!(b.take_refused());
+        assert!(!b.take_refused(), "said once");
+        // Cut copies, and leaves the text.
+        b.select(0, 3);
+        assert_eq!(b.cut(), "one");
+        assert_eq!(b.text(), "one! two");
+        // The carets move, the file read again comes in.
+        b.move_line_end(false);
+        assert_eq!(b.caret_position(), (0, 8));
+        b.load("read again");
+        assert_eq!(b.text(), "read again");
+        // Editable again.
+        b.set_read_only(false);
+        b.move_line_end(false);
+        b.insert("!");
+        assert_eq!(b.text(), "read again!");
     }
 }

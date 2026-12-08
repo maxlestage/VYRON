@@ -83,6 +83,7 @@ pub mod port_monitor;
 pub mod project;
 pub mod project_graph;
 pub mod radar;
+mod read_only;
 pub mod regex_lab;
 pub mod repo_weight;
 pub mod secret_history;

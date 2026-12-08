@@ -645,6 +645,69 @@ fn the_split_editor_comes_back_at_the_next_launch() {
 }
 
 #[test]
+fn read_only_files_refuse_changes_until_the_lock_is_opened() {
+    let dir = project();
+    std::fs::write(dir.join("Cargo.lock"), "version = 4\n").unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    let lock = std::fs::canonicalize(dir.join("Cargo.lock")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut()
+        .change_settings(|s| s.files.read_only = vec!["*.lock".into()]);
+
+    // Named by a pattern: read only, said in the status bar.
+    h.state_mut().open_path(lock.clone());
+    settle(&mut h);
+    assert!(h.state().active_document().unwrap().buffer.is_read_only());
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "version = 4\n");
+    assert!(!doc.is_dirty());
+    let said = &h.state().message().expect("a message").text;
+    assert!(said.contains("Cargo.lock is read-only"), "{said}");
+
+    // The lock of the status bar opens it.
+    h.get_by_role_and_label(Role::Button, "Read-only").click();
+    h.run_steps(2);
+    assert!(!h.state().active_document().unwrap().buffer.is_read_only());
+    assert!(
+        h.query_by_role_and_label(Role::Button, "Read-only")
+            .is_none()
+    );
+    h.event(Event::Text("x".into()));
+    h.run();
+    assert!(h.state().active_document().unwrap().is_dirty());
+
+    // The command closes it again.
+    h.state_mut().run(CommandId::ToggleReadOnly);
+    h.run();
+    assert!(h.state().active_document().unwrap().buffer.is_read_only());
+
+    // Other files stay editable; one the disk protects is read only.
+    h.state_mut().open_path(lib.clone());
+    settle(&mut h);
+    assert!(!h.state().active_document().unwrap().buffer.is_read_only());
+    let protected = dir.join("src/main.rs");
+    let mut perms = std::fs::metadata(&protected).unwrap().permissions();
+    perms.set_readonly(true);
+    std::fs::set_permissions(&protected, perms).unwrap();
+    h.state_mut()
+        .open_path(std::fs::canonicalize(&protected).unwrap());
+    settle(&mut h);
+    assert!(h.state().active_document().unwrap().buffer.is_read_only());
+    let mut perms = std::fs::metadata(&protected).unwrap().permissions();
+    #[allow(clippy::permissions_set_readonly_false)]
+    perms.set_readonly(false);
+    std::fs::set_permissions(&protected, perms).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn files_save_themselves_when_asked_to() {
     use vyron_settings::AutoSave;
     let dir = project();

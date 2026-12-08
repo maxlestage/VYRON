@@ -1429,3 +1429,9 @@ test "the split editor kept is in the news, in three languages"
   assert(client.get("/en/").body.contains("Split editor kept") "English")
   assert(client.get("/es/").body.contains("Editor dividido recuperado") "Spanish")
 end
+
+test "the read-only files are in the news, in three languages"
+  assert(client.get("/").body.contains("Fichiers en lecture seule") "French")
+  assert(client.get("/en/").body.contains("Read-only files") "English")
+  assert(client.get("/es/").body.contains("Archivos de solo lectura") "Spanish")
+end
