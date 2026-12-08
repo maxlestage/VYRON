@@ -34,6 +34,9 @@ pub struct Options {
     pub minimap: bool,
     /// Lines at each level of indentation.
     pub indent_guides: bool,
+    /// Vertical lines at these columns (0: none), to see where a line
+    /// grows too long.
+    pub rulers: [u16; 4],
     /// The caret glides.
     pub smooth_caret: bool,
     /// A frame around the bracket at the caret and the one that matches it.
@@ -1119,6 +1122,19 @@ pub fn show(
                     ),
                     0.0,
                     colors.line_highlight,
+                );
+            }
+        }
+
+        // The rulers: a thin line down the view at each column chosen.
+        let ruler = mix(colors.background, colors.text_muted, 0.28);
+        for &col in options.rulers.iter().filter(|c| **c > 0) {
+            let x = (origin.x + f32::from(col) * char_w).round() + 0.5;
+            if x > visible_left + gutter && x < visible_right {
+                let top = rect.min.y + viewport.min.y;
+                painter.line_segment(
+                    [pos2(x, top), pos2(x, top + viewport.height())],
+                    Stroke::new(1.0, ruler),
                 );
             }
         }

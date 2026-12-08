@@ -101,6 +101,9 @@ pub struct EditorSettings {
     pub minimap: bool,
     /// Vertical lines at each level of indentation.
     pub indent_guides: bool,
+    /// Vertical lines down the editor at these columns (`80`, `100`), to
+    /// see where a line grows too long. Empty: none.
+    pub rulers: Vec<usize>,
     /// The caret glides to where it goes.
     pub smooth_caret: bool,
     /// A frame around the bracket at the caret and the one that matches it.
@@ -170,6 +173,7 @@ impl Default for EditorSettings {
             markdown_toolbar: true,
             minimap: true,
             indent_guides: true,
+            rulers: Vec::new(),
             smooth_caret: true,
             match_brackets: true,
             highlight_occurrences: true,

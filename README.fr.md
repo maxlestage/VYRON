@@ -357,7 +357,7 @@ Le code est coloré pour 23 langages (Rust, Python, JavaScript / TypeScript, C /
 
 Chaque thème peut changer chacune de ces couleurs dans sa table `[syntax]` (`keyword`, `function_definition`, `parameter`, `interpolation`, `bracket1`…).
 
-À droite, une **minimap** montre tout le fichier avec le nom de ses sections (`// #region`, `// MARK:`, `#pragma mark`) : un clic ou un glissement y mène. Parenthèses, crochets, accolades et guillemets se ferment d'eux-mêmes (une sélection est entourée, Entrée entre deux accolades ouvre un bloc indenté). La parenthèse du curseur est encadrée avec celle qui lui répond, et les autres endroits du mot sous le curseur sont éclairés. Guides d'indentation, curseur qui glisse, panneaux qui coulissent. Chacun se désactive dans les préférences (*Les plus utilisés* rassemble les réglages qu'on change le plus).
+À droite, une **minimap** montre tout le fichier avec le nom de ses sections (`// #region`, `// MARK:`, `#pragma mark`) : un clic ou un glissement y mène. Parenthèses, crochets, accolades et guillemets se ferment d'eux-mêmes (une sélection est entourée, Entrée entre deux accolades ouvre un bloc indenté). La parenthèse du curseur est encadrée avec celle qui lui répond, et les autres endroits du mot sous le curseur sont éclairés. Guides d'indentation, règles verticales aux colonnes de votre choix (`editor.rulers = [80, 100]`) pour voir où une ligne devient trop longue, curseur qui glisse, panneaux qui coulissent. Chacun se désactive dans les préférences (*Les plus utilisés* rassemble les réglages qu'on change le plus).
 
 ### Les réglages
 

@@ -1196,3 +1196,9 @@ test "pictures in markdown are in the news, in three languages"
   assert(client.get("/en/").body.contains("Pictures in Markdown") "English")
   assert(client.get("/es/").body.contains("genes en Markdown") "Spanish")
 end
+
+test "rulers are in the news, in three languages"
+  assert(client.get("/").body.contains("gles verticales") "French")
+  assert(client.get("/en/").body.contains("Rulers in the editor") "English")
+  assert(client.get("/es/").body.contains("Reglas verticales") "Spanish")
+end

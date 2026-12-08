@@ -116,6 +116,8 @@ pub struct Preferences {
     draft: Settings,
     /// The excluded names, one per line.
     exclude: String,
+    /// The columns of the rulers, as typed.
+    rulers: String,
     /// The nesting rules, as rows.
     patterns: Vec<(String, String)>,
     /// The shortcut of each command, as typed.
@@ -140,6 +142,13 @@ impl Preferences {
             base: user.clone(),
             draft: user.clone(),
             exclude: user.files.exclude.join("\n"),
+            rulers: user
+                .editor
+                .rulers
+                .iter()
+                .map(usize::to_string)
+                .collect::<Vec<_>>()
+                .join(", "),
             patterns: user
                 .explorer
                 .file_nesting
@@ -2249,6 +2258,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         cursor_blink: settings.editor.cursor_blink,
         minimap: settings.editor.minimap,
         indent_guides: settings.editor.indent_guides,
+        rulers: rulers(&settings.editor.rulers),
         match_brackets: settings.editor.match_brackets,
         highlight_occurrences: settings.editor.highlight_occurrences,
         inline_problems: settings.editor.inline_problems,
@@ -2270,6 +2280,28 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         render_whitespace: settings.editor.render_whitespace,
         color_swatches: settings.editor.color_swatches,
     }
+}
+
+/// The columns of the rulers typed in the settings: numbers apart by commas
+/// or spaces, in order, each once.
+fn parse_rulers(typed: &str) -> Vec<usize> {
+    let mut columns: Vec<usize> = typed
+        .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+        .filter_map(|w| w.trim().parse().ok())
+        .filter(|c| (1..=1000).contains(c))
+        .collect();
+    columns.sort_unstable();
+    columns.dedup();
+    columns
+}
+
+/// The first four columns of the rulers, as the editor takes them.
+fn rulers(columns: &[usize]) -> [u16; 4] {
+    let mut out = [0; 4];
+    for (slot, col) in out.iter_mut().zip(columns) {
+        *slot = u16::try_from(*col).unwrap_or(u16::MAX);
+    }
+    out
 }
 
 /// The editor of the active document, in the space left.
@@ -4868,6 +4900,26 @@ fn settings_rows(
         "editor.indent_guides",
         |ui| toggle(ui, &mut d.editor.indent_guides, colors, t.l_guides),
     );
+    let typed = &mut prefs.rulers;
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_rulers,
+        t.d_rulers,
+        "editor.rulers",
+        |ui| {
+            if ui
+                .add(
+                    TextEdit::singleline(typed)
+                        .hint_text("80, 100")
+                        .desired_width(160.0),
+                )
+                .changed()
+            {
+                d.editor.rulers = parse_rulers(typed);
+            }
+        },
+    );
     rows.row(
         ui,
         C::Editor,
@@ -5769,6 +5821,15 @@ fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rulers_are_read_as_typed() {
+        assert_eq!(parse_rulers("100, 80"), vec![80, 100]);
+        assert_eq!(parse_rulers("80 80;120 x 0"), vec![80, 120]);
+        assert!(parse_rulers("").is_empty());
+        assert_eq!(rulers(&[80, 100]), [80, 100, 0, 0]);
+        assert_eq!(rulers(&[1, 2, 3, 4, 5]), [1, 2, 3, 4]);
+    }
 
     #[test]
     fn sizes_for_people() {
