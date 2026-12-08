@@ -606,24 +606,27 @@ fn variable(doc: &crate::document::Document, root: Option<&Path>, name: &str) ->
         "CURRENT_SECONDS_UNIX" => jiff::Timestamp::now().as_second().to_string(),
         "RANDOM" => format!("{:06}", random() % 1_000_000),
         "RANDOM_HEX" => format!("{:06x}", random() % 0x100_0000),
-        "UUID" => {
-            let (a, b) = (random(), random());
-            format!(
-                "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
-                a >> 32,
-                (a >> 16) & 0xffff,
-                a & 0xfff,
-                0x8000 | (b >> 48) & 0x3fff,
-                b & 0xffff_ffff_ffff
-            )
-        }
+        "UUID" => uuid(),
         "LINE_COMMENT" => doc.language.line_comment()?.to_owned(),
         _ => return None,
     })
 }
 
+/// A random UUID (version 4).
+pub(crate) fn uuid() -> String {
+    let (a, b) = (random(), random());
+    format!(
+        "{:08x}-{:04x}-4{:03x}-{:04x}-{:012x}",
+        a >> 32,
+        (a >> 16) & 0xffff,
+        a & 0xfff,
+        0x8000 | (b >> 48) & 0x3fff,
+        b & 0xffff_ffff_ffff
+    )
+}
+
 /// A number that changes at each call.
-fn random() -> u64 {
+pub(crate) fn random() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
     h.write_u128(

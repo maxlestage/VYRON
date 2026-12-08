@@ -122,6 +122,8 @@ pub enum Mode {
     LineEnding,
     /// The way to encode the selection in.
     EncodeAs,
+    /// The value to write at each caret.
+    InsertValue,
 }
 
 /// The state of the palette while it is open.

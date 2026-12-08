@@ -379,6 +379,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
         ui.separator();
         item(ui, wb, t, CommandId::CopyWithColors);
+        item(ui, wb, t, CommandId::InsertValue);
         item(ui, wb, t, CommandId::PasteFromHistory);
         ui.separator();
         item(ui, wb, t, CommandId::ToggleMacroRecording);
@@ -4218,6 +4219,8 @@ enum Choice {
     LineEnding(vyron_filesystem::LineEnding),
     /// A way to encode the selection in.
     EncodeAs(vyron_insight::decoder::Step),
+    /// A value to write at each caret.
+    InsertValue(crate::insert_value::Value),
     /// A command of an extension: the extension, the command.
     Extension(String, String),
 }
@@ -4567,6 +4570,25 @@ fn palette_items(
             .collect();
             (items, None)
         }
+        Mode::InsertValue => {
+            use crate::insert_value::Value;
+            let now = crate::insert_value::now();
+            let all: Vec<(Value, String)> = Value::ALL
+                .into_iter()
+                .map(|v| (v, v.name(t).to_owned()))
+                .collect();
+            let items = filter(&state.query, &all, |(_, name)| name.as_str())
+                .into_iter()
+                .map(|(v, name)| Item {
+                    category: String::new(),
+                    name: name.clone(),
+                    detail: v.make(&now),
+                    keys: None,
+                    choice: Choice::InsertValue(*v),
+                })
+                .collect();
+            (items, None)
+        }
         Mode::EncodeAs => {
             let all: Vec<(vyron_insight::decoder::Step, String)> =
                 vyron_insight::decoder::Step::ALL
@@ -4823,6 +4845,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::ReopenEncoding | Mode::SaveEncoding => t.enc_hint,
         Mode::LineEnding => t.eol_hint,
         Mode::EncodeAs => t.enc_as_hint,
+        Mode::InsertValue => t.iv_hint,
     };
     let mut chosen = None;
     let mut keep = true;
@@ -5064,6 +5087,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::Encoding(e, true) => wb.save_with_encoding(e),
             Choice::LineEnding(e) => wb.set_line_ending(e),
             Choice::EncodeAs(step) => wb.encode_selection(step),
+            Choice::InsertValue(v) => wb.insert_value(v),
             Choice::Extension(id, command) => wb.run_extension(&id, &command),
             Choice::Task(i) => {
                 if let Some(task) = wb.tasks.list.get(i).cloned() {

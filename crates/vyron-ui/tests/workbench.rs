@@ -691,6 +691,50 @@ fn the_split_editor_comes_back_at_the_next_launch() {
 }
 
 #[test]
+fn a_value_is_inserted_at_each_caret_a_new_one_for_each() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("a: ".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.event(Event::Text("b: ".into()));
+    h.run();
+    h.state_mut().run(CommandId::AddCaretAbove);
+    h.run();
+    h.state_mut().run(CommandId::InsertValue);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("uuid".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    let ids: Vec<&str> = text.lines().map(|l| &l[3..]).collect();
+    assert_eq!(ids.len(), 2, "{text}");
+    assert!(ids.iter().all(|id| id.len() == 36), "{text}");
+    assert_ne!(ids[0], ids[1], "a new one for each caret");
+    // The date, from the list.
+    h.state_mut().run(CommandId::SingleCaret);
+    h.state_mut().run(CommandId::InsertValue);
+    h.run();
+    h.event(Event::Text("unix timestamp (seconds".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    // After one of the UUIDs: ten digits.
+    assert!(
+        text.lines()
+            .any(|l| l.len() == 39 + 10 && l[39..].chars().all(|c| c.is_ascii_digit())),
+        "{text}"
+    );
+}
+
+#[test]
 fn the_selection_is_encoded_and_decoded_in_place() {
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().run(CommandId::NewFile);

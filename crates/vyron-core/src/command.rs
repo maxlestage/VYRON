@@ -173,6 +173,9 @@ pub enum CommandId {
     /// Takes a layer of encoding off each selection (Base64, URL, hexadecimal,
     /// HTML or Unicode escapes), found by itself.
     DecodeSelection,
+    /// Writes a value at each caret, chosen in a list: a UUID, the date, the
+    /// time, a Unix timestamp, a colour or placeholder text.
+    InsertValue,
     /// Sort the selected lines, or every line, from A to Z.
     SortLinesAscending,
     /// Sort the selected lines, or every line, from Z to A.
@@ -615,7 +618,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 278] = [
+    pub const ALL: [CommandId; 279] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -696,6 +699,7 @@ impl CommandId {
         CommandId::IndentWithTabs,
         CommandId::EncodeSelection,
         CommandId::DecodeSelection,
+        CommandId::InsertValue,
         CommandId::SortLinesAscending,
         CommandId::SortLinesDescending,
         CommandId::UniqueLines,
@@ -994,6 +998,7 @@ impl CommandId {
             CommandId::IndentWithTabs => "edit.indent_with_tabs",
             CommandId::EncodeSelection => "edit.encode_selection",
             CommandId::DecodeSelection => "edit.decode_selection",
+            CommandId::InsertValue => "edit.insert_value",
             CommandId::SortLinesAscending => "edit.sort_lines",
             CommandId::SortLinesDescending => "edit.sort_lines_descending",
             CommandId::UniqueLines => "edit.unique_lines",

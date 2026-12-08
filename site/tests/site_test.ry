@@ -1477,3 +1477,9 @@ test "encoding the selection is in the news, in three languages"
   assert(client.get("/en/").body.contains("Encode the selection") "English")
   assert(client.get("/es/").body.contains("Codificar la selección") "Spanish")
 end
+
+test "inserting a value is in the news, in three languages"
+  assert(client.get("/").body.contains("Insérer une valeur") "French")
+  assert(client.get("/en/").body.contains("Insert a value") "English")
+  assert(client.get("/es/").body.contains("Insertar un valor") "Spanish")
+end

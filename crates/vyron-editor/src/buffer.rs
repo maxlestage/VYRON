@@ -1073,6 +1073,36 @@ impl Buffer {
         self.preferred_column = None;
     }
 
+    /// Writes, at each caret (in place of its selection, if any), the text
+    /// `f` gives for it, the carets in the order of the text; the carets
+    /// end after what was written. One step of the history. Returns how
+    /// many carets wrote something.
+    pub fn put_each(&mut self, f: &mut dyn FnMut() -> String) -> usize {
+        if self.refuse() {
+            return 0;
+        }
+        // Asked first in the order of the text: `each` goes from the end.
+        let count = self.selections().len();
+        let mut texts: Vec<String> = (0..count).map(|_| f()).collect();
+        let mut written = 0;
+        self.each(false, |b, _| {
+            let Some(text) = texts.pop() else {
+                return;
+            };
+            if text.is_empty() {
+                return;
+            }
+            b.put_in_selection(&text);
+            let end = b.selection.range().end;
+            b.selection = Selection {
+                anchor: end,
+                head: end,
+            };
+            written += 1;
+        });
+        written
+    }
+
     /// Each selection written again through `f`, which may leave it as it
     /// is (None); empty selections stay. One step of the history. Returns
     /// how many selections changed.
@@ -3280,6 +3310,26 @@ mod tests {
         let mut b = with_caret("last|");
         b.join_lines();
         assert_eq!(b.text(), "last", "nothing below");
+    }
+
+    #[test]
+    fn each_caret_gets_its_own_text_in_order() {
+        let mut b = with_caret("a|\nb\nc");
+        b.add_caret_line(false);
+        b.add_caret_line(false);
+        let mut n = 0;
+        let written = b.put_each(&mut || {
+            n += 1;
+            n.to_string()
+        });
+        assert_eq!(written, 3);
+        assert_eq!(b.text(), "a1\nb2\nc3");
+        b.undo();
+        assert_eq!(b.text(), "a\nb\nc", "one step");
+        let mut b = Buffer::new("old text");
+        b.select(0, 3);
+        b.put_each(&mut || "new".into());
+        assert_eq!(show(&b), "new| text");
     }
 
     #[test]

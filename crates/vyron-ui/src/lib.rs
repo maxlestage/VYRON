@@ -54,6 +54,7 @@ pub mod icons;
 pub mod image_view;
 pub mod inlay;
 pub(crate) mod inline;
+mod insert_value;
 mod json_tools;
 pub mod keys;
 pub mod knowledge;

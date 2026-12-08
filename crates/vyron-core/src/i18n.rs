@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 278],
+    pub commands: [&'static str; 279],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5406,6 +5406,22 @@ pub struct Strings {
     pub dec_done: &'static str,
     /// Nothing to decode.
     pub dec_nothing: &'static str,
+    /// Hint of the palette of the values to insert.
+    pub iv_hint: &'static str,
+    /// A value to insert: the date.
+    pub iv_date: &'static str,
+    /// A value to insert: the date and time, ISO 8601.
+    pub iv_datetime: &'static str,
+    /// A value to insert: the time.
+    pub iv_time: &'static str,
+    /// A value to insert: a Unix timestamp in seconds.
+    pub iv_unix: &'static str,
+    /// A value to insert: a Unix timestamp in milliseconds.
+    pub iv_unix_ms: &'static str,
+    /// A value to insert: a random colour.
+    pub iv_color: &'static str,
+    /// A value to insert: placeholder text.
+    pub iv_lorem: &'static str,
     /// The setting of Control+wheel over the editor.
     pub l_mouse_wheel_zoom: &'static str,
     /// What it does.
@@ -5781,6 +5797,7 @@ pub static FR: Strings = Strings {
         "Convertir l'indentation en tabulations",
         "Encoder la sélection…",
         "Décoder la sélection",
+        "Insérer une valeur…",
         "Trier les lignes (A → Z)",
         "Trier les lignes (Z → A)",
         "Supprimer les lignes en double",
@@ -8749,6 +8766,14 @@ Alt+Maj+glisser : sélection en colonne
     enc_done: "Sélection encodée en {}.",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
+    iv_hint: "Insérer à chaque curseur…",
+    iv_date: "Date",
+    iv_datetime: "Date et heure (ISO 8601)",
+    iv_time: "Heure",
+    iv_unix: "Horodatage Unix (secondes)",
+    iv_unix_ms: "Horodatage Unix (millisecondes)",
+    iv_color: "Couleur au hasard",
+    iv_lorem: "Texte de remplissage (lorem ipsum)",
     l_mouse_wheel_zoom: "Zoom à la molette",
     d_mouse_wheel_zoom: "Ctrl+molette (Cmd+molette sur Mac) au-dessus de l'éditeur agrandit ou réduit son texte, point par point ; le reste de la fenêtre garde sa taille.",
     l_word_count: "Compter les mots",
@@ -8972,6 +8997,7 @@ pub static EN: Strings = Strings {
         "Convert Indentation to Tabs",
         "Encode Selection…",
         "Decode Selection",
+        "Insert Value…",
         "Sort Lines Ascending",
         "Sort Lines Descending",
         "Remove Duplicate Lines",
@@ -11940,6 +11966,14 @@ Escape: back to one caret",
     enc_done: "Selection encoded as {}.",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
+    iv_hint: "Insert at each caret…",
+    iv_date: "Date",
+    iv_datetime: "Date and time (ISO 8601)",
+    iv_time: "Time",
+    iv_unix: "Unix timestamp (seconds)",
+    iv_unix_ms: "Unix timestamp (milliseconds)",
+    iv_color: "Random colour",
+    iv_lorem: "Placeholder text (lorem ipsum)",
     l_mouse_wheel_zoom: "Mouse wheel zoom",
     d_mouse_wheel_zoom: "Ctrl+wheel (Cmd+wheel on a Mac) over the editor makes its text bigger or smaller, a point at a time; the rest of the window keeps its size.",
     l_word_count: "Word count",
@@ -12163,6 +12197,7 @@ pub static ES: Strings = Strings {
         "Convertir la sangría en tabulaciones",
         "Codificar la selección…",
         "Decodificar la selección",
+        "Insertar un valor…",
         "Ordenar líneas (A → Z)",
         "Ordenar líneas (Z → A)",
         "Quitar líneas repetidas",
@@ -15131,6 +15166,14 @@ Esc: volver a un solo cursor",
     enc_done: "Selección codificada en {}.",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
+    iv_hint: "Insertar en cada cursor…",
+    iv_date: "Fecha",
+    iv_datetime: "Fecha y hora (ISO 8601)",
+    iv_time: "Hora",
+    iv_unix: "Marca de tiempo Unix (segundos)",
+    iv_unix_ms: "Marca de tiempo Unix (milisegundos)",
+    iv_color: "Color al azar",
+    iv_lorem: "Texto de relleno (lorem ipsum)",
     l_mouse_wheel_zoom: "Zoom con la rueda",
     d_mouse_wheel_zoom: "Ctrl+rueda (Cmd+rueda en Mac) sobre el editor agranda o reduce su texto, punto a punto; el resto de la ventana conserva su tamaño.",
     l_word_count: "Contar las palabras",
