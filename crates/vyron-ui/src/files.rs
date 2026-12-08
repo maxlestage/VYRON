@@ -57,7 +57,17 @@ pub(crate) enum FileAction {
     Paste(PathBuf),
     /// A copy next to it, then its name asked.
     Duplicate(PathBuf),
+    /// Dragged onto a folder: moved there, or copied with `Ctrl` held.
+    Drop {
+        from: PathBuf,
+        dir: PathBuf,
+        copy: bool,
+    },
 }
+
+/// A file or a folder dragged in the explorer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Dragged(pub PathBuf);
 
 /// A file or a folder copied or cut in the explorer, to be pasted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,39 +227,45 @@ impl Workbench {
             FileAction::SearchIn(dir) => self.search_in_folder(&dir),
             FileAction::Copy(path) => self.file_clip = Some(FileClip { path, cut: false }),
             FileAction::Cut(path) => self.file_clip = Some(FileClip { path, cut: true }),
-            FileAction::Paste(dir) => self.paste_file(&dir),
+            FileAction::Paste(dir) => {
+                if let Some(clip) = self.file_clip.clone()
+                    && self.put_file(&clip.path, &dir, clip.cut)
+                    && clip.cut
+                {
+                    // Moved once: the next paste would find nothing there.
+                    self.file_clip = None;
+                }
+            }
+            FileAction::Drop { from, dir, copy } => {
+                self.put_file(&from, &dir, !copy);
+            }
             FileAction::Duplicate(path) => self.duplicate_file(&path),
         }
     }
 
-    /// Pastes in `dir` the file or the folder copied or cut: a copy, or the
-    /// thing itself moved, its documents with it.
-    pub(crate) fn paste_file(&mut self, dir: &Path) {
-        let Some(clip) = self.file_clip.clone() else {
-            return;
-        };
+    /// Puts a file or a folder in `dir`: moved there, its documents with
+    /// it, or a copy. False when nothing was done.
+    pub(crate) fn put_file(&mut self, from: &Path, dir: &Path, moved: bool) -> bool {
         let t = self.strings();
         let root = self.root();
-        let Some(to) = ops::paste_path(&clip.path, dir, clip.cut) else {
-            let name = shown(&clip.path, root.as_deref());
+        let Some(to) = ops::paste_path(from, dir, moved) else {
+            let name = shown(from, root.as_deref());
             self.say(Level::Warn, fill(t.ex_paste_cannot, &[&name]));
-            return;
+            return false;
         };
-        if clip.cut {
-            // Moved once: the next paste would find nothing there.
-            if self.rename_path(&clip.path, &to) {
-                self.file_clip = None;
-            }
-            return;
+        if moved {
+            return self.rename_path(from, &to);
         }
-        match ops::copy_all(&clip.path, &to) {
+        match ops::copy_all(from, &to) {
             Ok(()) => {
                 self.explorer_changed(&to);
                 self.git_refresh();
+                true
             }
             Err(e) => {
                 let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
                 self.say(Level::Error, text);
+                false
             }
         }
     }

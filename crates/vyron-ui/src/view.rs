@@ -1407,6 +1407,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         return;
     };
     let mut root_action = None;
+    let mut root_drop = Vec::new();
     let clip = wb.file_clip.as_ref();
     ui.horizontal(|ui| {
         ui.add_space(4.0);
@@ -1420,14 +1421,16 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         );
         let root = tree.root();
         r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true, None, clip));
+        drop_target(ui, &r, root, colors, &mut root_drop);
     });
+    dragged_label(ui.ctx(), colors);
     ui.add_space(2.0);
     let active = match wb.nvim_file() {
         Some(file) => Some(file.to_path_buf()),
         None if wb.neovim_running() => None,
         None => wb.active_document().and_then(|d| d.path.clone()),
     };
-    let mut actions = Vec::new();
+    let mut actions = root_drop;
     ScrollArea::vertical()
         .id_salt("vyron-explorer")
         .auto_shrink(false)
@@ -1685,6 +1688,14 @@ fn entry_rows(
         git: cx.git.mark(&entry.path),
     };
     let (r, on_chevron) = tree_row(ui, &row, cx.colors);
+    // Dragged onto a folder (or a file of it): moved there.
+    r.dnd_set_drag_payload(crate::files::Dragged(entry.path.clone()));
+    let dir = if entry.is_dir {
+        entry.path.as_path()
+    } else {
+        entry.path.parent().unwrap_or(&entry.path)
+    };
+    drop_target(ui, &r, dir, cx.colors, actions);
     let r = match row.git {
         Some((change, false)) => r.on_hover_text(crate::git::change_name(change, cx.t)),
         _ => r,
@@ -1718,6 +1729,63 @@ fn entry_rows(
             entry_rows(ui, cx, child, depth + 1, actions);
         }
     }
+}
+
+/// A row where a file dragged in the explorer can land, in `dir`: framed
+/// while one is held over it, if it can go there.
+fn drop_target(
+    ui: &Ui,
+    r: &egui::Response,
+    dir: &Path,
+    colors: &Palette,
+    actions: &mut Vec<TreeAction>,
+) {
+    let Some(held) = r.dnd_hover_payload::<crate::files::Dragged>() else {
+        return;
+    };
+    let copy = ui.input(|i| i.modifiers.command);
+    if vyron_filesystem::ops::paste_path(&held.0, dir, !copy).is_none() {
+        return;
+    }
+    ui.painter().rect_stroke(
+        r.rect.shrink2(vec2(4.0, 1.0)),
+        6.0,
+        Stroke::new(1.5, colors.accent),
+        egui::StrokeKind::Inside,
+    );
+    if let Some(dropped) = r.dnd_release_payload::<crate::files::Dragged>() {
+        actions.push(TreeAction::File(crate::files::FileAction::Drop {
+            from: dropped.0.clone(),
+            dir: dir.to_path_buf(),
+            copy,
+        }));
+    }
+}
+
+/// The name of what is dragged in the explorer, next to the pointer.
+fn dragged_label(ctx: &egui::Context, colors: &Palette) {
+    let Some(held) = egui::DragAndDrop::payload::<crate::files::Dragged>(ctx) else {
+        return;
+    };
+    let Some(pos) = ctx.pointer_latest_pos() else {
+        return;
+    };
+    let name = held
+        .0
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let copy = ctx.input(|i| i.modifiers.command);
+    let text = if copy { format!("+ {name}") } else { name };
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Tooltip,
+        Id::unique("vyron-dragged-file"),
+    ));
+    let galley = painter.layout_no_wrap(text, egui::FontId::proportional(12.5), colors.text);
+    let rect =
+        egui::Rect::from_min_size(pos + vec2(14.0, 10.0), galley.size()).expand2(vec2(8.0, 4.0));
+    painter.rect_filled(rect, 6.0, mix(colors.surface, colors.accent, 0.22));
+    painter.galley(rect.min + vec2(8.0, 4.0), galley, colors.text);
 }
 
 /// One row of the explorer.
@@ -1860,8 +1928,11 @@ fn chevron(painter: &egui::Painter, center: egui::Pos2, open: bool, color: Color
 /// Draws a row; returns its response, and whether the click was on its chevron.
 fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) {
     let height = 24.0;
-    let (rect, r) =
-        ui.allocate_exact_size(vec2(ui.available_width(), height), egui::Sense::click());
+    // Dragged, it moves to a folder.
+    let (rect, r) = ui.allocate_exact_size(
+        vec2(ui.available_width(), height),
+        egui::Sense::click_and_drag(),
+    );
     let label = match row.kind {
         RowKind::Folder { open } => format!("{} {}", if open { "▾" } else { "▸" }, row.name),
         _ => row.name.to_owned(),

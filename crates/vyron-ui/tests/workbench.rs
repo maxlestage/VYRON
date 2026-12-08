@@ -7835,3 +7835,51 @@ fn the_explorer_copies_cuts_pastes_and_duplicates() {
     assert!(dir.join("docs/draft copy.md").is_file());
     assert!(dir.join("draft.md").is_file());
 }
+
+#[test]
+fn a_file_dragged_onto_a_folder_of_the_explorer_moves_there() {
+    let dir = std::fs::canonicalize(temp("dragfile")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("notes.md"), "# Notes\n").unwrap();
+    std::fs::write(dir.join("todo.md"), "- a\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let drag = |h: &mut Harness<'static, Workbench>, from: &str, to: &str, modifiers| {
+        let from = h.get_by_role_and_label(Role::Button, from).rect().center();
+        let to = h.get_by_role_and_label(Role::Button, to).rect().center();
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers,
+        };
+        h.event(Event::ModifiersChanged(modifiers));
+        h.event(Event::PointerMoved(from));
+        h.event(button(from, true));
+        h.run();
+        let steps = 8;
+        for k in 1..=steps {
+            let p = from + (to - from) * (k as f32 / steps as f32);
+            h.event(Event::PointerMoved(p));
+            h.run();
+        }
+        h.event(button(to, false));
+        h.event(Event::ModifiersChanged(Modifiers::NONE));
+        settle(h);
+    };
+
+    // Moved, its open document with it.
+    h.state_mut().open_path(dir.join("notes.md"));
+    settle(&mut h);
+    drag(&mut h, "notes.md", "▸ src", Modifiers::NONE);
+    assert!(dir.join("src/notes.md").is_file());
+    assert!(!dir.join("notes.md").exists());
+    let shown = h.state().active_document().unwrap().path.clone();
+    assert_eq!(shown, Some(dir.join("src/notes.md")));
+
+    // With Ctrl held: a copy, the original stays.
+    drag(&mut h, "todo.md", "▾ src", Modifiers::COMMAND);
+    assert!(dir.join("src/todo.md").is_file());
+    assert!(dir.join("todo.md").is_file());
+}
