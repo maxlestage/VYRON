@@ -715,8 +715,7 @@ impl Workbench {
             self.refresh_explorer();
         }
         for i in 0..self.docs.len() {
-            let indent = self.indent_of(&self.docs[i]);
-            self.docs[i].buffer.indent = indent;
+            self.set_indent(i);
         }
         self.keymap_mac = None;
         self.nvim_find();
@@ -881,6 +880,14 @@ impl Workbench {
     /// that of the settings.
     pub(crate) fn indent_of(&self, doc: &Document) -> Indent {
         let settings = self.indent();
+        let config = self.editorconfig_of(doc);
+        if config.sets_indent() {
+            let tabs = config.indent_with_tabs.unwrap_or(!settings.insert_spaces);
+            return Indent {
+                insert_spaces: !tabs,
+                tab_size: config.width(tabs).unwrap_or(settings.tab_size),
+            };
+        }
         if !self.settings.editor.detect_indentation || doc.path.is_none() {
             return settings;
         }
@@ -888,6 +895,29 @@ impl Workbench {
         let lines = rope.len_lines().min(2000);
         let head = rope.slice(0, rope.line_to_char(lines)).to_string();
         Indent::detect(&head, settings).unwrap_or(settings)
+    }
+
+    /// Gives a document its indentation, and remembers where it came from.
+    pub(crate) fn set_indent(&mut self, index: usize) {
+        let Some(doc) = self.docs.get(index) else {
+            return;
+        };
+        let from_config = self.editorconfig_of(doc).sets_indent();
+        let indent = self.indent_of(doc);
+        let doc = &mut self.docs[index];
+        doc.buffer.indent = indent;
+        doc.indent_from_editorconfig = from_config;
+    }
+
+    /// What the `.editorconfig` files of the project say of a document:
+    /// nothing without a file, or when the settings turn them off.
+    pub(crate) fn editorconfig_of(&self, doc: &Document) -> vyron_filesystem::editorconfig::Props {
+        match &doc.path {
+            Some(path) if self.settings.files.editorconfig => {
+                vyron_filesystem::editorconfig::for_file(path)
+            }
+            _ => Default::default(),
+        }
     }
 
     /// A new document without a file.
@@ -968,10 +998,15 @@ impl Workbench {
         if self.docs.get(index).is_none_or(|d| d.path.is_none()) {
             return false;
         }
+        let config = self.editorconfig_of(&self.docs[index]);
         let files = &self.settings.files;
         let (trim, final_newline) = (
-            tidy && files.trim_trailing_whitespace,
-            tidy && files.insert_final_newline,
+            tidy && config
+                .trim_trailing_whitespace
+                .unwrap_or(files.trim_trailing_whitespace),
+            tidy && config
+                .insert_final_newline
+                .unwrap_or(files.insert_final_newline),
         );
         let history = self
             .paths
@@ -984,6 +1019,9 @@ impl Workbench {
             return false;
         }
         let doc = &mut self.docs[index];
+        if let Some(ending) = config.end_of_line {
+            doc.line_ending = ending;
+        }
         let text = doc.buffer.text();
         let tidy = vyron_filesystem::text::tidy(&text, trim, final_newline);
         if tidy != text {
@@ -1294,8 +1332,8 @@ impl Workbench {
                         let id = self.new_id();
                         let mut doc = Document::from_file(id, path.clone(), decoded);
                         doc.breakpoints = self.debug.restore(&path);
-                        doc.buffer.indent = self.indent_of(&doc);
                         self.docs.push(doc);
+                        self.set_indent(self.docs.len() - 1);
                         self.stamp(id, &path);
                         self.activate(self.docs.len() - 1);
                         self.restored(Some(&path));

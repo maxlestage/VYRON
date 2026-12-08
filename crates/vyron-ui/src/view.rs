@@ -1108,7 +1108,11 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     };
                     let r = ui
                         .add(egui::Label::new(small(indent)).sense(Sense::click()))
-                        .on_hover_text(t.tab_size)
+                        .on_hover_text(if doc.indent_from_editorconfig {
+                            t.indent_editorconfig
+                        } else {
+                            t.tab_size
+                        })
                         .on_hover_cursor(egui::CursorIcon::PointingHand);
                     if r.clicked() {
                         open_editor_settings = true;
@@ -5409,6 +5413,14 @@ fn settings_rows(
                 t.trim_whitespace,
             )
         },
+    );
+    rows.row(
+        ui,
+        C::Files,
+        t.l_editorconfig,
+        t.d_editorconfig,
+        "files.editorconfig",
+        |ui| toggle(ui, &mut d.files.editorconfig, colors, t.l_editorconfig),
     );
     let exclude = &mut prefs.exclude;
     rows.row(

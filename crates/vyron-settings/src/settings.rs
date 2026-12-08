@@ -256,6 +256,9 @@ pub struct FileSettings {
     pub insert_final_newline: bool,
     /// Removes the spaces at the end of lines on save.
     pub trim_trailing_whitespace: bool,
+    /// Follows the `.editorconfig` files of the project: indentation, line
+    /// endings, spaces at the end of lines, final line break.
+    pub editorconfig: bool,
     /// Opens again, at launch, the folder and the files left open.
     pub restore_session: bool,
     /// Saves the files without being asked.
@@ -283,6 +286,7 @@ impl Default for FileSettings {
             large_file_mb: 64,
             insert_final_newline: false,
             trim_trailing_whitespace: false,
+            editorconfig: true,
             restore_session: true,
             auto_save: AutoSave::Off,
             auto_save_delay_ms: 1000,

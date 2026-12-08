@@ -7647,3 +7647,49 @@ fn open_recent_brings_back_a_folder_by_its_name() {
     let tree = h.state().tree().expect("a project");
     assert_eq!(tree.root(), first.as_path());
 }
+
+#[test]
+fn editorconfig_sets_the_indentation_and_tidies_the_save() {
+    let dir = temp("editorconfig");
+    std::fs::write(
+        dir.join(".editorconfig"),
+        "root = true\n[*]\nindent_style = tab\ntab_width = 8\nend_of_line = crlf\ntrim_trailing_whitespace = true\ninsert_final_newline = true\n[*.md]\nindent_style = space\nindent_size = 3\n",
+    )
+    .unwrap();
+    // Indented with four spaces: the file alone would say spaces.
+    let code = dir.join("main.c");
+    std::fs::write(&code, "int main() {\n    return 0;\n}").unwrap();
+    let notes = dir.join("notes.md");
+    std::fs::write(&notes, "# Notes\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+
+    h.state_mut().open_path(notes.clone());
+    settle(&mut h);
+    let indent = h.state().active_document().unwrap().buffer.indent;
+    assert!(indent.insert_spaces);
+    assert_eq!(indent.tab_size, 3);
+
+    h.state_mut().open_path(code.clone());
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert!(!doc.buffer.indent.insert_spaces, "the file asks for tabs");
+    assert_eq!(doc.buffer.indent.tab_size, 8);
+    assert!(doc.indent_from_editorconfig);
+    h.event(Event::Text("x  ".into()));
+    h.run();
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(&code).unwrap(),
+        "x  int main() {\r\n    return 0;\r\n}\r\n",
+        "CRLF and a final line break; the spaces inside the line stay"
+    );
+
+    // Turned off: the preferences and the file speak again.
+    h.state_mut()
+        .change_settings(|s| s.files.editorconfig = false);
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.buffer.indent.insert_spaces);
+    assert!(!doc.indent_from_editorconfig);
+}

@@ -1284,3 +1284,9 @@ test "the recent folders are in the news, in three languages"
   assert(client.get("/en/").body.contains("Recent folders") "English")
   assert(client.get("/es/").body.contains("Carpetas recientes") "Spanish")
 end
+
+test "editorconfig is in the news, in three languages"
+  assert(client.get("/").body.contains("EditorConfig suivi") "French")
+  assert(client.get("/en/").body.contains("EditorConfig followed") "English")
+  assert(client.get("/es/").body.contains("EditorConfig respetado") "Spanish")
+end

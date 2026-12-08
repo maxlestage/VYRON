@@ -12,6 +12,7 @@
 //! - [`worker`]: a thread that does all of this away from the interface,
 //!   which never waits for the disk.
 
+pub mod editorconfig;
 pub mod exclude;
 pub mod history;
 pub mod io;
