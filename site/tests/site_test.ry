@@ -1423,3 +1423,9 @@ test "the editor split down is in the news, in three languages"
   assert(client.get("/en/").body.contains("Editor split down") "English")
   assert(client.get("/es/").body.contains("Editor dividido hacia abajo") "Spanish")
 end
+
+test "the split editor kept is in the news, in three languages"
+  assert(client.get("/").body.contains("Éditeur divisé retrouvé") "French")
+  assert(client.get("/en/").body.contains("Split editor kept") "English")
+  assert(client.get("/es/").body.contains("Editor dividido recuperado") "Spanish")
+end

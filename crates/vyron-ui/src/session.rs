@@ -14,6 +14,9 @@ pub(crate) struct Restoring {
     carets: HashMap<PathBuf, (usize, usize, Vec<usize>, bool)>,
     /// The tab to show once they are all there.
     active: Option<PathBuf>,
+    /// The editor split in two, once they are all there: the file of the
+    /// other side, and how.
+    split: Option<(PathBuf, vyron_settings::OpenSplit)>,
 }
 
 impl Workbench {
@@ -21,12 +24,24 @@ impl Workbench {
     fn current_session(&self) -> Session {
         let mut files = Vec::new();
         let mut active = None;
+        let other = self.split.as_ref().map(|s| s.doc);
+        let mut split = None;
         for (i, doc) in self.docs.iter().enumerate() {
             let Some(path) = &doc.path else {
                 continue;
             };
             if self.active == Some(i) {
                 active = Some(files.len());
+            }
+            if other == Some(doc.id)
+                && let Some(s) = &self.split
+            {
+                split = Some(vyron_settings::OpenSplit {
+                    file: files.len(),
+                    down: s.down,
+                    share: s.share,
+                    chosen: self.pane.min(1),
+                });
             }
             let (line, column) = doc.buffer.caret_position();
             files.push(OpenFile {
@@ -42,6 +57,7 @@ impl Workbench {
             files,
             active,
             terminals: self.terminal_session(),
+            split,
         }
     }
 
@@ -82,6 +98,11 @@ impl Workbench {
             let path = std::fs::canonicalize(&file.path).unwrap_or(file.path.clone());
             if session.active == Some(i) {
                 restoring.active = Some(path.clone());
+            }
+            if let Some(split) = &session.split
+                && split.file == i
+            {
+                restoring.split = Some((path.clone(), split.clone()));
             }
             restoring.carets.insert(
                 path.clone(),
@@ -125,9 +146,29 @@ impl Workbench {
             return;
         }
         let active = restoring.active.take();
+        let split = restoring.split.take();
         self.restoring = None;
         if let Some(i) = active.and_then(|p| self.docs.iter().position(|d| d.is_file(&p))) {
             self.activate(i);
+        }
+        // The other side of the split editor, as it was.
+        if let Some((path, how)) = split
+            && self.active.is_some()
+            && let Some(doc) = self.docs.iter().find(|d| d.is_file(&path))
+        {
+            let (main, extra) = doc.buffer.carets();
+            self.split = Some(crate::split::Split {
+                doc: doc.id,
+                view: doc.view.clone(),
+                main,
+                extra,
+                text: doc.buffer.rope().clone(),
+                down: how.down,
+                share: how
+                    .share
+                    .clamp(crate::split::SHARE_LEAST, 1.0 - crate::split::SHARE_LEAST),
+            });
+            self.pane = how.chosen.min(1);
         }
     }
 }

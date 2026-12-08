@@ -38,6 +38,34 @@ pub struct Session {
     /// when they are shown.
     #[serde(rename = "terminal", skip_serializing_if = "Vec::is_empty")]
     pub terminals: Vec<OpenTerminal>,
+    /// The editor was split in two.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<OpenSplit>,
+}
+
+/// The editor split in two, in a session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OpenSplit {
+    /// The file of the side not chosen: its place in the files.
+    pub file: usize,
+    /// One side above the other.
+    pub down: bool,
+    /// The share of the first side (left or top).
+    pub share: f32,
+    /// The side chosen: 0 the first, 1 the second.
+    pub chosen: usize,
+}
+
+impl Default for OpenSplit {
+    fn default() -> Self {
+        OpenSplit {
+            file: 0,
+            down: false,
+            share: 0.5,
+            chosen: 1,
+        }
+    }
 }
 
 /// A terminal of a session.
@@ -239,6 +267,12 @@ mod tests {
                     ..OpenTerminal::default()
                 },
             ],
+            split: Some(OpenSplit {
+                file: 0,
+                down: true,
+                share: 0.3,
+                chosen: 0,
+            }),
         });
         s.remember_session(Session::default());
         s.save(&path).unwrap();

@@ -578,6 +578,73 @@ fn the_session_comes_back_at_the_next_launch() {
 }
 
 #[test]
+fn the_split_editor_comes_back_at_the_next_launch() {
+    let config = temp("config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn a() {}\n").unwrap();
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    let lib = std::fs::canonicalize(dir.join("src/lib.rs")).unwrap();
+    let rects = |h: &Harness<'static, Workbench>| -> Vec<egui::Rect> {
+        h.query_all_by_role(Role::MultilineTextInput)
+            .map(|n| n.rect())
+            .collect()
+    };
+
+    // main.rs above, lib.rs below and chosen.
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::SplitEditorDown);
+    settle(&mut h);
+    h.state_mut().open_path(lib.clone());
+    settle(&mut h);
+    assert_eq!(rects(&h).len(), 2);
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    h.run();
+    let r = rects(&h);
+    assert_eq!(r.len(), 2, "the editor, split again");
+    assert!(
+        (r[0].top() - r[1].top()).abs() > 100.0,
+        "one above the other"
+    );
+    assert!((r[0].left() - r[1].left()).abs() < 1.0);
+    let shown = h.state().active_document().expect("a tab shown");
+    assert_eq!(shown.path.as_ref(), Some(&lib), "the side chosen");
+    h.state_mut().run(CommandId::FocusLeftSide);
+    settle(&mut h);
+    let other = h.state().active_document().expect("the other side");
+    assert_eq!(
+        other.path.as_ref(),
+        Some(&main),
+        "main.rs on the other side"
+    );
+
+    // Joined: the next launch shows one editor.
+    h.state_mut().run(CommandId::SplitEditorDown);
+    settle(&mut h);
+    assert_eq!(rects(&h).len(), 1);
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    h.run();
+    assert_eq!(rects(&h).len(), 1);
+}
+
+#[test]
 fn files_save_themselves_when_asked_to() {
     use vyron_settings::AutoSave;
     let dir = project();
