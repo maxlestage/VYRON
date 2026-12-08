@@ -1537,3 +1537,9 @@ test "toggling a value is in the news, in three languages"
   assert(client.get("/en/").body.contains("Toggle the value") "English")
   assert(client.get("/es/").body.contains("Alternar el valor") "Spanish")
 end
+
+test "converting numbers is in the news, in three languages"
+  assert(client.get("/").body.contains("Nombres en hexadécimal et en binaire") "French")
+  assert(client.get("/en/").body.contains("Numbers in hex and binary") "English")
+  assert(client.get("/es/").body.contains("Números en hexadecimal y en binario") "Spanish")
+end

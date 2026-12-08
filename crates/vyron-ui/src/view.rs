@@ -432,6 +432,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             ui.separator();
             item(ui, wb, t, CommandId::IncrementNumber);
             item(ui, wb, t, CommandId::DecrementNumber);
+            item(ui, wb, t, CommandId::ConvertNumberBase);
             ui.separator();
             for c in [
                 CommandId::SnakeCase,

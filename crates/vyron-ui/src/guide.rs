@@ -71,6 +71,7 @@ const TOPICS: &[Topic] = &[
             C::Calculate,
             C::ToggleQuotes,
             C::ToggleValue,
+            C::ConvertNumberBase,
             C::AlignLines,
             C::KeepMatchingLines,
             C::SortLinesAscending,

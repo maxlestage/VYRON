@@ -188,6 +188,8 @@ pub enum CommandId {
     ToggleQuotes,
     /// Toggles the value at each caret: true and false, yes and no, && and ||…
     ToggleValue,
+    /// Writes the number at each caret in its next base: decimal, hexadecimal, binary.
+    ConvertNumberBase,
     /// Aligns the selected lines, or the block of the caret, on their `=`, `=>`,
     /// `:=` or `:`.
     AlignLines,
@@ -650,7 +652,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 291] = [
+    pub const ALL: [CommandId; 292] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -736,6 +738,7 @@ impl CommandId {
         CommandId::Calculate,
         CommandId::ToggleQuotes,
         CommandId::ToggleValue,
+        CommandId::ConvertNumberBase,
         CommandId::AlignLines,
         CommandId::KeepMatchingLines,
         CommandId::DeleteMatchingLines,
@@ -1047,6 +1050,7 @@ impl CommandId {
             CommandId::Calculate => "edit.calculate",
             CommandId::ToggleQuotes => "edit.toggle_quotes",
             CommandId::ToggleValue => "edit.toggle_value",
+            CommandId::ConvertNumberBase => "edit.convert_number_base",
             CommandId::AlignLines => "edit.align",
             CommandId::KeepMatchingLines => "edit.keep_matching_lines",
             CommandId::DeleteMatchingLines => "edit.delete_matching_lines",

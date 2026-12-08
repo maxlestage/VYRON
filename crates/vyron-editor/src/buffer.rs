@@ -278,8 +278,8 @@ impl Default for Buffer {
 /// What `Buffer::rewrite_at_carets` asks: from the characters of a line,
 /// the column of the caret and the columns selected, the columns to
 /// replace and their new text.
-pub type LineRewrite =
-    dyn Fn(&[char], usize, Option<(usize, usize)>) -> Option<(usize, usize, String)>;
+pub type LineRewrite<'a> =
+    dyn Fn(&[char], usize, Option<(usize, usize)>) -> Option<(usize, usize, String)> + 'a;
 
 impl Buffer {
     /// A document holding `text`, with the caret at the start.
@@ -1131,7 +1131,7 @@ impl Buffer {
     /// gives the columns to replace and their new text, or None. A caret
     /// stays at its place in the piece, a selection covers the new text.
     /// One step of the history. Returns how many carets changed something.
-    pub fn rewrite_at_carets(&mut self, f: &LineRewrite) -> usize {
+    pub fn rewrite_at_carets(&mut self, f: &LineRewrite<'_>) -> usize {
         if self.refuse() {
             return 0;
         }

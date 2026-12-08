@@ -9476,3 +9476,49 @@ fn the_value_at_each_caret_is_toggled() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("Nothing to toggle"), "{said}");
 }
+
+#[test]
+fn the_number_at_each_caret_changes_base() {
+    let dir = temp("number-base");
+    let file = dir.join("flags.rs");
+    std::fs::write(&file, "const MASK: u32 = 255;\nconst MODE: u32 = 493;\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.key_press(Key::End);
+    h.key_press(Key::ArrowLeft);
+    h.run();
+    h.state_mut().run(CommandId::AddCaretBelow);
+    h.run();
+    h.state_mut().run(CommandId::ConvertNumberBase);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "const MASK: u32 = 0xFF;\nconst MODE: u32 = 0x1ED;\n"
+    );
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("255 = 0xFF = 0b11111111 = 0o377"), "{said}");
+    h.state_mut().run(CommandId::ConvertNumberBase);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "const MASK: u32 = 0b11111111;\nconst MODE: u32 = 0b111101101;\n"
+    );
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "const MASK: u32 = 0xFF;\nconst MODE: u32 = 0x1ED;\n"
+    );
+    // On a word: nothing to convert.
+    h.key_press(Key::Escape);
+    h.key_press(Key::Home);
+    h.run();
+    h.state_mut().run(CommandId::ConvertNumberBase);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No whole number"), "{said}");
+}

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 291],
+    pub commands: [&'static str; 292],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5444,6 +5444,10 @@ pub struct Strings {
     pub blank_none: &'static str,
     /// Toggle value: nothing to toggle at the caret.
     pub toggle_nothing: &'static str,
+    /// Convert number: no whole number at the caret.
+    pub base_nothing: &'static str,
+    /// Convert number: the value in every base.
+    pub base_done: &'static str,
     /// Toggle Quotes found no string at the caret.
     pub quotes_none: &'static str,
     /// The language has one kind of quote for strings.
@@ -5850,6 +5854,7 @@ pub static FR: Strings = Strings {
         "Calculer",
         "Changer les guillemets",
         "Basculer la valeur (true ↔ false)",
+        "Convertir le nombre (déc → hex → bin)",
         "Aligner sur = ou :",
         "Garder les lignes trouvées",
         "Supprimer les lignes trouvées",
@@ -8845,6 +8850,8 @@ Alt+Maj+glisser : sélection en colonne
     blank_removed: "Lignes vides supprimées : {}.",
     blank_none: "Aucune ligne vide ici.",
     toggle_nothing: "Rien à basculer ici : placez le curseur sur true, yes, on, left, min, &&, == ou leur contraire.",
+    base_nothing: "Aucun nombre entier sous le curseur : placez-le sur 255, 0xFF, 0b1010 ou 0o755.",
+    base_done: "Valeur : {}",
     quotes_none: "Pas de chaîne entre guillemets au curseur.",
     quotes_not_here: "Dans ce langage, les guillemets ne s'échangent pas : chacun a son sens.",
     rl_copied: "Lien copié : {}",
@@ -9086,6 +9093,7 @@ pub static EN: Strings = Strings {
         "Calculate",
         "Toggle Quotes",
         "Toggle Value (true ↔ false)",
+        "Convert Number (Dec → Hex → Bin)",
         "Align on = or :",
         "Keep Lines Matching the Search",
         "Delete Lines Matching the Search",
@@ -12081,6 +12089,8 @@ Escape: back to one caret",
     blank_removed: "Blank lines removed: {}.",
     blank_none: "No blank line here.",
     toggle_nothing: "Nothing to toggle here: put the caret on true, yes, on, left, min, &&, == or their opposite.",
+    base_nothing: "No whole number at the caret: put it on 255, 0xFF, 0b1010 or 0o755.",
+    base_done: "Value: {}",
     quotes_none: "No quoted string at the caret.",
     quotes_not_here: "In this language, quotes do not swap: each has its own meaning.",
     rl_copied: "Link copied: {}",
@@ -12322,6 +12332,7 @@ pub static ES: Strings = Strings {
         "Calcular",
         "Cambiar las comillas",
         "Alternar el valor (true ↔ false)",
+        "Convertir el número (dec → hex → bin)",
         "Alinear en = o :",
         "Conservar las líneas encontradas",
         "Borrar las líneas encontradas",
@@ -15317,6 +15328,8 @@ Esc: volver a un solo cursor",
     blank_removed: "Líneas vacías quitadas: {}.",
     blank_none: "No hay ninguna línea vacía aquí.",
     toggle_nothing: "Nada que alternar aquí: pon el cursor en true, yes, on, left, min, &&, == o su contrario.",
+    base_nothing: "Ningún número entero bajo el cursor: ponlo en 255, 0xFF, 0b1010 o 0o755.",
+    base_done: "Valor: {}",
     quotes_none: "No hay ninguna cadena entre comillas en el cursor.",
     quotes_not_here: "En este lenguaje, las comillas no se intercambian: cada una tiene su sentido.",
     rl_copied: "Enlace copiado: {}",
