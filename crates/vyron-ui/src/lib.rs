@@ -114,6 +114,7 @@ pub mod terminal;
 pub mod test_radar;
 pub mod threat_model;
 pub mod timeline;
+mod toggle_value;
 pub mod tours;
 pub mod unicode_guard;
 pub mod view;

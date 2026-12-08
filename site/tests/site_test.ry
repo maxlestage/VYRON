@@ -1531,3 +1531,9 @@ test "blank lines and swapped case are in the news, in three languages"
   assert(client.get("/en/").body.contains("Blank lines and swapped case") "English")
   assert(client.get("/es/").body.contains("Líneas vacías y mayúsculas invertidas") "Spanish")
 end
+
+test "toggling a value is in the news, in three languages"
+  assert(client.get("/").body.contains("Basculer la valeur") "French")
+  assert(client.get("/en/").body.contains("Toggle the value") "English")
+  assert(client.get("/es/").body.contains("Alternar el valor") "Spanish")
+end

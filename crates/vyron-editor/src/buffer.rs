@@ -275,6 +275,12 @@ impl Default for Buffer {
     }
 }
 
+/// What `Buffer::rewrite_at_carets` asks: from the characters of a line,
+/// the column of the caret and the columns selected, the columns to
+/// replace and their new text.
+pub type LineRewrite =
+    dyn Fn(&[char], usize, Option<(usize, usize)>) -> Option<(usize, usize, String)>;
+
 impl Buffer {
     /// A document holding `text`, with the caret at the start.
     pub fn new(text: &str) -> Buffer {
@@ -1117,6 +1123,45 @@ impl Buffer {
             written += 1;
         });
         written
+    }
+
+    /// At each caret, the piece of its line that `f` finds is written
+    /// again: `f` gets the characters of the line, the column of the caret
+    /// and the columns selected (when the selection holds in the line), and
+    /// gives the columns to replace and their new text, or None. A caret
+    /// stays at its place in the piece, a selection covers the new text.
+    /// One step of the history. Returns how many carets changed something.
+    pub fn rewrite_at_carets(&mut self, f: &LineRewrite) -> usize {
+        if self.refuse() {
+            return 0;
+        }
+        let mut changed = 0;
+        self.each(false, |b, _| {
+            let head = b.selection.head;
+            let line = b.rope.char_to_line(head);
+            let start = b.rope.line_to_char(line);
+            let chars: Vec<char> = b.rope.line(line).chars().collect();
+            let r = b.selection.range();
+            let selected =
+                (!b.selection.is_empty() && r.start >= start && r.end <= start + chars.len())
+                    .then(|| (r.start - start, r.end - start));
+            let Some((from, to, new)) = f(&chars, head - start, selected) else {
+                return;
+            };
+            let caret = b.selection.is_empty();
+            b.selection = Selection {
+                anchor: start + from,
+                head: start + to,
+            };
+            b.put_in_selection(&new);
+            if caret {
+                let len = new.chars().count();
+                let at = (head - start).saturating_sub(from).min(len);
+                b.selection = Selection::caret(start + from + at);
+            }
+            changed += 1;
+        });
+        changed
     }
 
     /// Each selection written again through `f`, which may leave it as it

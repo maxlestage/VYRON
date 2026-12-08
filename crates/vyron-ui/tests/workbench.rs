@@ -9433,3 +9433,46 @@ fn blank_lines_are_removed_and_the_case_swapped() {
     h.run();
     assert_eq!(text(&h), "Nora Petit\nnora@example.com\nParis\n");
 }
+
+#[test]
+fn the_value_at_each_caret_is_toggled() {
+    let dir = temp("toggle-value");
+    let file = dir.join("config.py");
+    std::fs::write(&file, "debug = True\nverbose = False\nok = a == b\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // A caret at the end of the first line, another below it.
+    h.key_press(Key::End);
+    h.run();
+    h.state_mut().run(CommandId::AddCaretBelow);
+    h.run();
+    h.state_mut().run(CommandId::ToggleValue);
+    h.run();
+    assert_eq!(text(&h), "debug = False\nverbose = True\nok = a == b\n");
+    // Undone in one step, for both carets.
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "debug = True\nverbose = False\nok = a == b\n");
+    // An operator, then nothing to toggle.
+    h.key_press(Key::Escape);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.key_press(Key::ArrowUp);
+    h.key_press(Key::End);
+    h.key_press(Key::ArrowLeft);
+    h.key_press(Key::ArrowLeft);
+    h.key_press(Key::ArrowLeft);
+    h.run();
+    h.state_mut().run(CommandId::ToggleValue);
+    h.run();
+    assert_eq!(text(&h), "debug = True\nverbose = False\nok = a != b\n");
+    h.key_press(Key::Home);
+    h.run();
+    h.state_mut().run(CommandId::ToggleValue);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("Nothing to toggle"), "{said}");
+}

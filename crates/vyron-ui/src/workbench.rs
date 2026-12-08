@@ -1779,6 +1779,7 @@ impl Workbench {
             CommandId::Rewrap => self.rewrap(),
             CommandId::Calculate => self.calculate(),
             CommandId::AlignLines => self.align_lines(),
+            CommandId::ToggleValue => self.toggle_value(),
             CommandId::KeepMatchingLines => self.filter_lines(true),
             CommandId::DeleteMatchingLines => self.filter_lines(false),
             CommandId::ToggleQuotes => self.toggle_quotes(),
