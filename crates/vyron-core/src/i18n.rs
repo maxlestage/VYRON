@@ -564,6 +564,10 @@ pub struct Strings {
     pub term_new: &'static str,
     /// Button: closes the terminal shown.
     pub term_kill: &'static str,
+    /// The button of the terminal that searches its text.
+    pub term_find: &'static str,
+    /// The field of the search bar of the terminal.
+    pub term_find_hint: &'static str,
     /// Button: empties the screen.
     pub term_clear: &'static str,
     /// Button: shows the help of the terminal.
@@ -6169,6 +6173,8 @@ pub static FR: Strings = Strings {
     lsp_what: "Un serveur de langage lit votre code comme le compilateur : il propose la suite pendant que vous tapez, souligne les erreurs, trouve les définitions et les utilisations, et renomme partout sans rien casser.",
     term_new: "Nouveau terminal (Ctrl+Maj+`)",
     term_kill: "Fermer ce terminal (arrête son shell)",
+    term_find: "Rechercher dans le terminal",
+    term_find_hint: "Rechercher dans la sortie",
     term_clear: "Effacer l'écran et l'historique",
     term_help_button: "Comment utiliser le terminal",
     term_help_title: "Le terminal en bref",
@@ -9303,6 +9309,8 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_what: "A language server reads your code like the compiler does: it suggests what comes as you type, underlines errors, finds definitions and uses, and renames everywhere without breaking anything.",
     term_new: "New terminal (Ctrl+Shift+`)",
     term_kill: "Close this terminal (stops its shell)",
+    term_find: "Find in the terminal",
+    term_find_hint: "Find in the output",
     term_clear: "Clear the screen and the history",
     term_help_button: "How to use the terminal",
     term_help_title: "The terminal in short",
@@ -12437,6 +12445,8 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_what: "Un servidor de lenguaje lee tu código como el compilador: sugiere lo que sigue mientras escribes, subraya los errores, encuentra definiciones y usos, y renombra en todas partes sin romper nada.",
     term_new: "Nuevo terminal (Ctrl+Mayús+`)",
     term_kill: "Cerrar este terminal (detiene su shell)",
+    term_find: "Buscar en el terminal",
+    term_find_hint: "Buscar en la salida",
     term_clear: "Borrar la pantalla y el historial",
     term_help_button: "Cómo usar el terminal",
     term_help_title: "El terminal en breve",

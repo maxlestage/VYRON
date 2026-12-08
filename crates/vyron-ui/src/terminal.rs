@@ -22,7 +22,7 @@ use vyron_terminal::engine::term::cell::Flags;
 use vyron_terminal::engine::vte::ansi::{Color, CursorShape, Rgb};
 use vyron_terminal::keys::{self, Mods};
 use vyron_terminal::links::{self, Link};
-use vyron_terminal::{Colors, Notice, Session, Size, Start};
+use vyron_terminal::{Colors, Found, Notice, Search, Session, Size, Start};
 
 /// Lines kept above the screen.
 const HISTORY: usize = 10_000;
@@ -113,7 +113,36 @@ pub(crate) struct TerminalState {
     wheel: f32,
     /// A mouse button held, as reported to the program.
     held: Option<u8>,
+    /// The search in the text of the terminal, when its bar is open.
+    pub find: Option<TermFind>,
 }
+
+/// What a search was made from: the text, then the case and regex options.
+type SearchKey = (String, bool, bool);
+
+/// The search bar of the terminal.
+#[derive(Default)]
+pub(crate) struct TermFind {
+    pub query: String,
+    pub case: bool,
+    pub regex: bool,
+    /// The search, for the text and options it was made with.
+    made: Option<(SearchKey, Result<Search, String>)>,
+    /// What it found, from the top of the history.
+    pub found: Vec<Found>,
+    /// The place shown.
+    pub current: Option<usize>,
+    /// Give the field the keyboard, its text selected.
+    pub focus: bool,
+}
+
+/// The id of the field of the search bar of the terminal.
+pub(crate) fn find_id() -> Id {
+    Id::unique("vyron-terminal-find")
+}
+
+/// The most places looked for at once.
+const FIND_LIMIT: usize = 5_000;
 
 /// The colors of the terminal, from the theme: the usual ANSI colors,
 /// moved towards those the theme gives errors, success, warnings and info.
@@ -223,6 +252,12 @@ impl Workbench {
 
     /// `Ctrl+\``: to the terminal, or back to the code when it already
     /// has the keyboard.
+    /// Opens the search bar of the terminal, or gives it the keyboard.
+    pub(crate) fn terminal_find(&mut self) {
+        let find = self.terminal.find.get_or_insert_with(TermFind::default);
+        find.focus = true;
+    }
+
     pub(crate) fn terminal_toggle(&mut self) {
         let shown = self.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
         if shown && self.terminal.focused {
@@ -353,6 +388,19 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         wb.terminal.focus = true;
     }
     if !wb.terminal.tabs.is_empty() {
+        let open = wb.terminal.find.is_some();
+        let tip = match wb.keymap.label(vyron_core::CommandId::Find) {
+            Some(keys) => format!("{} ({keys})", t.term_find),
+            None => t.term_find.to_owned(),
+        };
+        if icon_button(ui, icons::SEARCH, &tip, 24.0, open, colors).clicked() {
+            if open {
+                wb.terminal.find = None;
+                wb.terminal.focus = true;
+            } else {
+                wb.terminal_find();
+            }
+        }
         if icon_button(ui, icons::TRASH, t.term_kill, 24.0, false, colors).clicked() {
             let i = wb.terminal.active;
             wb.terminal_close(i);
@@ -526,11 +574,48 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     let Some(session) = tab.session.as_ref() else {
         return;
     };
+    // The places found, made again each frame: the text moves.
+    if let Some(find) = wb.terminal.find.as_mut() {
+        let key = (find.query.clone(), find.case, find.regex);
+        let fresh = find.made.as_ref().is_none_or(|(k, _)| *k != key);
+        if fresh {
+            let made = if key.0.is_empty() {
+                Err(String::new())
+            } else {
+                Search::new(&key.0, key.1, key.2)
+            };
+            find.made = Some((key, made));
+        }
+        find.found = match find.made.as_mut() {
+            Some((_, Ok(search))) => session.find_all(search, FIND_LIMIT),
+            _ => Vec::new(),
+        };
+        if fresh {
+            // The newest first: what was just written.
+            find.current = find.found.len().checked_sub(1);
+            if let Some(m) = find.current.and_then(|i| find.found.get(i)) {
+                session.reveal(m.start().line);
+            }
+        } else if find.current.is_some_and(|i| i >= find.found.len()) {
+            find.current = find.found.len().checked_sub(1);
+        }
+    }
+    let (found, current) = match &wb.terminal.find {
+        Some(f) => (&f.found[..], f.current),
+        None => (&[][..], None),
+    };
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, color32(palette.background));
     let offset = draw(
-        session, &painter, &geometry, &palette, colors, &font, &italic, focused,
+        session, &painter, &geometry, &palette, colors, &font, &italic, focused, found, current,
     );
+    if wb.terminal.find.is_some() {
+        find_bar(wb, ui, rect, t, colors);
+    }
+    let tab = &wb.terminal.tabs[wb.terminal.active];
+    let Some(session) = tab.session.as_ref() else {
+        return;
+    };
 
     // Scrolled up: a way back down.
     if offset > 0 {
@@ -1186,6 +1271,8 @@ fn draw(
     font: &FontId,
     italic: &FontId,
     focused: bool,
+    found: &[Found],
+    current: Option<usize>,
 ) -> usize {
     let term = session.lock();
     let content = term.renderable_content();
@@ -1279,8 +1366,18 @@ fn draw(
         if selected {
             bg32 = selected_bg;
         }
+        // Found by the search: lit, the place shown more.
+        let hit = found.partition_point(|m| *m.start() <= p);
+        let lit = hit.checked_sub(1).filter(|&i| p <= *found[i].end());
+        if let Some(i) = lit {
+            bg32 = if Some(i) == current {
+                mix(bg32, colors.accent, 0.75)
+            } else {
+                mix(bg32, colors.warning, 0.45)
+            };
+        }
         // Background, merged along the line.
-        if bg != default_bg || selected {
+        if bg != default_bg || selected || lit.is_some() {
             match &mut bg_run {
                 Some((r, c, w, color)) if *r == row && *c + *w == column && *color == bg32 => {
                     *w += width;
@@ -1398,3 +1495,162 @@ fn draw(
     }
     offset
 }
+
+/// The search bar, at the top right of the terminal.
+fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &Palette) {
+    let Some(mut find) = wb.terminal.find.take() else {
+        return;
+    };
+    let width = 380.0_f32.min(rect.width() - 16.0);
+    if width < 160.0 {
+        wb.terminal.find = Some(find);
+        return;
+    }
+    let mut step = None;
+    let mut close = false;
+    let area = Rect::from_min_size(
+        rect.right_top() + vec2(-width - 10.0, 6.0),
+        vec2(width, 40.0),
+    );
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    Frame::new()
+        .fill(colors.surface)
+        .stroke(Stroke::new(
+            1.0,
+            mix(colors.border, colors.text_muted, 0.25),
+        ))
+        .corner_radius(10)
+        .shadow(child.visuals().popup_shadow)
+        .inner_margin(Margin::same(5))
+        .show(&mut child, |ui| {
+            ui.set_width(width - 12.0);
+            ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+            ui.horizontal(|ui| {
+                let field = ui.available_width() - 5.0 * 27.0 - 60.0;
+                // Enter and Escape are taken before the field sees them: it
+                // keeps the keyboard. Enter goes up, to older lines; Shift+Enter
+                // down.
+                if ui.memory(|m| m.has_focus(find_id())) {
+                    ui.input_mut(|i| {
+                        if i.consume_key(Modifiers::NONE, Key::Enter) {
+                            step = Some(false);
+                        } else if i.consume_key(Modifiers::SHIFT, Key::Enter) {
+                            step = Some(true);
+                        } else if i.consume_key(Modifiers::NONE, Key::Escape) {
+                            close = true;
+                        }
+                    });
+                }
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut find.query)
+                        .hint_text(t.term_find_hint)
+                        .font(FontId::proportional(13.0))
+                        .desired_width(field)
+                        .margin(Margin::symmetric(6, 3))
+                        .id(find_id()),
+                );
+                if r.has_focus() {
+                    // Escape is the bar's: egui would take the keyboard away.
+                    ui.memory_mut(|m| {
+                        m.set_focus_lock_filter(
+                            find_id(),
+                            EventFilter {
+                                tab: false,
+                                horizontal_arrows: true,
+                                vertical_arrows: false,
+                                escape: true,
+                            },
+                        )
+                    });
+                }
+                if std::mem::take(&mut find.focus) {
+                    r.request_focus();
+                    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), find_id())
+                        .unwrap_or_default();
+                    let len = find.query.chars().count();
+                    state
+                        .cursor
+                        .set_char_range(Some(egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(len),
+                        )));
+                    state.store(ui.ctx(), find_id());
+                }
+                if icon_button(ui, CASE, t.match_case, 24.0, find.case, colors).clicked() {
+                    find.case ^= true;
+                }
+                if icon_button(ui, icons::REGEX, t.use_regex, 24.0, find.regex, colors).clicked() {
+                    find.regex ^= true;
+                }
+                let error = match &find.made {
+                    Some((_, Err(e))) if !e.is_empty() => Some(e.clone()),
+                    _ => None,
+                };
+                let count = if find.query.is_empty() {
+                    String::new()
+                } else if error.is_some() {
+                    t.bad_regex.to_owned()
+                } else if find.found.is_empty() {
+                    t.no_matches.to_owned()
+                } else {
+                    let at = find.current.map_or("?".to_owned(), |i| (i + 1).to_string());
+                    fill(t.match_count, &[&at, &find.found.len()])
+                };
+                let color = if !find.query.is_empty() && find.found.is_empty() {
+                    colors.error
+                } else {
+                    colors.text_muted
+                };
+                ui.allocate_ui_with_layout(
+                    vec2(56.0, 24.0),
+                    egui::Layout::right_to_left(egui::Align::Center),
+                    |ui| {
+                        let r = ui.label(RichText::new(count).size(11.5).color(color));
+                        if let Some(error) = &error {
+                            r.on_hover_text(error);
+                        }
+                    },
+                );
+                if icon_button(ui, ARROW_UP, t.previous_match, 24.0, false, colors).clicked() {
+                    step = Some(false);
+                }
+                if icon_button(ui, ARROW_DOWN, t.next_match, 24.0, false, colors).clicked() {
+                    step = Some(true);
+                }
+                if icon_button(ui, icons::CLOSE, t.close, 24.0, false, colors).clicked() {
+                    close = true;
+                }
+            });
+        });
+    if close {
+        wb.terminal.focus = true;
+        ui.ctx().request_repaint();
+        return;
+    }
+    if let Some(down) = step {
+        let n = find.found.len();
+        if n > 0 {
+            let at = match (find.current, down) {
+                (Some(i), true) => (i + 1) % n,
+                (Some(i), false) => (i + n - 1) % n,
+                (None, _) => n - 1,
+            };
+            find.current = Some(at);
+            if let Some(session) = wb
+                .terminal
+                .tabs
+                .get(wb.terminal.active)
+                .and_then(|tab| tab.session.as_ref())
+            {
+                session.reveal(find.found[at].start().line);
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+    wb.terminal.find = Some(find);
+}
+
+/// The arrows of the search bar, and its option of case.
+const ARROW_UP: &str = "\u{EAA1}";
+const ARROW_DOWN: &str = "\u{EA9A}";
+const CASE: &str = "\u{EAB1}";

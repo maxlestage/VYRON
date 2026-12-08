@@ -20,8 +20,9 @@ pub use alacritty_terminal as engine;
 use engine::event::{Event, EventListener, WindowSize};
 use engine::event_loop::{EventLoop, EventLoopSender, Msg};
 use engine::grid::{Dimensions, Scroll};
-use engine::index::{Column, Line, Point};
+use engine::index::{Column, Direction, Line, Point};
 use engine::sync::FairMutex;
+use engine::term::search::{RegexIter, RegexSearch};
 use engine::term::{Config, Term, TermMode};
 use engine::tty;
 use engine::vte::ansi::{Color, Rgb};
@@ -43,6 +44,37 @@ impl EventListener for Listener {
 
 /// The emulator of a session.
 pub type Emulator = Term<Listener>;
+
+/// A place found in the text: its first and last cells.
+pub type Found = std::ops::RangeInclusive<Point>;
+
+/// What to look for in the text of a terminal.
+pub struct Search {
+    regex: RegexSearch,
+}
+
+impl Search {
+    /// `case`: a and A differ; `regex`: the text is a regular expression,
+    /// otherwise it is looked for as it is written.
+    pub fn new(text: &str, case: bool, regex: bool) -> Result<Search, String> {
+        let body = if regex {
+            text.to_owned()
+        } else {
+            let mut escaped = String::with_capacity(text.len());
+            for c in text.chars() {
+                if "\\.+*?()|[]{}^$".contains(c) {
+                    escaped.push('\\');
+                }
+                escaped.push(c);
+            }
+            escaped
+        };
+        let flags = if case { "(?-i)" } else { "(?i)" };
+        RegexSearch::new(&format!("{flags}{body}"))
+            .map(|regex| Search { regex })
+            .map_err(|e| e.to_string())
+    }
+}
 
 /// The size of a terminal: cells, and the size of one cell in pixels (some
 /// programs ask for it).
@@ -207,7 +239,21 @@ impl Session {
         };
         let pty = tty::new(&options, size.window(), 0)?;
         let (events_tx, events) = channel();
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        // The emulator reports while it holds the screen locked; the window
+        // may be waiting for that lock while it holds its own. Woken from a
+        // thread of its own, the window never makes the emulator wait.
+        let (wake_tx, wake_rx) = channel::<()>();
+        std::thread::Builder::new()
+            .name("terminal wake".into())
+            .spawn(move || {
+                while wake_rx.recv().is_ok() {
+                    while wake_rx.try_recv().is_ok() {}
+                    wake();
+                }
+            })?;
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+            let _ = wake_tx.send(());
+        });
         // The emulator and its thread each report through a listener.
         let listener = Listener {
             events: events_tx.clone(),
@@ -378,6 +424,30 @@ impl Session {
         )
     }
 
+    /// Every place `search` finds, history included, from the top; at
+    /// most `limit`.
+    pub fn find_all(&self, search: &mut Search, limit: usize) -> Vec<Found> {
+        let term = self.lock();
+        let start = Point::new(term.topmost_line(), Column(0));
+        let end = Point::new(term.bottommost_line(), term.last_column());
+        RegexIter::new(start, end, Direction::Right, &*term, &mut search.regex)
+            .take(limit)
+            .collect()
+    }
+
+    /// Scrolls the history so that a line is in sight: in the middle, when
+    /// it was not.
+    pub fn reveal(&self, line: Line) {
+        let mut term = self.lock();
+        let offset = term.grid().display_offset() as i32;
+        let lines = term.screen_lines() as i32;
+        let top = -offset;
+        if line.0 < top || line.0 > top + lines - 1 {
+            let target = (lines / 2 - line.0).clamp(0, term.history_size() as i32);
+            term.scroll_display(Scroll::Delta(target - offset));
+        }
+    }
+
     /// All the text, history included: to look for something, or to save.
     pub fn all_text(&self) -> String {
         let term = self.lock();
@@ -448,6 +518,59 @@ mod tests {
         let term = session.lock();
         let cell = &term.grid()[Point::new(Line(0), Column(0))];
         assert_eq!(cell.fg, Color::Named(engine::vte::ansi::NamedColor::Red));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finds_text_in_the_history() {
+        let start = Start {
+            directory: None,
+            shell: Some((
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    "printf 'alpha\\nBeta beta\\nalpha.b\\n1\\n2\\n3\\n4\\n'; sleep 0.2".into(),
+                ],
+            )),
+            history: 100,
+        };
+        let size = Size {
+            columns: 20,
+            lines: 3,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut session = Session::start(&start, size, || {}).unwrap();
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            if session
+                .update(&colors())
+                .iter()
+                .any(|n| matches!(n, Notice::Exited(_)))
+            {
+                break;
+            }
+        }
+        let count = |text: &str, case: bool, regex: bool| {
+            let mut search = Search::new(text, case, regex).unwrap();
+            session.find_all(&mut search, 100)
+        };
+        // In the history, above the screen; a and A alike unless asked.
+        let found = count("beta", false, false);
+        assert_eq!(found.len(), 2);
+        assert!(found[0].start().line.0 < 0, "found in the history");
+        assert_eq!(found[0].start().column.0, 0);
+        assert_eq!(count("beta", true, false).len(), 1);
+        // As written, or as a regular expression.
+        assert_eq!(count("a.b", false, false).len(), 1);
+        assert_eq!(count("a.b", false, true).len(), 2);
+        assert!(Search::new("(", false, true).is_err());
+        assert!(Search::new("(", false, false).is_ok());
+        // Revealing a line of the history scrolls to it.
+        let line = found[0].start().line;
+        session.reveal(line);
+        let offset = session.lock().grid().display_offset() as i32;
+        assert!(-offset <= line.0 && line.0 < -offset + 3);
     }
 
     #[test]

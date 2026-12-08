@@ -8182,3 +8182,43 @@ fn ctrl_tab_goes_through_the_tabs_by_use() {
     assert!(!h.state().tab_switcher_open());
     assert_eq!(active(&h), "a.rs");
 }
+
+#[cfg(unix)]
+#[test]
+fn the_terminal_finds_text_in_its_output() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (true, false));
+    h.event(Event::Text("seq 1 60".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    // Ctrl+F in the terminal: its own search, not the editor's.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (false, true));
+    h.event(Event::Text("zz".into()));
+    h.run();
+    h.get_by_label_contains("No results");
+    h.key_press(Key::Backspace);
+    h.key_press(Key::Backspace);
+    h.event(Event::Text("17".into()));
+    // Once the shell has written it: the search follows the text.
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(15)
+        && h.query_by_label("1 of 1").is_none()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.run();
+    }
+    h.get_by_label("1 of 1");
+    // Enter goes from one place to the next, the field keeping the keyboard.
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (false, true));
+    // Escape: closed, the keyboard back to the shell.
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (true, false));
+}

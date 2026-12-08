@@ -654,6 +654,11 @@ impl Workbench {
         (names, self.terminal.active)
     }
 
+    /// Whether the terminal has the keyboard, and whether its search bar is open.
+    pub fn terminal_focus(&self) -> (bool, bool) {
+        (self.terminal.focused, self.terminal.find.is_some())
+    }
+
     /// Whether the window is closing.
     pub fn is_closing(&self) -> bool {
         self.closing
@@ -2473,6 +2478,15 @@ impl Workbench {
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let bindings = self.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
+            // Find, in the terminal or its search bar: the search of the terminal.
+            if command == CommandId::Find
+                && (in_terminal || focused == Some(crate::terminal::find_id()))
+            {
+                if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
+                    self.terminal_find();
+                }
+                continue;
+            }
             // In the terminal, the keys go to the shell, except those of
             // the window (and, on a Mac, every Command shortcut).
             if in_terminal && !(mac && shortcut.modifiers.mac_cmd) && !window_command(command) {

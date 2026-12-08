@@ -133,6 +133,7 @@ VYRON est son propre éditeur : il n'a besoin d'aucun autre logiciel et n'en imp
 
 - **Votre propre shell** (bash, zsh, fish, PowerShell…), ouvert dans le dossier du projet, dans le panneau du bas : `` Ctrl+` `` le montre ou revient au code, `` Ctrl+Maj+` `` en ouvre un autre en onglet (sur un clavier sans accent grave, la touche sous Échap suffit). Couleurs, gras, italique, programmes plein écran (vim, htop, less), souris pour les programmes qui la demandent : un terminal complet, avec le moteur d'Alacritty.
 - `Ctrl+C` copie la sélection, ou arrête le programme quand rien n'est sélectionné ; `Ctrl+V` colle. Double clic : un mot ; triple clic : la ligne. La molette ou `Maj+Page haut` remontent l'historique (10 000 lignes) ; un bouton ramène en bas.
+- **`Ctrl+F` cherche dans la sortie** et tout l'historique : chaque résultat surligné, leur nombre, la casse et les expressions régulières en option ; `Entrée` remonte au précédent, `Maj+Entrée` redescend, `Échap` rend les touches au shell.
 - **`Ctrl+clic`** sur `src/main.rs:12:5` dans la sortie d'un compilateur ouvre le fichier à cette ligne ; sur une adresse, le navigateur.
 - *Lancer la sélection dans le terminal* envoie les lignes choisies dans l'éditeur. Quand le shell se termine, `Entrée` en relance un. Le bouton `?` résume tout cela.
 

@@ -1368,3 +1368,9 @@ test "folding by level is in the news, in three languages"
   assert(client.get("/en/").body.contains("Fold by level") "English")
   assert(client.get("/es/").body.contains("Plegar por nivel") "Spanish")
 end
+
+test "finding in the terminal is in the news, in three languages"
+  assert(client.get("/").body.contains("Chercher dans le terminal") "French")
+  assert(client.get("/en/").body.contains("Find in the terminal") "English")
+  assert(client.get("/es/").body.contains("Buscar en el terminal") "Spanish")
+end
