@@ -103,6 +103,10 @@ pub enum CommandId {
     DeleteSubwordLeft,
     /// Removes the part of a word after the caret.
     DeleteSubwordRight,
+    /// Removes the selection, or the line before the caret: back to its indentation, then to its start.
+    DeleteToLineStart,
+    /// Removes the selection, or the line after the caret; at its end, joins the next line.
+    DeleteToLineEnd,
     /// Select every place of the word, with a caret at each.
     SelectAllOccurrences,
     /// Grow the selection one step: word, string, brackets, line, all.
@@ -654,7 +658,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 293] = [
+    pub const ALL: [CommandId; 295] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -701,6 +705,8 @@ impl CommandId {
         CommandId::SelectSubwordRight,
         CommandId::DeleteSubwordLeft,
         CommandId::DeleteSubwordRight,
+        CommandId::DeleteToLineStart,
+        CommandId::DeleteToLineEnd,
         CommandId::SelectAllOccurrences,
         CommandId::ExpandSelection,
         CommandId::ShrinkSelection,
@@ -1014,6 +1020,8 @@ impl CommandId {
             CommandId::SelectSubwordRight => "edit.select_subword_right",
             CommandId::DeleteSubwordLeft => "edit.delete_subword_left",
             CommandId::DeleteSubwordRight => "edit.delete_subword_right",
+            CommandId::DeleteToLineStart => "edit.delete_to_line_start",
+            CommandId::DeleteToLineEnd => "edit.delete_to_line_end",
             CommandId::SelectAllOccurrences => "edit.select_all_occurrences",
             CommandId::ExpandSelection => "edit.expand_selection",
             CommandId::ShrinkSelection => "edit.shrink_selection",
@@ -1302,6 +1310,7 @@ impl CommandId {
             CommandId::SubwordLeft => "Ctrl+Alt+Left",
             CommandId::SubwordRight => "Ctrl+Alt+Right",
             CommandId::DeleteSubwordLeft => "Ctrl+Alt+Backspace",
+            CommandId::DeleteToLineEnd => "Mod+Shift+Delete",
             CommandId::FindInProject => "Mod+Shift+F",
             CommandId::ReplaceInProject => "Mod+Shift+H",
             CommandId::ToggleComment => "Mod+Slash",

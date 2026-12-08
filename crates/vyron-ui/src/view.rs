@@ -525,6 +525,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SelectSubwordRight,
             CommandId::DeleteSubwordLeft,
             CommandId::DeleteSubwordRight,
+            CommandId::DeleteToLineStart,
+            CommandId::DeleteToLineEnd,
         ] {
             item(ui, wb, t, c);
         }

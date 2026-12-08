@@ -2819,6 +2819,8 @@ fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize
         Key::Home => b.move_line_start(extend),
         Key::End => b.move_line_end(extend),
         Key::Enter if !m.command => b.newline(),
+        Key::Backspace if mac_line => b.delete_to_line_start(),
+        Key::Delete if mac_line => b.delete_to_line_end(),
         Key::Backspace if word => b.backspace_word(),
         Key::Delete if word => b.delete_word(),
         Key::Backspace => b.backspace(),

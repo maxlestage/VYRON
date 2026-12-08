@@ -9566,3 +9566,33 @@ fn the_selection_is_copied_as_a_markdown_code_block() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("Markdown code block (rust)"), "{said}");
 }
+
+#[test]
+fn the_line_is_removed_up_to_its_start_or_its_end() {
+    let dir = temp("delete-line-edges");
+    let file = dir.join("main.py");
+    std::fs::write(&file, "def a():\n    total = price * 2\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.key_press(Key::ArrowDown);
+    for _ in 0..12 {
+        h.key_press(Key::ArrowRight);
+    }
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Delete);
+    h.run();
+    assert_eq!(text(&h), "def a():\n    total = \n");
+    h.state_mut().run(CommandId::DeleteToLineStart);
+    h.run();
+    assert_eq!(text(&h), "def a():\n    \n");
+    h.state_mut().run(CommandId::DeleteToLineStart);
+    h.run();
+    assert_eq!(text(&h), "def a():\n\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "def a():\n    \n");
+}

@@ -2281,6 +2281,49 @@ impl Buffer {
         });
     }
 
+    /// Removes the selection, or the line before the caret: back to the
+    /// indentation, or from there to the start of the line. At the start of
+    /// a line, joins it to the line before.
+    pub fn delete_to_line_start(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                let (line, column) = b.caret_position();
+                let indent = b
+                    .rope
+                    .line(line)
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .count();
+                let target = if column > indent { indent } else { 0 };
+                if column > 0 {
+                    b.selection.anchor = b.rope.line_to_char(line) + target;
+                }
+            }
+            b.backspace_one();
+        });
+    }
+
+    /// Removes the selection, or the line after the caret. At the end of a
+    /// line, joins the next line to it.
+    pub fn delete_to_line_end(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                let (line, column) = b.caret_position();
+                let len = b.rope.line_len(line);
+                if column < len {
+                    b.selection.anchor = b.rope.line_to_char(line) + len;
+                }
+            }
+            b.delete_one();
+        });
+    }
+
     /// Tab: indents the selected lines, or inserts an indentation at the caret.
     pub fn indent(&mut self) {
         if self.refuse() {
@@ -3409,6 +3452,38 @@ mod tests {
         assert_eq!(show(&b), "let parse| = 1;");
         b.undo();
         assert_eq!(b.text(), "let parseRequest = 1;");
+    }
+
+    #[test]
+    fn removes_up_to_the_edges_of_the_line() {
+        // Back to the indentation, then to the start, then the line break.
+        let mut b = with_caret("fn a() {\n    let x = |1;\n}");
+        b.delete_to_line_start();
+        assert_eq!(show(&b), "fn a() {\n    |1;\n}");
+        b.delete_to_line_start();
+        assert_eq!(show(&b), "fn a() {\n|1;\n}");
+        b.delete_to_line_start();
+        assert_eq!(show(&b), "fn a() {|1;\n}");
+        // To the end, then the line break.
+        let mut b = with_caret("let |x = 1;\nnext");
+        b.delete_to_line_end();
+        assert_eq!(show(&b), "let |\nnext");
+        b.undo();
+        assert_eq!(b.text(), "let x = 1;\nnext");
+        b.delete_to_line_end();
+        b.delete_to_line_end();
+        assert_eq!(show(&b), "let |next");
+        // Each caret works on its own line.
+        let mut b = with_carets("a|bc\nd|ef");
+        b.delete_to_line_end();
+        assert_eq!(b.text(), "a\nd");
+        // At the very start and the very end: nothing to do.
+        let mut b = with_caret("|x");
+        b.delete_to_line_start();
+        assert_eq!(show(&b), "|x");
+        let mut b = with_caret("x|");
+        b.delete_to_line_end();
+        assert_eq!(show(&b), "x|");
     }
 
     #[test]

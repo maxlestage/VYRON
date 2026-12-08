@@ -1549,3 +1549,9 @@ test "copying as a Markdown code block is in the news, in three languages"
   assert(client.get("/en/").body.contains("Copy as a Markdown code block") "English")
   assert(client.get("/es/").body.contains("Copiar como bloque de código Markdown") "Spanish")
 end
+
+test "deleting to the edge of the line is in the news, in three languages"
+  assert(client.get("/").body.contains("bord de la ligne") "French")
+  assert(client.get("/en/").body.contains("Delete to the edge of the line") "English")
+  assert(client.get("/es/").body.contains("Borrar hasta el borde de la línea") "Spanish")
+end

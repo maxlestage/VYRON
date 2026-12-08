@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 293],
+    pub commands: [&'static str; 295],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5817,6 +5817,8 @@ pub static FR: Strings = Strings {
         "Sélectionner jusqu'à la partie de mot suivante",
         "Supprimer la partie de mot précédente",
         "Supprimer la partie de mot suivante",
+        "Supprimer jusqu'au début de la ligne",
+        "Supprimer jusqu'à la fin de la ligne",
         "Sélectionner toutes les occurrences",
         "Étendre la sélection",
         "Réduire la sélection",
@@ -9058,6 +9060,8 @@ pub static EN: Strings = Strings {
         "Select to Next Word Part",
         "Delete Previous Word Part",
         "Delete Next Word Part",
+        "Delete to Line Start",
+        "Delete to Line End",
         "Select All Occurrences",
         "Expand Selection",
         "Shrink Selection",
@@ -12299,6 +12303,8 @@ pub static ES: Strings = Strings {
         "Seleccionar hasta la parte de palabra siguiente",
         "Borrar la parte de palabra anterior",
         "Borrar la parte de palabra siguiente",
+        "Borrar hasta el inicio de la línea",
+        "Borrar hasta el final de la línea",
         "Seleccionar todas las apariciones",
         "Expandir la selección",
         "Reducir la selección",

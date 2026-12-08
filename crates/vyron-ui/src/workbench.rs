@@ -1636,6 +1636,16 @@ impl Workbench {
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
+            CommandId::DeleteToLineStart | CommandId::DeleteToLineEnd => {
+                if let Some(d) = self.active_document_mut() {
+                    if command == CommandId::DeleteToLineStart {
+                        d.buffer.delete_to_line_start();
+                    } else {
+                        d.buffer.delete_to_line_end();
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::DeleteSubwordLeft | CommandId::DeleteSubwordRight => {
                 if let Some(d) = self.active_document_mut() {
                     if command == CommandId::DeleteSubwordLeft {
