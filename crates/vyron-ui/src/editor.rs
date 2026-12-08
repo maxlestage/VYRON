@@ -1193,6 +1193,8 @@ pub fn show(
         };
         let found = doc.view.found.clone();
         let found_current = doc.view.found_current;
+        let found_scope = doc.view.found_scope.clone();
+        let scope_tint = colors.accent.gamma_multiply(0.07);
         let found_lit = mix(colors.background, colors.warning, 0.22);
         let found_now = mix(colors.background, colors.warning, 0.42);
         let frame = mix(colors.background, colors.accent, 0.7);
@@ -1352,6 +1354,17 @@ pub fn show(
                         painter.line_segment([pos2(b - head, mid - head), pos2(b, mid)], stroke);
                         painter.line_segment([pos2(b - head, mid + head), pos2(b, mid)], stroke);
                     }
+                }
+            }
+
+            // The part of the text the search keeps to.
+            if let Some(scope) = &found_scope
+                && scope.start <= end
+                && scope.end > start
+            {
+                let (a, b) = (scope.start.max(start) - start, scope.end.min(end) - start);
+                for cell in cells(a, b.max(a)) {
+                    painter.rect_filled(cell, 2.0, scope_tint);
                 }
             }
 

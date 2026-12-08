@@ -17,6 +17,9 @@ pub struct Query {
     /// The text is a regular expression: `\d+`, `fn (\w+)`; the
     /// replacement can then give back what the groups caught, `$1`, `${name}`.
     pub regex: bool,
+    /// A replacement keeps the case of what it replaces: `foo` becoming
+    /// `bar` makes `Foo` into `Bar` and `FOO` into `BAR`.
+    pub preserve_case: bool,
 }
 
 /// The most matches looked for, so that a search for `e` in a huge file
@@ -149,10 +152,18 @@ impl Query {
     /// a regular expression, with `$1`, `${name}`, `\n` and `\t` filled in.
     pub fn replacements(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
         if !self.regex {
-            return self
-                .find(text)
+            let found = self.find(text);
+            if !self.preserve_case {
+                return found.into_iter().map(|r| (r, with.to_owned())).collect();
+            }
+            let chars: Vec<char> = text.chars().collect();
+            return found
                 .into_iter()
-                .map(|r| (r, with.to_owned()))
+                .map(|r| {
+                    let was: String = chars[r.clone()].iter().collect();
+                    let new = keep_case(&was, with);
+                    (r, new)
+                })
                 .collect();
         }
         let Ok(re) = self.compiled() else {
@@ -165,6 +176,9 @@ impl Query {
                 let caps = re.captures_at(text, byte)?;
                 let mut out = String::new();
                 caps.expand(&with, &mut out);
+                if self.preserve_case {
+                    out = keep_case(caps.get(0).map_or("", |m| m.as_str()), &out);
+                }
                 Some((r, out))
             })
             .collect()
@@ -186,6 +200,37 @@ impl Query {
             at += line.chars().count() + 1;
         }
         out
+    }
+}
+
+/// `with`, in the case of `was`: all capitals, all small letters, or a
+/// capital first. Words joined by `-` or `_` keep theirs one by one, when
+/// both have as many.
+pub fn keep_case(was: &str, with: &str) -> String {
+    for sep in ['-', '_'] {
+        let (a, b): (Vec<&str>, Vec<&str>) = (was.split(sep).collect(), with.split(sep).collect());
+        if a.len() > 1 && a.len() == b.len() {
+            let parts: Vec<String> = a.iter().zip(&b).map(|(x, y)| keep_case(x, y)).collect();
+            return parts.join(&sep.to_string());
+        }
+    }
+    let letters = || was.chars().filter(|c| c.is_alphabetic());
+    let has = letters().next().is_some();
+    if has && letters().all(char::is_uppercase) && letters().count() > 1 {
+        return with.to_uppercase();
+    }
+    if has && letters().all(char::is_lowercase) {
+        return with.to_lowercase();
+    }
+    match was.chars().next() {
+        Some(first) if first.is_uppercase() => {
+            let mut chars = with.chars();
+            match chars.next() {
+                Some(c) => c.to_uppercase().chain(chars).collect(),
+                None => String::new(),
+            }
+        }
+        _ => with.to_owned(),
     }
 }
 
@@ -275,6 +320,37 @@ mod tests {
         let edits = plain.replacements_by_line(text, "e");
         assert_eq!(apply(text, &edits), "ete\nne");
         assert_eq!(apply("ab", &[(2..2, "c".into())]), "abc");
+    }
+
+    #[test]
+    fn replacements_can_keep_the_case() {
+        assert_eq!(keep_case("FOO", "bar"), "BAR");
+        assert_eq!(keep_case("foo", "Bar"), "bar");
+        assert_eq!(keep_case("Foo", "bar"), "Bar");
+        assert_eq!(keep_case("fooBar", "bazQux"), "bazQux", "mixed: as typed");
+        assert_eq!(keep_case("A", "bar"), "Bar", "one capital: the first");
+        assert_eq!(keep_case("foo-Bar", "baz-qux"), "baz-Qux");
+        assert_eq!(keep_case("FOO_BAR", "new_name"), "NEW_NAME");
+        assert_eq!(keep_case("été", "Hiver"), "hiver");
+        assert_eq!(keep_case("42", "x"), "x");
+        let q = Query {
+            preserve_case: true,
+            ..Query::new("color")
+        };
+        let text = "color Color COLOR";
+        assert_eq!(
+            apply(text, &q.replacements(text, "shade")),
+            "shade Shade SHADE"
+        );
+        let q = Query {
+            preserve_case: true,
+            ..re(r"(\w+)_id")
+        };
+        let text = "user_id USER_ID";
+        assert_eq!(
+            apply(text, &q.replacements(text, "${1}_key")),
+            "user_key USER_KEY"
+        );
     }
 
     #[test]

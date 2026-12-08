@@ -32,6 +32,8 @@ pub struct View {
     pub found: std::sync::Arc<Vec<std::ops::Range<usize>>>,
     /// The match the selection is on.
     pub found_current: Option<usize>,
+    /// The part of the text the search keeps to, when it is in a selection.
+    pub found_scope: Option<std::ops::Range<usize>>,
     /// What a drag of the mouse does, from the press that started it.
     pub drag: Drag,
     /// The problems the language server found, placed in the text.

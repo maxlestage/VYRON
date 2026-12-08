@@ -1208,3 +1208,9 @@ test "filtered search is in the news, in three languages"
   assert(client.get("/en/").body.contains("Filtered search") "English")
   assert(client.get("/es/").body.contains("squeda filtrada") "Spanish")
 end
+
+test "preserve case is in the news, in three languages"
+  assert(client.get("/").body.contains("Remplacer en gardant la casse") "French")
+  assert(client.get("/en/").body.contains("Replace and keep the case") "English")
+  assert(client.get("/es/").body.contains("Reemplazar conservando may") "Spanish")
+end

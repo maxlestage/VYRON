@@ -61,6 +61,8 @@ pub struct ProjectSearch {
     pub replacing: bool,
     /// What the matches become.
     pub replace: String,
+    /// A replacement keeps the case of what it replaces.
+    pub preserve_case: bool,
     /// The question before replacing in every file is asked.
     confirm: bool,
     /// The files that are not open, being written.
@@ -200,11 +202,12 @@ impl Workbench {
     /// in one of them. Open files change in the editor, as one step to undo;
     /// the others are written on a thread.
     pub(crate) fn replace_in_project(&mut self, only: Option<PathBuf>) {
-        let (Some(found), Some((root, query, _))) =
+        let (Some(found), Some((root, mut query, _))) =
             (self.search.results.clone(), self.search.searched.clone())
         else {
             return;
         };
+        query.preserve_case = self.search.preserve_case;
         if query.error().is_some() || self.search.replace_job.is_some() {
             return;
         }
@@ -272,6 +275,7 @@ impl Workbench {
             case_sensitive: self.search.case_sensitive,
             whole_word: self.search.whole_word,
             regex: self.search.regex,
+            preserve_case: false,
         };
         let filter = PathFilter::new(&self.search.include, &self.search.exclude);
         let wanted = Some((root.clone(), query.clone(), filter.clone()));
@@ -433,7 +437,10 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             .search
             .searched
             .as_ref()
-            .map(|(_, q, _)| q.clone())
+            .map(|(_, q, _)| Query {
+                preserve_case: wb.search.preserve_case,
+                ..q.clone()
+            })
             .unwrap_or_default();
         (query, wb.search.replace.clone())
     });
@@ -572,7 +579,7 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                     // What each match becomes, when the replacement is shown.
                     let becomes: Option<HashMap<usize, String>> =
                         preview.as_ref().map(|(query, with)| {
-                            if query.regex {
+                            if query.regex || query.preserve_case {
                                 query
                                     .replacements(&m.text, with)
                                     .into_iter()
@@ -697,6 +704,20 @@ fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                 .id(Id::unique("vyron-project-replace")),
         );
         if r.changed() {
+            wb.search.confirm = false;
+        }
+        let keep = wb.search.preserve_case;
+        if icon_button(
+            ui,
+            crate::find::PRESERVE_CASE,
+            t.preserve_case,
+            24.0,
+            keep,
+            colors,
+        )
+        .clicked()
+        {
+            wb.search.preserve_case ^= true;
             wb.search.confirm = false;
         }
         let found = wb.search.results.clone();

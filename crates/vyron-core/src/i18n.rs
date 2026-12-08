@@ -1236,6 +1236,10 @@ pub struct Strings {
     pub find_hint: &'static str,
     /// The field of the replacement.
     pub replace_hint: &'static str,
+    /// The button of the search bar: search only in the selection.
+    pub find_in_selection: &'static str,
+    /// The button of the replacement: keep the case of what is replaced.
+    pub preserve_case: &'static str,
     /// The option: a and A differ.
     pub match_case: &'static str,
     /// The option: whole words only.
@@ -6407,6 +6411,8 @@ Alt+Maj+glisser : sélection en colonne
     menu_go: "Aller",
     find_hint: "Rechercher",
     replace_hint: "Remplacer par",
+    find_in_selection: "Rechercher dans la sélection",
+    preserve_case: "Conserver la casse : Foo devient Bar, FOO devient BAR",
     match_case: "Respecter la casse",
     whole_word: "Mot entier",
     use_regex: "Expression régulière ($1 dans le remplacement)",
@@ -9475,6 +9481,8 @@ Escape: back to one caret",
     menu_go: "Go",
     find_hint: "Find",
     replace_hint: "Replace with",
+    find_in_selection: "Find in Selection",
+    preserve_case: "Preserve Case: Foo becomes Bar, FOO becomes BAR",
     match_case: "Match case",
     whole_word: "Whole word",
     use_regex: "Regular expression ($1 in the replacement)",
@@ -12543,6 +12551,8 @@ Esc: volver a un solo cursor",
     menu_go: "Ir",
     find_hint: "Buscar",
     replace_hint: "Reemplazar por",
+    find_in_selection: "Buscar en la selección",
+    preserve_case: "Conservar mayúsculas: Foo se vuelve Bar, FOO se vuelve BAR",
     match_case: "Distinguir mayúsculas",
     whole_word: "Palabra completa",
     use_regex: "Expresión regular ($1 en el reemplazo)",

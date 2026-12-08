@@ -6,8 +6,8 @@ use crate::document::Document;
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
 use egui::{
-    Align, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Rect, RichText, Stroke, TextEdit, Ui,
-    vec2,
+    Align, Event, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Rect, RichText, Stroke,
+    TextEdit, Ui, vec2,
 };
 use std::ops::Range;
 use std::sync::Arc;
@@ -24,12 +24,17 @@ const WORD: &str = "\u{EB7E}";
 pub(crate) const REGEX: &str = "\u{EB38}";
 pub(crate) const REPLACE: &str = "\u{EB3D}";
 pub(crate) const REPLACE_ALL: &str = "\u{EB3C}";
+/// A frame around lines: search in the selection.
+const SELECTION: &str = "\u{EB85}";
+/// `AB` over `ab`: keep the case.
+pub(crate) const PRESERVE_CASE: &str = "\u{EB2E}";
 
 /// The matches of a query in one version of one document.
 #[derive(Debug, Clone, Default)]
 struct Found {
     doc: u64,
     version: u64,
+    scope: Option<Range<usize>>,
     query: Query,
     matches: Arc<Vec<Range<usize>>>,
 }
@@ -51,6 +56,12 @@ pub struct FindState {
     pub show_replace: bool,
     /// The query field takes the keyboard at the next frame.
     pub focus: bool,
+    /// A replacement keeps the case of what it replaces.
+    pub preserve_case: bool,
+    /// Search only in the text selected when it was asked: the characters
+    /// before it, and those after it, which a replacement inside does not
+    /// change.
+    pub scope: Option<(usize, usize)>,
     found: Option<Found>,
 }
 
@@ -62,25 +73,58 @@ impl FindState {
             case_sensitive: self.case_sensitive,
             whole_word: self.whole_word,
             regex: self.regex,
+            preserve_case: self.preserve_case,
         }
+    }
+
+    /// The part of a document searched, when the search is in a selection.
+    pub fn scope_in(&self, doc: &Document) -> Option<Range<usize>> {
+        let (before, after) = self.scope?;
+        let len = doc.buffer.rope().len_chars();
+        let end = len.checked_sub(after)?;
+        (before <= end).then_some(before..end)
+    }
+
+    /// Searches in the selection of a document, or everywhere again.
+    pub fn toggle_scope(&mut self, doc: &Document) {
+        if self.scope.take().is_some() {
+            return;
+        }
+        let mut r = doc.buffer.selection().range();
+        if r.is_empty() {
+            // Nothing selected: the line of the caret.
+            let rope = doc.buffer.rope();
+            let line = rope.char_to_line(r.start);
+            r = rope.line_to_char(line)..rope.line_to_char((line + 1).min(rope.len_lines()));
+        }
+        let len = doc.buffer.rope().len_chars();
+        self.scope = Some((r.start, len - r.end.min(len)));
     }
 
     /// The matches in a document, found again only when it or the query changed.
     pub fn matches(&mut self, doc: &Document) -> Arc<Vec<Range<usize>>> {
         let query = self.query();
+        let scope = self.scope_in(doc);
         let fresh = self.found.as_ref().is_some_and(|f| {
-            f.doc == doc.id && f.version == doc.buffer.version() && f.query == query
+            f.doc == doc.id
+                && f.version == doc.buffer.version()
+                && f.query == query
+                && f.scope == scope
         });
         if !fresh {
-            let matches = if query.is_empty() {
+            let mut matches = if query.is_empty() {
                 Vec::new()
             } else {
                 let chars: Vec<char> = doc.buffer.rope().chunks().flat_map(str::chars).collect();
                 query.find_in(&chars)
             };
+            if let Some(s) = &scope {
+                matches.retain(|m| s.start <= m.start && m.end <= s.end);
+            }
             self.found = Some(Found {
                 doc: doc.id,
                 version: doc.buffer.version(),
+                scope,
                 query,
                 matches: Arc::new(matches),
             });
@@ -193,8 +237,8 @@ impl Workbench {
         let matches = find.matches(doc);
         if let Some(i) = current(&matches, doc) {
             let query = find.query();
-            if query.regex {
-                // What the groups caught, in this match.
+            if query.regex || query.preserve_case {
+                // What the groups caught, in this match, in its case.
                 let text = doc.buffer.text();
                 let with = query
                     .replacements(&text, &find.replace)
@@ -227,8 +271,10 @@ impl Workbench {
             return;
         }
         let query = find.query();
-        if query.regex {
-            let edits = query.replacements(&doc.buffer.text(), &find.replace);
+        if query.regex || query.preserve_case {
+            let mut edits = query.replacements(&doc.buffer.text(), &find.replace);
+            // Those of the matches kept: in the selection.
+            edits.retain(|(r, _)| matches.binary_search_by_key(&r.start, |m| m.start).is_ok());
             doc.buffer.apply_edits(&edits);
         } else {
             doc.buffer.replace_ranges(&matches, &find.replace);
@@ -249,12 +295,23 @@ impl Workbench {
                 let matches = find.matches(doc);
                 doc.view.found_current = current(&matches, doc);
                 doc.view.found = matches;
+                doc.view.found_scope = find.scope_in(doc);
             }
             None => {
                 doc.view.found = Arc::default();
                 doc.view.found_current = None;
+                doc.view.found_scope = None;
             }
         }
+    }
+}
+
+/// The modifiers of the keys of the bar: Alt, and Command with it on a Mac.
+fn bar_keys() -> (Modifiers, &'static str) {
+    if cfg!(target_os = "macos") {
+        (Modifiers::ALT | Modifiers::MAC_CMD, "⌥⌘")
+    } else {
+        (Modifiers::ALT, "Alt+")
     }
 }
 
@@ -265,6 +322,8 @@ struct Asked {
     replace_one: bool,
     replace_all: bool,
     close: bool,
+    /// Search in the selection, or everywhere again.
+    scope: bool,
 }
 
 /// The search bar, at the top right of the editor.
@@ -282,9 +341,28 @@ pub fn bar(
     let Some(mut find) = wb.find.take() else {
         return;
     };
+    let mut asked = Asked::default();
+    // In the selection, keep the case: taken before the fields see the
+    // letter of the key.
+    let (keys, keys_label) = bar_keys();
+    ui.input_mut(|i| {
+        asked.scope = i.consume_key(keys, Key::L);
+        let keep = i.consume_key(keys, Key::P);
+        if asked.scope || keep {
+            i.events.retain(
+                |e| !matches!(e, Event::Text(t) if ["l", "L", "p", "P"].contains(&t.as_str())),
+            );
+        }
+        if keep {
+            find.preserve_case ^= true;
+        }
+    });
+    if asked.scope {
+        find.toggle_scope(&wb.docs[index]);
+        asked.scope = false;
+    }
     let matches = find.matches(&wb.docs[index]);
     let now = current(&matches, &wb.docs[index]);
-    let mut asked = Asked::default();
     let width = 430.0_f32.min(editor.width() - 24.0);
     if width < 200.0 {
         wb.find = Some(find);
@@ -320,7 +398,7 @@ pub fn bar(
                 if icon_button(ui, chevron, t.show_replace, 24.0, false, colors).clicked() {
                     find.show_replace ^= true;
                 }
-                let field = ui.available_width() - 5.0 * 28.0 - 70.0;
+                let field = ui.available_width() - 6.0 * 28.0 - 70.0;
                 let id = Id::unique("vyron-find-query");
                 let r = ui.add(
                     TextEdit::singleline(&mut find.query)
@@ -361,6 +439,11 @@ pub fn bar(
                 if icon_button(ui, REGEX, t.use_regex, 24.0, find.regex, colors).clicked() {
                     find.regex ^= true;
                 }
+                let scoped = find.scope.is_some();
+                let tip = format!("{} ({keys_label}L)", t.find_in_selection);
+                if icon_button(ui, SELECTION, &tip, 24.0, scoped, colors).clicked() {
+                    asked.scope = true;
+                }
                 let error = find.query().error();
                 let count = if find.query.is_empty() {
                     String::new()
@@ -400,7 +483,7 @@ pub fn bar(
             if find.show_replace {
                 ui.horizontal(|ui| {
                     ui.add_space(28.0);
-                    let field = ui.available_width() - 2.0 * 28.0;
+                    let field = ui.available_width() - 3.0 * 28.0;
                     let r = ui.add(
                         TextEdit::singleline(&mut find.replace)
                             .hint_text(t.replace_hint)
@@ -416,6 +499,11 @@ pub fn bar(
                     if r.has_focus() && ui.input(|i| i.key_pressed(Key::Escape)) {
                         asked.close = true;
                     }
+                    let keep = find.preserve_case;
+                    let tip = format!("{} ({keys_label}P)", t.preserve_case);
+                    if icon_button(ui, PRESERVE_CASE, &tip, 24.0, keep, colors).clicked() {
+                        find.preserve_case ^= true;
+                    }
                     if icon_button(ui, REPLACE, t.replace_one, 24.0, false, colors).clicked() {
                         asked.replace_one = true;
                     }
@@ -425,6 +513,9 @@ pub fn bar(
                 });
             }
         });
+    if asked.scope {
+        find.toggle_scope(&wb.docs[index]);
+    }
     // Escape anywhere closes the bar, when the editor has the keyboard.
     if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         asked.close = true;
@@ -442,5 +533,74 @@ pub fn bar(
     }
     if asked.replace_all {
         wb.replace_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bench(text: &str) -> Workbench {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.new_document();
+        wb.active_document_mut().unwrap().buffer.insert(text);
+        wb
+    }
+
+    fn text(wb: &Workbench) -> String {
+        wb.active_document().unwrap().buffer.text()
+    }
+
+    #[test]
+    fn replaces_in_the_selection_only() {
+        let mut wb = bench("color\nColor color\nCOLOR\ncolor");
+        // The two middle lines selected.
+        wb.active_document_mut().unwrap().buffer.select(6, 23);
+        wb.open_find(true);
+        let find = wb.find.as_mut().unwrap();
+        find.query = "color".into();
+        find.replace = "shade".into();
+        let doc = &wb.docs[wb.active.unwrap()];
+        find.toggle_scope(doc);
+        assert_eq!(find.scope_in(doc), Some(6..23));
+        assert_eq!(find.matches(doc).len(), 3, "not the first and last lines");
+        // Each match the same, then in its case.
+        wb.replace_all();
+        assert_eq!(text(&wb), "color\nshade shade\nshade\ncolor");
+        let d = wb.active_document_mut().unwrap();
+        d.buffer.set_text("color\nColor color\nCOLOR\ncolor");
+        d.buffer.select(6, 23);
+        let find = wb.find.as_mut().unwrap();
+        find.scope = None;
+        find.preserve_case = true;
+        let doc = &wb.docs[wb.active.unwrap()];
+        find.toggle_scope(doc);
+        wb.replace_all();
+        assert_eq!(text(&wb), "color\nShade shade\nSHADE\ncolor");
+        // The selection followed the change of length: still the middle.
+        let doc = &wb.docs[wb.active.unwrap()];
+        assert_eq!(wb.find.as_ref().unwrap().scope_in(doc), Some(6..23));
+        // Once more: everywhere.
+        let find = wb.find.as_mut().unwrap();
+        find.toggle_scope(doc);
+        assert_eq!(find.scope, None);
+        find.query = "shade".into();
+        find.replace = "tone".into();
+        wb.replace_all();
+        assert_eq!(text(&wb), "color\nTone tone\nTONE\ncolor");
+    }
+
+    #[test]
+    fn replaces_one_in_its_case() {
+        let mut wb = bench("let Total = total;");
+        wb.open_find(true);
+        let find = wb.find.as_mut().unwrap();
+        find.query = "total".into();
+        find.replace = "sum".into();
+        find.preserve_case = true;
+        wb.find_step(true);
+        wb.replace_one();
+        wb.replace_one();
+        assert_eq!(text(&wb), "let Sum = sum;");
     }
 }
