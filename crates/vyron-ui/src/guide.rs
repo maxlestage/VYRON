@@ -95,6 +95,7 @@ const TOPICS: &[Topic] = &[
         commands: &[
             C::SelectNextOccurrence,
             C::CursorUndo,
+            C::SubwordLeft,
             C::SelectAllOccurrences,
             C::ExpandSelection,
             C::ShrinkSelection,

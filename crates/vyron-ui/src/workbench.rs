@@ -1475,6 +1475,26 @@ impl Workbench {
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
+            CommandId::SubwordLeft
+            | CommandId::SubwordRight
+            | CommandId::SelectSubwordLeft
+            | CommandId::SelectSubwordRight => {
+                if let Some(d) = self.active_document_mut() {
+                    let extend = matches!(
+                        command,
+                        CommandId::SelectSubwordLeft | CommandId::SelectSubwordRight
+                    );
+                    if matches!(
+                        command,
+                        CommandId::SubwordLeft | CommandId::SelectSubwordLeft
+                    ) {
+                        d.buffer.move_subword_left(extend);
+                    } else {
+                        d.buffer.move_subword_right(extend);
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::Undo => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.undo();
@@ -2339,6 +2359,10 @@ impl Workbench {
                     | CommandId::SelectNextOccurrence
                     | CommandId::CursorUndo
                     | CommandId::CursorRedo
+                    | CommandId::SubwordLeft
+                    | CommandId::SubwordRight
+                    | CommandId::SelectSubwordLeft
+                    | CommandId::SelectSubwordRight
                     | CommandId::SelectAllOccurrences
                     | CommandId::ExpandSelection
                     | CommandId::ShrinkSelection

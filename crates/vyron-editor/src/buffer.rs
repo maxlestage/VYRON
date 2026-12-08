@@ -1337,6 +1337,92 @@ impl Buffer {
         at
     }
 
+    /// The start of the part of a word before a position: `fooBar|`
+    /// gives `foo|Bar`, `HTTPServer|` gives `HTTP|Server`, `a_b|` gives
+    /// `a_|b`. Outside words, as a word.
+    fn subword_start_before(&self, at: usize) -> usize {
+        let c = |i: usize| self.rope.char_at(i).unwrap_or(' ');
+        let mut at = at;
+        while at > 0 && (c(at - 1).is_whitespace() || c(at - 1) == '_') {
+            at -= 1;
+        }
+        if at == 0 {
+            return 0;
+        }
+        let last = c(at - 1);
+        if !last.is_alphanumeric() {
+            return self.word_start_before(at);
+        }
+        let same = |x: char| {
+            if last.is_lowercase() {
+                x.is_lowercase()
+            } else if last.is_uppercase() {
+                x.is_uppercase()
+            } else if last.is_numeric() {
+                x.is_numeric()
+            } else {
+                x.is_alphanumeric() && !x.is_uppercase() && !x.is_lowercase() && !x.is_numeric()
+            }
+        };
+        while at > 0 && same(c(at - 1)) {
+            at -= 1;
+        }
+        // The capital that starts `Bar`.
+        if last.is_lowercase() && at > 0 && c(at - 1).is_uppercase() {
+            at -= 1;
+        }
+        at
+    }
+
+    /// The end of the part of a word after a position: `|fooBar` gives
+    /// `foo|Bar`, `|HTTPServer` gives `HTTP|Server`.
+    fn subword_end_after(&self, at: usize) -> usize {
+        let len = self.rope.len_chars();
+        let c = |i: usize| self.rope.char_at(i).unwrap_or(' ');
+        let mut at = at;
+        while at < len && (c(at).is_whitespace() || c(at) == '_') {
+            at += 1;
+        }
+        if at == len {
+            return len;
+        }
+        let first = c(at);
+        if !first.is_alphanumeric() {
+            return self.word_end_after(at);
+        }
+        let start = at;
+        at += 1;
+        if first.is_uppercase() {
+            if at < len && c(at).is_uppercase() {
+                while at < len && c(at).is_uppercase() {
+                    at += 1;
+                }
+                // `HTTPServer`: the `S` begins the next part.
+                if at < len && c(at).is_lowercase() && at - 1 > start {
+                    at -= 1;
+                }
+                return at;
+            }
+            while at < len && c(at).is_lowercase() {
+                at += 1;
+            }
+            return at;
+        }
+        let same = |x: char| {
+            if first.is_lowercase() {
+                x.is_lowercase()
+            } else if first.is_numeric() {
+                x.is_numeric()
+            } else {
+                x.is_alphanumeric() && !x.is_uppercase() && !x.is_lowercase() && !x.is_numeric()
+            }
+        };
+        while at < len && same(c(at)) {
+            at += 1;
+        }
+        at
+    }
+
     /// Selects the word at a position (a double click).
     pub fn select_word_at(&mut self, at: usize) {
         let len = self.rope.len_chars();
@@ -2086,6 +2172,23 @@ impl Buffer {
         self.each_move(|b| b.move_right_one(extend, word));
     }
 
+    /// Moves to the start of the part of a word on the left: in
+    /// `parseHttpRequest` or `parse_http_request`, one part at a time.
+    pub fn move_subword_left(&mut self, extend: bool) {
+        self.each_move(|b| {
+            let at = b.subword_start_before(b.selection.head);
+            b.set_caret(at, extend);
+        });
+    }
+
+    /// Moves to the end of the part of a word on the right.
+    pub fn move_subword_right(&mut self, extend: bool) {
+        self.each_move(|b| {
+            let at = b.subword_end_after(b.selection.head);
+            b.set_caret(at, extend);
+        });
+    }
+
     /// Moves up `lines` lines, keeping the column.
     pub fn move_up(&mut self, extend: bool, lines: usize) {
         self.each_move(|b| b.move_up_one(extend, lines));
@@ -2511,6 +2614,48 @@ mod tests {
         assert_eq!(b.text(), "a\nb\nc");
         b.outdent();
         assert_eq!(b.text(), "a\nb\nc");
+    }
+
+    #[test]
+    fn moves_by_parts_of_words() {
+        let mut b = with_caret("|parseHTTPRequest(user_id2, x)");
+        let mut stops = Vec::new();
+        for _ in 0..8 {
+            b.move_subword_right(false);
+            stops.push(show(&b));
+        }
+        assert_eq!(
+            stops,
+            [
+                "parse|HTTPRequest(user_id2, x)",
+                "parseHTTP|Request(user_id2, x)",
+                "parseHTTPRequest|(user_id2, x)",
+                "parseHTTPRequest(|user_id2, x)",
+                "parseHTTPRequest(user|_id2, x)",
+                "parseHTTPRequest(user_id|2, x)",
+                "parseHTTPRequest(user_id2|, x)",
+                "parseHTTPRequest(user_id2,| x)",
+            ]
+        );
+        let mut b = with_caret("parseHTTPRequest(user_id2|");
+        let mut stops = Vec::new();
+        for _ in 0..6 {
+            b.move_subword_left(false);
+            stops.push(show(&b));
+        }
+        assert_eq!(
+            stops,
+            [
+                "parseHTTPRequest(user_id|2",
+                "parseHTTPRequest(user_|id2",
+                "parseHTTPRequest(|user_id2",
+                "parseHTTPRequest|(user_id2",
+                "parseHTTP|Request(user_id2",
+                "parse|HTTPRequest(user_id2",
+            ]
+        );
+        b.move_subword_left(true);
+        assert_eq!(show(&b), "[parse]HTTPRequest(user_id2");
     }
 
     #[test]

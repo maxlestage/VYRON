@@ -486,6 +486,10 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SingleCaret,
             CommandId::CursorUndo,
             CommandId::CursorRedo,
+            CommandId::SubwordLeft,
+            CommandId::SubwordRight,
+            CommandId::SelectSubwordLeft,
+            CommandId::SelectSubwordRight,
         ] {
             item(ui, wb, t, c);
         }

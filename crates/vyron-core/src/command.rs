@@ -89,6 +89,14 @@ pub enum CommandId {
     CursorUndo,
     /// Moves the carets forth again after Cursor Undo.
     CursorRedo,
+    /// To the start of the part of a word on the left: `parse|Http`, `user_|id`.
+    SubwordLeft,
+    /// To the end of the part of a word on the right.
+    SubwordRight,
+    /// Extends the selection to the part of a word on the left.
+    SelectSubwordLeft,
+    /// Extends the selection to the part of a word on the right.
+    SelectSubwordRight,
     /// Select every place of the word, with a caret at each.
     SelectAllOccurrences,
     /// Grow the selection one step: word, string, brackets, line, all.
@@ -545,7 +553,7 @@ pub enum CommandId {
 
 impl CommandId {
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 250] = [
+    pub const ALL: [CommandId; 254] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -585,6 +593,10 @@ impl CommandId {
         CommandId::SelectNextOccurrence,
         CommandId::CursorUndo,
         CommandId::CursorRedo,
+        CommandId::SubwordLeft,
+        CommandId::SubwordRight,
+        CommandId::SelectSubwordLeft,
+        CommandId::SelectSubwordRight,
         CommandId::SelectAllOccurrences,
         CommandId::ExpandSelection,
         CommandId::ShrinkSelection,
@@ -855,6 +867,10 @@ impl CommandId {
             CommandId::SelectNextOccurrence => "edit.select_next",
             CommandId::CursorUndo => "edit.cursor_undo",
             CommandId::CursorRedo => "edit.cursor_redo",
+            CommandId::SubwordLeft => "edit.subword_left",
+            CommandId::SubwordRight => "edit.subword_right",
+            CommandId::SelectSubwordLeft => "edit.select_subword_left",
+            CommandId::SelectSubwordRight => "edit.select_subword_right",
             CommandId::SelectAllOccurrences => "edit.select_all_occurrences",
             CommandId::ExpandSelection => "edit.expand_selection",
             CommandId::ShrinkSelection => "edit.shrink_selection",
@@ -1103,6 +1119,8 @@ impl CommandId {
             CommandId::SelectNextOccurrence => "Mod+D",
             CommandId::CursorUndo => "Mod+U",
             CommandId::CursorRedo => "Mod+Shift+U",
+            CommandId::SubwordLeft => "Ctrl+Alt+Left",
+            CommandId::SubwordRight => "Ctrl+Alt+Right",
             CommandId::FindInProject => "Mod+Shift+F",
             CommandId::ReplaceInProject => "Mod+Shift+H",
             CommandId::ToggleComment => "Mod+Slash",
