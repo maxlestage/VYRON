@@ -66,6 +66,10 @@ pub fn init(buffer: &LogBuffer, paths: Option<&Paths>) {
         // of the libraries (their warnings go to the file).
         if m.target().starts_with("vyron") {
             *m.level() <= tracing::Level::INFO
+        } else if m.target().starts_with("egui_winit::clipboard") {
+            // A paste of a picture is tried as text first: the clipboard
+            // answers that it holds no text, which is no fault.
+            false
         } else {
             *m.level() <= tracing::Level::ERROR
         }

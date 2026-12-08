@@ -7513,3 +7513,55 @@ fn files_keep_their_encoding_and_change_it_on_demand() {
     let bytes = std::fs::read(dir.join("latin.txt")).unwrap();
     assert!(!bytes.contains(&b'\r'));
 }
+
+#[test]
+fn pictures_go_into_markdown() {
+    let dir = temp("md-pictures");
+    std::fs::write(dir.join("notes.md"), "# Notes\n\n").unwrap();
+    std::fs::write(dir.join("shot.png"), b"not read here").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("notes.md"));
+    settle(&mut h);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let end = doc.buffer.text().chars().count();
+    doc.buffer.set_caret(end, false);
+    h.run();
+    // A picture pasted: saved beside the document, a link at the caret.
+    let image = egui::ColorImage::new([4, 3], vec![egui::Color32::BLUE; 12]);
+    h.event(Event::PasteImage(std::sync::Arc::new(image)));
+    h.run();
+    settle(&mut h);
+    assert_eq!(text(&h), "# Notes\n\n![](images/notes-1.png)");
+    let saved = image::open(dir.join("images/notes-1.png")).unwrap();
+    assert_eq!((saved.width(), saved.height()), (4, 3));
+    assert_eq!(
+        h.state().message().unwrap().text,
+        "Picture saved: images/notes-1.png."
+    );
+
+    // A picture dropped: a link to where it is.
+    #[derive(Debug)]
+    struct Dropped(std::path::PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|e| e.to_string())
+        }
+    }
+    h.input_mut()
+        .dropped_files
+        .push(std::sync::Arc::new(Dropped(dir.join("shot.png"))));
+    h.run();
+    settle(&mut h);
+    assert!(
+        text(&h).ends_with("![](images/notes-1.png)![shot](shot.png)"),
+        "{}",
+        text(&h)
+    );
+    assert_eq!(h.state().documents().len(), 1, "not opened");
+}

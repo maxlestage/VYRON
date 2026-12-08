@@ -60,6 +60,7 @@ pub mod look;
 pub mod lsp;
 pub mod macros;
 pub mod markdown;
+mod markdown_images;
 mod markdown_tools;
 pub mod matching;
 pub mod memory;

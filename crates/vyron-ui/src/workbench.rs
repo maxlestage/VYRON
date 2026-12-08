@@ -2180,9 +2180,12 @@ impl Workbench {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
+        // Pictures dropped on a Markdown document: links to them.
+        let dropped = self.markdown_drop(dropped);
         for path in dropped {
             self.open_path(path);
         }
+        self.markdown_pasted_images();
     }
 
     /// Plays the next key of a macro, or records the keys of the frame

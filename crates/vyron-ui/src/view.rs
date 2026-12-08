@@ -2491,7 +2491,20 @@ fn markdown_preview(
         wb.preview.open = false;
     }
     let body = Rect::from_min_max(pos2(rect.min.x + 1.0, head.max.y), rect.max);
-    match crate::markdown::show(ui, body, &mut wb.preview, &blocks, colors, t) {
+    let base = wb.docs[index]
+        .path
+        .as_deref()
+        .and_then(std::path::Path::parent)
+        .map(std::path::Path::to_path_buf);
+    match crate::markdown::show(
+        ui,
+        body,
+        &mut wb.preview,
+        &blocks,
+        base.as_deref(),
+        colors,
+        t,
+    ) {
         Some(crate::markdown::Action::Line(line)) => {
             let d = &mut wb.docs[index];
             let at = d.buffer.position_at(line, 0);

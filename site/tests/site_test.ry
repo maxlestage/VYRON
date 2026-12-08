@@ -1190,3 +1190,9 @@ test "encodings are in the news, in three languages"
   assert(client.get("/en/").body.contains("Encodings and line endings") "English")
   assert(client.get("/es/").body.contains("Codificaciones y finales de l") "Spanish")
 end
+
+test "pictures in markdown are in the news, in three languages"
+  assert(client.get("/").body.contains("Images en Markdown") "French")
+  assert(client.get("/en/").body.contains("Pictures in Markdown") "English")
+  assert(client.get("/es/").body.contains("genes en Markdown") "Spanish")
+end

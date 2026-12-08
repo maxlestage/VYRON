@@ -2507,6 +2507,13 @@ fn handle(
     }
     doc.view.wrap_goal = None;
     let markdown = doc.language == vyron_core::Language::Markdown;
+    if let Event::PasteImage(image) = event {
+        // Saved beside the document by the workbench, a link put here.
+        if markdown {
+            doc.view.pasted_images.push(image.clone());
+        }
+        return;
+    }
     let b = &mut doc.buffer;
     b.lists = markdown;
     match event {

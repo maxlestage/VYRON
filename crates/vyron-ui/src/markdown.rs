@@ -13,7 +13,10 @@ use egui::{
     Ui, WidgetInfo, pos2, vec2,
 };
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::Strings;
 
@@ -112,6 +115,13 @@ pub enum Block {
         /// Its items.
         items: Vec<Item>,
     },
+    /// A paragraph that is only a picture.
+    Image {
+        /// Where it is: a path from the document, or an address.
+        url: String,
+        /// Its text, for those who cannot see it.
+        alt: String,
+    },
     /// A line across.
     Rule,
     /// A table.
@@ -161,6 +171,8 @@ struct Reader {
     /// The line where the block of the top being read started.
     line: usize,
     depth: usize,
+    /// The pictures of the paragraph being read.
+    images: Vec<String>,
 }
 
 impl Reader {
@@ -206,7 +218,10 @@ impl Reader {
 
     fn start(&mut self, tag: Tag) {
         match tag {
-            Tag::Paragraph => self.flush(),
+            Tag::Paragraph => {
+                self.flush();
+                self.images.clear();
+            }
             Tag::Heading { level, .. } => {
                 self.flush();
                 self.heading = Some(level as u8);
@@ -269,6 +284,7 @@ impl Reader {
             Tag::Strikethrough => self.strike += 1,
             Tag::Link { dest_url, .. } => self.links.push(dest_url.into_string()),
             Tag::Image { dest_url, .. } => {
+                self.images.push(dest_url.to_string());
                 self.links.push(dest_url.into_string());
                 self.italic += 1;
                 self.run("🖼 ", self.style());
@@ -279,7 +295,30 @@ impl Reader {
 
     fn end(&mut self, tag: TagEnd) {
         match tag {
-            TagEnd::Paragraph => self.flush(),
+            TagEnd::Paragraph => {
+                // A paragraph that is one picture and nothing else: the
+                // picture itself.
+                let images = std::mem::take(&mut self.images);
+                if let [url] = images.as_slice()
+                    && self.code.is_none()
+                    && self.heading.is_none()
+                    && !self.text.is_empty()
+                    && self
+                        .text
+                        .iter()
+                        .all(|r| r.link.as_deref() == Some(url.as_str()))
+                    && self.text[0].text.starts_with("🖼 ")
+                {
+                    let alt: String = self.text.iter().map(|r| r.text.as_str()).collect();
+                    let alt = alt.trim_start_matches("🖼 ").trim().to_owned();
+                    self.text.clear();
+                    self.put(Block::Image {
+                        url: url.clone(),
+                        alt,
+                    });
+                }
+                self.flush();
+            }
             TagEnd::Heading(_) => {
                 let level = self.heading.take().unwrap_or(1);
                 let text = std::mem::take(&mut self.text);
@@ -411,6 +450,7 @@ pub fn parse(source: &str) -> Vec<Placed> {
         heading: None,
         line: 0,
         depth: 0,
+        images: Vec::new(),
     };
     for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
         match event {
@@ -500,6 +540,60 @@ pub struct Preview {
     followed: Option<(u64, usize)>,
     /// A block of the top to bring into view.
     reveal: Option<usize>,
+    /// The pictures of the document, read from the disk.
+    images: RefCell<Pictures>,
+}
+
+/// The pictures of the preview: each read once, again when its file changes.
+#[derive(Default)]
+struct Pictures {
+    /// The folder of the document: the paths of its pictures start there.
+    base: Option<PathBuf>,
+    /// Each picture, with the time its file was changed; none if it could
+    /// not be read.
+    loaded: HashMap<PathBuf, (Option<std::time::SystemTime>, Option<egui::TextureHandle>)>,
+}
+
+/// The file of a picture of a document, if it is one on the disk.
+pub(crate) fn picture_path(base: &Path, url: &str) -> Option<PathBuf> {
+    if url.contains("://") || url.starts_with("data:") || url.is_empty() {
+        return None;
+    }
+    let url = url.trim_start_matches('<').trim_end_matches('>');
+    let url = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .replace("%20", " ");
+    let path = Path::new(&url);
+    Some(if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        base.join(path)
+    })
+}
+
+impl Pictures {
+    /// The texture of a picture of the document, read if it was not yet.
+    fn get(&mut self, ctx: &egui::Context, url: &str) -> Option<egui::TextureHandle> {
+        let path = picture_path(self.base.as_deref()?, url)?;
+        let changed = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        if let Some((when, texture)) = self.loaded.get(&path)
+            && *when == changed
+        {
+            return texture.clone();
+        }
+        let largest = ctx.input(|i| i.max_texture_side).max(1024);
+        let texture = crate::image_view::decode(&path, largest).ok().map(|d| {
+            ctx.load_texture(
+                format!("vyron-preview-{}", path.display()),
+                d.texture_image(),
+                egui::TextureOptions::LINEAR,
+            )
+        });
+        self.loaded.insert(path, (changed, texture.clone()));
+        texture
+    }
 }
 
 /// What a click in the preview asks for.
@@ -556,6 +650,8 @@ const BODY: f32 = 14.5;
 struct Look<'a> {
     colors: &'a Palette,
     t: &'static Strings,
+    /// The pictures, when the document has a folder.
+    pictures: Option<&'a RefCell<Pictures>>,
 }
 
 /// Shows the preview in a rectangle; returns what a click asked for.
@@ -564,14 +660,28 @@ pub fn show(
     rect: Rect,
     preview: &mut Preview,
     blocks: &[Placed],
+    base: Option<&Path>,
     colors: &Palette,
     t: &'static Strings,
 ) -> Option<Action> {
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
     let ui = &mut child;
     ui.painter().rect_filled(rect, 0.0, colors.background);
-    let look = Look { colors, t };
     let reveal = preview.reveal.take();
+    {
+        let mut pictures = preview.images.borrow_mut();
+        if pictures.base.as_deref() != base {
+            *pictures = Pictures {
+                base: base.map(Path::to_path_buf),
+                loaded: HashMap::new(),
+            };
+        }
+    }
+    let look = Look {
+        colors,
+        t,
+        pictures: Some(&preview.images),
+    };
     let mut action = None;
     let double = ui.input(|i| {
         i.pointer
@@ -629,7 +739,11 @@ pub(crate) fn inline(
     t: &'static Strings,
     below_code: &mut dyn FnMut(&mut Ui, &str, &str),
 ) -> Option<Action> {
-    let look = Look { colors, t };
+    let look = Look {
+        colors,
+        t,
+        pictures: None,
+    };
     let mut action = None;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
@@ -801,6 +915,39 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
                 });
             }
             action
+        }
+        Block::Image { url, alt } => {
+            let texture = look
+                .pictures
+                .and_then(|p| p.borrow_mut().get(ui.ctx(), url));
+            let Some(texture) = texture else {
+                // Not on the disk (an address, a file missing): its text.
+                let text = vec![Run {
+                    text: format!("🖼 {alt}"),
+                    style: Style {
+                        bold: false,
+                        italic: true,
+                        code: false,
+                        strike: false,
+                    },
+                    link: Some(url.clone()),
+                }];
+                return rich(ui, &text, BODY, false, colors.text, look, true);
+            };
+            // As large as it is, never wider than the page.
+            let natural = texture.resolution_vec2();
+            let k = (ui.available_width() / natural.x).min(1.0);
+            let r = ui
+                .add(
+                    egui::Image::from_texture((texture.id(), natural * k))
+                        .corner_radius(6)
+                        .sense(Sense::click()),
+                )
+                .on_hover_text(if alt.is_empty() { url } else { alt })
+                .on_hover_cursor(CursorIcon::PointingHand);
+            let label = if alt.is_empty() { url } else { alt };
+            r.widget_info(|| WidgetInfo::labeled(Role::Image, true, label));
+            r.clicked().then(|| Action::Link(url.clone()))
         }
         Block::Rule => {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 12.0), Sense::hover());
@@ -1019,6 +1166,25 @@ mod tests {
             style: Style::default(),
             link: None,
         }
+    }
+
+    #[test]
+    fn a_picture_alone_is_a_picture() {
+        let blocks = parse("![The *logo*](images/logo.png)\n\nSee ![a](b.png) here.\n");
+        assert_eq!(
+            blocks[0].block,
+            Block::Image {
+                url: "images/logo.png".into(),
+                alt: "The logo".into()
+            }
+        );
+        assert!(matches!(blocks[1].block, Block::Paragraph(_)));
+        let base = Path::new("/notes");
+        assert_eq!(
+            picture_path(base, "images/my%20logo.png?v=2"),
+            Some(PathBuf::from("/notes/images/my logo.png"))
+        );
+        assert_eq!(picture_path(base, "https://example.com/a.png"), None);
     }
 
     #[test]

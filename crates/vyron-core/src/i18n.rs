@@ -972,6 +972,12 @@ pub struct Strings {
     pub enc_tip: &'static str,
     /// Hover on the line endings in the status bar.
     pub eol_tip: &'static str,
+    /// A pasted picture saved: its path.
+    pub md_image_saved: &'static str,
+    /// A picture pasted in a document without a file.
+    pub md_image_untitled: &'static str,
+    /// A picture that could not be saved: why.
+    pub md_image_error: &'static str,
     /// The hint of the palette of the copies.
     pub clipboard_hint: &'static str,
     /// The palette of the copies, with nothing copied yet.
@@ -6249,6 +6255,9 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     eol_set: "Fins de ligne {} : enregistrez pour les écrire.",
     enc_tip: "Encodage du fichier : cliquez pour le changer",
     eol_tip: "Fins de ligne du fichier : cliquez pour les changer",
+    md_image_saved: "Image enregistrée : {}.",
+    md_image_untitled: "Enregistrez d'abord le document : l'image sera rangée dans un dossier images à côté de lui.",
+    md_image_error: "L'image n'a pas pu être enregistrée : {}",
     clipboard_hint: "Rechercher dans les dernières copies",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
@@ -9307,6 +9316,9 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     eol_set: "{} line endings: save to write them.",
     enc_tip: "Encoding of the file: click to change it",
     eol_tip: "Line endings of the file: click to change them",
+    md_image_saved: "Picture saved: {}.",
+    md_image_untitled: "Save the document first: the picture goes in an images folder beside it.",
+    md_image_error: "The picture could not be saved: {}",
     clipboard_hint: "Search the last copies",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
@@ -12365,6 +12377,9 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     eol_set: "Finales de línea {}: guarda para escribirlos.",
     enc_tip: "Codificación del archivo: haz clic para cambiarla",
     eol_tip: "Finales de línea del archivo: haz clic para cambiarlos",
+    md_image_saved: "Imagen guardada: {}.",
+    md_image_untitled: "Guarda primero el documento: la imagen irá a una carpeta images junto a él.",
+    md_image_error: "No se pudo guardar la imagen: {}",
     clipboard_hint: "Busca en las últimas copias",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",

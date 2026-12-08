@@ -51,6 +51,20 @@ pub struct Decoded {
 }
 
 impl Decoded {
+    /// The pixels to put in a texture: the picture made smaller when it is
+    /// larger than a texture can be.
+    pub fn texture_image(&self) -> egui::ColorImage {
+        let (w, h, small) = &self.shown;
+        if small.is_empty() {
+            egui::ColorImage::from_rgba_unmultiplied(
+                [self.width as usize, self.height as usize],
+                &self.rgba,
+            )
+        } else {
+            egui::ColorImage::from_rgba_unmultiplied([*w, *h], small)
+        }
+    }
+
     /// The color of a pixel.
     pub fn pixel(&self, x: u32, y: u32) -> Option<[u8; 4]> {
         if x >= self.width || y >= self.height {

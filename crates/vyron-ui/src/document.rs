@@ -77,6 +77,8 @@ pub struct View {
     pub semantic: crate::semantic::Semantic,
     /// The colour of the code being picked, its picker open.
     pub color_pick: Option<crate::swatch::Pick>,
+    /// Pictures pasted into a Markdown document, to save beside it.
+    pub pasted_images: Vec<std::sync::Arc<egui::ColorImage>>,
 }
 
 /// What a drag of the mouse does.
