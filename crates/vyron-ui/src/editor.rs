@@ -1182,6 +1182,15 @@ pub fn show(
             } else {
                 None
             };
+        // The text selected on one line, lit wherever else it is.
+        let chosen: Option<Vec<char>> =
+            if options.highlight_occurrences && (2..=200).contains(&range.len()) && !many {
+                let piece: Vec<char> = rope.slice(range.start, range.end).chars().collect();
+                (!piece.contains(&'\n') && piece.iter().any(|c| !c.is_whitespace()))
+                    .then_some(piece)
+            } else {
+                None
+            };
         let brackets: Vec<(usize, usize)> = if options.match_brackets && range.is_empty() && !many {
             let from = caret_at.saturating_sub(matching::REACH);
             let to = (caret_at + matching::REACH).min(rope.len_chars());
@@ -1407,6 +1416,18 @@ pub fn show(
                 let chars: Vec<char> = text.chars().collect();
                 for at in matching::occurrences(&chars, word) {
                     for cell in cells(at, at + word.len()) {
+                        painter.rect_filled(cell, 3.0, lit);
+                    }
+                }
+            }
+            // The other places of the text selected.
+            if let Some(piece) = &chosen {
+                let chars: Vec<char> = text.chars().collect();
+                for at in matching::places(&chars, piece) {
+                    if start + at == range.start {
+                        continue;
+                    }
+                    for cell in cells(at, at + piece.len()) {
                         painter.rect_filled(cell, 3.0, lit);
                     }
                 }

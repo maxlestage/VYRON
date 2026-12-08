@@ -46,6 +46,25 @@ pub fn occurrences(line: &[char], word: &[char]) -> Vec<usize> {
     out
 }
 
+/// Where a piece of text is in a line, words or not: the column of each
+/// place, without overlaps.
+pub fn places(line: &[char], piece: &[char]) -> Vec<usize> {
+    let mut out = Vec::new();
+    if piece.is_empty() {
+        return out;
+    }
+    let mut i = 0;
+    while i + piece.len() <= line.len() {
+        if line[i..i + piece.len()] == *piece {
+            out.push(i);
+            i += piece.len();
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
 /// The bracket at the caret and the one that matches it, as indices in
 /// `text`. `caret` is between two characters: the bracket after it is
 /// taken first, then the one before.
@@ -111,6 +130,14 @@ mod tests {
         let line = chars("n = n + nn + n_1 + (n)");
         assert_eq!(occurrences(&line, &chars("n")), vec![0, 4, 20]);
         assert_eq!(occurrences(&line, &chars("")), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn a_piece_is_found_inside_words_too() {
+        let line = chars("a.r(), b.r(), ar");
+        assert_eq!(places(&line, &chars(".r(")), vec![1, 8]);
+        assert_eq!(places(&line, &chars("aaa")), Vec::<usize>::new());
+        assert_eq!(places(&chars("aaaa"), &chars("aa")), vec![0, 2]);
     }
 
     #[test]
