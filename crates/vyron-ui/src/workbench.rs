@@ -1791,6 +1791,7 @@ impl Workbench {
             }
             CommandId::ClearTerminal => self.terminal_clear(),
             CommandId::SplitTerminal => self.terminal_split(),
+            CommandId::TerminalOutputToEditor => self.terminal_output_to_editor(),
             CommandId::RenameTerminal => {
                 self.show_terminal();
                 self.terminal_rename(self.terminal.active);

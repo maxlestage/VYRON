@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 268],
+    pub commands: [&'static str; 269],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -574,6 +574,10 @@ pub struct Strings {
     pub term_tab_hint: &'static str,
     /// Menu of a terminal tab: close all the others.
     pub term_close_others: &'static str,
+    /// Menu of the terminal: paste.
+    pub term_paste: &'static str,
+    /// Menu of the terminal: select all its text.
+    pub term_select_all: &'static str,
     /// Tip of the button listing the shells, beside the one opening a terminal.
     pub term_new_with: &'static str,
     /// In the menu of the shells, when none was found.
@@ -5847,6 +5851,7 @@ pub static FR: Strings = Strings {
         "Afficher ou masquer le terminal",
         "Nouveau terminal",
         "Diviser le terminal",
+        "Ouvrir la sortie du terminal dans l'éditeur",
         "Fermer le terminal",
         "Effacer le terminal",
         "Renommer le terminal",
@@ -6200,6 +6205,8 @@ pub static FR: Strings = Strings {
     term_rename_hint: "Nom du terminal (vide : celui du shell)",
     term_tab_hint: "Double clic pour le renommer, glisser pour le déplacer, clic droit pour plus",
     term_close_others: "Fermer les autres terminaux",
+    term_paste: "Coller",
+    term_select_all: "Tout sélectionner",
     term_new_with: "Nouveau terminal avec un autre shell",
     term_no_shells: "Aucun shell trouvé",
     term_system_shell: "Celui du système",
@@ -8995,6 +9002,7 @@ pub static EN: Strings = Strings {
         "Toggle Terminal",
         "New Terminal",
         "Split Terminal",
+        "Open Terminal Output in Editor",
         "Close Terminal",
         "Clear Terminal",
         "Rename Terminal",
@@ -9348,6 +9356,8 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     term_rename_hint: "Name of the terminal (empty: the shell's)",
     term_tab_hint: "Double click to rename it, drag to move it, right click for more",
     term_close_others: "Close the Other Terminals",
+    term_paste: "Paste",
+    term_select_all: "Select All",
     term_new_with: "New terminal with another shell",
     term_no_shells: "No shell found",
     term_system_shell: "The system's",
@@ -12143,6 +12153,7 @@ pub static ES: Strings = Strings {
         "Mostrar u ocultar el terminal",
         "Nuevo terminal",
         "Dividir el terminal",
+        "Abrir la salida del terminal en el editor",
         "Cerrar el terminal",
         "Borrar el terminal",
         "Cambiar el nombre del terminal",
@@ -12496,6 +12507,8 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     term_rename_hint: "Nombre del terminal (vacío: el del shell)",
     term_tab_hint: "Doble clic para cambiarle el nombre, arrastra para moverlo, clic derecho para más",
     term_close_others: "Cerrar los demás terminales",
+    term_paste: "Pegar",
+    term_select_all: "Seleccionar todo",
     term_new_with: "Nuevo terminal con otro shell",
     term_no_shells: "No se encontró ningún shell",
     term_system_shell: "El del sistema",

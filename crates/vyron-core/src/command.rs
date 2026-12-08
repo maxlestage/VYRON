@@ -464,6 +464,8 @@ pub enum CommandId {
     NewTerminal,
     /// Shows another shell beside the terminal; again, joins them back into tabs.
     SplitTerminal,
+    /// Opens the whole text of the terminal shown, history included, in a new tab.
+    TerminalOutputToEditor,
     /// Closes the terminal shown, and stops its shell.
     KillTerminal,
     /// Empties the screen and the history of the terminal shown.
@@ -592,7 +594,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 268] = [
+    pub const ALL: [CommandId; 269] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -805,6 +807,7 @@ impl CommandId {
         CommandId::ToggleTerminal,
         CommandId::NewTerminal,
         CommandId::SplitTerminal,
+        CommandId::TerminalOutputToEditor,
         CommandId::KillTerminal,
         CommandId::ClearTerminal,
         CommandId::RenameTerminal,
@@ -1093,6 +1096,7 @@ impl CommandId {
             CommandId::ToggleTerminal => "terminal.toggle",
             CommandId::NewTerminal => "terminal.new",
             CommandId::SplitTerminal => "terminal.split",
+            CommandId::TerminalOutputToEditor => "terminal.output_to_editor",
             CommandId::KillTerminal => "terminal.kill",
             CommandId::ClearTerminal => "terminal.clear",
             CommandId::RenameTerminal => "terminal.rename",

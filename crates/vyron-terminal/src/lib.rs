@@ -21,7 +21,8 @@ pub use alacritty_terminal as engine;
 use engine::event::{Event, EventListener, WindowSize};
 use engine::event_loop::{EventLoop, EventLoopSender, Msg};
 use engine::grid::{Dimensions, Scroll};
-use engine::index::{Column, Direction, Line, Point};
+use engine::index::{Column, Direction, Line, Point, Side};
+use engine::selection::{Selection, SelectionType};
 use engine::sync::FairMutex;
 use engine::term::search::{RegexIter, RegexSearch};
 use engine::term::{Config, Term, TermMode};
@@ -447,6 +448,21 @@ impl Session {
             let target = (lines / 2 - line.0).clamp(0, term.history_size() as i32);
             term.scroll_display(Scroll::Delta(target - offset));
         }
+    }
+
+    /// Selects the whole text, the history included.
+    pub fn select_all(&self) {
+        let mut term = self.lock();
+        let top = term.topmost_line();
+        let bottom = term.bottommost_line();
+        let last = Column(term.columns().saturating_sub(1));
+        let mut all = Selection::new(
+            SelectionType::Simple,
+            Point::new(top, Column(0)),
+            Side::Left,
+        );
+        all.update(Point::new(bottom, last), Side::Right);
+        term.selection = Some(all);
     }
 
     /// All the text, history included: to look for something, or to save.

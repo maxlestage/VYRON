@@ -8350,3 +8350,32 @@ fn the_terminals_come_back_at_the_next_launch() {
     assert_eq!((names[0].as_str(), shown), ("serveur", 1));
     assert_eq!(h.state().terminal_beside(), Some(0), "still split");
 }
+
+#[test]
+#[cfg(unix)]
+fn the_output_of_the_terminal_opens_in_the_editor() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("echo bonjour-$((6*7))".into()));
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    let mut text = String::new();
+    while start.elapsed() < std::time::Duration::from_secs(15) && !text.contains("bonjour-42") {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.run();
+        h.state_mut().run(CommandId::TerminalOutputToEditor);
+        h.run();
+        text = h
+            .state()
+            .active_document()
+            .map(|d| d.buffer.text())
+            .unwrap_or_default();
+    }
+    assert!(text.contains("bonjour-42"), "{text}");
+    assert!(
+        text.ends_with('\n') && !text.ends_with("\n\n"),
+        "no empty lines at the end"
+    );
+}

@@ -459,6 +459,7 @@ const TOPICS: &[Topic] = &[
             C::ToggleTerminal,
             C::NewTerminal,
             C::SplitTerminal,
+            C::TerminalOutputToEditor,
             C::RunSelectionInTerminal,
             C::RunTask,
             C::RunBuildTask,

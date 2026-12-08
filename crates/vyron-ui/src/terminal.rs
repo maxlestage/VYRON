@@ -342,6 +342,23 @@ impl Workbench {
         self.bottom = BottomView::Terminal;
     }
 
+    /// Opens the whole text of the terminal shown, history included, in a
+    /// new tab, where it can be searched, edited and saved.
+    pub(crate) fn terminal_output_to_editor(&mut self) {
+        let t = &self.terminal;
+        let Some(session) = t.tabs.get(t.active).and_then(|tab| tab.session.as_ref()) else {
+            return;
+        };
+        let text = session.all_text();
+        let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+        let end = lines
+            .iter()
+            .rposition(|l| !l.is_empty())
+            .map_or(0, |i| i + 1);
+        let text = lines[..end].join("\n") + "\n";
+        self.open_scratch(&text, vyron_core::Language::PlainText);
+    }
+
     /// Opens a terminal with another shell than the usual.
     pub(crate) fn terminal_new_with(&mut self, shell: Shell) {
         let folder = self.terminal_folder();
@@ -1650,7 +1667,26 @@ fn mouse(
             action = Some(0);
             ui.close();
         }
-        ui.label(RichText::new(t.term_paste_hint).size(12.0).weak());
+        if ui.button(t.term_paste).clicked() {
+            action = Some(5);
+            ui.close();
+        }
+        if ui.button(t.term_select_all).clicked() {
+            action = Some(6);
+            ui.close();
+        }
+        ui.separator();
+        if ui.button(format!("{}…", t.term_find)).clicked() {
+            action = Some(7);
+            ui.close();
+        }
+        if ui
+            .button(t.command(vyron_core::CommandId::TerminalOutputToEditor))
+            .clicked()
+        {
+            action = Some(8);
+            ui.close();
+        }
         ui.separator();
         if ui.button(t.term_clear).clicked() {
             action = Some(1);
@@ -1658,6 +1694,13 @@ fn mouse(
         }
         if ui.button(t.term_new).clicked() {
             action = Some(2);
+            ui.close();
+        }
+        if ui
+            .button(t.command(vyron_core::CommandId::SplitTerminal))
+            .clicked()
+        {
+            action = Some(9);
             ui.close();
         }
         if ui.button(t.term_kill).clicked() {
@@ -1683,6 +1726,19 @@ fn mouse(
             wb.terminal_close(i);
         }
         Some(4) => wb.terminal.help = true,
+        Some(5) => {
+            if let Some(text) = arboard::Clipboard::new()
+                .ok()
+                .and_then(|mut c| c.get_text().ok())
+            {
+                session.paste(&text);
+            }
+            wb.terminal.focus = true;
+        }
+        Some(6) => session.select_all(),
+        Some(7) => wb.terminal_find(),
+        Some(8) => wb.terminal_output_to_editor(),
+        Some(9) => wb.terminal_split(),
         _ => {}
     }
     open
