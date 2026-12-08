@@ -376,6 +376,7 @@ A la derecha, un **minimapa** muestra todo el archivo con el nombre de sus secci
 Las *Preferencias* (`Ctrl+,`) tienen partes (apariencia, editor, archivos, explorador, confort, disposición, atajos) y una búsqueda, y cada ajuste muestra su clave. Todo está también en `settings.toml`, que solo guarda lo que difiere de los valores por defecto; un proyecto puede tener los suyos en `.vyron/settings.toml`.
 
 - **Anidación de archivos** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` bajo `Cargo.toml`, `main.js` bajo `main.ts`, los README y licencias bajo `README.md`. Las reglas se editan en las preferencias (`explorer.file_nesting.patterns`).
+- **Carpetas compactas**: una carpeta que solo contiene una carpeta comparte su fila — `src / main / java` — y un clic las abre o las cierra todas; `explorer.compact_folders` lo desactiva.
 
 En cada envío, la CI comprueba el formato, ejecuta Clippy y las pruebas (incluidas pruebas que manejan la ventana: clics, teclas, escritura) y compila VYRON para **Linux (x86_64 y ARM), Windows y macOS (Apple silicon e Intel)**. Los programas se adjuntan a la ejecución, en *Actions → CI → Artifacts*; la versión Linux necesita glibc 2.39 o más reciente (Ubuntu 24.04, Debian 13, Fedora 40 y posteriores).
 

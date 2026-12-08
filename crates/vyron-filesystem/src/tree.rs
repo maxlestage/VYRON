@@ -88,6 +88,9 @@ pub struct FileTree {
     open: HashSet<PathBuf>,
     /// Files whose nested children are shown the other way round from the default.
     flipped: HashSet<PathBuf>,
+    /// Folders opened as part of a chain of single folders, still being
+    /// read: once read, the folder alone inside opens too.
+    cascading: HashSet<PathBuf>,
 }
 
 impl FileTree {
@@ -100,6 +103,7 @@ impl FileTree {
             folders: HashMap::new(),
             open,
             flipped: HashSet::new(),
+            cascading: HashSet::new(),
         }
     }
 
@@ -135,6 +139,99 @@ impl FileTree {
         None
     }
 
+    /// The folder alone inside `dir`, when `dir` was read and holds
+    /// nothing else: shown on the same row as `dir` (compact folders).
+    fn only_folder(&self, dir: &Path) -> Option<&Entry> {
+        match self.folders.get(dir) {
+            Some(Folder::Loaded(entries)) if entries.len() == 1 && entries[0].is_dir => {
+                Some(&entries[0])
+            }
+            _ => None,
+        }
+    }
+
+    /// The chain of single folders that starts at `dir`: `dir`, the folder
+    /// alone inside it, the one alone inside that one… One row of the
+    /// explorer, `src/main/java`. The root never joins a chain.
+    pub fn chain(&self, dir: &Path) -> Vec<PathBuf> {
+        let mut chain = vec![dir.to_path_buf()];
+        if dir == self.root {
+            return chain;
+        }
+        let mut at = dir;
+        while let Some(next) = self.only_folder(at) {
+            chain.push(next.path.clone());
+            at = &next.path;
+        }
+        chain
+    }
+
+    /// The whole chain of single folders `dir` belongs to.
+    pub fn chain_of(&self, dir: &Path) -> Vec<PathBuf> {
+        let mut head = dir;
+        while let Some(parent) = head.parent() {
+            if parent == self.root
+                || !parent.starts_with(&self.root)
+                || self.only_folder(parent).is_none_or(|e| e.path != head)
+            {
+                break;
+            }
+            head = parent;
+        }
+        self.chain(head)
+    }
+
+    /// Opens or closes a chain of single folders as one: `dir` is any of
+    /// them. Returns the folders to read.
+    pub fn toggle_chain(&mut self, dir: &Path) -> Vec<PathBuf> {
+        let chain = self.chain_of(dir);
+        let last = chain.last().cloned().unwrap_or_else(|| dir.to_path_buf());
+        if self.open.contains(&last) {
+            for d in &chain {
+                self.open.remove(d);
+                self.cascading.remove(d);
+            }
+            return Vec::new();
+        }
+        self.open_chain(&chain[0])
+    }
+
+    /// Opens `dir` and the single folders inside it, as far as they are
+    /// known; the first one never read is read, and goes on once it is.
+    fn open_chain(&mut self, dir: &Path) -> Vec<PathBuf> {
+        let mut at = dir.to_path_buf();
+        loop {
+            self.open.insert(at.clone());
+            if let Some(read) = self.needs_reading(&at) {
+                self.cascading.insert(at);
+                return vec![read];
+            }
+            if self.folders.get(&at) == Some(&Folder::Loading) {
+                self.cascading.insert(at);
+                return Vec::new();
+            }
+            match self.only_folder(&at) {
+                Some(next) if at != self.root => at = next.path.clone(),
+                _ => return Vec::new(),
+            }
+        }
+    }
+
+    /// After a folder was read: if it was opened with its chain and holds a
+    /// single folder, that one opens too. Returns the folders to read.
+    pub fn after_read(&mut self, dir: &Path) -> Vec<PathBuf> {
+        if !self.cascading.remove(dir) || !self.open.contains(dir) {
+            return Vec::new();
+        }
+        match self.only_folder(dir) {
+            Some(next) => {
+                let next = next.path.clone();
+                self.open_chain(&next)
+            }
+            None => Vec::new(),
+        }
+    }
+
     /// Whether the files nested under a file are shown; `expand` is the default.
     pub fn nest_is_open(&self, file: &Path, expand: bool) -> bool {
         expand != self.flipped.contains(file)
@@ -151,6 +248,7 @@ impl FileTree {
     pub fn collapse_all(&mut self) {
         self.open.retain(|d| *d == self.root);
         self.flipped.clear();
+        self.cascading.clear();
     }
 
     /// The folder to read, if it is open and was never read; marks it as being read.
@@ -218,6 +316,60 @@ impl FileTree {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dir_entry(path: &Path) -> Entry {
+        Entry {
+            name: path.file_name().unwrap().to_string_lossy().into_owned(),
+            path: path.to_path_buf(),
+            is_dir: true,
+            children: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn single_folders_make_one_chain_opened_and_closed_together() {
+        let root = PathBuf::from("/p");
+        let (src, main, java, lib) = (
+            root.join("src"),
+            root.join("src/main"),
+            root.join("src/main/java"),
+            root.join("lib"),
+        );
+        let mut tree = FileTree::new(root.clone());
+        tree.set_folder(root.clone(), Ok(vec![dir_entry(&src), dir_entry(&lib)]));
+        // The root never joins a chain, even when it holds a single folder.
+        assert_eq!(tree.chain(&root), vec![root.clone()]);
+        assert_eq!(tree.chain(&src), vec![src.clone()]);
+        // Opening src reads it; holding only main, main opens and is read…
+        assert_eq!(tree.toggle_chain(&src), vec![src.clone()]);
+        tree.set_folder(src.clone(), Ok(vec![dir_entry(&main)]));
+        assert_eq!(tree.after_read(&src), vec![main.clone()]);
+        tree.set_folder(main.clone(), Ok(vec![dir_entry(&java)]));
+        assert_eq!(tree.after_read(&main), vec![java.clone()]);
+        let file = Entry {
+            name: "App.java".into(),
+            path: java.join("App.java"),
+            is_dir: false,
+            children: Vec::new(),
+        };
+        tree.set_folder(java.clone(), Ok(vec![file]));
+        assert!(tree.after_read(&java).is_empty());
+        assert_eq!(
+            tree.chain(&src),
+            vec![src.clone(), main.clone(), java.clone()]
+        );
+        assert_eq!(tree.chain_of(&main), tree.chain(&src));
+        assert_eq!(tree.chain_of(&java), tree.chain(&src));
+        assert!(tree.is_open(&src) && tree.is_open(&main) && tree.is_open(&java));
+        // Closed from any of them, all close; opened again, all open at once.
+        assert!(tree.toggle_chain(&java).is_empty());
+        assert!(!tree.is_open(&src) && !tree.is_open(&main) && !tree.is_open(&java));
+        assert!(tree.toggle_chain(&src).is_empty());
+        assert!(tree.is_open(&src) && tree.is_open(&main) && tree.is_open(&java));
+        // A folder read again for another reason does not open anything.
+        assert!(tree.after_read(&lib).is_empty());
+        assert!(!tree.is_open(&lib));
+    }
 
     #[test]
     fn folders_first_and_natural_order() {

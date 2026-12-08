@@ -864,8 +864,12 @@ impl Workbench {
     /// Opens or closes a folder of the explorer.
     pub fn toggle_folder(&mut self, dir: &Path) {
         if let Some(tree) = &mut self.tree {
-            let read = tree.toggle(dir);
-            self.read_dirs(read.into_iter().collect());
+            let read = if self.settings.explorer.compact_folders {
+                tree.toggle_chain(dir)
+            } else {
+                tree.toggle(dir).into_iter().collect()
+            };
+            self.read_dirs(read);
         }
     }
 
@@ -1406,7 +1410,9 @@ impl Workbench {
                     if let Err(e) = &result {
                         tracing::warn!("{}: {e}", dir.display());
                     }
-                    tree.set_folder(dir, result);
+                    tree.set_folder(dir.clone(), result);
+                    let read = tree.after_read(&dir);
+                    self.read_dirs(read);
                 }
             }
             Response::Opened { path, result } => {

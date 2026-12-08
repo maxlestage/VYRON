@@ -393,6 +393,7 @@ On the right, a **minimap** shows the whole file with the names of its sections 
 *Preferences* (`Ctrl+,`) has parts (appearance, editor, files, explorer, comfort, layout, shortcuts) and a search, and every setting shows its key. Everything is also in `settings.toml`, which only keeps what differs from the defaults; a project can have its own in `.vyron/settings.toml`.
 
 - **File nesting** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` under `Cargo.toml`, `main.js` under `main.ts`, the READMEs and licences under `README.md`. The rules can be edited in the preferences (`explorer.file_nesting.patterns`).
+- **Compact folders**: a folder that holds only a folder shares its row — `src / main / java` — and one click opens or closes them all; `explorer.compact_folders` turns it off.
 
 Every push checks the formatting, runs Clippy and the tests (including tests that drive the window: clicks, keys, typing), then builds VYRON for **Linux (x86_64 and ARM), Windows and macOS (Apple silicon and Intel)**. The programs are attached to the run, in *Actions → CI → Artifacts*; the Linux build needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later).
 

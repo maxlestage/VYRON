@@ -527,6 +527,9 @@ pub struct ExplorerSettings {
     /// One click opens a file in a preview tab, in italics, that the next
     /// file takes over until it is edited or double-clicked.
     pub preview_tabs: bool,
+    /// A folder that holds a single folder is shown on one row with it:
+    /// `src/main/java`, opened and closed as one.
+    pub compact_folders: bool,
 }
 
 impl Default for ExplorerSettings {
@@ -534,6 +537,7 @@ impl Default for ExplorerSettings {
         ExplorerSettings {
             file_nesting: FileNesting::default(),
             preview_tabs: true,
+            compact_folders: true,
         }
     }
 }

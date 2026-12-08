@@ -8083,3 +8083,41 @@ fn quitting_keeps_the_unsaved_changes_for_the_next_launch() {
     h.run();
     assert!(!h.state().is_closing());
 }
+
+#[test]
+fn single_folders_share_one_row_of_the_explorer() {
+    let dir = temp("compact");
+    std::fs::create_dir_all(dir.join("src/main/java")).unwrap();
+    std::fs::create_dir_all(dir.join("lib")).unwrap();
+    std::fs::write(dir.join("src/main/java/App.java"), "class App {}\n").unwrap();
+    std::fs::write(dir.join("lib/a.rs"), "").unwrap();
+    std::fs::write(dir.join("lib/b.rs"), "").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // One click opens the whole chain: src, then main, then java, as they are read.
+    h.get_by_label("▸ src").click();
+    settle(&mut h);
+    h.get_by_label("▾ src / main / java");
+    h.get_by_label("App.java");
+    // A folder holding more than one thing keeps its own row.
+    h.get_by_label("▸ lib").click();
+    settle(&mut h);
+    h.get_by_label("▾ lib");
+    h.get_by_label("a.rs");
+    // Closed as one row, opened again at once.
+    h.get_by_label("▾ src / main / java").click();
+    settle(&mut h);
+    h.get_by_label("▸ src / main / java");
+    assert!(h.query_by_label("App.java").is_none());
+    h.get_by_label("▸ src / main / java").click();
+    settle(&mut h);
+    h.get_by_label("App.java");
+    // Without compact folders, each folder is a row of its own.
+    h.state_mut()
+        .change_settings(|s| s.explorer.compact_folders = false);
+    settle(&mut h);
+    h.get_by_label("▾ src");
+    h.get_by_label("▾ main");
+    h.get_by_label("▾ java");
+}

@@ -1455,6 +1455,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 picked: wb.compare.picked.as_deref(),
                 clip: wb.file_clip.as_ref(),
                 expand: wb.settings.explorer.file_nesting.expand,
+                compact: wb.settings.explorer.compact_folders,
                 t,
                 colors,
             };
@@ -1678,6 +1679,8 @@ struct TreeCtx<'a> {
     /// That row comes into view.
     scroll: bool,
     expand: bool,
+    /// Chains of single folders on one row.
+    compact: bool,
     t: &'a Strings,
     colors: &'a Palette,
 }
@@ -1715,28 +1718,46 @@ fn entry_rows(
     depth: usize,
     actions: &mut Vec<TreeAction>,
 ) {
-    let open_dir = entry.is_dir && cx.tree.is_open(&entry.path);
+    // A chain of single folders is one row, `src/main/java`: the row is
+    // the last of them, the one whose content is shown under it.
+    let chain = if entry.is_dir && cx.compact {
+        cx.tree.chain(&entry.path)
+    } else {
+        vec![entry.path.clone()]
+    };
+    let path = chain.last().unwrap_or(&entry.path);
+    let name = if chain.len() > 1 {
+        chain
+            .iter()
+            .filter_map(|p| p.file_name())
+            .map(|n| n.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" / ")
+    } else {
+        entry.name.clone()
+    };
+    let open_dir = entry.is_dir && chain.iter().all(|d| cx.tree.is_open(d));
     let nested = !entry.children.is_empty();
-    let open_nest = nested && cx.tree.nest_is_open(&entry.path, cx.expand);
-    let selected = cx.active == Some(entry.path.as_path());
+    let open_nest = nested && cx.tree.nest_is_open(path, cx.expand);
+    let selected = cx.active == Some(path);
     let row = Row {
         depth,
-        name: &entry.name,
+        name: &name,
         kind: if entry.is_dir {
             RowKind::Folder { open: open_dir }
         } else {
             RowKind::File {
-                language: Language::from_path(&entry.path),
+                language: Language::from_path(path),
                 nested: nested.then_some((open_nest, entry.children.len())),
             }
         },
         selected,
-        cut: cx.clip.is_some_and(|c| c.cut && c.path == entry.path),
-        cursor: cx.cursor == Some(entry.path.as_path()),
-        git: cx.git.mark(&entry.path),
+        cut: cx.clip.is_some_and(|c| c.cut && c.path == *path),
+        cursor: cx.cursor == Some(path),
+        git: cx.git.mark(path),
     };
     cx.rows.borrow_mut().push(crate::explorer_keys::Visible {
-        path: entry.path.clone(),
+        path: path.to_path_buf(),
         is_dir: entry.is_dir,
         open: open_dir,
         depth,
@@ -1747,14 +1768,14 @@ fn entry_rows(
     }
     if r.clicked() || r.secondary_clicked() {
         let take = entry.is_dir || r.secondary_clicked();
-        actions.push(TreeAction::Focus(entry.path.clone(), take));
+        actions.push(TreeAction::Focus(path.to_path_buf(), take));
     }
     // Dragged onto a folder (or a file of it): moved there.
-    r.dnd_set_drag_payload(crate::files::Dragged(entry.path.clone()));
+    r.dnd_set_drag_payload(crate::files::Dragged(path.to_path_buf()));
     let dir = if entry.is_dir {
-        entry.path.as_path()
+        path
     } else {
-        entry.path.parent().unwrap_or(&entry.path)
+        path.parent().unwrap_or(path)
     };
     drop_target(ui, &r, dir, cx.colors, actions);
     let r = match row.git {
@@ -1763,27 +1784,27 @@ fn entry_rows(
     };
     r.context_menu(|ui| {
         let dir = if entry.is_dir {
-            entry.path.as_path()
+            path
         } else {
-            entry.path.parent().unwrap_or(&entry.path)
+            path.parent().unwrap_or(path)
         };
-        if let Some(a) = crate::files::menu(ui, cx.t, &entry.path, dir, false, cx.picked, cx.clip) {
+        if let Some(a) = crate::files::menu(ui, cx.t, path, dir, false, cx.picked, cx.clip) {
             actions.push(TreeAction::File(a));
         }
     });
     if r.double_clicked() && !entry.is_dir && !(nested && on_chevron) {
-        actions.push(TreeAction::Open(entry.path.clone()));
+        actions.push(TreeAction::Open(path.to_path_buf()));
     } else if r.clicked() {
         actions.push(if entry.is_dir {
-            TreeAction::Toggle(entry.path.clone())
+            TreeAction::Toggle(path.to_path_buf())
         } else if nested && on_chevron {
-            TreeAction::ToggleNest(entry.path.clone())
+            TreeAction::ToggleNest(path.to_path_buf())
         } else {
-            TreeAction::Preview(entry.path.clone())
+            TreeAction::Preview(path.to_path_buf())
         });
     }
     if open_dir {
-        folder_rows(ui, cx, &entry.path, depth + 1, actions);
+        folder_rows(ui, cx, path, depth + 1, actions);
     }
     if open_nest {
         for child in &entry.children {
@@ -5774,6 +5795,21 @@ fn settings_rows(
         t.d_preview_tabs,
         "explorer.preview_tabs",
         |ui| toggle(ui, &mut d.explorer.preview_tabs, colors, t.l_preview_tabs),
+    );
+    rows.row(
+        ui,
+        C::Explorer,
+        t.l_compact_folders,
+        t.d_compact_folders,
+        "explorer.compact_folders",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.explorer.compact_folders,
+                colors,
+                t.l_compact_folders,
+            )
+        },
     );
     let nest = &mut d.explorer.file_nesting;
     rows.row(

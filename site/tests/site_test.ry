@@ -1350,3 +1350,9 @@ test "quitting without losing anything is in the news, in three languages"
   assert(client.get("/en/").body.contains("Quit without losing anything") "English")
   assert(client.get("/es/").body.contains("Salir sin perder nada") "Spanish")
 end
+
+test "compact folders are in the news, in three languages"
+  assert(client.get("/").body.contains("Dossiers compacts") "French")
+  assert(client.get("/en/").body.contains("Compact folders") "English")
+  assert(client.get("/es/").body.contains("Carpetas compactas") "Spanish")
+end

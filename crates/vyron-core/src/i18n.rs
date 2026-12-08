@@ -2558,6 +2558,10 @@ pub struct Strings {
     pub l_preview_tabs: &'static str,
     /// Description of the setting of preview tabs.
     pub d_preview_tabs: &'static str,
+    /// Label of the compact folders setting.
+    pub l_compact_folders: &'static str,
+    /// Help of the compact folders setting.
+    pub d_compact_folders: &'static str,
     /// Hover text of a preview tab.
     pub tab_preview: &'static str,
     /// Hover text of a part of the breadcrumbs.
@@ -7202,6 +7206,8 @@ Alt+Maj+glisser : sélection en colonne
     d_nesting: "Range les fichiers liés sous leur parent : Cargo.lock sous Cargo.toml, main.js sous main.ts.",
     l_preview_tabs: "Onglets d'aperçu",
     d_preview_tabs: "Un clic dans l'explorateur ouvre le fichier dans un onglet en italique, que le fichier suivant remplace. Un double clic, une modification ou l'épinglage le gardent.",
+    l_compact_folders: "Dossiers compacts",
+    d_compact_folders: "Un dossier qui ne contient qu'un dossier s'affiche sur la même ligne que lui (src / main / java), et ils s'ouvrent et se ferment ensemble.",
     tab_preview: "Aperçu : le prochain fichier ouvert d'un clic prendra sa place. Double clic pour le garder.",
     crumb_hint: "Lister ce dossier",
     crumb_up: "Dossier parent",
@@ -10325,6 +10331,8 @@ Escape: back to one caret",
     d_nesting: "Puts related files under their parent: Cargo.lock under Cargo.toml, main.js under main.ts.",
     l_preview_tabs: "Preview tabs",
     d_preview_tabs: "One click in the explorer opens the file in a tab in italics, which the next file takes over. A double click, an edit or pinning keeps it.",
+    l_compact_folders: "Compact folders",
+    d_compact_folders: "A folder that holds only a folder is shown on the same row as it (src / main / java), and they open and close together.",
     tab_preview: "Preview: the next file opened with one click takes its place. Double-click to keep it.",
     crumb_hint: "List this folder",
     crumb_up: "Parent folder",
@@ -13448,6 +13456,8 @@ Esc: volver a un solo cursor",
     d_nesting: "Coloca los archivos relacionados bajo su padre: Cargo.lock bajo Cargo.toml, main.js bajo main.ts.",
     l_preview_tabs: "Pestañas de vista previa",
     d_preview_tabs: "Un clic en el explorador abre el archivo en una pestaña en cursiva, que el siguiente archivo reemplaza. Un doble clic, un cambio o fijarla la conservan.",
+    l_compact_folders: "Carpetas compactas",
+    d_compact_folders: "Una carpeta que solo contiene una carpeta se muestra en la misma fila que ella (src / main / java), y se abren y se cierran juntas.",
     tab_preview: "Vista previa: el próximo archivo abierto con un clic ocupará su lugar. Doble clic para conservarla.",
     crumb_hint: "Mostrar esta carpeta",
     crumb_up: "Carpeta superior",

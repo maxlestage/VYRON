@@ -376,6 +376,7 @@ Chaque thème peut changer chacune de ces couleurs dans sa table `[syntax]` (`ke
 Les *Préférences* (`Ctrl+,`) ont des parties (apparence, éditeur, fichiers, explorateur, confort, disposition, raccourcis) et une recherche, et chaque réglage montre sa clé. Tout est aussi dans `settings.toml`, qui ne garde que ce qui diffère des valeurs par défaut ; un projet peut avoir les siens dans `.vyron/settings.toml`.
 
 - **Imbrication des fichiers** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`) : `Cargo.lock` sous `Cargo.toml`, `main.js` sous `main.ts`, les README et licences sous `README.md`. Les règles se modifient dans les préférences (`explorer.file_nesting.patterns`).
+- **Dossiers compacts** : un dossier qui ne contient qu'un dossier partage sa ligne — `src / main / java` — et un clic les ouvre ou les ferme tous ; `explorer.compact_folders` le désactive.
 
 À chaque envoi, la CI vérifie la mise en forme, lance Clippy et les tests (dont des tests qui pilotent la fenêtre : clics, touches, frappe), puis compile VYRON pour **Linux (x86_64 et ARM), Windows et macOS (Apple silicon et Intel)**. Les programmes sont joints à l'exécution, dans *Actions → CI → Artifacts* ; la version Linux demande la glibc 2.39 ou plus récente (Ubuntu 24.04, Debian 13, Fedora 40 et après).
 
