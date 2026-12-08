@@ -2301,6 +2301,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         pane: wb.pane,
         sticky_scroll: settings.editor.sticky_scroll,
         auto_close: settings.editor.auto_close,
+        indent_on_paste: settings.editor.indent_on_paste,
         smooth_caret: settings.editor.smooth_caret,
         gutter_help: wb.strings().gutter_help,
         breakpoint_help: wb.strings().breakpoint_help,
@@ -5142,6 +5143,21 @@ fn settings_rows(
         t.d_auto_close,
         "editor.auto_close",
         |ui| toggle(ui, &mut d.editor.auto_close, colors, t.l_auto_close),
+    );
+    rows.row(
+        ui,
+        C::Editor,
+        t.l_indent_on_paste,
+        t.d_indent_on_paste,
+        "editor.indent_on_paste",
+        |ui| {
+            toggle(
+                ui,
+                &mut d.editor.indent_on_paste,
+                colors,
+                t.l_indent_on_paste,
+            )
+        },
     );
     rows.row(ui, C::Editor, t.l_emmet, t.d_emmet, "editor.emmet", |ui| {
         toggle(ui, &mut d.editor.emmet, colors, t.l_emmet)

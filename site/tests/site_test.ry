@@ -1296,3 +1296,9 @@ test "the word parts are in the news, in three languages"
   assert(client.get("/en/").body.contains("Word parts") "English")
   assert(client.get("/es/").body.contains("Partes de palabras") "Spanish")
 end
+
+test "pasting at the right depth is in the news, in three languages"
+  assert(client.get("/").body.contains("Coller au bon niveau") "French")
+  assert(client.get("/en/").body.contains("Paste at the right depth") "English")
+  assert(client.get("/es/").body.contains("Pegar al nivel correcto") "Spanish")
+end

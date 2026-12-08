@@ -207,6 +207,9 @@ pub struct Buffer {
     /// Whether a new line goes on the list of the line before (Markdown):
     /// `- `, `1. `, `- [ ] `, `> `.
     pub lists: bool,
+    /// Whether text of several lines pasted takes the indentation of the
+    /// place it goes to, its own steps kept.
+    pub indent_paste: bool,
     /// The selections grown one step at a time, each with the one before
     /// it: to shrink back.
     grown: Vec<(Selection, Vec<Selection>, Selection)>,
@@ -247,6 +250,7 @@ impl Buffer {
             saved_version: 0,
             indent: Indent::default(),
             lists: false,
+            indent_paste: false,
             grown: Vec::new(),
             column_box: None,
         }
@@ -1848,9 +1852,90 @@ impl Buffer {
             .collect();
         if !self.extra.is_empty() && lines.len() == self.caret_count() {
             self.each(false, |b, k| b.insert_one(lines[k]));
+        } else if self.indent_paste {
+            self.each(false, |b, _| {
+                let fitted = b.fit_indent(text);
+                b.insert_one(&fitted);
+            });
         } else {
             self.insert(text);
         }
+    }
+
+    /// Text of several lines, its indentation moved to that of the place
+    /// it goes: the least indented line takes the indentation there, the
+    /// others keep their steps from it. Whole lines pasted at the start of
+    /// a line stay as they are.
+    fn fit_indent(&self, text: &str) -> String {
+        let lines: Vec<&str> = text.split('\n').collect();
+        if lines.len() < 2 {
+            return text.to_owned();
+        }
+        let tab = self.indent.tab_size.max(1);
+        let width = |s: &str| {
+            s.chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .fold(0, |w, c| {
+                    if c == '\t' {
+                        (w / tab + 1) * tab
+                    } else {
+                        w + 1
+                    }
+                })
+        };
+        let lead = |s: &str| s.len() - s.trim_start_matches([' ', '\t']).len();
+        let start = self.selection.range().start;
+        let line = self.rope.char_to_line(start);
+        let line_start = self.rope.line_to_char(line);
+        let before = self.rope.slice(line_start, start);
+        let at_indent = before.chars().all(|c| c == ' ' || c == '\t');
+        if before.is_empty() && text.ends_with('\n') {
+            return text.to_owned();
+        }
+        // The first line may have been copied from its middle: when it has
+        // no indentation of its own, the others alone say where the steps
+        // start.
+        let first_counts = lead(lines[0]) > 0;
+        let base = lines
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| (*i > 0 || first_counts) && !l.trim().is_empty())
+            .map(|(_, l)| width(l))
+            .min();
+        let Some(base) = base else {
+            return text.to_owned();
+        };
+        let here: String = if at_indent {
+            before.clone()
+        } else {
+            let whole = self.rope.line(line);
+            whole[..lead(&whole)].to_owned()
+        };
+        let step = |extra: usize| {
+            if self.indent.insert_spaces {
+                " ".repeat(extra)
+            } else {
+                format!("{}{}", "\t".repeat(extra / tab), " ".repeat(extra % tab))
+            }
+        };
+        let mut out = Vec::with_capacity(lines.len());
+        for (i, l) in lines.iter().enumerate() {
+            if i == 0 {
+                if at_indent && first_counts {
+                    // The caret already stands at the indentation.
+                    let extra = width(l).saturating_sub(base);
+                    out.push(format!("{}{}", step(extra), &l[lead(l)..]));
+                } else {
+                    out.push((*l).to_owned());
+                }
+            } else if l.trim().is_empty() {
+                out.push(String::new());
+            } else {
+                let extra = width(l).saturating_sub(base);
+                out.push(format!("{here}{}{}", step(extra), &l[lead(l)..]));
+            }
+        }
+        out.join("\n")
     }
 
     /// Starts a new line, indented like the current one; one level deeper
@@ -2614,6 +2699,43 @@ mod tests {
         assert_eq!(b.text(), "a\nb\nc");
         b.outdent();
         assert_eq!(b.text(), "a\nb\nc");
+    }
+
+    #[test]
+    fn pasted_lines_take_the_indentation_of_their_place() {
+        let fit = |text: &str, pasted: &str| {
+            let mut b = with_caret(text);
+            b.indent_paste = true;
+            b.paste(pasted);
+            show(&b)
+        };
+        // Copied whole, from a deeper block, into a shallower one.
+        assert_eq!(
+            fit(
+                "fn a() {\n    |\n}",
+                "        if x {\n            y();\n        }"
+            ),
+            "fn a() {\n    if x {\n        y();\n    }|\n}"
+        );
+        // Copied from the middle of its first line.
+        assert_eq!(
+            fit("fn a() {\n        |\n}", "if x {\n    y();\n}"),
+            "fn a() {\n        if x {\n            y();\n        }|\n}"
+        );
+        // After code on the line: the others follow the line.
+        assert_eq!(
+            fit("    let v = |", "vec![\n        1,\n    ]"),
+            "    let v = vec![\n        1,\n    ]|"
+        );
+        // Whole lines at the start of a line: as they are.
+        assert_eq!(fit("|x", "    a\n    b\n"), "    a\n    b\n|x");
+        // One line: as it is; empty lines stay empty.
+        assert_eq!(fit("  |", "  y"), "    y|");
+        assert_eq!(
+            fit("\t|", "  a\n\n    b"),
+            "\ta\n\n\t  b|",
+            "spaces in a file of spaces"
+        );
     }
 
     #[test]

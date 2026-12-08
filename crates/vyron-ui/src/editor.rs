@@ -51,6 +51,8 @@ pub struct Options {
     pub highlight_occurrences: bool,
     /// Brackets and quotes close by themselves.
     pub auto_close: bool,
+    /// Lines pasted take the indentation of the place they go to.
+    pub indent_on_paste: bool,
     /// The tip of the marks of Git in the margin.
     pub gutter_help: &'static str,
     /// Write the problems at the end of their line.
@@ -1099,6 +1101,7 @@ pub fn show(
             let before = doc.buffer.version();
             let caret_before = doc.buffer.selection();
             let first_line = doc.buffer.rope().char_to_line(caret_before.range().start);
+            doc.buffer.indent_paste = options.indent_on_paste;
             for event in events {
                 if let Event::Text(t) = &event {
                     output.typed = t.chars().last();

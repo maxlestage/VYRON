@@ -125,6 +125,8 @@ pub struct EditorSettings {
     pub highlight_occurrences: bool,
     /// Brackets and quotes close by themselves.
     pub auto_close: bool,
+    /// Lines pasted take the indentation of the place they go to.
+    pub indent_on_paste: bool,
     /// An Emmet abbreviation before the caret becomes HTML or CSS on Tab.
     pub emmet: bool,
     /// A prefix then Tab writes its snippet (`fn`, `for`, `test`…), and Tab
@@ -197,6 +199,7 @@ impl Default for EditorSettings {
             match_brackets: true,
             highlight_occurrences: true,
             auto_close: true,
+            indent_on_paste: true,
             emmet: true,
             snippets: true,
             inlay_hints: true,
