@@ -224,6 +224,10 @@ pub enum CommandId {
     AlignColumns,
     /// Takes away the spaces around the fields of a CSV, a TSV or a table.
     ShrinkColumns,
+    /// Makes a Markdown table of CSV, TSV or columns.
+    ToMarkdownTable,
+    /// Makes CSV of a Markdown table.
+    MarkdownTableToCsv,
     /// Keeps only the lines where the search of the file finds something.
     KeepMatchingLines,
     /// Removes the lines where the search of the file finds something.
@@ -703,7 +707,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 313] = [
+    pub const ALL: [CommandId; 315] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -803,6 +807,8 @@ impl CommandId {
         CommandId::AlignLines,
         CommandId::AlignColumns,
         CommandId::ShrinkColumns,
+        CommandId::ToMarkdownTable,
+        CommandId::MarkdownTableToCsv,
         CommandId::KeepMatchingLines,
         CommandId::DeleteMatchingLines,
         CommandId::SortLinesAscending,
@@ -1136,6 +1142,8 @@ impl CommandId {
             CommandId::AlignLines => "edit.align",
             CommandId::AlignColumns => "edit.align_columns",
             CommandId::ShrinkColumns => "edit.shrink_columns",
+            CommandId::ToMarkdownTable => "edit.to_markdown_table",
+            CommandId::MarkdownTableToCsv => "edit.markdown_table_to_csv",
             CommandId::KeepMatchingLines => "edit.keep_matching_lines",
             CommandId::DeleteMatchingLines => "edit.delete_matching_lines",
             CommandId::SortLinesAscending => "edit.sort_lines",

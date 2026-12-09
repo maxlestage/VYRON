@@ -473,6 +473,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::AlignLines);
             item(ui, wb, t, CommandId::AlignColumns);
             item(ui, wb, t, CommandId::ShrinkColumns);
+            item(ui, wb, t, CommandId::ToMarkdownTable);
+            item(ui, wb, t, CommandId::MarkdownTableToCsv);
         });
         ui.menu_button(t.folding, |ui| {
             for c in [

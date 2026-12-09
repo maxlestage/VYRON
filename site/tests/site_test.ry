@@ -1610,3 +1610,9 @@ test "aligning the columns is in the news, in three languages"
   assert(client.get("/en/").body.contains("A readable CSV") "English")
   assert(client.get("/es/").body.contains("Un CSV legible") "Spanish")
 end
+
+test "the Markdown table from a CSV is in the news, in three languages"
+  assert(client.get("/").body.contains("Du CSV au tableau Markdown") "French")
+  assert(client.get("/en/").body.contains("From CSV to a Markdown table") "English")
+  assert(client.get("/es/").body.contains("Del CSV a la tabla Markdown") "Spanish")
+end

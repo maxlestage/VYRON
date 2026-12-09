@@ -85,6 +85,8 @@ const TOPICS: &[Topic] = &[
             C::AlignLines,
             C::AlignColumns,
             C::ShrinkColumns,
+            C::ToMarkdownTable,
+            C::MarkdownTableToCsv,
             C::KeepMatchingLines,
             C::SortLinesAscending,
             C::SortLinesByColumn,

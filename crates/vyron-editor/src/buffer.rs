@@ -1013,6 +1013,42 @@ impl Buffer {
         true
     }
 
+    /// The lines to make a table of: the selected lines, else the lines
+    /// that are not blank around the caret.
+    fn block_to_rework(&self) -> (usize, usize) {
+        if !self.selection.is_empty() || self.batch.is_some() {
+            return self.selected_lines();
+        }
+        let at = self.rope.char_to_line(self.selection.head);
+        let blank = |l: usize| self.rope.line(l).trim().is_empty();
+        let mut first = at;
+        while first > 0 && !blank(first - 1) {
+            first -= 1;
+        }
+        let mut last = at;
+        while last + 1 < self.rope.len_lines() && !blank(last + 1) {
+            last += 1;
+        }
+        (first, last)
+    }
+
+    /// Makes a Markdown table of CSV rows, or CSV of a Markdown table.
+    /// Returns whether there was something to convert.
+    fn convert_table_one(&mut self, to_markdown: bool) -> bool {
+        let (first, last) = self.block_to_rework();
+        let rows: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let out = if to_markdown {
+            crate::columns::markdown_table(&rows)
+        } else {
+            crate::columns::csv_of_markdown(&rows)
+        };
+        let Some(out) = out else {
+            return false;
+        };
+        self.rewrite_and_select(first, last, &out);
+        true
+    }
+
     /// Numbers the lines: `1. `, `2. `… after their indentation, or again
     /// when they are numbered already.
     fn number_lines_one(&mut self) {
@@ -2665,6 +2701,18 @@ impl Buffer {
         }
         let mut found = false;
         self.each(true, |b, _| found |= b.columns_one(align));
+        found
+    }
+
+    /// Makes a Markdown table of the selected CSV, TSV or columns, or of
+    /// the rows around the caret; with `to_markdown` false, makes CSV of
+    /// a Markdown table. Returns whether there was something to convert.
+    pub fn convert_table(&mut self, to_markdown: bool) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let mut found = false;
+        self.each(true, |b, _| found |= b.convert_table_one(to_markdown));
         found
     }
 

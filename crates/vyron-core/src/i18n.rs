@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 313],
+    pub commands: [&'static str; 315],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5432,6 +5432,8 @@ pub struct Strings {
     pub sort_column_same: &'static str,
     /// Align or Shrink Columns: the lines have no columns.
     pub columns_nothing: &'static str,
+    /// Shown when the caret is in no Markdown table.
+    pub markdown_table_nothing: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -5898,6 +5900,8 @@ pub static FR: Strings = Strings {
         "Aligner sur = ou :",
         "Aligner les colonnes",
         "Resserrer les colonnes",
+        "Convertir en tableau Markdown",
+        "Convertir le tableau Markdown en CSV",
         "Garder les lignes trouvées",
         "Supprimer les lignes trouvées",
         "Trier les lignes (A → Z)",
@@ -8895,6 +8899,7 @@ Alt+Maj+glisser : sélection en colonne
     path_none: "Ce fichier n'est pas encore enregistré : il n'a pas de chemin.",
     sort_column_same: "Toutes ces lignes ont la même valeur dans cette colonne.",
     columns_nothing: "Pas de colonnes ici : choisissez des lignes de CSV, de TSV ou d'un tableau.",
+    markdown_table_nothing: "Pas de tableau Markdown ici : placez le curseur dans un tableau ou sélectionnez-le.",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -9173,6 +9178,8 @@ pub static EN: Strings = Strings {
         "Align on = or :",
         "Align Columns",
         "Shrink Columns",
+        "Convert to Markdown Table",
+        "Convert Markdown Table to CSV",
         "Keep Lines Matching the Search",
         "Delete Lines Matching the Search",
         "Sort Lines Ascending",
@@ -12170,6 +12177,7 @@ Escape: back to one caret",
     path_none: "This file is not saved yet: it has no path.",
     sort_column_same: "Every one of these rows has the same value in this column.",
     columns_nothing: "No columns here: choose lines of a CSV, a TSV or a table.",
+    markdown_table_nothing: "No Markdown table here: put the caret in a table or select it.",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -12448,6 +12456,8 @@ pub static ES: Strings = Strings {
         "Alinear en = o :",
         "Alinear las columnas",
         "Juntar las columnas",
+        "Convertir en tabla Markdown",
+        "Convertir la tabla Markdown en CSV",
         "Conservar las líneas encontradas",
         "Borrar las líneas encontradas",
         "Ordenar líneas (A → Z)",
@@ -15445,6 +15455,7 @@ Esc: volver a un solo cursor",
     path_none: "Este archivo aún no está guardado: no tiene ruta.",
     sort_column_same: "Todas estas líneas tienen el mismo valor en esta columna.",
     columns_nothing: "No hay columnas aquí: elige líneas de un CSV, un TSV o una tabla.",
+    markdown_table_nothing: "No hay tabla Markdown aquí: pon el cursor en una tabla o selecciónala.",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

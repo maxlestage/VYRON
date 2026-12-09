@@ -9986,3 +9986,48 @@ fn the_columns_of_a_csv_line_up_and_close_up() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("No columns"), "{said}");
 }
+
+#[test]
+fn csv_rows_become_a_markdown_table_and_back() {
+    let dir = temp("markdown-table");
+    let file = dir.join("ventes.md");
+    let csv =
+        "Nos ventes :\n\nclient,ville,montant\nNora Petit,Lyon,1480.50\nLéa,Paris,9\n\nFin.\n";
+    std::fs::write(&file, csv).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The caret in the rows: only they become a table.
+    let at = csv.find("Nora").unwrap();
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::ToMarkdownTable);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "Nos ventes :\n\n| client     | ville | montant |\n| ---------- | ----- | ------: |\n| Nora Petit | Lyon  | 1480.50 |\n| Léa        | Paris |       9 |\n\nFin.\n"
+    );
+    // A table already: said so.
+    h.state_mut().run(CommandId::ToMarkdownTable);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No columns"), "{said}");
+    // And back to CSV from inside the table.
+    let at = text(&h).find("Léa").unwrap();
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownTableToCsv);
+    h.run();
+    assert_eq!(text(&h), csv);
+    // Prose is no table.
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(0, false);
+    h.state_mut().run(CommandId::MarkdownTableToCsv);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No Markdown table"), "{said}");
+    assert_eq!(text(&h), csv);
+}

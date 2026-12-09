@@ -2159,6 +2159,23 @@ impl Workbench {
                     }
                 }
             }
+            CommandId::ToMarkdownTable | CommandId::MarkdownTableToCsv => {
+                let t = self.strings();
+                if let Some(d) = self.active_document_mut() {
+                    let read_only = d.buffer.is_read_only();
+                    let to_markdown = command == CommandId::ToMarkdownTable;
+                    let found = d.buffer.convert_table(to_markdown);
+                    d.view.scroll_to_caret = true;
+                    if !found && !read_only {
+                        let why = if to_markdown {
+                            t.columns_nothing
+                        } else {
+                            t.markdown_table_nothing
+                        };
+                        self.say(Level::Info, why.to_owned());
+                    }
+                }
+            }
             CommandId::NumberLines => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.number_lines();

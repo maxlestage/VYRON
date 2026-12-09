@@ -181,6 +181,155 @@ pub fn shrunk(rows: &[String]) -> Option<Vec<String>> {
     )
 }
 
+/// Whether a cell reads as a number: digits with a sign, a decimal point
+/// or comma, spaces between thousands, a currency or a percent sign.
+fn is_number(cell: &str) -> bool {
+    let s: String = cell
+        .trim()
+        .trim_start_matches(['$', '€', '£', '+', '-'])
+        .trim_end_matches(['%', '€', '$', '£'])
+        .chars()
+        .filter(|c| !matches!(c, ' ' | '\u{a0}' | '\u{202f}' | '_'))
+        .collect();
+    !s.is_empty() && s.replace(',', ".").parse::<f64>().is_ok()
+}
+
+/// The rows as a Markdown table: the first row that is not blank is its
+/// header, the columns of numbers are aligned on the right, quotes taken
+/// off and bars escaped. Blank rows are left out. None when no row has two
+/// fields, or when the rows are a Markdown table already.
+pub fn markdown_table(rows: &[String]) -> Option<Vec<String>> {
+    let filled: Vec<&String> = rows.iter().filter(|r| !r.trim().is_empty()).collect();
+    if filled.iter().all(|r| r.trim_start().starts_with('|')) {
+        return None;
+    }
+    let sep = separator(rows);
+    let table: Vec<Vec<String>> = filled
+        .iter()
+        .map(|r| {
+            (0..fields(r, sep).len())
+                .map(|k| field(r, sep, k).replace("\"\"", "\"").replace('|', "\\|"))
+                .collect()
+        })
+        .collect();
+    let columns = table.iter().map(Vec::len).max().unwrap_or(0);
+    if columns < 2 {
+        return None;
+    }
+    let width = |s: &str| s.chars().count();
+    let mut widths = vec![3; columns];
+    for row in &table {
+        for (c, cell) in row.iter().enumerate() {
+            widths[c] = widths[c].max(width(cell));
+        }
+    }
+    let numbers: Vec<bool> = (0..columns)
+        .map(|c| {
+            let body: Vec<&String> = table[1..]
+                .iter()
+                .filter_map(|r| r.get(c))
+                .filter(|s| !s.is_empty())
+                .collect();
+            !body.is_empty() && body.iter().all(|s| is_number(s))
+        })
+        .collect();
+    let indent = indentation(rows);
+    let line = |row: &[String]| {
+        let parts: Vec<String> = (0..columns)
+            .map(|c| {
+                let cell = row.get(c).map(String::as_str).unwrap_or("");
+                let pad = " ".repeat(widths[c] - width(cell));
+                if numbers[c] {
+                    format!("{pad}{cell}")
+                } else {
+                    format!("{cell}{pad}")
+                }
+            })
+            .collect();
+        format!("{indent}| {} |", parts.join(" | "))
+    };
+    let mut out = vec![line(&table[0])];
+    let rule: Vec<String> = (0..columns)
+        .map(|c| {
+            if numbers[c] {
+                format!("{}:", "-".repeat(widths[c] - 1))
+            } else {
+                "-".repeat(widths[c])
+            }
+        })
+        .collect();
+    out.push(format!("{indent}| {} |", rule.join(" | ")));
+    out.extend(table[1..].iter().map(|r| line(r)));
+    Some(out)
+}
+
+/// The cells of a row of a Markdown table, `\|` read as a bar.
+fn markdown_cells(row: &str) -> Vec<String> {
+    let body = row.trim();
+    let body = body.strip_prefix('|').unwrap_or(body);
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut chars = body.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                cell.push('|');
+                chars.next();
+            }
+            '|' => cells.push(std::mem::take(&mut cell).trim().to_owned()),
+            _ => cell.push(c),
+        }
+    }
+    if !cell.trim().is_empty() {
+        cells.push(cell.trim().to_owned());
+    }
+    cells
+}
+
+/// Whether a row of a Markdown table is the rule under its header.
+fn is_rule(cells: &[String]) -> bool {
+    !cells.is_empty()
+        && cells.iter().all(|c| {
+            let body = c.trim_start_matches(':').trim_end_matches(':');
+            !body.is_empty() && body.chars().all(|ch| ch == '-')
+        })
+}
+
+/// A field of a CSV: between double quotes, its quotes doubled, when it
+/// holds a comma, a quote or spaces at its ends.
+fn csv_field(cell: &str) -> String {
+    if cell.contains([',', '"']) || cell.trim() != cell {
+        format!("\"{}\"", cell.replace('"', "\"\""))
+    } else {
+        cell.to_owned()
+    }
+}
+
+/// The rows of a Markdown table as CSV, the rule under the header left
+/// out. None unless every row that is not blank is a row of a table, and
+/// one of them its rule.
+pub fn csv_of_markdown(rows: &[String]) -> Option<Vec<String>> {
+    let filled: Vec<&String> = rows.iter().filter(|r| !r.trim().is_empty()).collect();
+    if filled.is_empty() || !filled.iter().all(|r| r.trim_start().starts_with('|')) {
+        return None;
+    }
+    let table: Vec<Vec<String>> = filled.iter().map(|r| markdown_cells(r)).collect();
+    if !table.iter().any(|c| is_rule(c)) {
+        return None;
+    }
+    let indent = indentation(rows);
+    Some(
+        table
+            .iter()
+            .filter(|c| !is_rule(c))
+            .map(|cells| {
+                let fields: Vec<String> = cells.iter().map(|c| csv_field(c)).collect();
+                format!("{indent}{}", fields.join(","))
+            })
+            .collect(),
+    )
+}
+
 /// The number that starts a line after its indentation, `12.` or `12)`:
 /// where it starts, the number, and the mark after it.
 fn number_of(line: &str) -> Option<(usize, u64, char, usize)> {
@@ -252,6 +401,34 @@ mod tests {
         assert_eq!(field_at(&table[0], sep, 9), 1);
         assert_eq!(field(&table[1], sep, 2), "9");
         assert_eq!(separator(&rows("a\tb;c\nd\te")), Separator::Char('\t'));
+    }
+
+    #[test]
+    fn a_csv_becomes_a_markdown_table_and_back() {
+        let csv = rows("client,ville,montant\n\"Petit, Nora\",Lyon,1480.50\n\nLéa,Paris|Nord,9");
+        let table = markdown_table(&csv).unwrap();
+        assert_eq!(
+            table,
+            [
+                "| client      | ville       | montant |",
+                "| ----------- | ----------- | ------: |",
+                "| Petit, Nora | Lyon        | 1480.50 |",
+                "| Léa         | Paris\\|Nord |       9 |",
+            ]
+        );
+        assert_eq!(markdown_table(&table), None);
+        assert_eq!(markdown_table(&rows("un\ndeux")), None);
+        let back = csv_of_markdown(&table).unwrap();
+        assert_eq!(
+            back,
+            [
+                "client,ville,montant",
+                "\"Petit, Nora\",Lyon,1480.50",
+                "Léa,Paris|Nord,9",
+            ]
+        );
+        assert_eq!(csv_of_markdown(&csv), None);
+        assert_eq!(csv_of_markdown(&rows("| a | b |\n| c | d |")), None);
     }
 
     #[test]
