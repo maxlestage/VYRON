@@ -2691,6 +2691,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::inline::before_editor(wb, &mut left, index);
     crate::snippets::before_editor(wb, &mut left, index, options.pane);
     crate::emmet::before_editor(wb, &mut left, index, options.pane);
+    crate::markdown_tools::before_editor(wb, &mut left, index, options.pane);
     let mut options = options;
     options.debug_line = wb.debug.line_in(&wb.docs[index]);
     let doc = &mut wb.docs[index];
@@ -2851,6 +2852,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::lsp::before_editor(wb, &mut side, other);
     crate::snippets::before_editor(wb, &mut side, other, options.pane);
     crate::emmet::before_editor(wb, &mut side, other, options.pane);
+    crate::markdown_tools::before_editor(wb, &mut side, other, options.pane);
     options.debug_line = wb.debug.line_in(&wb.docs[other]);
     let doc = &mut wb.docs[other];
     let label = doc.title();

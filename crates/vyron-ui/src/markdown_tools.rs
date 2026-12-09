@@ -5,7 +5,7 @@
 
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
-use egui::{Frame, Margin, RichText, Ui};
+use egui::{Event, Frame, Key, Margin, Modifiers, RichText, Ui};
 use std::ops::Range;
 use vyron_core::log::Level;
 use vyron_core::{CommandId, Language, Strings};
@@ -575,17 +575,62 @@ pub fn change_table(
             (row, cell.min(columns - 2), false)
         }
     };
-    let out = table.layout();
-    let mut edit = rewrite_lines(text, table.first, table.last, &out);
-    let before: usize = out[..to_row].iter().map(|l| l.chars().count() + 1).sum();
-    let span = cell_span(&out[to_row], to_cell);
-    let at = edit.range.start + before;
-    edit.select = if select {
-        at + span.start..at + span.end
+    Ok(table.rewrite(text, to_row, to_cell, select))
+}
+
+impl Table {
+    /// The table laid out in place of its lines, with the text of a cell
+    /// selected (or the caret at its start).
+    fn rewrite(&self, text: &str, row: usize, cell: usize, select: bool) -> Edit {
+        let out = self.layout();
+        let mut edit = rewrite_lines(text, self.first, self.last, &out);
+        let before: usize = out[..row].iter().map(|l| l.chars().count() + 1).sum();
+        let span = cell_span(&out[row], cell);
+        let at = edit.range.start + before;
+        edit.select = if select {
+            at + span.start..at + span.end
+        } else {
+            at + span.start..at + span.start
+        };
+        edit
+    }
+}
+
+/// Tab in a Markdown table, on `line` at character `column`: the table
+/// laid out again and the text of the next cell selected — the first of
+/// the next row after the last of a row, a new row after the last cell.
+/// With `back`, the cell before; none past the first. None out of a table.
+pub fn table_tab(text: &str, line: usize, column: usize, back: bool) -> Option<Edit> {
+    let mut table = Table::around(text, line)?;
+    let columns = table.columns();
+    for r in &mut table.rows {
+        r.resize(columns, String::new());
+    }
+    table.aligns.resize(columns, Align::None);
+    let row_text = text.split('\n').nth(line).unwrap_or("");
+    let row = line - table.first;
+    let cell = cell_of(row_text, column).min(columns - 1);
+    // The line under the head holds no cell to fill.
+    let row = if row == 1 && back { 0 } else { row };
+    let (row, cell) = if back {
+        match (row, cell) {
+            (0, 0) => (0, 0),
+            (2, 0) => (0, columns - 1),
+            (r, 0) => (r - 1, columns - 1),
+            (r, c) => (r, c - 1),
+        }
+    } else if row == 1 {
+        (2.min(table.rows.len()), 0)
+    } else if cell + 1 < columns {
+        (row, cell + 1)
     } else {
-        at + span.start..at + span.start
+        let next = if row == 0 { 2 } else { row + 1 };
+        (next, 0)
     };
-    Ok(edit)
+    if row == table.rows.len() {
+        table.rows.push(vec![String::new(); columns]);
+    }
+    Some(table.rewrite(text, row, cell, true))
 }
 
 /// The anchor GitHub gives a title.
@@ -834,6 +879,70 @@ impl Workbench {
     }
 }
 
+/// Whether the caret of a Markdown document is on a row of a table.
+pub(crate) fn caret_in_table(doc: &crate::document::Document) -> bool {
+    if doc.language != Language::Markdown {
+        return false;
+    }
+    let (line, _) = doc.buffer.caret_position();
+    is_row(&doc.buffer.rope().line(line))
+}
+
+/// Before the editor reads the keys: Tab and Shift+Tab in a Markdown
+/// table go from cell to cell.
+pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane: usize) {
+    let doc = &wb.docs[index];
+    if doc.language != Language::Markdown
+        || doc.buffer.is_read_only()
+        || doc.buffer.selections().len() > 1
+        || ui.memory(|m| m.focused()) != Some(crate::editor::id(doc.id, pane))
+    {
+        return;
+    }
+    let is_tab = |e: &Event| {
+        matches!(
+            e,
+            Event::Key {
+                key: Key::Tab,
+                pressed: true,
+                modifiers,
+                ..
+            } if *modifiers == Modifiers::NONE || *modifiers == Modifiers::SHIFT
+        )
+    };
+    let Some(back) = ui.input(|i| {
+        i.events.iter().find(|e| is_tab(e)).map(|e| match e {
+            Event::Key { modifiers, .. } => modifiers.shift,
+            _ => false,
+        })
+    }) else {
+        return;
+    };
+    if !caret_in_table(doc) {
+        return;
+    }
+    let (line, column) = doc.buffer.caret_position();
+    let text = doc.buffer.text();
+    let Some(edit) = table_tab(&text, line, column, back) else {
+        return;
+    };
+    let mut taken = false;
+    ui.input_mut(|i| {
+        i.events.retain(|e| {
+            if !taken && is_tab(e) {
+                taken = true;
+                return false;
+            }
+            true
+        })
+    });
+    let doc = &mut wb.docs[index];
+    let caret = edit.text.chars().count();
+    doc.buffer.replace_with_caret(edit.range, &edit.text, caret);
+    doc.buffer.select(edit.select.start, edit.select.end);
+    doc.view.scroll_to_caret = true;
+}
+
 /// The bar of the writing tools, above a Markdown document.
 pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     if !wb
@@ -846,10 +955,7 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
         return;
     }
     // The tools of a table, when the caret is in one.
-    let in_table = wb.active_document().is_some_and(|d| {
-        let (line, _) = d.buffer.caret_position();
-        is_row(&d.buffer.rope().line(line))
-    });
+    let in_table = wb.active_document().is_some_and(caret_in_table);
     let mut chosen = None;
     Frame::new()
         .fill(mix(colors.background, colors.surface, 0.5))
@@ -1058,6 +1164,29 @@ mod tests {
         // A bar written in a cell is no bar between cells.
         assert_eq!(cell_of("| a \\| b | c |", 9), 0);
         assert_eq!(cell_of("| a \\| b | c |", 11), 1);
+    }
+
+    #[test]
+    fn tab_goes_from_cell_to_cell() {
+        let t = "| Nom | Ville |\n|-|-|\n| Nora Petit | Lyon |";
+        // To the next cell, its text selected, the table laid out.
+        let e = table_tab(t, 2, 3, false).unwrap();
+        assert_eq!(
+            run(t, e),
+            "| Nom        | Ville |\n| ---------- | ----- |\n| Nora Petit | [Lyon]  |"
+        );
+        // From the end of the head to the first cell under it.
+        let e = table_tab(t, 0, 10, false).unwrap();
+        assert!(run(t, e).ends_with("| [Nora Petit] | Lyon  |"));
+        // After the last cell, a new row.
+        let e = table_tab(t, 2, 16, false).unwrap();
+        assert!(run(t, e).ends_with("| Nora Petit | Lyon  |\n| |           |       |"));
+        // Back: the cell before, the last of the row above.
+        let e = table_tab(t, 2, 3, true).unwrap();
+        assert!(run(t, e).starts_with("| Nom        | [Ville] |"));
+        let e = table_tab(t, 0, 3, true).unwrap();
+        assert!(run(t, e).starts_with("| [Nom]        |"));
+        assert!(table_tab("text", 0, 0, false).is_none());
     }
 
     #[test]

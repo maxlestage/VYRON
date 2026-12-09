@@ -10085,3 +10085,48 @@ fn a_markdown_table_gets_rows_and_columns() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("No Markdown table"), "{said}");
 }
+
+#[test]
+fn tab_fills_a_markdown_table_cell_after_cell() {
+    let dir = temp("markdown-table-tab");
+    let file = dir.join("equipe.md");
+    std::fs::write(
+        &file,
+        "| Nom | Ville |\n| --- | --- |\n| Nora Petit | Lyon |\n\nFin.\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // At the end of the last cell: Tab makes a row, typing fills it.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(2, 19);
+    d.buffer.set_caret(at, false);
+    h.run();
+    h.key_press(Key::Tab);
+    h.event(Event::Text("Léa Martin".into()));
+    h.key_press(Key::Tab);
+    h.event(Event::Text("Paris".into()));
+    h.key_press(Key::Tab);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "| Nom        | Ville |\n| ---------- | ----- |\n| Nora Petit | Lyon  |\n| Léa Martin | Paris |\n|            |       |\n\nFin.\n"
+    );
+    // Shift+Tab goes back and selects the cell: typing replaces it.
+    h.key_press_modifiers(Modifiers::SHIFT, Key::Tab);
+    h.event(Event::Text("Nice".into()));
+    h.run();
+    assert!(text(&h).contains("| Léa Martin | Nice |"), "{}", text(&h));
+    // Out of a table, Tab indents as before.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let end = d.buffer.text().chars().count();
+    d.buffer.set_caret(end - 5, false);
+    h.run();
+    h.key_press(Key::Tab);
+    h.run();
+    assert!(text(&h).ends_with("\n    Fin.\n"), "{}", text(&h));
+}

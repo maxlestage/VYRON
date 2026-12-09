@@ -3071,6 +3071,8 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
         .is_some_and(|m| m.doc == wb.docs[index].id);
     // A list of words leaves Enter to the text: one writes on.
     let of_words = wb.lsp.menu.as_ref().is_some_and(Menu::of_words);
+    // In a Markdown table, Tab goes to the next cell, past a list of words.
+    let in_table = of_words && crate::markdown_tools::caret_in_table(&wb.docs[index]);
     let mut accept = false;
     let mut close_menu = false;
     let mut close_cards = false;
@@ -3096,6 +3098,10 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
                     Key::PageDown => step += 8,
                     Key::PageUp => step -= 8,
                     Key::Enter if of_words => {
+                        close_menu = true;
+                        return true;
+                    }
+                    Key::Tab if in_table => {
                         close_menu = true;
                         return true;
                     }

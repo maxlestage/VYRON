@@ -1622,3 +1622,9 @@ test "the rows and columns of a table are in the news, in three languages"
   assert(client.get("/en/").body.contains("A table that grows") "English")
   assert(client.get("/es/").body.contains("Una tabla que crece") "Spanish")
 end
+
+test "Tab in a table is in the news, in three languages"
+  assert(client.get("/").body.contains("Tab dans un tableau") "French")
+  assert(client.get("/en/").body.contains("Tab in a table") "English")
+  assert(client.get("/es/").body.contains("Tab en una tabla") "Spanish")
+end
