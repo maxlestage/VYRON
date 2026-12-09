@@ -1793,6 +1793,8 @@ impl Workbench {
             CommandId::Calculate => self.calculate(),
             CommandId::SumSelection => self.sum_selection(),
             CommandId::StraightenQuotes => self.straighten_quotes(),
+            CommandId::RemoveBrackets => self.remove_brackets(),
+            CommandId::WrapWithTag => self.wrap_with_tag(),
             CommandId::AlignLines => self.align_lines(),
             CommandId::ToggleValue => self.toggle_value(),
             CommandId::ConvertNumberBase => self.convert_number_base(),

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 303],
+    pub commands: [&'static str; 305],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5418,6 +5418,10 @@ pub struct Strings {
     pub straighten_done: &'static str,
     /// Straighten Quotes found nothing to change.
     pub straighten_nothing: &'static str,
+    /// Remove Brackets found no pair around the caret.
+    pub brackets_nothing: &'static str,
+    /// After Wrap with Tag: how to rename it.
+    pub tag_wrapped: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -5875,6 +5879,8 @@ pub static FR: Strings = Strings {
         "Additionner la sélection",
         "Changer les guillemets",
         "Redresser les guillemets",
+        "Retirer les délimiteurs",
+        "Entourer d'une balise",
         "Basculer la valeur (true ↔ false)",
         "Convertir le nombre (déc → hex → bin)",
         "Aligner sur = ou :",
@@ -8864,6 +8870,8 @@ Alt+Maj+glisser : sélection en colonne
     sum_nothing: "Aucun nombre dans la sélection.",
     straighten_done: "{} caractère(s) typographique(s) redressé(s).",
     straighten_nothing: "Aucun guillemet typographique à redresser.",
+    brackets_nothing: "Aucune parenthèse, crochet, accolade ni guillemet autour du curseur.",
+    tag_wrapped: "Tapez le nom de la balise : l'ouvrante et la fermante changent ensemble.",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -9133,6 +9141,8 @@ pub static EN: Strings = Strings {
         "Sum Selection",
         "Toggle Quotes",
         "Straighten Quotes",
+        "Remove Brackets",
+        "Wrap with Tag",
         "Toggle Value (true ↔ false)",
         "Convert Number (Dec → Hex → Bin)",
         "Align on = or :",
@@ -12122,6 +12132,8 @@ Escape: back to one caret",
     sum_nothing: "No number in the selection.",
     straighten_done: "{} typographic character(s) straightened.",
     straighten_nothing: "No curly quote to straighten.",
+    brackets_nothing: "No bracket, brace or quote around the caret.",
+    tag_wrapped: "Type the name of the tag: the opening and the closing one change together.",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -12391,6 +12403,8 @@ pub static ES: Strings = Strings {
         "Sumar la selección",
         "Cambiar las comillas",
         "Enderezar las comillas",
+        "Quitar los delimitadores",
+        "Envolver en una etiqueta",
         "Alternar el valor (true ↔ false)",
         "Convertir el número (dec → hex → bin)",
         "Alinear en = o :",
@@ -15380,6 +15394,8 @@ Esc: volver a un solo cursor",
     sum_nothing: "Ningún número en la selección.",
     straighten_done: "{} carácter(es) tipográfico(s) enderezado(s).",
     straighten_nothing: "Ninguna comilla tipográfica que enderezar.",
+    brackets_nothing: "Ningún paréntesis, corchete, llave ni comilla alrededor del cursor.",
+    tag_wrapped: "Escribe el nombre de la etiqueta: la de apertura y la de cierre cambian juntas.",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

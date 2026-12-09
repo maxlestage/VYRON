@@ -200,6 +200,12 @@ pub enum CommandId {
     ToggleQuotes,
     /// Writes the curly quotes, guillemets and ellipses of the selection, or of the whole text, as the straight ones of code.
     StraightenQuotes,
+    /// Takes away the closest brackets or quotes around each caret, keeping
+    /// what they hold.
+    RemoveBrackets,
+    /// Wraps each selection, or the line of each caret, in a tag with both
+    /// names selected to type another.
+    WrapWithTag,
     /// Toggles the value at each caret: true and false, yes and no, && and ||…
     ToggleValue,
     /// Writes the number at each caret in its next base: decimal, hexadecimal, binary.
@@ -676,7 +682,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 303] = [
+    pub const ALL: [CommandId; 305] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -767,6 +773,8 @@ impl CommandId {
         CommandId::SumSelection,
         CommandId::ToggleQuotes,
         CommandId::StraightenQuotes,
+        CommandId::RemoveBrackets,
+        CommandId::WrapWithTag,
         CommandId::ToggleValue,
         CommandId::ConvertNumberBase,
         CommandId::AlignLines,
@@ -1090,6 +1098,8 @@ impl CommandId {
             CommandId::SumSelection => "edit.sum_selection",
             CommandId::ToggleQuotes => "edit.toggle_quotes",
             CommandId::StraightenQuotes => "edit.straighten_quotes",
+            CommandId::RemoveBrackets => "edit.remove_brackets",
+            CommandId::WrapWithTag => "edit.wrap_with_tag",
             CommandId::ToggleValue => "edit.toggle_value",
             CommandId::ConvertNumberBase => "edit.convert_number_base",
             CommandId::AlignLines => "edit.align",

@@ -75,6 +75,8 @@ const TOPICS: &[Topic] = &[
             C::SumSelection,
             C::ToggleQuotes,
             C::StraightenQuotes,
+            C::RemoveBrackets,
+            C::WrapWithTag,
             C::ToggleValue,
             C::ConvertNumberBase,
             C::AlignLines,

@@ -9736,3 +9736,43 @@ fn a_selection_is_summed_and_its_quotes_straightened() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("No curly quote"), "{said}");
 }
+
+#[test]
+fn brackets_are_removed_and_a_tag_put_around() {
+    let dir = temp("enclose");
+    let file = dir.join("index.html");
+    std::fs::write(&file, "").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.event(egui::Event::Paste("<p>Bonjour Nora</p>".into()));
+    h.run();
+    // Nothing around the caret: said so.
+    h.state_mut().run(CommandId::RemoveBrackets);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No bracket"), "{said}");
+    // The caret's line in a div, both names selected: typing renames both.
+    h.state_mut().run(CommandId::WrapWithTag);
+    h.run();
+    assert_eq!(text(&h), "<div>\n    <p>Bonjour Nora</p>\n</div>");
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("change together"), "{said}");
+    h.event(egui::Event::Text("main".into()));
+    h.run();
+    assert_eq!(text(&h), "<main>\n    <p>Bonjour Nora</p>\n</main>");
+    // Brackets in a script: the closest pair goes.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(egui::Event::Paste("total((prix * 2))".into()));
+    h.run();
+    h.key_press(Key::ArrowLeft);
+    h.key_press(Key::ArrowLeft);
+    h.key_press(Key::ArrowLeft);
+    h.run();
+    h.state_mut().run(CommandId::RemoveBrackets);
+    h.run();
+    assert_eq!(text(&h), "total(prix * 2)");
+}

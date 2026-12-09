@@ -2652,6 +2652,118 @@ impl Buffer {
         self.each(false, |b, _| b.recase_one(without_accents));
     }
 
+    /// Takes away the closest brackets or quotes around each caret or
+    /// selection and keeps what they hold: `f((a| + b))` gives
+    /// `f(a| + b)`, `"Nora|"` gives `Nora|`. Returns how many pairs went.
+    pub fn remove_brackets(&mut self) -> usize {
+        if self.refuse() {
+            return 0;
+        }
+        let mut removed = 0;
+        self.each(false, |b, _| {
+            let text: Vec<char> = b.rope.chunks().flat_map(str::chars).collect();
+            let Some(r) = crate::grow::enclosing(&text, b.selection.range()) else {
+                return;
+            };
+            b.remember(Kind::Other);
+            b.rope.remove(r.end - 1, r.end);
+            b.rope.remove(r.start, r.start + 1);
+            let moved = |p: usize| p - usize::from(p > r.start) - usize::from(p >= r.end);
+            b.selection = Selection {
+                anchor: moved(b.selection.anchor),
+                head: moved(b.selection.head),
+            };
+            removed += 1;
+        });
+        removed
+    }
+
+    /// Wraps each selection in a tag: `<tag>` before it, `</tag>` after,
+    /// with both names selected to type another one. A selection within a
+    /// line is wrapped where it is; a caret, or a selection of several
+    /// lines, has its whole lines wrapped, the tags on lines of their own
+    /// and the lines one level deeper. Returns how many were wrapped.
+    pub fn wrap_with_tag(&mut self, tag: &str) -> usize {
+        if self.refuse() || tag.is_empty() {
+            return 0;
+        }
+        let unit = self.indent_unit();
+        let n = tag.chars().count();
+        // Each edit: its range, its new text, where the two names start in
+        // it, and whether it holds the main selection.
+        let mut edits: Vec<(Range<usize>, String, [usize; 2], bool)> = Vec::new();
+        for (s, main) in self.tagged() {
+            let r = s.range();
+            let (first, _) = self.position_of(r.start);
+            let (mut last, end_column) = self.position_of(r.end);
+            let edit = if !s.is_empty() && first == last {
+                let inner = self.rope.slice(r.start, r.end);
+                let out = format!("<{tag}>{inner}</{tag}>");
+                let closing = 2 + n + inner.chars().count() + 2;
+                (r, out, [1, closing], main)
+            } else {
+                if last > first && end_column == 0 {
+                    last -= 1;
+                }
+                let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+                let indent: String = lines[0]
+                    .chars()
+                    .take_while(|c| *c == ' ' || *c == '\t')
+                    .collect();
+                let mut out = format!("{indent}<{tag}>\n");
+                for line in &lines {
+                    if !line.trim().is_empty() {
+                        out.push_str(&unit);
+                        out.push_str(line);
+                    }
+                    out.push('\n');
+                }
+                let closing = out.chars().count() + indent.chars().count() + 2;
+                out.push_str(&format!("{indent}</{tag}>"));
+                let start = self.rope.line_to_char(first);
+                let end = self.position_at(last, usize::MAX);
+                (start..end, out, [indent.chars().count() + 1, closing], main)
+            };
+            // Two carets on the same lines: wrapped once.
+            if edits.last().is_some_and(|e| edit.0.start < e.0.end) {
+                if main {
+                    edits.last_mut().unwrap().3 = true;
+                }
+                continue;
+            }
+            edits.push(edit);
+        }
+        if edits.is_empty() {
+            return 0;
+        }
+        self.remember(Kind::Other);
+        let count = edits.len();
+        let mut done: Vec<(Selection, bool)> = Vec::new();
+        for (r, out, names, main) in edits.into_iter().rev() {
+            let delta = out.chars().count() as isize - r.len() as isize;
+            for (d, _) in &mut done {
+                d.anchor = (d.anchor as isize + delta) as usize;
+                d.head = (d.head as isize + delta) as usize;
+            }
+            self.rope.remove(r.start, r.end);
+            self.rope.insert(r.start, &out);
+            for (k, at) in names.into_iter().enumerate() {
+                let at = r.start + at;
+                done.push((
+                    Selection {
+                        anchor: at,
+                        head: at + n,
+                    },
+                    main && k == 0,
+                ));
+            }
+        }
+        self.extra.clear();
+        self.set_tagged(done);
+        self.preferred_column = None;
+        count
+    }
+
     /// Swaps the characters on each side of each caret, which moves on by
     /// one: `ab|c` gives `acb|`. At the end of a line, the last two swap.
     pub fn transpose_characters(&mut self) {
@@ -3635,6 +3747,70 @@ mod tests {
         assert_eq!(b.text(), "acb\nxzy");
         b.undo();
         assert_eq!(b.text(), "abc\nxyz");
+    }
+
+    #[test]
+    fn removes_the_brackets_around_the_caret() {
+        let mut b = with_caret("f((a| + b));");
+        assert_eq!(b.remove_brackets(), 1);
+        assert_eq!(show(&b), "f(a| + b);");
+        b.remove_brackets();
+        assert_eq!(show(&b), "fa| + b;");
+        // Nothing around: nothing.
+        assert_eq!(b.remove_brackets(), 0);
+        // Quotes, a selection, brackets over lines, at the inside edges.
+        let mut b = with_caret("say(\"Nora Petit|\")");
+        b.remove_brackets();
+        assert_eq!(show(&b), "say(Nora Petit|)");
+        let mut b = with_caret("x = [1, |2]");
+        b.select(5, 9);
+        b.remove_brackets();
+        // The selection stays on what it held: `[` and `]` show it.
+        assert_eq!(show(&b), "x = [1, 2]");
+        assert_eq!(b.text(), "x = 1, 2");
+        let mut b = with_caret("if a {\n    go();|\n}");
+        b.remove_brackets();
+        assert_eq!(b.text(), "if a \n    go();\n");
+        // Each caret on its own, one step of undo.
+        let mut b = with_carets("[a|] (b|)");
+        assert_eq!(b.remove_brackets(), 2);
+        assert_eq!(b.text(), "a b");
+        b.undo();
+        assert_eq!(b.text(), "[a] (b)");
+    }
+
+    #[test]
+    fn wraps_with_a_tag() {
+        // Within a line: where it is, both names selected.
+        let mut b = with_caret("<p>Bonjour Nora|</p>");
+        b.select(11, 15);
+        assert_eq!(b.wrap_with_tag("div"), 1);
+        assert_eq!(b.text(), "<p>Bonjour <div>Nora</div></p>");
+        let names: Vec<String> = b
+            .selections()
+            .iter()
+            .map(|s| b.rope().slice(s.range().start, s.range().end))
+            .collect();
+        assert_eq!(names, ["div", "div"]);
+        // Typing changes both.
+        b.insert("strong");
+        assert_eq!(b.text(), "<p>Bonjour <strong>Nora</strong></p>");
+        b.undo();
+        b.undo();
+        assert_eq!(b.text(), "<p>Bonjour Nora</p>");
+        // A caret: its line, one level deeper, the tags on their own lines.
+        let mut b = with_caret("<ul>\n    <li>Un|</li>\n</ul>");
+        b.wrap_with_tag("div");
+        assert_eq!(
+            b.text(),
+            "<ul>\n    <div>\n        <li>Un</li>\n    </div>\n</ul>"
+        );
+        assert_eq!(b.caret_count(), 2);
+        // Lines selected down to the start of the next one; blank lines stay blank.
+        let mut b = with_caret("|a\n\nb\nc");
+        b.select(0, 5);
+        b.wrap_with_tag("section");
+        assert_eq!(b.text(), "<section>\n    a\n\n    b\n</section>\nc");
     }
 
     #[test]

@@ -462,6 +462,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::SumSelection);
             item(ui, wb, t, CommandId::ToggleQuotes);
             item(ui, wb, t, CommandId::StraightenQuotes);
+            item(ui, wb, t, CommandId::RemoveBrackets);
+            item(ui, wb, t, CommandId::WrapWithTag);
             item(ui, wb, t, CommandId::ToggleValue);
             item(ui, wb, t, CommandId::AlignLines);
         });

@@ -34,6 +34,7 @@ pub mod document;
 pub mod editor;
 mod editor_zoom;
 mod emmet;
+mod enclose;
 mod encode_selection;
 mod encodings;
 pub mod env_inspector;

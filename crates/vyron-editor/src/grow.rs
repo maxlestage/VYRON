@@ -131,6 +131,24 @@ fn brackets(text: &[char], range: &Range<usize>, out: &mut Vec<Range<usize>>) {
     }
 }
 
+/// The closest pair of brackets or quotes that holds `range` inside it,
+/// the brackets or quotes included; None when there is none.
+pub fn enclosing(text: &[char], range: Range<usize>) -> Option<Range<usize>> {
+    let range = range.start.min(text.len())..range.end.min(text.len());
+    let mut candidates = Vec::new();
+    strings(text, &range, &mut candidates);
+    brackets(text, &range, &mut candidates);
+    candidates
+        .into_iter()
+        .filter(|r| {
+            r.len() >= 2 && r.start < range.start && range.end < r.end && {
+                let (open, close) = (text[r.start], text[r.end - 1]);
+                closing(open) == Some(close) || matches!(open, '"' | '\'' | '`') && open == close
+            }
+        })
+        .min_by_key(Range::len)
+}
+
 /// The selection after `range`, one step larger; None when it is the
 /// whole text.
 pub fn grow(text: &[char], range: Range<usize>) -> Option<Range<usize>> {
