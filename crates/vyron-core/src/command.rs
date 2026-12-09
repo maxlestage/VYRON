@@ -193,9 +193,13 @@ pub enum CommandId {
     /// Calculates the selected expressions, or the calculation that ends at the
     /// caret, and writes the value.
     Calculate,
+    /// Adds up the numbers of the selection, or of the whole text: how many, sum, mean, smallest, largest; the sum is copied.
+    SumSelection,
     /// Turns the quotes of the string at the caret to the next kind its
     /// language allows, escapes moved with them.
     ToggleQuotes,
+    /// Writes the curly quotes, guillemets and ellipses of the selection, or of the whole text, as the straight ones of code.
+    StraightenQuotes,
     /// Toggles the value at each caret: true and false, yes and no, && and ||…
     ToggleValue,
     /// Writes the number at each caret in its next base: decimal, hexadecimal, binary.
@@ -672,7 +676,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 301] = [
+    pub const ALL: [CommandId; 303] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -760,7 +764,9 @@ impl CommandId {
         CommandId::InsertValue,
         CommandId::Rewrap,
         CommandId::Calculate,
+        CommandId::SumSelection,
         CommandId::ToggleQuotes,
+        CommandId::StraightenQuotes,
         CommandId::ToggleValue,
         CommandId::ConvertNumberBase,
         CommandId::AlignLines,
@@ -1081,7 +1087,9 @@ impl CommandId {
             CommandId::InsertValue => "edit.insert_value",
             CommandId::Rewrap => "edit.rewrap",
             CommandId::Calculate => "edit.calculate",
+            CommandId::SumSelection => "edit.sum_selection",
             CommandId::ToggleQuotes => "edit.toggle_quotes",
+            CommandId::StraightenQuotes => "edit.straighten_quotes",
             CommandId::ToggleValue => "edit.toggle_value",
             CommandId::ConvertNumberBase => "edit.convert_number_base",
             CommandId::AlignLines => "edit.align",

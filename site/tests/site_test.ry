@@ -1574,3 +1574,9 @@ test "escaping a string is in the news, in three languages"
   assert(client.get("/es/").body.contains("Escapar una cadena") "Spanish")
 end
 
+
+test "adding up a column is in the news, in three languages"
+  assert(client.get("/").body.contains("Additionner une colonne") "French")
+  assert(client.get("/en/").body.contains("Add up a column") "English")
+  assert(client.get("/es/").body.contains("Sumar una columna") "Spanish")
+end

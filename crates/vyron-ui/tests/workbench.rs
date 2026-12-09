@@ -9696,3 +9696,43 @@ fn a_selection_is_escaped_into_a_string_and_back() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("No escape"), "{said}");
 }
+
+#[test]
+fn a_selection_is_summed_and_its_quotes_straightened() {
+    let dir = temp("sum-straighten");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // Nothing to add up: said so.
+    h.state_mut().run(CommandId::SumSelection);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No number"), "{said}");
+    h.event(egui::Event::Paste(
+        "loyer 1,200.50\ncourses -45\nv2 bonus 10\n“Nora” dit « oui »…".into(),
+    ));
+    h.run();
+    // No selection: the whole file is read; the sum is copied.
+    h.state_mut().run(CommandId::SumSelection);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.starts_with("3 numbers: sum 1165.5"), "{said}");
+    assert_eq!(h.state().clipboard.items().next().unwrap(), "1165.5");
+    h.state_mut().run(CommandId::StraightenQuotes);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "loyer 1,200.50\ncourses -45\nv2 bonus 10\n\"Nora\" dit \"oui\"..."
+    );
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.starts_with("5 typographic"), "{said}");
+    h.state_mut().run(CommandId::StraightenQuotes);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No curly quote"), "{said}");
+}

@@ -1791,6 +1791,8 @@ impl Workbench {
             CommandId::InsertValue => self.insert_value_pick(),
             CommandId::Rewrap => self.rewrap(),
             CommandId::Calculate => self.calculate(),
+            CommandId::SumSelection => self.sum_selection(),
+            CommandId::StraightenQuotes => self.straighten_quotes(),
             CommandId::AlignLines => self.align_lines(),
             CommandId::ToggleValue => self.toggle_value(),
             CommandId::ConvertNumberBase => self.convert_number_base(),
