@@ -199,7 +199,7 @@ const TAGS_BACK: usize = 256 * 1024;
 
 /// Whether the tags of a document close as they are typed, and whether
 /// they are HTML ones (some never close).
-fn tag_kind(language: Language, path: Option<&Path>) -> Option<bool> {
+pub(crate) fn tag_kind(language: Language, path: Option<&Path>) -> Option<bool> {
     match language {
         Language::Xml => Some(false),
         _ => match flavor(language, path)? {

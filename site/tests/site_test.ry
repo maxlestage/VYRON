@@ -1586,3 +1586,9 @@ test "wrapping with a tag is in the news, in three languages"
   assert(client.get("/en/").body.contains("Wrap with a tag") "English")
   assert(client.get("/es/").body.contains("Envolver en una etiqueta") "Spanish")
 end
+
+test "removing a tag is in the news, in three languages"
+  assert(client.get("/").body.contains("Retirer une balise") "French")
+  assert(client.get("/en/").body.contains("Remove a tag") "English")
+  assert(client.get("/es/").body.contains("Quitar una etiqueta") "Spanish")
+end

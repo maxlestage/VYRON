@@ -91,6 +91,8 @@ fn after_a_name(text: &str, at: usize) -> bool {
 struct Tag {
     name: Range<usize>,
     closing: bool,
+    /// The whole tag, from `<` to `>` included.
+    whole: Range<usize>,
 }
 
 /// The tags of a text that open or close an element, in order (the void
@@ -138,11 +140,13 @@ fn scan(text: &str, html: bool) -> (Vec<Tag>, Option<Range<usize>>) {
             tags.push(Tag {
                 name: start..start + len,
                 closing: true,
+                whole: at..from,
             });
         } else if !inside.ends_with('/') && !(html && VOID.contains(&lower.as_str())) {
             tags.push(Tag {
                 name: start..start + len,
                 closing: false,
+                whole: at..from,
             });
             // The text of a script or a style is not HTML.
             if html && (lower == "script" || lower == "style") {
@@ -207,6 +211,79 @@ pub fn partner(text: &str, at: usize, html: bool) -> Option<(Range<usize>, Range
     None
 }
 
+/// An element of a text: its opening tag and its closing tag, whole (from
+/// `<` to `>`), in bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Element {
+    /// The opening tag.
+    pub open: Range<usize>,
+    /// The closing tag.
+    pub close: Range<usize>,
+}
+
+/// Each element of a text with its two tags, in the order they close.
+fn elements(text: &str, html: bool) -> Vec<Element> {
+    let (tags, _) = scan(text, html);
+    let mut stack: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    for (i, tag) in tags.iter().enumerate() {
+        if !tag.closing {
+            stack.push(i);
+            continue;
+        }
+        let name = &text[tag.name.clone()];
+        if let Some(k) = stack
+            .iter()
+            .rposition(|&o| &text[tags[o].name.clone()] == name)
+        {
+            out.push(Element {
+                open: tags[stack[k]].whole.clone(),
+                close: tags[i].whole.clone(),
+            });
+            stack.truncate(k);
+        }
+    }
+    out
+}
+
+/// The closest element around `at` (a byte of `text`), its tags included.
+pub fn element_around(text: &str, at: usize, html: bool) -> Option<Element> {
+    elements(text, html)
+        .into_iter()
+        .filter(|e| e.open.start <= at && at <= e.close.end)
+        .min_by_key(|e| e.close.end - e.open.start)
+}
+
+/// Where the caret goes to reach the other tag of a pair: from inside or
+/// beside a tag, the name of its partner; from the text of an element, the
+/// name of its opening tag. A byte of `text`.
+pub fn matching_tag(text: &str, at: usize, html: bool) -> Option<usize> {
+    let all = elements(text, html);
+    let name = |r: &Range<usize>| r.start + 1 + usize::from(text[r.clone()].starts_with("</"));
+    // On a tag (or just after it): its partner. The closest pair wins.
+    let on = |r: &Range<usize>| r.start < at && at <= r.end || r.start == at;
+    let mut best: Option<(usize, usize)> = None;
+    for e in &all {
+        let target = if on(&e.open) {
+            Some(name(&e.close))
+        } else if on(&e.close) {
+            Some(name(&e.open))
+        } else {
+            None
+        };
+        if let Some(t) = target {
+            let size = e.close.end - e.open.start;
+            if best.is_none_or(|(s, _)| size < s) {
+                best = Some((size, t));
+            }
+        }
+    }
+    if let Some((_, t)) = best {
+        return Some(t);
+    }
+    element_around(text, at, html).map(|e| name(&e.open))
+}
+
 /// Where the `>` that ends a tag is, past quoted values and braces.
 fn tag_end(s: &str) -> Option<usize> {
     let mut quote: Option<char> = None;
@@ -229,6 +306,30 @@ fn tag_end(s: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_element_around_and_the_tag_that_matches() {
+        let text = "<ul>\n  <li class=\"a\">Nora <b>Petit</b></li>\n</ul>";
+        let at = text.find("Nora").unwrap();
+        let e = element_around(text, at, true).unwrap();
+        assert_eq!(&text[e.open.clone()], "<li class=\"a\">");
+        assert_eq!(&text[e.close.clone()], "</li>");
+        // In <b>: the closest one.
+        let e = element_around(text, text.find("Petit").unwrap(), true).unwrap();
+        assert_eq!(&text[e.open], "<b>");
+        // From the name of a tag to the name of its partner, and back.
+        let li = text.find("li").unwrap();
+        let close = matching_tag(text, li + 1, true).unwrap();
+        assert_eq!(&text[close..close + 2], "li");
+        assert_eq!(&text[close - 2..close], "</");
+        assert_eq!(matching_tag(text, close, true), Some(li));
+        // From the text of an element: its opening tag; just after a tag,
+        // its partner.
+        assert_eq!(matching_tag(text, at + 2, true), Some(li));
+        assert_eq!(matching_tag(text, at, true), Some(close));
+        // Void elements and tags closed by `/>` pair with nothing.
+        assert_eq!(element_around("<br><img src=a/>", 2, true), None);
+    }
 
     #[test]
     fn the_tag_a_greater_than_sign_ends() {

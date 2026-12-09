@@ -155,6 +155,9 @@ pub enum CommandId {
     ToggleBlockComment,
     /// Go to the bracket that matches the one at the caret.
     GoToBracket,
+    /// Moves the caret to the other tag of the pair: from the opening tag to
+    /// the closing one, and back.
+    GoToMatchingTag,
     /// The first letter of each word in capitals.
     TitleCase,
     /// Writes each name selected, or the word of the caret, in snake_case.
@@ -206,6 +209,9 @@ pub enum CommandId {
     /// Wraps each selection, or the line of each caret, in a tag with both
     /// names selected to type another.
     WrapWithTag,
+    /// Takes away the tags of the element around the caret, keeping what it
+    /// holds.
+    RemoveTag,
     /// Toggles the value at each caret: true and false, yes and no, && and ||…
     ToggleValue,
     /// Writes the number at each caret in its next base: decimal, hexadecimal, binary.
@@ -682,7 +688,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 305] = [
+    pub const ALL: [CommandId; 307] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -755,6 +761,7 @@ impl CommandId {
         CommandId::InsertLineAbove,
         CommandId::ToggleBlockComment,
         CommandId::GoToBracket,
+        CommandId::GoToMatchingTag,
         CommandId::TitleCase,
         CommandId::SnakeCase,
         CommandId::CamelCase,
@@ -775,6 +782,7 @@ impl CommandId {
         CommandId::StraightenQuotes,
         CommandId::RemoveBrackets,
         CommandId::WrapWithTag,
+        CommandId::RemoveTag,
         CommandId::ToggleValue,
         CommandId::ConvertNumberBase,
         CommandId::AlignLines,
@@ -1080,6 +1088,7 @@ impl CommandId {
             CommandId::InsertLineAbove => "edit.insert_line_above",
             CommandId::ToggleBlockComment => "edit.block_comment",
             CommandId::GoToBracket => "go.bracket",
+            CommandId::GoToMatchingTag => "go.matching_tag",
             CommandId::TitleCase => "edit.title_case",
             CommandId::SnakeCase => "edit.snake_case",
             CommandId::CamelCase => "edit.camel_case",
@@ -1100,6 +1109,7 @@ impl CommandId {
             CommandId::StraightenQuotes => "edit.straighten_quotes",
             CommandId::RemoveBrackets => "edit.remove_brackets",
             CommandId::WrapWithTag => "edit.wrap_with_tag",
+            CommandId::RemoveTag => "edit.remove_tag",
             CommandId::ToggleValue => "edit.toggle_value",
             CommandId::ConvertNumberBase => "edit.convert_number_base",
             CommandId::AlignLines => "edit.align",

@@ -464,6 +464,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::StraightenQuotes);
             item(ui, wb, t, CommandId::RemoveBrackets);
             item(ui, wb, t, CommandId::WrapWithTag);
+            item(ui, wb, t, CommandId::RemoveTag);
             item(ui, wb, t, CommandId::ToggleValue);
             item(ui, wb, t, CommandId::AlignLines);
         });
@@ -505,6 +506,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         item(ui, wb, t, CommandId::GoForward);
         item(ui, wb, t, CommandId::GoLastEdit);
         item(ui, wb, t, CommandId::GoToBracket);
+        item(ui, wb, t, CommandId::GoToMatchingTag);
         ui.separator();
         for c in [
             CommandId::ToggleBookmark,

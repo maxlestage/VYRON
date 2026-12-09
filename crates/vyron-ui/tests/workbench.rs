@@ -9776,3 +9776,50 @@ fn brackets_are_removed_and_a_tag_put_around() {
     h.run();
     assert_eq!(text(&h), "total(prix * 2)");
 }
+
+#[test]
+fn a_tag_is_removed_and_its_partner_reached() {
+    let dir = temp("remove-tag");
+    let file = dir.join("index.html");
+    std::fs::write(
+        &file,
+        "<main>\n    <div>\n        <p>Nora <b>Petit</b></p>\n    </div>\n</main>\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    let caret = |h: &egui_kittest::Harness<'_, Workbench>| {
+        let b = &h.state().active_document().unwrap().buffer;
+        b.position_of(b.selection().head)
+    };
+    // Line 2, on `div`: to its closing tag, and back.
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::End);
+    h.key_press(Key::ArrowLeft);
+    h.run();
+    h.state_mut().run(CommandId::GoToMatchingTag);
+    h.run();
+    assert_eq!(caret(&h), (3, 6));
+    h.state_mut().run(CommandId::GoToMatchingTag);
+    h.run();
+    assert_eq!(caret(&h), (1, 5));
+    // The div goes, its lines come back one level.
+    h.state_mut().run(CommandId::RemoveTag);
+    h.run();
+    assert_eq!(text(&h), "<main>\n    <p>Nora <b>Petit</b></p>\n</main>\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert!(text(&h).contains("<div>"));
+    // Outside every element: said so.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(egui::Event::Paste("texte".into()));
+    h.run();
+    h.state_mut().run(CommandId::RemoveTag);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No pair of tags"), "{said}");
+}
