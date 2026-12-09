@@ -351,76 +351,241 @@ fn is_row(line: &str) -> bool {
     line.trim_start().starts_with('|')
 }
 
+/// A Markdown table of the text: its lines, its cells and how its columns
+/// are aligned.
+struct Table {
+    first: usize,
+    last: usize,
+    rows: Vec<Vec<String>>,
+    aligns: Vec<Align>,
+    indent: String,
+}
+
+impl Table {
+    /// The table around line `at`; none when the line is not in a table.
+    fn around(text: &str, at: usize) -> Option<Table> {
+        let lines: Vec<&str> = text.split('\n').collect();
+        if !lines.get(at).is_some_and(|l| is_row(l)) {
+            return None;
+        }
+        let mut first = at;
+        while first > 0 && is_row(lines[first - 1]) {
+            first -= 1;
+        }
+        let mut last = at;
+        while last + 1 < lines.len() && is_row(lines[last + 1]) {
+            last += 1;
+        }
+        let rows: Vec<Vec<String>> = lines[first..=last].iter().map(|l| cells(l)).collect();
+        let aligns = rows
+            .get(1)
+            .and_then(|r| r.iter().map(|c| align_of(c)).collect::<Option<Vec<_>>>())?;
+        let indent = lines[first]
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .collect();
+        Some(Table {
+            first,
+            last,
+            rows,
+            aligns,
+            indent,
+        })
+    }
+
+    /// The number of columns: of the longest row, or of the line under
+    /// the head.
+    fn columns(&self) -> usize {
+        self.rows
+            .iter()
+            .map(Vec::len)
+            .max()
+            .unwrap_or(0)
+            .max(self.aligns.len())
+    }
+
+    /// The lines of the table laid out in columns.
+    fn layout(&self) -> Vec<String> {
+        let columns = self.columns();
+        let width = |s: &str| s.chars().count();
+        let mut widths = vec![3; columns];
+        for (k, row) in self.rows.iter().enumerate() {
+            if k == 1 {
+                continue;
+            }
+            for (c, cell) in row.iter().enumerate() {
+                widths[c] = widths[c].max(width(cell));
+            }
+        }
+        let indent = &self.indent;
+        self.rows
+            .iter()
+            .enumerate()
+            .map(|(k, row)| {
+                let parts: Vec<String> = (0..columns)
+                    .map(|c| {
+                        let w = widths[c];
+                        let a = self.aligns.get(c).copied().unwrap_or(Align::None);
+                        if k == 1 {
+                            return match a {
+                                Align::None => "-".repeat(w),
+                                Align::Left => format!(":{}", "-".repeat(w - 1)),
+                                Align::Right => format!("{}:", "-".repeat(w - 1)),
+                                Align::Center => format!(":{}:", "-".repeat(w - 2)),
+                            };
+                        }
+                        let cell = row.get(c).map(String::as_str).unwrap_or("");
+                        let pad = w - width(cell);
+                        match a {
+                            Align::Right => format!("{}{cell}", " ".repeat(pad)),
+                            Align::Center => {
+                                format!(
+                                    "{}{cell}{}",
+                                    " ".repeat(pad / 2),
+                                    " ".repeat(pad - pad / 2)
+                                )
+                            }
+                            _ => format!("{cell}{}", " ".repeat(pad)),
+                        }
+                    })
+                    .collect();
+                format!("{indent}| {} |", parts.join(" | "))
+            })
+            .collect()
+    }
+}
+
 /// Lays the table around line `at` out in columns, as `(first, last,
 /// lines)`; none when the line is not in a table.
 pub fn table_at(text: &str, at: usize) -> Option<(usize, usize, Vec<String>)> {
-    let lines: Vec<&str> = text.split('\n').collect();
-    if !lines.get(at).is_some_and(|l| is_row(l)) {
-        return None;
-    }
-    let mut first = at;
-    while first > 0 && is_row(lines[first - 1]) {
-        first -= 1;
-    }
-    let mut last = at;
-    while last + 1 < lines.len() && is_row(lines[last + 1]) {
-        last += 1;
-    }
-    let rows: Vec<Vec<String>> = lines[first..=last].iter().map(|l| cells(l)).collect();
-    let delimiter = rows
-        .get(1)
-        .and_then(|r| r.iter().map(|c| align_of(c)).collect::<Option<Vec<_>>>())?;
-    let columns = rows
-        .iter()
-        .map(Vec::len)
-        .max()
-        .unwrap_or(0)
-        .max(delimiter.len());
-    let width = |s: &str| s.chars().count();
-    let mut widths = vec![3; columns];
-    for (k, row) in rows.iter().enumerate() {
-        if k == 1 {
-            continue;
+    let table = Table::around(text, at)?;
+    Some((table.first, table.last, table.layout()))
+}
+
+/// What to change in a Markdown table, at the caret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableChange {
+    /// A row with empty cells under the caret's (under the head, from it).
+    InsertRow,
+    /// A column after the caret's, its title to be typed over.
+    InsertColumn,
+    /// The caret's column taken away.
+    DeleteColumn,
+}
+
+/// Why a table could not be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TableRefusal {
+    /// The caret is in no table.
+    NoTable,
+    /// The table has one column only.
+    LastColumn,
+}
+
+/// The cell of a row the character `column` is in: the number of bars
+/// before it, a bar written `\|` aside.
+fn cell_of(line: &str, column: usize) -> usize {
+    let chars: Vec<char> = line.chars().collect();
+    let mut bars: usize = 0;
+    for (i, c) in chars.iter().enumerate().take(column) {
+        if *c == '|' && (i == 0 || chars[i - 1] != '\\') {
+            bars += 1;
         }
-        for (c, cell) in row.iter().enumerate() {
-            widths[c] = widths[c].max(width(cell));
-        }
     }
-    let indent: String = lines[first]
-        .chars()
-        .take_while(|c| c.is_whitespace())
-        .collect();
-    let out = rows
-        .iter()
-        .enumerate()
-        .map(|(k, row)| {
-            let parts: Vec<String> = (0..columns)
-                .map(|c| {
-                    let w = widths[c];
-                    let a = delimiter.get(c).copied().unwrap_or(Align::None);
-                    if k == 1 {
-                        return match a {
-                            Align::None => "-".repeat(w),
-                            Align::Left => format!(":{}", "-".repeat(w - 1)),
-                            Align::Right => format!("{}:", "-".repeat(w - 1)),
-                            Align::Center => format!(":{}:", "-".repeat(w - 2)),
-                        };
-                    }
-                    let cell = row.get(c).map(String::as_str).unwrap_or("");
-                    let pad = w - width(cell);
-                    match a {
-                        Align::Right => format!("{}{cell}", " ".repeat(pad)),
-                        Align::Center => {
-                            format!("{}{cell}{}", " ".repeat(pad / 2), " ".repeat(pad - pad / 2))
-                        }
-                        _ => format!("{cell}{}", " ".repeat(pad)),
-                    }
-                })
-                .collect();
-            format!("{indent}| {} |", parts.join(" | "))
-        })
-        .collect();
-    Some((first, last, out))
+    bars.saturating_sub(1)
+}
+
+/// Where the text of cell `k` of a row laid out starts and ends, in
+/// characters; an empty cell is the place after its bar and a space.
+fn cell_span(line: &str, k: usize) -> Range<usize> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut bars = 0;
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '|' && (i == 0 || chars[i - 1] != '\\') {
+            bars += 1;
+            if bars == k + 1 {
+                break;
+            }
+        }
+        i += 1;
+    }
+    let open = (i + 2).min(chars.len());
+    let mut close = open;
+    while close < chars.len() && !(chars[close] == '|' && chars[close - 1] != '\\') {
+        close += 1;
+    }
+    let mut start = open;
+    while start < close && chars[start] == ' ' {
+        start += 1;
+    }
+    let mut end = close;
+    while end > start && chars[end - 1] == ' ' {
+        end -= 1;
+    }
+    if start == end { open..open } else { start..end }
+}
+
+/// Changes the table at the caret, on `line` at character `column`, and
+/// lays it out again: a row or a column added, or a column taken away.
+/// A new column is titled `title`, selected to be typed over.
+pub fn change_table(
+    text: &str,
+    line: usize,
+    column: usize,
+    change: TableChange,
+    title: &str,
+) -> Result<Edit, TableRefusal> {
+    let mut table = Table::around(text, line).ok_or(TableRefusal::NoTable)?;
+    let row = line - table.first;
+    let row_text = text.split('\n').nth(line).unwrap_or("");
+    let columns = table.columns();
+    let cell = cell_of(row_text, column).min(columns.saturating_sub(1));
+    for r in &mut table.rows {
+        r.resize(columns, String::new());
+    }
+    table.aligns.resize(columns, Align::None);
+    let (to_row, to_cell, select) = match change {
+        TableChange::InsertRow => {
+            let at = (row + 1).max(2);
+            table.rows.insert(at, vec![String::new(); columns]);
+            (at, 0, false)
+        }
+        TableChange::InsertColumn => {
+            let at = cell + 1;
+            for (k, r) in table.rows.iter_mut().enumerate() {
+                let new = match k {
+                    0 => title.to_owned(),
+                    1 => "---".to_owned(),
+                    _ => String::new(),
+                };
+                r.insert(at, new);
+            }
+            table.aligns.insert(at, Align::None);
+            (0, at, true)
+        }
+        TableChange::DeleteColumn => {
+            if columns < 2 {
+                return Err(TableRefusal::LastColumn);
+            }
+            for r in &mut table.rows {
+                r.remove(cell);
+            }
+            table.aligns.remove(cell);
+            (row, cell.min(columns - 2), false)
+        }
+    };
+    let out = table.layout();
+    let mut edit = rewrite_lines(text, table.first, table.last, &out);
+    let before: usize = out[..to_row].iter().map(|l| l.chars().count() + 1).sum();
+    let span = cell_span(&out[to_row], to_cell);
+    let at = edit.range.start + before;
+    edit.select = if select {
+        at + span.start..at + span.end
+    } else {
+        at + span.start..at + span.start
+    };
+    Ok(edit)
 }
 
 /// The anchor GitHub gives a title.
@@ -618,6 +783,27 @@ impl Workbench {
             CommandId::MarkdownTaskList => prefix(&text, sel, Prefix::Task),
             CommandId::MarkdownQuote => prefix(&text, sel, Prefix::Quote),
             CommandId::MarkdownTableOfContents => toc_edit(&text, s.head),
+            CommandId::MarkdownTableInsertRow
+            | CommandId::MarkdownTableInsertColumn
+            | CommandId::MarkdownTableDeleteColumn => {
+                let (line, column) = d.buffer.caret_position();
+                let change = match command {
+                    CommandId::MarkdownTableInsertRow => TableChange::InsertRow,
+                    CommandId::MarkdownTableInsertColumn => TableChange::InsertColumn,
+                    _ => TableChange::DeleteColumn,
+                };
+                match change_table(&text, line, column, change, t.md_column) {
+                    Ok(edit) => edit,
+                    Err(refusal) => {
+                        let why = match refusal {
+                            TableRefusal::NoTable => t.markdown_table_nothing,
+                            TableRefusal::LastColumn => t.table_last_column,
+                        };
+                        self.say(Level::Info, why.to_owned());
+                        return;
+                    }
+                }
+            }
             CommandId::MarkdownTable => {
                 let (line, _) = d.buffer.caret_position();
                 match table_at(&text, line) {
@@ -659,6 +845,11 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
     if !wb.settings.editor.markdown_toolbar {
         return;
     }
+    // The tools of a table, when the caret is in one.
+    let in_table = wb.active_document().is_some_and(|d| {
+        let (line, _) = d.buffer.caret_position();
+        is_row(&d.buffer.rope().line(line))
+    });
     let mut chosen = None;
     Frame::new()
         .fill(mix(colors.background, colors.surface, 0.5))
@@ -701,6 +892,18 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
                     s(crate::icons::LIST_TREE),
                     CommandId::MarkdownTableOfContents,
                 );
+                // Last, so that nothing moves when they come and go.
+                if in_table {
+                    ui.separator();
+                    let m = |x: &str| RichText::new(x).size(12.0).monospace().color(colors.text);
+                    b(ui, m("+\u{2015}"), CommandId::MarkdownTableInsertRow);
+                    b(ui, m("+\u{2502}"), CommandId::MarkdownTableInsertColumn);
+                    b(
+                        ui,
+                        m("\u{2212}\u{2502}"),
+                        CommandId::MarkdownTableDeleteColumn,
+                    );
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(egui::Button::new(RichText::new(t.md_preview).size(12.0)).frame(false))
@@ -820,6 +1023,41 @@ mod tests {
         // A bar written in a cell stays.
         let (_, _, rows) = table_at("| a \\| b | c |\n|-|-|", 0).unwrap();
         assert_eq!(rows[0], "| a \\| b | c   |");
+    }
+
+    #[test]
+    fn rows_and_columns_are_added_and_taken_away() {
+        let t = "Avant\n| Nom | Ville |\n|-|-:|\n| Nora Petit | Lyon |\nAprès";
+        // A row under the caret's, the caret in its first cell.
+        let e = change_table(t, 3, 4, TableChange::InsertRow, "Colonne").unwrap();
+        assert_eq!(
+            run(t, e),
+            "Avant\n| Nom        | Ville |\n| ---------- | ----: |\n| Nora Petit |  Lyon |\n| |           |       |\nAprès"
+        );
+        // From the head, the row goes under the line under it.
+        let e = change_table(t, 1, 2, TableChange::InsertRow, "Colonne").unwrap();
+        assert!(run(t, e).contains("----: |\n| |           |       |\n| Nora"));
+        // A column after the caret's, its title selected.
+        let e = change_table(t, 3, 4, TableChange::InsertColumn, "Colonne").unwrap();
+        assert_eq!(
+            run(t, e),
+            "Avant\n| Nom        | [Colonne] | Ville |\n| ---------- | ------- | ----: |\n| Nora Petit |         |  Lyon |\nAprès"
+        );
+        // The caret's column taken away, its alignment with it.
+        let e = change_table(t, 3, 4, TableChange::DeleteColumn, "Colonne").unwrap();
+        assert_eq!(run(t, e), "Avant\n| Ville |\n| ----: |\n|  |Lyon |\nAprès");
+        let one = "| Ville |\n| --- |";
+        assert_eq!(
+            change_table(one, 0, 3, TableChange::DeleteColumn, "C").unwrap_err(),
+            TableRefusal::LastColumn
+        );
+        assert_eq!(
+            change_table(t, 0, 0, TableChange::InsertRow, "C").unwrap_err(),
+            TableRefusal::NoTable
+        );
+        // A bar written in a cell is no bar between cells.
+        assert_eq!(cell_of("| a \\| b | c |", 9), 0);
+        assert_eq!(cell_of("| a \\| b | c |", 11), 1);
     }
 
     #[test]

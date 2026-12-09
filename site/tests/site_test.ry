@@ -1616,3 +1616,9 @@ test "the Markdown table from a CSV is in the news, in three languages"
   assert(client.get("/en/").body.contains("From CSV to a Markdown table") "English")
   assert(client.get("/es/").body.contains("Del CSV a la tabla Markdown") "Spanish")
 end
+
+test "the rows and columns of a table are in the news, in three languages"
+  assert(client.get("/").body.contains("Un tableau qui grandit") "French")
+  assert(client.get("/en/").body.contains("A table that grows") "English")
+  assert(client.get("/es/").body.contains("Una tabla que crece") "Spanish")
+end

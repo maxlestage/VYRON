@@ -10031,3 +10031,57 @@ fn csv_rows_become_a_markdown_table_and_back() {
     assert!(said.contains("No Markdown table"), "{said}");
     assert_eq!(text(&h), csv);
 }
+
+#[test]
+fn a_markdown_table_gets_rows_and_columns() {
+    let dir = temp("markdown-table-edit");
+    let file = dir.join("clients.md");
+    let start = "Clients :\n\n| Nom | Ville |\n| --- | --- |\n| Nora Petit | Lyon |\n";
+    std::fs::write(&file, start).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The caret in « Nora Petit »: a row under it, the caret in it.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(4, 4);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownTableInsertRow);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "Clients :\n\n| Nom        | Ville |\n| ---------- | ----- |\n| Nora Petit | Lyon  |\n|            |       |\n"
+    );
+    h.event(egui::Event::Text("Léa".into()));
+    h.run();
+    assert!(text(&h).contains("\n| Léa  "), "{}", text(&h));
+    // A column after the first, its title typed over; the table laid out
+    // again.
+    h.state_mut().run(CommandId::MarkdownTableInsertColumn);
+    h.run();
+    h.event(egui::Event::Text("E-mail".into()));
+    h.run();
+    assert_eq!(
+        text(&h),
+        "Clients :\n\n| Nom        | E-mail | Ville |\n| ---------- | ------ | ----- |\n| Nora Petit |        | Lyon  |\n| Léa        |        |       |\n"
+    );
+    // The caret in « Ville »: that column goes.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(2, 25);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownTableDeleteColumn);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "Clients :\n\n| Nom        | E-mail |\n| ---------- | ------ |\n| Nora Petit |        |\n| Léa        |        |\n"
+    );
+    // Out of the table: said so.
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(0, false);
+    h.state_mut().run(CommandId::MarkdownTableInsertColumn);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No Markdown table"), "{said}");
+}

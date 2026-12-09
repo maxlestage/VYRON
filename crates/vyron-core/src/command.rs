@@ -672,6 +672,12 @@ pub enum CommandId {
     MarkdownQuote,
     /// Lays the table at the caret out in columns, or inserts a table to fill in.
     MarkdownTable,
+    /// Adds a row with empty cells to the Markdown table, under the caret's.
+    MarkdownTableInsertRow,
+    /// Adds a column to the Markdown table, after the caret's.
+    MarkdownTableInsertColumn,
+    /// Takes the caret's column out of the Markdown table.
+    MarkdownTableDeleteColumn,
     /// Inserts a table of contents linking the titles, or updates the one there is.
     MarkdownTableOfContents,
     /// Reads the file again in the encoding chosen.
@@ -707,7 +713,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 315] = [
+    pub const ALL: [CommandId; 318] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -1013,6 +1019,9 @@ impl CommandId {
         CommandId::MarkdownTaskList,
         CommandId::MarkdownQuote,
         CommandId::MarkdownTable,
+        CommandId::MarkdownTableInsertRow,
+        CommandId::MarkdownTableInsertColumn,
+        CommandId::MarkdownTableDeleteColumn,
         CommandId::MarkdownTableOfContents,
         CommandId::ReopenWithEncoding,
         CommandId::SaveWithEncoding,
@@ -1348,6 +1357,9 @@ impl CommandId {
             CommandId::MarkdownTaskList => "markdown.task_list",
             CommandId::MarkdownQuote => "markdown.quote",
             CommandId::MarkdownTable => "markdown.table",
+            CommandId::MarkdownTableInsertRow => "markdown.table_insert_row",
+            CommandId::MarkdownTableInsertColumn => "markdown.table_insert_column",
+            CommandId::MarkdownTableDeleteColumn => "markdown.table_delete_column",
             CommandId::MarkdownTableOfContents => "markdown.toc",
             CommandId::ReopenWithEncoding => "files.reopen_with_encoding",
             CommandId::SaveWithEncoding => "files.save_with_encoding",
