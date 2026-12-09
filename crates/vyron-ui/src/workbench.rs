@@ -2137,6 +2137,23 @@ impl Workbench {
                 }
             }
             CommandId::SplitIntoLines => self.split_into_lines(),
+            CommandId::SortLinesByColumn => {
+                let t = self.strings();
+                if let Some(d) = self.active_document_mut() {
+                    let read_only = d.buffer.is_read_only();
+                    let moved = d.buffer.sort_by_column();
+                    d.view.scroll_to_caret = true;
+                    if !moved && !read_only {
+                        self.say(Level::Info, t.sort_column_same.to_owned());
+                    }
+                }
+            }
+            CommandId::NumberLines => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.number_lines();
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::SwapCase => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.swap_case();

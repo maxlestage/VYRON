@@ -1598,3 +1598,9 @@ test "copying the path and the line is in the news, in three languages"
   assert(client.get("/en/").body.contains("The path and the line") "English")
   assert(client.get("/es/").body.contains("La ruta y la línea") "Spanish")
 end
+
+test "sorting a CSV by column is in the news, in three languages"
+  assert(client.get("/").body.contains("Trier un CSV par colonne") "French")
+  assert(client.get("/en/").body.contains("Sort a CSV by column") "English")
+  assert(client.get("/es/").body.contains("Ordenar un CSV por columna") "Spanish")
+end

@@ -963,6 +963,48 @@ impl Buffer {
         self.rewrite_and_select(first, last, &out);
     }
 
+    /// Sorts the rows of a table by the column of the caret: numbers by
+    /// their value, words without minding their case. With nothing
+    /// selected, the first row of a CSV or TSV is its header and stays on
+    /// top. Rows already in that order are sorted the other way. Returns
+    /// whether they moved.
+    fn sort_by_column_one(&mut self) -> bool {
+        use crate::columns::{Separator, field, field_at, separator};
+        let whole = self.selection.is_empty() && self.batch.is_none();
+        let (mut first, last) = self.lines_to_rework();
+        let rows: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let sep = separator(&rows);
+        let (line, column) = self.position_of(self.selection.head);
+        let k = field_at(&self.rope.line(line), sep, column);
+        let mut rows = rows;
+        if whole && matches!(sep, Separator::Char(_)) && rows.len() > 1 {
+            rows.remove(0);
+            first += 1;
+        }
+        let key = |r: &String| field(r, sep, k);
+        let mut out = rows.clone();
+        out.sort_by(|a, b| natural_order(&key(a), &key(b)));
+        if out == rows {
+            out.sort_by(|a, b| natural_order(&key(b), &key(a)));
+        }
+        if out == rows {
+            return false;
+        }
+        self.rewrite_and_select(first, last, &out);
+        true
+    }
+
+    /// Numbers the lines: `1. `, `2. `… after their indentation, or again
+    /// when they are numbered already.
+    fn number_lines_one(&mut self) {
+        let (first, last) = self.lines_to_rework();
+        let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let out = crate::columns::numbered(&lines);
+        if out != lines {
+            self.rewrite_and_select(first, last, &out);
+        }
+    }
+
     /// The lines, shortest first (or last); lines as long keep their order.
     fn sort_lines_by_length_one(&mut self, descending: bool) {
         let (first, last) = self.lines_to_rework();
@@ -2583,6 +2625,26 @@ impl Buffer {
         self.each(true, |b, _| b.sort_lines_one(descending));
     }
 
+    /// Sorts the rows of a table by the column of the caret, in the
+    /// selection or everywhere; again, the other way. Returns whether the
+    /// rows moved.
+    pub fn sort_by_column(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let mut moved = false;
+        self.each(true, |b, _| moved |= b.sort_by_column_one());
+        moved
+    }
+
+    /// Numbers the selected lines, or every line, `1. `, `2. `…
+    pub fn number_lines(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(true, |b, _| b.number_lines_one());
+    }
+
     /// Sorts the lines by their length, in the selection or everywhere.
     pub fn sort_lines_by_length(&mut self, descending: bool) {
         if self.refuse() {
@@ -3811,6 +3873,40 @@ mod tests {
         b.select(0, 5);
         b.wrap_with_tag("section");
         assert_eq!(b.text(), "<section>\n    a\n\n    b\n</section>\nc");
+    }
+
+    #[test]
+    fn sorts_by_the_column_of_the_caret() {
+        // The caret in the age: the header stays, ages by their value.
+        let mut b = with_caret("nom,ville,âge\nNora,Lyon,34\nLéa,Paris,9|\nZoé,Nantes,120\n");
+        assert!(b.sort_by_column());
+        assert_eq!(
+            b.text(),
+            "nom,ville,âge\nLéa,Paris,9\nNora,Lyon,34\nZoé,Nantes,120\n"
+        );
+        // Again: the other way.
+        b.set_caret(b.text().find("34").unwrap(), false);
+        b.sort_by_column();
+        assert_eq!(
+            b.text(),
+            "nom,ville,âge\nZoé,Nantes,120\nNora,Lyon,34\nLéa,Paris,9\n"
+        );
+        // By the town, in a selection of rows lined up with spaces: the
+        // caret at the end of the selection, in the second column.
+        let mut b = with_caret("Nora  Lyon\nLéa   Paris\nZoé   Annecy|");
+        let all = b.text().chars().count();
+        b.select(0, all);
+        b.sort_by_column();
+        assert_eq!(b.text(), "Zoé   Annecy\nNora  Lyon\nLéa   Paris");
+    }
+
+    #[test]
+    fn numbers_lines() {
+        let mut b = with_caret("Lait\nPain|\n");
+        b.number_lines();
+        assert_eq!(b.text(), "1. Lait\n2. Pain\n");
+        b.undo();
+        assert_eq!(b.text(), "Lait\nPain\n");
     }
 
     #[test]

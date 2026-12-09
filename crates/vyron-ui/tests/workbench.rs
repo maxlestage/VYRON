@@ -9890,3 +9890,62 @@ fn the_selection_grows_over_an_element() {
         ]
     );
 }
+
+#[test]
+fn rows_are_sorted_by_a_column_and_lines_numbered() {
+    let dir = temp("sort-column");
+    let file = dir.join("clients.csv");
+    std::fs::write(
+        &file,
+        "nom,ville,commandes\nNora,Lyon,12\nLéa,Paris,3\nZoé,Annecy,40\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The caret in the orders of Nora: by their number, the header on top.
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::End);
+    h.run();
+    h.state_mut().run(CommandId::SortLinesByColumn);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "nom,ville,commandes\nLéa,Paris,3\nNora,Lyon,12\nZoé,Annecy,40\n"
+    );
+    // The town, from the menu: Edit, Transform.
+    h.key_press(Key::ArrowDown);
+    h.key_press(Key::Home);
+    h.key_press(Key::ArrowRight);
+    h.key_press(Key::ArrowRight);
+    h.key_press(Key::ArrowRight);
+    h.key_press(Key::ArrowRight);
+    h.key_press(Key::ArrowRight);
+    h.key_press(Key::ArrowRight);
+    h.run();
+    h.state_mut().run(CommandId::SortLinesByColumn);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "nom,ville,commandes\nZoé,Annecy,40\nNora,Lyon,12\nLéa,Paris,3\n"
+    );
+    // One value only: said so.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(egui::Event::Paste("a,1\nb,1".into()));
+    h.run();
+    h.state_mut().run(CommandId::SortLinesByColumn);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("same value"), "{said}");
+    // Numbered, then numbered again.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(egui::Event::Paste("Lait\nPain\n3. Œufs".into()));
+    h.run();
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::NumberLines);
+    h.run();
+    assert_eq!(text(&h), "1. Lait\n2. Pain\n3. Œufs");
+}

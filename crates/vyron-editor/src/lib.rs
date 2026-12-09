@@ -9,6 +9,7 @@
 //! replaces many ranges in one step, for search and replace.
 
 pub mod buffer;
+pub mod columns;
 pub mod grow;
 pub mod lists;
 pub mod rope;

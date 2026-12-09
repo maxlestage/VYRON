@@ -233,8 +233,13 @@ pub enum CommandId {
     RemoveBlankLines,
     /// Sorts the lines, shortest first, in the selection or everywhere.
     SortLinesByLength,
+    /// Sorts the rows of a CSV, a TSV or columns lined up with spaces by the
+    /// column of the caret; again, the other way.
+    SortLinesByColumn,
     /// Puts the lines in the reverse order, in the selection or everywhere.
     ReverseLines,
+    /// Numbers the selected lines, or numbers them again.
+    NumberLines,
     /// Puts the selected lines, or all lines, in a random order.
     ShuffleLines,
     /// Join the selected lines, or the line of the caret with the next.
@@ -693,7 +698,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 309] = [
+    pub const ALL: [CommandId; 311] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -798,7 +803,9 @@ impl CommandId {
         CommandId::UniqueLines,
         CommandId::RemoveBlankLines,
         CommandId::SortLinesByLength,
+        CommandId::SortLinesByColumn,
         CommandId::ReverseLines,
+        CommandId::NumberLines,
         CommandId::ShuffleLines,
         CommandId::JoinLines,
         CommandId::SplitIntoLines,
@@ -1127,7 +1134,9 @@ impl CommandId {
             CommandId::UniqueLines => "edit.unique_lines",
             CommandId::RemoveBlankLines => "edit.remove_blank_lines",
             CommandId::SortLinesByLength => "edit.sort_lines_by_length",
+            CommandId::SortLinesByColumn => "edit.sort_lines_by_column",
             CommandId::ReverseLines => "edit.reverse_lines",
+            CommandId::NumberLines => "edit.number_lines",
             CommandId::ShuffleLines => "edit.shuffle_lines",
             CommandId::JoinLines => "edit.join_lines",
             CommandId::SplitIntoLines => "edit.split_into_lines",

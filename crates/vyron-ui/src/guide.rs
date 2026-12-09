@@ -85,6 +85,8 @@ const TOPICS: &[Topic] = &[
             C::AlignLines,
             C::KeepMatchingLines,
             C::SortLinesAscending,
+            C::SortLinesByColumn,
+            C::NumberLines,
             C::JoinLines,
             C::SplitIntoLines,
             C::ShuffleLines,
