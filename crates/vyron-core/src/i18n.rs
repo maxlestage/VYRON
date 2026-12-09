@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 307],
+    pub commands: [&'static str; 309],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5424,6 +5424,10 @@ pub struct Strings {
     pub tag_wrapped: &'static str,
     /// Remove Tag or Go to Matching Tag found no element.
     pub tag_nothing: &'static str,
+    /// A path was copied; {} is what was copied.
+    pub path_copied: &'static str,
+    /// Copy Path: the file was never saved.
+    pub path_none: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -5909,6 +5913,8 @@ pub static FR: Strings = Strings {
         "Coller depuis l'historique",
         "Copier avec les couleurs",
         "Copier en bloc de code Markdown",
+        "Copier le chemin relatif",
+        "Copier le chemin et la ligne",
         "Enregistrer une macro",
         "Rejouer la macro",
         "Retirer les espaces de fin de ligne",
@@ -8877,6 +8883,8 @@ Alt+Maj+glisser : sélection en colonne
     brackets_nothing: "Aucune parenthèse, crochet, accolade ni guillemet autour du curseur.",
     tag_wrapped: "Tapez le nom de la balise : l'ouvrante et la fermante changent ensemble.",
     tag_nothing: "Aucune balise appariée autour du curseur.",
+    path_copied: "Copié : {}",
+    path_none: "Ce fichier n'est pas encore enregistré : il n'a pas de chemin.",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -9174,6 +9182,8 @@ pub static EN: Strings = Strings {
         "Paste from History",
         "Copy with Colors",
         "Copy as Markdown Code Block",
+        "Copy Relative Path",
+        "Copy Path and Line",
         "Record Macro",
         "Play Macro",
         "Trim Trailing Whitespace",
@@ -12142,6 +12152,8 @@ Escape: back to one caret",
     brackets_nothing: "No bracket, brace or quote around the caret.",
     tag_wrapped: "Type the name of the tag: the opening and the closing one change together.",
     tag_nothing: "No pair of tags around the caret.",
+    path_copied: "Copied: {}",
+    path_none: "This file is not saved yet: it has no path.",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -12439,6 +12451,8 @@ pub static ES: Strings = Strings {
         "Pegar desde el historial",
         "Copiar con los colores",
         "Copiar como bloque de código Markdown",
+        "Copiar la ruta relativa",
+        "Copiar la ruta y la línea",
         "Grabar una macro",
         "Reproducir la macro",
         "Quitar espacios al final de línea",
@@ -15407,6 +15421,8 @@ Esc: volver a un solo cursor",
     brackets_nothing: "Ningún paréntesis, corchete, llave ni comilla alrededor del cursor.",
     tag_wrapped: "Escribe el nombre de la etiqueta: la de apertura y la de cierre cambian juntas.",
     tag_nothing: "Ningún par de etiquetas alrededor del cursor.",
+    path_copied: "Copiado: {}",
+    path_none: "Este archivo aún no está guardado: no tiene ruta.",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

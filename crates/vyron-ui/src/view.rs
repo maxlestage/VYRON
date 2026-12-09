@@ -348,6 +348,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::ToggleAutoSave,
             CommandId::RevertFile,
             CommandId::ShowTimeline,
+            CommandId::CopyRelativePath,
+            CommandId::CopyPathAndLine,
         ] {
             item(ui, wb, t, c);
         }

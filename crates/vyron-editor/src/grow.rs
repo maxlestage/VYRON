@@ -1,6 +1,7 @@
 //! A selection that grows by steps that make sense in code: the word, the
 //! inside of a string, the string with its quotes, the inside of brackets,
-//! the brackets with it, the line, the lines, the whole text.
+//! the brackets with it, the inside of an element of markup, the element
+//! with its tags, the line, the lines, the whole text.
 
 use std::ops::Range;
 
@@ -149,6 +150,97 @@ pub fn enclosing(text: &[char], range: Range<usize>) -> Option<Range<usize>> {
         .min_by_key(Range::len)
 }
 
+/// The elements of HTML and XML that never close.
+const VOID: [&str; 14] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
+
+/// Whether `text` holds `word` at `at`.
+fn holds(text: &[char], at: usize, word: &str) -> bool {
+    word.chars()
+        .enumerate()
+        .all(|(k, c)| text.get(at + k).map(char::to_ascii_lowercase) == Some(c))
+}
+
+/// The elements of markup around `range`, the closest first: their inside,
+/// and with their tags. Comments, tags closed by `/>`, the elements that
+/// never close and the text of scripts and styles are left out.
+fn elements(text: &[char], range: &Range<usize>, out: &mut Vec<Range<usize>>) {
+    if !text.windows(2).any(|w| w == ['<', '/']) {
+        return;
+    }
+    let name_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | '_' | ':' | '.');
+    let mut open: Vec<(String, usize, usize)> = Vec::new();
+    let mut i = 0;
+    while i < text.len() {
+        if text[i] != '<' {
+            i += 1;
+            continue;
+        }
+        if holds(text, i, "<!--") {
+            i += 4;
+            while i < text.len() && !holds(text, i, "-->") {
+                i += 1;
+            }
+            continue;
+        }
+        let closing = text.get(i + 1) == Some(&'/');
+        let start = i + 1 + usize::from(closing);
+        let mut end = start;
+        while end < text.len() && name_char(text[end]) {
+            end += 1;
+        }
+        if end == start || !text[start].is_alphabetic() {
+            i += 1;
+            continue;
+        }
+        // The `>` that ends the tag, past quoted values.
+        let mut j = end;
+        let mut quote = None;
+        while j < text.len() {
+            match (quote, text[j]) {
+                (None, '"' | '\'') => quote = Some(text[j]),
+                (Some(q), c) if c == q => quote = None,
+                (None, '>') => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        if j >= text.len() {
+            return;
+        }
+        let name: String = text[start..end]
+            .iter()
+            .collect::<String>()
+            .to_ascii_lowercase();
+        if closing {
+            if let Some(k) = open.iter().rposition(|(n, _, _)| *n == name) {
+                let (_, from, inside) = open[k].clone();
+                open.truncate(k);
+                if from <= range.start && range.end <= j + 1 {
+                    out.push(inside..i);
+                    out.push(from..j + 1);
+                }
+            }
+        } else if text[j - 1] != '/' && !VOID.contains(&name.as_str()) {
+            if name == "script" || name == "style" {
+                // Their text is not markup: on to their closing tag.
+                let close = format!("</{name}");
+                let mut k = j + 1;
+                while k < text.len() && !holds(text, k, &close) {
+                    k += 1;
+                }
+                open.push((name, i, j + 1));
+                i = k;
+                continue;
+            }
+            open.push((name, i, j + 1));
+        }
+        i = j + 1;
+    }
+}
+
 /// The selection after `range`, one step larger; None when it is the
 /// whole text.
 pub fn grow(text: &[char], range: Range<usize>) -> Option<Range<usize>> {
@@ -159,6 +251,7 @@ pub fn grow(text: &[char], range: Range<usize>) -> Option<Range<usize>> {
     }
     strings(text, &range, &mut candidates);
     brackets(text, &range, &mut candidates);
+    elements(text, &range, &mut candidates);
     // The inside of brackets, trimmed of the spaces and new lines around it.
     let trimmed: Vec<Range<usize>> = candidates
         .iter()
@@ -252,5 +345,29 @@ mod tests {
         let chars: Vec<char> = "ab".chars().collect();
         assert_eq!(grow(&chars, 0..2), None);
         assert_eq!(grow(&[], 0..0), None);
+    }
+
+    #[test]
+    fn the_inside_of_an_element_then_the_element() {
+        let text = "<ul>\n  <li class=\"a\"><b>Nora</b> Petit<br></li>\n</ul>";
+        let at = text.find("Nora").unwrap() + 1;
+        assert_eq!(
+            steps(text, at, 5),
+            [
+                "Nora",
+                "<b>Nora</b>",
+                "<b>Nora</b> Petit<br>",
+                "<li class=\"a\"><b>Nora</b> Petit<br></li>",
+                "  <li class=\"a\"><b>Nora</b> Petit<br></li>",
+            ]
+        );
+        // Comments and scripts are not markup; code without closing tags
+        // grows as before.
+        let text = "<p><!-- <b> --><script>if (a<b) go()</script>Nora</p>";
+        let at = text.find("Nora").unwrap() + 1;
+        assert_eq!(steps(text, at, 2)[1], &text[3..text.len() - 4]);
+        let text = "let v: Vec<String> = f(<T>a);";
+        let at = text.find('a').unwrap();
+        assert_eq!(steps(text, at, 2), ["a", "<T>a"]);
     }
 }

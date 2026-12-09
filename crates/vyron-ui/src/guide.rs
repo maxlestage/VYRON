@@ -70,6 +70,8 @@ const TOPICS: &[Topic] = &[
             C::ToggleSpellCheck,
             C::CopyWithColors,
             C::CopyAsMarkdown,
+            C::CopyRelativePath,
+            C::CopyPathAndLine,
             C::InsertValue,
             C::Calculate,
             C::SumSelection,

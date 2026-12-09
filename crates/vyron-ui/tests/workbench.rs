@@ -9823,3 +9823,70 @@ fn a_tag_is_removed_and_its_partner_reached() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("No pair of tags"), "{said}");
 }
+
+#[test]
+fn the_path_is_copied_with_its_lines() {
+    let dir = temp("copy-path-line");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let file = dir.join("src").join("main.rs");
+    std::fs::write(&file, "fn main() {\n    let a = 1;\n    let b = 2;\n}\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let copied = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().clipboard.items().next().unwrap().to_owned()
+    };
+    h.state_mut().run(CommandId::CopyRelativePath);
+    h.run();
+    assert_eq!(copied(&h), "src/main.rs");
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.state_mut().run(CommandId::CopyPathAndLine);
+    h.run();
+    assert_eq!(copied(&h), "src/main.rs:2");
+    // Two lines selected down to the start of the next one (Home twice:
+    // past the indentation, to the start of the line).
+    h.key_press(Key::Home);
+    h.key_press(Key::Home);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    h.key_press_modifiers(Modifiers::SHIFT, Key::ArrowDown);
+    h.run();
+    h.state_mut().run(CommandId::CopyPathAndLine);
+    h.run();
+    assert_eq!(copied(&h), "src/main.rs:2-3");
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("Copied: src/main.rs:2-3"), "{said}");
+}
+
+#[test]
+fn the_selection_grows_over_an_element() {
+    let dir = temp("grow-element");
+    let file = dir.join("index.html");
+    std::fs::write(&file, "<p>Bonjour <b>Nora</b> Petit</p>\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let selected = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.selected_text()
+    };
+    for _ in 0..16 {
+        h.key_press(Key::ArrowRight);
+    }
+    h.run();
+    let mut steps = Vec::new();
+    for _ in 0..4 {
+        h.state_mut().run(CommandId::ExpandSelection);
+        h.run();
+        steps.push(selected(&h));
+    }
+    assert_eq!(
+        steps,
+        [
+            "Nora",
+            "<b>Nora</b>",
+            "Bonjour <b>Nora</b> Petit",
+            "<p>Bonjour <b>Nora</b> Petit</p>"
+        ]
+    );
+}

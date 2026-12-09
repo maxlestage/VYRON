@@ -1797,6 +1797,8 @@ impl Workbench {
             CommandId::WrapWithTag => self.wrap_with_tag(),
             CommandId::RemoveTag => self.remove_tag(),
             CommandId::GoToMatchingTag => self.go_to_matching_tag(),
+            CommandId::CopyRelativePath => self.copy_path(false),
+            CommandId::CopyPathAndLine => self.copy_path(true),
             CommandId::AlignLines => self.align_lines(),
             CommandId::ToggleValue => self.toggle_value(),
             CommandId::ConvertNumberBase => self.convert_number_base(),

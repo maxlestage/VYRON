@@ -186,7 +186,7 @@ fn problem_text(t: &Strings, problem: &NameProblem, root: Option<&Path>) -> Stri
 }
 
 /// A path as the user knows it: from the folder of the project.
-fn shown(path: &Path, root: Option<&Path>) -> String {
+pub(crate) fn shown(path: &Path, root: Option<&Path>) -> String {
     root.and_then(|r| path.strip_prefix(r).ok())
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(path)
@@ -195,7 +195,7 @@ fn shown(path: &Path, root: Option<&Path>) -> String {
 }
 
 impl Workbench {
-    fn root(&self) -> Option<PathBuf> {
+    pub(crate) fn root(&self) -> Option<PathBuf> {
         self.tree.as_ref().map(|t| t.root().to_path_buf())
     }
 
@@ -577,5 +577,47 @@ fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
         if yes {
             wb.trash(path);
         }
+    }
+}
+
+/// A path with its lines, counted from 1, as people write them:
+/// `src/main.rs:12`, or `src/main.rs:12-18` for several.
+pub(crate) fn with_lines(path: &str, first: usize, last: usize) -> String {
+    if last > first {
+        format!("{path}:{first}-{last}")
+    } else {
+        format!("{path}:{first}")
+    }
+}
+
+impl Workbench {
+    /// Copies the path of the active file from the folder of the project;
+    /// with `lines`, the line of the caret or those of the selection too.
+    pub(crate) fn copy_path(&mut self, lines: bool) {
+        let t = self.strings();
+        let root = self.root();
+        let Some(d) = self.active_document() else {
+            return;
+        };
+        let Some(path) = d.path.clone() else {
+            self.say(Level::Info, t.path_none.to_owned());
+            return;
+        };
+        let mut text = shown(&path, root.as_deref()).replace('\\', "/");
+        if lines {
+            let r = d.buffer.selection().range();
+            let (first, _) = d.buffer.position_of(r.start);
+            let (mut last, column) = d.buffer.position_of(r.end);
+            // Lines selected down to the start of the next one: not that one.
+            if last > first && column == 0 {
+                last -= 1;
+            }
+            text = with_lines(&text, first + 1, last + 1);
+        }
+        if let Some(ctx) = self.repaint.get() {
+            ctx.copy_text(text.clone());
+        }
+        self.clipboard.push(&text);
+        self.say(Level::Info, fill(t.path_copied, &[&text]));
     }
 }

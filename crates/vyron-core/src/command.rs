@@ -262,6 +262,11 @@ pub enum CommandId {
     CopyWithColors,
     /// Copies the selection, or the line of the caret, as a Markdown block of code.
     CopyAsMarkdown,
+    /// Copies the path of the file from the folder of the project.
+    CopyRelativePath,
+    /// Copies the path of the file with the line of the caret, or the lines of
+    /// the selection: src/main.rs:12-18.
+    CopyPathAndLine,
     /// Start or stop recording the keys typed in the editor.
     ToggleMacroRecording,
     /// Play the keys recorded again.
@@ -688,7 +693,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 307] = [
+    pub const ALL: [CommandId; 309] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -807,6 +812,8 @@ impl CommandId {
         CommandId::PasteFromHistory,
         CommandId::CopyWithColors,
         CommandId::CopyAsMarkdown,
+        CommandId::CopyRelativePath,
+        CommandId::CopyPathAndLine,
         CommandId::ToggleMacroRecording,
         CommandId::PlayMacro,
         CommandId::TrimTrailingWhitespace,
@@ -1134,6 +1141,8 @@ impl CommandId {
             CommandId::PasteFromHistory => "edit.paste_from_history",
             CommandId::CopyWithColors => "edit.copy_with_colors",
             CommandId::CopyAsMarkdown => "edit.copy_as_markdown",
+            CommandId::CopyRelativePath => "edit.copy_relative_path",
+            CommandId::CopyPathAndLine => "edit.copy_path_and_line",
             CommandId::ToggleMacroRecording => "edit.toggle_macro_recording",
             CommandId::PlayMacro => "edit.play_macro",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
