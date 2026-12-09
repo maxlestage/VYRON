@@ -1628,3 +1628,9 @@ test "Tab in a table is in the news, in three languages"
   assert(client.get("/en/").body.contains("Tab in a table") "English")
   assert(client.get("/es/").body.contains("Tab en una tabla") "Spanish")
 end
+
+test "aligning and moving a column is in the news, in three languages"
+  assert(client.get("/").body.contains("Des colonnes à leur place") "French")
+  assert(client.get("/en/").body.contains("Columns in their place") "English")
+  assert(client.get("/es/").body.contains("Columnas en su sitio") "Spanish")
+end

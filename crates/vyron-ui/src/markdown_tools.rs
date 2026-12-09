@@ -471,6 +471,13 @@ pub enum TableChange {
     InsertColumn,
     /// The caret's column taken away.
     DeleteColumn,
+    /// The caret's column aligned the next way: as written, on the left,
+    /// in the center, on the right, and again.
+    AlignColumn,
+    /// The caret's column moved one place to the left.
+    MoveColumnLeft,
+    /// The caret's column moved one place to the right.
+    MoveColumnRight,
 }
 
 /// Why a table could not be changed.
@@ -480,6 +487,8 @@ pub enum TableRefusal {
     NoTable,
     /// The table has one column only.
     LastColumn,
+    /// The column is at the edge it would move past.
+    Edge,
 }
 
 /// The cell of a row the character `column` is in: the number of bars
@@ -573,6 +582,28 @@ pub fn change_table(
             }
             table.aligns.remove(cell);
             (row, cell.min(columns - 2), false)
+        }
+        TableChange::AlignColumn => {
+            table.aligns[cell] = match table.aligns[cell] {
+                Align::None => Align::Left,
+                Align::Left => Align::Center,
+                Align::Center => Align::Right,
+                Align::Right => Align::None,
+            };
+            (row, cell, false)
+        }
+        TableChange::MoveColumnLeft | TableChange::MoveColumnRight => {
+            let to = if change == TableChange::MoveColumnLeft {
+                cell.checked_sub(1)
+            } else {
+                Some(cell + 1).filter(|c| *c < columns)
+            };
+            let to = to.ok_or(TableRefusal::Edge)?;
+            for r in &mut table.rows {
+                r.swap(cell, to);
+            }
+            table.aligns.swap(cell, to);
+            (row, to, false)
         }
     };
     Ok(table.rewrite(text, to_row, to_cell, select))
@@ -830,11 +861,17 @@ impl Workbench {
             CommandId::MarkdownTableOfContents => toc_edit(&text, s.head),
             CommandId::MarkdownTableInsertRow
             | CommandId::MarkdownTableInsertColumn
-            | CommandId::MarkdownTableDeleteColumn => {
+            | CommandId::MarkdownTableDeleteColumn
+            | CommandId::MarkdownTableAlignColumn
+            | CommandId::MarkdownTableMoveColumnLeft
+            | CommandId::MarkdownTableMoveColumnRight => {
                 let (line, column) = d.buffer.caret_position();
                 let change = match command {
                     CommandId::MarkdownTableInsertRow => TableChange::InsertRow,
                     CommandId::MarkdownTableInsertColumn => TableChange::InsertColumn,
+                    CommandId::MarkdownTableAlignColumn => TableChange::AlignColumn,
+                    CommandId::MarkdownTableMoveColumnLeft => TableChange::MoveColumnLeft,
+                    CommandId::MarkdownTableMoveColumnRight => TableChange::MoveColumnRight,
                     _ => TableChange::DeleteColumn,
                 };
                 match change_table(&text, line, column, change, t.md_column) {
@@ -843,6 +880,7 @@ impl Workbench {
                         let why = match refusal {
                             TableRefusal::NoTable => t.markdown_table_nothing,
                             TableRefusal::LastColumn => t.table_last_column,
+                            TableRefusal::Edge => t.table_column_edge,
                         };
                         self.say(Level::Info, why.to_owned());
                         return;
@@ -1009,6 +1047,17 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
                         m("\u{2212}\u{2502}"),
                         CommandId::MarkdownTableDeleteColumn,
                     );
+                    b(ui, m("\u{2261}"), CommandId::MarkdownTableAlignColumn);
+                    b(
+                        ui,
+                        m("\u{2190}\u{2502}"),
+                        CommandId::MarkdownTableMoveColumnLeft,
+                    );
+                    b(
+                        ui,
+                        m("\u{2502}\u{2192}"),
+                        CommandId::MarkdownTableMoveColumnRight,
+                    );
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -1160,6 +1209,21 @@ mod tests {
         assert_eq!(
             change_table(t, 0, 0, TableChange::InsertRow, "C").unwrap_err(),
             TableRefusal::NoTable
+        );
+        // The column of the caret aligned in turn, then moved.
+        let e = change_table(t, 3, 4, TableChange::AlignColumn, "C").unwrap();
+        assert!(run(t, e).contains("| :--------- | ----: |"));
+        let right = "| a | b |\n| -: | - |";
+        let e = change_table(right, 0, 2, TableChange::AlignColumn, "C").unwrap();
+        assert!(run(right, e).ends_with("| --- | --- |"));
+        let e = change_table(t, 3, 4, TableChange::MoveColumnRight, "C").unwrap();
+        assert_eq!(
+            run(t, e),
+            "Avant\n| Ville | Nom        |\n| ----: | ---------- |\n|  Lyon | |Nora Petit |\nAprès"
+        );
+        assert_eq!(
+            change_table(t, 3, 4, TableChange::MoveColumnLeft, "C").unwrap_err(),
+            TableRefusal::Edge
         );
         // A bar written in a cell is no bar between cells.
         assert_eq!(cell_of("| a \\| b | c |", 9), 0);

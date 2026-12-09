@@ -1862,6 +1862,9 @@ impl Workbench {
             | CommandId::MarkdownTableInsertRow
             | CommandId::MarkdownTableInsertColumn
             | CommandId::MarkdownTableDeleteColumn
+            | CommandId::MarkdownTableAlignColumn
+            | CommandId::MarkdownTableMoveColumnLeft
+            | CommandId::MarkdownTableMoveColumnRight
             | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
