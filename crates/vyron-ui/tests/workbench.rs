@@ -9949,3 +9949,40 @@ fn rows_are_sorted_by_a_column_and_lines_numbered() {
     h.run();
     assert_eq!(text(&h), "1. Lait\n2. Pain\n3. Œufs");
 }
+
+#[test]
+fn the_columns_of_a_csv_line_up_and_close_up() {
+    let dir = temp("align-columns");
+    let file = dir.join("clients.csv");
+    std::fs::write(
+        &file,
+        "nom,ville,commandes\nNora Petit,Lyon,12\nLéa,Saint-Étienne,3\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.state_mut().run(CommandId::AlignColumns);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "nom,        ville,         commandes\nNora Petit, Lyon,          12\nLéa,        Saint-Étienne, 3\n"
+    );
+    h.state_mut().run(CommandId::ShrinkColumns);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "nom,ville,commandes\nNora Petit,Lyon,12\nLéa,Saint-Étienne,3\n"
+    );
+    // Prose has no columns: said so.
+    h.state_mut().run(CommandId::SelectAll);
+    h.event(egui::Event::Paste("Bonjour".into()));
+    h.run();
+    h.state_mut().run(CommandId::AlignColumns);
+    h.run();
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("No columns"), "{said}");
+}

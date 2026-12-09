@@ -78,6 +78,109 @@ pub fn field(row: &str, sep: Separator, k: usize) -> String {
         .unwrap_or_default()
 }
 
+/// The fields of a row, trimmed of the spaces around them (their quotes
+/// kept).
+fn cells(row: &str, sep: Separator) -> Vec<String> {
+    fields(row, sep)
+        .iter()
+        .map(|f| {
+            let s: String = row.chars().skip(f.start).take(f.len()).collect();
+            s.trim().to_owned()
+        })
+        .collect()
+}
+
+/// The indentation of the first row that is not blank.
+fn indentation(rows: &[String]) -> String {
+    rows.iter()
+        .find(|r| !r.trim().is_empty())
+        .map(|r| r.chars().take_while(|c| *c == ' ' || *c == '\t').collect())
+        .unwrap_or_default()
+}
+
+/// The rows with their columns lined up: after each separator, spaces up
+/// to the widest field of the column (two spaces between the columns of a
+/// table lined up with spaces). None when no row has two fields.
+pub fn aligned(rows: &[String]) -> Option<Vec<String>> {
+    let sep = separator(rows);
+    let table: Vec<Vec<String>> = rows.iter().map(|r| cells(r, sep)).collect();
+    if table.iter().all(|c| c.len() < 2) {
+        return None;
+    }
+    let mut widths: Vec<usize> = Vec::new();
+    for row in &table {
+        for (i, cell) in row.iter().enumerate() {
+            let n = cell.chars().count();
+            match widths.get_mut(i) {
+                Some(w) => *w = (*w).max(n),
+                None => widths.push(n),
+            }
+        }
+    }
+    let indent = indentation(rows);
+    Some(
+        rows.iter()
+            .zip(&table)
+            .map(|(row, cells)| {
+                if row.trim().is_empty() {
+                    return row.clone();
+                }
+                let mut out = indent.clone();
+                for (i, cell) in cells.iter().enumerate() {
+                    let last = i + 1 == cells.len();
+                    let pad = " ".repeat(widths[i] - cell.chars().count());
+                    match sep {
+                        Separator::Char(c) => {
+                            out.push_str(cell);
+                            if !last {
+                                out.push(c);
+                                out.push(' ');
+                                out.push_str(&pad);
+                            }
+                        }
+                        Separator::Spaces => {
+                            out.push_str(cell);
+                            if !last {
+                                out.push_str(&pad);
+                                out.push_str("  ");
+                            }
+                        }
+                    }
+                }
+                out
+            })
+            .collect(),
+    )
+}
+
+/// The rows with the spaces around their fields taken away: the
+/// separator alone between them (one space for a table lined up with
+/// spaces). None when no row has two fields.
+pub fn shrunk(rows: &[String]) -> Option<Vec<String>> {
+    let sep = separator(rows);
+    let table: Vec<Vec<String>> = rows.iter().map(|r| cells(r, sep)).collect();
+    if table.iter().all(|c| c.len() < 2) {
+        return None;
+    }
+    let indent = indentation(rows);
+    let glue = match sep {
+        Separator::Char(c) => c.to_string(),
+        Separator::Spaces => " ".to_owned(),
+    };
+    Some(
+        rows.iter()
+            .zip(&table)
+            .map(|(row, cells)| {
+                if row.trim().is_empty() {
+                    row.clone()
+                } else {
+                    format!("{indent}{}", cells.join(&glue))
+                }
+            })
+            .collect(),
+    )
+}
+
 /// The number that starts a line after its indentation, `12.` or `12)`:
 /// where it starts, the number, and the mark after it.
 fn number_of(line: &str) -> Option<(usize, u64, char, usize)> {
@@ -149,6 +252,31 @@ mod tests {
         assert_eq!(field_at(&table[0], sep, 9), 1);
         assert_eq!(field(&table[1], sep, 2), "9");
         assert_eq!(separator(&rows("a\tb;c\nd\te")), Separator::Char('\t'));
+    }
+
+    #[test]
+    fn columns_line_up_and_close_up_again() {
+        let csv = rows("client,ville,montant\n\"Petit, Nora\",Lyon,1480.50\nLéa,Paris,9");
+        let wide = aligned(&csv).unwrap();
+        assert_eq!(
+            wide,
+            [
+                "client,        ville, montant",
+                "\"Petit, Nora\", Lyon,  1480.50",
+                "Léa,           Paris, 9",
+            ]
+        );
+        // Aligned again: the same; shrunk: as it was.
+        assert_eq!(aligned(&wide).unwrap(), wide);
+        assert_eq!(shrunk(&wide).unwrap(), csv);
+        // A table lined up with spaces, indented, with a blank row.
+        let table = rows("  Nora Lyon 34\n\n  Léa Saint-Étienne 9");
+        assert_eq!(
+            aligned(&table).unwrap(),
+            ["  Nora  Lyon           34", "", "  Léa   Saint-Étienne  9"]
+        );
+        // One field a row: nothing to line up.
+        assert_eq!(aligned(&rows("Nora\nLéa")), None);
     }
 
     #[test]

@@ -219,6 +219,11 @@ pub enum CommandId {
     /// Aligns the selected lines, or the block of the caret, on their `=`, `=>`,
     /// `:=` or `:`.
     AlignLines,
+    /// Lines up the columns of a CSV, a TSV or a table, in the selection or
+    /// everywhere.
+    AlignColumns,
+    /// Takes away the spaces around the fields of a CSV, a TSV or a table.
+    ShrinkColumns,
     /// Keeps only the lines where the search of the file finds something.
     KeepMatchingLines,
     /// Removes the lines where the search of the file finds something.
@@ -698,7 +703,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 311] = [
+    pub const ALL: [CommandId; 313] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -796,6 +801,8 @@ impl CommandId {
         CommandId::ToggleValue,
         CommandId::ConvertNumberBase,
         CommandId::AlignLines,
+        CommandId::AlignColumns,
+        CommandId::ShrinkColumns,
         CommandId::KeepMatchingLines,
         CommandId::DeleteMatchingLines,
         CommandId::SortLinesAscending,
@@ -1127,6 +1134,8 @@ impl CommandId {
             CommandId::ToggleValue => "edit.toggle_value",
             CommandId::ConvertNumberBase => "edit.convert_number_base",
             CommandId::AlignLines => "edit.align",
+            CommandId::AlignColumns => "edit.align_columns",
+            CommandId::ShrinkColumns => "edit.shrink_columns",
             CommandId::KeepMatchingLines => "edit.keep_matching_lines",
             CommandId::DeleteMatchingLines => "edit.delete_matching_lines",
             CommandId::SortLinesAscending => "edit.sort_lines",

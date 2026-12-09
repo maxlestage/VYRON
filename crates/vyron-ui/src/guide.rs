@@ -83,6 +83,8 @@ const TOPICS: &[Topic] = &[
             C::ToggleValue,
             C::ConvertNumberBase,
             C::AlignLines,
+            C::AlignColumns,
+            C::ShrinkColumns,
             C::KeepMatchingLines,
             C::SortLinesAscending,
             C::SortLinesByColumn,

@@ -994,6 +994,25 @@ impl Buffer {
         true
     }
 
+    /// Lines up the columns of the rows, or closes them up again. Returns
+    /// whether there were columns.
+    fn columns_one(&mut self, align: bool) -> bool {
+        let (first, last) = self.lines_to_rework();
+        let rows: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let out = if align {
+            crate::columns::aligned(&rows)
+        } else {
+            crate::columns::shrunk(&rows)
+        };
+        let Some(out) = out else {
+            return false;
+        };
+        if out != rows {
+            self.rewrite_and_select(first, last, &out);
+        }
+        true
+    }
+
     /// Numbers the lines: `1. `, `2. `… after their indentation, or again
     /// when they are numbered already.
     fn number_lines_one(&mut self) {
@@ -2635,6 +2654,18 @@ impl Buffer {
         let mut moved = false;
         self.each(true, |b, _| moved |= b.sort_by_column_one());
         moved
+    }
+
+    /// Lines up the columns of a CSV, a TSV or a table, in the selection
+    /// or everywhere; with `align` false, closes them up again. Returns
+    /// whether there were columns.
+    pub fn columns(&mut self, align: bool) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let mut found = false;
+        self.each(true, |b, _| found |= b.columns_one(align));
+        found
     }
 
     /// Numbers the selected lines, or every line, `1. `, `2. `…

@@ -2148,6 +2148,17 @@ impl Workbench {
                     }
                 }
             }
+            CommandId::AlignColumns | CommandId::ShrinkColumns => {
+                let t = self.strings();
+                if let Some(d) = self.active_document_mut() {
+                    let read_only = d.buffer.is_read_only();
+                    let found = d.buffer.columns(command == CommandId::AlignColumns);
+                    d.view.scroll_to_caret = true;
+                    if !found && !read_only {
+                        self.say(Level::Info, t.columns_nothing.to_owned());
+                    }
+                }
+            }
             CommandId::NumberLines => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.number_lines();

@@ -1604,3 +1604,9 @@ test "sorting a CSV by column is in the news, in three languages"
   assert(client.get("/en/").body.contains("Sort a CSV by column") "English")
   assert(client.get("/es/").body.contains("Ordenar un CSV por columna") "Spanish")
 end
+
+test "aligning the columns is in the news, in three languages"
+  assert(client.get("/").body.contains("Un CSV lisible") "French")
+  assert(client.get("/en/").body.contains("A readable CSV") "English")
+  assert(client.get("/es/").body.contains("Un CSV legible") "Spanish")
+end
