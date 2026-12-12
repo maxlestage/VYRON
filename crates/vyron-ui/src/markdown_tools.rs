@@ -271,6 +271,69 @@ pub fn prefix(text: &str, sel: Range<usize>, kind: Prefix) -> Edit {
     rewrite_lines(text, first, last, &new)
 }
 
+/// Where the box of a task is on a line, in characters, and whether it is
+/// ticked: `- [ ] `, `* [x] `, `1. [ ] `… after any indentation.
+pub(crate) fn task_box(line: &str) -> Option<(usize, bool)> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut i = chars
+        .iter()
+        .take_while(|c| **c == ' ' || **c == '\t')
+        .count();
+    match chars.get(i) {
+        Some('-' | '*' | '+') => i += 1,
+        Some(c) if c.is_ascii_digit() => {
+            while chars.get(i).is_some_and(char::is_ascii_digit) {
+                i += 1;
+            }
+            if !matches!(chars.get(i), Some('.' | ')')) {
+                return None;
+            }
+            i += 1;
+        }
+        _ => return None,
+    }
+    if chars.get(i) != Some(&' ') || chars.get(i + 1) != Some(&'[') {
+        return None;
+    }
+    let done = match chars.get(i + 2) {
+        Some(' ') => false,
+        Some('x' | 'X') => true,
+        _ => return None,
+    };
+    let after = chars.get(i + 4);
+    (chars.get(i + 3) == Some(&']') && after.is_none_or(|c| c.is_whitespace()))
+        .then_some((i + 2, done))
+}
+
+/// Ticks the tasks of lines `first..=last`, or unticks them all when they
+/// are all done; the other lines are left. `None` when there is no task.
+/// The text keeps its length, so `select` stays where it was.
+pub fn toggle_tasks(text: &str, first: usize, last: usize, select: Range<usize>) -> Option<Edit> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let last = last.min(lines.len().saturating_sub(1));
+    let boxes: Vec<(usize, Option<(usize, bool)>)> = (first..=last)
+        .map(|n| (n, lines.get(n).and_then(|l| task_box(l))))
+        .collect();
+    if boxes.iter().all(|(_, b)| b.is_none()) {
+        return None;
+    }
+    let tick = boxes.iter().any(|(_, b)| matches!(b, Some((_, false))));
+    let new: Vec<String> = boxes
+        .iter()
+        .map(|(n, b)| match b {
+            Some((at, _)) => {
+                let mut chars: Vec<char> = lines[*n].chars().collect();
+                chars[*at] = if tick { 'x' } else { ' ' };
+                chars.into_iter().collect()
+            }
+            None => lines[*n].to_owned(),
+        })
+        .collect();
+    let mut edit = rewrite_lines(text, first, last, &new);
+    edit.select = select;
+    Some(edit)
+}
+
 /// The next level of title of the line of the caret: none, `#` … `######`,
 /// then none again.
 pub fn heading(text: &str, sel: Range<usize>) -> Edit {
@@ -877,6 +940,16 @@ impl Workbench {
             CommandId::MarkdownNumberedList => prefix(&text, sel, Prefix::Numbered),
             CommandId::MarkdownTaskList => prefix(&text, sel, Prefix::Task),
             CommandId::MarkdownQuote => prefix(&text, sel, Prefix::Quote),
+            CommandId::MarkdownToggleTask => {
+                let (first, last) = lines_of(&text, &sel);
+                match toggle_tasks(&text, first, last, sel) {
+                    Some(edit) => edit,
+                    None => {
+                        self.say(Level::Info, t.markdown_no_task.to_owned());
+                        return;
+                    }
+                }
+            }
             CommandId::MarkdownTableOfContents => toc_edit(&text, s.head),
             CommandId::MarkdownTableInsertRow
             | CommandId::MarkdownTableInsertColumn
@@ -1099,6 +1172,38 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tasks_are_ticked_and_unticked() {
+        let text = "# Courses\n- [ ] pain\n- [x] lait\n  1. [ ] beurre\ntexte\n- [link](a)";
+        assert_eq!(task_box("- [ ] pain"), Some((3, false)));
+        assert_eq!(task_box("  1. [X] beurre"), Some((6, true)));
+        assert_eq!(task_box("- [ ]"), Some((3, false)));
+        assert_eq!(task_box("- [link](a)"), None);
+        assert_eq!(task_box("[ ] pas une liste"), None);
+        // One left undone: all of them ticked; the selection stays.
+        let e = toggle_tasks(text, 1, 3, 5..7).unwrap();
+        let out = format!(
+            "{}{}{}",
+            &text[..e.range.start],
+            e.text,
+            &text[e.range.end..]
+        );
+        assert_eq!(
+            out,
+            "# Courses\n- [x] pain\n- [x] lait\n  1. [x] beurre\ntexte\n- [link](a)"
+        );
+        assert_eq!(e.select, 5..7);
+        // All done: all unticked; the other lines are left.
+        let e = toggle_tasks(&out, 0, 5, 0..0).unwrap();
+        let back = format!("{}{}{}", &out[..e.range.start], e.text, &out[e.range.end..]);
+        assert_eq!(
+            back,
+            "# Courses\n- [ ] pain\n- [ ] lait\n  1. [ ] beurre\ntexte\n- [link](a)"
+        );
+        // No task: nothing.
+        assert_eq!(toggle_tasks(text, 4, 5, 0..0), None);
+    }
 
     /// Applies an edit and shows the selection with `[` `]` or the caret
     /// with `|`.

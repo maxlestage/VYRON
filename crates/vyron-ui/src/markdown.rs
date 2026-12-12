@@ -67,6 +67,8 @@ pub enum Callout {
 pub struct Item {
     /// For a task: whether it is done.
     pub check: Option<bool>,
+    /// The line of the text where it starts, from 0.
+    pub line: usize,
     /// What it holds.
     pub blocks: Vec<Block>,
 }
@@ -148,7 +150,7 @@ pub struct Placed {
 enum Open {
     Quote(Option<Callout>, Vec<Block>),
     List(Option<u64>, Vec<Item>),
-    Item(Option<bool>, Vec<Block>),
+    Item(Option<bool>, Vec<Block>, usize),
     Table {
         columns: Vec<Column>,
         head: Vec<Text>,
@@ -170,6 +172,8 @@ struct Reader {
     heading: Option<u8>,
     /// The line where the block of the top being read started.
     line: usize,
+    /// The line where the last block opened, at any depth.
+    at: usize,
     depth: usize,
     /// The pictures of the paragraph being read.
     images: Vec<String>,
@@ -199,7 +203,7 @@ impl Reader {
 
     fn put(&mut self, block: Block) {
         match self.open.last_mut() {
-            Some(Open::Quote(_, blocks)) | Some(Open::Item(_, blocks)) => blocks.push(block),
+            Some(Open::Quote(_, blocks)) | Some(Open::Item(_, blocks, _)) => blocks.push(block),
             Some(Open::List(..)) | Some(Open::Table { .. }) => {}
             None => self.out.push(Placed {
                 line: self.line,
@@ -255,7 +259,7 @@ impl Reader {
                 self.flush();
                 self.open.push(Open::List(start, Vec::new()));
             }
-            Tag::Item => self.open.push(Open::Item(None, Vec::new())),
+            Tag::Item => self.open.push(Open::Item(None, Vec::new(), self.at)),
             Tag::Table(aligns) => {
                 self.flush();
                 let columns = aligns
@@ -346,10 +350,14 @@ impl Reader {
             }
             TagEnd::Item => {
                 self.flush();
-                if let Some(Open::Item(check, blocks)) = self.open.pop()
+                if let Some(Open::Item(check, blocks, line)) = self.open.pop()
                     && let Some(Open::List(_, items)) = self.open.last_mut()
                 {
-                    items.push(Item { check, blocks });
+                    items.push(Item {
+                        check,
+                        blocks,
+                        line,
+                    });
                 }
             }
             TagEnd::TableCell => {
@@ -449,12 +457,14 @@ pub fn parse(source: &str) -> Vec<Placed> {
         code: None,
         heading: None,
         line: 0,
+        at: 0,
         depth: 0,
         images: Vec::new(),
     };
     for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
         match event {
             Event::Start(tag) => {
+                r.at = line_of(range.start);
                 if is_block(&tag) {
                     if r.depth == 0 {
                         r.line = line_of(range.start);
@@ -496,7 +506,7 @@ pub fn parse(source: &str) -> Vec<Placed> {
                 r.put(Block::Rule);
             }
             Event::TaskListMarker(done) => {
-                if let Some(Open::Item(check, _)) = r.open.last_mut() {
+                if let Some(Open::Item(check, _, _)) = r.open.last_mut() {
                     *check = Some(done);
                 }
             }
@@ -603,6 +613,8 @@ pub enum Action {
     Link(String),
     /// To put the caret at this line of the text.
     Line(usize),
+    /// To tick or untick the task of this line of the text.
+    Task(usize),
 }
 
 impl Preview {
@@ -652,6 +664,8 @@ struct Look<'a> {
     t: &'static Strings,
     /// The pictures, when the document has a folder.
     pictures: Option<&'a RefCell<Pictures>>,
+    /// Whether a click on the box of a task ticks it in the text.
+    tasks: bool,
 }
 
 /// Shows the preview in a rectangle; returns what a click asked for.
@@ -681,6 +695,7 @@ pub fn show(
         colors,
         t,
         pictures: Some(&preview.images),
+        tasks: true,
     };
     let mut action = None;
     let double = ui.input(|i| {
@@ -743,6 +758,7 @@ pub(crate) fn inline(
         colors,
         t,
         pictures: None,
+        tasks: false,
     };
     let mut action = None;
     ui.scope(|ui| {
@@ -844,8 +860,40 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
             for (n, item) in items.iter().enumerate() {
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
-                    let (marker, _) =
-                        ui.allocate_exact_size(vec2(22.0, BODY * 1.3), Sense::hover());
+                    // The box of a task is ticked or unticked with a click.
+                    let clickable = look.tasks && item.check.is_some();
+                    let sense = if clickable {
+                        Sense::click()
+                    } else {
+                        Sense::hover()
+                    };
+                    let (marker, response) = ui.allocate_exact_size(vec2(22.0, BODY * 1.3), sense);
+                    if clickable {
+                        // Named by its text, for screen readers.
+                        let name = item
+                            .blocks
+                            .iter()
+                            .find_map(|b| match b {
+                                Block::Paragraph(text) => Some(plain(text)),
+                                _ => None,
+                            })
+                            .unwrap_or_default();
+                        let done = item.check == Some(true);
+                        response.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::Role::CheckBox,
+                                true,
+                                done,
+                                name.clone(),
+                            )
+                        });
+                        let response = response
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .on_hover_text(look.t.markdown_tick_task);
+                        if response.clicked() {
+                            action = Some(Action::Task(item.line));
+                        }
+                    }
                     let painter = ui.painter();
                     match (item.check, start) {
                         (Some(done), _) => {

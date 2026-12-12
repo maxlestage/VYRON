@@ -117,6 +117,7 @@ const TOPICS: &[Topic] = &[
             C::OrganizeImports,
             C::MarkdownBold,
             C::MarkdownLink,
+            C::MarkdownToggleTask,
             C::MarkdownTable,
             C::MarkdownTableInsertRow,
             C::MarkdownTableInsertColumn,

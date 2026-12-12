@@ -10215,3 +10215,77 @@ fn a_markdown_table_is_sorted_by_its_column() {
     h.run();
     assert!(text(&h).contains("Total "), "{}", text(&h));
 }
+
+#[test]
+fn markdown_tasks_are_ticked_in_the_text_and_in_the_preview() {
+    let dir = temp("markdown-tasks");
+    let file = dir.join("courses.md");
+    std::fs::write(&file, "# Courses\n\n- [ ] pain\n- [x] lait\n- [ ] beurre\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The command ticks the task of the caret, then unticks it.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(2, 8);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownToggleTask);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Courses\n\n- [x] pain\n- [x] lait\n- [ ] beurre\n"
+    );
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (2, 8));
+    h.state_mut().run(CommandId::MarkdownToggleTask);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Courses\n\n- [ ] pain\n- [x] lait\n- [ ] beurre\n"
+    );
+    // On a title, nothing changes.
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(0, false);
+    h.state_mut().run(CommandId::MarkdownToggleTask);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Courses\n\n- [ ] pain\n- [x] lait\n- [ ] beurre\n"
+    );
+    // A click on a box of the preview ticks it in the text; the caret stays.
+    h.state_mut().run(CommandId::MarkdownPreview);
+    h.run();
+    h.run();
+    h.get(
+        egui_kittest::kittest::by()
+            .role(Role::CheckBox)
+            .label("beurre"),
+    )
+    .click();
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Courses\n\n- [ ] pain\n- [x] lait\n- [x] beurre\n"
+    );
+    h.get(
+        egui_kittest::kittest::by()
+            .role(Role::CheckBox)
+            .label("lait"),
+    )
+    .click();
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Courses\n\n- [ ] pain\n- [ ] lait\n- [x] beurre\n"
+    );
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (0, 0));
+    // Undone one click at a time.
+    h.state_mut().active_document_mut().unwrap().buffer.undo();
+    assert_eq!(
+        text(&h),
+        "# Courses\n\n- [ ] pain\n- [x] lait\n- [x] beurre\n"
+    );
+}

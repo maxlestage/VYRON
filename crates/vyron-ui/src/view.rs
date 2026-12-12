@@ -2967,6 +2967,18 @@ fn markdown_preview(
             d.view.scroll_to_caret = true;
             wb.focus_editor = true;
         }
+        Some(crate::markdown::Action::Task(line)) => {
+            // Only the box changes: the caret and the selection stay.
+            let d = &mut wb.docs[index];
+            if line < d.buffer.rope().len_lines() {
+                let text = d.buffer.rope().line(line).to_string();
+                if let Some((at, done)) = crate::markdown_tools::task_box(&text) {
+                    let from = d.buffer.position_at(line, 0) + at;
+                    let tick = if done { " " } else { "x" };
+                    d.buffer.apply_edits(&[(from..from + 1, tick.to_owned())]);
+                }
+            }
+        }
         Some(crate::markdown::Action::Link(link)) => follow_link(wb, ui, index, &link, &blocks),
         None => {}
     }

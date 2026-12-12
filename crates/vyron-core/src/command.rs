@@ -668,6 +668,8 @@ pub enum CommandId {
     MarkdownNumberedList,
     /// Makes the selected lines a list of tasks to tick, or plain lines again.
     MarkdownTaskList,
+    /// Checks the tasks of the selected lines, or the caret's; unchecks them when all are done.
+    MarkdownToggleTask,
     /// Makes the selected lines a quote, or plain lines again.
     MarkdownQuote,
     /// Lays the table at the caret out in columns, or inserts a table to fill in.
@@ -721,7 +723,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 322] = [
+    pub const ALL: [CommandId; 323] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -1025,6 +1027,7 @@ impl CommandId {
         CommandId::MarkdownBulletList,
         CommandId::MarkdownNumberedList,
         CommandId::MarkdownTaskList,
+        CommandId::MarkdownToggleTask,
         CommandId::MarkdownQuote,
         CommandId::MarkdownTable,
         CommandId::MarkdownTableInsertRow,
@@ -1367,6 +1370,7 @@ impl CommandId {
             CommandId::MarkdownBulletList => "markdown.bullet_list",
             CommandId::MarkdownNumberedList => "markdown.numbered_list",
             CommandId::MarkdownTaskList => "markdown.task_list",
+            CommandId::MarkdownToggleTask => "markdown.toggle_task",
             CommandId::MarkdownQuote => "markdown.quote",
             CommandId::MarkdownTable => "markdown.table",
             CommandId::MarkdownTableInsertRow => "markdown.table_insert_row",

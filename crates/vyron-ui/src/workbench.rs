@@ -1857,6 +1857,7 @@ impl Workbench {
             | CommandId::MarkdownBulletList
             | CommandId::MarkdownNumberedList
             | CommandId::MarkdownTaskList
+            | CommandId::MarkdownToggleTask
             | CommandId::MarkdownQuote
             | CommandId::MarkdownTable
             | CommandId::MarkdownTableInsertRow

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 322],
+    pub commands: [&'static str; 323],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5438,6 +5438,10 @@ pub struct Strings {
     pub table_last_column: &'static str,
     /// Shown when a column of a Markdown table would move past the edge.
     pub table_column_edge: &'static str,
+    /// No task on the lines of the caret or of the selection.
+    pub markdown_no_task: &'static str,
+    /// The hint over the box of a task in the Markdown preview.
+    pub markdown_tick_task: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -6108,6 +6112,7 @@ pub static FR: Strings = Strings {
         "Markdown : liste à puces",
         "Markdown : liste numérotée",
         "Markdown : liste de tâches",
+        "Markdown : cocher ou décocher la tâche",
         "Markdown : citation",
         "Markdown : aligner ou insérer un tableau",
         "Markdown : ajouter une ligne au tableau",
@@ -8913,6 +8918,8 @@ Alt+Maj+glisser : sélection en colonne
     markdown_table_nothing: "Pas de tableau Markdown ici : placez le curseur dans un tableau ou sélectionnez-le.",
     table_last_column: "Ce tableau n'a plus qu'une colonne : supprimez plutôt le tableau.",
     table_column_edge: "La colonne est déjà au bord du tableau.",
+    markdown_no_task: "Pas de tâche ici : placez le curseur sur une ligne « - [ ] » ou sélectionnez-en plusieurs.",
+    markdown_tick_task: "Cocher ou décocher dans le texte",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -9395,6 +9402,7 @@ pub static EN: Strings = Strings {
         "Markdown: Bulleted List",
         "Markdown: Numbered List",
         "Markdown: Task List",
+        "Markdown: Toggle Task",
         "Markdown: Quote",
         "Markdown: Format or Insert Table",
         "Markdown: Insert Table Row",
@@ -12200,6 +12208,8 @@ Escape: back to one caret",
     markdown_table_nothing: "No Markdown table here: put the caret in a table or select it.",
     table_last_column: "This table has a single column left: delete the table instead.",
     table_column_edge: "The column is at the edge of the table already.",
+    markdown_no_task: "No task here: put the caret on a \"- [ ]\" line or select several.",
+    markdown_tick_task: "Tick or untick in the text",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -12682,6 +12692,7 @@ pub static ES: Strings = Strings {
         "Markdown: lista con viñetas",
         "Markdown: lista numerada",
         "Markdown: lista de tareas",
+        "Markdown: marcar o desmarcar la tarea",
         "Markdown: cita",
         "Markdown: alinear o insertar una tabla",
         "Markdown: añadir una fila a la tabla",
@@ -15487,6 +15498,8 @@ Esc: volver a un solo cursor",
     markdown_table_nothing: "No hay tabla Markdown aquí: pon el cursor en una tabla o selecciónala.",
     table_last_column: "A esta tabla solo le queda una columna: mejor borra la tabla.",
     table_column_edge: "La columna ya está en el borde de la tabla.",
+    markdown_no_task: "No hay tarea aquí: pon el cursor en una línea «- [ ]» o selecciona varias.",
+    markdown_tick_task: "Marcar o desmarcar en el texto",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",
