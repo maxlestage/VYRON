@@ -74,6 +74,7 @@ pub mod macros;
 pub mod markdown;
 mod markdown_copy;
 mod markdown_images;
+pub mod markdown_links;
 mod markdown_tools;
 pub mod matching;
 pub mod memory;

@@ -10398,3 +10398,47 @@ fn a_footnote_is_inserted_and_shown_at_the_bottom_of_the_preview() {
     let caret = h.state().active_document().unwrap().buffer.caret_position();
     assert_eq!(caret.0, 2);
 }
+
+#[test]
+fn broken_markdown_links_are_among_the_problems() {
+    let dir = temp("markdown-links");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/guide.md"), "# Guide\n\n## Installer\n").unwrap();
+    let file = dir.join("notes.md");
+    std::fs::write(
+        &file,
+        "# Notes de Nora Petit\n\n[guide](docs/guide.md#installer) [plan](#plan) [contact](mailto:nora@example.com)\n",
+    )
+    .unwrap();
+    let replace_all = |h: &mut egui_kittest::Harness<'_, Workbench>, text: &str| {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let end = d.buffer.text().chars().count();
+        d.buffer.select(0, end);
+        d.buffer.insert(text);
+    };
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run_steps(3);
+    // A title this document does not have.
+    assert_eq!(h.state().problem_counts(), (0, 1));
+    // Written, the title is found; a file that is not there is not.
+    replace_all(
+        &mut h,
+        "# Notes\n\n## Plan\n\n[plan](#plan) [guide](docs/guide.md#installer) [vieux](docs/ancien.md) [fin](docs/guide.md#fin)\n",
+    );
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 2));
+    replace_all(&mut h, "# Notes\n\n[guide](docs/guide.md)\n");
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 0));
+    // Broken again, then closed: its problems go with it.
+    replace_all(&mut h, "[perdu](#nulle-part)\n");
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 1));
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    h.state_mut().run(CommandId::CloseTab);
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 0));
+}

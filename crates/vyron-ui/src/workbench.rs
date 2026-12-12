@@ -396,6 +396,8 @@ pub struct Workbench {
     pub(crate) lsp: crate::lsp::LspState,
     /// JSON checked and formatted without a server.
     pub(crate) json: crate::json_tools::JsonState,
+    /// The links of Markdown checked without a server.
+    pub(crate) md_links: crate::markdown_links::LinkCheck,
     /// The guide (F1), while it is open.
     pub(crate) guide: Option<crate::guide::GuideState>,
     /// The first tip shown on the welcome screen.
@@ -571,6 +573,7 @@ impl Workbench {
             tasks: Default::default(),
             lsp: Default::default(),
             json: Default::default(),
+            md_links: Default::default(),
             guide: None,
             tip: 0,
             lsp_caret_anchor: egui::Pos2::ZERO,
@@ -2552,6 +2555,7 @@ impl Workbench {
         self.check_disk(&ctx);
         self.lsp_format_timeouts(&ctx);
         self.json_poll();
+        self.markdown_links_poll();
         self.outline_tick(&ctx);
         self.inlay_tick(&ctx);
         self.lens_tick(&ctx);

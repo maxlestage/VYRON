@@ -1,0 +1,340 @@
+//! The links of Markdown checked as you write, without a language server:
+//! a file that is not there, a title the document does not have. They are
+//! put with the problems, underlined in the text.
+
+use crate::document::Document;
+use crate::markdown::{Block, Placed, parse, slug};
+use crate::workbench::Workbench;
+use pulldown_cmark::{Event, Options, Parser, Tag};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use vyron_core::i18n::fill;
+use vyron_core::{Language, Strings};
+use vyron_lsp::Value;
+use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
+
+/// Past this, a file is not checked.
+const MAX_CHECKED: usize = 2_000_000;
+/// Past this, another Markdown file is not read to find its titles.
+const MAX_READ: u64 = 4_000_000;
+/// The files on the disk change too: everything is checked again after this.
+const AGAIN: Duration = Duration::from_secs(4);
+
+/// What the links of the open documents were last seen as.
+#[derive(Default)]
+pub(crate) struct LinkCheck {
+    /// The version of each document checked last, and when.
+    checked: HashMap<u64, (u64, Instant)>,
+    /// The files whose problems were found here, not by a server.
+    owned: HashSet<PathBuf>,
+}
+
+/// What is wrong with a link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Broken {
+    /// The file it leads to is not there.
+    NoFile(String),
+    /// This document has no title with this anchor.
+    NoTitle(String),
+    /// The other document has no title with this anchor: anchor, file.
+    NoTitleIn(String, String),
+}
+
+/// A broken link: where it leads, in chars, and what is wrong.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrokenLink {
+    /// The start of its address, in chars.
+    pub start: usize,
+    /// Its end.
+    pub end: usize,
+    /// What is wrong.
+    pub broken: Broken,
+}
+
+/// The anchors of a document: those of its titles as GitHub makes them
+/// (`-1`, `-2` after a repeated one), and the `id` and `name` of its HTML.
+pub fn anchors(text: &str, blocks: &[Placed]) -> HashSet<String> {
+    fn walk(blocks: &[Block], seen: &mut HashMap<String, usize>, out: &mut HashSet<String>) {
+        for b in blocks {
+            match b {
+                Block::Heading { text, .. } => {
+                    let base = slug(text);
+                    let n = seen.entry(base.clone()).or_insert(0);
+                    out.insert(if *n == 0 {
+                        base.clone()
+                    } else {
+                        format!("{base}-{n}")
+                    });
+                    *n += 1;
+                }
+                Block::Quote { blocks, .. } => walk(blocks, seen, out),
+                Block::List { items, .. } => {
+                    for item in items {
+                        walk(&item.blocks, seen, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut seen = HashMap::new();
+    let mut out = HashSet::new();
+    let top: Vec<Block> = blocks.iter().map(|p| p.block.clone()).collect();
+    walk(&top, &mut seen, &mut out);
+    for attr in ["id=\"", "name=\"", "id='", "name='"] {
+        let close = &attr[attr.len() - 1..];
+        for (i, _) in text.match_indices(attr) {
+            let rest = &text[i + attr.len()..];
+            if let Some(end) = rest.find(close) {
+                out.insert(rest[..end].to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// Whether an address leads off the disk: a web page, an e-mail…
+fn elsewhere(url: &str) -> bool {
+    // A scheme of one letter is a drive of Windows: `C:/notes.md`.
+    let scheme = url.split_once(':').is_some_and(|(s, _)| {
+        s.len() > 1
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+    });
+    scheme || url.starts_with("//") || url.starts_with('/')
+}
+
+/// Decodes the `%20` and the like of a path.
+fn decode(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
+            && let Ok(b) = u8::from_str_radix(&path[i + 1..i + 3], 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| path.to_owned())
+}
+
+/// The broken links of a document whose folder is `base`; the titles of
+/// the other Markdown files are read from the disk.
+pub fn broken_links(text: &str, base: &Path) -> Vec<BrokenLink> {
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_GFM;
+    let mut own: Option<HashSet<String>> = None;
+    let mut others: HashMap<PathBuf, Option<HashSet<String>>> = HashMap::new();
+    let mut out = Vec::new();
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        let url = match event {
+            Event::Start(Tag::Link { dest_url, .. })
+            | Event::Start(Tag::Image { dest_url, .. }) => dest_url.into_string(),
+            _ => continue,
+        };
+        let url = url.trim().to_owned();
+        if url.is_empty() || elsewhere(&url) {
+            continue;
+        }
+        let (file, anchor) = match url.split_once('#') {
+            Some((f, a)) => (f, Some(a)),
+            None => (url.as_str(), None),
+        };
+        let file = file.split('?').next().unwrap_or(file);
+        let broken = if file.is_empty() {
+            let Some(anchor) = anchor.filter(|a| !a.is_empty()) else {
+                continue;
+            };
+            let own = own.get_or_insert_with(|| anchors(text, &parse(text)));
+            let anchor = decode(anchor);
+            (!own.contains(&anchor) && !own.contains(&anchor.to_lowercase()))
+                .then_some(Broken::NoTitle(anchor))
+        } else {
+            let name = decode(file);
+            let path = base.join(&name);
+            if !path.exists() {
+                Some(Broken::NoFile(name))
+            } else if let Some(anchor) = anchor.filter(|a| !a.is_empty())
+                && path.extension().is_some_and(|e| {
+                    e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown")
+                })
+            {
+                let titles = others.entry(path.clone()).or_insert_with(|| {
+                    let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_READ);
+                    let other = small
+                        .then(|| std::fs::read_to_string(&path).ok())
+                        .flatten()?;
+                    Some(anchors(&other, &parse(&other)))
+                });
+                let anchor = decode(anchor);
+                match titles {
+                    Some(t) if !t.contains(&anchor) && !t.contains(&anchor.to_lowercase()) => {
+                        Some(Broken::NoTitleIn(anchor, name))
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            }
+        };
+        let Some(broken) = broken else {
+            continue;
+        };
+        // The address itself, inside `[text](address)`; else the whole link.
+        let source = &text[range.clone()];
+        let (start, end) = match source.rfind(url.as_str()) {
+            Some(i) => (range.start + i, range.start + i + url.len()),
+            None => (range.start, range.end),
+        };
+        out.push(BrokenLink {
+            start: text[..start].chars().count(),
+            end: text[..end].chars().count(),
+            broken,
+        });
+    }
+    out
+}
+
+/// What is wrong, for people.
+pub(crate) fn message(t: &Strings, broken: &Broken) -> String {
+    match broken {
+        Broken::NoFile(file) => fill(t.md_link_no_file, &[file]),
+        Broken::NoTitle(anchor) => fill(t.md_link_no_title, &[anchor]),
+        Broken::NoTitleIn(anchor, file) => fill(t.md_link_no_title_in, &[anchor, file]),
+    }
+}
+
+/// A broken link as the editor shows the problems of the servers.
+fn diagnostic(doc: &Document, t: &Strings, link: &BrokenLink) -> Diagnostic {
+    let enc = Encoding::default();
+    let len = doc.buffer.rope().len_chars();
+    let end = link.end.max(link.start + 1).min(len);
+    Diagnostic {
+        range: Range {
+            start: crate::lsp::to_lsp(doc, link.start.min(len), enc),
+            end: crate::lsp::to_lsp(doc, end, enc),
+        },
+        severity: Severity::Warning,
+        message: message(t, &link.broken),
+        source: Some("Markdown".to_owned()),
+        code: None,
+        raw: Value::Null,
+    }
+}
+
+impl Workbench {
+    /// Checks the links of the Markdown documents that changed, or not
+    /// checked for a while, and puts their problems; takes back those of
+    /// the files closed, or that a server took. At each frame.
+    pub(crate) fn markdown_links_poll(&mut self) {
+        let t = self.strings();
+        let now = Instant::now();
+        let mut open: HashSet<PathBuf> = HashSet::new();
+        for doc in &self.docs {
+            let Some(path) = doc.path.clone() else {
+                continue;
+            };
+            if doc.language != Language::Markdown || self.lsp.serves(&path, false) {
+                continue;
+            }
+            open.insert(path.clone());
+            let (id, version) = (doc.id, doc.buffer.version());
+            if let Some(&(v, when)) = self.md_links.checked.get(&id)
+                && v == version
+                && now.duration_since(when) < AGAIN
+            {
+                continue;
+            }
+            self.md_links.checked.insert(id, (version, now));
+            let list: Vec<Diagnostic> = match path.parent() {
+                Some(base) if doc.buffer.rope().len_chars() <= MAX_CHECKED => {
+                    let text = doc.buffer.rope().to_string();
+                    broken_links(&text, base)
+                        .iter()
+                        .take(200)
+                        .map(|l| diagnostic(doc, t, l))
+                        .collect()
+                }
+                _ => Vec::new(),
+            };
+            let had = self.md_links.owned.contains(&path);
+            if list.is_empty() && !had {
+                continue;
+            }
+            let same = had && self.lsp.diagnostics.get(&path) == Some(&list);
+            if list.is_empty() {
+                self.md_links.owned.remove(&path);
+            } else {
+                self.md_links.owned.insert(path.clone());
+            }
+            if !same {
+                self.lsp.set_diagnostics(path, list);
+            }
+        }
+        let gone: Vec<PathBuf> = self.md_links.owned.difference(&open).cloned().collect();
+        for path in gone {
+            self.md_links.owned.remove(&path);
+            self.lsp.set_diagnostics(path, Vec::new());
+        }
+        let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        self.md_links.checked.retain(|id, _| ids.contains(id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broken_links_are_found() {
+        let dir = std::env::temp_dir().join(format!("vyron-md-links-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/guide.md"), "# Guide\n\n## Bien démarrer\n").unwrap();
+        std::fs::write(dir.join("photo de Nora.png"), b"").unwrap();
+        let text = "# Notes de Nora Petit\n\n## Plan\n\n## Plan\n\n\
+            [haut](#notes-de-nora-petit) [plan bis](#plan-1) [ancre html](#ici) <a id=\"ici\"></a>\n\
+            [guide](docs/guide.md#bien-démarrer) [image](photo%20de%20Nora.png)\n\
+            [web](https://example.com) [mail](mailto:nora@example.com) [racine](/abs.md)\n\
+            [perdu](#nulle-part) [absent](docs/absent.md) [titre absent](docs/guide.md#fin)\n\
+            ![schéma](img/schema.png)\n\n```\n[dans le code](rien.md)\n```\n";
+        let found = broken_links(text, &dir);
+        let what: Vec<(String, Broken)> = found
+            .iter()
+            .map(|l| {
+                let s: String = text.chars().skip(l.start).take(l.end - l.start).collect();
+                (s, l.broken.clone())
+            })
+            .collect();
+        assert_eq!(
+            what,
+            [
+                ("#nulle-part".into(), Broken::NoTitle("nulle-part".into())),
+                (
+                    "docs/absent.md".into(),
+                    Broken::NoFile("docs/absent.md".into())
+                ),
+                (
+                    "docs/guide.md#fin".into(),
+                    Broken::NoTitleIn("fin".into(), "docs/guide.md".into())
+                ),
+                (
+                    "img/schema.png".into(),
+                    Broken::NoFile("img/schema.png".into())
+                ),
+            ]
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}

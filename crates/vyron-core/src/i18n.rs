@@ -5452,6 +5452,12 @@ pub struct Strings {
     pub markdown_footnote_text: &'static str,
     /// Hover text of the arrow back from a footnote in the preview.
     pub markdown_footnote_back: &'static str,
+    /// A link of Markdown leads to a file that is not there.
+    pub md_link_no_file: &'static str,
+    /// A link of Markdown leads to a title this document does not have.
+    pub md_link_no_title: &'static str,
+    /// A link of Markdown leads to a title another document does not have.
+    pub md_link_no_title_in: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -8939,6 +8945,9 @@ Alt+Maj+glisser : sélection en colonne
     markdown_heading_edge: "Un titre est déjà au premier niveau (#) ou au sixième (######) : rien n'a bougé.",
     markdown_footnote_text: "Aller à cette note dans le texte",
     markdown_footnote_back: "Revenir à l'endroit où la note est appelée",
+    md_link_no_file: "Ce lien mène à un fichier introuvable : {}",
+    md_link_no_title: "Aucun titre de ce document n'a l'ancre « #{} ».",
+    md_link_no_title_in: "Aucun titre n'a l'ancre « #{} » dans {}.",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -12238,6 +12247,9 @@ Escape: back to one caret",
     markdown_heading_edge: "A heading is already at the first level (#) or the sixth (######): nothing moved.",
     markdown_footnote_text: "Go to this note in the text",
     markdown_footnote_back: "Back to where the note is referred to",
+    md_link_no_file: "This link leads to a file that is not there: {}",
+    md_link_no_title: "No title of this document has the anchor \"#{}\".",
+    md_link_no_title_in: "No title has the anchor \"#{}\" in {}.",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -15537,6 +15549,9 @@ Esc: volver a un solo cursor",
     markdown_heading_edge: "Un título ya está en el primer nivel (#) o en el sexto (######): no se ha movido nada.",
     markdown_footnote_text: "Ir a esta nota en el texto",
     markdown_footnote_back: "Volver a donde se llama la nota",
+    md_link_no_file: "Este enlace lleva a un archivo que no existe: {}",
+    md_link_no_title: "Ningún título de este documento tiene el ancla «#{}».",
+    md_link_no_title_in: "Ningún título tiene el ancla «#{}» en {}.",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

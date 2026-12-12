@@ -1658,3 +1658,9 @@ test "footnotes are in the news, in three languages"
   assert(client.get("/en/").body.contains("A command puts a note at the word") "English")
   assert(client.get("/es/").body.contains("Notas al pie") "Spanish")
 end
+
+test "checked links are in the news, in three languages"
+  assert(client.get("/").body.contains("Liens vérifiés") "French")
+  assert(client.get("/en/").body.contains("Links checked") "English")
+  assert(client.get("/es/").body.contains("Enlaces comprobados") "Spanish")
+end
