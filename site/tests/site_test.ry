@@ -1634,3 +1634,9 @@ test "aligning and moving a column is in the news, in three languages"
   assert(client.get("/en/").body.contains("Columns in their place") "English")
   assert(client.get("/es/").body.contains("Columnas en su sitio") "Spanish")
 end
+
+test "sorting a Markdown table is in the news, in three languages"
+  assert(client.get("/").body.contains("Trier un tableau Markdown") "French")
+  assert(client.get("/en/").body.contains("Sort a Markdown table") "English")
+  assert(client.get("/es/").body.contains("Ordenar una tabla Markdown") "Spanish")
+end

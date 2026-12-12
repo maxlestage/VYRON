@@ -124,6 +124,7 @@ const TOPICS: &[Topic] = &[
             C::MarkdownTableAlignColumn,
             C::MarkdownTableMoveColumnLeft,
             C::MarkdownTableMoveColumnRight,
+            C::MarkdownTableSortByColumn,
             C::MarkdownTableOfContents,
             C::ReopenWithEncoding,
             C::SaveWithEncoding,

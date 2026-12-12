@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 321],
+    pub commands: [&'static str; 322],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -6116,6 +6116,7 @@ pub static FR: Strings = Strings {
         "Markdown : changer l'alignement de la colonne",
         "Markdown : déplacer la colonne à gauche",
         "Markdown : déplacer la colonne à droite",
+        "Markdown : trier le tableau selon la colonne",
         "Markdown : table des matières",
         "Rouvrir avec un encodage…",
         "Enregistrer avec un encodage…",
@@ -9402,6 +9403,7 @@ pub static EN: Strings = Strings {
         "Markdown: Change Column Alignment",
         "Markdown: Move Column Left",
         "Markdown: Move Column Right",
+        "Markdown: Sort Table by Column",
         "Markdown: Table of Contents",
         "Reopen with Encoding…",
         "Save with Encoding…",
@@ -12688,6 +12690,7 @@ pub static ES: Strings = Strings {
         "Markdown: cambiar la alineación de la columna",
         "Markdown: mover la columna a la izquierda",
         "Markdown: mover la columna a la derecha",
+        "Markdown: ordenar la tabla por la columna",
         "Markdown: índice",
         "Reabrir con codificación…",
         "Guardar con codificación…",

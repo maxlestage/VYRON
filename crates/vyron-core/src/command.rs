@@ -684,6 +684,8 @@ pub enum CommandId {
     MarkdownTableMoveColumnLeft,
     /// Moves the caret's column of the Markdown table one place to the right.
     MarkdownTableMoveColumnRight,
+    /// Sorts the rows of the Markdown table by the caret's column, the head kept.
+    MarkdownTableSortByColumn,
     /// Inserts a table of contents linking the titles, or updates the one there is.
     MarkdownTableOfContents,
     /// Reads the file again in the encoding chosen.
@@ -719,7 +721,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 321] = [
+    pub const ALL: [CommandId; 322] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -1031,6 +1033,7 @@ impl CommandId {
         CommandId::MarkdownTableAlignColumn,
         CommandId::MarkdownTableMoveColumnLeft,
         CommandId::MarkdownTableMoveColumnRight,
+        CommandId::MarkdownTableSortByColumn,
         CommandId::MarkdownTableOfContents,
         CommandId::ReopenWithEncoding,
         CommandId::SaveWithEncoding,
@@ -1372,6 +1375,7 @@ impl CommandId {
             CommandId::MarkdownTableAlignColumn => "markdown.table_align_column",
             CommandId::MarkdownTableMoveColumnLeft => "markdown.table_move_column_left",
             CommandId::MarkdownTableMoveColumnRight => "markdown.table_move_column_right",
+            CommandId::MarkdownTableSortByColumn => "markdown.table_sort_by_column",
             CommandId::MarkdownTableOfContents => "markdown.toc",
             CommandId::ReopenWithEncoding => "files.reopen_with_encoding",
             CommandId::SaveWithEncoding => "files.save_with_encoding",

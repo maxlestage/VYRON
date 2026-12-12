@@ -1132,9 +1132,9 @@ pub fn show(
         let focused = response.has_focus();
         output.focused = focused;
         if focused {
-            // With several carets, Escape brings back one; with a suggestion,
-            // it leaves it: the editor keeps it.
-            let many = doc.buffer.caret_count() > 1 || doc.view.ghost.is_some();
+            // Escape never takes the keys away from the text: with several
+            // carets it brings back one, with a selection it lets it go,
+            // with a suggestion it leaves it, and else it does nothing.
             ui.memory_mut(|m| {
                 m.set_focus_lock_filter(
                     id,
@@ -1142,7 +1142,7 @@ pub fn show(
                         tab: true,
                         horizontal_arrows: true,
                         vertical_arrows: true,
-                        escape: many,
+                        escape: true,
                     },
                 )
             });

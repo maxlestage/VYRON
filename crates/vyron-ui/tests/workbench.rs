@@ -10177,3 +10177,41 @@ fn a_markdown_column_is_aligned_and_moved() {
         text(&h)
     );
 }
+
+#[test]
+fn a_markdown_table_is_sorted_by_its_column() {
+    let dir = temp("markdown-table-sort");
+    let file = dir.join("ventes.md");
+    std::fs::write(&file, "| Client | Montant |\n| --- | ---: |\n| Nora Petit | 1480.50 |\n| Sam Leroy | 240 |\n| Tom Bernard | 9 |\n\nFin.\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The caret in « Montant »: smallest first, then the other way.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(3, 15);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownTableSortByColumn);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "| Client      | Montant |\n| ----------- | ------: |\n| Tom Bernard |       9 |\n| Sam Leroy   |     240 |\n| Nora Petit  | 1480.50 |\n\nFin.\n"
+    );
+    h.state_mut().run(CommandId::MarkdownTableSortByColumn);
+    h.run();
+    assert!(
+        text(&h).contains(
+            "| Nora Petit  | 1480.50 |\n| Sam Leroy   |     240 |\n| Tom Bernard |       9 |"
+        ),
+        "{}",
+        text(&h)
+    );
+    // Escape leaves the keys to the text: typing goes on in the editor.
+    h.run();
+    h.key_press(Key::Escape);
+    h.event(Event::Text("Total ".into()));
+    h.run();
+    assert!(text(&h).contains("Total "), "{}", text(&h));
+}

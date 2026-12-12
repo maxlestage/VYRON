@@ -478,6 +478,9 @@ pub enum TableChange {
     MoveColumnLeft,
     /// The caret's column moved one place to the right.
     MoveColumnRight,
+    /// The rows under the head sorted by the caret's column, numbers by
+    /// their value; sorted already, the other way round.
+    SortByColumn,
 }
 
 /// Why a table could not be changed.
@@ -604,6 +607,22 @@ pub fn change_table(
             }
             table.aligns.swap(cell, to);
             (row, to, false)
+        }
+        TableChange::SortByColumn => {
+            if table.rows.len() > 2 {
+                let order = |a: &Vec<String>, b: &Vec<String>| {
+                    vyron_editor::buffer::natural_order(&a[cell], &b[cell])
+                };
+                let body: Vec<Vec<String>> = table.rows[2..].to_vec();
+                let mut sorted = body.clone();
+                sorted.sort_by(order);
+                if sorted == body {
+                    sorted.sort_by(|a, b| order(b, a));
+                }
+                table.rows.truncate(2);
+                table.rows.extend(sorted);
+            }
+            (0, cell, false)
         }
     };
     Ok(table.rewrite(text, to_row, to_cell, select))
@@ -864,7 +883,8 @@ impl Workbench {
             | CommandId::MarkdownTableDeleteColumn
             | CommandId::MarkdownTableAlignColumn
             | CommandId::MarkdownTableMoveColumnLeft
-            | CommandId::MarkdownTableMoveColumnRight => {
+            | CommandId::MarkdownTableMoveColumnRight
+            | CommandId::MarkdownTableSortByColumn => {
                 let (line, column) = d.buffer.caret_position();
                 let change = match command {
                     CommandId::MarkdownTableInsertRow => TableChange::InsertRow,
@@ -872,6 +892,7 @@ impl Workbench {
                     CommandId::MarkdownTableAlignColumn => TableChange::AlignColumn,
                     CommandId::MarkdownTableMoveColumnLeft => TableChange::MoveColumnLeft,
                     CommandId::MarkdownTableMoveColumnRight => TableChange::MoveColumnRight,
+                    CommandId::MarkdownTableSortByColumn => TableChange::SortByColumn,
                     _ => TableChange::DeleteColumn,
                 };
                 match change_table(&text, line, column, change, t.md_column) {
@@ -1058,6 +1079,7 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
                         m("\u{2502}\u{2192}"),
                         CommandId::MarkdownTableMoveColumnRight,
                     );
+                    b(ui, m("\u{21C5}"), CommandId::MarkdownTableSortByColumn);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -1224,6 +1246,21 @@ mod tests {
         assert_eq!(
             change_table(t, 3, 4, TableChange::MoveColumnLeft, "C").unwrap_err(),
             TableRefusal::Edge
+        );
+        // The rows sorted by a column, numbers by their value, the head
+        // kept; a second time, the other way.
+        let prices = "| Article | Prix |\n|-|-:|\n| Pain | 12 |\n| Lait | 9 |\n| Beurre | 120 |";
+        let e = change_table(prices, 0, 12, TableChange::SortByColumn, "C").unwrap();
+        assert!(
+            run(prices, e.clone())
+                .ends_with("| Lait    |    9 |\n| Pain    |   12 |\n| Beurre  |  120 |")
+        );
+        let mut chars: Vec<char> = prices.chars().collect();
+        chars.splice(e.range.clone(), e.text.chars());
+        let asc: String = chars.into_iter().collect();
+        let e = change_table(&asc, 0, 12, TableChange::SortByColumn, "C").unwrap();
+        assert!(
+            run(&asc, e).ends_with("| Beurre  |  120 |\n| Pain    |   12 |\n| Lait    |    9 |")
         );
         // A bar written in a cell is no bar between cells.
         assert_eq!(cell_of("| a \\| b | c |", 9), 0);
