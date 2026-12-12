@@ -334,6 +334,222 @@ pub fn toggle_tasks(text: &str, first: usize, last: usize, select: Range<usize>)
     Some(edit)
 }
 
+/// Replaces lines `first..=last` with `new`, each given with the length of
+/// the marker it had at its start (a `#` or a number, in characters): the
+/// selection keeps its place in the text, moved with what was before it.
+fn rewrite_marked(
+    text: &str,
+    first: usize,
+    last: usize,
+    new: &[(String, usize)],
+    select: Range<usize>,
+) -> Edit {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let lens: Vec<usize> = lines.iter().map(|l| l.chars().count()).collect();
+    let mut starts = Vec::with_capacity(lines.len());
+    let mut at = 0;
+    for len in &lens {
+        starts.push(at);
+        at += len + 1;
+    }
+    let strings: Vec<String> = new.iter().map(|(l, _)| l.clone()).collect();
+    let mut edit = rewrite_lines(text, first, last, &strings);
+    let delta: Vec<isize> = new
+        .iter()
+        .zip(first..=last)
+        .map(|((l, _), n)| l.chars().count() as isize - lens[n] as isize)
+        .collect();
+    let map = |offset: usize| -> usize {
+        let line = starts.partition_point(|&s| s <= offset).saturating_sub(1);
+        let column = offset - starts[line];
+        if line < first {
+            return offset;
+        }
+        if line > last {
+            return (offset as isize + delta.iter().sum::<isize>()) as usize;
+        }
+        let k = line - first;
+        let before: isize = delta[..k].iter().sum();
+        let start = (starts[line] as isize + before) as usize;
+        let (new_line, marker) = &new[k];
+        let column = if column >= *marker {
+            (column as isize + delta[k]).max(0) as usize
+        } else {
+            column
+        };
+        start + column.min(new_line.chars().count())
+    };
+    edit.select = map(select.start)..map(select.end);
+    edit
+}
+
+/// For each line, whether it is in a block of code (its fences too).
+fn code_lines(lines: &[&str]) -> Vec<bool> {
+    let mut fence: Option<&str> = None;
+    lines
+        .iter()
+        .map(|line| {
+            let t = line.trim_start();
+            if let Some(f) = fence {
+                if t.starts_with(f) {
+                    fence = None;
+                }
+                return true;
+            }
+            for f in ["```", "~~~"] {
+                if t.starts_with(f) {
+                    fence = Some(f);
+                    return true;
+                }
+            }
+            false
+        })
+        .collect()
+}
+
+/// Why the titles could not be moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadingRefusal {
+    /// No title on the lines.
+    NoHeading,
+    /// They are all at the first level already, or at the sixth.
+    Edge,
+}
+
+/// Moves the titles of lines `first..=last` one level up (`##` → `#`) or
+/// down (`#` → `##`); the other lines, and blocks of code, are left. When
+/// one of them can go no further, none moves.
+pub fn shift_headings(
+    text: &str,
+    first: usize,
+    last: usize,
+    deeper: bool,
+    select: Range<usize>,
+) -> Result<Edit, HeadingRefusal> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let last = last.min(lines.len().saturating_sub(1));
+    let code = code_lines(&lines);
+    let level = |n: usize| -> Option<usize> {
+        let line = lines[n];
+        let hashes = line.chars().take_while(|c| *c == '#').count();
+        ((1..=6).contains(&hashes)
+            && !code[n]
+            && (line.len() == hashes || line[hashes..].starts_with(' ')))
+        .then_some(hashes)
+    };
+    let levels: Vec<Option<usize>> = (first..=last).map(level).collect();
+    if levels.iter().all(Option::is_none) {
+        return Err(HeadingRefusal::NoHeading);
+    }
+    if levels
+        .iter()
+        .flatten()
+        .any(|l| if deeper { *l == 6 } else { *l == 1 })
+    {
+        return Err(HeadingRefusal::Edge);
+    }
+    let new: Vec<(String, usize)> = levels
+        .iter()
+        .zip(first..=last)
+        .map(|(l, n)| match l {
+            Some(l) => {
+                let to = if deeper { l + 1 } else { l - 1 };
+                (format!("{}{}", "#".repeat(to), &lines[n][*l..]), *l)
+            }
+            None => (lines[n].to_owned(), 0),
+        })
+        .collect();
+    Ok(rewrite_marked(text, first, last, &new, select))
+}
+
+/// The number of columns of the indentation of a line, a tab counting four.
+fn indent_width(line: &str) -> usize {
+    line.chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum()
+}
+
+/// Numbers again the numbered items of the list around `line`, from the
+/// number of the first one, level by level: `1. 2. 3.`, and `1. 2.` again
+/// in each nested list. `None` when there is no numbered list there.
+pub fn renumber_list(text: &str, line: usize, select: Range<usize>) -> Option<Edit> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let code = code_lines(&lines);
+    let is_item = |n: usize| {
+        let m = split_marker(lines[n]).1;
+        !code[n] && !m.is_empty() && m != "> "
+    };
+    let listy = |n: usize| {
+        is_item(n) || (!code[n] && lines[n].starts_with([' ', '\t']) && !lines[n].trim().is_empty())
+    };
+    let blank = |n: usize| lines[n].trim().is_empty();
+    if line >= lines.len() || !listy(line) {
+        return None;
+    }
+    let mut first = line;
+    while first > 0 {
+        if listy(first - 1) {
+            first -= 1;
+        } else if first >= 2 && blank(first - 1) && listy(first - 2) {
+            first -= 2;
+        } else {
+            break;
+        }
+    }
+    let mut last = line;
+    while last + 1 < lines.len() {
+        if listy(last + 1) {
+            last += 1;
+        } else if last + 2 < lines.len() && blank(last + 1) && listy(last + 2) {
+            last += 2;
+        } else {
+            break;
+        }
+    }
+    // The lists open at each indentation: (indentation, next number).
+    let mut open: Vec<(usize, u64)> = Vec::new();
+    let mut numbered = false;
+    let mut new = Vec::new();
+    for (n, &l) in lines.iter().enumerate().take(last + 1).skip(first) {
+        if !is_item(n) {
+            new.push((l.to_owned(), 0));
+            continue;
+        }
+        let width = indent_width(l);
+        while open.last().is_some_and(|(w, _)| *w > width) {
+            open.pop();
+        }
+        let (indent, marker, rest) = split_marker(l);
+        let digits: String = marker.chars().take_while(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            // A bullet ends a numbered list at its level.
+            if open.last().is_some_and(|(w, _)| *w == width) {
+                open.pop();
+            }
+            new.push((l.to_owned(), 0));
+            continue;
+        }
+        numbered = true;
+        let sign = &marker[digits.len()..];
+        let number = match open.last_mut() {
+            Some((w, next)) if *w == width => {
+                let n = *next;
+                *next += 1;
+                n
+            }
+            _ => {
+                let own = digits.parse::<u64>().unwrap_or(1);
+                open.push((width, own + 1));
+                own
+            }
+        };
+        let old = indent.chars().count() + marker.chars().count();
+        new.push((format!("{indent}{number}{sign}{rest}"), old));
+    }
+    numbered.then(|| rewrite_marked(text, first, last, &new, select))
+}
+
 /// The next level of title of the line of the caret: none, `#` … `######`,
 /// then none again.
 pub fn heading(text: &str, sel: Range<usize>) -> Edit {
@@ -940,6 +1156,31 @@ impl Workbench {
             CommandId::MarkdownNumberedList => prefix(&text, sel, Prefix::Numbered),
             CommandId::MarkdownTaskList => prefix(&text, sel, Prefix::Task),
             CommandId::MarkdownQuote => prefix(&text, sel, Prefix::Quote),
+            CommandId::MarkdownRenumberList => {
+                let (line, _) = d.buffer.caret_position();
+                match renumber_list(&text, line, sel) {
+                    Some(edit) => edit,
+                    None => {
+                        self.say(Level::Info, t.markdown_no_numbered_list.to_owned());
+                        return;
+                    }
+                }
+            }
+            CommandId::MarkdownPromoteHeading | CommandId::MarkdownDemoteHeading => {
+                let (first, last) = lines_of(&text, &sel);
+                let deeper = command == CommandId::MarkdownDemoteHeading;
+                match shift_headings(&text, first, last, deeper, sel) {
+                    Ok(edit) => edit,
+                    Err(refusal) => {
+                        let why = match refusal {
+                            HeadingRefusal::NoHeading => t.markdown_no_heading,
+                            HeadingRefusal::Edge => t.markdown_heading_edge,
+                        };
+                        self.say(Level::Info, why.to_owned());
+                        return;
+                    }
+                }
+            }
             CommandId::MarkdownToggleTask => {
                 let (first, last) = lines_of(&text, &sel);
                 match toggle_tasks(&text, first, last, sel) {
@@ -1172,6 +1413,69 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn apply(text: &str, e: &Edit) -> String {
+        let chars: Vec<char> = text.chars().collect();
+        let mut out: String = chars[..e.range.start].iter().collect();
+        out.push_str(&e.text);
+        out.extend(&chars[e.range.end..]);
+        out
+    }
+
+    #[test]
+    fn a_numbered_list_is_numbered_again() {
+        let text = "Avant\n\n3. trois\n1. un\n   - puce\n   1. a\n   5. b\n7. sept\n\n   suite\n9. neuf\n\nApres\n1. autre";
+        // From its first number, level by level; the caret stays at its word.
+        let e = renumber_list(text, 3, 13..13).unwrap();
+        assert_eq!(
+            apply(text, &e),
+            "Avant\n\n3. trois\n4. un\n   - puce\n   1. a\n   2. b\n5. sept\n\n   suite\n6. neuf\n\nApres\n1. autre"
+        );
+        assert_eq!(e.select, 13..13);
+        // Two digits: the text after the number moves with it.
+        let long: String = (1..=10).map(|_| "1. x\n").collect();
+        let e = renumber_list(&long, 0, 48..48).unwrap();
+        assert!(apply(&long, &e).ends_with("9. x\n10. x\n"));
+        assert_eq!(e.select, 49..49);
+        // Not in a numbered list.
+        assert_eq!(renumber_list(text, 0, 0..0), None);
+        assert_eq!(renumber_list("- a\n- b", 0, 0..0), None);
+        assert_eq!(renumber_list("```\n3. a\n```", 1, 0..0), None);
+    }
+
+    #[test]
+    fn titles_go_up_and_down_a_level() {
+        let text = "# Un\ntexte\n## Deux\n```\n# code\n```\n### Trois";
+        let all = 0..text.chars().count();
+        let e = shift_headings(text, 0, 6, true, all.clone()).unwrap();
+        assert_eq!(
+            apply(text, &e),
+            "## Un\ntexte\n### Deux\n```\n# code\n```\n#### Trois"
+        );
+        assert_eq!(
+            shift_headings(text, 0, 6, false, all),
+            Err(HeadingRefusal::Edge)
+        );
+        // The caret's title only; the caret stays in its word.
+        let e = shift_headings(text, 2, 2, false, 15..15).unwrap();
+        assert_eq!(
+            apply(text, &e),
+            "# Un\ntexte\n# Deux\n```\n# code\n```\n### Trois"
+        );
+        assert_eq!(e.select, 14..14);
+        assert_eq!(
+            shift_headings(text, 1, 1, true, 6..6),
+            Err(HeadingRefusal::NoHeading)
+        );
+        assert_eq!(
+            shift_headings(text, 4, 4, true, 0..0),
+            Err(HeadingRefusal::NoHeading)
+        );
+        assert_eq!(
+            shift_headings("###### Six", 0, 0, true, 0..0),
+            Err(HeadingRefusal::Edge)
+        );
+    }
 
     #[test]
     fn tasks_are_ticked_and_unticked() {

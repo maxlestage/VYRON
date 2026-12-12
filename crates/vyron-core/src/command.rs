@@ -670,6 +670,12 @@ pub enum CommandId {
     MarkdownTaskList,
     /// Checks the tasks of the selected lines, or the caret's; unchecks them when all are done.
     MarkdownToggleTask,
+    /// Numbers again the numbered list around the caret, from its first number, level by level.
+    MarkdownRenumberList,
+    /// Moves the titles of the selected lines, or the caret's, one level up: ## becomes #.
+    MarkdownPromoteHeading,
+    /// Moves the titles of the selected lines, or the caret's, one level down: # becomes ##.
+    MarkdownDemoteHeading,
     /// Makes the selected lines a quote, or plain lines again.
     MarkdownQuote,
     /// Lays the table at the caret out in columns, or inserts a table to fill in.
@@ -723,7 +729,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 323] = [
+    pub const ALL: [CommandId; 326] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -1028,6 +1034,9 @@ impl CommandId {
         CommandId::MarkdownNumberedList,
         CommandId::MarkdownTaskList,
         CommandId::MarkdownToggleTask,
+        CommandId::MarkdownRenumberList,
+        CommandId::MarkdownPromoteHeading,
+        CommandId::MarkdownDemoteHeading,
         CommandId::MarkdownQuote,
         CommandId::MarkdownTable,
         CommandId::MarkdownTableInsertRow,
@@ -1371,6 +1380,9 @@ impl CommandId {
             CommandId::MarkdownNumberedList => "markdown.numbered_list",
             CommandId::MarkdownTaskList => "markdown.task_list",
             CommandId::MarkdownToggleTask => "markdown.toggle_task",
+            CommandId::MarkdownRenumberList => "markdown.renumber_list",
+            CommandId::MarkdownPromoteHeading => "markdown.promote_heading",
+            CommandId::MarkdownDemoteHeading => "markdown.demote_heading",
             CommandId::MarkdownQuote => "markdown.quote",
             CommandId::MarkdownTable => "markdown.table",
             CommandId::MarkdownTableInsertRow => "markdown.table_insert_row",

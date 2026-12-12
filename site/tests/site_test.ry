@@ -1646,3 +1646,9 @@ test "ticking a task in the preview is in the news, in three languages"
   assert(client.get("/en/").body.contains("Tick a task in the preview") "English")
   assert(client.get("/es/").body.contains("Marcar una tarea en la vista previa") "Spanish")
 end
+
+test "renumbering a list is in the news, in three languages"
+  assert(client.get("/").body.contains("Renuméroter une liste") "French")
+  assert(client.get("/en/").body.contains("Renumber a list") "English")
+  assert(client.get("/es/").body.contains("Renumerar una lista") "Spanish")
+end

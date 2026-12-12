@@ -10289,3 +10289,58 @@ fn markdown_tasks_are_ticked_in_the_text_and_in_the_preview() {
         "# Courses\n\n- [ ] pain\n- [x] lait\n- [x] beurre\n"
     );
 }
+
+#[test]
+fn a_markdown_list_is_renumbered_and_titles_change_level() {
+    let dir = temp("markdown-renumber");
+    let file = dir.join("plan.md");
+    std::fs::write(
+        &file,
+        "## Plan\n\n1. Ouvrir\n3. Lire\n2. Fermer\n\n### Notes\n\nNora Petit\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The list is numbered again; the caret stays in its word.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(4, 5);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownRenumberList);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "## Plan\n\n1. Ouvrir\n2. Lire\n3. Fermer\n\n### Notes\n\nNora Petit\n"
+    );
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.caret_position(),
+        (4, 5)
+    );
+    // Not in a list: nothing changes.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(8, 0);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownRenumberList);
+    h.run();
+    assert!(text(&h).contains("3. Fermer"));
+    // All the titles of the document, one level up, then down again.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let end = d.buffer.text().chars().count();
+    d.buffer.select(0, end);
+    h.state_mut().run(CommandId::MarkdownPromoteHeading);
+    h.run();
+    assert!(text(&h).starts_with("# Plan\n"), "{}", text(&h));
+    assert!(text(&h).contains("\n## Notes\n"));
+    // # can go no higher: nothing moves.
+    h.state_mut().run(CommandId::MarkdownPromoteHeading);
+    h.run();
+    assert!(text(&h).starts_with("# Plan\n"));
+    assert!(text(&h).contains("\n## Notes\n"));
+    h.state_mut().run(CommandId::MarkdownDemoteHeading);
+    h.run();
+    assert!(text(&h).starts_with("## Plan\n"));
+    assert!(text(&h).contains("\n### Notes\n"));
+}

@@ -1858,6 +1858,9 @@ impl Workbench {
             | CommandId::MarkdownNumberedList
             | CommandId::MarkdownTaskList
             | CommandId::MarkdownToggleTask
+            | CommandId::MarkdownRenumberList
+            | CommandId::MarkdownPromoteHeading
+            | CommandId::MarkdownDemoteHeading
             | CommandId::MarkdownQuote
             | CommandId::MarkdownTable
             | CommandId::MarkdownTableInsertRow
