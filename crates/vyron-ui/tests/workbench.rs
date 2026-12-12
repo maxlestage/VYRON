@@ -10344,3 +10344,57 @@ fn a_markdown_list_is_renumbered_and_titles_change_level() {
     assert!(text(&h).starts_with("## Plan\n"));
     assert!(text(&h).contains("\n### Notes\n"));
 }
+
+#[test]
+fn a_footnote_is_inserted_and_shown_at_the_bottom_of_the_preview() {
+    let dir = temp("markdown-footnote");
+    let file = dir.join("lettre.md");
+    std::fs::write(&file, "# Lettre\n\nNora Petit écrit.\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // The reference after the word, the note at the end, the caret in it.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(2, 10);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownInsertFootnote);
+    h.run();
+    assert_eq!(text(&h), "# Lettre\n\nNora Petit[^1] écrit.\n\n[^1]: \n");
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (4, 6));
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert("nora@example.com");
+    // A second one takes the next number, under the first.
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(0, 8);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::MarkdownInsertFootnote);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Lettre[^2]\n\nNora Petit[^1] écrit.\n\n[^1]: nora@example.com\n[^2]: \n"
+    );
+    // In the preview, the notes are at the bottom; ↩ goes back to where
+    // the note is referred to.
+    h.state_mut().run(CommandId::MarkdownPreview);
+    h.run();
+    h.run();
+    h.get_by_label("nora@example.com");
+    let back = h.state().strings().markdown_footnote_back;
+    // Numbered in the order they are referred to: the note of the title
+    // first, its ↩ back to line 0; then the other, back to line 2.
+    let links: Vec<_> = h
+        .query_all(egui_kittest::kittest::by().role(Role::Link).label(back))
+        .collect();
+    assert_eq!(links.len(), 2);
+    links[1].click();
+    h.run();
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret.0, 2);
+}

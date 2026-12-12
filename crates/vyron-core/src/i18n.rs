@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 326],
+    pub commands: [&'static str; 327],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5448,6 +5448,10 @@ pub struct Strings {
     pub markdown_no_heading: &'static str,
     /// A title is already at the first or the sixth level.
     pub markdown_heading_edge: &'static str,
+    /// Hover text of the number of a footnote in the preview.
+    pub markdown_footnote_text: &'static str,
+    /// Hover text of the arrow back from a footnote in the preview.
+    pub markdown_footnote_back: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -6122,6 +6126,7 @@ pub static FR: Strings = Strings {
         "Markdown : renuméroter la liste",
         "Markdown : monter le titre d'un niveau",
         "Markdown : descendre le titre d'un niveau",
+        "Markdown : insérer une note de bas de page",
         "Markdown : citation",
         "Markdown : aligner ou insérer un tableau",
         "Markdown : ajouter une ligne au tableau",
@@ -8932,6 +8937,8 @@ Alt+Maj+glisser : sélection en colonne
     markdown_no_numbered_list: "Pas de liste numérotée ici : placez le curseur dans une liste « 1. ».",
     markdown_no_heading: "Pas de titre ici : placez le curseur sur une ligne « # » ou sélectionnez une partie du document.",
     markdown_heading_edge: "Un titre est déjà au premier niveau (#) ou au sixième (######) : rien n'a bougé.",
+    markdown_footnote_text: "Aller à cette note dans le texte",
+    markdown_footnote_back: "Revenir à l'endroit où la note est appelée",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -9418,6 +9425,7 @@ pub static EN: Strings = Strings {
         "Markdown: Renumber List",
         "Markdown: Promote Heading",
         "Markdown: Demote Heading",
+        "Markdown: Insert Footnote",
         "Markdown: Quote",
         "Markdown: Format or Insert Table",
         "Markdown: Insert Table Row",
@@ -12228,6 +12236,8 @@ Escape: back to one caret",
     markdown_no_numbered_list: "No numbered list here: put the caret in a \"1.\" list.",
     markdown_no_heading: "No heading here: put the caret on a \"#\" line or select part of the document.",
     markdown_heading_edge: "A heading is already at the first level (#) or the sixth (######): nothing moved.",
+    markdown_footnote_text: "Go to this note in the text",
+    markdown_footnote_back: "Back to where the note is referred to",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -12714,6 +12724,7 @@ pub static ES: Strings = Strings {
         "Markdown: renumerar la lista",
         "Markdown: subir el título un nivel",
         "Markdown: bajar el título un nivel",
+        "Markdown: insertar una nota al pie",
         "Markdown: cita",
         "Markdown: alinear o insertar una tabla",
         "Markdown: añadir una fila a la tabla",
@@ -15524,6 +15535,8 @@ Esc: volver a un solo cursor",
     markdown_no_numbered_list: "No hay lista numerada aquí: pon el cursor en una lista «1.».",
     markdown_no_heading: "No hay título aquí: pon el cursor en una línea «#» o selecciona una parte del documento.",
     markdown_heading_edge: "Un título ya está en el primer nivel (#) o en el sexto (######): no se ha movido nada.",
+    markdown_footnote_text: "Ir a esta nota en el texto",
+    markdown_footnote_back: "Volver a donde se llama la nota",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

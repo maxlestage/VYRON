@@ -550,6 +550,67 @@ pub fn renumber_list(text: &str, line: usize, select: Range<usize>) -> Option<Ed
     numbered.then(|| rewrite_marked(text, first, last, &new, select))
 }
 
+/// The name of a footnote written `[^name]` at the start of `s`, and its
+/// length in chars.
+fn footnote_at(s: &[char]) -> Option<(String, usize)> {
+    if s.len() < 4 || s[0] != '[' || s[1] != '^' {
+        return None;
+    }
+    let end = s
+        .iter()
+        .skip(2)
+        .position(|&c| c == ']' || c.is_whitespace())?
+        + 2;
+    (s[end] == ']' && end > 2).then(|| (s[2..end].iter().collect(), end + 1))
+}
+
+/// Inserts a footnote: its reference `[^n]` after the selection, its note
+/// `[^n]: ` at the end of the document, where the caret goes to write it.
+/// `n` follows the largest number already used.
+pub fn insert_footnote(text: &str, select: Range<usize>) -> Edit {
+    let chars: Vec<char> = text.chars().collect();
+    let lines: Vec<&str> = text.split('\n').collect();
+    let code = code_lines(&lines);
+    let mut largest = 0u64;
+    for (line, in_code) in lines.iter().zip(&code) {
+        if *in_code {
+            continue;
+        }
+        let l: Vec<char> = line.chars().collect();
+        for i in 0..l.len() {
+            if let Some((name, _)) = footnote_at(&l[i..])
+                && let Ok(n) = name.parse::<u64>()
+            {
+                largest = largest.max(n);
+            }
+        }
+    }
+    let name = format!("[^{}]", largest + 1);
+    let at = select.end.min(chars.len());
+    let mut new = name.clone();
+    new.extend(&chars[at..]);
+    // Under the notes already at the end, or after a blank line.
+    let last = lines.iter().rev().find(|l| !l.trim().is_empty());
+    let after_note = last.is_some_and(|l| {
+        let l: Vec<char> = l.trim_start().chars().collect();
+        footnote_at(&l).is_some_and(|(_, n)| l.get(n) == Some(&':'))
+    });
+    let trimmed = new.trim_end_matches('\n').len();
+    new.truncate(trimmed);
+    new.push_str(if after_note { "\n" } else { "\n\n" });
+    new.push_str(&name);
+    new.push_str(": ");
+    let end = at + new.chars().count();
+    if text.ends_with('\n') {
+        new.push('\n');
+    }
+    Edit {
+        range: at..chars.len(),
+        text: new,
+        select: end..end,
+    }
+}
+
 /// The next level of title of the line of the caret: none, `#` … `######`,
 /// then none again.
 pub fn heading(text: &str, sel: Range<usize>) -> Edit {
@@ -1156,6 +1217,7 @@ impl Workbench {
             CommandId::MarkdownNumberedList => prefix(&text, sel, Prefix::Numbered),
             CommandId::MarkdownTaskList => prefix(&text, sel, Prefix::Task),
             CommandId::MarkdownQuote => prefix(&text, sel, Prefix::Quote),
+            CommandId::MarkdownInsertFootnote => insert_footnote(&text, sel),
             CommandId::MarkdownRenumberList => {
                 let (line, _) = d.buffer.caret_position();
                 match renumber_list(&text, line, sel) {
@@ -1441,6 +1503,27 @@ mod tests {
         assert_eq!(renumber_list(text, 0, 0..0), None);
         assert_eq!(renumber_list("- a\n- b", 0, 0..0), None);
         assert_eq!(renumber_list("```\n3. a\n```", 1, 0..0), None);
+    }
+
+    #[test]
+    fn footnotes_are_inserted_with_the_next_number() {
+        // The reference after the word, the note at the end, after a blank line.
+        let doc = "Nora Petit écrit.\n";
+        let e = insert_footnote(doc, 10..10);
+        let out = apply(doc, &e);
+        assert_eq!(out, "Nora Petit[^1] écrit.\n\n[^1]: \n");
+        assert_eq!(e.select, 29..29);
+        // Under the notes already there, with the next number; the names
+        // in a block of code do not count.
+        let doc = "Un[^1] et deux[^note].\n\n```\n[^9]\n```\n\n[^1]: Premier.\n[^note]: Autre.";
+        let e = insert_footnote(doc, 2..2);
+        let out = apply(doc, &e);
+        assert!(out.starts_with("Un[^2][^1] et"), "{out}");
+        assert!(out.ends_with("[^note]: Autre.\n[^2]: "), "{out}");
+        assert_eq!(e.select.end, out.chars().count());
+        // After a selection, not in it.
+        let e = insert_footnote("mot", 0..3);
+        assert_eq!(apply("mot", &e), "mot[^1]\n\n[^1]: ");
     }
 
     #[test]

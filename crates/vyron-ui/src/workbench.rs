@@ -1861,6 +1861,7 @@ impl Workbench {
             | CommandId::MarkdownRenumberList
             | CommandId::MarkdownPromoteHeading
             | CommandId::MarkdownDemoteHeading
+            | CommandId::MarkdownInsertFootnote
             | CommandId::MarkdownQuote
             | CommandId::MarkdownTable
             | CommandId::MarkdownTableInsertRow

@@ -121,6 +121,7 @@ const TOPICS: &[Topic] = &[
             C::MarkdownRenumberList,
             C::MarkdownPromoteHeading,
             C::MarkdownDemoteHeading,
+            C::MarkdownInsertFootnote,
             C::MarkdownTable,
             C::MarkdownTableInsertRow,
             C::MarkdownTableInsertColumn,

@@ -1652,3 +1652,9 @@ test "renumbering a list is in the news, in three languages"
   assert(client.get("/en/").body.contains("Renumber a list") "English")
   assert(client.get("/es/").body.contains("Renumerar una lista") "Spanish")
 end
+
+test "footnotes are in the news, in three languages"
+  assert(client.get("/").body.contains("Notes de bas de page") "French")
+  assert(client.get("/en/").body.contains("A command puts a note at the word") "English")
+  assert(client.get("/es/").body.contains("Notas al pie") "Spanish")
+end

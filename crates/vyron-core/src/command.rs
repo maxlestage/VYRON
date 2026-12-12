@@ -676,6 +676,8 @@ pub enum CommandId {
     MarkdownPromoteHeading,
     /// Moves the titles of the selected lines, or the caret's, one level down: # becomes ##.
     MarkdownDemoteHeading,
+    /// Inserts a footnote reference at the caret and its note at the end.
+    MarkdownInsertFootnote,
     /// Makes the selected lines a quote, or plain lines again.
     MarkdownQuote,
     /// Lays the table at the caret out in columns, or inserts a table to fill in.
@@ -729,7 +731,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 326] = [
+    pub const ALL: [CommandId; 327] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -1037,6 +1039,7 @@ impl CommandId {
         CommandId::MarkdownRenumberList,
         CommandId::MarkdownPromoteHeading,
         CommandId::MarkdownDemoteHeading,
+        CommandId::MarkdownInsertFootnote,
         CommandId::MarkdownQuote,
         CommandId::MarkdownTable,
         CommandId::MarkdownTableInsertRow,
@@ -1383,6 +1386,7 @@ impl CommandId {
             CommandId::MarkdownRenumberList => "markdown.renumber_list",
             CommandId::MarkdownPromoteHeading => "markdown.promote_heading",
             CommandId::MarkdownDemoteHeading => "markdown.demote_heading",
+            CommandId::MarkdownInsertFootnote => "markdown.insert_footnote",
             CommandId::MarkdownQuote => "markdown.quote",
             CommandId::MarkdownTable => "markdown.table",
             CommandId::MarkdownTableInsertRow => "markdown.table_insert_row",

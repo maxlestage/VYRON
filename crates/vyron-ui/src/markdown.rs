@@ -31,6 +31,8 @@ pub struct Style {
     pub code: bool,
     /// Struck through.
     pub strike: bool,
+    /// The number of a footnote, small and raised.
+    pub note: bool,
 }
 
 /// A piece of text in one style.
@@ -69,6 +71,21 @@ pub struct Item {
     pub check: Option<bool>,
     /// The line of the text where it starts, from 0.
     pub line: usize,
+    /// What it holds.
+    pub blocks: Vec<Block>,
+}
+
+/// A footnote, shown at the bottom of the document.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Note {
+    /// Its number, in the order of the references.
+    pub number: usize,
+    /// Its name in the text: `[^name]`.
+    pub label: String,
+    /// The line of the text where it is written, from 0.
+    pub line: usize,
+    /// The line of its first reference, if it has one.
+    pub back: Option<usize>,
     /// What it holds.
     pub blocks: Vec<Block>,
 }
@@ -135,6 +152,8 @@ pub enum Block {
         /// The rows of cells.
         rows: Vec<Vec<Text>>,
     },
+    /// The footnotes, at the bottom.
+    Notes(Vec<Note>),
 }
 
 /// A block of the top, with the line of the text where it starts.
@@ -151,6 +170,7 @@ enum Open {
     Quote(Option<Callout>, Vec<Block>),
     List(Option<u64>, Vec<Item>),
     Item(Option<bool>, Vec<Block>, usize),
+    Note(String, Vec<Block>, usize),
     Table {
         columns: Vec<Column>,
         head: Vec<Text>,
@@ -177,6 +197,10 @@ struct Reader {
     depth: usize,
     /// The pictures of the paragraph being read.
     images: Vec<String>,
+    /// The footnotes written: name, line, blocks.
+    notes: Vec<(String, usize, Vec<Block>)>,
+    /// The footnotes referred to, by name: number, line of the first reference.
+    refs: HashMap<String, (usize, usize)>,
 }
 
 impl Reader {
@@ -186,6 +210,7 @@ impl Reader {
             italic: self.italic > 0,
             code: false,
             strike: self.strike > 0,
+            note: false,
         }
     }
 
@@ -203,7 +228,9 @@ impl Reader {
 
     fn put(&mut self, block: Block) {
         match self.open.last_mut() {
-            Some(Open::Quote(_, blocks)) | Some(Open::Item(_, blocks, _)) => blocks.push(block),
+            Some(Open::Quote(_, blocks))
+            | Some(Open::Item(_, blocks, _))
+            | Some(Open::Note(_, blocks, _)) => blocks.push(block),
             Some(Open::List(..)) | Some(Open::Table { .. }) => {}
             None => self.out.push(Placed {
                 line: self.line,
@@ -260,6 +287,11 @@ impl Reader {
                 self.open.push(Open::List(start, Vec::new()));
             }
             Tag::Item => self.open.push(Open::Item(None, Vec::new(), self.at)),
+            Tag::FootnoteDefinition(label) => {
+                self.flush();
+                self.open
+                    .push(Open::Note(label.to_lowercase(), Vec::new(), self.at));
+            }
             Tag::Table(aligns) => {
                 self.flush();
                 let columns = aligns
@@ -360,6 +392,12 @@ impl Reader {
                     });
                 }
             }
+            TagEnd::FootnoteDefinition => {
+                self.flush();
+                if let Some(Open::Note(label, blocks, line)) = self.open.pop() {
+                    self.notes.push((label, line, blocks));
+                }
+            }
             TagEnd::TableCell => {
                 let cell = std::mem::take(&mut self.text);
                 if let Some(Open::Table { row, .. }) = self.open.last_mut() {
@@ -418,6 +456,7 @@ fn is_block(tag: &Tag) -> bool {
             | Tag::List(_)
             | Tag::Item
             | Tag::Table(_)
+            | Tag::FootnoteDefinition(_)
     )
 }
 
@@ -432,6 +471,7 @@ fn ends_block(tag: &TagEnd) -> bool {
             | TagEnd::List(_)
             | TagEnd::Item
             | TagEnd::Table
+            | TagEnd::FootnoteDefinition
     )
 }
 
@@ -440,6 +480,7 @@ pub fn parse(source: &str) -> Vec<Placed> {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
         | Options::ENABLE_GFM;
     // The start of each line, to find the line of a block.
     let starts: Vec<usize> = std::iter::once(0)
@@ -460,6 +501,8 @@ pub fn parse(source: &str) -> Vec<Placed> {
         at: 0,
         depth: 0,
         images: Vec::new(),
+        notes: Vec::new(),
+        refs: HashMap::new(),
     };
     for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
         match event {
@@ -510,10 +553,54 @@ pub fn parse(source: &str) -> Vec<Placed> {
                     *check = Some(done);
                 }
             }
-            Event::FootnoteReference(name) => r.run(&format!("[{name}]"), r.style()),
+            Event::FootnoteReference(name) => {
+                // Numbered in the order they are first referred to.
+                let label = name.to_lowercase();
+                let next = r.refs.len() + 1;
+                let line = line_of(range.start);
+                let (number, _) = *r.refs.entry(label.clone()).or_insert((next, line));
+                let style = Style {
+                    note: true,
+                    ..r.style()
+                };
+                r.links.push(format!("#^{label}"));
+                r.run(&number.to_string(), style);
+                r.links.pop();
+            }
         }
     }
     r.flush();
+    // The footnotes, at the bottom: those referred to in their order, then
+    // the others as they were written.
+    let mut notes: Vec<Note> = std::mem::take(&mut r.notes)
+        .into_iter()
+        .map(|(label, line, blocks)| {
+            let (number, back) = match r.refs.get(&label) {
+                Some(&(n, at)) => (n, Some(at)),
+                None => (usize::MAX, None),
+            };
+            Note {
+                number,
+                label,
+                line,
+                back,
+                blocks,
+            }
+        })
+        .collect();
+    notes.sort_by_key(|n| n.number);
+    let referred = notes.iter().filter(|n| n.back.is_some()).count();
+    for (i, note) in notes.iter_mut().enumerate().skip(referred) {
+        note.number = i + 1;
+    }
+    if !notes.is_empty() {
+        let last = r.out.last().map_or(0, |p| p.line);
+        let line = notes.iter().map(|n| n.line).min().unwrap_or(0).max(last);
+        r.out.push(Placed {
+            line,
+            block: Block::Notes(notes),
+        });
+    }
     r.out
 }
 
@@ -645,11 +732,17 @@ impl Preview {
         self.reveal = Some(blocks.partition_point(|b| b.line <= line).saturating_sub(1));
     }
 
-    /// Brings a title into view, from its anchor; whether there was one.
+    /// Brings a title into view, from its anchor, or the footnotes from
+    /// `^name`; whether there was one.
     pub fn go_to_anchor(&mut self, anchor: &str, blocks: &[Placed]) -> bool {
-        let found = blocks
-            .iter()
-            .position(|b| matches!(&b.block, Block::Heading { text, .. } if slug(text) == anchor));
+        let found = match anchor.strip_prefix('^') {
+            Some(label) => blocks.iter().position(
+                |b| matches!(&b.block, Block::Notes(notes) if notes.iter().any(|n| n.label == label)),
+            ),
+            None => blocks.iter().position(
+                |b| matches!(&b.block, Block::Heading { text, .. } if slug(text) == anchor),
+            ),
+        };
         self.reveal = found.or(self.reveal);
         found.is_some()
     }
@@ -973,10 +1066,8 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
                 let text = vec![Run {
                     text: format!("🖼 {alt}"),
                     style: Style {
-                        bold: false,
                         italic: true,
-                        code: false,
-                        strike: false,
+                        ..Style::default()
                     },
                     link: Some(url.clone()),
                 }];
@@ -1008,6 +1099,7 @@ fn block(ui: &mut Ui, b: &Block, look: &Look, depth: usize) -> Option<Action> {
             head,
             rows,
         } => table(ui, columns, head, rows, look),
+        Block::Notes(notes) => footnotes(ui, notes, look),
     }
 }
 
@@ -1125,6 +1217,67 @@ fn code(ui: &mut Ui, language: &str, text: &str, look: &Look) {
 }
 
 /// Shows text in its styles; a click on a link asks to follow it.
+/// The footnotes, under a line: each number leads to the note in the text,
+/// each ↩ back to where it is referred to.
+fn footnotes(ui: &mut Ui, notes: &[Note], look: &Look) -> Option<Action> {
+    let colors = look.colors;
+    let mut action = None;
+    ui.add_space(6.0);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+    ui.painter().hline(
+        r.left()..=r.left() + r.width().min(180.0),
+        r.center().y,
+        Stroke::new(1.0, colors.border),
+    );
+    for note in notes {
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let number = ui
+                .add(
+                    egui::Label::new(
+                        egui::RichText::new(format!("{}.", note.number))
+                            .size(BODY * 0.9)
+                            .color(colors.accent),
+                    )
+                    .sense(Sense::click()),
+                )
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text(look.t.markdown_footnote_text);
+            if number.clicked() {
+                action = Some(Action::Line(note.line));
+            }
+            if let Some(back) = note.back {
+                let r = ui
+                    .add(
+                        egui::Label::new(
+                            egui::RichText::new("↩")
+                                .size(BODY * 0.9)
+                                .color(colors.accent),
+                        )
+                        .sense(Sense::click()),
+                    )
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text(look.t.markdown_footnote_back);
+                r.widget_info(|| {
+                    WidgetInfo::labeled(Role::Link, true, look.t.markdown_footnote_back)
+                });
+                if r.clicked() {
+                    action = Some(Action::Line(back));
+                }
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                for b in &note.blocks {
+                    if let Some(a) = block(ui, b, look, 1) {
+                        action = Some(a);
+                    }
+                }
+            });
+        });
+    }
+    action
+}
+
 fn rich(
     ui: &mut Ui,
     text: &Text,
@@ -1145,7 +1298,9 @@ fn rich(
     let mut at = 0;
     for run in text {
         let s = run.style;
-        let font = if s.code {
+        let font = if s.note {
+            FontId::proportional(size * 0.72)
+        } else if s.code {
             FontId::monospace(size * 0.88)
         } else if s.bold || bold {
             strong(size)
@@ -1170,6 +1325,10 @@ fn rich(
         if run.link.is_some() {
             format.color = colors.accent;
             format.underline = Stroke::new(1.0, colors.accent.gamma_multiply(0.45));
+        }
+        if s.note {
+            format.valign = Align::TOP;
+            format.underline = Stroke::NONE;
         }
         job.append(&run.text, 0.0, format);
         let n = run.text.chars().count();
@@ -1315,6 +1474,59 @@ mod tests {
                 rows: vec![vec![vec![run("1")], vec![run("2")]]],
             }
         );
+    }
+
+    #[test]
+    fn footnotes_are_numbered_and_put_at_the_bottom() {
+        let doc = "# Courses\n\nDu pain[^b] et du lait[^A], encore du pain[^b].\n\n[^a]: Demi-écrémé.\n[^b]: Chez Nora Petit.\n[^seul]: Jamais appelée.\n\nSans note[^rien].\n";
+        let blocks = parse(doc);
+        let Block::Paragraph(text) = &blocks[1].block else {
+            panic!("{blocks:?}")
+        };
+        let notes: Vec<(&str, Option<&str>, bool)> = text
+            .iter()
+            .map(|r| (r.text.as_str(), r.link.as_deref(), r.style.note))
+            .collect();
+        assert_eq!(
+            notes,
+            [
+                ("Du pain", None, false),
+                ("1", Some("#^b"), true),
+                (" et du lait", None, false),
+                ("2", Some("#^a"), true),
+                (", encore du pain", None, false),
+                ("1", Some("#^b"), true),
+                (".", None, false),
+            ]
+        );
+        // A reference to no note stays as it is written.
+        assert_eq!(
+            blocks[2].block,
+            Block::Paragraph(vec![run("Sans note[^rien].")])
+        );
+        let Block::Notes(notes) = &blocks.last().unwrap().block else {
+            panic!("{blocks:?}")
+        };
+        let read: Vec<(usize, &str, usize, Option<usize>)> = notes
+            .iter()
+            .map(|n| (n.number, n.label.as_str(), n.line, n.back))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (1, "b", 5, Some(2)),
+                (2, "a", 4, Some(2)),
+                (3, "seul", 6, None)
+            ]
+        );
+        assert_eq!(
+            notes[1].blocks,
+            [Block::Paragraph(vec![run("Demi-écrémé.")])]
+        );
+        let mut preview = Preview::default();
+        assert!(preview.go_to_anchor("^seul", &blocks));
+        assert_eq!(preview.reveal, Some(blocks.len() - 1));
+        assert!(!preview.go_to_anchor("^rien", &blocks));
     }
 
     #[test]
