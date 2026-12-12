@@ -7,9 +7,11 @@ use crate::markdown::{Block, Placed, parse, slug};
 use crate::workbench::Workbench;
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range as Span;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
@@ -28,6 +30,20 @@ pub(crate) struct LinkCheck {
     checked: HashMap<u64, (u64, Instant)>,
     /// The files whose problems were found here, not by a server.
     owned: HashSet<PathBuf>,
+    /// The fixes offered for the link at the caret, in the palette.
+    fixes: Vec<Fix>,
+}
+
+/// The actions of the palette are those of this, not of a server.
+pub(crate) const LOCAL: usize = usize::MAX;
+
+/// A fix of a broken link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fix {
+    /// Another address in place of the one there: where it is, in chars.
+    Replace(Span<usize>, String),
+    /// Makes the file that is not there.
+    Create(PathBuf),
 }
 
 /// What is wrong with a link.
@@ -207,6 +223,145 @@ pub fn broken_links(text: &str, base: &Path) -> Vec<BrokenLink> {
     out
 }
 
+/// How many letters to change to go from one word to the other.
+fn distance(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.chars().enumerate() {
+        let mut last = row[0];
+        row[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let next = (last + usize::from(ca != cb))
+                .min(row[j] + 1)
+                .min(row[j + 1] + 1);
+            last = row[j + 1];
+            row[j + 1] = next;
+        }
+    }
+    row[b.len()]
+}
+
+/// The three candidates closest to what was wanted, closest first; those
+/// too far are left out.
+fn closest<'a>(wanted: &str, candidates: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let wanted = wanted.to_lowercase();
+    let room = (wanted.chars().count() / 2).max(2);
+    let mut scored: Vec<(usize, String)> = candidates
+        .filter_map(|c| {
+            let lower = c.to_lowercase();
+            let d = distance(&wanted, &lower);
+            let near = d <= room
+                || (!wanted.is_empty() && (lower.contains(&wanted) || wanted.contains(&lower)));
+            near.then(|| (d, c.to_owned()))
+        })
+        .collect();
+    scored.sort();
+    scored.dedup_by(|a, b| a.1 == b.1);
+    scored.into_iter().take(3).map(|(_, c)| c).collect()
+}
+
+/// The files under a folder, as paths from it written with `/`; the
+/// hidden folders and those of builds are not looked into.
+fn files_under(base: &Path) -> Vec<String> {
+    const MOST: usize = 4000;
+    let mut out = Vec::new();
+    let mut stack = vec![(base.to_path_buf(), 0usize)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || name == "target" || name == "node_modules" {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                if depth < 8 {
+                    stack.push((path, depth + 1));
+                }
+            } else if let Ok(rel) = path.strip_prefix(base) {
+                let parts: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                out.push(parts.join("/"));
+                if out.len() >= MOST {
+                    return out;
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The fixes of a broken link of a document whose folder is `base`: the
+/// closest titles or files, and for a missing page, making it.
+pub fn fixes(text: &str, base: &Path, link: &BrokenLink) -> Vec<Fix> {
+    let range = link.start..link.end;
+    let url: String = text
+        .chars()
+        .skip(link.start)
+        .take(link.end - link.start)
+        .collect();
+    let titles = |anchors: &HashSet<String>, wanted: &str| -> Vec<String> {
+        let mut sorted: Vec<&str> = anchors.iter().map(String::as_str).collect();
+        sorted.sort();
+        closest(wanted, sorted.into_iter())
+    };
+    match &link.broken {
+        Broken::NoTitle(anchor) => titles(&anchors(text, &parse(text)), anchor)
+            .into_iter()
+            .map(|a| Fix::Replace(range.clone(), format!("#{a}")))
+            .collect(),
+        Broken::NoTitleIn(anchor, file) => {
+            let Some(other) = std::fs::read_to_string(base.join(file)).ok() else {
+                return Vec::new();
+            };
+            let page = url.split('#').next().unwrap_or_default();
+            titles(&anchors(&other, &parse(&other)), anchor)
+                .into_iter()
+                .map(|a| Fix::Replace(range.clone(), format!("{page}#{a}")))
+                .collect()
+        }
+        Broken::NoFile(file) => {
+            let anchor = url
+                .find('#')
+                .map(|i| url[i..].to_owned())
+                .unwrap_or_default();
+            let files = files_under(base);
+            let name = |p: &str| p.rsplit('/').next().unwrap_or(p).to_owned();
+            let wanted = name(file);
+            // Close by its name; the whole path breaks ties.
+            let mut found = closest(
+                &wanted,
+                files.iter().map(|f| f.rsplit('/').next().unwrap_or(f)),
+            );
+            let mut paths: Vec<String> = Vec::new();
+            for n in found.drain(..) {
+                let mut same: Vec<&String> = files.iter().filter(|f| name(f) == n).collect();
+                same.sort_by_key(|f| distance(file, f));
+                paths.extend(same.into_iter().take(2).cloned());
+            }
+            paths.truncate(3);
+            let mut out: Vec<Fix> = paths
+                .into_iter()
+                .map(|p| Fix::Replace(range.clone(), format!("{}{anchor}", p.replace(' ', "%20"))))
+                .collect();
+            let page = Path::new(file).extension().is_some_and(|e| {
+                ["md", "markdown", "txt"]
+                    .iter()
+                    .any(|x| e.eq_ignore_ascii_case(x))
+            });
+            if page {
+                out.push(Fix::Create(base.join(file)));
+            }
+            out
+        }
+    }
+}
+
 /// What is wrong, for people.
 pub(crate) fn message(t: &Strings, broken: &Broken) -> String {
     match broken {
@@ -291,6 +446,121 @@ impl Workbench {
         let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
         self.md_links.checked.retain(|id, _| ids.contains(id));
     }
+
+    /// Lists in the palette the fixes of the broken link at the caret, or
+    /// on its line; false if there is none there, or a server serves the
+    /// file (its own fixes, then).
+    pub(crate) fn markdown_link_actions(&mut self) -> bool {
+        let Some(index) = self.active else {
+            return false;
+        };
+        let doc = &self.docs[index];
+        let Some(path) = doc.path.clone() else {
+            return false;
+        };
+        if doc.language != Language::Markdown || self.lsp.serves(&path, false) {
+            return false;
+        }
+        let Some(base) = path.parent() else {
+            return false;
+        };
+        let text = doc.buffer.text();
+        let caret = doc.buffer.selection().head;
+        let (line, _) = doc.buffer.caret_position();
+        let links = broken_links(&text, base);
+        let line_of = |at: usize| text.chars().take(at).filter(|&c| c == '\n').count();
+        let Some(link) = links
+            .iter()
+            .find(|l| l.start <= caret && caret <= l.end)
+            .or_else(|| links.iter().find(|l| line_of(l.start) == line))
+        else {
+            return false;
+        };
+        let fixes = fixes(&text, base, link);
+        let t = self.strings();
+        let list = fixes
+            .iter()
+            .enumerate()
+            .map(|(i, f)| vyron_lsp::proto::CodeAction {
+                title: match f {
+                    Fix::Replace(_, url) => fill(t.md_link_fix_use, &[url]),
+                    Fix::Create(file) => {
+                        let shown = file.strip_prefix(base).unwrap_or(file);
+                        fill(t.md_link_fix_create, &[&shown.display().to_string()])
+                    }
+                },
+                kind: "quickfix".to_owned(),
+                preferred: i == 0,
+                edit: None,
+                command: None,
+                raw: Value::Null,
+            })
+            .collect();
+        self.md_links.fixes = fixes;
+        self.lsp.actions = Some(crate::lsp::Actions {
+            doc: doc.id,
+            server: LOCAL,
+            list: Some(list),
+        });
+        self.open_palette(crate::palette::Mode::Actions);
+        true
+    }
+
+    /// Does a fix of the palette: the address changed in the text, or the
+    /// file made.
+    pub(crate) fn markdown_link_fix(&mut self, i: usize) {
+        let Some(fix) = self.md_links.fixes.get(i).cloned() else {
+            return;
+        };
+        let t = self.strings();
+        match fix {
+            Fix::Replace(range, url) => {
+                let Some(d) = self.active_document_mut() else {
+                    return;
+                };
+                d.buffer.apply_edits(&[(range, url.clone())]);
+                self.say(
+                    Level::Info,
+                    fill(t.action_done, &[&fill(t.md_link_fix_use, &[&url])]),
+                );
+            }
+            Fix::Create(file) => {
+                let made = file
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| {
+                        if file.exists() {
+                            return Ok(());
+                        }
+                        let stem = file
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default();
+                        let markdown = !file
+                            .extension()
+                            .is_some_and(|e| e.eq_ignore_ascii_case("txt"));
+                        let first = if markdown {
+                            format!("# {stem}\n")
+                        } else {
+                            String::new()
+                        };
+                        std::fs::write(&file, first)
+                    });
+                match made {
+                    Ok(()) => {
+                        // Checked again at once: the link is good now.
+                        self.md_links.checked.clear();
+                        self.say(
+                            Level::Info,
+                            fill(t.md_link_created, &[&file.display().to_string()]),
+                        );
+                    }
+                    Err(e) => self.say(Level::Error, format!("{}: {e}", file.display())),
+                }
+            }
+        }
+        self.focus_editor = true;
+    }
 }
 
 #[cfg(test)]
@@ -335,6 +605,45 @@ mod tests {
                 ),
             ]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn broken_links_get_the_closest_fixes() {
+        let dir = std::env::temp_dir().join(format!("vyron-md-fixes-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::create_dir_all(dir.join("img")).unwrap();
+        std::fs::write(dir.join("docs/guide.md"), "# Guide\n\n## Installer\n").unwrap();
+        std::fs::write(dir.join("docs/notes-nora.md"), "# Notes\n").unwrap();
+        std::fs::write(dir.join("img/schema.png"), b"").unwrap();
+        let text = "# Projet\n\n## Plan\n\n[a](#pln) [b](docs/guide.md#instaler) [c](docs/note-nora.md#haut) [d](img/shema.png) [e](loin/rien.md)\n";
+        let found = broken_links(text, &dir);
+        assert_eq!(found.len(), 5);
+        let all: Vec<Vec<Fix>> = found.iter().map(|l| fixes(text, &dir, l)).collect();
+        let at = |l: &BrokenLink| l.start..l.end;
+        assert_eq!(all[0], [Fix::Replace(at(&found[0]), "#plan".into())]);
+        assert_eq!(
+            all[1],
+            [Fix::Replace(
+                at(&found[1]),
+                "docs/guide.md#installer".into()
+            )]
+        );
+        assert_eq!(
+            all[2],
+            [
+                Fix::Replace(at(&found[2]), "docs/notes-nora.md#haut".into()),
+                Fix::Create(dir.join("docs/note-nora.md")),
+            ]
+        );
+        assert_eq!(
+            all[3],
+            [Fix::Replace(at(&found[3]), "img/schema.png".into())]
+        );
+        // Nothing close: only making the page.
+        assert_eq!(all[4], [Fix::Create(dir.join("loin/rien.md"))]);
+        assert_eq!(distance("plan", "pln"), 1);
+        assert_eq!(distance("écrire", "ecrire"), 1);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

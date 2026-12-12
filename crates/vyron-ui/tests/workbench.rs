@@ -10442,3 +10442,58 @@ fn broken_markdown_links_are_among_the_problems() {
     h.run_steps(3);
     assert_eq!(h.state().problem_counts(), (0, 0));
 }
+
+#[test]
+fn a_broken_markdown_link_is_fixed_from_its_actions() {
+    let dir = temp("markdown-link-fix");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/guide.md"), "# Guide\n\n## Installer\n").unwrap();
+    let file = dir.join("notes.md");
+    std::fs::write(
+        &file,
+        "# Notes de Nora Petit\n\n## Plan\n\nVoir le [plan](#pln), le [guide](docs/gide.md) et [la suite](suite.md).\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run_steps(3);
+    assert_eq!(h.state().problem_counts(), (0, 3));
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    let caret_on = |h: &mut egui_kittest::Harness<'_, Workbench>, word: &str| {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let t = d.buffer.text();
+        let at = t[..t.find(word).unwrap()].chars().count() + 1;
+        d.buffer.set_caret(at, false);
+    };
+    // The closest title, then the closest file: the first fix of each.
+    caret_on(&mut h, "#pln");
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.get_by_label("Link to #plan");
+    h.key_press(Key::Enter);
+    h.run();
+    caret_on(&mut h, "docs/gide.md");
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "# Notes de Nora Petit\n\n## Plan\n\nVoir le [plan](#plan), le [guide](docs/guide.md) et [la suite](suite.md).\n"
+    );
+    // A page that is not there is made.
+    caret_on(&mut h, "suite.md");
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    h.get_by_label("Create the file suite.md").click();
+    h.run_steps(3);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("suite.md")).unwrap(),
+        "# suite\n"
+    );
+    assert_eq!(h.state().problem_counts(), (0, 0));
+}

@@ -2605,6 +2605,10 @@ impl Workbench {
             self.palette = None;
             return;
         }
+        // A broken link of Markdown without a server: its own fixes.
+        if self.markdown_link_actions() {
+            return;
+        }
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
@@ -2656,6 +2660,10 @@ impl Workbench {
             return;
         };
         let s = actions.server;
+        if s == crate::markdown_links::LOCAL {
+            self.markdown_link_fix(i);
+            return;
+        }
         let Some(action) = actions.list.as_ref().and_then(|l| l.get(i)).cloned() else {
             return;
         };

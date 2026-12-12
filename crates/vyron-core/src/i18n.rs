@@ -5458,6 +5458,12 @@ pub struct Strings {
     pub md_link_no_title: &'static str,
     /// A link of Markdown leads to a title another document does not have.
     pub md_link_no_title_in: &'static str,
+    /// A fix of a broken link: another address. {}: the address.
+    pub md_link_fix_use: &'static str,
+    /// A fix of a broken link: makes the file. {}: the file.
+    pub md_link_fix_create: &'static str,
+    /// Said once the file a link leads to is made.
+    pub md_link_created: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -8948,6 +8954,9 @@ Alt+Maj+glisser : sélection en colonne
     md_link_no_file: "Ce lien mène à un fichier introuvable : {}",
     md_link_no_title: "Aucun titre de ce document n'a l'ancre « #{} ».",
     md_link_no_title_in: "Aucun titre n'a l'ancre « #{} » dans {}.",
+    md_link_fix_use: "Lier à {}",
+    md_link_fix_create: "Créer le fichier {}",
+    md_link_created: "Fichier créé : {}",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -12250,6 +12259,9 @@ Escape: back to one caret",
     md_link_no_file: "This link leads to a file that is not there: {}",
     md_link_no_title: "No title of this document has the anchor \"#{}\".",
     md_link_no_title_in: "No title has the anchor \"#{}\" in {}.",
+    md_link_fix_use: "Link to {}",
+    md_link_fix_create: "Create the file {}",
+    md_link_created: "File created: {}",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -15552,6 +15564,9 @@ Esc: volver a un solo cursor",
     md_link_no_file: "Este enlace lleva a un archivo que no existe: {}",
     md_link_no_title: "Ningún título de este documento tiene el ancla «#{}».",
     md_link_no_title_in: "Ningún título tiene el ancla «#{}» en {}.",
+    md_link_fix_use: "Enlazar a {}",
+    md_link_fix_create: "Crear el archivo {}",
+    md_link_created: "Archivo creado: {}",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

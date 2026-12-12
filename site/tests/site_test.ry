@@ -1664,3 +1664,9 @@ test "checked links are in the news, in three languages"
   assert(client.get("/en/").body.contains("Links checked") "English")
   assert(client.get("/es/").body.contains("Enlaces comprobados") "Spanish")
 end
+
+test "fixing a link is in the news, in three languages"
+  assert(client.get("/").body.contains("Un lien réparé en un geste") "French")
+  assert(client.get("/en/").body.contains("A link fixed in one go") "English")
+  assert(client.get("/es/").body.contains("Un enlace arreglado de un gesto") "Spanish")
+end
