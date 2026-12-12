@@ -1670,3 +1670,9 @@ test "fixing a link is in the news, in three languages"
   assert(client.get("/en/").body.contains("A link fixed in one go") "English")
   assert(client.get("/es/").body.contains("Un enlace arreglado de un gesto") "Spanish")
 end
+
+test "links following files are in the news, in three languages"
+  assert(client.get("/").body.contains("Les liens suivent les fichiers") "French")
+  assert(client.get("/en/").body.contains("Links follow the files") "English")
+  assert(client.get("/es/").body.contains("Los enlaces siguen a los archivos") "Spanish")
+end

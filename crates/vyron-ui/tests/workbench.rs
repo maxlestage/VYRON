@@ -10497,3 +10497,48 @@ fn a_broken_markdown_link_is_fixed_from_its_actions() {
     );
     assert_eq!(h.state().problem_counts(), (0, 0));
 }
+
+#[test]
+fn markdown_links_follow_a_file_renamed_in_the_explorer() {
+    let dir = std::fs::canonicalize(temp("markdown-follow")).unwrap();
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(dir.join("docs/guide.md"), "# Guide\n\n## Installer\n").unwrap();
+    std::fs::write(
+        dir.join("README.md"),
+        "# Projet de Nora Petit\n\nLire le [guide](docs/guide.md#installer).\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("docs/notes.md"),
+        "Voir [le guide](guide.md) et [le projet](../README.md).\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("docs/notes.md"));
+    settle(&mut h);
+    // The folder of the open document is open in the explorer.
+    h.get_by_role_and_label(Role::Button, "guide.md")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Rename…").click();
+    h.run();
+    h.event(Event::Text("manuel".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert!(dir.join("docs/manuel.md").is_file());
+    // On the disk, and in the open document.
+    assert_eq!(
+        std::fs::read_to_string(dir.join("README.md")).unwrap(),
+        "# Projet de Nora Petit\n\nLire le [guide](docs/manuel.md#installer).\n"
+    );
+    let notes = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(
+        notes,
+        "Voir [le guide](manuel.md) et [le projet](../README.md).\n"
+    );
+    let said = h.state().message().unwrap().text.clone();
+    assert_eq!(said, "Markdown links updated: 2 (files: 2).");
+}

@@ -376,6 +376,7 @@ impl Workbench {
         self.explorer_changed(to);
         self.git_refresh();
         self.lsp_did_rename(from, to);
+        self.markdown_links_follow(from, to);
         true
     }
 

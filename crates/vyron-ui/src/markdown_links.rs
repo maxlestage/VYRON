@@ -362,6 +362,173 @@ pub fn fixes(text: &str, base: &Path, link: &BrokenLink) -> Vec<Fix> {
     }
 }
 
+/// A path made plain, `.` and `..` worked out without the disk.
+fn plain_path(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// The way from a folder to a path, written with `/`.
+fn relative(dir: &Path, to: &Path) -> String {
+    let dir: Vec<_> = dir.components().collect();
+    let to: Vec<_> = to.components().collect();
+    let common = dir.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<String> = vec!["..".to_owned(); dir.len() - common];
+    parts.extend(
+        to[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    parts.join("/")
+}
+
+/// The addresses of a Markdown text that may lead to files, where they are
+/// in bytes: those of links and pictures, and of definitions `[name]: …`.
+fn addresses(text: &str) -> Vec<(usize, String)> {
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_GFM;
+    let mut out = Vec::new();
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        if let Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. }) = event {
+            let url = dest_url.trim();
+            // Written in the link itself, not by a name defined elsewhere.
+            if !url.is_empty()
+                && let Some(i) = text[range.clone()].rfind(url)
+            {
+                out.push((range.start + i, url.to_owned()));
+            }
+        }
+    }
+    let code = {
+        let lines: Vec<&str> = text.split('\n').collect();
+        code_lines_of(&lines)
+    };
+    let mut at = 0;
+    for (n, line) in text.split('\n').enumerate() {
+        let start = at;
+        at += line.len() + 1;
+        if code[n] {
+            continue;
+        }
+        let t = line.trim_start();
+        let indent = line.len() - t.len();
+        if indent > 3 || !t.starts_with('[') || t.starts_with("[^") {
+            continue;
+        }
+        let Some(close) = t.find("]:") else {
+            continue;
+        };
+        let rest = &t[close + 2..];
+        let url_at = rest.len() - rest.trim_start().len();
+        let url = rest.split_whitespace().next().unwrap_or("");
+        let url = url.trim_start_matches('<').trim_end_matches('>');
+        if url.is_empty() {
+            continue;
+        }
+        let off = rest.trim_start().find(url).unwrap_or(0);
+        out.push((start + indent + close + 2 + url_at + off, url.to_owned()));
+    }
+    out
+}
+
+/// Which lines are inside a fenced block of code.
+fn code_lines_of(lines: &[&str]) -> Vec<bool> {
+    let mut fence: Option<&str> = None;
+    lines
+        .iter()
+        .map(|line| {
+            let t = line.trim_start();
+            if let Some(f) = fence {
+                if t.starts_with(f) {
+                    fence = None;
+                }
+                return true;
+            }
+            for f in ["```", "~~~"] {
+                if t.starts_with(f) {
+                    fence = Some(f);
+                    return true;
+                }
+            }
+            false
+        })
+        .collect()
+}
+
+/// The changes to the addresses of a Markdown document once `from` was
+/// moved to `to`: the document was in `old_dir`, it is now in `new_dir`
+/// (the same, unless it moved too). Ranges in chars.
+pub fn follow_move(
+    text: &str,
+    old_dir: &Path,
+    new_dir: &Path,
+    from: &Path,
+    to: &Path,
+) -> Vec<(Span<usize>, String)> {
+    let (old_dir, new_dir) = (plain_path(old_dir), plain_path(new_dir));
+    let (from, to) = (plain_path(from), plain_path(to));
+    let mut edits = Vec::new();
+    for (at, url) in addresses(text) {
+        if elsewhere(&url) {
+            continue;
+        }
+        let file = url.split(['#', '?']).next().unwrap_or_default();
+        if file.is_empty() {
+            continue;
+        }
+        let target = plain_path(&old_dir.join(decode(file)));
+        let moved = vyron_filesystem::ops::moved(&target, &from, &to);
+        if moved.is_none() && old_dir == new_dir {
+            continue;
+        }
+        let target = moved.unwrap_or(target);
+        let mut new = relative(&new_dir, &target);
+        let angle = text[..at].ends_with('<');
+        if !angle && (file.contains("%20") || new.contains(' ')) {
+            new = new.replace(' ', "%20");
+        }
+        if file.starts_with("./") && !new.starts_with("..") {
+            new = format!("./{new}");
+        }
+        if new == file {
+            continue;
+        }
+        let start = text[..at].chars().count();
+        edits.push((start..start + file.chars().count(), new));
+    }
+    edits.sort_by_key(|(r, _)| r.start);
+    edits.dedup_by_key(|(r, _)| r.start);
+    edits
+}
+
+/// The Markdown files under a folder; the hidden folders and those of
+/// builds are not looked into.
+fn markdown_files(base: &Path) -> Vec<PathBuf> {
+    files_under(base)
+        .into_iter()
+        .filter(|f| {
+            let f = f.to_lowercase();
+            f.ends_with(".md") || f.ends_with(".markdown")
+        })
+        .map(|f| base.join(f))
+        .collect()
+}
+
 /// What is wrong, for people.
 pub(crate) fn message(t: &Strings, broken: &Broken) -> String {
     match broken {
@@ -445,6 +612,69 @@ impl Workbench {
         }
         let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
         self.md_links.checked.retain(|id, _| ids.contains(id));
+    }
+
+    /// `from` was renamed or moved to `to`: the links of the Markdown files
+    /// of the project that led to it lead there again, and those of a
+    /// Markdown file that moved still lead where they did.
+    pub(crate) fn markdown_links_follow(&mut self, from: &Path, to: &Path) {
+        const MOST: u64 = 2_000_000;
+        let Some(scope) = self.root().or_else(|| to.parent().map(Path::to_path_buf)) else {
+            return;
+        };
+        let mut files = markdown_files(&scope);
+        for d in &self.docs {
+            if let Some(p) = &d.path
+                && d.language == Language::Markdown
+                && !files.contains(p)
+            {
+                files.push(p.clone());
+            }
+        }
+        let mut changes = 0;
+        let mut changed = 0;
+        for file in files {
+            // Where it was before: elsewhere if it moved with the rest.
+            let before = vyron_filesystem::ops::moved(&file, to, from).unwrap_or(file.clone());
+            let (Some(old_dir), Some(new_dir)) = (before.parent(), file.parent()) else {
+                continue;
+            };
+            let open = self.docs.iter().position(|d| d.is_file(&file));
+            let text = match open {
+                Some(i) => self.docs[i].buffer.text(),
+                None => {
+                    let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MOST);
+                    match small.then(|| std::fs::read_to_string(&file).ok()).flatten() {
+                        Some(text) => text,
+                        None => continue,
+                    }
+                }
+            };
+            let edits = follow_move(&text, old_dir, new_dir, from, to);
+            if edits.is_empty() {
+                continue;
+            }
+            changes += edits.len();
+            changed += 1;
+            match open {
+                Some(i) => self.docs[i].buffer.apply_edits(&edits),
+                None => {
+                    let mut chars: Vec<char> = text.chars().collect();
+                    for (range, new) in edits.iter().rev() {
+                        chars.splice(range.clone(), new.chars());
+                    }
+                    let new: String = chars.into_iter().collect();
+                    if let Err(e) = std::fs::write(&file, new) {
+                        self.say(Level::Error, format!("{}: {e}", file.display()));
+                    }
+                }
+            }
+        }
+        if changes > 0 {
+            self.md_links.checked.clear();
+            let t = self.strings();
+            self.say(Level::Info, fill(t.md_links_moved, &[&changes, &changed]));
+        }
     }
 
     /// Lists in the palette the fixes of the broken link at the caret, or
@@ -645,5 +875,70 @@ mod tests {
         assert_eq!(distance("plan", "pln"), 1);
         assert_eq!(distance("écrire", "ecrire"), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn links_follow_a_file_that_moved() {
+        let apply = |text: &str, edits: &[(Span<usize>, String)]| {
+            let mut chars: Vec<char> = text.chars().collect();
+            for (r, new) in edits.iter().rev() {
+                chars.splice(r.clone(), new.chars());
+            }
+            chars.into_iter().collect::<String>()
+        };
+        let root = Path::new("/projet");
+        let text = "Voir le [guide](docs/guide.md#installer), ![logo](docs/logo.png), \
+            [lui](./docs/guide.md), [autre](docs/autre.md), [web](https://example.com/docs/guide.md).\n\n\
+            [ref]: docs/guide.md \"Le guide\"\n\n```\n[code](docs/guide.md)\n```\n";
+        // Renamed in its folder.
+        let edits = follow_move(
+            text,
+            root,
+            root,
+            &root.join("docs/guide.md"),
+            &root.join("docs/mode d'emploi.md"),
+        );
+        assert_eq!(
+            apply(text, &edits),
+            text.replace("docs/guide.md#", "docs/mode%20d'emploi.md#")
+                .replace("./docs/guide.md)", "./docs/mode%20d'emploi.md)")
+                .replace("[ref]: docs/guide.md", "[ref]: docs/mode%20d'emploi.md")
+        );
+        // A folder moved: what is inside follows.
+        let edits = follow_move(
+            text,
+            root,
+            root,
+            &root.join("docs"),
+            &root.join("aide/docs"),
+        );
+        let out = apply(text, &edits);
+        assert!(
+            out.contains("[guide](aide/docs/guide.md#installer)"),
+            "{out}"
+        );
+        assert!(out.contains("![logo](aide/docs/logo.png)"), "{out}");
+        assert!(
+            out.contains("[web](https://example.com/docs/guide.md)"),
+            "{out}"
+        );
+        assert!(out.contains("[code](docs/guide.md)"), "{out}");
+        // The document itself moved down: its links still lead to the same files.
+        let text = "[guide](docs/guide.md) [haut](#haut) [lettre](lettre.md)";
+        let edits = follow_move(
+            text,
+            root,
+            &root.join("notes"),
+            &root.join("README.md"),
+            &root.join("notes/README.md"),
+        );
+        assert_eq!(
+            apply(text, &edits),
+            "[guide](../docs/guide.md) [haut](#haut) [lettre](../lettre.md)"
+        );
+        assert_eq!(
+            relative(Path::new("/a/b"), Path::new("/a/c/d.md")),
+            "../c/d.md"
+        );
     }
 }
