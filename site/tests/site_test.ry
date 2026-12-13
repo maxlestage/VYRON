@@ -1778,3 +1778,9 @@ test "a limit of tabs is in the news, in three languages"
   assert(client.get("/en/").body.contains("A limit of tabs") "English")
   assert(client.get("/es/").body.contains("Un límite de pestañas") "Spanish")
 end
+
+test "words sorted are in the news, in three languages"
+  assert(client.get("/").body.contains("Des mots triés") "French")
+  assert(client.get("/en/").body.contains("Words sorted") "English")
+  assert(client.get("/es/").body.contains("Palabras ordenadas") "Spanish")
+end

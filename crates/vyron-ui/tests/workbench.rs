@@ -11663,3 +11663,65 @@ fn past_the_limit_the_tab_used_the_longest_ago_closes_and_tabs_sort_by_name() {
     assert_eq!(titles(&h), ["c.txt", "e.txt", "b.txt", "a.txt"]);
     assert_eq!(h.state().active_document().unwrap().title(), "a.txt");
 }
+
+#[test]
+fn a_session_keeps_its_tab_shown_under_the_limit_and_tabs_sort_by_folder_or_type() {
+    let config = temp("limit-config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    std::fs::create_dir_all(dir.join("notes")).unwrap();
+    let files = ["z.md", "b.txt", "notes/a.txt", "notes/c.md"];
+    for name in files {
+        std::fs::write(dir.join(name), "gamma beta alpha\nNORA PETIT. HELLO\n").unwrap();
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    for name in files {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    // The first tab shown, and from now on three tabs at most.
+    h.state_mut().activate(0);
+    h.run();
+    h.state_mut().change_settings(|s| s.explorer.tab_limit = 3);
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    // The session comes back whole first: the tab shown stays, another goes.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert_eq!(h.state().active_document().unwrap().title(), "z.md");
+    assert_eq!(titles(&h), ["z.md", "a.txt", "c.md"]);
+    assert_eq!(h.state().closed_tabs().len(), 1);
+
+    // By folder: the project first, then notes; then by type.
+    h.state_mut().change_settings(|s| s.explorer.tab_limit = 0);
+    h.state_mut().open_path(dir.join("b.txt"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::SortTabsByFolder);
+    h.run();
+    assert_eq!(titles(&h), ["b.txt", "z.md", "a.txt", "c.md"]);
+    h.state_mut().run(CommandId::SortTabsByType);
+    h.run();
+    assert_eq!(titles(&h), ["c.md", "z.md", "a.txt", "b.txt"]);
+    assert_eq!(h.state().active_document().unwrap().title(), "b.txt");
+
+    // The words of the line of the caret, then sentences.
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    h.state_mut().run(CommandId::SortWords);
+    h.run();
+    assert_eq!(text(&h), "alpha beta gamma\nNORA PETIT. HELLO\n");
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::SentenceCase);
+    h.run();
+    assert_eq!(text(&h), "Alpha beta gamma\nnora petit. Hello\n");
+}

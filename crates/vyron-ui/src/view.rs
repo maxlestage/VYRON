@@ -420,6 +420,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::SortLinesDescending,
                 CommandId::SortLinesByLength,
                 CommandId::SortLinesByColumn,
+                CommandId::SortWords,
                 CommandId::ReverseLines,
                 CommandId::NumberLines,
                 CommandId::ShuffleLines,
@@ -440,6 +441,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::RemoveAccents);
             item(ui, wb, t, CommandId::TransposeCharacters);
             item(ui, wb, t, CommandId::TitleCase);
+            item(ui, wb, t, CommandId::SentenceCase);
             ui.separator();
             item(ui, wb, t, CommandId::IncrementNumber);
             item(ui, wb, t, CommandId::DecrementNumber);
@@ -3430,11 +3432,15 @@ fn tab_menu(
         t.command(CommandId::CloseTabsToLeft),
         TabAction::Many(CommandId::CloseTabsToLeft),
     );
-    item(
-        ui,
-        t.command(CommandId::SortTabsByName),
-        TabAction::Run(CommandId::SortTabsByName),
-    );
+    ui.menu_button(t.tab_sort, |ui| {
+        for c in [
+            CommandId::SortTabsByName,
+            CommandId::SortTabsByFolder,
+            CommandId::SortTabsByType,
+        ] {
+            item(ui, t.command(c), TabAction::Run(c));
+        }
+    });
     ui.separator();
     // Open a closed tab again, when there is one.
     ui.add_enabled_ui(closed, |ui| {

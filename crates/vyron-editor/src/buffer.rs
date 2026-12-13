@@ -2533,6 +2533,51 @@ impl Buffer {
         self.each(false, |b, _| b.recase_one(title));
     }
 
+    /// Each selection (or the word of each caret) written as sentences: a
+    /// capital at the start and after `.`, `!` or `?` followed by a space,
+    /// small letters elsewhere.
+    pub fn sentence_case(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.recase_one(sentence));
+    }
+
+    /// The words of each selection, or of the line of each caret, sorted in
+    /// natural order, and the other way when they already are. Between
+    /// commas, each item is a word (`New York, Lyon`); the spaces and the
+    /// line breaks between them stay where they are.
+    pub fn sort_words(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.sort_words_one());
+    }
+
+    fn sort_words_one(&mut self) {
+        if self.selection.is_empty() {
+            let l = self.rope.char_to_line(self.selection.head);
+            let start = self.rope.line_to_char(l);
+            let line = self.rope.line(l);
+            let indent = line.chars().take_while(|c| c.is_whitespace()).count();
+            let len = line.trim_end().chars().count();
+            if len <= indent {
+                return;
+            }
+            self.selection = Selection {
+                anchor: start + indent,
+                head: start + len,
+            };
+        }
+        let r = self.selection.range();
+        let text = self.rope.slice(r.start, r.end);
+        if let Some(new) = sorted_words(&text)
+            && new != text
+        {
+            self.put_in_selection(&new);
+        }
+    }
+
     /// Each name of the selections (or the word of each caret) written in
     /// the case of code asked: `snake_case`, `camelCase`, `PascalCase`,
     /// `kebab-case` or `CONSTANT_CASE`.
@@ -3494,6 +3539,101 @@ fn title(text: &str) -> String {
         }
     }
     out
+}
+
+/// Text written as sentences: a capital at the start and after the end of
+/// a sentence (`.`, `!`, `?` or `…` and a space), small letters elsewhere.
+fn sentence(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut start = true;
+    let mut ended = false;
+    for c in text.chars() {
+        if c.is_alphabetic() {
+            if start {
+                out.extend(c.to_uppercase());
+            } else {
+                out.extend(c.to_lowercase());
+            }
+            start = false;
+            ended = false;
+        } else {
+            if matches!(c, '.' | '!' | '?' | '…') {
+                ended = true;
+            } else if c.is_whitespace() {
+                start |= ended;
+            } else {
+                // A figure, a quote: the sentence goes on (`3.5`, `"Oui`).
+                start &= !c.is_alphanumeric();
+                ended = false;
+            }
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The words of a text sorted in natural order, or the other way when they
+/// already are; the separators stay in place. With a comma, the items
+/// between the commas are the words, their spaces around them kept. None
+/// with fewer than two words.
+fn sorted_words(text: &str) -> Option<String> {
+    // The words, and the text around each of them: before the first, then
+    // after each one.
+    let mut words: Vec<String> = Vec::new();
+    let mut gaps: Vec<String> = Vec::new();
+    if text.contains(',') {
+        let mut glue = String::new();
+        for (i, item) in text.split(',').enumerate() {
+            if i > 0 {
+                glue.push(',');
+            }
+            let core = item.trim();
+            if core.is_empty() {
+                glue.push_str(item);
+                continue;
+            }
+            let lead = item.len() - item.trim_start().len();
+            glue.push_str(&item[..lead]);
+            gaps.push(std::mem::take(&mut glue));
+            words.push(core.to_owned());
+            glue.push_str(&item[lead + core.len()..]);
+        }
+        gaps.push(glue);
+    } else {
+        let mut gap = String::new();
+        let mut word = String::new();
+        for c in text.chars() {
+            if c.is_whitespace() {
+                if !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                gap.push(c);
+            } else {
+                if word.is_empty() {
+                    gaps.push(std::mem::take(&mut gap));
+                }
+                word.push(c);
+            }
+        }
+        if !word.is_empty() {
+            words.push(word);
+        }
+        gaps.push(gap);
+    }
+    if words.len() < 2 {
+        return None;
+    }
+    if words.is_sorted_by(|a, b| natural_order(a, b).is_le()) {
+        words.sort_by(|a, b| natural_order(b, a));
+    } else {
+        words.sort_by(|a, b| natural_order(a, b));
+    }
+    let mut out = gaps[0].clone();
+    for (word, gap) in words.iter().zip(&gaps[1..]) {
+        out.push_str(word);
+        out.push_str(gap);
+    }
+    Some(out)
 }
 
 /// The cases of the names of code.
@@ -4836,6 +4976,54 @@ mod tests {
         // Of the same length: nothing moves.
         let mut c = Buffer::new("ab\n\ncd\n");
         assert!(!c.sort_paragraphs_by_length());
+    }
+
+    #[test]
+    fn text_is_written_as_sentences() {
+        assert_eq!(
+            sentence("hello NORA. how are you? FINE… thanks!"),
+            "Hello nora. How are you? Fine… Thanks!"
+        );
+        // A figure or a point without a space does not end a sentence.
+        assert_eq!(
+            sentence("3 APPLES, 2.5 kg. e.g.fine"),
+            "3 apples, 2.5 kg. E.g.fine"
+        );
+        assert_eq!(sentence("\"oui\", dit-elle."), "\"Oui\", dit-elle.");
+        let mut b = Buffer::new("NORA PETIT. NORA@EXAMPLE.COM");
+        b.select_all();
+        b.sentence_case();
+        assert_eq!(b.text(), "Nora petit. Nora@example.com");
+        b.undo();
+        assert_eq!(b.text(), "NORA PETIT. NORA@EXAMPLE.COM");
+    }
+
+    #[test]
+    fn words_are_sorted_with_their_separators_in_place() {
+        assert_eq!(sorted_words("pear apple  fig").unwrap(), "apple fig  pear");
+        assert_eq!(sorted_words("apple fig pear").unwrap(), "pear fig apple");
+        assert_eq!(
+            sorted_words("Lyon, New York,Paris , Brest,").unwrap(),
+            "Brest, Lyon,New York , Paris,"
+        );
+        assert_eq!(
+            sorted_words("file10 file2 File1").unwrap(),
+            "File1 file2 file10"
+        );
+        assert_eq!(sorted_words("alone"), None);
+        assert_eq!(sorted_words("one,"), None);
+        // Without a selection: the line of the caret, its indentation kept.
+        let mut b = Buffer::new("x\n    gamma beta alpha  \ny\n");
+        b.set_caret(4, false);
+        b.sort_words();
+        assert_eq!(b.text(), "x\n    alpha beta gamma  \ny\n");
+        b.undo();
+        assert_eq!(b.text(), "x\n    gamma beta alpha  \ny\n");
+        // A blank line: nothing to do.
+        let mut c = Buffer::new("\n  \n");
+        c.set_caret(1, false);
+        c.sort_words();
+        assert_eq!(c.text(), "\n  \n");
     }
 
     #[test]

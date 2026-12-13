@@ -44,6 +44,10 @@ pub enum CommandId {
     CloseTabsToLeft,
     /// Orders the tabs by the name of their file; the pinned ones stay first.
     SortTabsByName,
+    /// Orders the tabs by the folder of their file, then by name.
+    SortTabsByFolder,
+    /// Orders the tabs by the type of their file, then by name.
+    SortTabsByType,
     /// Pin the active tab at the left, out of reach of the closings of several
     /// tabs, or unpin it.
     TogglePinTab,
@@ -236,6 +240,8 @@ pub enum CommandId {
     GoToMatchingTag,
     /// The first letter of each word in capitals.
     TitleCase,
+    /// Writes the selection as sentences: a capital at the start of each.
+    SentenceCase,
     /// Writes each name selected, or the word of the caret, in snake_case.
     SnakeCase,
     /// Writes each name selected, or the word of the caret, in camelCase.
@@ -318,6 +324,8 @@ pub enum CommandId {
     RemoveBlankLines,
     /// Sorts the lines, shortest first, in the selection or everywhere.
     SortLinesByLength,
+    /// Sorts the words of the selection, or of the line.
+    SortWords,
     /// Sorts the rows of a CSV, a TSV or columns lined up with spaces by the
     /// column of the caret; again, the other way.
     SortLinesByColumn,
@@ -807,7 +815,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 365] = [
+    pub const ALL: [CommandId; 369] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -825,6 +833,8 @@ impl CommandId {
         CommandId::CloseTabsToRight,
         CommandId::CloseTabsToLeft,
         CommandId::SortTabsByName,
+        CommandId::SortTabsByFolder,
+        CommandId::SortTabsByType,
         CommandId::TogglePinTab,
         CommandId::MoveTabLeft,
         CommandId::MoveTabRight,
@@ -920,6 +930,7 @@ impl CommandId {
         CommandId::GoToBracket,
         CommandId::GoToMatchingTag,
         CommandId::TitleCase,
+        CommandId::SentenceCase,
         CommandId::SnakeCase,
         CommandId::CamelCase,
         CommandId::PascalCase,
@@ -954,6 +965,7 @@ impl CommandId {
         CommandId::UniqueLines,
         CommandId::RemoveBlankLines,
         CommandId::SortLinesByLength,
+        CommandId::SortWords,
         CommandId::SortLinesByColumn,
         CommandId::ReverseLines,
         CommandId::NumberLines,
@@ -1210,6 +1222,8 @@ impl CommandId {
             CommandId::CloseTabsToRight => "file.close_tabs_to_right",
             CommandId::CloseTabsToLeft => "file.close_tabs_to_left",
             CommandId::SortTabsByName => "file.sort_tabs_by_name",
+            CommandId::SortTabsByFolder => "file.sort_tabs_by_folder",
+            CommandId::SortTabsByType => "file.sort_tabs_by_type",
             CommandId::TogglePinTab => "file.toggle_pin_tab",
             CommandId::MoveTabLeft => "view.move_tab_left",
             CommandId::MoveTabRight => "view.move_tab_right",
@@ -1305,6 +1319,7 @@ impl CommandId {
             CommandId::GoToBracket => "go.bracket",
             CommandId::GoToMatchingTag => "go.matching_tag",
             CommandId::TitleCase => "edit.title_case",
+            CommandId::SentenceCase => "edit.sentence_case",
             CommandId::SnakeCase => "edit.snake_case",
             CommandId::CamelCase => "edit.camel_case",
             CommandId::PascalCase => "edit.pascal_case",
@@ -1339,6 +1354,7 @@ impl CommandId {
             CommandId::UniqueLines => "edit.unique_lines",
             CommandId::RemoveBlankLines => "edit.remove_blank_lines",
             CommandId::SortLinesByLength => "edit.sort_lines_by_length",
+            CommandId::SortWords => "edit.sort_words",
             CommandId::SortLinesByColumn => "edit.sort_lines_by_column",
             CommandId::ReverseLines => "edit.reverse_lines",
             CommandId::NumberLines => "edit.number_lines",

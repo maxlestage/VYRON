@@ -196,5 +196,7 @@ impl Workbench {
             });
             self.pane = how.chosen.min(1);
         }
+        // The limit of tabs, once the tab shown is known.
+        self.keep_tab_limit();
     }
 }

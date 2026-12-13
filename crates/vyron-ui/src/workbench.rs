@@ -1369,9 +1369,10 @@ impl Workbench {
 
     /// Past the limit of tabs, closes the tabs used the longest ago: never
     /// the one shown, the one aside, a pinned one or one with changes.
-    fn keep_tab_limit(&mut self) {
+    pub(crate) fn keep_tab_limit(&mut self) {
         let limit = self.settings.explorer.tab_limit;
-        if limit == 0 {
+        // While a session comes back, the limit waits for all its tabs.
+        if limit == 0 || self.restoring.is_some() {
             return;
         }
         self.note_tab_use();
@@ -1397,23 +1398,40 @@ impl Workbench {
         self.remember_session();
     }
 
-    /// Orders the tabs by the name of their file, the pinned ones first;
-    /// the other way when they already are. The tab shown stays shown.
-    pub fn sort_tabs_by_name(&mut self) {
-        let key = |d: &Document| (!d.pinned, d.title().to_lowercase());
-        let order = |a: &Document, b: &Document| {
-            let (pa, na) = key(a);
-            let (pb, nb) = key(b);
-            pa.cmp(&pb)
-                .then_with(|| vyron_editor::buffer::natural_order(&na, &nb))
+    /// Orders the tabs by the name of their file (`SortTabsByName`), by its
+    /// folder (`SortTabsByFolder`) or by its type (`SortTabsByType`), then
+    /// by name; the pinned ones first, and the other way when they already
+    /// are. The tab shown stays shown.
+    pub fn sort_tabs(&mut self, by: CommandId) {
+        use vyron_editor::buffer::natural_order;
+        let group = |d: &Document| -> String {
+            let path = d.path.as_deref();
+            match by {
+                CommandId::SortTabsByFolder => path
+                    .and_then(Path::parent)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                CommandId::SortTabsByType => path
+                    .and_then(Path::extension)
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_default(),
+                _ => String::new(),
+            }
         };
+        let rest = |a: &Document, b: &Document| {
+            natural_order(&group(a), &group(b)).then_with(|| natural_order(&a.title(), &b.title()))
+        };
+        let pinned_first = |a: &Document, b: &Document| a.pinned.cmp(&b.pinned).reverse();
         let shown = self.active.map(|a| self.docs[a].id);
-        let sorted = self.docs.is_sorted_by(|a, b| order(a, b).is_le());
+        let sorted = self
+            .docs
+            .is_sorted_by(|a, b| pinned_first(a, b).then_with(|| rest(a, b)).is_le());
         if sorted {
             self.docs
-                .sort_by(|a, b| a.pinned.cmp(&b.pinned).reverse().then_with(|| order(b, a)));
+                .sort_by(|a, b| pinned_first(a, b).then_with(|| rest(b, a)));
         } else {
-            self.docs.sort_by(order);
+            self.docs
+                .sort_by(|a, b| pinned_first(a, b).then_with(|| rest(a, b)));
         }
         self.active = shown.and_then(|id| self.index_of(id));
         self.remember_session();
@@ -1992,7 +2010,9 @@ impl Workbench {
             }
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::ReopenAllClosedTabs => self.reopen_all_closed(),
-            CommandId::SortTabsByName => self.sort_tabs_by_name(),
+            CommandId::SortTabsByName | CommandId::SortTabsByFolder | CommandId::SortTabsByType => {
+                self.sort_tabs(command)
+            }
             CommandId::ForgetClosedTabs => self.forget_closed(),
             CommandId::ReopenClosedTabFrom => self.open_palette(crate::palette::Mode::Closed),
             CommandId::CloseFolder => self.close_folder(),
@@ -2491,13 +2511,15 @@ impl Workbench {
             | CommandId::CopyLineDown
             | CommandId::InsertLineBelow
             | CommandId::InsertLineAbove
-            | CommandId::TitleCase => {
+            | CommandId::TitleCase
+            | CommandId::SentenceCase => {
                 if let Some(d) = self.active_document_mut() {
                     match command {
                         CommandId::CopyLineUp => d.buffer.copy_lines(true),
                         CommandId::CopyLineDown => d.buffer.copy_lines(false),
                         CommandId::InsertLineBelow => d.buffer.insert_line(false),
                         CommandId::InsertLineAbove => d.buffer.insert_line(true),
+                        CommandId::SentenceCase => d.buffer.sentence_case(),
                         _ => d.buffer.title_case(),
                     }
                     d.view.scroll_to_caret = true;
@@ -2528,6 +2550,7 @@ impl Workbench {
             | CommandId::SortLinesDescending
             | CommandId::UniqueLines
             | CommandId::SortLinesByLength
+            | CommandId::SortWords
             | CommandId::ReverseLines
             | CommandId::JoinLines
             | CommandId::ShuffleLines
@@ -2539,6 +2562,7 @@ impl Workbench {
                         CommandId::SortLinesDescending => d.buffer.sort_lines(true),
                         CommandId::UniqueLines => d.buffer.unique_lines(),
                         CommandId::SortLinesByLength => d.buffer.sort_lines_by_length(false),
+                        CommandId::SortWords => d.buffer.sort_words(),
                         CommandId::ReverseLines => d.buffer.reverse_lines(),
                         CommandId::JoinLines => d.buffer.join_lines(),
                         CommandId::ShuffleLines => {
