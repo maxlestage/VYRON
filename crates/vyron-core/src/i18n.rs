@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 357],
+    pub commands: [&'static str; 358],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1044,6 +1044,10 @@ pub struct Strings {
     pub clipboard_hint: &'static str,
     /// Hint of the palette of recent folders.
     pub recent_hint: &'static str,
+    /// The palette of the tabs closed: its hint, and when there is none.
+    pub closed_hint: &'static str,
+    /// No tab closed to open again.
+    pub no_closed: &'static str,
     /// The palette of the copies, with nothing copied yet.
     pub clipboard_empty: &'static str,
     /// How many lines a copy has.
@@ -5863,6 +5867,7 @@ pub static FR: Strings = Strings {
         "Aller à l'onglet 8",
         "Aller au dernier onglet",
         "Rouvrir l'onglet fermé",
+        "Rouvrir un onglet fermé…",
         "Fermer le dossier",
         "Quitter",
         "Annuler",
@@ -6732,6 +6737,8 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     md_image_error: "L'image n'a pas pu être enregistrée : {}",
     clipboard_hint: "Rechercher dans les dernières copies",
     recent_hint: "Rechercher dans les dossiers et les fichiers récents",
+    closed_hint: "Rechercher dans les onglets fermés",
+    no_closed: "Aucun onglet fermé à rouvrir.",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
     clipboard_clear: "Effacer l'historique des copies",
@@ -9200,6 +9207,7 @@ pub static EN: Strings = Strings {
         "Go to Tab 8",
         "Go to Last Tab",
         "Reopen Closed Tab",
+        "Reopen a Closed Tab…",
         "Close Folder",
         "Quit",
         "Undo",
@@ -10069,6 +10077,8 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     md_image_error: "The picture could not be saved: {}",
     clipboard_hint: "Search the last copies",
     recent_hint: "Search the recent folders and files",
+    closed_hint: "Search the closed tabs",
+    no_closed: "No closed tab to reopen.",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
     clipboard_clear: "Clear the history of copies",
@@ -12537,6 +12547,7 @@ pub static ES: Strings = Strings {
         "Ir a la pestaña 8",
         "Ir a la última pestaña",
         "Reabrir la pestaña cerrada",
+        "Reabrir una pestaña cerrada…",
         "Cerrar carpeta",
         "Salir",
         "Deshacer",
@@ -13406,6 +13417,8 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     md_image_error: "No se pudo guardar la imagen: {}",
     clipboard_hint: "Busca en las últimas copias",
     recent_hint: "Busca en las carpetas y los archivos recientes",
+    closed_hint: "Busca en las pestañas cerradas",
+    no_closed: "Ninguna pestaña cerrada que reabrir.",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",
     clipboard_clear: "Borrar el historial de copias",

@@ -4284,6 +4284,8 @@ enum Choice {
     Folder(PathBuf),
     /// Forget the recent folders and files.
     ForgetRecent,
+    /// A tab closed, to open again where it was.
+    Closed(PathBuf),
     /// An encoding: to read the file again in, or (true) to save it in.
     Encoding(vyron_filesystem::Encoding, bool),
     /// Line endings for the file.
@@ -4736,6 +4738,39 @@ fn palette_items(
             }
             (items, None)
         }
+        Mode::Closed => {
+            let tabs: Vec<(String, String, PathBuf)> = wb
+                .closed_tabs()
+                .into_iter()
+                .map(|tab| {
+                    let name = tab
+                        .path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| tab.path.display().to_string());
+                    let parent = tab
+                        .path
+                        .parent()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_default();
+                    (name, parent, tab.path.clone())
+                })
+                .collect();
+            if tabs.is_empty() {
+                return (Vec::new(), Some(t.no_closed.to_owned()));
+            }
+            let items = filter(&state.query, &tabs, |(name, ..)| name.as_str())
+                .into_iter()
+                .map(|(name, parent, path)| Item {
+                    category: String::new(),
+                    name: name.clone(),
+                    detail: parent.clone(),
+                    keys: None,
+                    choice: Choice::Closed(path.clone()),
+                })
+                .collect();
+            (items, None)
+        }
         Mode::Clipboard => {
             if wb.clipboard.is_empty() {
                 return (Vec::new(), Some(t.clipboard_empty.to_owned()));
@@ -4911,6 +4946,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
         Mode::Stashes => t.git_stashes_hint,
         Mode::Clipboard => t.clipboard_hint,
         Mode::Recent => t.recent_hint,
+        Mode::Closed => t.closed_hint,
         Mode::CompareWith => t.cmp_file_hint,
         Mode::EncodingAction => t.enc_action_hint,
         Mode::ReopenEncoding | Mode::SaveEncoding => t.enc_hint,
@@ -5154,6 +5190,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::ClearClipboard => wb.clipboard.clear(),
             Choice::Folder(folder) => wb.open_folder(folder),
             Choice::ForgetRecent => wb.forget_recent(),
+            Choice::Closed(path) => wb.reopen_closed_file(&path),
             Choice::Encoding(e, false) => wb.reopen_with_encoding(e),
             Choice::Encoding(e, true) => wb.save_with_encoding(e),
             Choice::LineEnding(e) => wb.set_line_ending(e),

@@ -1742,3 +1742,9 @@ test "a closed tab back in its place is in the news, in three languages"
   assert(client.get("/en/").body.contains("A closed tab back in its place") "English")
   assert(client.get("/es/").body.contains("Una pestaña cerrada vuelve a su lugar") "Spanish")
 end
+
+test "tabs closed together are in the news, in three languages"
+  assert(client.get("/").body.contains("Les onglets fermés ensemble reviennent ensemble") "French")
+  assert(client.get("/en/").body.contains("Tabs closed together come back together") "English")
+  assert(client.get("/es/").body.contains("Las pestañas cerradas juntas vuelven juntas") "Spanish")
+end

@@ -110,6 +110,8 @@ pub enum Mode {
     Clipboard,
     /// A folder opened before, to open again.
     Recent,
+    /// A tab closed, to open again.
+    Closed,
     /// The file to compare the document with.
     CompareWith,
     /// Reopen or save with an encoding.

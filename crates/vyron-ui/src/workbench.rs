@@ -169,6 +169,23 @@ pub struct Message {
     pub since: Option<f64>,
 }
 
+/// A tab closed, to open again where it was.
+#[derive(Clone, Debug)]
+pub struct ClosedTab {
+    /// Its file.
+    pub path: PathBuf,
+    /// The line of its caret.
+    pub line: usize,
+    /// The column of its caret.
+    pub column: usize,
+    /// Its place in the row of tabs.
+    pub place: usize,
+    /// Whether it was pinned.
+    pub pinned: bool,
+    /// The closing it went with: the tabs closed together share it.
+    pub group: u64,
+}
+
 /// Everything open in a VYRON window.
 pub struct Workbench {
     pub(crate) paths: Option<Paths>,
@@ -337,11 +354,16 @@ pub struct Workbench {
     closing_after_save: HashSet<u64>,
     /// Tabs to close one after the other, asking about their changes.
     close_queue: std::collections::VecDeque<u64>,
-    /// The files of the tabs closed, the last one last, with their caret,
-    /// their place in the row and whether they were pinned.
-    closed: Vec<(PathBuf, usize, usize, usize, bool)>,
-    /// The file being opened again, with the place and the pin of its tab.
-    reopen_place: Option<(PathBuf, usize, bool)>,
+    /// The tabs closed, the last one last.
+    closed: Vec<ClosedTab>,
+    /// The number of the last closing: the tabs closed together share it.
+    close_group: u64,
+    /// The closing of several tabs under way, while it asks about changes.
+    many_group: Option<u64>,
+    /// The tabs being opened again, to put back in their place in turn.
+    reopen_queue: std::collections::VecDeque<ClosedTab>,
+    /// The tab to show once they are all back.
+    reopen_show: Option<PathBuf>,
     quit_after_save: bool,
     pub(crate) closing: bool,
     close_sent: bool,
@@ -543,7 +565,10 @@ impl Workbench {
             closing_after_save: HashSet::new(),
             close_queue: Default::default(),
             closed: Vec::new(),
-            reopen_place: None,
+            close_group: 0,
+            many_group: None,
+            reopen_queue: Default::default(),
+            reopen_show: None,
             quit_after_save: false,
             closing: false,
             close_sent: false,
@@ -1245,6 +1270,9 @@ impl Workbench {
     /// Closes several documents: those without changes at once, then asks
     /// about each of the others in turn.
     pub fn close_many(&mut self, ids: Vec<u64>) {
+        // The tabs closed here come back together.
+        self.close_group += 1;
+        self.many_group = Some(self.close_group);
         for id in ids {
             match self.index_of(id) {
                 Some(i) if !self.docs[i].is_dirty() => self.remove(i),
@@ -1294,31 +1322,94 @@ impl Workbench {
         self.remember_session();
     }
 
-    /// Opens again the last file closed that is not open, and still there.
+    /// Whether a closed tab can be opened again: its file is still there,
+    /// and not open already.
+    fn can_reopen(&self, tab: &ClosedTab) -> bool {
+        tab.path.is_file() && !self.docs.iter().any(|d| d.is_file(&tab.path))
+    }
+
+    /// Opens again the last tab closed that is not open, and still there,
+    /// with the tabs closed at the same time as it (Close Others…).
     pub fn reopen_closed(&mut self) {
-        while let Some((path, line, column, place, pinned)) = self.closed.pop() {
-            if path.is_file() && !self.docs.iter().any(|d| d.is_file(&path)) {
-                self.reopen_place = Some((path.clone(), place, pinned));
-                self.open_at(path, line, column);
-                return;
+        while let Some(last) = self.closed.pop() {
+            if !self.can_reopen(&last) {
+                continue;
+            }
+            let mut tabs = vec![last];
+            while let Some(next) = self.closed.pop_if(|t| t.group == tabs[0].group) {
+                if self.can_reopen(&next) {
+                    tabs.push(next);
+                }
+            }
+            self.reopen(tabs);
+            return;
+        }
+    }
+
+    /// The tabs closed that can be opened again, the last one first.
+    pub fn closed_tabs(&self) -> Vec<&ClosedTab> {
+        self.closed
+            .iter()
+            .rev()
+            .filter(|t| self.can_reopen(t))
+            .collect()
+    }
+
+    /// Opens again one of the tabs closed, chosen by its file.
+    pub fn reopen_closed_file(&mut self, path: &Path) {
+        if let Some(i) = self.closed.iter().rposition(|t| t.path == path) {
+            let tab = self.closed.remove(i);
+            if self.can_reopen(&tab) {
+                self.reopen(vec![tab]);
             }
         }
     }
 
-    /// Puts a tab opened again where it was, pinned if it was.
-    fn back_in_place(&mut self, id: u64, path: &Path) {
-        let Some((wanted, place, pinned)) = self.reopen_place.take() else {
-            return;
-        };
-        if wanted != path {
-            self.reopen_place = Some((wanted, place, pinned));
-            return;
+    /// Opens tabs again, the last one closed first: each goes back to its
+    /// place, pinned if it was, its caret where it was.
+    fn reopen(&mut self, tabs: Vec<ClosedTab>) {
+        self.reopen_show = tabs.first().map(|t| t.path.clone());
+        for tab in tabs {
+            let path = tab.path.clone();
+            self.reopen_queue.push_back(tab);
+            self.open_path(path);
         }
-        if pinned && let Some(i) = self.index_of(id) {
-            self.toggle_pin(i);
+        self.place_reopened();
+    }
+
+    /// Puts the tabs opened again back in their place, in the order they
+    /// were closed in, as they open; a file that did not open is passed.
+    fn place_reopened(&mut self) {
+        while let Some(tab) = self.reopen_queue.front() {
+            let Some(i) = self.docs.iter().position(|d| d.is_file(&tab.path)) else {
+                if self.opening.contains(&tab.path) {
+                    return;
+                }
+                self.reopen_queue.pop_front();
+                continue;
+            };
+            let Some(tab) = self.reopen_queue.pop_front() else {
+                return;
+            };
+            let id = self.docs[i].id;
+            if tab.pinned && !self.docs[i].pinned {
+                self.toggle_pin(i);
+            }
+            if let Some(i) = self.index_of(id) {
+                self.move_tab(i, tab.place.min(self.docs.len() - 1));
+            }
+            if let Some(i) = self.index_of(id) {
+                let d = &mut self.docs[i];
+                let at = d.buffer.position_at(tab.line, tab.column);
+                d.buffer.set_caret(at, false);
+                d.view.scroll_to_caret = true;
+            }
         }
-        if let Some(i) = self.index_of(id) {
-            self.move_tab(i, place.min(self.docs.len() - 1));
+        if let Some(path) = self.reopen_show.take() {
+            if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
+                self.activate(i);
+            }
+            self.remember_session();
         }
     }
 
@@ -1330,6 +1421,9 @@ impl Workbench {
             if let Some(i) = self.index_of(id) {
                 self.close(i);
             }
+        }
+        if self.confirm.is_none() {
+            self.many_group = None;
         }
     }
 
@@ -1356,8 +1450,22 @@ impl Workbench {
         self.debug.keep(&doc);
         if let Some(path) = doc.path {
             let (line, column) = doc.buffer.caret_position();
-            self.closed.retain(|(p, ..)| *p != path);
-            self.closed.push((path, line, column, index, doc.pinned));
+            let group = match self.many_group {
+                Some(g) => g,
+                None => {
+                    self.close_group += 1;
+                    self.close_group
+                }
+            };
+            self.closed.retain(|t| t.path != path);
+            self.closed.push(ClosedTab {
+                path,
+                line,
+                column,
+                place: index,
+                pinned: doc.pinned,
+                group,
+            });
             if self.closed.len() > 30 {
                 self.closed.remove(0);
             }
@@ -1397,7 +1505,10 @@ impl Workbench {
             return;
         };
         match (question, answer) {
-            (_, Answer::Cancel) => self.close_queue.clear(),
+            (_, Answer::Cancel) => {
+                self.close_queue.clear();
+                self.many_group = None;
+            }
             (Confirm::Close(id), Answer::Save) => {
                 if let Some(i) = self.index_of(id)
                     && self.save(i)
@@ -1512,9 +1623,7 @@ impl Workbench {
                 self.opening.remove(&path);
                 if result.is_err() {
                     self.restored(None);
-                    if self.reopen_place.as_ref().is_some_and(|(p, ..)| *p == path) {
-                        self.reopen_place = None;
-                    }
+                    self.place_reopened();
                 }
                 let name = path.display().to_string();
                 match result {
@@ -1533,7 +1642,6 @@ impl Workbench {
                             self.became_preview(self.docs.len() - 1);
                         }
                         self.stamp(id, &path);
-                        self.back_in_place(id, &path);
                         if let Some(i) = self.index_of(id) {
                             self.activate(i);
                         }
@@ -1545,6 +1653,7 @@ impl Workbench {
                         }
                         self.restored(Some(&path));
                         self.apply_goto();
+                        self.place_reopened();
                         self.git_refresh();
                     }
                     Err(ReadError::TooLarge { size }) => {
@@ -1786,6 +1895,7 @@ impl Workbench {
                 }
             }
             CommandId::ReopenClosedTab => self.reopen_closed(),
+            CommandId::ReopenClosedTabFrom => self.open_palette(crate::palette::Mode::Closed),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
             CommandId::DeleteToLineStart | CommandId::DeleteToLineEnd => {

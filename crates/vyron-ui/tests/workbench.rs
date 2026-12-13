@@ -11274,3 +11274,66 @@ fn a_closed_tab_comes_back_in_its_place_and_paragraphs_are_sorted_or_merged() {
     h.run();
     assert_eq!(text(&h), "pear\nnut\n\nfig\n\napple\n");
 }
+
+#[test]
+fn tabs_closed_together_come_back_together_and_one_is_picked_from_a_list() {
+    let dir = temp("reopen-group");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "Nora Petit\nnora@example.com\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let names = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state()
+            .documents()
+            .iter()
+            .map(|d| d.title())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    h.state_mut().activate(2);
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(1, 4);
+    d.buffer.set_caret(at, false);
+    // Close Others from b: a, c and d go at once…
+    h.state_mut().activate(1);
+    h.state_mut().run(CommandId::CloseOtherTabs);
+    settle(&mut h);
+    assert_eq!(names(&h), "b.txt");
+    // …and come back at once, each in its place, the caret of c as it was.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::T);
+    settle(&mut h);
+    assert_eq!(names(&h), "a.txt b.txt c.txt d.txt");
+    let c = &h.state().documents()[2];
+    assert_eq!(c.buffer.caret_position(), (1, 4), "the caret where it was");
+    h.state_mut().run(CommandId::ReopenClosedTab);
+    settle(&mut h);
+    assert_eq!(names(&h), "a.txt b.txt c.txt d.txt", "nothing more to open");
+
+    // Tabs closed one by one come back one by one.
+    h.state_mut().activate(0);
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    h.state_mut().activate(1);
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    assert_eq!(names(&h), "b.txt d.txt");
+    // From the list of the tabs closed, a: back first, where it was.
+    h.state_mut().run(CommandId::ReopenClosedTabFrom);
+    h.run();
+    h.get_by_role_and_label(Role::Button, "a.txt").click();
+    settle(&mut h);
+    assert_eq!(names(&h), "a.txt b.txt d.txt");
+    assert_eq!(h.state().active_document().unwrap().title(), "a.txt");
+    // c was second in "b c d" when it closed: second it comes back.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::T);
+    settle(&mut h);
+    assert_eq!(names(&h), "a.txt c.txt b.txt d.txt");
+    h.state_mut().run(CommandId::ReopenClosedTabFrom);
+    h.run();
+    h.get_by_label("No closed tab to reopen.");
+}
