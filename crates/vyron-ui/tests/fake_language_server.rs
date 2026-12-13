@@ -1,0 +1,279 @@
+//! With a language server that is the test program itself (see `fake`):
+//!
+//! - one that keeps stopping: its problems go, it starts again three times
+//!   in five minutes, then VYRON leaves it, and the editing never stops;
+//! - one that keeps its own copy of the documents: whatever the changes,
+//!   its copy is the text of the editor, and only what changed is sent.
+//!
+//! This test program is also the server (see `fake`): it runs without the
+//! test harness, so that what it writes is only the protocol.
+
+#[path = "../../vyron-lsp/tests/fake/mod.rs"]
+mod fake;
+
+use egui::{Event, Key, Modifiers, vec2};
+use egui_kittest::Harness;
+use std::path::Path;
+use std::time::{Duration, Instant};
+use vyron_core::{Language, Locale};
+use vyron_ui::{Options, Workbench};
+
+/// Draws until `done`, for at most twenty seconds.
+fn until(h: &mut Harness<'static, Workbench>, what: &str, done: impl Fn(&Workbench) -> bool) {
+    let start = Instant::now();
+    while !done(h.state()) {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "waited too long: {what}"
+        );
+        h.run();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn said(wb: &Workbench) -> String {
+    wb.message().map(|m| m.text.clone()).unwrap_or_default()
+}
+
+fn starts(dir: &Path) -> usize {
+    std::fs::read_to_string(dir.join("fake-lsp-starts.txt"))
+        .map(|s| s.lines().count())
+        .unwrap_or(0)
+}
+
+fn a_server_that_keeps_stopping_is_started_again_three_times_then_left() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-failing-lsp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"nora\"\n").unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(dir.join("fake-lsp.txt"), "crash-on-change").unwrap();
+    let server = dir.join(format!("fake-lsp{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
+
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![dir.join("src/main.rs")],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    wb.use_language_server(Language::Rust, server);
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the problem of the server", |wb| {
+        wb.problem_counts().0 == 1
+    });
+    assert_eq!(starts(&dir), 1);
+
+    // Each change stops the server: its problem goes, and it starts again.
+    for n in 1..=3 {
+        h.event(Event::Text("x".into()));
+        until(&mut h, "the server starts again", |wb| {
+            said(wb).contains(&format!("starts again ({n}/3)"))
+        });
+        assert!(
+            said(h.state()).contains("crashed on a change"),
+            "{}",
+            said(h.state())
+        );
+        until(&mut h, "the problem again", |wb| wb.problem_counts().0 == 1);
+        assert_eq!(starts(&dir), n + 1);
+    }
+
+    // The fourth time in five minutes: it is left stopped, without problems.
+    h.event(Event::Text("x".into()));
+    until(&mut h, "the server is left", |wb| {
+        said(wb).contains("already 3 restarts")
+    });
+    for _ in 0..20 {
+        h.run();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(h.state().problem_counts(), (0, 0));
+    assert_eq!(starts(&dir), 4);
+
+    // The editing went on all along.
+    h.event(Event::Text("y".into()));
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text, "xxxxyfn main() {}\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A project of a big file, with a server that keeps a copy of it.
+fn mirrored(name: &str, scenario: &str) -> (std::path::PathBuf, Harness<'static, Workbench>) {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"nora\"\n").unwrap();
+    // Two megabytes, with characters of two UTF-16 units and of two bytes.
+    let mut text = String::new();
+    for i in 0..40_000 {
+        text.push_str(&format!("let café_{i} = \"😀 Nora Petit\"; // {i}\n"));
+    }
+    std::fs::write(dir.join("src/lib.rs"), &text).unwrap();
+    std::fs::write(dir.join("fake-lsp.txt"), scenario).unwrap();
+    let server = dir.join(format!("fake-lsp{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![dir.join("src/lib.rs")],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    wb.use_language_server(Language::Rust, server);
+    let h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    (dir, h)
+}
+
+/// Draws until the copy of the server is the text of the editor.
+fn same_copy(h: &mut Harness<'static, Workbench>, dir: &Path, what: &str) {
+    let copy = dir.join("fake-lsp-mirror.txt");
+    until(h, what, |wb| {
+        let Some(doc) = wb.active_document() else {
+            return false;
+        };
+        std::fs::read_to_string(&copy).is_ok_and(|c| c == doc.buffer.text())
+    });
+}
+
+/// The changes the server received, and the bytes of their texts.
+fn received(dir: &Path) -> (usize, usize) {
+    let text = std::fs::read_to_string(dir.join("fake-lsp-changes.txt")).unwrap_or_default();
+    let mut n = text.split_whitespace().map(|n| n.parse().unwrap_or(0));
+    (n.next().unwrap_or(0), n.next().unwrap_or(0))
+}
+
+fn only_the_range_changed_is_sent_and_the_copy_of_the_server_is_the_text() {
+    let (dir, mut h) = mirrored("ranges", "mirror");
+    same_copy(&mut h, &dir, "the document opened");
+    let mut steps = 0;
+    // The keys are handled, the text is what is expected, and the copy of
+    // the server follows.
+    let mut check =
+        |h: &mut Harness<'static, Workbench>, what: &str, expect: &dyn Fn(&str) -> bool| {
+            h.run();
+            let text = h.state().active_document().unwrap().buffer.text();
+            assert!(
+                expect(&text),
+                "{what}: {:?}…{:?}",
+                &text[..40],
+                &text[text.len() - 40..]
+            );
+            same_copy(h, &dir, what);
+            steps += 1;
+        };
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("fin".into()));
+    check(&mut h, "typing at the end", &|t| {
+        t.ends_with("// 39999\nfin")
+    });
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Home);
+    h.event(Event::Text("// début".into()));
+    h.key_press(Key::Enter);
+    check(&mut h, "typing at the start", &|t| {
+        t.starts_with("// début\nlet café_0")
+    });
+    // After the characters of two units on the line.
+    h.key_press(Key::End);
+    h.event(Event::Text("é😀".into()));
+    check(&mut h, "after the characters of two units", &|t| {
+        t.contains("Petit\"; // 0é😀\n")
+    });
+    h.event(Event::Paste("une\ndeux 😀\ntrois".into()));
+    check(&mut h, "pasting lines", &|t| {
+        t.contains("// 0é😀une\ndeux 😀\ntrois\nlet")
+    });
+    h.key_press(Key::Backspace);
+    h.key_press(Key::Backspace);
+    check(&mut h, "deleting", &|t| t.contains("😀\ntro\nlet"));
+    h.key_press(Key::Enter);
+    check(&mut h, "a new line", &|t| t.contains("😀\ntro\n\nlet"));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Z);
+    check(&mut h, "undoing", &|t| !t.contains("\ntro\n\nlet"));
+    let (changes, bytes) = received(&dir);
+    assert!(changes >= steps, "{changes} changes for {steps} steps");
+    // Two megabytes of text, and a few bytes per change.
+    assert!(bytes < 200, "{bytes} bytes for {changes} changes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn whole_texts_go_together_while_typing() {
+    let (dir, mut h) = mirrored("whole", "mirror-full");
+    same_copy(&mut h, &dir, "the document opened");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    let start = Instant::now();
+    let keys = 40;
+    for _ in 0..keys {
+        h.event(Event::Text("z".into()));
+        h.step();
+    }
+    let took = start.elapsed();
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.ends_with(&format!("// 39999\n{}", "z".repeat(keys))));
+    same_copy(&mut h, &dir, "the last keys");
+    let (changes, _) = received(&dir);
+    // At most one whole text every 75 ms, and the last one.
+    let most = (took.as_millis() / 75) as usize + 2;
+    assert!(
+        changes <= most.min(keys),
+        "{changes} whole texts for {keys} keys in {took:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn main() {
+    fake::serve_if_asked();
+    let tests: [(&str, fn()); 3] = [
+        (
+            "a_server_that_keeps_stopping_is_started_again_three_times_then_left",
+            a_server_that_keeps_stopping_is_started_again_three_times_then_left,
+        ),
+        (
+            "only_the_range_changed_is_sent_and_the_copy_of_the_server_is_the_text",
+            only_the_range_changed_is_sent_and_the_copy_of_the_server_is_the_text,
+        ),
+        (
+            "whole_texts_go_together_while_typing",
+            whole_texts_go_together_while_typing,
+        ),
+    ];
+    // A name given on the command line runs only the tests that contain it.
+    let filter: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let (mut passed, mut failed) = (0, 0);
+    for (name, test) in tests {
+        if !filter.is_empty() && !filter.iter().any(|f| name.contains(f.as_str())) {
+            continue;
+        }
+        let start = Instant::now();
+        match std::panic::catch_unwind(test) {
+            Ok(()) => {
+                println!(
+                    "test {name} ... ok ({:.1} s)",
+                    start.elapsed().as_secs_f32()
+                );
+                passed += 1;
+            }
+            Err(_) => {
+                println!("test {name} ... FAILED");
+                failed += 1;
+            }
+        }
+    }
+    // The same line as the test harness, for the tools that read it.
+    let verdict = if failed > 0 { "FAILED" } else { "ok" };
+    println!("test result: {verdict}. {passed} passed; {failed} failed; 0 ignored");
+    if failed > 0 {
+        std::process::exit(1);
+    }
+}

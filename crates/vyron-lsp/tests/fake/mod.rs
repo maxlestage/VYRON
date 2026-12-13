@@ -84,10 +84,17 @@ fn diagnostic(uri: &Value) -> Value {
 /// - `huge-header`: answers a request with a header line of 64 MB;
 /// - `crash`: answers `initialize`, then stops on the first request;
 /// - `crash-on-change`: a problem for each file opened, and stops when a
-///   file changes.
+///   file changes;
+/// - `mirror`: takes changes of ranges, keeps its own copy of each document
+///   and writes the last one changed to `fake-lsp-mirror.txt`, with the
+///   number of changes received and the bytes of their texts in
+///   `fake-lsp-changes.txt` (`changes bytes`);
+/// - `mirror-full`: the same, taking only whole texts.
 pub fn serve(scenario: &str) {
     let mut input = BufReader::new(std::io::stdin());
     let mut out = std::io::stdout();
+    let mut documents = std::collections::HashMap::<String, String>::new();
+    let mut changes = (0usize, 0usize);
     while let Some(message) = vyron_lsp::read_message(&mut input) {
         let id = message.get("id").cloned();
         let method = message["method"].as_str().unwrap_or_default().to_owned();
@@ -107,12 +114,18 @@ pub fn serve(scenario: &str) {
             continue;
         }
         if method == "initialize" {
+            let sync = if scenario == "mirror" { 2 } else { 1 };
             if scenario != "hang-init" {
                 answer(
                     &mut out,
-                    json!({ "capabilities": { "textDocumentSync": 1 } }),
+                    json!({ "capabilities": { "textDocumentSync": sync } }),
                 );
             }
+            continue;
+        }
+        if scenario.starts_with("mirror") {
+            mirror(&mut documents, &mut changes, &method, &message["params"]);
+            answer(&mut out, Value::Null);
             continue;
         }
         match scenario {
@@ -145,5 +158,75 @@ pub fn serve(scenario: &str) {
             },
             _ => {}
         }
+    }
+}
+
+/// The byte of a line and a column of UTF-16 units in a text.
+fn byte_at(text: &str, line: u64, character: u64) -> usize {
+    let mut start = 0;
+    for _ in 0..line {
+        match text[start..].find('\n') {
+            Some(i) => start += i + 1,
+            None => return text.len(),
+        }
+    }
+    let mut units = 0;
+    for (i, c) in text[start..].char_indices() {
+        if units >= character as usize || c == '\n' {
+            return start + i;
+        }
+        units += c.len_utf16();
+    }
+    text.len()
+}
+
+/// Keeps a copy of each document, as the changes say.
+fn mirror(
+    documents: &mut std::collections::HashMap<String, String>,
+    changes: &mut (usize, usize),
+    method: &str,
+    params: &Value,
+) {
+    let uri = params["textDocument"]["uri"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
+    match method {
+        "textDocument/didOpen" => {
+            let text = params["textDocument"]["text"].as_str().unwrap_or_default();
+            documents.insert(uri.clone(), text.to_owned());
+        }
+        "textDocument/didChange" => {
+            let Some(text) = documents.get_mut(&uri) else {
+                return;
+            };
+            for change in params["contentChanges"].as_array().into_iter().flatten() {
+                let new = change["text"].as_str().unwrap_or_default();
+                match change.get("range") {
+                    Some(r) => {
+                        let at = |p: &Value| {
+                            byte_at(
+                                text,
+                                p["line"].as_u64().unwrap_or(0),
+                                p["character"].as_u64().unwrap_or(0),
+                            )
+                        };
+                        let (start, end) = (at(&r["start"]), at(&r["end"]));
+                        text.replace_range(start..end, new);
+                    }
+                    None => *text = new.to_owned(),
+                }
+                changes.0 += 1;
+                changes.1 += new.len();
+            }
+        }
+        _ => return,
+    }
+    if let Some(text) = documents.get(&uri) {
+        let _ = std::fs::write("fake-lsp-mirror.txt", text);
+        let _ = std::fs::write(
+            "fake-lsp-changes.txt",
+            format!("{} {}", changes.0, changes.1),
+        );
     }
 }

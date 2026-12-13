@@ -17,6 +17,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -207,10 +208,20 @@ fn classify(v: Value) -> Option<Incoming> {
     }
 }
 
+/// What goes to the server: bytes ready, or a message to build first, on
+/// the thread that writes (a whole document is copied and turned into
+/// JSON there, not on the thread of the window).
+enum Out {
+    Ready(Vec<u8>),
+    Build(Box<dyn FnOnce() -> Value + Send>),
+}
+
 /// A language server running.
 pub struct Client {
     child: Option<Child>,
-    writer: Sender<Vec<u8>>,
+    writer: Sender<Out>,
+    /// The messages given and not written yet.
+    backlog: Arc<AtomicUsize>,
     incoming: Receiver<Incoming>,
     next_id: i64,
     /// The requests not answered yet: until when, and how long that was.
@@ -247,13 +258,21 @@ impl Client {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
 
         // Writing: a thread, so that a slow server never stops the window.
-        let (writer, to_write) = channel::<Vec<u8>>();
+        let (writer, to_write) = channel::<Out>();
+        let backlog = Arc::new(AtomicUsize::new(0));
+        let written = backlog.clone();
         std::thread::Builder::new()
             .name("vyron-lsp-write".into())
             .spawn(move || {
                 let mut stdin = stdin;
-                for bytes in to_write {
-                    if stdin.write_all(&bytes).and_then(|_| stdin.flush()).is_err() {
+                for out in to_write {
+                    let bytes = match out {
+                        Out::Ready(bytes) => bytes,
+                        Out::Build(build) => frame(&build()),
+                    };
+                    let failed = stdin.write_all(&bytes).and_then(|_| stdin.flush()).is_err();
+                    written.fetch_sub(1, Ordering::Relaxed);
+                    if failed {
                         break;
                     }
                 }
@@ -319,6 +338,7 @@ impl Client {
         Ok(Client {
             child: Some(child),
             writer,
+            backlog,
             incoming,
             next_id: 1,
             waiting: HashMap::new(),
@@ -327,7 +347,20 @@ impl Client {
     }
 
     fn send(&self, message: Value) {
-        let _ = self.writer.send(frame(&message));
+        self.push(Out::Ready(frame(&message)));
+    }
+
+    fn push(&self, out: Out) {
+        self.backlog.fetch_add(1, Ordering::Relaxed);
+        if self.writer.send(out).is_err() {
+            self.backlog.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+
+    /// How many messages wait to be written to the server: a server that
+    /// does not read makes it grow.
+    pub fn backlog(&self) -> usize {
+        self.backlog.load(Ordering::Relaxed)
     }
 
     /// Asks something; the answer comes with this number, within
@@ -360,6 +393,15 @@ impl Client {
     /// Tells something.
     pub fn notify(&self, method: &str, params: Value) {
         self.send(json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+    }
+
+    /// Tells something whose details are built on the thread that writes:
+    /// for a whole document, copied and turned into JSON there.
+    pub fn notify_with(&self, method: &str, params: impl FnOnce() -> Value + Send + 'static) {
+        let method = method.to_owned();
+        self.push(Out::Build(Box::new(
+            move || json!({ "jsonrpc": "2.0", "method": method, "params": params() }),
+        )));
     }
 
     /// Answers a request of the server.

@@ -20,8 +20,9 @@ use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_editor::Rope;
 use vyron_lsp::proto::{
-    self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
+    self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, Sync, TextEdit,
 };
 use vyron_lsp::servers::{self, Server as Spec};
 use vyron_lsp::{Client, Incoming, Value, json};
@@ -67,7 +68,7 @@ pub(crate) enum ServerState {
 }
 
 /// A document as the server knows it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct Opened {
     /// The version sent.
     version: i64,
@@ -75,7 +76,19 @@ struct Opened {
     buffer: u64,
     /// The document had changes not saved.
     dirty: bool,
+    /// The text sent (shared with the buffer: it costs nothing to keep),
+    /// to send only what changed since.
+    text: Rope,
+    /// When the text was last sent.
+    sent: std::time::Instant,
 }
+
+/// To a server that takes only whole texts, changes go at most this often:
+/// the keys typed meanwhile go together.
+const FULL_SYNC_EVERY: std::time::Duration = std::time::Duration::from_millis(75);
+/// Past this many messages not written yet (a server that does not read),
+/// changes wait, and go together once it reads again.
+const MAX_BACKLOG: usize = 64;
 
 /// A language server and its project.
 pub(crate) struct Server {
@@ -641,6 +654,30 @@ fn word_start(doc: &Document, caret: usize) -> usize {
     at
 }
 
+/// What changed from `old` to `new`, as one range: where it is in `old`, in
+/// the units of the server, and the characters of `new` that replace it.
+/// The pieces both texts share are skipped whole: it costs little, however
+/// long the text, after a small change.
+fn changed_range(old: &Rope, new: &Rope, encoding: Encoding) -> (proto::Range, usize, usize) {
+    let shortest = old.len_chars().min(new.len_chars());
+    let prefix = old.common_prefix(new).min(shortest);
+    let suffix = old.common_suffix(new).min(shortest - prefix);
+    let place = |at: usize| {
+        let line = old.char_to_line(at);
+        let start = old.line_to_char(line);
+        let before = old.slice(start, at);
+        proto::Position {
+            line,
+            character: encoding.to_server(&before, at - start),
+        }
+    };
+    let range = proto::Range {
+        start: place(prefix),
+        end: place(old.len_chars() - suffix),
+    };
+    (range, prefix, new.len_chars() - suffix)
+}
+
 fn locale(wb: &Workbench) -> &'static str {
     match wb.settings().locale() {
         vyron_core::i18n::Locale::Fr => "fr",
@@ -810,52 +847,96 @@ impl Workbench {
         Some(s)
     }
 
-    /// Tells the server the text of a document, if it changed.
-    fn lsp_sync(&mut self, index: usize, s: usize) {
+    /// Tells the server the text of a document, if it changed: only the
+    /// range that changed when the server takes it, else the whole text at
+    /// most every [`FULL_SYNC_EVERY`] unless `now`. The text is copied and
+    /// turned into JSON on the thread that writes. Gives how long to wait
+    /// for changes put off.
+    fn lsp_sync(&mut self, index: usize, s: usize, now: bool) -> Option<std::time::Duration> {
         let doc = &self.docs[index];
-        let Some(path) = doc.path.clone() else {
-            return;
-        };
+        let path = doc.path.clone()?;
         let server = &mut self.lsp.servers[s];
         if server.state != ServerState::Ready {
-            return;
+            return None;
         }
-        let Some(client) = &server.client else {
-            return;
-        };
+        let client = server.client.as_ref()?;
         let version = doc.buffer.version();
         let dirty = doc.is_dirty();
-        match server.open.get_mut(&path) {
-            None => {
-                let id = servers::language_id(doc.language);
-                client.notify(
-                    "textDocument/didOpen",
-                    proto::did_open(&path, id, 1, &doc.buffer.text()),
-                );
-                server.open.insert(
-                    path,
-                    Opened {
-                        version: 1,
-                        buffer: version,
-                        dirty,
-                    },
-                );
+        let rope = doc.buffer.rope().clone();
+        let Some(o) = server.open.get_mut(&path) else {
+            let id = servers::language_id(doc.language);
+            let text = rope.clone();
+            let at = path.clone();
+            client.notify_with("textDocument/didOpen", move || {
+                proto::did_open(&at, id, 1, &text.to_string())
+            });
+            server.open.insert(
+                path,
+                Opened {
+                    version: 1,
+                    buffer: version,
+                    dirty,
+                    text: rope,
+                    sent: std::time::Instant::now(),
+                },
+            );
+            return None;
+        };
+        if o.buffer != version {
+            let since = o.sent.elapsed();
+            let sync = server.caps.sync;
+            if !now && client.backlog() > MAX_BACKLOG {
+                // The server does not read: the changes go together later.
+                return Some(std::time::Duration::from_millis(50));
             }
-            Some(o) => {
-                if o.buffer != version {
-                    o.version += 1;
-                    o.buffer = version;
-                    client.notify(
-                        "textDocument/didChange",
-                        proto::did_change(&path, o.version, &doc.buffer.text()),
-                    );
-                }
-                if o.dirty && !dirty {
-                    // Saved: some servers check the project only then.
-                    client.notify("textDocument/didSave", proto::document(&path));
-                }
-                o.dirty = dirty;
+            if !now && sync == Sync::Full && since < FULL_SYNC_EVERY {
+                return Some(FULL_SYNC_EVERY - since);
             }
+            o.version += 1;
+            let number = o.version;
+            match sync {
+                Sync::None => {}
+                Sync::Full => {
+                    let text = rope.clone();
+                    let at = path.clone();
+                    client.notify_with("textDocument/didChange", move || {
+                        proto::did_change(&at, number, &text.to_string())
+                    });
+                }
+                Sync::Incremental => {
+                    let (range, from, to) = changed_range(&o.text, &rope, server.caps.encoding);
+                    let text = rope.clone();
+                    let at = path.clone();
+                    client.notify_with("textDocument/didChange", move || {
+                        proto::did_change_range(&at, number, range, &text.slice(from, to))
+                    });
+                }
+            }
+            o.buffer = version;
+            o.text = rope;
+            o.sent = std::time::Instant::now();
+        }
+        if o.dirty && !dirty {
+            // Saved: some servers check the project only then.
+            client.notify("textDocument/didSave", proto::document(&path));
+        }
+        o.dirty = dirty;
+        None
+    }
+
+    /// Sends now the changes put off of the documents of a server: what it
+    /// is asked must be about the text as it is.
+    fn lsp_flush(&mut self, s: usize) {
+        let docs: Vec<usize> = (0..self.docs.len())
+            .filter(|&i| {
+                self.docs[i]
+                    .path
+                    .as_ref()
+                    .is_some_and(|p| self.lsp.by_path.get(p) == Some(&s))
+            })
+            .collect();
+        for i in docs {
+            self.lsp_sync(i, s, true);
         }
     }
 
@@ -870,10 +951,16 @@ impl Workbench {
             self.lsp.told.clear();
         }
         self.lsp.was_focused = focused;
+        let mut wait: Option<std::time::Duration> = None;
         for i in 0..self.docs.len() {
-            if let Some(s) = self.lsp_server_for(i) {
-                self.lsp_sync(i, s);
+            if let Some(s) = self.lsp_server_for(i)
+                && let Some(w) = self.lsp_sync(i, s, false)
+            {
+                wait = Some(wait.map_or(w, |v| v.min(w)));
             }
+        }
+        if let Some(w) = wait {
+            ctx.request_repaint_after(w);
         }
         // Files closed.
         let open: HashSet<PathBuf> = self.docs.iter().filter_map(|d| d.path.clone()).collect();
@@ -1868,7 +1955,7 @@ impl Workbench {
             }
             return None;
         };
-        self.lsp_sync(index, s);
+        self.lsp_sync(index, s, true);
         match &self.lsp.servers[s].state {
             ServerState::Ready => Some((index, s)),
             ServerState::Starting => {
@@ -1889,6 +1976,7 @@ impl Workbench {
     }
 
     fn lsp_request(&mut self, s: usize, method: &str, params: Value, pending: Pending) {
+        self.lsp_flush(s);
         if let Some(c) = &mut self.lsp.servers[s].client {
             let id = c.request(method, params);
             if matches!(pending, Pending::Completion { .. }) {
@@ -2872,7 +2960,7 @@ impl Workbench {
         let Some(s) = self.lsp_server_for(index) else {
             return false;
         };
-        self.lsp_sync(index, s);
+        self.lsp_sync(index, s, true);
         let server = &self.lsp.servers[s];
         if !matches!(server.state, ServerState::Ready) || !server.caps.formatting {
             return false;

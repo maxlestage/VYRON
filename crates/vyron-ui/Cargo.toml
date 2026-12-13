@@ -42,5 +42,5 @@ egui_kittest.workspace = true
 workspace = true
 
 [[test]]
-name = "failing_language_server"
+name = "fake_language_server"
 harness = false

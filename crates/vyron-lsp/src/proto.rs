@@ -376,6 +376,17 @@ pub fn did_change(path: &Path, version: i64, text: &str) -> Value {
     })
 }
 
+/// A document changed: a range of the text before, and what is there now.
+pub fn did_change_range(path: &Path, version: i64, range: Range, text: &str) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path), "version": version },
+        "contentChanges": [{
+            "range": { "start": position_json(range.start), "end": position_json(range.end) },
+            "text": text,
+        }],
+    })
+}
+
 /// A document saved or closed.
 pub fn document(path: &Path) -> Value {
     json!({ "textDocument": { "uri": uri(path) } })
@@ -588,11 +599,25 @@ pub fn formatting(path: &Path, tab_size: usize, spaces: bool) -> Value {
 
 // ── What servers answer ────────────────────────────────────────────────
 
+/// How a server wants to hear of the changes of a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sync {
+    /// It does not.
+    None,
+    /// The whole text, each time.
+    #[default]
+    Full,
+    /// Only the range that changed.
+    Incremental,
+}
+
 /// What a server can do, from its answer to `initialize`.
 #[derive(Debug, Clone, Default)]
 pub struct Capabilities {
     /// How it counts columns.
     pub encoding: Encoding,
+    /// How it hears of changes.
+    pub sync: Sync,
     /// Characters after which it offers completion.
     pub completion_triggers: Vec<char>,
     /// Characters after which it shows the signature.
@@ -960,12 +985,22 @@ pub fn capabilities(result: &Value) -> Capabilities {
             None => name.to_owned(),
         })
     });
+    // A number, or the `change` of an object; the whole text when unsaid.
+    let sync = match c
+        .get("textDocumentSync")
+        .and_then(|v| v.as_u64().or_else(|| v.get("change")?.as_u64()))
+    {
+        Some(0) => Sync::None,
+        Some(2) => Sync::Incremental,
+        _ => Sync::Full,
+    };
     Capabilities {
         encoding: c
             .get("positionEncoding")
             .and_then(Value::as_str)
             .map(Encoding::from_name)
             .unwrap_or_default(),
+        sync,
         completion_triggers: chars(c.pointer("/completionProvider/triggerCharacters")),
         signature_triggers: chars(c.pointer("/signatureHelpProvider/triggerCharacters")),
         completion: offered(c, "completionProvider"),
@@ -2140,6 +2175,33 @@ mod tests {
             rename_files(&[(PathBuf::from("/a/x.ts"), PathBuf::from("/a/y.ts"))]),
             json!({ "files": [{ "oldUri": "file:///a/x.ts", "newUri": "file:///a/y.ts" }] })
         );
+    }
+
+    #[test]
+    fn how_a_server_hears_of_changes() {
+        let sync = |c: Value| capabilities(&json!({ "capabilities": c })).sync;
+        assert_eq!(sync(json!({ "textDocumentSync": 2 })), Sync::Incremental);
+        assert_eq!(
+            sync(json!({ "textDocumentSync": { "change": 2, "save": true } })),
+            Sync::Incremental
+        );
+        assert_eq!(sync(json!({ "textDocumentSync": 1 })), Sync::Full);
+        assert_eq!(sync(json!({ "textDocumentSync": 0 })), Sync::None);
+        assert_eq!(sync(json!({})), Sync::Full);
+        let range = Range {
+            start: Position {
+                line: 1,
+                character: 2,
+            },
+            end: Position {
+                line: 1,
+                character: 4,
+            },
+        };
+        let v = did_change_range(Path::new("/nora/a.rs"), 3, range, "é");
+        assert_eq!(v["contentChanges"][0]["range"]["end"]["character"], 4);
+        assert_eq!(v["contentChanges"][0]["text"], "é");
+        assert_eq!(v["textDocument"]["version"], 3);
     }
 
     #[test]
