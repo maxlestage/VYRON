@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 364],
+    pub commands: [&'static str; 365],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -2598,6 +2598,10 @@ pub struct Strings {
     pub d_nesting: &'static str,
     /// Label of the setting of preview tabs.
     pub l_preview_tabs: &'static str,
+    /// The most tabs open at once.
+    pub l_tab_limit: &'static str,
+    /// What the limit of tabs does.
+    pub d_tab_limit: &'static str,
     /// Description of the setting of preview tabs.
     pub d_preview_tabs: &'static str,
     /// Label of the compact folders setting.
@@ -5861,6 +5865,7 @@ pub static FR: Strings = Strings {
         "Fermer tous les onglets",
         "Fermer les onglets à droite",
         "Fermer les onglets à gauche",
+        "Trier les onglets par nom",
         "Épingler ou désépingler l'onglet",
         "Déplacer l'onglet vers la gauche",
         "Déplacer l'onglet vers la droite",
@@ -7569,6 +7574,8 @@ Alt+Maj+glisser : sélection en colonne
     l_nesting: "Imbrication des fichiers",
     d_nesting: "Range les fichiers liés sous leur parent : Cargo.lock sous Cargo.toml, main.js sous main.ts.",
     l_preview_tabs: "Onglets d'aperçu",
+    l_tab_limit: "Onglets ouverts au plus",
+    d_tab_limit: "Au-delà de ce nombre, l'onglet utilisé il y a le plus longtemps se ferme, s'il n'est ni épinglé ni modifié ; il peut revenir comme tout onglet fermé. 0 : pas de limite.",
     d_preview_tabs: "Un clic dans l'explorateur ouvre le fichier dans un onglet en italique, que le fichier suivant remplace. Un double clic, une modification ou l'épinglage le gardent.",
     l_compact_folders: "Dossiers compacts",
     d_compact_folders: "Un dossier qui ne contient qu'un dossier s'affiche sur la même ligne que lui (src / main / java), et ils s'ouvrent et se ferment ensemble.",
@@ -9210,6 +9217,7 @@ pub static EN: Strings = Strings {
         "Close All Tabs",
         "Close Tabs to the Right",
         "Close Tabs to the Left",
+        "Sort Tabs by Name",
         "Pin or Unpin Tab",
         "Move Tab Left",
         "Move Tab Right",
@@ -10918,6 +10926,8 @@ Escape: back to one caret",
     l_nesting: "File nesting",
     d_nesting: "Puts related files under their parent: Cargo.lock under Cargo.toml, main.js under main.ts.",
     l_preview_tabs: "Preview tabs",
+    l_tab_limit: "Most tabs open",
+    d_tab_limit: "Past this number, the tab used the longest ago closes, if it is neither pinned nor changed; it can come back like any closed tab. 0: no limit.",
     d_preview_tabs: "One click in the explorer opens the file in a tab in italics, which the next file takes over. A double click, an edit or pinning keeps it.",
     l_compact_folders: "Compact folders",
     d_compact_folders: "A folder that holds only a folder is shown on the same row as it (src / main / java), and they open and close together.",
@@ -12559,6 +12569,7 @@ pub static ES: Strings = Strings {
         "Cerrar todas las pestañas",
         "Cerrar las pestañas a la derecha",
         "Cerrar las pestañas a la izquierda",
+        "Ordenar las pestañas por nombre",
         "Fijar o desfijar la pestaña",
         "Mover la pestaña a la izquierda",
         "Mover la pestaña a la derecha",
@@ -14267,6 +14278,8 @@ Esc: volver a un solo cursor",
     l_nesting: "Anidamiento de archivos",
     d_nesting: "Coloca los archivos relacionados bajo su padre: Cargo.lock bajo Cargo.toml, main.js bajo main.ts.",
     l_preview_tabs: "Pestañas de vista previa",
+    l_tab_limit: "Pestañas abiertas como máximo",
+    d_tab_limit: "Por encima de este número, la pestaña que usaste hace más tiempo se cierra, si no está fijada ni modificada; puede volver como cualquier pestaña cerrada. 0: sin límite.",
     d_preview_tabs: "Un clic en el explorador abre el archivo en una pestaña en cursiva, que el siguiente archivo reemplaza. Un doble clic, un cambio o fijarla la conservan.",
     l_compact_folders: "Carpetas compactas",
     d_compact_folders: "Una carpeta que solo contiene una carpeta se muestra en la misma fila que ella (src / main / java), y se abren y se cierran juntas.",

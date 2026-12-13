@@ -1772,3 +1772,9 @@ test "closed tabs on the welcome screen are in the news, in three languages"
   assert(client.get("/en/").body.contains("Closed tabs on the welcome screen") "English")
   assert(client.get("/es/").body.contains("Las pestañas cerradas en la bienvenida") "Spanish")
 end
+
+test "a limit of tabs is in the news, in three languages"
+  assert(client.get("/").body.contains("Une limite d") "French")
+  assert(client.get("/en/").body.contains("A limit of tabs") "English")
+  assert(client.get("/es/").body.contains("Un límite de pestañas") "Spanish")
+end

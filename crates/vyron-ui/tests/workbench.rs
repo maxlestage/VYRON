@@ -11593,3 +11593,73 @@ fn the_closed_tabs_wait_on_the_welcome_screen_to_come_back_all_or_be_forgotten()
     settle(&mut h);
     assert!(titles(&h).is_empty());
 }
+
+#[test]
+fn past_the_limit_the_tab_used_the_longest_ago_closes_and_tabs_sort_by_name() {
+    let dir = temp("tab-limit");
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| s.explorer.tab_limit = 3);
+    let open = |h: &mut Harness<'static, Workbench>, name: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, "Nora Petit\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(h);
+        let i = h
+            .state()
+            .documents()
+            .iter()
+            .position(|d| d.title() == name)
+            .unwrap();
+        h.state_mut().keep_tab(i);
+        h.run();
+    };
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    for name in ["c.txt", "a.txt", "b.txt"] {
+        open(&mut h, name);
+    }
+    assert_eq!(titles(&h), ["c.txt", "a.txt", "b.txt"]);
+    // c is shown again: a is now the one used the longest ago.
+    h.state_mut().activate(0);
+    h.run();
+    open(&mut h, "d.txt");
+    assert_eq!(titles(&h), ["c.txt", "b.txt", "d.txt"]);
+    // It waits with the closed tabs.
+    let closed: Vec<_> = h
+        .state()
+        .closed_tabs()
+        .iter()
+        .map(|t| t.path.clone())
+        .collect();
+    assert_eq!(closed, [dir.join("a.txt")]);
+    // A pinned tab and one with changes stay: d goes.
+    h.state_mut().toggle_pin(0);
+    h.state_mut().activate(1);
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert("Nora ");
+    h.run();
+    h.state_mut().activate(2);
+    h.run();
+    h.state_mut().activate(1);
+    h.run();
+    open(&mut h, "e.txt");
+    assert_eq!(titles(&h), ["c.txt", "b.txt", "e.txt"]);
+
+    // No limit: the tabs sort by name, the pinned one first, the tab shown
+    // still shown; once more, the other way.
+    h.state_mut().change_settings(|s| s.explorer.tab_limit = 0);
+    open(&mut h, "a.txt");
+    assert_eq!(titles(&h), ["c.txt", "b.txt", "e.txt", "a.txt"]);
+    h.state_mut().run(CommandId::SortTabsByName);
+    h.run();
+    assert_eq!(titles(&h), ["c.txt", "a.txt", "b.txt", "e.txt"]);
+    assert_eq!(h.state().active_document().unwrap().title(), "a.txt");
+    h.state_mut().run(CommandId::SortTabsByName);
+    h.run();
+    assert_eq!(titles(&h), ["c.txt", "e.txt", "b.txt", "a.txt"]);
+    assert_eq!(h.state().active_document().unwrap().title(), "a.txt");
+}

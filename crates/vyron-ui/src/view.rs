@@ -3430,6 +3430,11 @@ fn tab_menu(
         t.command(CommandId::CloseTabsToLeft),
         TabAction::Many(CommandId::CloseTabsToLeft),
     );
+    item(
+        ui,
+        t.command(CommandId::SortTabsByName),
+        TabAction::Run(CommandId::SortTabsByName),
+    );
     ui.separator();
     // Open a closed tab again, when there is one.
     ui.add_enabled_ui(closed, |ui| {
@@ -6362,6 +6367,16 @@ fn settings_rows(
         t.d_preview_tabs,
         "explorer.preview_tabs",
         |ui| toggle(ui, &mut d.explorer.preview_tabs, colors, t.l_preview_tabs),
+    );
+    rows.row(
+        ui,
+        C::Explorer,
+        t.l_tab_limit,
+        t.d_tab_limit,
+        "explorer.tab_limit",
+        |ui| {
+            ui.add(egui::Slider::new(&mut d.explorer.tab_limit, 0..=50));
+        },
     );
     rows.row(
         ui,

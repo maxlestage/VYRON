@@ -356,6 +356,11 @@ pub struct Workbench {
     close_queue: std::collections::VecDeque<u64>,
     /// The tabs closed, the last one last.
     pub(crate) closed: Vec<ClosedTab>,
+    /// When each tab was last shown, by its document: the tab used the
+    /// longest ago closes first past the limit of tabs.
+    tab_use: HashMap<u64, u64>,
+    /// The clock of `tab_use`.
+    use_clock: u64,
     /// The number of the last closing: the tabs closed together share it.
     pub(crate) close_group: u64,
     /// The closing of several tabs under way, while it asks about changes.
@@ -565,6 +570,8 @@ impl Workbench {
             closing_after_save: HashSet::new(),
             close_queue: Default::default(),
             closed: Vec::new(),
+            tab_use: HashMap::new(),
+            use_clock: 0,
             close_group: 0,
             many_group: None,
             reopen_queue: Default::default(),
@@ -1033,6 +1040,7 @@ impl Workbench {
         doc.buffer.indent = self.indent();
         self.docs.push(doc);
         self.activate(self.docs.len() - 1);
+        self.keep_tab_limit();
     }
 
     /// Opens a file in a preview tab (one click in the explorer): it takes
@@ -1346,6 +1354,69 @@ impl Workbench {
             self.reopen(tabs);
             return;
         }
+    }
+
+    /// Notes the tab shown as just used.
+    fn note_tab_use(&mut self) {
+        let Some(id) = self.active_document().map(|d| d.id) else {
+            return;
+        };
+        if self.tab_use.get(&id) != Some(&self.use_clock) {
+            self.use_clock += 1;
+            self.tab_use.insert(id, self.use_clock);
+        }
+    }
+
+    /// Past the limit of tabs, closes the tabs used the longest ago: never
+    /// the one shown, the one aside, a pinned one or one with changes.
+    fn keep_tab_limit(&mut self) {
+        let limit = self.settings.explorer.tab_limit;
+        if limit == 0 {
+            return;
+        }
+        self.note_tab_use();
+        let aside = self.split.as_ref().map(|s| s.doc);
+        while self.docs.len() > limit {
+            let shown = self.active.map(|a| self.docs[a].id);
+            let oldest = self
+                .docs
+                .iter()
+                .enumerate()
+                .filter(|(_, d)| {
+                    !d.pinned && !d.is_dirty() && Some(d.id) != shown && Some(d.id) != aside
+                })
+                .min_by_key(|(_, d)| self.tab_use.get(&d.id).copied().unwrap_or(0))
+                .map(|(i, _)| i);
+            let Some(i) = oldest else {
+                return;
+            };
+            self.remove(i);
+        }
+        let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        self.tab_use.retain(|id, _| open.contains(id));
+        self.remember_session();
+    }
+
+    /// Orders the tabs by the name of their file, the pinned ones first;
+    /// the other way when they already are. The tab shown stays shown.
+    pub fn sort_tabs_by_name(&mut self) {
+        let key = |d: &Document| (!d.pinned, d.title().to_lowercase());
+        let order = |a: &Document, b: &Document| {
+            let (pa, na) = key(a);
+            let (pb, nb) = key(b);
+            pa.cmp(&pb)
+                .then_with(|| vyron_editor::buffer::natural_order(&na, &nb))
+        };
+        let shown = self.active.map(|a| self.docs[a].id);
+        let sorted = self.docs.is_sorted_by(|a, b| order(a, b).is_le());
+        if sorted {
+            self.docs
+                .sort_by(|a, b| a.pinned.cmp(&b.pinned).reverse().then_with(|| order(b, a)));
+        } else {
+            self.docs.sort_by(order);
+        }
+        self.active = shown.and_then(|id| self.index_of(id));
+        self.remember_session();
     }
 
     /// Opens again every tab closed that is still there, each in its
@@ -1668,6 +1739,7 @@ impl Workbench {
                         if let Some(i) = self.index_of(id) {
                             self.activate(i);
                         }
+                        self.keep_tab_limit();
                         self.unsaved_read(&path);
                         if self.opens_read_only(&path)
                             && let Some(i) = self.index_of(id)
@@ -1920,6 +1992,7 @@ impl Workbench {
             }
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::ReopenAllClosedTabs => self.reopen_all_closed(),
+            CommandId::SortTabsByName => self.sort_tabs_by_name(),
             CommandId::ForgetClosedTabs => self.forget_closed(),
             CommandId::ReopenClosedTabFrom => self.open_palette(crate::palette::Mode::Closed),
             CommandId::CloseFolder => self.close_folder(),
@@ -2855,6 +2928,7 @@ impl Workbench {
         for command in std::mem::take(&mut self.queue) {
             self.run(command);
         }
+        self.note_tab_use();
         // Every copy of the frame goes to the history.
         let copied: Vec<String> = ctx.output(|o| {
             o.commands

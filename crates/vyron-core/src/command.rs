@@ -42,6 +42,8 @@ pub enum CommandId {
     CloseTabsToRight,
     /// Closes the tabs left of the one shown, but the pinned ones.
     CloseTabsToLeft,
+    /// Orders the tabs by the name of their file; the pinned ones stay first.
+    SortTabsByName,
     /// Pin the active tab at the left, out of reach of the closings of several
     /// tabs, or unpin it.
     TogglePinTab,
@@ -805,7 +807,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 364] = [
+    pub const ALL: [CommandId; 365] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -822,6 +824,7 @@ impl CommandId {
         CommandId::CloseAllTabs,
         CommandId::CloseTabsToRight,
         CommandId::CloseTabsToLeft,
+        CommandId::SortTabsByName,
         CommandId::TogglePinTab,
         CommandId::MoveTabLeft,
         CommandId::MoveTabRight,
@@ -1206,6 +1209,7 @@ impl CommandId {
             CommandId::CloseAllTabs => "file.close_all_tabs",
             CommandId::CloseTabsToRight => "file.close_tabs_to_right",
             CommandId::CloseTabsToLeft => "file.close_tabs_to_left",
+            CommandId::SortTabsByName => "file.sort_tabs_by_name",
             CommandId::TogglePinTab => "file.toggle_pin_tab",
             CommandId::MoveTabLeft => "view.move_tab_left",
             CommandId::MoveTabRight => "view.move_tab_right",
