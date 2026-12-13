@@ -731,8 +731,22 @@ pub fn show(
         doc.view.scroll_to = Some((doc.view.scroll_y + by).max(0.0));
     }
     doc.view.scroll_lines = 0;
-    // The caret's line brought to the middle, the top or the bottom.
     let view_h = doc.view.page_height;
+    // Half a page up or down: the text and the caret move as much, so the
+    // caret stays at its place in the view.
+    let halves = std::mem::take(&mut doc.view.half_pages);
+    if halves != 0 && view_h > 0.0 && rows > 0 {
+        let half = ((view_h / row / 2.0).floor() as isize).max(1);
+        let by = halves * half;
+        let line = doc.buffer.rope().char_to_line(doc.buffer.selection().head);
+        let r = (folds.row_of(line) as isize + by).clamp(0, rows as isize - 1) as usize;
+        let (_, column) = doc.buffer.caret_position();
+        let at = doc.buffer.position_at(folds.line_of(r), column);
+        doc.buffer.set_caret(at, false);
+        let most = (rows as f32 * row - view_h).max(0.0);
+        doc.view.scroll_to = Some((doc.view.scroll_y + by as f32 * row).clamp(0.0, most));
+    }
+    // The caret's line brought to the middle, the top or the bottom.
     if let Some(step) = doc.view.recenter.take()
         && view_h > 0.0
     {

@@ -131,6 +131,18 @@ pub enum CommandId {
     RecenterCaret,
     /// Moves the caret to the middle of the view, then to its top, then to its bottom, at each press, without scrolling.
     CaretInView,
+    /// Moves the caret up to the blank line before the paragraph.
+    PreviousParagraph,
+    /// Moves the caret down to the blank line after the paragraph.
+    NextParagraph,
+    /// Extends the selection up to the blank line before the paragraph.
+    SelectToPreviousParagraph,
+    /// Extends the selection down to the blank line after the paragraph.
+    SelectToNextParagraph,
+    /// Scrolls half a page up; the caret moves as much.
+    ScrollHalfPageUp,
+    /// Scrolls half a page down; the caret moves as much.
+    ScrollHalfPageDown,
     /// Move the edge of the selection in columns one column left.
     ColumnSelectLeft,
     /// Move the edge of the selection in columns one column right.
@@ -741,7 +753,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 332] = [
+    pub const ALL: [CommandId; 338] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -802,6 +814,12 @@ impl CommandId {
         CommandId::ScrollLineDown,
         CommandId::RecenterCaret,
         CommandId::CaretInView,
+        CommandId::PreviousParagraph,
+        CommandId::NextParagraph,
+        CommandId::SelectToPreviousParagraph,
+        CommandId::SelectToNextParagraph,
+        CommandId::ScrollHalfPageUp,
+        CommandId::ScrollHalfPageDown,
         CommandId::ColumnSelectLeft,
         CommandId::ColumnSelectRight,
         CommandId::CaretsAtLineEnds,
@@ -1154,6 +1172,12 @@ impl CommandId {
             CommandId::ScrollLineDown => "editor.scroll_line_down",
             CommandId::RecenterCaret => "editor.recenter",
             CommandId::CaretInView => "editor.caret_in_view",
+            CommandId::PreviousParagraph => "go.previous_paragraph",
+            CommandId::NextParagraph => "go.next_paragraph",
+            CommandId::SelectToPreviousParagraph => "edit.select_to_previous_paragraph",
+            CommandId::SelectToNextParagraph => "edit.select_to_next_paragraph",
+            CommandId::ScrollHalfPageUp => "editor.scroll_half_page_up",
+            CommandId::ScrollHalfPageDown => "editor.scroll_half_page_down",
             CommandId::ColumnSelectLeft => "edit.column_select_left",
             CommandId::ColumnSelectRight => "edit.column_select_right",
             CommandId::CaretsAtLineEnds => "edit.carets_at_line_ends",
@@ -1553,6 +1577,12 @@ impl CommandId {
             CommandId::ScrollLineDown => "Ctrl+Down",
             CommandId::RecenterCaret => "Alt+L",
             CommandId::CaretInView => "Alt+Shift+L",
+            CommandId::PreviousParagraph => "Alt+OpenBracket",
+            CommandId::NextParagraph => "Alt+CloseBracket",
+            CommandId::SelectToPreviousParagraph => "Alt+Shift+OpenBracket",
+            CommandId::SelectToNextParagraph => "Alt+Shift+CloseBracket",
+            CommandId::ScrollHalfPageUp => "Alt+PageUp",
+            CommandId::ScrollHalfPageDown => "Alt+PageDown",
             CommandId::ColumnSelectLeft => "Mod+Shift+Alt+Left",
             CommandId::ColumnSelectRight => "Mod+Shift+Alt+Right",
             CommandId::CaretsAtLineEnds => "Shift+Alt+I",

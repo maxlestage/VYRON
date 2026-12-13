@@ -10931,3 +10931,92 @@ fn the_caret_line_comes_to_the_middle_top_and_bottom_and_the_caret_into_the_view
     );
     assert!((view(&h).0 - y).abs() < 1.0);
 }
+
+#[test]
+fn the_caret_jumps_from_paragraph_to_paragraph_and_half_a_page() {
+    let dir = temp("paragraphs");
+    let file = dir.join("journal.txt");
+    // Paragraphs of three lines, a blank line between them: 0-2, 4-6…
+    let text: String = (0..100)
+        .map(|n| format!("Nora Petit, jour {n}\nelle écrit.\nfin\n\n"))
+        .collect();
+    std::fs::write(&file, &text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let caret = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.caret_position()
+    };
+    let press = |h: &mut egui_kittest::Harness<'_, Workbench>, m: Modifiers, k: Key| {
+        h.key_press_modifiers(m, k);
+        h.run();
+        h.run();
+    };
+    {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(1, 3);
+        d.buffer.set_caret(at, false);
+    }
+    // Alt+]: to the blank line after the paragraph, then after the next.
+    press(&mut h, Modifiers::ALT, Key::CloseBracket);
+    assert_eq!(caret(&h), (3, 0));
+    press(&mut h, Modifiers::ALT, Key::CloseBracket);
+    assert_eq!(caret(&h), (7, 0));
+    // Alt+[: back to the blank line before, then to the start of the text.
+    press(&mut h, Modifiers::ALT, Key::OpenBracket);
+    assert_eq!(caret(&h), (3, 0));
+    press(&mut h, Modifiers::ALT, Key::OpenBracket);
+    assert_eq!(caret(&h), (0, 0));
+    // With Shift, the paragraph is selected; nothing was typed.
+    press(&mut h, Modifiers::ALT | Modifiers::SHIFT, Key::CloseBracket);
+    let d = h.state().active_document().unwrap();
+    assert_eq!(
+        d.buffer.selected_text(),
+        "Nora Petit, jour 0\nelle écrit.\nfin\n"
+    );
+    assert!(!d.is_dirty());
+    // Through the palette as well.
+    h.state_mut().run(CommandId::NextParagraph);
+    h.run();
+    assert_eq!(caret(&h), (7, 0));
+
+    // Alt+PageDown: the text and the caret go down half a page together.
+    let view = |h: &egui_kittest::Harness<'_, Workbench>| {
+        let v = &h.state().active_document().unwrap().view;
+        (v.scroll_y, v.page_height)
+    };
+    let file = dir.join("long.txt");
+    let long: String = (0..300)
+        .map(|n| format!("ligne {n} de Nora Petit\n"))
+        .collect();
+    std::fs::write(&file, &long).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(0, 4);
+        d.buffer.set_caret(at, false);
+    }
+    h.run();
+    let (y0, page) = view(&h);
+    assert_eq!(y0, 0.0);
+    press(&mut h, Modifiers::ALT, Key::PageDown);
+    let (y1, _) = view(&h);
+    let (line, column) = caret(&h);
+    assert!(line > 0 && column == 4, "{line}:{column}");
+    let row = y1 / line as f32;
+    assert!(
+        ((page / row / 2.0).floor() - line as f32).abs() < 0.5,
+        "{page} {row} {line}"
+    );
+    press(&mut h, Modifiers::ALT, Key::PageDown);
+    assert_eq!(caret(&h).0, 2 * line);
+    assert!((view(&h).0 - 2.0 * y1).abs() < 1.0);
+    // And back up; never above the first line.
+    press(&mut h, Modifiers::ALT, Key::PageUp);
+    press(&mut h, Modifiers::ALT, Key::PageUp);
+    press(&mut h, Modifiers::ALT, Key::PageUp);
+    assert_eq!(caret(&h), (0, 4));
+    assert_eq!(view(&h).0, 0.0);
+    assert!(!h.state().active_document().unwrap().is_dirty());
+}

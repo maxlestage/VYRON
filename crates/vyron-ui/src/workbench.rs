@@ -1667,6 +1667,33 @@ impl Workbench {
                     }
                 }
             }
+            CommandId::PreviousParagraph
+            | CommandId::NextParagraph
+            | CommandId::SelectToPreviousParagraph
+            | CommandId::SelectToNextParagraph => {
+                if let Some(d) = self.active_document_mut() {
+                    let forward = matches!(
+                        command,
+                        CommandId::NextParagraph | CommandId::SelectToNextParagraph
+                    );
+                    let extend = matches!(
+                        command,
+                        CommandId::SelectToPreviousParagraph | CommandId::SelectToNextParagraph
+                    );
+                    d.buffer.move_paragraph(forward, extend);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::ScrollHalfPageUp | CommandId::ScrollHalfPageDown => {
+                if let Some(i) = active {
+                    let by = if command == CommandId::ScrollHalfPageUp {
+                        -1
+                    } else {
+                        1
+                    };
+                    self.docs[i].view.half_pages += by;
+                }
+            }
             CommandId::ScrollLineUp | CommandId::ScrollLineDown => {
                 if let Some(i) = active {
                     let by = if command == CommandId::ScrollLineUp {

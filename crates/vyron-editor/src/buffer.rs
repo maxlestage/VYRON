@@ -3049,6 +3049,41 @@ impl Buffer {
     pub fn move_line_end(&mut self, extend: bool) {
         self.each_move(|b| b.move_line_end_one(extend));
     }
+
+    /// To the blank line that ends the paragraph, below or above: blank
+    /// lines in the way are passed first, then the paragraph. With none, to
+    /// the end or the start of the text.
+    pub fn move_paragraph(&mut self, forward: bool, extend: bool) {
+        self.each_move(|b| {
+            let at = b.paragraph_edge(b.selection.head, forward);
+            b.set_caret(at, extend);
+        });
+    }
+
+    fn paragraph_edge(&self, at: usize, forward: bool) -> usize {
+        let blank = |l: usize| self.rope.line(l).trim().is_empty();
+        let mut l = self.rope.char_to_line(at);
+        if forward {
+            let lines = self.rope.len_lines();
+            while l < lines && blank(l) {
+                l += 1;
+            }
+            while l < lines && !blank(l) {
+                l += 1;
+            }
+            if l >= lines {
+                return self.rope.len_chars();
+            }
+        } else {
+            while l > 0 && blank(l) {
+                l -= 1;
+            }
+            while l > 0 && !blank(l) {
+                l -= 1;
+            }
+        }
+        self.rope.line_to_char(l)
+    }
 }
 
 /// The text with its Latin letters stripped of their accents, and the
@@ -4398,5 +4433,29 @@ mod tests {
         b.move_line_end(false);
         b.insert("!");
         assert_eq!(b.text(), "read again!");
+    }
+
+    #[test]
+    fn the_caret_goes_from_paragraph_to_paragraph() {
+        // Lines: 0 "Nora", 1 "Petit", 2 "", 3 "  ", 4 "écrit", 5 "", 6 "fin".
+        let mut b = Buffer::new("Nora\nPetit\n\n  \nécrit\n\nfin");
+        let line = |b: &Buffer| b.caret_position();
+        b.set_caret(2, false);
+        b.move_paragraph(true, false);
+        assert_eq!(line(&b), (2, 0));
+        // Blank lines are passed, spaces only included, then the paragraph.
+        b.move_paragraph(true, false);
+        assert_eq!(line(&b), (5, 0));
+        b.move_paragraph(true, false);
+        assert_eq!(b.selection().head, b.text().chars().count());
+        b.move_paragraph(false, false);
+        assert_eq!(line(&b), (5, 0));
+        b.move_paragraph(false, false);
+        assert_eq!(line(&b), (3, 0));
+        b.move_paragraph(false, false);
+        assert_eq!(line(&b), (0, 0));
+        // Shift: the selection grows to the paragraph's end, every caret.
+        b.move_paragraph(true, true);
+        assert_eq!(b.selection().range(), 0..11);
     }
 }

@@ -28,6 +28,8 @@ pub struct View {
     pub scroll_to: Option<f32>,
     /// Lines to scroll by at the next frame, the caret where it is.
     pub scroll_lines: isize,
+    /// Half pages to scroll by at the next frame, the caret moved as much.
+    pub half_pages: isize,
     /// How far down the text is scrolled, in points, as last drawn.
     pub scroll_y: f32,
     /// Where to bring the caret's line at the next frame: 0 the middle of

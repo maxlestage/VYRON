@@ -1712,3 +1712,9 @@ test "recentering on the caret is in the news, in three languages"
   assert(client.get("/en/").body.contains("Recenter on the caret") "English")
   assert(client.get("/es/").body.contains("Recentrar en el cursor") "Spanish")
 end
+
+test "paragraph by paragraph is in the news, in three languages"
+  assert(client.get("/").body.contains("De paragraphe en paragraphe") "French")
+  assert(client.get("/en/").body.contains("Paragraph by paragraph") "English")
+  assert(client.get("/es/").body.contains("De párrafo en párrafo") "Spanish")
+end
