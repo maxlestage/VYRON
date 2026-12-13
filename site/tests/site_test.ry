@@ -1790,3 +1790,9 @@ test "line by line is in the news, in three languages"
   assert(client.get("/en/").body.contains("Line by line") "English")
   assert(client.get("/es/").body.contains("Línea a línea") "Spanish")
 end
+
+test "inside the brackets is in the news, in three languages"
+  assert(client.get("/").body.contains("Entre les parenthèses") "French")
+  assert(client.get("/en/").body.contains("Inside the brackets") "English")
+  assert(client.get("/es/").body.contains("Dentro de los corchetes") "Spanish")
+end

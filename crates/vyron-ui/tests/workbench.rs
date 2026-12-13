@@ -11763,3 +11763,64 @@ fn lines_are_selected_one_by_one_and_a_selection_is_duplicated() {
     h.run();
     assert_eq!(doc(&h).0, "Nora Petit\nnora@example.com\nLyon\n");
 }
+
+#[test]
+fn the_selection_grows_through_the_brackets_and_lines_are_tidied() {
+    let dir = temp("inside-brackets");
+    let file = dir.join("code.rs");
+    std::fs::write(&file, "f(a, [b, c], d)\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let sel = |h: &Harness<'static, Workbench>| {
+        h.state().active_document().unwrap().buffer.selected_text()
+    };
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    // The caret inside the inner list: its content, then the brackets,
+    // then the content of the next pair out.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(7, false);
+    h.state_mut().run(CommandId::SelectInsideBrackets);
+    h.run();
+    assert_eq!(sel(&h), "b, c");
+    h.state_mut().run(CommandId::SelectInsideBrackets);
+    h.run();
+    assert_eq!(sel(&h), "[b, c]");
+    h.state_mut().run(CommandId::SelectInsideBrackets);
+    h.run();
+    assert_eq!(sel(&h), "a, [b, c], d");
+
+    // Transpose the two words at the caret.
+    let file2 = dir.join("words.txt");
+    std::fs::write(&file2, "alpha beta gamma\n").unwrap();
+    h.state_mut().open_path(file2);
+    settle(&mut h);
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(0, false);
+    h.state_mut().run(CommandId::TransposeWords);
+    h.run();
+    assert_eq!(text(&h), "beta alpha gamma\n");
+
+    // Sort the lines by their first number, then tidy the final blanks.
+    let file3 = dir.join("nums.txt");
+    std::fs::write(&file3, "item 10\nitem 2\nitem 1\n\n\n").unwrap();
+    h.state_mut().open_path(file3);
+    settle(&mut h);
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(0, false);
+    h.state_mut().run(CommandId::SortLinesByNumber);
+    h.run();
+    assert_eq!(text(&h), "item 1\nitem 2\nitem 10\n\n\n");
+    h.state_mut().run(CommandId::TrimFinalNewlines);
+    h.run();
+    assert_eq!(text(&h), "item 1\nitem 2\nitem 10\n");
+}

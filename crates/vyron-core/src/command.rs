@@ -239,6 +239,8 @@ pub enum CommandId {
     ToggleBlockComment,
     /// Go to the bracket that matches the one at the caret.
     GoToBracket,
+    /// Select what is between the nearest brackets around the caret; again, the brackets too, then the next pair out.
+    SelectInsideBrackets,
     /// Moves the caret to the other tag of the pair: from the opening tag to
     /// the closing one, and back.
     GoToMatchingTag,
@@ -328,6 +330,8 @@ pub enum CommandId {
     RemoveBlankLines,
     /// Sorts the lines, shortest first, in the selection or everywhere.
     SortLinesByLength,
+    /// Sorts the lines by the first number each one holds, in the selection or everywhere.
+    SortLinesByNumber,
     /// Sorts the words of the selection, or of the line.
     SortWords,
     /// Sorts the rows of a CSV, a TSV or columns lined up with spaces by the
@@ -353,6 +357,8 @@ pub enum CommandId {
     RemoveAccents,
     /// Swaps the characters on each side of the caret; at the end of a line, the last two.
     TransposeCharacters,
+    /// Swaps the word of each caret with the one after it.
+    TransposeWords,
     /// Add one to the number at each caret.
     IncrementNumber,
     /// Take one from the number at each caret.
@@ -375,6 +381,8 @@ pub enum CommandId {
     PlayMacro,
     /// Remove the spaces and tabs at the end of every line.
     TrimTrailingWhitespace,
+    /// Collapses the blank lines at the end of the file to a single final line break.
+    TrimFinalNewlines,
     /// Fold the block around the caret.
     Fold,
     /// Open the folded block of the caret.
@@ -819,7 +827,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 371] = [
+    pub const ALL: [CommandId; 375] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -934,6 +942,7 @@ impl CommandId {
         CommandId::InsertLineAbove,
         CommandId::ToggleBlockComment,
         CommandId::GoToBracket,
+        CommandId::SelectInsideBrackets,
         CommandId::GoToMatchingTag,
         CommandId::TitleCase,
         CommandId::SentenceCase,
@@ -971,6 +980,7 @@ impl CommandId {
         CommandId::UniqueLines,
         CommandId::RemoveBlankLines,
         CommandId::SortLinesByLength,
+        CommandId::SortLinesByNumber,
         CommandId::SortWords,
         CommandId::SortLinesByColumn,
         CommandId::ReverseLines,
@@ -983,6 +993,7 @@ impl CommandId {
         CommandId::SwapCase,
         CommandId::RemoveAccents,
         CommandId::TransposeCharacters,
+        CommandId::TransposeWords,
         CommandId::IncrementNumber,
         CommandId::DecrementNumber,
         CommandId::PasteFromHistory,
@@ -993,6 +1004,7 @@ impl CommandId {
         CommandId::ToggleMacroRecording,
         CommandId::PlayMacro,
         CommandId::TrimTrailingWhitespace,
+        CommandId::TrimFinalNewlines,
         CommandId::Fold,
         CommandId::Unfold,
         CommandId::FoldAll,
@@ -1325,6 +1337,7 @@ impl CommandId {
             CommandId::InsertLineAbove => "edit.insert_line_above",
             CommandId::ToggleBlockComment => "edit.block_comment",
             CommandId::GoToBracket => "go.bracket",
+            CommandId::SelectInsideBrackets => "select.inside_brackets",
             CommandId::GoToMatchingTag => "go.matching_tag",
             CommandId::TitleCase => "edit.title_case",
             CommandId::SentenceCase => "edit.sentence_case",
@@ -1362,6 +1375,7 @@ impl CommandId {
             CommandId::UniqueLines => "edit.unique_lines",
             CommandId::RemoveBlankLines => "edit.remove_blank_lines",
             CommandId::SortLinesByLength => "edit.sort_lines_by_length",
+            CommandId::SortLinesByNumber => "edit.sort_lines_by_number",
             CommandId::SortWords => "edit.sort_words",
             CommandId::SortLinesByColumn => "edit.sort_lines_by_column",
             CommandId::ReverseLines => "edit.reverse_lines",
@@ -1374,6 +1388,7 @@ impl CommandId {
             CommandId::SwapCase => "edit.swap_case",
             CommandId::RemoveAccents => "edit.remove_accents",
             CommandId::TransposeCharacters => "edit.transpose_characters",
+            CommandId::TransposeWords => "edit.transpose_words",
             CommandId::IncrementNumber => "edit.increment_number",
             CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::PasteFromHistory => "edit.paste_from_history",
@@ -1384,6 +1399,7 @@ impl CommandId {
             CommandId::ToggleMacroRecording => "edit.toggle_macro_recording",
             CommandId::PlayMacro => "edit.play_macro",
             CommandId::TrimTrailingWhitespace => "edit.trim_trailing_whitespace",
+            CommandId::TrimFinalNewlines => "edit.trim_final_newlines",
             CommandId::Fold => "editor.fold",
             CommandId::Unfold => "editor.unfold",
             CommandId::FoldAll => "editor.fold_all",

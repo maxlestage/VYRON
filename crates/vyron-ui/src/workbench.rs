@@ -2562,6 +2562,7 @@ impl Workbench {
             | CommandId::SortLinesDescending
             | CommandId::UniqueLines
             | CommandId::SortLinesByLength
+            | CommandId::SortLinesByNumber
             | CommandId::SortWords
             | CommandId::ReverseLines
             | CommandId::JoinLines
@@ -2574,6 +2575,7 @@ impl Workbench {
                         CommandId::SortLinesDescending => d.buffer.sort_lines(true),
                         CommandId::UniqueLines => d.buffer.unique_lines(),
                         CommandId::SortLinesByLength => d.buffer.sort_lines_by_length(false),
+                        CommandId::SortLinesByNumber => d.buffer.sort_lines_by_number(),
                         CommandId::SortWords => d.buffer.sort_words(),
                         CommandId::ReverseLines => d.buffer.reverse_lines(),
                         CommandId::JoinLines => d.buffer.join_lines(),
@@ -2638,13 +2640,45 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
-            CommandId::RemoveAccents | CommandId::TransposeCharacters => {
+            CommandId::RemoveAccents
+            | CommandId::TransposeCharacters
+            | CommandId::TransposeWords => {
                 if let Some(d) = self.active_document_mut() {
-                    if command == CommandId::RemoveAccents {
-                        d.buffer.remove_accents();
-                    } else {
-                        d.buffer.transpose_characters();
+                    match command {
+                        CommandId::RemoveAccents => d.buffer.remove_accents(),
+                        CommandId::TransposeWords => d.buffer.transpose_words(),
+                        _ => d.buffer.transpose_characters(),
                     }
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::SelectInsideBrackets => {
+                if let Some(d) = self.active_document_mut() {
+                    let text: Vec<char> = d.buffer.text().chars().collect();
+                    let sel = d.buffer.selection().range();
+                    if let Some((open, close)) =
+                        crate::matching::enclosing_brackets(&text, sel.start, sel.end)
+                    {
+                        // What is inside the pair, then the pair itself, then
+                        // the inside of the next pair out.
+                        let (anchor, head) = if sel.start == open && sel.end == close + 1 {
+                            match crate::matching::enclosing_brackets(&text, open, close + 1) {
+                                Some((o, c)) => (o + 1, c),
+                                None => (open, close + 1),
+                            }
+                        } else if sel.start == open + 1 && sel.end == close {
+                            (open, close + 1)
+                        } else {
+                            (open + 1, close)
+                        };
+                        d.buffer.select(anchor, head);
+                        d.view.scroll_to_caret = true;
+                    }
+                }
+            }
+            CommandId::TrimFinalNewlines => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.trim_final_newlines();
                     d.view.scroll_to_caret = true;
                 }
             }

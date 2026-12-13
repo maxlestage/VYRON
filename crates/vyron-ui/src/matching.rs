@@ -107,6 +107,50 @@ pub fn matching_bracket(text: &[char], caret: usize) -> Option<(usize, usize)> {
     None
 }
 
+/// The innermost pair of brackets that surrounds `start..end`, as the
+/// indices of its opening and closing bracket in `text`. The range may be
+/// a caret (`start == end`). `None` when nothing surrounds it.
+pub fn enclosing_brackets(text: &[char], start: usize, end: usize) -> Option<(usize, usize)> {
+    // The nearest bracket to the left of `start` that is still open there,
+    // counting the closers met along the way regardless of their kind.
+    let open_at = {
+        let mut depth = 0usize;
+        let mut i = start.min(text.len());
+        loop {
+            if i == 0 {
+                return None;
+            }
+            i -= 1;
+            let c = text[i];
+            if PAIRS.iter().any(|&(_, close)| c == close) {
+                depth += 1;
+            } else if PAIRS.iter().any(|&(open, _)| c == open) {
+                if depth == 0 {
+                    break i;
+                }
+                depth -= 1;
+            }
+        }
+    };
+    // Its own match, forward; it has to reach past `end` to surround it.
+    let (open, close) = PAIRS
+        .iter()
+        .copied()
+        .find(|&(open, _)| text[open_at] == open)?;
+    let mut depth = 0usize;
+    for (i, &d) in text.iter().enumerate().skip(open_at) {
+        if d == open {
+            depth += 1;
+        } else if d == close {
+            depth -= 1;
+            if depth == 0 {
+                return (i >= end).then_some((open_at, i));
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +193,21 @@ mod tests {
         assert_eq!(matching_bracket(&text, 8), Some((8, 12)));
         assert_eq!(matching_bracket(&text, 10), None);
         assert_eq!(matching_bracket(&chars("(()"), 0), None);
+    }
+
+    #[test]
+    fn the_brackets_around_a_place() {
+        let text = chars("f(a, [b, c], d)");
+        // A caret inside the inner list: the inner pair.
+        assert_eq!(enclosing_brackets(&text, 7, 7), Some((5, 10)));
+        // A caret on the comma between the lists: the outer pair.
+        assert_eq!(enclosing_brackets(&text, 3, 3), Some((1, 14)));
+        // The inner list selected, brackets and all: the pair around it.
+        assert_eq!(enclosing_brackets(&text, 5, 11), Some((1, 14)));
+        // Outside every bracket.
+        assert_eq!(enclosing_brackets(&text, 0, 0), None);
+        assert_eq!(enclosing_brackets(&text, 15, 15), None);
+        // Empty brackets, caret between them.
+        assert_eq!(enclosing_brackets(&chars("a()b"), 2, 2), Some((1, 2)));
     }
 }

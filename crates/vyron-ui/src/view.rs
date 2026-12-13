@@ -419,6 +419,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::SortLinesAscending,
                 CommandId::SortLinesDescending,
                 CommandId::SortLinesByLength,
+                CommandId::SortLinesByNumber,
                 CommandId::SortLinesByColumn,
                 CommandId::SortWords,
                 CommandId::ReverseLines,
@@ -440,6 +441,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::SwapCase);
             item(ui, wb, t, CommandId::RemoveAccents);
             item(ui, wb, t, CommandId::TransposeCharacters);
+            item(ui, wb, t, CommandId::TransposeWords);
             item(ui, wb, t, CommandId::TitleCase);
             item(ui, wb, t, CommandId::SentenceCase);
             ui.separator();
@@ -458,6 +460,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             }
             ui.separator();
             item(ui, wb, t, CommandId::TrimTrailingWhitespace);
+            item(ui, wb, t, CommandId::TrimFinalNewlines);
             item(ui, wb, t, CommandId::IndentWithSpaces);
             item(ui, wb, t, CommandId::IndentWithTabs);
             ui.separator();
@@ -537,6 +540,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SelectAllOccurrences,
             CommandId::ExpandSelection,
             CommandId::ShrinkSelection,
+            CommandId::SelectInsideBrackets,
             CommandId::SelectLines,
             CommandId::SelectParagraph,
             CommandId::DuplicateSelection,

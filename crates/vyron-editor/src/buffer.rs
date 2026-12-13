@@ -202,6 +202,37 @@ pub fn natural_order(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// The first number of a line, with its sign and decimals, as a value: a
+/// minus right before the digits counts only at the start of a word, so
+/// that `item-3` reads 3 and `x = -3` reads −3. `None` for a line with no
+/// digit, which then sorts after the numbered ones.
+fn first_number(line: &str) -> Option<f64> {
+    let cs: Vec<char> = line.chars().collect();
+    let n = cs.len();
+    let mut i = 0;
+    while i < n {
+        if cs[i].is_ascii_digit() {
+            let mut start = i;
+            if start > 0 && cs[start - 1] == '-' && (start == 1 || cs[start - 2].is_whitespace()) {
+                start -= 1;
+            }
+            let mut end = i;
+            while end < n && cs[end].is_ascii_digit() {
+                end += 1;
+            }
+            if end + 1 < n && cs[end] == '.' && cs[end + 1].is_ascii_digit() {
+                end += 1;
+                while end < n && cs[end].is_ascii_digit() {
+                    end += 1;
+                }
+            }
+            return cs[start..end].iter().collect::<String>().parse().ok();
+        }
+        i += 1;
+    }
+    None
+}
+
 /// The pairs that close by themselves: what opens, and what closes.
 /// The single quote is left out: it is also an apostrophe and a lifetime.
 const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')];
@@ -950,6 +981,20 @@ impl Buffer {
             out.last().map_or(0, |l| l.chars().count()),
         );
         self.rewrite_lines(first, last, out, (first, 0), end);
+    }
+
+    /// Sorts lines by the first number each one holds, smallest first;
+    /// the lines with no number keep their order at the end.
+    fn sort_lines_by_number_one(&mut self) {
+        let (first, last) = self.lines_to_rework();
+        let mut out: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        out.sort_by(|a, b| match (first_number(a), first_number(b)) {
+            (Some(x), Some(y)) => x.partial_cmp(&y).unwrap_or(std::cmp::Ordering::Equal),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            (None, None) => natural_order(a, b),
+        });
+        self.rewrite_and_select(first, last, &out);
     }
 
     /// Sorts lines, case and accents aside first, then as written.
@@ -2841,6 +2886,15 @@ impl Buffer {
         self.each(true, |b, _| b.sort_lines_by_length_one(descending));
     }
 
+    /// Sorts the lines by the first number each one holds, in the
+    /// selection or everywhere.
+    pub fn sort_lines_by_number(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(true, |b, _| b.sort_lines_by_number_one());
+    }
+
     /// Puts the lines in a random order drawn from `seed`, in the selection
     /// or everywhere.
     pub fn shuffle_lines(&mut self, seed: u64) {
@@ -3021,6 +3075,107 @@ impl Buffer {
             return;
         }
         self.each(false, |b, _| b.transpose_one());
+    }
+
+    /// Whether a character of the text is part of a word (letters,
+    /// digits, the underscore).
+    fn is_word_char(&self, at: usize) -> bool {
+        self.rope
+            .char_at(at)
+            .is_some_and(|c| class(c) == Class::Word)
+    }
+
+    /// Swaps the word of each caret with the one after it, the caret then
+    /// standing after the pair, so that asking again walks on. A caret
+    /// between words takes the two that follow it.
+    pub fn transpose_words(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.transpose_words_one());
+    }
+
+    fn transpose_words_one(&mut self) {
+        if !self.selection.is_empty() {
+            return;
+        }
+        let len = self.rope.len_chars();
+        let at = self.selection.head;
+        // The first word: the one the caret is in or just after, else the
+        // next one to the right.
+        let (s1, e1) = if at > 0 && self.is_word_char(at - 1) {
+            let mut s = at;
+            while s > 0 && self.is_word_char(s - 1) {
+                s -= 1;
+            }
+            let mut e = at;
+            while e < len && self.is_word_char(e) {
+                e += 1;
+            }
+            (s, e)
+        } else {
+            let mut s = at;
+            while s < len && !self.is_word_char(s) {
+                s += 1;
+            }
+            if s >= len {
+                return;
+            }
+            let mut e = s;
+            while e < len && self.is_word_char(e) {
+                e += 1;
+            }
+            (s, e)
+        };
+        // The next word, after the gap.
+        let mut s2 = e1;
+        while s2 < len && !self.is_word_char(s2) {
+            s2 += 1;
+        }
+        if s2 >= len {
+            return;
+        }
+        let mut e2 = s2;
+        while e2 < len && self.is_word_char(e2) {
+            e2 += 1;
+        }
+        let w1 = self.rope.slice(s1, e1);
+        let gap = self.rope.slice(e1, s2);
+        let w2 = self.rope.slice(s2, e2);
+        let swapped = format!("{w2}{gap}{w1}");
+        self.remember(Kind::Other);
+        self.selection = Selection {
+            anchor: s1,
+            head: e2,
+        };
+        self.replace_selection(&swapped);
+    }
+
+    /// Collapses the blank lines at the very end of the text to a single
+    /// final line break, leaving a text with no final break alone. Returns
+    /// whether anything changed.
+    pub fn trim_final_newlines(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let len = self.rope.len_chars();
+        let mut end = len;
+        while end > 0 && matches!(self.rope.char_at(end - 1), Some('\n' | '\r')) {
+            end -= 1;
+        }
+        // Keep one line break after the last real content.
+        let keep = usize::from(end > 0 && end < len);
+        let cut = (end + keep).min(len);
+        if cut >= len {
+            return false;
+        }
+        self.extra.clear();
+        self.remember(Kind::Other);
+        self.rope.remove(cut, len);
+        let head = self.selection.head.min(self.rope.len_chars());
+        self.selection = Selection::caret(head);
+        self.preferred_column = None;
+        true
     }
 
     fn transpose_one(&mut self) {
@@ -5124,6 +5279,67 @@ mod tests {
         c.set_caret(1, false);
         c.sort_words();
         assert_eq!(c.text(), "\n  \n");
+    }
+
+    #[test]
+    fn the_first_number_of_a_line() {
+        assert_eq!(first_number("item 10"), Some(10.0));
+        assert_eq!(first_number("v1.2.3"), Some(1.2));
+        assert_eq!(first_number("x = -3 end"), Some(-3.0));
+        assert_eq!(first_number("item-3"), Some(3.0));
+        assert_eq!(first_number("nothing here"), None);
+        assert_eq!(first_number("-0.5 then 9"), Some(-0.5));
+    }
+
+    #[test]
+    fn lines_are_sorted_by_their_first_number() {
+        let mut b = Buffer::new("item 10\nitem 2\nnote\nitem 1\n");
+        b.select_all();
+        b.sort_lines_by_number();
+        assert_eq!(b.text(), "item 1\nitem 2\nitem 10\nnote\n");
+        b.undo();
+        assert_eq!(b.text(), "item 10\nitem 2\nnote\nitem 1\n");
+    }
+
+    #[test]
+    fn words_are_transposed_and_the_caret_walks_on() {
+        let mut b = Buffer::new("alpha beta gamma");
+        // The caret inside the first word swaps it with the next.
+        b.set_caret(2, false);
+        b.transpose_words();
+        assert_eq!(b.text(), "beta alpha gamma");
+        // The caret now stands after the moved pair; again walks on.
+        b.transpose_words();
+        assert_eq!(b.text(), "beta gamma alpha");
+        b.undo();
+        assert_eq!(b.text(), "beta alpha gamma");
+        // Punctuation between the words is left where it is.
+        let mut c = Buffer::new("one, two");
+        c.set_caret(0, false);
+        c.transpose_words();
+        assert_eq!(c.text(), "two, one");
+        // No word after: nothing happens.
+        let mut d = Buffer::new("last");
+        d.set_caret(4, false);
+        d.transpose_words();
+        assert_eq!(d.text(), "last");
+    }
+
+    #[test]
+    fn the_blank_lines_at_the_end_are_cleaned() {
+        let mut b = Buffer::new("a\nb\n\n\n\n");
+        assert!(b.trim_final_newlines());
+        assert_eq!(b.text(), "a\nb\n");
+        // Already clean: nothing changes.
+        assert!(!b.trim_final_newlines());
+        // No final line break: left alone.
+        let mut c = Buffer::new("a\nb");
+        assert!(!c.trim_final_newlines());
+        assert_eq!(c.text(), "a\nb");
+        // Only blank lines: emptied.
+        let mut d = Buffer::new("\n\n\n");
+        assert!(d.trim_final_newlines());
+        assert_eq!(d.text(), "");
     }
 
     #[test]
