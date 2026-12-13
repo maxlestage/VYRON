@@ -233,6 +233,11 @@ fn first_number(line: &str) -> Option<f64> {
     None
 }
 
+/// A text written backwards, character by character.
+fn reversed(text: &str) -> String {
+    text.chars().rev().collect()
+}
+
 /// The pairs that close by themselves: what opens, and what closes.
 /// The single quote is left out: it is also an apostrophe and a lifetime.
 const PAIRS: [(char, char); 5] = [('(', ')'), ('[', ']'), ('{', '}'), ('"', '"'), ('`', '`')];
@@ -2938,6 +2943,15 @@ impl Buffer {
         self.each(true, |b, _| b.remove_blank_lines_one());
     }
 
+    /// Writes each selection, or the word of each caret, backwards:
+    /// `Nora` becomes `aroN`.
+    pub fn reverse_text(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| b.recase_one(reversed));
+    }
+
     /// Inverts the case of each selection, or of the word of each caret:
     /// `Nora Petit` becomes `nORA pETIT`.
     pub fn swap_case(&mut self) {
@@ -5279,6 +5293,20 @@ mod tests {
         c.set_caret(1, false);
         c.sort_words();
         assert_eq!(c.text(), "\n  \n");
+    }
+
+    #[test]
+    fn text_is_reversed_in_the_selection_or_the_word() {
+        let mut b = Buffer::new("Nora Petit");
+        b.select(5, 10);
+        b.reverse_text();
+        assert_eq!(b.text(), "Nora titeP");
+        // Nothing selected: the word of the caret.
+        b.set_caret(2, false);
+        b.reverse_text();
+        assert_eq!(b.text(), "aroN titeP");
+        b.undo();
+        assert_eq!(b.text(), "Nora titeP");
     }
 
     #[test]

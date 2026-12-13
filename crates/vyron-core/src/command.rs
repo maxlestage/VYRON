@@ -12,6 +12,10 @@ use std::str::FromStr;
 pub enum CommandId {
     /// Create an empty, untitled document.
     NewFile,
+    /// Opens a new file holding the selected text, or the line of the caret, in the same language.
+    NewFileFromSelection,
+    /// Cuts the selected text, or the line of the caret, into a new file in the same language.
+    MoveSelectionToNewFile,
     /// Choose a file and open it.
     OpenFile,
     /// Choose a folder and open it as the project.
@@ -355,6 +359,8 @@ pub enum CommandId {
     SwapCase,
     /// Writes the selection, or the word of the caret, without accents: é becomes e, œ oe, ß ss.
     RemoveAccents,
+    /// Writes each selection, or the word of each caret, backwards.
+    ReverseText,
     /// Swaps the characters on each side of the caret; at the end of a line, the last two.
     TransposeCharacters,
     /// Swaps the word of each caret with the one after it.
@@ -827,8 +833,10 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 375] = [
+    pub const ALL: [CommandId; 378] = [
         CommandId::NewFile,
+        CommandId::NewFileFromSelection,
+        CommandId::MoveSelectionToNewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
         CommandId::OpenRecent,
@@ -992,6 +1000,7 @@ impl CommandId {
         CommandId::Lowercase,
         CommandId::SwapCase,
         CommandId::RemoveAccents,
+        CommandId::ReverseText,
         CommandId::TransposeCharacters,
         CommandId::TransposeWords,
         CommandId::IncrementNumber,
@@ -1224,6 +1233,8 @@ impl CommandId {
     pub fn id(self) -> &'static str {
         match self {
             CommandId::NewFile => "file.new",
+            CommandId::NewFileFromSelection => "file.new_from_selection",
+            CommandId::MoveSelectionToNewFile => "file.move_selection_to_new",
             CommandId::OpenFile => "file.open",
             CommandId::OpenFolder => "file.open_folder",
             CommandId::OpenRecent => "file.open_recent",
@@ -1387,6 +1398,7 @@ impl CommandId {
             CommandId::Lowercase => "edit.lowercase",
             CommandId::SwapCase => "edit.swap_case",
             CommandId::RemoveAccents => "edit.remove_accents",
+            CommandId::ReverseText => "edit.reverse_text",
             CommandId::TransposeCharacters => "edit.transpose_characters",
             CommandId::TransposeWords => "edit.transpose_words",
             CommandId::IncrementNumber => "edit.increment_number",

@@ -1796,3 +1796,9 @@ test "inside the brackets is in the news, in three languages"
   assert(client.get("/en/").body.contains("Inside the brackets") "English")
   assert(client.get("/es/").body.contains("Dentro de los corchetes") "Spanish")
 end
+
+test "the selection in a new file is in the news, in three languages"
+  assert(client.get("/").body.contains("La sélection dans un nouveau fichier") "French")
+  assert(client.get("/en/").body.contains("The selection in a new file") "English")
+  assert(client.get("/es/").body.contains("La selección en un archivo nuevo") "Spanish")
+end

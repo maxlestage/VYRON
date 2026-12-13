@@ -1031,6 +1031,33 @@ impl Workbench {
         }
     }
 
+    /// A new tab holding the selected text, or the line of the caret, in
+    /// the language of the document it comes from; with `cut`, the text
+    /// leaves that document.
+    pub(crate) fn new_file_from_selection(&mut self, cut: bool) {
+        let t = self.strings();
+        let Some(d) = self.active_document_mut() else {
+            return;
+        };
+        if d.buffer.rope().len_chars() == 0 {
+            self.say(Level::Info, t.new_from_selection_none.to_owned());
+            return;
+        }
+        let language = d.language;
+        let text = if cut && !d.buffer.is_read_only() {
+            d.buffer.cut()
+        } else {
+            d.buffer.copy()
+        };
+        self.new_document();
+        if let Some(d) = self.active_document_mut() {
+            d.language = language;
+            d.buffer.insert(&text);
+            d.buffer.set_caret(0, false);
+            d.view.scroll_to_caret = true;
+        }
+    }
+
     /// A new document without a file.
     pub fn new_document(&mut self) {
         self.untitled += 1;
@@ -1862,6 +1889,8 @@ impl Workbench {
         let active = self.active;
         match command {
             CommandId::NewFile => self.new_document(),
+            CommandId::NewFileFromSelection => self.new_file_from_selection(false),
+            CommandId::MoveSelectionToNewFile => self.new_file_from_selection(true),
             CommandId::OpenFile => {
                 let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
                 if let Some(path) = self.dialogs.open_file(folder.as_deref()) {
@@ -2641,11 +2670,13 @@ impl Workbench {
                 }
             }
             CommandId::RemoveAccents
+            | CommandId::ReverseText
             | CommandId::TransposeCharacters
             | CommandId::TransposeWords => {
                 if let Some(d) = self.active_document_mut() {
                     match command {
                         CommandId::RemoveAccents => d.buffer.remove_accents(),
+                        CommandId::ReverseText => d.buffer.reverse_text(),
                         CommandId::TransposeWords => d.buffer.transpose_words(),
                         _ => d.buffer.transpose_characters(),
                     }

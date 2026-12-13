@@ -322,6 +322,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
     ui.menu_button(t.menu_file, |ui| {
         for c in [
             CommandId::NewFile,
+            CommandId::NewFileFromSelection,
+            CommandId::MoveSelectionToNewFile,
             CommandId::OpenFile,
             CommandId::OpenFolder,
             CommandId::OpenRecent,
@@ -440,6 +442,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::Lowercase);
             item(ui, wb, t, CommandId::SwapCase);
             item(ui, wb, t, CommandId::RemoveAccents);
+            item(ui, wb, t, CommandId::ReverseText);
             item(ui, wb, t, CommandId::TransposeCharacters);
             item(ui, wb, t, CommandId::TransposeWords);
             item(ui, wb, t, CommandId::TitleCase);

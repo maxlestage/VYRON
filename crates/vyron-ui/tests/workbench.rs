@@ -11824,3 +11824,72 @@ fn the_selection_grows_through_the_brackets_and_lines_are_tidied() {
     h.run();
     assert_eq!(text(&h), "item 1\nitem 2\nitem 10\n");
 }
+
+#[test]
+fn a_selection_goes_to_a_new_file_and_text_is_reversed() {
+    let dir = temp("new-from-selection");
+    let file = dir.join("main.rs");
+    std::fs::write(&file, "fn main() {}\nlet nora = 1;\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    // The second line, selected, opens in a new tab, in Rust too.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(13, 27);
+    h.state_mut().run(CommandId::NewFileFromSelection);
+    h.run();
+    assert_eq!(h.state().documents().len(), 2);
+    assert_eq!(text(&h), "let nora = 1;\n");
+    assert_eq!(
+        h.state().active_document().unwrap().language,
+        vyron_core::Language::Rust
+    );
+    // Moved: it leaves the file it came from.
+    h.state_mut().activate(0);
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(13, 27);
+    h.state_mut().run(CommandId::MoveSelectionToNewFile);
+    h.run();
+    assert_eq!(h.state().documents().len(), 3);
+    assert_eq!(text(&h), "let nora = 1;\n");
+    h.state_mut().activate(0);
+    assert_eq!(text(&h), "fn main() {}\n");
+    // The word of the caret, backwards.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(4, false);
+    h.state_mut().run(CommandId::ReverseText);
+    h.run();
+    assert_eq!(text(&h), "fn niam() {}\n");
+    // Letters, one per caret, from the list of values.
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    for k in 0..3 {
+        if k > 0 {
+            h.key_press(Key::Enter);
+            h.run();
+        }
+        h.event(Event::Text("- ".into()));
+        h.run();
+    }
+    h.state_mut().run(CommandId::AddCaretAbove);
+    h.state_mut().run(CommandId::AddCaretAbove);
+    h.run();
+    h.state_mut().run(CommandId::InsertValue);
+    h.run();
+    h.event(Event::Text("letters".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(text(&h), "- a\n- b\n- c");
+}

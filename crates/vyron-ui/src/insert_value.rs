@@ -17,6 +17,8 @@ pub enum Value {
     Lorem,
     /// 1, 2, 3…: one number for each caret, in the order of the text.
     Numbers,
+    /// a, b, c… z, aa, ab…: one letter for each caret.
+    Letters,
 }
 
 /// Placeholder text, the classic one.
@@ -26,7 +28,7 @@ exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.";
 
 impl Value {
     /// Every value, in the order of the list.
-    pub const ALL: [Value; 9] = [
+    pub const ALL: [Value; 10] = [
         Value::Uuid,
         Value::Date,
         Value::DateTime,
@@ -36,6 +38,7 @@ impl Value {
         Value::Color,
         Value::Lorem,
         Value::Numbers,
+        Value::Letters,
     ];
 
     /// Its name in the list.
@@ -50,6 +53,7 @@ impl Value {
             Value::Color => t.iv_color,
             Value::Lorem => t.iv_lorem,
             Value::Numbers => t.iv_numbers,
+            Value::Letters => t.iv_letters,
         }
     }
 
@@ -65,6 +69,7 @@ impl Value {
             Value::Color => format!("#{:06x}", crate::snippets::random() & 0xff_ffff),
             Value::Lorem => LOREM.to_owned(),
             Value::Numbers => "1".to_owned(),
+            Value::Letters => "a".to_owned(),
         }
     }
 
@@ -72,9 +77,23 @@ impl Value {
     pub fn shown(self, now: &jiff::ZonedDateTime) -> String {
         match self {
             Value::Numbers => "1, 2, 3…".to_owned(),
+            Value::Letters => "a, b, c…".to_owned(),
             _ => self.make(now),
         }
     }
+}
+
+/// The `n`-th name in the order of the columns of a spreadsheet, from 1:
+/// a, b… z, aa, ab… zz, aaa.
+pub fn letters(n: u64) -> String {
+    let mut n = n;
+    let mut out = Vec::new();
+    while n > 0 {
+        n -= 1;
+        out.push(char::from(b'a' + (n % 26) as u8));
+        n /= 26;
+    }
+    out.iter().rev().collect()
 }
 
 /// The time now, in the zone of the system.
@@ -102,6 +121,10 @@ impl Workbench {
                 n += 1;
                 n.to_string()
             }
+            Value::Letters => {
+                n += 1;
+                letters(n)
+            }
             _ => value.make(&now),
         };
         if d.buffer.put_each(&mut next) > 0 {
@@ -113,6 +136,12 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_go_on_like_spreadsheet_columns() {
+        let got: Vec<String> = [1, 2, 26, 27, 28, 52, 53, 702, 703].map(letters).to_vec();
+        assert_eq!(got, ["a", "b", "z", "aa", "ab", "az", "ba", "zz", "aaa"]);
+    }
 
     #[test]
     fn values_have_their_shapes() {
