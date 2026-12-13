@@ -1936,6 +1936,48 @@ impl Workbench {
         let rope = doc.buffer.rope();
         let line_start = rope.line_to_char(rope.char_to_line(caret));
         let before = rope.slice(line_start, caret).to_string();
+        // In a Markdown link, after `#`: the titles it may lead to.
+        if doc.language == vyron_core::Language::Markdown
+            && let Some((file, typed)) = crate::markdown_links::typed_anchor(&before)
+        {
+            let base = doc.path.as_ref().and_then(|p| p.parent());
+            let Some(titles) = crate::markdown_links::titles_for(&doc.buffer.text(), base, file)
+            else {
+                return none(self);
+            };
+            let items = titles
+                .into_iter()
+                .enumerate()
+                .map(|(rank, (anchor, title))| proto::Completion {
+                    label: anchor.clone(),
+                    kind: 18,
+                    detail: Some(title),
+                    documentation: None,
+                    insert: anchor.clone(),
+                    snippet: false,
+                    edit: None,
+                    filter: anchor,
+                    sort: format!("{rank:05}"),
+                    more: Vec::new(),
+                    deprecated: false,
+                })
+                .collect();
+            let start = caret - typed.chars().count();
+            let doc = self.docs[index].id;
+            let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
+            self.lsp.menu = Some(Menu {
+                doc,
+                server: PATHS,
+                start,
+                items,
+                shown: Vec::new(),
+                selected: 0,
+                anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+                incomplete: false,
+            });
+            self.lsp_filter();
+            return self.lsp.menu.is_some();
+        }
         let Some(path) = vyron_core::paths::typed(&before) else {
             return none(self);
         };

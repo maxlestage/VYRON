@@ -10542,3 +10542,59 @@ fn markdown_links_follow_a_file_renamed_in_the_explorer() {
     let said = h.state().message().unwrap().text.clone();
     assert_eq!(said, "Markdown links updated: 2 (files: 2).");
 }
+
+#[test]
+fn the_titles_are_offered_after_a_hash_in_a_markdown_link() {
+    let dir = temp("markdown-anchors");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::write(
+        dir.join("docs/guide.md"),
+        "# Guide\n\n## Installer\n\n## Configurer\n",
+    )
+    .unwrap();
+    let file = dir.join("notes.md");
+    std::fs::write(
+        &file,
+        "# Notes de Nora Petit\n\n## Plan\n\n## Plan\n\nVoir le [plan](",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let end = |h: &mut egui_kittest::Harness<'_, Workbench>| {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let n = d.buffer.text().chars().count();
+        d.buffer.set_caret(n, false);
+    };
+    end(&mut h);
+    // The titles of the document, the repeated one numbered as GitHub does.
+    h.event(Event::Text("#".into()));
+    h.run();
+    h.get_by_role_and_label(Role::ListItem, "notes-de-nora-petit");
+    h.get_by_role_and_label(Role::ListItem, "plan");
+    h.get_by_role_and_label(Role::ListItem, "plan-1");
+    h.event(Event::Text("pla".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.ends_with("Voir le [plan](#plan"), "{text}");
+    // Those of another Markdown file.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert(") et [guide](docs/guide.md");
+    h.run();
+    end(&mut h);
+    h.event(Event::Text("#".into()));
+    h.run();
+    h.get_by_role_and_label(Role::ListItem, "installer");
+    h.get_by_role_and_label(Role::ListItem, "configurer");
+    h.event(Event::Text("conf".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run_steps(2);
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.contains("[guide](docs/guide.md#configurer"), "{text}");
+}

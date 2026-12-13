@@ -1676,3 +1676,9 @@ test "links following files are in the news, in three languages"
   assert(client.get("/en/").body.contains("Links follow the files") "English")
   assert(client.get("/es/").body.contains("Los enlaces siguen a los archivos") "Spanish")
 end
+
+test "completed anchors are in the news, in three languages"
+  assert(client.get("/").body.contains("Les ancres complétées") "French")
+  assert(client.get("/en/").body.contains("Anchors completed") "English")
+  assert(client.get("/es/").body.contains("Anclas completadas") "Spanish")
+end

@@ -71,18 +71,35 @@ pub struct BrokenLink {
 /// The anchors of a document: those of its titles as GitHub makes them
 /// (`-1`, `-2` after a repeated one), and the `id` and `name` of its HTML.
 pub fn anchors(text: &str, blocks: &[Placed]) -> HashSet<String> {
-    fn walk(blocks: &[Block], seen: &mut HashMap<String, usize>, out: &mut HashSet<String>) {
+    let mut out: HashSet<String> = titles(blocks).into_iter().map(|(a, _)| a).collect();
+    for attr in ["id=\"", "name=\"", "id='", "name='"] {
+        let close = &attr[attr.len() - 1..];
+        for (i, _) in text.match_indices(attr) {
+            let rest = &text[i + attr.len()..];
+            if let Some(end) = rest.find(close) {
+                out.insert(rest[..end].to_owned());
+            }
+        }
+    }
+    out
+}
+
+/// The titles of a document in their order, each with its anchor as
+/// GitHub makes it (`-1`, `-2` after a repeated one) and its text.
+pub fn titles(blocks: &[Placed]) -> Vec<(String, String)> {
+    fn walk(blocks: &[Block], seen: &mut HashMap<String, usize>, out: &mut Vec<(String, String)>) {
         for b in blocks {
             match b {
                 Block::Heading { text, .. } => {
                     let base = slug(text);
                     let n = seen.entry(base.clone()).or_insert(0);
-                    out.insert(if *n == 0 {
+                    let anchor = if *n == 0 {
                         base.clone()
                     } else {
                         format!("{base}-{n}")
-                    });
+                    };
                     *n += 1;
+                    out.push((anchor, crate::markdown::plain(text)));
                 }
                 Block::Quote { blocks, .. } => walk(blocks, seen, out),
                 Block::List { items, .. } => {
@@ -95,19 +112,41 @@ pub fn anchors(text: &str, blocks: &[Placed]) -> HashSet<String> {
         }
     }
     let mut seen = HashMap::new();
-    let mut out = HashSet::new();
+    let mut out = Vec::new();
     let top: Vec<Block> = blocks.iter().map(|p| p.block.clone()).collect();
     walk(&top, &mut seen, &mut out);
-    for attr in ["id=\"", "name=\"", "id='", "name='"] {
-        let close = &attr[attr.len() - 1..];
-        for (i, _) in text.match_indices(attr) {
-            let rest = &text[i + attr.len()..];
-            if let Some(end) = rest.find(close) {
-                out.insert(rest[..end].to_owned());
-            }
-        }
-    }
     out
+}
+
+/// The anchor being typed in a Markdown link before the caret, from the
+/// text of the line before it: `[x](#pl` gives (``, `pl`),
+/// `[x](docs/guide.md#ins` gives (`docs/guide.md`, `ins`).
+pub fn typed_anchor(before: &str) -> Option<(&str, &str)> {
+    let at = before.rfind("](")? + 2;
+    let rest = &before[at..];
+    if rest.contains([')', ' ', '\t']) {
+        return None;
+    }
+    let (file, anchor) = rest.split_once('#')?;
+    (!anchor.contains('#') && !elsewhere(file)).then_some((file, anchor))
+}
+
+/// The titles a link from a document of the folder `base` may lead to:
+/// those of `text` itself for `#`, else those of the Markdown file named.
+pub fn titles_for(text: &str, base: Option<&Path>, file: &str) -> Option<Vec<(String, String)>> {
+    if file.is_empty() {
+        return Some(titles(&parse(text)));
+    }
+    let path = base?.join(decode(file.split('?').next().unwrap_or(file)));
+    let markdown = path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+    let small = std::fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() <= MAX_READ);
+    if !markdown || !small {
+        return None;
+    }
+    let other = std::fs::read_to_string(&path).ok()?;
+    Some(titles(&parse(&other)))
 }
 
 /// Whether an address leads off the disk: a web page, an e-mail…
@@ -939,6 +978,28 @@ mod tests {
         assert_eq!(
             relative(Path::new("/a/b"), Path::new("/a/c/d.md")),
             "../c/d.md"
+        );
+    }
+
+    #[test]
+    fn the_anchor_being_typed_is_found() {
+        assert_eq!(typed_anchor("Voir le [plan](#pl"), Some(("", "pl")));
+        assert_eq!(
+            typed_anchor("[x](docs/guide.md#"),
+            Some(("docs/guide.md", ""))
+        );
+        assert_eq!(typed_anchor("[x](https://example.com/#top"), None);
+        assert_eq!(typed_anchor("[x](#plan) puis #"), None);
+        assert_eq!(typed_anchor("[x](docs/guide.md"), None);
+        assert_eq!(typed_anchor("# Titre"), None);
+        let blocks = parse("# Nora Petit\n\n## Plan\n\n> ## Plan\n");
+        assert_eq!(
+            titles(&blocks),
+            [
+                ("nora-petit".to_owned(), "Nora Petit".to_owned()),
+                ("plan".to_owned(), "Plan".to_owned()),
+                ("plan-1".to_owned(), "Plan".to_owned()),
+            ]
         );
     }
 }
