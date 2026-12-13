@@ -11148,3 +11148,65 @@ fn tabs_move_with_the_keyboard_and_those_to_the_right_close() {
     assert_eq!(names(&h), "c.txt b.txt");
     assert_eq!(shown(&h), "b.txt");
 }
+
+#[test]
+fn a_tab_is_reached_by_its_number_and_a_paragraph_duplicated_or_deleted() {
+    let dir = temp("tab-number");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "Nora Petit\nrelit.\n\nFin.\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let shown =
+        |h: &egui_kittest::Harness<'_, Workbench>| h.state().active_document().unwrap().title();
+    let digit = if cfg!(target_os = "macos") {
+        Modifiers::CTRL
+    } else {
+        Modifiers::ALT
+    };
+    h.key_press_modifiers(digit, Key::Num2);
+    h.run();
+    assert_eq!(shown(&h), "b.txt");
+    // 9: the last tab; a place with no tab changes nothing.
+    h.key_press_modifiers(digit, Key::Num9);
+    h.run();
+    assert_eq!(shown(&h), "c.txt");
+    h.key_press_modifiers(digit, Key::Num5);
+    h.run();
+    assert_eq!(shown(&h), "c.txt");
+    h.state_mut().run(CommandId::GoToTab1);
+    h.run();
+    assert_eq!(shown(&h), "a.txt");
+    // Nothing typed in the text by these keys.
+    assert!(!h.state().active_document().unwrap().is_dirty());
+
+    // The paragraph doubled below itself, then deleted twice.
+    {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(1, 2);
+        d.buffer.set_caret(at, false);
+    }
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.state_mut().run(CommandId::DuplicateParagraph);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "Nora Petit\nrelit.\n\nNora Petit\nrelit.\n\nFin.\n"
+    );
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (4, 2));
+    h.state_mut().run(CommandId::DeleteParagraph);
+    h.run();
+    h.state_mut().run(CommandId::DeleteParagraph);
+    h.run();
+    assert_eq!(text(&h), "Nora Petit\nrelit.\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "Nora Petit\nrelit.\n\nFin.\n");
+}

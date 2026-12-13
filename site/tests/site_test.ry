@@ -1730,3 +1730,9 @@ test "tabs from the keyboard are in the news, in three languages"
   assert(client.get("/en/").body.contains("Tabs from the keyboard") "English")
   assert(client.get("/es/").body.contains("Las pestañas con el teclado") "Spanish")
 end
+
+test "a tab by its number is in the news, in three languages"
+  assert(client.get("/").body.contains("Un onglet par son numéro") "French")
+  assert(client.get("/en/").body.contains("A tab by its number") "English")
+  assert(client.get("/es/").body.contains("Una pestaña por su número") "Spanish")
+end

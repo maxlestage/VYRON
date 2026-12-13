@@ -3120,6 +3120,72 @@ impl Buffer {
         });
     }
 
+    /// Copies the paragraph of the caret below it, a blank line between;
+    /// the caret goes to the copy. False on a blank line.
+    pub fn duplicate_paragraph(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let (line, column) = self.caret_position();
+        let Some((first, last)) = self.paragraph_at(line) else {
+            return false;
+        };
+        self.extra.clear();
+        let block: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        let mut out = block.clone();
+        out.push(String::new());
+        out.extend(block);
+        let at = (line + last - first + 2, column);
+        self.rewrite_lines(first, last, &out, at, at);
+        true
+    }
+
+    /// Deletes the paragraph of the caret with the blank lines after it, so
+    /// the next paragraph takes its place; the last one takes the blank
+    /// lines before it instead. False on a blank line.
+    pub fn delete_paragraph(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let (line, _) = self.caret_position();
+        let Some((first, last)) = self.paragraph_at(line) else {
+            return false;
+        };
+        self.extra.clear();
+        let blank = |l: usize| self.rope.line(l).trim().is_empty();
+        let lines = self.rope.len_lines();
+        let mut next = last + 1;
+        while next < lines && blank(next) {
+            next += 1;
+        }
+        let (start, end) = if next < lines {
+            (self.rope.line_to_char(first), self.rope.line_to_char(next))
+        } else {
+            let mut top = first;
+            while top > 0 && blank(top - 1) {
+                top -= 1;
+            }
+            if last + 1 < lines {
+                // The text ends with a line break: it stays.
+                (
+                    self.rope.line_to_char(top),
+                    self.rope.line_to_char(last + 1),
+                )
+            } else {
+                let start = match top.checked_sub(1) {
+                    Some(l) => self.rope.line_to_char(l) + self.rope.line_len(l),
+                    None => 0,
+                };
+                (start, self.rope.len_chars())
+            }
+        };
+        self.remember(Kind::Other);
+        self.rope.remove(start, end);
+        self.selection = Selection::caret(start);
+        self.preferred_column = None;
+        true
+    }
+
     /// Swaps the paragraph of the caret with the one above or below; the
     /// blank lines between them stay where they are, the caret goes with its
     /// paragraph. False when there is no paragraph there to swap with.
@@ -4617,5 +4683,42 @@ mod tests {
         assert_eq!(b.text(), "écrit\nun test\n\nNora\nPetit\n\n\nfin");
         b.set_caret(b.position_at(2, 0), false);
         assert!(!b.swap_paragraph(true));
+    }
+
+    #[test]
+    fn a_paragraph_is_duplicated_and_deleted() {
+        let mut b = Buffer::new("Nora\nPetit\n\nécrit\nun test\n\n\nfin");
+        b.set_caret(b.position_at(4, 2), false);
+        assert!(b.duplicate_paragraph());
+        assert_eq!(
+            b.text(),
+            "Nora\nPetit\n\nécrit\nun test\n\nécrit\nun test\n\n\nfin"
+        );
+        assert_eq!(b.caret_position(), (7, 2));
+        b.undo();
+        assert_eq!(b.text(), "Nora\nPetit\n\nécrit\nun test\n\n\nfin");
+        // Deleted with the blank lines after it: the next one moves up.
+        b.set_caret(b.position_at(3, 1), false);
+        assert!(b.delete_paragraph());
+        assert_eq!(b.text(), "Nora\nPetit\n\nfin");
+        assert_eq!(b.caret_position(), (3, 0));
+        // The last paragraph takes the blank lines before it.
+        assert!(b.delete_paragraph());
+        assert_eq!(b.text(), "Nora\nPetit");
+        assert!(b.delete_paragraph());
+        assert_eq!(b.text(), "");
+        assert!(!b.delete_paragraph());
+        b.undo();
+        assert_eq!(b.text(), "Nora\nPetit");
+        // A final line break is kept.
+        let mut b = Buffer::new("Nora\n\nfin\n");
+        b.set_caret(b.position_at(2, 1), false);
+        assert!(b.delete_paragraph());
+        assert_eq!(b.text(), "Nora\n");
+        // Nothing on a blank line.
+        let mut b = Buffer::new("a\n\nb");
+        b.set_caret(b.position_at(1, 0), false);
+        assert!(!b.duplicate_paragraph());
+        assert!(!b.delete_paragraph());
     }
 }

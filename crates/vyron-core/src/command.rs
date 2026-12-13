@@ -47,6 +47,24 @@ pub enum CommandId {
     MoveTabLeft,
     /// Moves the tab shown one place to the right.
     MoveTabRight,
+    /// Shows the tab at place 1.
+    GoToTab1,
+    /// Shows the tab at place 2.
+    GoToTab2,
+    /// Shows the tab at place 3.
+    GoToTab3,
+    /// Shows the tab at place 4.
+    GoToTab4,
+    /// Shows the tab at place 5.
+    GoToTab5,
+    /// Shows the tab at place 6.
+    GoToTab6,
+    /// Shows the tab at place 7.
+    GoToTab7,
+    /// Shows the tab at place 8.
+    GoToTab8,
+    /// Shows the last tab.
+    GoToLastTab,
     /// Open again the last file whose tab was closed, the caret where it was.
     ReopenClosedTab,
     /// Close the project folder.
@@ -151,6 +169,10 @@ pub enum CommandId {
     MoveParagraphUp,
     /// Swaps the paragraph of the caret with the one below.
     MoveParagraphDown,
+    /// Copies the paragraph of the caret below it, a blank line between.
+    DuplicateParagraph,
+    /// Deletes the paragraph of the caret and the blank lines after it.
+    DeleteParagraph,
     /// Scrolls half a page up; the caret moves as much.
     ScrollHalfPageUp,
     /// Scrolls half a page down; the caret moves as much.
@@ -765,7 +787,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 344] = [
+    pub const ALL: [CommandId; 355] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -784,6 +806,15 @@ impl CommandId {
         CommandId::TogglePinTab,
         CommandId::MoveTabLeft,
         CommandId::MoveTabRight,
+        CommandId::GoToTab1,
+        CommandId::GoToTab2,
+        CommandId::GoToTab3,
+        CommandId::GoToTab4,
+        CommandId::GoToTab5,
+        CommandId::GoToTab6,
+        CommandId::GoToTab7,
+        CommandId::GoToTab8,
+        CommandId::GoToLastTab,
         CommandId::ReopenClosedTab,
         CommandId::CloseFolder,
         CommandId::Quit,
@@ -836,6 +867,8 @@ impl CommandId {
         CommandId::SelectParagraph,
         CommandId::MoveParagraphUp,
         CommandId::MoveParagraphDown,
+        CommandId::DuplicateParagraph,
+        CommandId::DeleteParagraph,
         CommandId::ScrollHalfPageUp,
         CommandId::ScrollHalfPageDown,
         CommandId::ColumnSelectLeft,
@@ -1148,6 +1181,15 @@ impl CommandId {
             CommandId::TogglePinTab => "file.toggle_pin_tab",
             CommandId::MoveTabLeft => "view.move_tab_left",
             CommandId::MoveTabRight => "view.move_tab_right",
+            CommandId::GoToTab1 => "view.go_to_tab_1",
+            CommandId::GoToTab2 => "view.go_to_tab_2",
+            CommandId::GoToTab3 => "view.go_to_tab_3",
+            CommandId::GoToTab4 => "view.go_to_tab_4",
+            CommandId::GoToTab5 => "view.go_to_tab_5",
+            CommandId::GoToTab6 => "view.go_to_tab_6",
+            CommandId::GoToTab7 => "view.go_to_tab_7",
+            CommandId::GoToTab8 => "view.go_to_tab_8",
+            CommandId::GoToLastTab => "view.go_to_last_tab",
             CommandId::ReopenClosedTab => "file.reopen_closed_tab",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",
@@ -1200,6 +1242,8 @@ impl CommandId {
             CommandId::SelectParagraph => "edit.select_paragraph",
             CommandId::MoveParagraphUp => "edit.move_paragraph_up",
             CommandId::MoveParagraphDown => "edit.move_paragraph_down",
+            CommandId::DuplicateParagraph => "edit.duplicate_paragraph",
+            CommandId::DeleteParagraph => "edit.delete_paragraph",
             CommandId::ScrollHalfPageUp => "editor.scroll_half_page_up",
             CommandId::ScrollHalfPageDown => "editor.scroll_half_page_down",
             CommandId::ColumnSelectLeft => "edit.column_select_left",
@@ -1541,6 +1585,24 @@ impl CommandId {
             CommandId::PreviousTab => "Ctrl+Shift+Tab",
             CommandId::MoveTabLeft => "Ctrl+Shift+PageUp",
             CommandId::MoveTabRight => "Ctrl+Shift+PageDown",
+            CommandId::GoToTab1 if cfg!(target_os = "macos") => "Ctrl+1",
+            CommandId::GoToTab1 => "Alt+1",
+            CommandId::GoToTab2 if cfg!(target_os = "macos") => "Ctrl+2",
+            CommandId::GoToTab2 => "Alt+2",
+            CommandId::GoToTab3 if cfg!(target_os = "macos") => "Ctrl+3",
+            CommandId::GoToTab3 => "Alt+3",
+            CommandId::GoToTab4 if cfg!(target_os = "macos") => "Ctrl+4",
+            CommandId::GoToTab4 => "Alt+4",
+            CommandId::GoToTab5 if cfg!(target_os = "macos") => "Ctrl+5",
+            CommandId::GoToTab5 => "Alt+5",
+            CommandId::GoToTab6 if cfg!(target_os = "macos") => "Ctrl+6",
+            CommandId::GoToTab6 => "Alt+6",
+            CommandId::GoToTab7 if cfg!(target_os = "macos") => "Ctrl+7",
+            CommandId::GoToTab7 => "Alt+7",
+            CommandId::GoToTab8 if cfg!(target_os = "macos") => "Ctrl+8",
+            CommandId::GoToTab8 => "Alt+8",
+            CommandId::GoToLastTab if cfg!(target_os = "macos") => "Ctrl+9",
+            CommandId::GoToLastTab => "Alt+9",
             CommandId::OpenSettings => "Mod+Comma",
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",

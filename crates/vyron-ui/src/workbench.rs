@@ -1734,6 +1734,31 @@ impl Workbench {
                     }
                 }
             }
+            CommandId::GoToTab1
+            | CommandId::GoToTab2
+            | CommandId::GoToTab3
+            | CommandId::GoToTab4
+            | CommandId::GoToTab5
+            | CommandId::GoToTab6
+            | CommandId::GoToTab7
+            | CommandId::GoToTab8
+            | CommandId::GoToLastTab => {
+                let tabs = self.docs.len();
+                let place = match command {
+                    CommandId::GoToTab1 => 0,
+                    CommandId::GoToTab2 => 1,
+                    CommandId::GoToTab3 => 2,
+                    CommandId::GoToTab4 => 3,
+                    CommandId::GoToTab5 => 4,
+                    CommandId::GoToTab6 => 5,
+                    CommandId::GoToTab7 => 6,
+                    CommandId::GoToTab8 => 7,
+                    _ => tabs.saturating_sub(1),
+                };
+                if place < tabs {
+                    self.activate(place);
+                }
+            }
             CommandId::ReopenClosedTab => self.reopen_closed(),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),
@@ -2184,6 +2209,16 @@ impl Workbench {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer
                         .swap_paragraph(command == CommandId::MoveParagraphUp);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::DuplicateParagraph | CommandId::DeleteParagraph => {
+                if let Some(d) = self.active_document_mut() {
+                    if command == CommandId::DuplicateParagraph {
+                        d.buffer.duplicate_paragraph();
+                    } else {
+                        d.buffer.delete_paragraph();
+                    }
                     d.view.scroll_to_caret = true;
                 }
             }
