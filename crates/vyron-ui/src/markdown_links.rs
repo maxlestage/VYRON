@@ -14,7 +14,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_lsp::Value;
-use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
+use vyron_lsp::proto::{Diagnostic, Encoding, Location, Position, Range, Severity};
 
 /// Past this, a file is not checked.
 const MAX_CHECKED: usize = 2_000_000;
@@ -229,7 +229,17 @@ pub fn follow_at(text: &str, at: usize, base: Option<&Path>) -> Option<(Span<usi
             .next_back();
     }
     let (range, url) = link.filter(|(_, u)| !u.is_empty() && !elsewhere(u))?;
-    let (file, anchor) = url.split_once('#').unwrap_or((url.as_str(), ""));
+    Some((range, resolve(text, &url, base)?))
+}
+
+/// Where an address written in a Markdown text leads, from the folder of
+/// that text: none for a web address, a file that is not there, a title
+/// the text does not have.
+pub fn resolve(text: &str, url: &str, base: Option<&Path>) -> Option<Followed> {
+    if url.is_empty() || elsewhere(url) {
+        return None;
+    }
+    let (file, anchor) = url.split_once('#').unwrap_or((url, ""));
     let file = file.split('?').next().unwrap_or(file);
     let anchor = decode(anchor);
     let (path, source) = if file.is_empty() {
@@ -274,7 +284,46 @@ pub fn follow_at(text: &str, at: usize, base: Option<&Path>) -> Option<(Span<usi
     } else if file.is_empty() {
         return None;
     }
-    Some((range, followed))
+    Some(followed)
+}
+
+/// The links of a Markdown text, written in the file `from`, that lead to
+/// the file `to` (to its title `anchor`, when one is given): the line and
+/// the column of each, from 0, in chars.
+pub fn links_to(text: &str, from: &Path, to: &Path, anchor: Option<&str>) -> Vec<(usize, usize)> {
+    let same = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| plain_path(p));
+    let dir = from.parent().unwrap_or(Path::new(""));
+    let to = same(to);
+    let mut out = Vec::new();
+    for (at, url) in addresses(text) {
+        if elsewhere(&url) {
+            continue;
+        }
+        let (file, written) = url.split_once('#').unwrap_or((url.as_str(), ""));
+        let file = file.split('?').next().unwrap_or(file);
+        // A document does not use itself by its own anchors, as a file.
+        if file.is_empty() && anchor.is_none() {
+            continue;
+        }
+        let path = if file.is_empty() {
+            from.to_path_buf()
+        } else {
+            dir.join(decode(file))
+        };
+        if same(&path) != to {
+            continue;
+        }
+        if let Some(anchor) = anchor {
+            let written = decode(written);
+            if written != anchor && written.to_lowercase() != anchor {
+                continue;
+            }
+        }
+        let line = text[..at].matches('\n').count();
+        let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
+        out.push((line, text[start..at].chars().count()));
+    }
+    out
 }
 
 /// The anchors of a document: those of its titles as GitHub makes them
@@ -805,6 +854,75 @@ fn diagnostic(doc: &Document, t: &Strings, link: &BrokenLink) -> Diagnostic {
 }
 
 impl Workbench {
+    /// Lists the links of the project's Markdown files that lead to the
+    /// title on the line of the caret, or else to the document itself;
+    /// false when a server serves it (its own answer, then).
+    pub(crate) fn markdown_references(&mut self) -> bool {
+        let Some(index) = self.active else {
+            return false;
+        };
+        let doc = &self.docs[index];
+        let Some(path) = doc.path.clone() else {
+            return false;
+        };
+        if doc.language != Language::Markdown || self.lsp.serves(&path, false) {
+            return false;
+        }
+        let rope = doc.buffer.rope();
+        let line = rope.char_to_line(doc.buffer.selection().head);
+        let text = doc.buffer.text();
+        let heading = headings(&text).into_iter().find(|h| h.line == line);
+        let name = match &heading {
+            Some(_) => rope
+                .line(line)
+                .trim()
+                .trim_start_matches('#')
+                .trim()
+                .to_owned(),
+            None => path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
+        let anchor = heading.map(|h| h.anchor);
+        let base = match &self.tree {
+            Some(tree) if path.starts_with(tree.root()) => tree.root().to_path_buf(),
+            _ => path.parent().map(Path::to_path_buf).unwrap_or_default(),
+        };
+        let mut files = markdown_files(&base);
+        if !files.iter().any(|f| f == &path) {
+            files.push(path.clone());
+        }
+        let mut found = Vec::new();
+        for file in files {
+            let text = match self.docs.iter().find(|d| d.is_file(&file)) {
+                Some(d) => d.buffer.text(),
+                None => {
+                    let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MAX_READ);
+                    match small.then(|| std::fs::read_to_string(&file).ok()).flatten() {
+                        Some(text) => text,
+                        None => continue,
+                    }
+                }
+            };
+            for (line, character) in links_to(&text, &file, &path, anchor.as_deref()) {
+                let at = Position { line, character };
+                found.push(Location {
+                    path: file.clone(),
+                    range: Range { start: at, end: at },
+                });
+            }
+        }
+        let t = self.strings();
+        if found.is_empty() {
+            self.say(Level::Info, t.lsp_no_references.to_owned());
+        } else {
+            let title = fill(t.lsp_references_of, &[&name, &found.len()]);
+            self.lsp_show_places(title, &found, Encoding::Utf32);
+        }
+        true
+    }
+
     /// Where the Markdown link at a character of a document leads, and
     /// the characters it covers; none outside Markdown.
     pub(crate) fn markdown_follow(
@@ -1263,6 +1381,28 @@ mod tests {
         assert_eq!(defined.path, Some(dir.join("guide.md")));
         assert_eq!(github_line("L12-L20"), Some(11));
         assert_eq!(github_line("installer"), None);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_links_to_a_file_and_a_title_are_found() {
+        let dir = std::env::temp_dir().join(format!("vyron-md-uses-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        let guide = dir.join("guide.md");
+        std::fs::write(&guide, "# Guide\n\n## Installer\n").unwrap();
+        let notes = dir.join("docs/notes.md");
+        let text = "Voir [ça](../guide.md#installer),\n[le guide](../guide.md) et\n[n][g].\n\n[g]: ../guide.md#Installer\n";
+        assert_eq!(
+            links_to(text, &notes, &guide, Some("installer")),
+            [(0, 10), (4, 5)]
+        );
+        assert_eq!(links_to(text, &notes, &guide, None).len(), 3);
+        // Its own anchors are not uses of the file itself.
+        let own = "## Installer\n\n[haut](#installer)\n";
+        assert_eq!(links_to(own, &guide, &guide, None), []);
+        assert_eq!(links_to(own, &guide, &guide, Some("installer")), [(2, 7)]);
+        let followed = resolve("", "guide.md#installer", Some(&dir)).unwrap();
+        assert_eq!(followed.line, 2);
         std::fs::remove_dir_all(&dir).ok();
     }
 }

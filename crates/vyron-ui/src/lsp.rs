@@ -1724,7 +1724,12 @@ impl Workbench {
         self.open_at(path.to_path_buf(), p.line, column);
     }
 
-    fn lsp_show_places(&mut self, title: String, found: &[proto::Location], enc: Encoding) {
+    pub(crate) fn lsp_show_places(
+        &mut self,
+        title: String,
+        found: &[proto::Location],
+        enc: Encoding,
+    ) {
         let found: Vec<(&proto::Location, Option<&str>)> =
             found.iter().map(|l| (l, None)).collect();
         self.lsp_show_named_places(title, &found, enc);
@@ -2293,6 +2298,10 @@ impl Workbench {
 
     /// Lists the uses of the name at the caret.
     pub(crate) fn lsp_references(&mut self) {
+        // The links that lead to a title of Markdown, without a server.
+        if self.markdown_references() {
+            return;
+        }
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };

@@ -3003,15 +3003,22 @@ fn follow_link(
         ui.ctx().open_url(egui::OpenUrl::new_tab(link));
         return;
     }
+    let base = wb.docs[index]
+        .path
+        .as_ref()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    // A Markdown file opens at the title its anchor names.
+    if let Some(followed) = crate::markdown_links::resolve("", link, base.as_deref())
+        && let Some(path) = followed.path
+    {
+        wb.open_at(path, followed.line, 0);
+        return;
+    }
     let file = link
         .split('#')
         .next()
         .unwrap_or_default()
         .replace("%20", " ");
-    let base = wb.docs[index]
-        .path
-        .as_ref()
-        .and_then(|p| p.parent().map(Path::to_path_buf));
     match base.map(|b| b.join(&file)) {
         Some(path) if !file.is_empty() && path.exists() => wb.open_path(path),
         _ => wb.say(Level::Warn, fill(t.preview_no_link, &[&link])),

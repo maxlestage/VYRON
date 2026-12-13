@@ -10655,3 +10655,63 @@ fn a_markdown_link_leads_to_its_title_and_shows_it() {
     assert!(d.path.as_ref().unwrap().ends_with("src/main.rs"));
     assert_eq!(line(&h), 1);
 }
+
+#[test]
+fn the_links_to_a_markdown_title_are_listed_and_the_preview_opens_them_there() {
+    let dir = temp("markdown-uses");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    let guide = dir.join("guide.md");
+    std::fs::write(
+        &guide,
+        "# Guide de Nora Petit\n\n## Installer\n\n## Configurer\n\nPlus haut : [installer](#installer).\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("README.md"),
+        "# Projet\n\nLire [la configuration](guide.md#configurer) et [le guide](guide.md).\n\n```\n[pas un lien](guide.md#configurer)\n```\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("docs/notes.md"),
+        "# Notes\n\n[ici](../guide.md#Configurer)\n\nEt [là](https://example.com/guide.md#configurer).\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(guide.clone());
+    settle(&mut h);
+    let go_to = |h: &mut egui_kittest::Harness<'_, Workbench>, line: usize| {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(line, 3);
+        d.buffer.set_caret(at, false);
+    };
+    // On a title: the links that lead to it, in the whole project.
+    go_to(&mut h, 4);
+    h.state_mut().run(CommandId::FindReferences);
+    h.run();
+    h.get_by_label("Uses of “Configurer” (2)");
+    h.get_by_label_contains("Lire [la configuration](guide.md#configurer)");
+    h.get_by_label_contains("[ici](../guide.md#Configurer)");
+    h.key_press(Key::Escape);
+    h.run();
+    // Elsewhere: the links that lead to the file.
+    go_to(&mut h, 1);
+    h.state_mut().run(CommandId::FindReferences);
+    h.run();
+    h.get_by_label("Uses of “guide.md” (3)");
+    h.get_by_label_contains("[ici]").click();
+    settle(&mut h);
+    let d = h.state().active_document().unwrap();
+    assert!(d.path.as_ref().unwrap().ends_with("docs/notes.md"));
+    assert_eq!(d.buffer.caret_position().0, 2);
+    // In the preview, a link to a title of another file opens it there.
+    h.state_mut().run(CommandId::MarkdownPreview);
+    h.run();
+    h.run();
+    h.get_by_role_and_label(Role::Label, "ici").click();
+    settle(&mut h);
+    let d = h.state().active_document().unwrap();
+    assert!(d.path.as_ref().unwrap().ends_with("guide.md"));
+    assert_eq!(d.buffer.caret_position().0, 4);
+}

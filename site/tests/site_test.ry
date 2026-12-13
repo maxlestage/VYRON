@@ -1688,3 +1688,9 @@ test "a link leading to its title is in the news, in three languages"
   assert(client.get("/en/").body.contains("A link leads to its title") "English")
   assert(client.get("/es/").body.contains("Un enlace lleva a su título") "Spanish")
 end
+
+test "the links to a title are in the news, in three languages"
+  assert(client.get("/").body.contains("Qui mène à ce titre") "French")
+  assert(client.get("/en/").body.contains("What leads to this title") "English")
+  assert(client.get("/es/").body.contains("Qué lleva a este título") "Spanish")
+end
