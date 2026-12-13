@@ -3139,8 +3139,17 @@ fn syntax(language: Language) -> Option<Syntax> {
     })
 }
 
+/// The length, in bytes, from which a line is a long line (a minified
+/// file): it is shown without colours, and only its part in view is laid out.
+pub const LONG_LINE: usize = 64 * 1024;
+
 /// The pieces of a line, and what it leaves open for the next one.
 pub fn spans(text: &str, language: Language, state: State) -> (Vec<Span>, State) {
+    // A long line is not coloured: what comes after keeps the colours it
+    // had before it.
+    if text.len() > LONG_LINE {
+        return (Vec::new(), state);
+    }
     let c: Vec<char> = text.chars().collect();
     match language {
         Language::Markdown => return markdown(&c, state),

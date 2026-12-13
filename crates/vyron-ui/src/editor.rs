@@ -154,21 +154,112 @@ pub const MENU: [vyron_core::CommandId; 19] = {
     ]
 };
 
+/// The most columns laid out in one piece. A longer line (a minified file)
+/// is laid out in pieces side by side, and only the pieces in view are
+/// drawn: in one piece, a line of millions of characters would need more
+/// triangles than the graphics card takes in one frame.
+const PIECE: usize = 1024;
+
+thread_local! {
+    /// The part of the lines in view, from the left of the text, while an
+    /// editor draws: the pieces of a long line far from it are not laid out.
+    static VIEW_X: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// A piece of a laid-out line.
+struct Piece {
+    /// Its text laid out; none for a piece of a long line far out of view,
+    /// which only keeps its place (the font is monospace).
+    galley: Option<Arc<Galley>>,
+    /// Where it starts, from the left of the line.
+    x: f32,
+    /// Its first column on screen.
+    start: usize,
+    /// Its width.
+    width: f32,
+    /// The width of a column, for a piece not laid out.
+    char_w: f32,
+}
+
+impl Piece {
+    /// Where a column of the piece is, from its left.
+    fn x_in(&self, column: usize) -> f32 {
+        match &self.galley {
+            Some(g) => g.pos_from_cursor(CCursor::new(column)).min.x,
+            None => column as f32 * self.char_w,
+        }
+    }
+
+    /// The column of the piece at `x` from its left.
+    fn column_in(&self, x: f32) -> usize {
+        match &self.galley {
+            Some(g) => g.cursor_from_pos(vec2(x, 0.0)).index.0,
+            None => (x / self.char_w.max(1.0)).round().max(0.0) as usize,
+        }
+    }
+}
+
 /// One line, laid out: tabs are drawn as spaces up to the next tab stop.
 struct Line {
-    galley: Arc<Galley>,
+    /// Its pieces, left to right: one for a line of usual length.
+    pieces: Vec<Piece>,
     /// For each character of the line (and one past the end), its column on screen.
     columns: Vec<usize>,
+    /// For a long line, its length: each character is one column, and
+    /// `columns` stays empty.
+    plain: Option<usize>,
 }
 
 impl Line {
+    /// The piece holding a column on screen.
+    fn piece_at(&self, shown: usize) -> &Piece {
+        let k = self.pieces.partition_point(|p| p.start <= shown);
+        &self.pieces[k.saturating_sub(1)]
+    }
+
     fn x_of(&self, column: usize) -> f32 {
-        let shown = self.columns[column.min(self.columns.len() - 1)];
-        self.galley.pos_from_cursor(CCursor::new(shown)).min.x
+        let shown = match self.plain {
+            Some(len) => column.min(len),
+            None => self.columns[column.min(self.columns.len() - 1)],
+        };
+        let p = self.piece_at(shown);
+        p.x + p.x_in(shown - p.start)
+    }
+
+    /// Its width.
+    fn width(&self) -> f32 {
+        self.pieces.last().map_or(0.0, |p| p.x + p.width)
+    }
+
+    /// Its height.
+    fn height(&self) -> f32 {
+        self.pieces
+            .iter()
+            .find_map(|p| p.galley.as_ref())
+            .map_or(0.0, |g| g.size().y)
+    }
+
+    /// Draws it, its top left at `at`: only the pieces in view.
+    fn paint(&self, painter: &egui::Painter, at: Pos2, color: Color32) {
+        let clip = painter.clip_rect();
+        for p in &self.pieces {
+            let left = at.x + p.x;
+            if left > clip.right() || left + p.width < clip.left() {
+                continue;
+            }
+            if let Some(g) = &p.galley {
+                painter.galley(pos2(left, at.y), g.clone(), color);
+            }
+        }
     }
 
     fn column_at(&self, x: f32) -> usize {
-        let shown = self.galley.cursor_from_pos(vec2(x, 0.0)).index.0;
+        let k = self.pieces.partition_point(|p| p.x <= x).saturating_sub(1);
+        let p = &self.pieces[k];
+        let shown = p.start + p.column_in(x - p.x);
+        if let Some(len) = self.plain {
+            return shown.min(len);
+        }
         // The character whose column on screen is the nearest at or before it.
         match self.columns.binary_search(&shown) {
             Ok(i) => i,
@@ -270,17 +361,14 @@ impl Laid {
         self.parts
             .iter()
             .enumerate()
-            .map(|(k, (_, line))| self.left(k) + line.galley.size().x)
+            .map(|(k, (_, line))| self.left(k) + line.width())
             .fold(0.0, f32::max)
     }
 
     /// The end of the last row: where what is written after the line goes.
     fn end(&self) -> egui::Vec2 {
         let k = self.parts.len() - 1;
-        vec2(
-            self.left(k) + self.parts[k].1.galley.size().x,
-            k as f32 * self.row,
-        )
+        vec2(self.left(k) + self.parts[k].1.width(), k as f32 * self.row)
     }
 
     /// How many rows the line takes.
@@ -291,8 +379,8 @@ impl Laid {
     /// Draws the rows of the line, its top left at `at`.
     fn paint(&self, painter: &egui::Painter, at: Pos2, color: Color32) {
         for (k, (_, line)) in self.parts.iter().enumerate() {
-            let y = at.y + k as f32 * self.row + (self.row - line.galley.size().y) / 2.0;
-            painter.galley(pos2(at.x + self.left(k), y), line.galley.clone(), color);
+            let y = at.y + k as f32 * self.row + (self.row - line.height()) / 2.0;
+            line.paint(painter, pos2(at.x + self.left(k), y), color);
         }
     }
 }
@@ -312,6 +400,15 @@ fn lay_out_rows(
     indent: usize,
     (row, char_w): (f32, f32),
 ) -> Laid {
+    if breaks.is_empty() && text.len() > highlight::LONG_LINE {
+        let (line, len) = lay_out_long(ui, text, font, colors, spans);
+        return Laid {
+            parts: vec![(0, line)],
+            indent: 0.0,
+            row,
+            len,
+        };
+    }
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
     if breaks.is_empty() {
@@ -377,6 +474,76 @@ fn lay_out_rows(
     }
 }
 
+/// Lays a long line out (a minified file): only its part in view, each
+/// character one column (a tab is one space), without hints. Gives the line
+/// and its length in characters.
+fn lay_out_long(
+    ui: &Ui,
+    text: &str,
+    font: &FontId,
+    colors: &Palette,
+    spans: &[Span],
+) -> (Line, usize) {
+    let len = text.chars().count();
+    let char_w = ui.fonts_mut(|f| f.glyph_width(font, '0')).max(1.0);
+    let (lo, hi) = match VIEW_X.with(|v| v.get()) {
+        Some((left, right)) => (
+            ((left / char_w).max(0.0) as usize).saturating_sub(PIECE),
+            ((right / char_w).max(0.0) as usize + PIECE).min(len),
+        ),
+        None => (0, PIECE.min(len)),
+    };
+    let lo = lo.min(hi);
+    let shown: String = text
+        .chars()
+        .skip(lo)
+        .take(hi - lo)
+        .map(|c| if c == '\t' { ' ' } else { c })
+        .collect();
+    let shown_spans: Vec<Span> = spans
+        .iter()
+        .filter(|s| s.end > lo && s.start < hi)
+        .map(|s| Span {
+            start: s.start.max(lo) - lo,
+            end: s.end.min(hi) - lo,
+            kind: s.kind,
+        })
+        .collect();
+    let inner = lay_out_from(ui, &shown, 1, font, colors, &shown_spans, &[], 0);
+    let before = lo as f32 * char_w;
+    let mut pieces = Vec::with_capacity(inner.pieces.len() + 2);
+    if lo > 0 {
+        pieces.push(Piece {
+            galley: None,
+            x: 0.0,
+            start: 0,
+            width: before,
+            char_w,
+        });
+    }
+    let shown_width = inner.width();
+    pieces.extend(inner.pieces.into_iter().map(|p| Piece {
+        x: p.x + before,
+        start: p.start + lo,
+        ..p
+    }));
+    if hi < len {
+        pieces.push(Piece {
+            galley: None,
+            x: before + shown_width,
+            start: hi,
+            width: (len - hi) as f32 * char_w,
+            char_w,
+        });
+    }
+    let line = Line {
+        pieces,
+        columns: Vec::new(),
+        plain: Some(len),
+    };
+    (line, len)
+}
+
 /// Lays a line out, in the colors of its pieces.
 fn lay_out(
     ui: &Ui,
@@ -434,12 +601,20 @@ fn lay_out_from(
     };
     let mut hints = hints.iter().peekable();
     let mut columns = Vec::with_capacity(text.len() + 1);
+    // The jobs of the pieces done, with their first columns.
+    let mut done: Vec<(usize, LayoutJob)> = Vec::new();
+    let mut piece_start = 0;
     // The column in the galley, hints counted, and the column of the text
     // alone, for the tab stops.
     let mut col = 0;
     let mut text_col = text_col;
     let mut s = 0;
     for (i, c) in text.chars().enumerate() {
+        if col - piece_start >= PIECE {
+            flush(&mut job, &mut piece, kind);
+            done.push((piece_start, std::mem::take(&mut job)));
+            piece_start = col;
+        }
         let mut hinted = false;
         while let Some(h) = hints.next_if(|h| h.column <= i) {
             if !hinted {
@@ -484,8 +659,47 @@ fn lay_out_from(
     if job.sections.is_empty() {
         job.append("", 0.0, TextFormat::simple(font.clone(), colors.text));
     }
-    let galley = ui.fonts_mut(|f| f.layout_job(job));
-    Line { galley, columns }
+    done.push((piece_start, job));
+    let char_w = ui.fonts_mut(|f| f.glyph_width(font, '0'));
+    // The part of the line in view, from its left, with a margin; all of
+    // it for a line of a few pieces.
+    let view = VIEW_X.with(|v| v.get()).filter(|_| done.len() > 4);
+    let near = |x: f32, width: f32| {
+        view.is_none_or(|(left, right)| {
+            let margin = right - left;
+            x + width >= left - margin && x <= right + margin
+        })
+    };
+    let ends: Vec<usize> = done
+        .iter()
+        .skip(1)
+        .map(|(start, _)| *start)
+        .chain(std::iter::once(col))
+        .collect();
+    let mut x = 0.0;
+    let pieces = done
+        .into_iter()
+        .zip(ends)
+        .map(|((start, job), end)| {
+            let guess = (end - start) as f32 * char_w;
+            let galley = near(x, guess).then(|| ui.fonts_mut(|f| f.layout_job(job)));
+            let width = galley.as_ref().map_or(guess, |g| g.size().x);
+            let p = Piece {
+                galley,
+                x,
+                start,
+                width,
+                char_w,
+            };
+            x += width;
+            p
+        })
+        .collect();
+    Line {
+        pieces,
+        columns,
+        plain: None,
+    }
 }
 
 /// Writes a hint in a line: grey words, or a square of a colour (its first
@@ -667,7 +881,7 @@ pub fn show(
         .as_deref()
         .is_some_and(vyron_insight::colors::is_style);
     let swatches = |text: &str| -> Vec<crate::swatch::Found> {
-        if options.color_swatches {
+        if options.color_swatches && text.len() <= highlight::LONG_LINE {
             crate::swatch::found(text, style)
         } else {
             Vec::new()
@@ -787,6 +1001,7 @@ pub fn show(
         area = area.vertical_scroll_offset(y);
     }
     let scrolled = area.show_viewport(&mut child, |ui, viewport| {
+        VIEW_X.with(|v| v.set(Some((viewport.min.x - gutter, viewport.max.x - gutter))));
         let width = if wrap_cols.is_some() {
             viewport.width()
         } else {
@@ -2320,9 +2535,9 @@ pub fn show(
                 let (spans, _) = highlight::spans(&text, language, state);
                 let spans = colored(line, spans);
                 let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
-                painter.galley(
-                    pos2(origin.x, y + (row - laid.galley.size().y) / 2.0),
-                    laid.galley,
+                laid.paint(
+                    &painter,
+                    pos2(origin.x, y + (row - laid.height()) / 2.0),
                     colors.text,
                 );
                 // Its number, in the margin.
@@ -2369,6 +2584,7 @@ pub fn show(
 
         response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
     });
+    VIEW_X.with(|v| v.set(None));
     ui.allocate_rect(full, Sense::hover());
     if crate::swatch::show_picker(ui, doc, colors, id) {
         output.changed = true;
@@ -3133,6 +3349,72 @@ mod tests {
     }
 
     #[test]
+    fn a_long_line_is_laid_out_in_pieces_and_only_near_the_view() {
+        let themes = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&themes.all()[0]);
+        let font = FontId::monospace(14.0);
+        let ctx = egui::Context::default();
+        let mut out = ctx.run_ui(Default::default(), |ui| {
+            let text = "ab".repeat(10 * PIECE);
+            // A line of usual length: one piece.
+            let short = lay_out(ui, "let x = 1;", 4, &font, &colors, &[], &[]);
+            assert_eq!(short.pieces.len(), 1);
+            // All of a long line laid out: pieces side by side, the same
+            // places as one piece would give.
+            let all = lay_out(ui, &text, 4, &font, &colors, &[], &[]);
+            assert_eq!(all.pieces.len(), 20);
+            assert!(all.pieces.iter().all(|p| p.galley.is_some()));
+            // The width of a column, measured on the first piece.
+            let w = all.x_of(PIECE) / PIECE as f32;
+            for c in [0, 1, PIECE - 1, PIECE, PIECE + 1, 7 * PIECE + 3, 20 * PIECE] {
+                assert!((all.x_of(c) - c as f32 * w).abs() < 2.0, "column {c}");
+                assert_eq!(all.column_at(all.x_of(c) + w * 0.2), c, "column {c}");
+            }
+            assert!((all.width() - 20.0 * PIECE as f32 * w).abs() < 2.0);
+            // In view, only the part around the view is laid out; the
+            // places do not move.
+            let left = 9.0 * PIECE as f32 * w;
+            VIEW_X.with(|v| v.set(Some((left, left + 800.0))));
+            let near = lay_out(ui, &text, 4, &font, &colors, &[], &[]);
+            VIEW_X.with(|v| v.set(None));
+            let laid = near.pieces.iter().filter(|p| p.galley.is_some()).count();
+            assert!((1..=4).contains(&laid), "{laid} pieces laid out");
+            assert!(near.pieces[0].galley.is_none());
+            assert!(near.pieces[9].galley.is_some());
+            for c in [0, PIECE, 9 * PIECE + 5, 19 * PIECE] {
+                assert!((near.x_of(c) - all.x_of(c)).abs() < 1.0, "column {c}");
+                assert_eq!(near.column_at(near.x_of(c) + w * 0.2), c, "column {c}");
+            }
+            assert!(near.height() > 0.0);
+            // A long line (a minified file): only the part in view is
+            // laid out, each character one column.
+            let huge = "x,\t".repeat(100_000);
+            let len = huge.chars().count();
+            let left = 150_000.0 * w;
+            VIEW_X.with(|v| v.set(Some((left, left + 800.0))));
+            let laid = lay_out_rows(ui, &huge, 4, &font, &colors, &[], &[], &[], 0, (20.0, w));
+            VIEW_X.with(|v| v.set(None));
+            assert_eq!(laid.len, len);
+            let line = &laid.parts[0].1;
+            assert_eq!(line.plain, Some(len));
+            assert!(line.columns.is_empty());
+            let shown: usize = line
+                .pieces
+                .iter()
+                .filter_map(|p| p.galley.as_ref())
+                .map(|g| g.job.text.chars().count())
+                .sum();
+            assert!(shown < 4 * PIECE, "{shown} characters laid out");
+            for c in [0, 1000, 150_000, 150_050, len] {
+                assert!((laid.pos(c).x - c as f32 * w).abs() < 2.0, "column {c}");
+            }
+            assert_eq!(laid.column_at(0, laid.pos(150_050).x + w * 0.2), 150_050);
+            assert!((laid.width() - len as f32 * w).abs() < 2.0);
+        });
+        out.textures_delta.clear();
+    }
+
+    #[test]
     fn hints_move_the_text_on_screen_not_the_columns() {
         let themes = vyron_settings::ThemeSet::built_in();
         let colors = Palette::of(&themes.all()[0]);
@@ -3189,7 +3471,7 @@ mod tests {
                 };
                 let ended = lay_out(ui, "let x = 1;", 4, &font, &colors, &[], &[end]);
                 assert!((ended.x_of(10) - plain.x_of(10)).abs() < 1.0);
-                assert!(ended.galley.size().x > plain.galley.size().x);
+                assert!(ended.width() > plain.width());
             }
         });
         out.textures_delta.clear();

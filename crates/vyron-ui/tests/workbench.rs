@@ -11932,3 +11932,47 @@ fn copies_are_gathered_one_after_the_other() {
         "Nora Petit\nnora@example.com\n"
     );
 }
+
+/// The bytes of the triangles of the last frame: what goes to the graphics
+/// card in one buffer, which has a limit (256 MB on many cards).
+fn frame_bytes(h: &Harness<'static, Workbench>) -> usize {
+    let out = h.output();
+    let shapes = out.shapes.clone();
+    h.ctx
+        .tessellate(shapes, out.pixels_per_point)
+        .iter()
+        .map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(m) => {
+                m.vertices.len() * std::mem::size_of::<egui::epaint::Vertex>() + m.indices.len() * 4
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+#[test]
+fn a_very_long_line_is_drawn_without_flooding_the_graphics_card() {
+    // A minified file: one line of three million characters.
+    let dir = temp("long-line");
+    let file = dir.join("bundle.min.js");
+    let line: String = (0..400_000).map(|i| format!("{i},")).collect();
+    std::fs::write(&file, format!("var a=[{line}];\n")).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let len = h.state().active_document().unwrap().buffer.text().len();
+    assert!(len > 2_000_000);
+    let start = frame_bytes(&h);
+    assert!(start < 16 << 20, "{start} bytes for the start of the line");
+    // At the end of the line, far to the right.
+    h.key_press_modifiers(Modifiers::NONE, Key::End);
+    h.run();
+    let end = frame_bytes(&h);
+    assert!(end < 16 << 20, "{end} bytes for the end of the line");
+    // Typing there still works.
+    h.event(Event::Text("0".into()));
+    h.run();
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(text.len(), len + 1);
+    assert!(text.ends_with("399999,];0\n"));
+}

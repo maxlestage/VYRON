@@ -124,11 +124,13 @@ Autres constats :
 
 ## Étape A : stabiliser
 
+Décision du propriétaire (13/12/2026) : toute la feuille de route est à faire, dans l'ordre A, puis B, puis C, **sauf A-18 et C-02**.
+
 Ordre de travail : P0 (plantages, pertes de données, gels), puis P1 (performance et cohérence), puis P2 (architecture). Un point est coché quand sa condition « fait quand » est vérifiée, avec les mesures avant et après notées ici.
 
 ### P0 : plantages, pertes de données, gels
 
-- [ ] **A-01 · Les lignes très longues ne font plus planter VYRON.** Couper le dessin d'une ligne à ce qui est visible, ou au-delà d'une longueur passer en mode « ligne longue » (sans coloration ni mise en forme coûteuse). *Fait quand* : `long.js` (une ligne de 2,7 Mo) et une ligne de 50 Mo s'ouvrent, défilent et s'éditent ; un test de non-régression couvre le cas.
+- [x] **A-01 · Les lignes très longues ne font plus planter VYRON.** *Fait le 13/12/2026 : une ligne est mise en forme par morceaux de 1 024 colonnes, et seuls les morceaux proches de la vue sont mis en forme et dessinés. Au-delà de 64 Ko, une ligne passe en mode « ligne longue » : sans coloration, une tabulation y vaut une espace, et seule la partie visible est traitée. Tests : `a_very_long_line_is_drawn_without_flooding_the_graphics_card` (banc de l'interface) et `a_long_line_is_laid_out_in_pieces_and_only_near_the_view` (unitaire).* Couper le dessin d'une ligne à ce qui est visible, ou au-delà d'une longueur passer en mode « ligne longue » (sans coloration ni mise en forme coûteuse). *Fait quand* : `long.js` (une ligne de 2,7 Mo) et une ligne de 50 Mo s'ouvrent, défilent et s'éditent ; un test de non-régression couvre le cas.
 - [ ] **A-02 · Un plantage laisse une trace et rien ne se perd.** Gestionnaire de panique qui écrit un rapport local (version, système, pile d'appels, sans contenu de fichier). Les documents non enregistrés sont aussi mis de côté pendant le travail (quelques secondes après une modification), pas seulement en quittant. Au lancement suivant : un message, le rapport à copier, et les documents récupérés. *Fait quand* : une panique provoquée en test produit le rapport, et un document modifié puis « planté » revient au lancement suivant.
 - [ ] **A-03 · Le client LSP résiste à un serveur défaillant.** `Content-Length` borné. Un JSON invalide ne laisse pas de requête en attente. Délais d'expiration sur toutes les requêtes (`initialize` compris). Au plantage : diagnostics effacés, un redémarrage automatique (pas plus de 3 en 5 minutes), un message clair. *Fait quand* : un faux serveur de test qui envoie du JSON invalide, un en-tête énorme, puis se bloque et plante, ne fige ni ne fait tomber VYRON.
 - [ ] **A-04 · Le LSP ne reçoit plus le fichier entier à chaque frappe.** Synchronisation incrémentale quand le serveur l'accepte, sinon regroupement des frappes (50 à 100 ms). Copie et sérialisation hors du fil de l'interface, file d'envoi bornée. *Fait quand* : sur le fichier de 5 Mo, le coût par touche ne dépend plus de la taille du fichier, mesuré avant et après.
@@ -141,14 +143,14 @@ Ordre de travail : P0 (plantages, pertes de données, gels), puis P1 (performanc
 ### P1 : performance et cohérence
 
 - [ ] **A-10 · Mémoire des gros fichiers.** 444 Mo pour 50 Mo aujourd'hui. Trouver d'où viennent les copies (recherche, marges Git, complétion par mots, retour à la ligne) et viser moins de 3 fois la taille du fichier. *Mesure* : `rss` du scénario 50 Mo.
-- [ ] **A-11 · Plus de travail après chaque frappe sur les gros fichiers.** Marges Git, index du retour à la ligne, JSON, conflits, comparaison : regroupés après la frappe, en tâche de fond, ou limités à la zone modifiée. *Mesure* : le processeur après la frappe sur 50 Mo, 96 % aujourd'hui.
+- [ ] **A-11 · Plus de travail après chaque frappe sur les gros fichiers.** *Constat du 13/12/2026 : sur une ligne unique de 50 Mo, chaque touche coûte encore environ 1,5 s de processeur (copie de la ligne et travaux après modification).* Marges Git, index du retour à la ligne, JSON, conflits, comparaison : regroupés après la frappe, en tâche de fond, ou limités à la zone modifiée. *Mesure* : le processeur après la frappe sur 50 Mo, 96 % aujourd'hui.
 - [ ] **A-12 · Des mesures reproductibles dans le dépôt.** Un script `scripts/mesures.sh` qui produit les fichiers de test et lance les scénarios de ce document, plus un compteur de temps par image (p50, p95) activable par un réglage. *Fait quand* : le tableau des mesures se refait d'une commande.
 - [ ] **A-13 · Le démarrage sur un vrai projet.** Trouver ce qui occupe 230 % du processeur pendant 25 s à l'ouverture d'un fichier du dépôt VYRON, et le rendre paresseux ou moins prioritaire. *Mesure* : processeur et temps jusqu'au repos.
 - [ ] **A-14 · « Aller au fichier » fiable sur un gros dépôt.** Tous les fichiers correspondants sont trouvés (500 `f1.rs` sur 500), le texte « aucun fichier » remplace « No command matches » en mode fichiers, et le classement reste instantané. *Fait quand* : test sur 50 000 fichiers.
 - [ ] **A-15 · Panneaux et explorateur virtualisés.** Explorateur, panneau Git, Markdown : ne construire que les lignes visibles. *Mesure* : temps par image avec 5 000 fichiers modifiés et un dossier de 10 000 fichiers ouvert.
 - [ ] **A-16 · Les vrais serveurs dans la CI.** Les 19 tests ignorés (rust-analyzer, pyright, clangd, lldb-dap, gdb) tournent dans la CI, comme Neovim et les bases de données. *Fait quand* : `cargo test -- --ignored` passe dans la CI.
 - [ ] **A-17 · Parcours de bout en bout.** Scénarios complets dans le banc de test de l'interface : ouvrir un projet, rechercher, renommer un symbole, déboguer jusqu'à un point d'arrêt, faire un commit, rouvrir la session. *Fait quand* : 5 parcours verts dans la CI.
-- [ ] **A-18 · Menus et commandes remis à plat.** Classer les 380 commandes en *essentielles*, *avancées* (palette seulement) et *outils* (candidates à devenir des modules). Menus de 15 entrées au plus, raccourcis vérifiés sur les trois systèmes. **Décision du propriétaire attendue** sur la liste des outils qui sortent du cœur (Game Studio, Model Studio, Security Lab, Security Toolkit, Color Studio…).
+- [x] ~~**A-18 · Menus et commandes remis à plat.**~~ *Écarté par le propriétaire le 13/12/2026 : ne pas traiter.*
 - [ ] **A-19 · Les `unwrap`/`expect` de production revus.** D'abord les 74 de `vyron-insight`. Chacun devient une erreur gérée, ou un invariant documenté et testé.
 
 ### P2 : architecture
@@ -159,7 +161,7 @@ Ordre de travail : P0 (plantages, pertes de données, gels), puis P1 (performanc
 
 ## Étape B : se distinguer
 
-Seulement quand les P0 et P1 de l'étape A sont cochés.
+Quand l'étape A est terminée (hors A-18). Ordre : B-01 à B-08.
 
 - **B-01 · Une IA qui connaît le projet.** Index local des symboles (via les serveurs de langage) et recherche sémantique optionnelle. Outils de l'agent : définition, références, symboles.
 - **B-02 · Les outils du projet au service de l'IA.** Mentions et outils `@hotspots`, `@experts`, `@graphe`, `@tests`, `@dependances`, `@historique`. Exemple : « ce fichier est un point chaud, seule Nora Petit le connaît, ses tests sont instables : propose un changement prudent ».
@@ -173,7 +175,7 @@ Seulement quand les P0 et P1 de l'étape A sont cochés.
 ## Étape C : distribuer
 
 - **C-01 · Installateurs** : `.msi` (Windows), `.dmg` avec un `.app` (macOS), `.deb`, `.rpm` et AppImage (Linux).
-- **C-02 · Signature** : Authenticode sous Windows, Developer ID et notarisation sous macOS. **Décision du propriétaire attendue** : les certificats sont payants (compte Apple Developer, certificat de signature de code).
+- ~~**C-02 · Signature des exécutables** (Authenticode, Developer ID et notarisation).~~ *Écarté par le propriétaire le 13/12/2026 : ne pas traiter.*
 - **C-03 · Mises à jour automatiques**, vérifiées par signature, avec un canal stable et un canal de préversions.
 - **C-04 · Versions numérotées** (`0.x` puis `1.0`), releases GitHub et changelog produit à partir des commits.
 - **C-05 · Signaler un bug depuis VYRON** : version, système et journal joints, sans contenu de fichier, avec l'accord de l'utilisateur.
@@ -187,3 +189,6 @@ Une ligne par point traité : date, point, mesure avant, mesure après, commit.
 | Date | Point | Avant | Après | Commit |
 |---|---|---|---|---|
 | 13/12/2026 | Audit initial | voir « Mesures dans la vraie application » | — | — |
+| 13/12/2026 | A-01, ligne de 2,7 Mo | plantage à l'ouverture (tampon GPU de 430 Mo, limite 256 Mo) | s'ouvre ; 0,27 Mo de triangles par image ; 183 Mo de mémoire (173 Mo à vide) ; 34 ms de processeur par touche | « Plus de plantage sur les lignes très longues » |
+| 13/12/2026 | A-01, ligne de 50 Mo | 3,6 à 4,6 Go de mémoire, frappe sans effet visible (avec le découpage seul) | 242 Mo ; frappe et enregistrement corrects ; environ 1,5 s de processeur par touche (suite : A-11) | idem |
+| 13/12/2026 | A-01, banc de test, ligne de 3 millions de caractères | 280 Mo de triangles par image | 0,27 Mo | idem |
