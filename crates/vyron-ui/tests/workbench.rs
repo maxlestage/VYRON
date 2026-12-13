@@ -11337,3 +11337,91 @@ fn tabs_closed_together_come_back_together_and_one_is_picked_from_a_list() {
     h.run();
     h.get_by_label("No closed tab to reopen.");
 }
+
+#[test]
+fn the_closed_tabs_come_back_with_the_session_and_from_the_tab_menu() {
+    let config = temp("closed-config");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        std::fs::write(dir.join(name), "Nora Petit\nnora@example.com\n").unwrap();
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        h.state_mut().open_path(dir.join(name));
+        settle(&mut h);
+    }
+    // Nothing closed yet: the menu of a tab offers no tab to open again.
+    h.get_by_role_and_label(Role::Tab, "a.txt")
+        .click_secondary();
+    h.run();
+    assert!(
+        egui_kittest::kittest::NodeT::accesskit_node(&h.get_by_label("Reopen Closed Tab"))
+            .is_disabled(),
+        "nothing to reopen yet"
+    );
+    h.key_press(Key::Escape);
+    h.run();
+    // b closes with its caret on line 2, then the window.
+    h.state_mut().activate(1);
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(1, 4);
+    d.buffer.set_caret(at, false);
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "c.txt"]);
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    // At the next launch, b can come back, from the menu of a tab, where
+    // it was and with its caret.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "c.txt"]);
+    h.get_by_role_and_label(Role::Tab, "c.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Reopen Closed Tab").click();
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt"]);
+    let shown = h.state().active_document().unwrap();
+    assert_eq!(shown.title(), "b.txt");
+    assert_eq!(shown.buffer.caret_position(), (1, 4));
+
+    // The list of the tabs closed, from the same menu.
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    h.get_by_role_and_label(Role::Tab, "a.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Reopen a Closed Tab…").click();
+    h.run();
+    // In the palette, right of the explorer, which lists b.txt too.
+    h.query_all_by_role_and_label(Role::Button, "b.txt")
+        .find(|n| n.rect().left() > 300.0)
+        .expect("b.txt in the palette")
+        .click();
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt"]);
+
+    // Another folder has closed tabs of its own: none here.
+    let other = temp("closed-other");
+    std::fs::write(other.join("d.txt"), "Nora Petit\n").unwrap();
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    h.state_mut().open_folder(other);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ReopenClosedTabFrom);
+    h.run();
+    h.get_by_label("No closed tab to reopen.");
+}

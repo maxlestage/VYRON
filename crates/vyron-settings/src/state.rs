@@ -57,6 +57,28 @@ pub struct Session {
     /// The editor was split in two.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub split: Option<OpenSplit>,
+    /// The tabs closed, the last one last, to open them again.
+    #[serde(rename = "closed", skip_serializing_if = "Vec::is_empty")]
+    pub closed: Vec<ClosedFile>,
+}
+
+/// A tab closed, in a session.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClosedFile {
+    /// The file.
+    pub path: PathBuf,
+    /// The line of the caret, from 0.
+    pub line: usize,
+    /// The column of the caret, in characters, from 0.
+    pub column: usize,
+    /// Its place in the row of tabs.
+    pub place: usize,
+    /// Its tab was pinned.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The closing it went with: the tabs closed together share it.
+    pub group: u64,
 }
 
 /// The editor split in two, in a session.
@@ -341,6 +363,14 @@ mod tests {
                 share: 0.3,
                 chosen: 0,
             }),
+            closed: vec![ClosedFile {
+                path: PathBuf::from("/home/me/project/README.md"),
+                line: 2,
+                column: 7,
+                place: 1,
+                pinned: true,
+                group: 4,
+            }],
         });
         s.remember_session(Session::default());
         s.searches = vec!["fn main".into(), "a \"quoted\" one".into()];

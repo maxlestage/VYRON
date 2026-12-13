@@ -58,6 +58,18 @@ impl Workbench {
             active,
             terminals: self.terminal_session(),
             split,
+            closed: self
+                .closed
+                .iter()
+                .map(|t| vyron_settings::ClosedFile {
+                    path: t.path.clone(),
+                    line: t.line,
+                    column: t.column,
+                    place: t.place,
+                    pinned: t.pinned,
+                    group: t.group,
+                })
+                .collect(),
         }
     }
 
@@ -88,6 +100,20 @@ impl Workbench {
         let Some(session) = self.state.session(folder).cloned() else {
             return;
         };
+        // The tabs closed last time can be opened again.
+        self.closed = session
+            .closed
+            .iter()
+            .map(|c| crate::workbench::ClosedTab {
+                path: c.path.clone(),
+                line: c.line,
+                column: c.column,
+                place: c.place,
+                pinned: c.pinned,
+                group: c.group,
+            })
+            .collect();
+        self.close_group = self.closed.iter().map(|t| t.group).max().unwrap_or(0);
         self.restore_terminals(&session.terminals);
         let mut restoring = Restoring::default();
         let mut paths = Vec::new();

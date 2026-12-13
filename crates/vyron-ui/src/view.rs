@@ -3118,6 +3118,8 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut activate = None;
     let mut close = None;
     let mut close_many = None;
+    let mut run = None;
+    let closed_any = !wb.closed_tabs().is_empty();
     let mut file_action = None;
     let mut pin = None;
     let mut keep = None;
@@ -3274,15 +3276,16 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                     if doc.pinned && x.hovered() {
                         x.clone().on_hover_text(t.tab_unpin);
                     }
-                    r.context_menu(
-                        |ui| match tab_menu(ui, t, doc.path.as_deref(), doc.pinned) {
+                    r.context_menu(|ui| {
+                        match tab_menu(ui, t, doc.path.as_deref(), doc.pinned, closed_any) {
                             Some(TabAction::Close) => close = Some(i),
                             Some(TabAction::Pin) => pin = Some(i),
                             Some(TabAction::Many(c)) => close_many = Some((c, i)),
+                            Some(TabAction::Run(c)) => run = Some(c),
                             Some(TabAction::File(a)) => file_action = Some(a),
                             None => {}
-                        },
-                    );
+                        }
+                    });
                 }
             });
         });
@@ -3315,6 +3318,9 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     if let Some((command, i)) = close_many {
         let ids = wb.tabs_to_close(command, Some(i));
         wb.close_many(ids);
+    }
+    if let Some(command) = run {
+        wb.run(command);
     }
     if let Some(action) = file_action {
         let ctx = ui.ctx().clone();
@@ -3354,11 +3360,19 @@ enum TabAction {
     Pin,
     /// Close several; `CloseTab` stands for the tabs to the right.
     Many(CommandId),
+    /// Run a command (open a closed tab again).
+    Run(CommandId),
     File(crate::files::FileAction),
 }
 
 /// The menu of a tab.
-fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>, pinned: bool) -> Option<TabAction> {
+fn tab_menu(
+    ui: &mut Ui,
+    t: &Strings,
+    path: Option<&Path>,
+    pinned: bool,
+    closed: bool,
+) -> Option<TabAction> {
     use crate::files::FileAction;
     let mut chosen = None;
     let mut item = |ui: &mut Ui, label: &str, action: TabAction| {
@@ -3380,6 +3394,13 @@ fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>, pinned: bool) -> Opti
         t.tab_close_right,
         TabAction::Many(CommandId::CloseTabsToRight),
     );
+    ui.separator();
+    // Open a closed tab again, when there is one.
+    ui.add_enabled_ui(closed, |ui| {
+        for c in [CommandId::ReopenClosedTab, CommandId::ReopenClosedTabFrom] {
+            item(ui, t.command(c), TabAction::Run(c));
+        }
+    });
     ui.separator();
     let pin = if pinned { t.tab_unpin } else { t.tab_pin };
     item(ui, pin, TabAction::Pin);

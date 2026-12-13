@@ -355,9 +355,9 @@ pub struct Workbench {
     /// Tabs to close one after the other, asking about their changes.
     close_queue: std::collections::VecDeque<u64>,
     /// The tabs closed, the last one last.
-    closed: Vec<ClosedTab>,
+    pub(crate) closed: Vec<ClosedTab>,
     /// The number of the last closing: the tabs closed together share it.
-    close_group: u64,
+    pub(crate) close_group: u64,
     /// The closing of several tabs under way, while it asks about changes.
     many_group: Option<u64>,
     /// The tabs being opened again, to put back in their place in turn.
@@ -903,6 +903,8 @@ impl Workbench {
         if self.tree.is_some() {
             self.remember_session();
         }
+        // The tabs closed belong to the folder left.
+        self.closed.clear();
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.tree = Some(tree);

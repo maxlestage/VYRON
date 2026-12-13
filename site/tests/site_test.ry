@@ -1748,3 +1748,9 @@ test "tabs closed together are in the news, in three languages"
   assert(client.get("/en/").body.contains("Tabs closed together come back together") "English")
   assert(client.get("/es/").body.contains("Las pestañas cerradas juntas vuelven juntas") "Spanish")
 end
+
+test "closed tabs kept between launches are in the news, in three languages"
+  assert(client.get("/").body.contains("Les onglets fermés gardés d") "French")
+  assert(client.get("/en/").body.contains("Closed tabs kept from one launch to the next") "English")
+  assert(client.get("/es/").body.contains("Las pestañas cerradas se conservan de un inicio a otro") "Spanish")
+end
