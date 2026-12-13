@@ -344,6 +344,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         for c in [
             CommandId::Save,
             CommandId::SaveAs,
+            CommandId::SaveWithoutFormatting,
             CommandId::SaveAll,
             CommandId::ToggleAutoSave,
             CommandId::RevertFile,

@@ -10777,3 +10777,67 @@ fn renaming_a_markdown_title_writes_its_links_again() {
     assert!(text.contains("## Suite ##\n"), "{text}");
     assert!(text.contains("[le plan](#suite)"), "{text}");
 }
+
+#[test]
+fn a_file_is_saved_as_it_is_and_the_text_scrolls_a_line_at_a_time() {
+    let dir = temp("save-as-it-is");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "Nora Petit\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.files.trim_trailing_whitespace = true);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(10, false);
+    d.buffer.insert("   ");
+    // As it is: the spaces at the end of the line stay.
+    h.state_mut().run(CommandId::SaveWithoutFormatting);
+    h.run();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Nora Petit   \n");
+    assert!(!h.state().active_document().unwrap().is_dirty());
+    // A plain save trims them, as the settings ask.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert("!  ");
+    h.state_mut().run(CommandId::Save);
+    h.run();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Nora Petit   !\n");
+
+    // Ctrl+Down and Ctrl+Up move the text a line, not the caret.
+    let long: String = (1..=200).map(|n| format!("ligne {n}\n")).collect();
+    let file = dir.join("long.txt");
+    std::fs::write(&file, &long).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let caret = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.caret_position()
+    };
+    let scrolled = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().view.scroll_y
+    };
+    assert_eq!(scrolled(&h), 0.0);
+    for _ in 0..3 {
+        h.key_press_modifiers(Modifiers::CTRL, Key::ArrowDown);
+        h.run();
+    }
+    h.run();
+    let three = scrolled(&h);
+    assert!(three > 0.0, "{three}");
+    assert_eq!(caret(&h), (0, 0));
+    h.key_press_modifiers(Modifiers::CTRL, Key::ArrowUp);
+    h.run();
+    h.run();
+    let two = scrolled(&h);
+    assert!((two - three * 2.0 / 3.0).abs() < 0.5, "{two} {three}");
+    assert_eq!(caret(&h), (0, 0));
+    // Never above the first line.
+    for _ in 0..5 {
+        h.state_mut().run(CommandId::ScrollLineUp);
+        h.run();
+    }
+    h.run();
+    assert_eq!(scrolled(&h), 0.0);
+}

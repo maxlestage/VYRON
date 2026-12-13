@@ -26,6 +26,10 @@ pub struct View {
     pub highlight: crate::highlight::Cache,
     /// Scroll to this height at the next frame (the minimap asked).
     pub scroll_to: Option<f32>,
+    /// Lines to scroll by at the next frame, the caret where it is.
+    pub scroll_lines: isize,
+    /// How far down the text is scrolled, in points, as last drawn.
+    pub scroll_y: f32,
     /// The minimap as last drawn.
     pub minimap: Option<crate::editor::Minimap>,
     /// The matches of the search, to light.

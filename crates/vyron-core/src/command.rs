@@ -22,6 +22,8 @@ pub enum CommandId {
     Save,
     /// Save the active document under another name.
     SaveAs,
+    /// Saves the active file as it is: no formatting, no trimming.
+    SaveWithoutFormatting,
     /// Save every modified document.
     SaveAll,
     /// Turns saving without being asked on (after a moment) or off.
@@ -121,6 +123,10 @@ pub enum CommandId {
     ColumnSelectUp,
     /// Grow the selection in columns one line down.
     ColumnSelectDown,
+    /// Scrolls the text one line up, the caret where it is.
+    ScrollLineUp,
+    /// Scrolls the text one line down, the caret where it is.
+    ScrollLineDown,
     /// Move the edge of the selection in columns one column left.
     ColumnSelectLeft,
     /// Move the edge of the selection in columns one column right.
@@ -731,13 +737,14 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 327] = [
+    pub const ALL: [CommandId; 330] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
         CommandId::OpenRecent,
         CommandId::Save,
         CommandId::SaveAs,
+        CommandId::SaveWithoutFormatting,
         CommandId::SaveAll,
         CommandId::ToggleAutoSave,
         CommandId::RevertFile,
@@ -787,6 +794,8 @@ impl CommandId {
         CommandId::AddCaretBelow,
         CommandId::ColumnSelectUp,
         CommandId::ColumnSelectDown,
+        CommandId::ScrollLineUp,
+        CommandId::ScrollLineDown,
         CommandId::ColumnSelectLeft,
         CommandId::ColumnSelectRight,
         CommandId::CaretsAtLineEnds,
@@ -1085,6 +1094,7 @@ impl CommandId {
             CommandId::OpenRecent => "file.open_recent",
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",
+            CommandId::SaveWithoutFormatting => "file.save_without_formatting",
             CommandId::SaveAll => "file.save_all",
             CommandId::ToggleAutoSave => "file.toggle_auto_save",
             CommandId::RevertFile => "file.revert",
@@ -1134,6 +1144,8 @@ impl CommandId {
             CommandId::AddCaretBelow => "edit.add_caret_below",
             CommandId::ColumnSelectUp => "edit.column_select_up",
             CommandId::ColumnSelectDown => "edit.column_select_down",
+            CommandId::ScrollLineUp => "editor.scroll_line_up",
+            CommandId::ScrollLineDown => "editor.scroll_line_down",
             CommandId::ColumnSelectLeft => "edit.column_select_left",
             CommandId::ColumnSelectRight => "edit.column_select_right",
             CommandId::CaretsAtLineEnds => "edit.carets_at_line_ends",
@@ -1529,6 +1541,8 @@ impl CommandId {
             CommandId::AddCaretBelow => "Mod+Alt+Down",
             CommandId::ColumnSelectUp => "Mod+Shift+Alt+Up",
             CommandId::ColumnSelectDown => "Mod+Shift+Alt+Down",
+            CommandId::ScrollLineUp => "Ctrl+Up",
+            CommandId::ScrollLineDown => "Ctrl+Down",
             CommandId::ColumnSelectLeft => "Mod+Shift+Alt+Left",
             CommandId::ColumnSelectRight => "Mod+Shift+Alt+Right",
             CommandId::CaretsAtLineEnds => "Shift+Alt+I",

@@ -1133,6 +1133,23 @@ impl Workbench {
         self.write(index, true)
     }
 
+    /// Saves a document as it is: neither formatted nor trimmed, whatever
+    /// the settings say.
+    pub fn save_without_formatting(&mut self, index: usize) -> bool {
+        if self.docs.get(index).is_none() {
+            return false;
+        }
+        if self.docs[index].path.is_none() {
+            return self.save_as(index);
+        }
+        self.notebook_flush(index);
+        let path = self.docs[index].path.clone();
+        self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
+        let id = self.docs[index].id;
+        self.auto_save.quiet.remove(&id);
+        self.write(index, false)
+    }
+
     /// Writes a document that has a file; `tidy` trims it first as the
     /// settings ask.
     pub(crate) fn write(&mut self, index: usize, tidy: bool) -> bool {
@@ -1621,6 +1638,21 @@ impl Workbench {
             }
             CommandId::SaveAll => {
                 self.save_all();
+            }
+            CommandId::SaveWithoutFormatting => {
+                if let Some(i) = active {
+                    self.save_without_formatting(i);
+                }
+            }
+            CommandId::ScrollLineUp | CommandId::ScrollLineDown => {
+                if let Some(i) = active {
+                    let by = if command == CommandId::ScrollLineUp {
+                        -1
+                    } else {
+                        1
+                    };
+                    self.docs[i].view.scroll_lines += by;
+                }
             }
             CommandId::CloseTab => {
                 if let Some(i) = active {

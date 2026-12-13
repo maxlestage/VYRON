@@ -1700,3 +1700,9 @@ test "renaming a title is in the news, in three languages"
   assert(client.get("/en/").body.contains("A title renamed everywhere") "English")
   assert(client.get("/es/").body.contains("Un título renombrado en todas partes") "Spanish")
 end
+
+test "saving as it is is in the news, in three languages"
+  assert(client.get("/").body.contains("Enregistrer tel quel") "French")
+  assert(client.get("/en/").body.contains("Save as it is") "English")
+  assert(client.get("/es/").body.contains("Guardar tal cual") "Spanish")
+end

@@ -726,6 +726,11 @@ pub fn show(
     let mut area = ScrollArea::both()
         .id_salt(("vyron-editor-scroll", doc.id, options.pane))
         .auto_shrink(false);
+    if doc.view.scroll_lines != 0 && doc.view.scroll_to.is_none() {
+        let by = doc.view.scroll_lines as f32 * row;
+        doc.view.scroll_to = Some((doc.view.scroll_y + by).max(0.0));
+    }
+    doc.view.scroll_lines = 0;
     if let Some(y) = doc.view.scroll_to.take() {
         area = area.vertical_scroll_offset(y);
     }
@@ -2319,6 +2324,7 @@ pub fn show(
 
     // A shade under the top edge once the text is scrolled.
     let offset = scrolled.state.clamped_offset();
+    doc.view.scroll_y = offset.y;
     if offset.y > 0.5 {
         let painter = ui.painter_at(editor_rect);
         let shade = (offset.y / 40.0).min(1.0);
