@@ -1724,3 +1724,9 @@ test "moving a paragraph is in the news, in three languages"
   assert(client.get("/en/").body.contains("Move a paragraph") "English")
   assert(client.get("/es/").body.contains("Mover un párrafo") "Spanish")
 end
+
+test "tabs from the keyboard are in the news, in three languages"
+  assert(client.get("/").body.contains("Les onglets au clavier") "French")
+  assert(client.get("/en/").body.contains("Tabs from the keyboard") "English")
+  assert(client.get("/es/").body.contains("Las pestañas con el teclado") "Spanish")
+end

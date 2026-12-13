@@ -38,9 +38,15 @@ pub enum CommandId {
     CloseSavedTabs,
     /// Close every tab.
     CloseAllTabs,
+    /// Closes the tabs to the right of the one shown; pinned tabs stay.
+    CloseTabsToRight,
     /// Pin the active tab at the left, out of reach of the closings of several
     /// tabs, or unpin it.
     TogglePinTab,
+    /// Moves the tab shown one place to the left.
+    MoveTabLeft,
+    /// Moves the tab shown one place to the right.
+    MoveTabRight,
     /// Open again the last file whose tab was closed, the caret where it was.
     ReopenClosedTab,
     /// Close the project folder.
@@ -759,7 +765,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 341] = [
+    pub const ALL: [CommandId; 344] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -774,7 +780,10 @@ impl CommandId {
         CommandId::CloseOtherTabs,
         CommandId::CloseSavedTabs,
         CommandId::CloseAllTabs,
+        CommandId::CloseTabsToRight,
         CommandId::TogglePinTab,
+        CommandId::MoveTabLeft,
+        CommandId::MoveTabRight,
         CommandId::ReopenClosedTab,
         CommandId::CloseFolder,
         CommandId::Quit,
@@ -1135,7 +1144,10 @@ impl CommandId {
             CommandId::CloseOtherTabs => "file.close_other_tabs",
             CommandId::CloseSavedTabs => "file.close_saved_tabs",
             CommandId::CloseAllTabs => "file.close_all_tabs",
+            CommandId::CloseTabsToRight => "file.close_tabs_to_right",
             CommandId::TogglePinTab => "file.toggle_pin_tab",
+            CommandId::MoveTabLeft => "view.move_tab_left",
+            CommandId::MoveTabRight => "view.move_tab_right",
             CommandId::ReopenClosedTab => "file.reopen_closed_tab",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",
@@ -1527,6 +1539,8 @@ impl CommandId {
             CommandId::ZoomReset => "Mod+0",
             CommandId::NextTab => "Ctrl+Tab",
             CommandId::PreviousTab => "Ctrl+Shift+Tab",
+            CommandId::MoveTabLeft => "Ctrl+Shift+PageUp",
+            CommandId::MoveTabRight => "Ctrl+Shift+PageDown",
             CommandId::OpenSettings => "Mod+Comma",
             CommandId::ShowExplorer => "Mod+Shift+E",
             CommandId::ToggleFocus => "Mod+Alt+Z",

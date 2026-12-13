@@ -1322,8 +1322,8 @@ impl Workbench {
                 CommandId::CloseOtherTabs => Some(*i) != from,
                 CommandId::CloseSavedTabs => !d.is_dirty(),
                 CommandId::CloseAllTabs => true,
-                // The tabs to the right.
-                _ => from.is_some_and(|f| *i > f),
+                CommandId::CloseTabsToRight => from.is_some_and(|f| *i > f),
+                _ => false,
             })
             .map(|(_, d)| d.id)
             .collect()
@@ -1709,13 +1709,29 @@ impl Workbench {
                     self.close(i);
                 }
             }
-            CommandId::CloseOtherTabs | CommandId::CloseSavedTabs | CommandId::CloseAllTabs => {
+            CommandId::CloseOtherTabs
+            | CommandId::CloseSavedTabs
+            | CommandId::CloseAllTabs
+            | CommandId::CloseTabsToRight => {
                 let ids = self.tabs_to_close(command, active);
                 self.close_many(ids);
             }
             CommandId::TogglePinTab => {
                 if let Some(i) = active {
                     self.toggle_pin(i);
+                }
+            }
+            CommandId::MoveTabLeft | CommandId::MoveTabRight => {
+                if let Some(i) = active {
+                    let to = if command == CommandId::MoveTabLeft {
+                        i.checked_sub(1)
+                    } else {
+                        Some(i + 1)
+                    };
+                    if let Some(to) = to {
+                        self.move_tab(i, to);
+                        self.remember_session();
+                    }
                 }
             }
             CommandId::ReopenClosedTab => self.reopen_closed(),

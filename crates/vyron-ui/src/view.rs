@@ -3375,7 +3375,11 @@ fn tab_menu(ui: &mut Ui, t: &Strings, path: Option<&Path>, pinned: bool) -> Opti
     ] {
         item(ui, t.command(c), TabAction::Many(c));
     }
-    item(ui, t.tab_close_right, TabAction::Many(CommandId::CloseTab));
+    item(
+        ui,
+        t.tab_close_right,
+        TabAction::Many(CommandId::CloseTabsToRight),
+    );
     ui.separator();
     let pin = if pinned { t.tab_unpin } else { t.tab_pin };
     item(ui, pin, TabAction::Pin);

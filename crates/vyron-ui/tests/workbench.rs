@@ -11094,3 +11094,57 @@ fn a_paragraph_is_selected_and_moved_above_or_below_its_neighbour() {
     assert_eq!(text(&h), before);
     assert!(h.state().find_query().is_some());
 }
+
+#[test]
+fn tabs_move_with_the_keyboard_and_those_to_the_right_close() {
+    let dir = temp("tabs-move");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, format!("Nora Petit, {name}\n")).unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        // Kept as tabs of their own, not previews.
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let names = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state()
+            .documents()
+            .iter()
+            .map(|d| d.title())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let shown =
+        |h: &egui_kittest::Harness<'_, Workbench>| h.state().active_document().unwrap().title();
+    assert_eq!(names(&h), "a.txt b.txt c.txt d.txt");
+    h.state_mut().activate(1);
+    h.run();
+    // Ctrl+Shift+PageDown: b goes right, and stays shown.
+    h.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::PageDown);
+    h.run();
+    assert_eq!(names(&h), "a.txt c.txt b.txt d.txt");
+    assert_eq!(shown(&h), "b.txt");
+    // Ctrl+Shift+PageUp three times: to the first place, no further.
+    for _ in 0..3 {
+        h.key_press_modifiers(Modifiers::CTRL | Modifiers::SHIFT, Key::PageUp);
+        h.run();
+    }
+    assert_eq!(names(&h), "b.txt a.txt c.txt d.txt");
+    // A pinned tab is not passed.
+    h.state_mut().activate(2);
+    h.state_mut().run(CommandId::TogglePinTab);
+    h.run();
+    assert_eq!(names(&h), "c.txt b.txt a.txt d.txt");
+    h.state_mut().activate(1);
+    h.state_mut().run(CommandId::MoveTabLeft);
+    h.run();
+    assert_eq!(names(&h), "c.txt b.txt a.txt d.txt");
+
+    // From the palette: the tabs to the right of b close, not the others.
+    h.state_mut().run(CommandId::CloseTabsToRight);
+    settle(&mut h);
+    assert_eq!(names(&h), "c.txt b.txt");
+    assert_eq!(shown(&h), "b.txt");
+}
