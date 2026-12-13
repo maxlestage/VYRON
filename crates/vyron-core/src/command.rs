@@ -179,6 +179,8 @@ pub enum CommandId {
     SelectToNextParagraph,
     /// Selects the paragraph of the caret; again, the next one joins.
     SelectParagraph,
+    /// Selects the whole lines of the selection; again, the next line too.
+    SelectLines,
     /// Swaps the paragraph of the caret with the one above.
     MoveParagraphUp,
     /// Swaps the paragraph of the caret with the one below.
@@ -217,6 +219,8 @@ pub enum CommandId {
     ToggleComment,
     /// Copy the selected lines below them.
     DuplicateLine,
+    /// Writes the selection once more right after it.
+    DuplicateSelection,
     /// Move the selected lines up.
     MoveLineUp,
     /// Move the selected lines down.
@@ -815,7 +819,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 369] = [
+    pub const ALL: [CommandId; 371] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -900,6 +904,7 @@ impl CommandId {
         CommandId::SelectToPreviousParagraph,
         CommandId::SelectToNextParagraph,
         CommandId::SelectParagraph,
+        CommandId::SelectLines,
         CommandId::MoveParagraphUp,
         CommandId::MoveParagraphDown,
         CommandId::DuplicateParagraph,
@@ -919,6 +924,7 @@ impl CommandId {
         CommandId::ReplaceInProject,
         CommandId::ToggleComment,
         CommandId::DuplicateLine,
+        CommandId::DuplicateSelection,
         CommandId::MoveLineUp,
         CommandId::MoveLineDown,
         CommandId::DeleteLine,
@@ -1289,6 +1295,7 @@ impl CommandId {
             CommandId::SelectToPreviousParagraph => "edit.select_to_previous_paragraph",
             CommandId::SelectToNextParagraph => "edit.select_to_next_paragraph",
             CommandId::SelectParagraph => "edit.select_paragraph",
+            CommandId::SelectLines => "edit.select_lines",
             CommandId::MoveParagraphUp => "edit.move_paragraph_up",
             CommandId::MoveParagraphDown => "edit.move_paragraph_down",
             CommandId::DuplicateParagraph => "edit.duplicate_paragraph",
@@ -1308,6 +1315,7 @@ impl CommandId {
             CommandId::ReplaceInProject => "search.replace_in_project",
             CommandId::ToggleComment => "edit.comment",
             CommandId::DuplicateLine => "edit.duplicate_line",
+            CommandId::DuplicateSelection => "edit.duplicate_selection",
             CommandId::MoveLineUp => "edit.move_line_up",
             CommandId::MoveLineDown => "edit.move_line_down",
             CommandId::DeleteLine => "edit.delete_line",

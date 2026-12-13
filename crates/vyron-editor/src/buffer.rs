@@ -1813,6 +1813,70 @@ impl Buffer {
         self.select(start, end);
     }
 
+    /// Each selection grows to its whole lines, with their line breaks; a
+    /// selection of whole lines already takes the next line too, so that
+    /// asking again goes down line by line.
+    pub fn select_lines(&mut self) {
+        let len = self.rope.len_chars();
+        let lines = self.rope.len_lines();
+        let mut all = Vec::new();
+        for (s, main) in self.tagged() {
+            let r = s.range();
+            let first = self.rope.char_to_line(r.start);
+            let start = self.rope.line_to_char(first);
+            let end_line = self.rope.char_to_line(r.end);
+            let at_line_start = r.end > r.start && self.rope.line_to_char(end_line) == r.end;
+            // The last line the selection touches.
+            let mut last = if at_line_start {
+                end_line - 1
+            } else {
+                end_line
+            };
+            if at_line_start && r.start == start {
+                last += 1;
+            }
+            let end = if last + 1 < lines {
+                self.rope.line_to_char(last + 1)
+            } else {
+                len
+            };
+            all.push((
+                Selection {
+                    anchor: start,
+                    head: end,
+                },
+                main,
+            ));
+        }
+        self.extra.clear();
+        self.preferred_column = None;
+        self.last = Kind::Other;
+        self.set_tagged(all);
+    }
+
+    /// Each selection written once more right after itself, the copy then
+    /// selected; a caret with nothing selected duplicates its line.
+    pub fn duplicate_selection(&mut self) {
+        if self.refuse() {
+            return;
+        }
+        self.each(false, |b, _| {
+            if b.selection.is_empty() {
+                b.duplicate_lines_one();
+                return;
+            }
+            let r = b.selection.range();
+            let text = b.rope.slice(r.start, r.end);
+            b.remember(Kind::Other);
+            b.rope.insert(r.end, &text);
+            b.selection = Selection {
+                anchor: r.end,
+                head: r.end + text.chars().count(),
+            };
+            b.preferred_column = None;
+        });
+    }
+
     /// Selects a whole line, with its line break (a triple click).
     pub fn select_line(&mut self, line: usize) {
         let start = self.rope.line_to_char(line);
@@ -4976,6 +5040,42 @@ mod tests {
         // Of the same length: nothing moves.
         let mut c = Buffer::new("ab\n\ncd\n");
         assert!(!c.sort_paragraphs_by_length());
+    }
+
+    #[test]
+    fn whole_lines_are_selected_one_more_each_time() {
+        let mut b = Buffer::new("one\ntwo\nthree");
+        b.set_caret(1, false);
+        b.select_lines();
+        assert_eq!(b.selected_text(), "one\n");
+        b.select_lines();
+        assert_eq!(b.selected_text(), "one\ntwo\n");
+        b.select_lines();
+        assert_eq!(b.selected_text(), "one\ntwo\nthree");
+        // At the end of the text: nothing more to take.
+        b.select_lines();
+        assert_eq!(b.selected_text(), "one\ntwo\nthree");
+        // A selection inside two lines takes both, whole.
+        b.select(2, 5);
+        b.select_lines();
+        assert_eq!(b.selected_text(), "one\ntwo\n");
+    }
+
+    #[test]
+    fn a_selection_is_duplicated_after_itself() {
+        let mut b = Buffer::new("Nora Petit");
+        b.select(0, 4);
+        b.duplicate_selection();
+        assert_eq!(b.text(), "NoraNora Petit");
+        assert_eq!(b.selected_text(), "Nora");
+        assert_eq!(b.selection().range(), 4..8);
+        b.undo();
+        assert_eq!(b.text(), "Nora Petit");
+        // Nothing selected: the line.
+        let mut c = Buffer::new("a\nb\n");
+        c.set_caret(0, false);
+        c.duplicate_selection();
+        assert_eq!(c.text(), "a\na\nb\n");
     }
 
     #[test]

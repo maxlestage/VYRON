@@ -11725,3 +11725,41 @@ fn a_session_keeps_its_tab_shown_under_the_limit_and_tabs_sort_by_folder_or_type
     h.run();
     assert_eq!(text(&h), "Alpha beta gamma\nnora petit. Hello\n");
 }
+
+#[test]
+fn lines_are_selected_one_by_one_and_a_selection_is_duplicated() {
+    let dir = temp("select-lines");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "Nora Petit\nnora@example.com\nLyon\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let doc = |h: &Harness<'static, Workbench>| {
+        let b = &h.state().active_document().unwrap().buffer;
+        (b.text(), b.selected_text())
+    };
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(3, false);
+    h.state_mut().run(CommandId::SelectLines);
+    h.run();
+    assert_eq!(doc(&h).1, "Nora Petit\n");
+    h.state_mut().run(CommandId::SelectLines);
+    h.run();
+    assert_eq!(doc(&h).1, "Nora Petit\nnora@example.com\n");
+    // The two lines once more, after them, the copy selected.
+    h.state_mut().run(CommandId::DuplicateSelection);
+    h.run();
+    assert_eq!(
+        doc(&h),
+        (
+            "Nora Petit\nnora@example.com\nNora Petit\nnora@example.com\nLyon\n".to_owned(),
+            "Nora Petit\nnora@example.com\n".to_owned()
+        )
+    );
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(doc(&h).0, "Nora Petit\nnora@example.com\nLyon\n");
+}

@@ -2454,6 +2454,12 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::DuplicateSelection => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.duplicate_selection();
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::MoveLineUp | CommandId::MoveLineDown => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.move_lines(command == CommandId::MoveLineUp);
@@ -2498,6 +2504,12 @@ impl Workbench {
             CommandId::SelectParagraph => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.select_paragraph();
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::SelectLines => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.select_lines();
                     d.view.scroll_to_caret = true;
                 }
             }

@@ -1784,3 +1784,9 @@ test "words sorted are in the news, in three languages"
   assert(client.get("/en/").body.contains("Words sorted") "English")
   assert(client.get("/es/").body.contains("Palabras ordenadas") "Spanish")
 end
+
+test "line by line is in the news, in three languages"
+  assert(client.get("/").body.contains("Ligne par ligne") "French")
+  assert(client.get("/en/").body.contains("Line by line") "English")
+  assert(client.get("/es/").body.contains("Línea a línea") "Spanish")
+end
