@@ -326,6 +326,99 @@ pub fn links_to(text: &str, from: &Path, to: &Path, anchor: Option<&str>) -> Vec
     out
 }
 
+/// Where the text of a title is on its line, in chars: after the `#` of
+/// a title `## Text ##`, or the whole line of one underlined with `===`.
+pub fn title_span(line: &str) -> Option<Span<usize>> {
+    let chars: Vec<char> = line.trim_end_matches(['\n', '\r']).chars().collect();
+    let indent = chars.iter().take_while(|c| **c == ' ').count();
+    let mut end = chars.len();
+    while end > indent && chars[end - 1].is_whitespace() {
+        end -= 1;
+    }
+    if chars.get(indent) != Some(&'#') {
+        return (end > indent).then_some(indent..end);
+    }
+    let hashes = chars[indent..].iter().take_while(|c| **c == '#').count();
+    let mut start = indent + hashes;
+    while start < end && chars[start].is_whitespace() {
+        start += 1;
+    }
+    // A closing `##`, after a space.
+    let closing = chars[start..end]
+        .iter()
+        .rev()
+        .take_while(|c| **c == '#')
+        .count();
+    if closing > 0 && end - closing > start && chars[end - closing - 1].is_whitespace() {
+        end -= closing;
+        while end > start && chars[end - 1].is_whitespace() {
+            end -= 1;
+        }
+    }
+    Some(start..end)
+}
+
+/// The edits that write again the anchors of the links of a Markdown text,
+/// written in the file `from`, that lead to the titles of the file `to`
+/// whose anchors changed: `renamed` gives the new anchor of each old one.
+pub fn rename_anchors(
+    text: &str,
+    from: &Path,
+    to: &Path,
+    renamed: &HashMap<String, String>,
+) -> Vec<(Span<usize>, String)> {
+    let same = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| plain_path(p));
+    let dir = from.parent().unwrap_or(Path::new(""));
+    let to = same(to);
+    let mut edits = Vec::new();
+    for (at, url) in addresses(text) {
+        if elsewhere(&url) {
+            continue;
+        }
+        let Some((file, written)) = url.split_once('#') else {
+            continue;
+        };
+        let file = file.split('?').next().unwrap_or(file);
+        let path = if file.is_empty() {
+            from.to_path_buf()
+        } else {
+            dir.join(decode(file))
+        };
+        if same(&path) != to {
+            continue;
+        }
+        let old = decode(written);
+        let Some(new) = renamed
+            .get(&old)
+            .or_else(|| renamed.get(&old.to_lowercase()))
+        else {
+            continue;
+        };
+        let hash = at + file.len() + url[file.len()..].find('#').unwrap_or(0) + 1;
+        let start = text[..hash].chars().count();
+        edits.push((start..start + written.chars().count(), new.clone()));
+    }
+    edits.sort_by_key(|(r, _)| r.start);
+    edits.dedup_by_key(|(r, _)| r.start);
+    edits
+}
+
+/// The anchors of the titles of a text that change when it becomes
+/// another with its titles on the same lines: old → new.
+pub fn renamed_anchors(before: &str, after: &str) -> HashMap<String, String> {
+    let after: HashMap<usize, String> = headings(after)
+        .into_iter()
+        .map(|h| (h.line, h.anchor))
+        .collect();
+    headings(before)
+        .into_iter()
+        .filter_map(|h| {
+            let new = after.get(&h.line)?;
+            (*new != h.anchor).then(|| (h.anchor, new.clone()))
+        })
+        .collect()
+}
+
 /// The anchors of a document: those of its titles as GitHub makes them
 /// (`-1`, `-2` after a repeated one), and the `id` and `name` of its HTML.
 pub fn anchors(text: &str, blocks: &[Placed]) -> HashSet<String> {
@@ -854,6 +947,124 @@ fn diagnostic(doc: &Document, t: &Strings, link: &BrokenLink) -> Diagnostic {
 }
 
 impl Workbench {
+    /// The text of the Markdown title on the line of the caret, when no
+    /// server serves the document: what F2 renames.
+    pub(crate) fn markdown_title_at_caret(&self) -> Option<String> {
+        let doc = &self.docs[self.active?];
+        if doc.language != Language::Markdown
+            || doc.path.as_ref().is_some_and(|p| self.lsp.serves(p, false))
+        {
+            return None;
+        }
+        let rope = doc.buffer.rope();
+        let line = rope.char_to_line(doc.buffer.selection().head);
+        headings(&doc.buffer.text())
+            .iter()
+            .find(|h| h.line == line)?;
+        let text = rope.line(line).to_string();
+        let span = title_span(&text)?;
+        Some(text.chars().skip(span.start).take(span.len()).collect())
+    }
+
+    /// Renames the Markdown title on the line of a character, and writes
+    /// again the links of the project that lead to the titles whose anchors
+    /// change; false when there is no such title there.
+    pub(crate) fn markdown_rename_title(&mut self, name: &str, doc_id: u64, at: usize) -> bool {
+        let Some(index) = self.docs.iter().position(|d| d.id == doc_id) else {
+            return false;
+        };
+        let doc = &self.docs[index];
+        if doc.language != Language::Markdown
+            || doc.path.as_ref().is_some_and(|p| self.lsp.serves(p, false))
+        {
+            return false;
+        }
+        let rope = doc.buffer.rope();
+        let line = rope.char_to_line(at.min(rope.len_chars()));
+        let before = doc.buffer.text();
+        if !headings(&before).iter().any(|h| h.line == line) {
+            return false;
+        }
+        let name = name.trim();
+        let line_text = rope.line(line).to_string();
+        let Some(span) = title_span(&line_text) else {
+            return false;
+        };
+        if name.is_empty() {
+            return true;
+        }
+        let start = rope.line_to_char(line);
+        let title = start + span.start..start + span.end;
+        self.docs[index]
+            .buffer
+            .apply_edits(&[(title, name.to_owned())]);
+        let after = self.docs[index].buffer.text();
+        let renamed = renamed_anchors(&before, &after);
+        let this = self.docs[index]
+            .path
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("untitled.md"));
+        let mut files = vec![this.clone()];
+        if self.docs[index].path.is_some()
+            && let Some(scope) = self.root().or_else(|| this.parent().map(Path::to_path_buf))
+        {
+            files.extend(markdown_files(&scope).into_iter().filter(|f| *f != this));
+            for d in &self.docs {
+                if let Some(p) = &d.path
+                    && d.language == Language::Markdown
+                    && !files.contains(p)
+                {
+                    files.push(p.clone());
+                }
+            }
+        }
+        let mut changes = 0;
+        let mut changed = 0;
+        for file in files {
+            if renamed.is_empty() {
+                break;
+            }
+            let open = if file == this {
+                Some(index)
+            } else {
+                self.docs.iter().position(|d| d.is_file(&file))
+            };
+            let text = match open {
+                Some(i) => self.docs[i].buffer.text(),
+                None => {
+                    let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MAX_READ);
+                    match small.then(|| std::fs::read_to_string(&file).ok()).flatten() {
+                        Some(text) => text,
+                        None => continue,
+                    }
+                }
+            };
+            let edits = rename_anchors(&text, &file, &this, &renamed);
+            if edits.is_empty() {
+                continue;
+            }
+            changes += edits.len();
+            changed += 1;
+            match open {
+                Some(i) => self.docs[i].buffer.apply_edits(&edits),
+                None => {
+                    let mut chars: Vec<char> = text.chars().collect();
+                    for (range, new) in edits.iter().rev() {
+                        chars.splice(range.clone(), new.chars());
+                    }
+                    let new: String = chars.into_iter().collect();
+                    if let Err(e) = std::fs::write(&file, new) {
+                        self.say(Level::Error, format!("{}: {e}", file.display()));
+                    }
+                }
+            }
+        }
+        self.md_links.checked.clear();
+        let t = self.strings();
+        self.say(Level::Info, fill(t.md_title_renamed, &[&changes, &changed]));
+        true
+    }
+
     /// Lists the links of the project's Markdown files that lead to the
     /// title on the line of the caret, or else to the document itself;
     /// false when a server serves it (its own answer, then).
@@ -1404,5 +1615,24 @@ mod tests {
         let followed = resolve("", "guide.md#installer", Some(&dir)).unwrap();
         assert_eq!(followed.line, 2);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_text_of_a_title_and_its_anchors_are_renamed() {
+        assert_eq!(title_span("## Plan\n"), Some(3..7));
+        assert_eq!(title_span("  ### Plan ###  "), Some(6..10));
+        assert_eq!(title_span("# C#"), Some(2..4));
+        assert_eq!(title_span("Titre souligné"), Some(0..14));
+        let renamed = renamed_anchors("## Plan\n\n## Plan\n", "## Intro\n\n## Plan\n");
+        assert_eq!(renamed.get("plan").map(String::as_str), Some("intro"));
+        assert_eq!(renamed.get("plan-1").map(String::as_str), Some("plan"));
+        let from = Path::new("/tmp/vyron-nowhere/docs/notes.md");
+        let to = Path::new("/tmp/vyron-nowhere/guide.md");
+        let text = "[a](../guide.md#Plan) [b](guide.md#plan) [c](../guide.md?x=1#plan-1)\n";
+        let edits = rename_anchors(text, from, to, &renamed);
+        assert_eq!(
+            edits,
+            [(16..20, "intro".to_owned()), (61..67, "plan".to_owned())]
+        );
     }
 }

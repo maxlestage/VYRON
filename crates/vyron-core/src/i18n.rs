@@ -5466,6 +5466,8 @@ pub struct Strings {
     pub md_link_created: &'static str,
     /// Said once the Markdown links to a renamed file are changed: {} links, in {} files.
     pub md_links_moved: &'static str,
+    /// A Markdown title renamed: the links written again, and in how many files.
+    pub md_title_renamed: &'static str,
     /// The selection decoded; {} is the way found.
     pub dec_done: &'static str,
     /// Nothing to decode.
@@ -8960,6 +8962,7 @@ Alt+Maj+glisser : sélection en colonne
     md_link_fix_create: "Créer le fichier {}",
     md_link_created: "Fichier créé : {}",
     md_links_moved: "Liens Markdown mis à jour : {} (fichiers : {}).",
+    md_title_renamed: "Titre renommé ; liens mis à jour : {} (fichiers : {}).",
     dec_done: "Sélection décodée ({}).",
     dec_nothing: "La sélection ne semble pas encodée (Base64, URL, hexadécimal, HTML ou Unicode).",
     iv_hint: "Insérer à chaque curseur…",
@@ -12266,6 +12269,7 @@ Escape: back to one caret",
     md_link_fix_create: "Create the file {}",
     md_link_created: "File created: {}",
     md_links_moved: "Markdown links updated: {} (files: {}).",
+    md_title_renamed: "Title renamed; links updated: {} (files: {}).",
     dec_done: "Selection decoded ({}).",
     dec_nothing: "The selection does not look encoded (Base64, URL, hexadecimal, HTML or Unicode).",
     iv_hint: "Insert at each caret…",
@@ -15572,6 +15576,7 @@ Esc: volver a un solo cursor",
     md_link_fix_create: "Crear el archivo {}",
     md_link_created: "Archivo creado: {}",
     md_links_moved: "Enlaces Markdown actualizados: {} (archivos: {}).",
+    md_title_renamed: "Título renombrado; enlaces actualizados: {} (archivos: {}).",
     dec_done: "Selección decodificada ({}).",
     dec_nothing: "La selección no parece codificada (Base64, URL, hexadecimal, HTML o Unicode).",
     iv_hint: "Insertar en cada cursor…",

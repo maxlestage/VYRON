@@ -10715,3 +10715,65 @@ fn the_links_to_a_markdown_title_are_listed_and_the_preview_opens_them_there() {
     assert!(d.path.as_ref().unwrap().ends_with("guide.md"));
     assert_eq!(d.buffer.caret_position().0, 4);
 }
+
+#[test]
+fn renaming_a_markdown_title_writes_its_links_again() {
+    let dir = temp("markdown-rename-title");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    let guide = dir.join("guide.md");
+    std::fs::write(
+        &guide,
+        "# Guide de Nora Petit\n\n## Plan\n\n## Plan ##\n\nVoir [le plan](#plan-1) et [plus haut](#plan).\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("README.md"),
+        "Lire [le plan](guide.md#plan), [la suite](guide.md#plan-1) et [le guide](guide.md).\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("docs/notes.md"),
+        "Voir [ici](../guide.md#Plan).\n\n```\n[pas un lien](../guide.md#plan)\n```\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(guide.clone());
+    settle(&mut h);
+    let rename = |h: &mut egui_kittest::Harness<'_, Workbench>, line: usize, name: &str| {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(line, 4);
+        d.buffer.set_caret(at, false);
+        h.state_mut().run(CommandId::RenameSymbol);
+        h.run();
+        h.run();
+        h.event(Event::Text(name.into()));
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+    };
+    // The first "Plan" becomes "Introduction": its anchor changes, and the
+    // second one, numbered after it before, loses its number.
+    rename(&mut h, 2, "Introduction");
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert_eq!(
+        text,
+        "# Guide de Nora Petit\n\n## Introduction\n\n## Plan ##\n\nVoir [le plan](#plan) et [plus haut](#introduction).\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("README.md")).unwrap(),
+        "Lire [le plan](guide.md#introduction), [la suite](guide.md#plan) et [le guide](guide.md).\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("docs/notes.md")).unwrap(),
+        "Voir [ici](../guide.md#introduction).\n\n```\n[pas un lien](../guide.md#plan)\n```\n"
+    );
+    let said = h.state().message().unwrap().text.clone();
+    assert_eq!(said, "Title renamed; links updated: 5 (files: 3).");
+    // A closing "##" stays; Ctrl+Z gives the title back.
+    rename(&mut h, 4, "Suite");
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.contains("## Suite ##\n"), "{text}");
+    assert!(text.contains("[le plan](#suite)"), "{text}");
+}

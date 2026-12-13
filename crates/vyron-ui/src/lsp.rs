@@ -2322,6 +2322,18 @@ impl Workbench {
 
     /// Opens the field of the new name of the symbol at the caret.
     pub(crate) fn lsp_start_rename(&mut self) {
+        // A title of Markdown, without a server: its text, and its links.
+        if let Some(text) = self.markdown_title_at_caret() {
+            let doc = &self.docs[self.active.unwrap_or_default()];
+            self.lsp.rename = Some(RenameBox {
+                doc: doc.id,
+                at: doc.buffer.selection().head,
+                text,
+                pos: self.lsp_caret_anchor,
+                focus: true,
+            });
+            return;
+        }
         let Some((index, _)) = self.lsp_active(true) else {
             return;
         };
@@ -2342,6 +2354,9 @@ impl Workbench {
     }
 
     fn lsp_finish_rename(&mut self, name: String, doc_id: u64, at: usize) {
+        if self.markdown_rename_title(&name, doc_id, at) {
+            return;
+        }
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
@@ -4028,16 +4043,18 @@ fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Pal
         .fixed_pos(rb.pos)
         .show(ctx, |ui| {
             popup_frame(colors).show(ui, |ui| {
-                ui.label(
+                let title = ui.label(
                     RichText::new(t.lsp_rename_title)
                         .size(12.0)
                         .color(colors.text_muted),
                 );
-                let r = ui.add(
-                    egui::TextEdit::singleline(&mut rb.text)
-                        .desired_width(260.0)
-                        .font(FontId::monospace(13.0)),
-                );
+                let r = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut rb.text)
+                            .desired_width(260.0)
+                            .font(FontId::monospace(13.0)),
+                    )
+                    .labelled_by(title.id);
                 if rb.focus {
                     r.request_focus();
                     if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
