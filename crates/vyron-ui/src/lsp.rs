@@ -2184,6 +2184,13 @@ impl Workbench {
 
     /// Goes to the definition of what is at `at` (the caret when `None`).
     pub(crate) fn lsp_definition(&mut self, at: Option<usize>) {
+        // In Markdown, a link leads to its title, its note, its file.
+        if let Some(index) = self.active {
+            let at = at.unwrap_or(self.docs[index].buffer.selection().head);
+            if self.markdown_follow(index, at).is_some() && self.follow_link(index, at) {
+                return;
+            }
+        }
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
@@ -2934,9 +2941,29 @@ impl Workbench {
             }
             _ => None,
         };
+        // A link of Markdown to a title: the passage it leads to.
+        let mut help = None;
+        if image.is_none()
+            && let Some((span, followed)) = self.markdown_follow(index, at)
+            && let Some(passage) = followed.section
+        {
+            let doc = &self.docs[index];
+            let place = match &followed.path {
+                Some(path) => {
+                    let base = doc.path.as_ref().and_then(|p| p.parent());
+                    let name = base.and_then(|b| path.strip_prefix(b).ok()).unwrap_or(path);
+                    format!("{}:{}", name.display(), followed.line + 1)
+                }
+                None => format!(":{}", followed.line + 1),
+            };
+            let mut blocks = proto::markdown(&place);
+            blocks.extend(proto::markdown(&passage));
+            help = Some(blocks);
+            range = span;
+        }
         let mut loading = false;
         // The help to install a server would hide the picture.
-        if let Some((index, s)) = self.lsp_active(keyboard && image.is_none())
+        if let Some((index, s)) = self.lsp_active(keyboard && image.is_none() && help.is_none())
             && self.lsp.servers[s].caps.hover
             && !self.docs[index]
                 .buffer
@@ -2956,7 +2983,7 @@ impl Workbench {
             self.lsp_request(s, "textDocument/hover", params, pending);
             loading = true;
         }
-        if problems.is_empty() && !loading && image.is_none() {
+        if problems.is_empty() && !loading && image.is_none() && help.is_none() {
             self.lsp.card = None;
             return;
         }
@@ -2965,7 +2992,7 @@ impl Workbench {
             range,
             at: pos,
             problems,
-            help: None,
+            help,
             loading,
             keyboard,
             caret: at,
@@ -3329,11 +3356,10 @@ pub(crate) fn after_editor(
             if range.is_empty() {
                 range = at..at + 1;
             }
-            let same_card = wb
-                .lsp
-                .card
-                .as_ref()
-                .is_some_and(|c| c.doc == doc_id && c.range == range);
+            let same_card =
+                wb.lsp.card.as_ref().is_some_and(|c| {
+                    c.doc == doc_id && (c.range == range || c.range.contains(&at))
+                });
             if same_card || over_card {
                 wb.lsp.resting = None;
             } else {

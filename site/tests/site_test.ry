@@ -1682,3 +1682,9 @@ test "completed anchors are in the news, in three languages"
   assert(client.get("/en/").body.contains("Anchors completed") "English")
   assert(client.get("/es/").body.contains("Anclas completadas") "Spanish")
 end
+
+test "a link leading to its title is in the news, in three languages"
+  assert(client.get("/").body.contains("Un lien mène à son titre") "French")
+  assert(client.get("/en/").body.contains("A link leads to its title") "English")
+  assert(client.get("/es/").body.contains("Un enlace lleva a su título") "Spanish")
+end

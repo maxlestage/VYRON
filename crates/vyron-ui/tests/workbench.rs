@@ -10598,3 +10598,60 @@ fn the_titles_are_offered_after_a_hash_in_a_markdown_link() {
     let text = h.state().active_document().unwrap().buffer.text();
     assert!(text.contains("[guide](docs/guide.md#configurer"), "{text}");
 }
+
+#[test]
+fn a_markdown_link_leads_to_its_title_and_shows_it() {
+    let dir = temp("markdown-follow");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("docs/guide.md"),
+        "# Guide\n\n## Installer\n\n## Configurer\n\nLe fichier de Nora Petit.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {\n    run();\n}\n").unwrap();
+    let file = dir.join("notes.md");
+    let text = "# Notes de Nora Petit\n\n## Plan\n\nUn texte.\n\n## Contact\n\nnora@example.com\n\nVoir le [plan](#plan), le [guide](docs/guide.md#configurer), la note[^1] et [main](src/main.rs#L2).\n\n[^1]: Une note.\n";
+    std::fs::write(&file, text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    let caret_on = |h: &mut egui_kittest::Harness<'_, Workbench>, what: &str| {
+        let at = text[..text.find(what).unwrap()].chars().count() + 1;
+        let d = h.state_mut().active_document_mut().unwrap();
+        d.buffer.set_caret(at, false);
+    };
+    let line = |h: &egui_kittest::Harness<'_, Workbench>| {
+        let d = h.state().active_document().unwrap();
+        d.buffer.rope().char_to_line(d.buffer.selection().head)
+    };
+    // The passage of the title, when the caret rests on the link.
+    caret_on(&mut h, "[plan]");
+    h.state_mut().run(CommandId::ShowHover);
+    h.run();
+    h.get_by_label_contains("Un texte.");
+    // F12 leads to the title of this document, then to the note.
+    h.state_mut().run(CommandId::GoToDefinition);
+    h.run();
+    assert_eq!(line(&h), 2);
+    caret_on(&mut h, "[^1] et");
+    h.state_mut().run(CommandId::GoToDefinition);
+    h.run();
+    assert_eq!(line(&h), 12);
+    // To the title of another file, opened.
+    caret_on(&mut h, "[guide]");
+    h.state_mut().run(CommandId::OpenLink);
+    settle(&mut h);
+    let d = h.state().active_document().unwrap();
+    assert!(d.path.as_ref().unwrap().ends_with("docs/guide.md"));
+    assert_eq!(line(&h), 4);
+    // To a line of code, written as GitHub writes it.
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    caret_on(&mut h, "[main]");
+    h.state_mut().run(CommandId::GoToDefinition);
+    settle(&mut h);
+    let d = h.state().active_document().unwrap();
+    assert!(d.path.as_ref().unwrap().ends_with("src/main.rs"));
+    assert_eq!(line(&h), 1);
+}

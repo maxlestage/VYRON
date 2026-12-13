@@ -12,6 +12,8 @@ pub enum Target {
     Url(String),
     /// A file, with a line and a column from 0.
     File(PathBuf, usize, usize),
+    /// A line of the document itself, from 0: a title, a note.
+    Line(usize),
 }
 
 impl Workbench {
@@ -27,6 +29,17 @@ impl Workbench {
         let at = at.min(rope.len_chars());
         let line = rope.char_to_line(at);
         let column = at - rope.line_to_char(line);
+        // A link of Markdown: to a title, a note, a file next to it.
+        if let Some((span, followed)) = self.markdown_follow(index, at) {
+            let start = rope.line_to_char(line);
+            let end = start + rope.line(line).chars().count();
+            let range = span.start.max(start) - start..span.end.min(end) - start;
+            let target = match followed.path {
+                Some(path) => Target::File(path, followed.line, 0),
+                None => Target::Line(followed.line),
+            };
+            return Some((line, range, target));
+        }
         let text = rope.line(line).to_string();
         let (range, link) = links::link_at(&text, column)?;
         let target = match link {
@@ -65,6 +78,13 @@ impl Workbench {
             }
             Some((_, _, Target::File(path, line, column))) => {
                 self.open_at(path, line, column);
+                true
+            }
+            Some((_, _, Target::Line(line))) => {
+                let doc = &mut self.docs[index];
+                let at = doc.buffer.position_at(line, 0);
+                doc.buffer.set_caret(at, false);
+                doc.view.scroll_to_caret = true;
                 true
             }
             None => false,

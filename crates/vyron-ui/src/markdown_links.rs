@@ -5,7 +5,7 @@
 use crate::document::Document;
 use crate::markdown::{Block, Placed, parse, slug};
 use crate::workbench::Workbench;
-use pulldown_cmark::{Event, Options, Parser, Tag};
+use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range as Span;
 use std::path::{Path, PathBuf};
@@ -66,6 +66,215 @@ pub struct BrokenLink {
     pub end: usize,
     /// What is wrong.
     pub broken: Broken,
+}
+
+/// The longest passage shown when the pointer rests on a link, in lines.
+const SECTION: usize = 14;
+
+/// A title of a Markdown text: its anchor as GitHub makes it, the line
+/// where it is, from 0, and its level.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Heading {
+    /// Its anchor.
+    pub anchor: String,
+    /// Its line, from 0.
+    pub line: usize,
+    /// From 1 to 6.
+    pub level: u8,
+}
+
+/// The titles of a Markdown text, with their lines.
+pub fn headings(text: &str) -> Vec<Heading> {
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_GFM;
+    let mut found: Vec<(String, usize, u8)> = Vec::new();
+    let mut current: Option<(String, usize, u8)> = None;
+    let mut notes = 0usize;
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::FootnoteDefinition(_)) => notes += 1,
+            Event::End(TagEnd::FootnoteDefinition) => notes = notes.saturating_sub(1),
+            Event::Start(Tag::Heading { level, .. }) if notes == 0 => {
+                let line = text[..range.start].matches('\n').count();
+                current = Some((String::new(), line, level as u8));
+            }
+            Event::Text(s) | Event::Code(s) => {
+                if let Some(c) = &mut current {
+                    c.0.push_str(&s);
+                }
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some(c) = current.take() {
+                    found.push(c);
+                }
+            }
+            _ => {}
+        }
+    }
+    // The anchors are those of the preview, matched in order.
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (anchor, title) in titles(&parse(text)) {
+        if let Some(i) = found[from..]
+            .iter()
+            .position(|f| f.0.trim() == title.trim())
+        {
+            let (_, line, level) = found[from + i];
+            out.push(Heading {
+                anchor,
+                line,
+                level,
+            });
+            from += i + 1;
+        }
+    }
+    out
+}
+
+/// The passage a title starts, up to the next title as high: at most
+/// `SECTION` lines.
+pub fn section(text: &str, line: usize) -> Option<String> {
+    let all = headings(text);
+    let at = all.iter().position(|h| h.line == line)?;
+    let level = all[at].level;
+    let end = all[at + 1..]
+        .iter()
+        .find(|h| h.level <= level)
+        .map_or(usize::MAX, |h| h.line);
+    let lines: Vec<&str> = text
+        .split('\n')
+        .skip(line)
+        .take(end.saturating_sub(line).min(SECTION))
+        .collect();
+    let mut out = lines.join("\n");
+    out.truncate(out.trim_end().len());
+    Some(out)
+}
+
+/// The line of `#L12` (and `#L12-L20`, `#L12C3`), as GitHub writes them.
+fn github_line(anchor: &str) -> Option<usize> {
+    let digits: String = anchor
+        .strip_prefix('L')?
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits
+        .parse::<usize>()
+        .ok()
+        .filter(|n| *n > 0)
+        .map(|n| n - 1)
+}
+
+/// Where a link of Markdown leads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Followed {
+    /// The file, none for the document itself.
+    pub path: Option<PathBuf>,
+    /// The line, from 0: the title the anchor names, or the top.
+    pub line: usize,
+    /// The passage of the title, when the anchor names one.
+    pub section: Option<String>,
+}
+
+/// Where the Markdown link at a byte of a text leads, and the bytes it
+/// covers: a link `[text](address)` or `[text][name]`, the address of a
+/// definition `[name]: address`, a note `[^1]`. None for a web address,
+/// a file that is not there, a title this text does not have.
+pub fn follow_at(text: &str, at: usize, base: Option<&Path>) -> Option<(Span<usize>, Followed)> {
+    if text.len() > MAX_CHECKED {
+        return None;
+    }
+    let options = Options::ENABLE_TABLES
+        | Options::ENABLE_STRIKETHROUGH
+        | Options::ENABLE_TASKLISTS
+        | Options::ENABLE_FOOTNOTES
+        | Options::ENABLE_GFM;
+    let mut link: Option<(Span<usize>, String)> = None;
+    let mut note: Option<(Span<usize>, String)> = None;
+    let mut notes: HashMap<String, usize> = HashMap::new();
+    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
+        match event {
+            Event::Start(Tag::Link { dest_url, .. } | Tag::Image { dest_url, .. })
+                if range.start <= at && at < range.end =>
+            {
+                link = Some((range, dest_url.trim().to_owned()));
+            }
+            Event::FootnoteReference(label) if range.start <= at && at < range.end => {
+                note = Some((range, label.to_string()));
+            }
+            Event::Start(Tag::FootnoteDefinition(label)) => {
+                let line = text[..range.start].matches('\n').count();
+                notes.entry(label.to_string()).or_insert(line);
+            }
+            _ => {}
+        }
+    }
+    if let Some((range, label)) = note {
+        let line = *notes.get(&label)?;
+        let followed = Followed {
+            path: None,
+            line,
+            section: None,
+        };
+        return Some((range, followed));
+    }
+    if link.is_none() {
+        link = addresses(text)
+            .into_iter()
+            .filter(|(start, url)| *start <= at && at <= start + url.len())
+            .map(|(start, url)| (start..start + url.len(), url))
+            .next_back();
+    }
+    let (range, url) = link.filter(|(_, u)| !u.is_empty() && !elsewhere(u))?;
+    let (file, anchor) = url.split_once('#').unwrap_or((url.as_str(), ""));
+    let file = file.split('?').next().unwrap_or(file);
+    let anchor = decode(anchor);
+    let (path, source) = if file.is_empty() {
+        (None, Some(text.to_owned()))
+    } else {
+        let path = base?.join(decode(file));
+        if !path.is_file() {
+            return None;
+        }
+        let markdown = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"));
+        let small = std::fs::metadata(&path).is_ok_and(|m| m.len() <= MAX_READ);
+        let source = (markdown && small && !anchor.is_empty())
+            .then(|| std::fs::read_to_string(&path).ok())
+            .flatten();
+        (Some(path), source)
+    };
+    let mut followed = Followed {
+        path,
+        line: 0,
+        section: None,
+    };
+    if let Some(n) = github_line(&anchor).filter(|_| source.is_none() || file.is_empty()) {
+        followed.line = n;
+    } else if !anchor.is_empty()
+        && let Some(source) = &source
+    {
+        let lower = anchor.to_lowercase();
+        let found = headings(source)
+            .into_iter()
+            .find(|h| h.anchor == anchor || h.anchor == lower);
+        match found {
+            Some(h) => {
+                followed.line = h.line;
+                followed.section = section(source, h.line);
+            }
+            // A title this document does not have leads nowhere.
+            None if file.is_empty() => return None,
+            None => {}
+        }
+    } else if file.is_empty() {
+        return None;
+    }
+    Some((range, followed))
 }
 
 /// The anchors of a document: those of its titles as GitHub makes them
@@ -596,6 +805,30 @@ fn diagnostic(doc: &Document, t: &Strings, link: &BrokenLink) -> Diagnostic {
 }
 
 impl Workbench {
+    /// Where the Markdown link at a character of a document leads, and
+    /// the characters it covers; none outside Markdown.
+    pub(crate) fn markdown_follow(
+        &self,
+        index: usize,
+        at: usize,
+    ) -> Option<(Span<usize>, Followed)> {
+        let doc = self.docs.get(index)?;
+        if doc.language != Language::Markdown {
+            return None;
+        }
+        let rope = doc.buffer.rope();
+        if rope.len_bytes() > MAX_CHECKED {
+            return None;
+        }
+        let text = rope.to_string();
+        let at = text.char_indices().nth(at).map_or(text.len(), |(b, _)| b);
+        let base = doc.path.as_ref().and_then(|p| p.parent());
+        let (range, followed) = follow_at(&text, at, base)?;
+        let start = text[..range.start].chars().count();
+        let chars = start..start + text[range].chars().count();
+        Some((chars, followed))
+    }
+
     /// Checks the links of the Markdown documents that changed, or not
     /// checked for a while, and puts their problems; takes back those of
     /// the files closed, or that a server took. At each frame.
@@ -1001,5 +1234,35 @@ mod tests {
                 ("plan-1".to_owned(), "Plan".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn a_link_is_followed_to_its_title() {
+        let dir = std::env::temp_dir().join(format!("vyron-md-follow-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("guide.md"),
+            "# Guide\n\n## Installer\n\nPas à pas.\n\n### Linux\n\n## Configurer\n",
+        )
+        .unwrap();
+        let text = "# Nora Petit\n\nVoir [ici](#nora-petit), [là](guide.md#installer), [rien](#perdu), [web](https://example.com) et [ailleurs][g].\n\n[g]: guide.md\n";
+        let at = |what: &str| text.find(what).unwrap() + 1;
+        let (_, here) = follow_at(text, at("[ici]"), Some(&dir)).unwrap();
+        assert_eq!((here.path, here.line), (None, 0));
+        let (span, there) = follow_at(text, at("[là]"), Some(&dir)).unwrap();
+        assert_eq!(&text[span], "[là](guide.md#installer)");
+        assert_eq!(there.path, Some(dir.join("guide.md")));
+        assert_eq!(there.line, 2);
+        assert_eq!(
+            there.section.as_deref(),
+            Some("## Installer\n\nPas à pas.\n\n### Linux")
+        );
+        assert_eq!(follow_at(text, at("[rien]"), Some(&dir)), None);
+        assert_eq!(follow_at(text, at("[web]"), Some(&dir)), None);
+        let (_, defined) = follow_at(text, at("[ailleurs]"), Some(&dir)).unwrap();
+        assert_eq!(defined.path, Some(dir.join("guide.md")));
+        assert_eq!(github_line("L12-L20"), Some(11));
+        assert_eq!(github_line("installer"), None);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
