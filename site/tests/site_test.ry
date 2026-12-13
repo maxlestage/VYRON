@@ -1760,3 +1760,9 @@ test "tabs to the left closing is in the news, in three languages"
   assert(client.get("/en/").body.contains("Tabs to the left close too") "English")
   assert(client.get("/es/").body.contains("Las pestañas a la izquierda también se cierran") "Spanish")
 end
+
+test "closed tabs counted are in the news, in three languages"
+  assert(client.get("/").body.contains("Les onglets fermés comptés") "French")
+  assert(client.get("/en/").body.contains("Closed tabs counted") "English")
+  assert(client.get("/es/").body.contains("Las pestañas cerradas contadas") "Spanish")
+end

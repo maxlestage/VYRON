@@ -3202,6 +3202,23 @@ impl Buffer {
         })
     }
 
+    /// Sorts the paragraphs of the selection, or of the whole text, from
+    /// the shortest to the longest, in characters; the blank lines between
+    /// them stay where they are. Paragraphs already in that order go from
+    /// the longest to the shortest. Returns whether they moved.
+    pub fn sort_paragraphs_by_length(&mut self) -> bool {
+        self.reorder_paragraphs(|paragraphs| {
+            let size =
+                |p: &Vec<String>| p.iter().map(|l| l.chars().count()).sum::<usize>() + p.len();
+            let mut sorted = paragraphs.to_vec();
+            sorted.sort_by_key(size);
+            if sorted == paragraphs {
+                sorted.sort_by_key(|p| std::cmp::Reverse(size(p)));
+            }
+            sorted
+        })
+    }
+
     /// Puts the paragraphs of the selection, or of the whole text, the
     /// other way round; the blank lines between them stay where they are.
     /// Returns whether they moved.
@@ -4805,6 +4822,20 @@ mod tests {
         assert_eq!(b.text(), "écrit\nun test\n\nNora\nPetit\n\n\nfin");
         b.set_caret(b.position_at(2, 0), false);
         assert!(!b.swap_paragraph(true));
+    }
+
+    #[test]
+    fn paragraphs_are_sorted_by_length() {
+        let mut b = Buffer::new("a longer one\n\nshort\n\ntwo\nlines here\n");
+        assert!(b.sort_paragraphs_by_length());
+        assert_eq!(b.text(), "short\n\na longer one\n\ntwo\nlines here\n");
+        // Already in that order: the longest first.
+        b.set_caret(0, false);
+        assert!(b.sort_paragraphs_by_length());
+        assert_eq!(b.text(), "two\nlines here\n\na longer one\n\nshort\n");
+        // Of the same length: nothing moves.
+        let mut c = Buffer::new("ab\n\ncd\n");
+        assert!(!c.sort_paragraphs_by_length());
     }
 
     #[test]

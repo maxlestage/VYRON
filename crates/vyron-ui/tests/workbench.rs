@@ -11479,3 +11479,54 @@ fn tabs_to_the_left_close_and_paragraphs_are_reversed_or_shuffled() {
     paragraphs.sort();
     assert_eq!(paragraphs, ["Nora", "Petit", "nora@example.com"]);
 }
+
+#[test]
+fn the_closed_tabs_are_counted_at_the_end_of_the_row_and_paragraphs_sorted_by_length() {
+    let dir = temp("closed-count");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "nora@example.com\n\nNora\n\nNora Petit\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    // Nothing closed: no counter.
+    assert!(h.query_by_label_contains("Closed tabs:").is_none());
+    h.state_mut().activate(0);
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    h.state_mut().activate(0);
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["c.txt"]);
+    // Two closed: a click on the counter lists them, b first.
+    h.get_by_label("Closed tabs: 2 — click to reopen one")
+        .click();
+    h.run();
+    h.query_all_by_role_and_label(Role::Button, "a.txt")
+        .find(|n| n.rect().left() > 300.0)
+        .expect("a.txt in the list")
+        .click();
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "c.txt"]);
+    h.get_by_label("Closed tabs: 1 — click to reopen one");
+    // b was first in "b c" when it closed: first it comes back.
+    h.state_mut().run(CommandId::ReopenClosedTab);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["b.txt", "a.txt", "c.txt"]);
+    assert!(h.query_by_label_contains("Closed tabs:").is_none());
+
+    // The paragraphs of b, from the shortest to the longest, then back.
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    h.state_mut().run(CommandId::SortParagraphsByLength);
+    h.run();
+    assert_eq!(text(&h), "Nora\n\nNora Petit\n\nnora@example.com\n");
+    h.state_mut().run(CommandId::SortParagraphsByLength);
+    h.run();
+    assert_eq!(text(&h), "nora@example.com\n\nNora Petit\n\nNora\n");
+}

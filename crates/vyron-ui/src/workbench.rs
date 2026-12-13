@@ -2363,12 +2363,14 @@ impl Workbench {
                 }
             }
             CommandId::SortParagraphs
+            | CommandId::SortParagraphsByLength
             | CommandId::ReverseParagraphs
             | CommandId::ShuffleParagraphs
             | CommandId::MergeParagraphs => {
                 if let Some(d) = self.active_document_mut() {
                     match command {
                         CommandId::SortParagraphs => d.buffer.sort_paragraphs(),
+                        CommandId::SortParagraphsByLength => d.buffer.sort_paragraphs_by_length(),
                         CommandId::ReverseParagraphs => d.buffer.reverse_paragraphs(),
                         CommandId::ShuffleParagraphs => {
                             d.buffer.shuffle_paragraphs(crate::snippets::random())

@@ -179,6 +179,8 @@ pub enum CommandId {
     DeleteParagraph,
     /// Sorts the paragraphs of the selection, or of the file; again, the other way.
     SortParagraphs,
+    /// Sorts the paragraphs of the selection, or of the file, by their length; again, the other way.
+    SortParagraphsByLength,
     /// Puts the paragraphs of the selection, or of the file, the other way round.
     ReverseParagraphs,
     /// Puts the paragraphs of the selection, or of the file, in a random order.
@@ -799,7 +801,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 361] = [
+    pub const ALL: [CommandId; 362] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -884,6 +886,7 @@ impl CommandId {
         CommandId::DuplicateParagraph,
         CommandId::DeleteParagraph,
         CommandId::SortParagraphs,
+        CommandId::SortParagraphsByLength,
         CommandId::ReverseParagraphs,
         CommandId::ShuffleParagraphs,
         CommandId::MergeParagraphs,
@@ -1265,6 +1268,7 @@ impl CommandId {
             CommandId::DuplicateParagraph => "edit.duplicate_paragraph",
             CommandId::DeleteParagraph => "edit.delete_paragraph",
             CommandId::SortParagraphs => "edit.sort_paragraphs",
+            CommandId::SortParagraphsByLength => "edit.sort_paragraphs_by_length",
             CommandId::ReverseParagraphs => "edit.reverse_paragraphs",
             CommandId::ShuffleParagraphs => "edit.shuffle_paragraphs",
             CommandId::MergeParagraphs => "edit.merge_paragraphs",

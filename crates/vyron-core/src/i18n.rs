@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 361],
+    pub commands: [&'static str; 362],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1048,6 +1048,8 @@ pub struct Strings {
     pub closed_hint: &'static str,
     /// No tab closed to open again.
     pub no_closed: &'static str,
+    /// The button of the tabs closed, at the end of the row: how many.
+    pub tabs_closed: &'static str,
     /// The palette of the copies, with nothing copied yet.
     pub clipboard_empty: &'static str,
     /// How many lines a copy has.
@@ -5923,6 +5925,7 @@ pub static FR: Strings = Strings {
         "Dupliquer le paragraphe",
         "Supprimer le paragraphe",
         "Trier les paragraphes",
+        "Trier les paragraphes par longueur",
         "Inverser l'ordre des paragraphes",
         "Mélanger les paragraphes",
         "Fusionner avec le paragraphe suivant",
@@ -6742,6 +6745,7 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     recent_hint: "Rechercher dans les dossiers et les fichiers récents",
     closed_hint: "Rechercher dans les onglets fermés",
     no_closed: "Aucun onglet fermé à rouvrir.",
+    tabs_closed: "Onglets fermés : {} — cliquez pour en rouvrir un",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
     clipboard_clear: "Effacer l'historique des copies",
@@ -9266,6 +9270,7 @@ pub static EN: Strings = Strings {
         "Duplicate Paragraph",
         "Delete Paragraph",
         "Sort Paragraphs",
+        "Sort Paragraphs by Length",
         "Reverse Paragraphs",
         "Shuffle Paragraphs",
         "Merge with Next Paragraph",
@@ -10085,6 +10090,7 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     recent_hint: "Search the recent folders and files",
     closed_hint: "Search the closed tabs",
     no_closed: "No closed tab to reopen.",
+    tabs_closed: "Closed tabs: {} — click to reopen one",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
     clipboard_clear: "Clear the history of copies",
@@ -12609,6 +12615,7 @@ pub static ES: Strings = Strings {
         "Duplicar el párrafo",
         "Eliminar el párrafo",
         "Ordenar los párrafos",
+        "Ordenar los párrafos por longitud",
         "Invertir el orden de los párrafos",
         "Mezclar los párrafos",
         "Fusionar con el párrafo siguiente",
@@ -13428,6 +13435,7 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     recent_hint: "Busca en las carpetas y los archivos recientes",
     closed_hint: "Busca en las pestañas cerradas",
     no_closed: "Ninguna pestaña cerrada que reabrir.",
+    tabs_closed: "Pestañas cerradas: {} — haz clic para reabrir una",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",
     clipboard_clear: "Borrar el historial de copias",

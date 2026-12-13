@@ -3119,7 +3119,8 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut close = None;
     let mut close_many = None;
     let mut run = None;
-    let closed_any = !wb.closed_tabs().is_empty();
+    let closed_count = wb.closed_tabs().len();
+    let closed_any = closed_count > 0;
     let mut file_action = None;
     let mut pin = None;
     let mut keep = None;
@@ -3127,9 +3128,38 @@ fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut dragged = None;
     let height = 42.0;
     let (strip, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    // At the right, the tabs closed that can come back: a click lists them.
+    let mut tabs_rect = strip.shrink2(vec2(4.0, 0.0));
+    if closed_any {
+        let label = format!("{} {closed_count}", icons::HISTORY);
+        let width = 54.0;
+        let place = Rect::from_min_max(
+            pos2(tabs_rect.right() - width, tabs_rect.top() + 9.0),
+            pos2(tabs_rect.right(), tabs_rect.bottom() - 9.0),
+        );
+        tabs_rect.max.x -= width + 4.0;
+        let hint = fill(t.tabs_closed, &[&closed_count]);
+        // In a child of its own: the row below keeps its place.
+        let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(place));
+        let r = corner
+            .put(
+                place,
+                egui::Button::new(
+                    RichText::new(label)
+                        .font(icon(13.0))
+                        .color(colors.text_muted),
+                )
+                .frame(false),
+            )
+            .on_hover_text(&hint);
+        r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &hint));
+        if r.clicked() {
+            run = Some(CommandId::ReopenClosedTabFrom);
+        }
+    }
     let mut child = ui.new_child(
         egui::UiBuilder::new()
-            .max_rect(strip.shrink2(vec2(4.0, 0.0)))
+            .max_rect(tabs_rect)
             .layout(Layout::left_to_right(Align::Center)),
     );
     ScrollArea::horizontal()
