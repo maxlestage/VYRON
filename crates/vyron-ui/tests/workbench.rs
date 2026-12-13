@@ -7676,16 +7676,21 @@ fn a_notebook_shows_its_cells_runs_them_and_saves() {
     if !python {
         return;
     }
+    // "42" may already be on screen elsewhere (a path, a time): the output
+    // is one more.
+    let fours =
+        |h: &egui_kittest::Harness<'_, Workbench>| h.query_all_by_label_contains("42").count();
+    let before = fours(&h);
     h.get_by_label_contains("Run All").click();
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(30)
-        && (h.query_by_label_contains("42").is_none() || h.query_by_label("[1]").is_none())
+        && (fours(&h) <= before || h.query_by_label("[1]").is_none())
     {
         std::thread::sleep(std::time::Duration::from_millis(50));
         // A step, not a run: the spinner turns while Python works.
         h.step();
     }
-    assert!(h.query_by_label_contains("42").is_some(), "the cell ran");
+    assert!(fours(&h) > before, "the cell ran");
     h.state_mut().run(CommandId::Save);
     settle(&mut h);
     let saved: serde_json::Value =
