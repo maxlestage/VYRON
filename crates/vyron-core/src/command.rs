@@ -127,6 +127,10 @@ pub enum CommandId {
     ScrollLineUp,
     /// Scrolls the text one line down, the caret where it is.
     ScrollLineDown,
+    /// Scrolls so that the caret's line is in the middle of the view, then at its top, then at its bottom, at each press.
+    RecenterCaret,
+    /// Moves the caret to the middle of the view, then to its top, then to its bottom, at each press, without scrolling.
+    CaretInView,
     /// Move the edge of the selection in columns one column left.
     ColumnSelectLeft,
     /// Move the edge of the selection in columns one column right.
@@ -737,7 +741,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 330] = [
+    pub const ALL: [CommandId; 332] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -796,6 +800,8 @@ impl CommandId {
         CommandId::ColumnSelectDown,
         CommandId::ScrollLineUp,
         CommandId::ScrollLineDown,
+        CommandId::RecenterCaret,
+        CommandId::CaretInView,
         CommandId::ColumnSelectLeft,
         CommandId::ColumnSelectRight,
         CommandId::CaretsAtLineEnds,
@@ -1146,6 +1152,8 @@ impl CommandId {
             CommandId::ColumnSelectDown => "edit.column_select_down",
             CommandId::ScrollLineUp => "editor.scroll_line_up",
             CommandId::ScrollLineDown => "editor.scroll_line_down",
+            CommandId::RecenterCaret => "editor.recenter",
+            CommandId::CaretInView => "editor.caret_in_view",
             CommandId::ColumnSelectLeft => "edit.column_select_left",
             CommandId::ColumnSelectRight => "edit.column_select_right",
             CommandId::CaretsAtLineEnds => "edit.carets_at_line_ends",
@@ -1543,6 +1551,8 @@ impl CommandId {
             CommandId::ColumnSelectDown => "Mod+Shift+Alt+Down",
             CommandId::ScrollLineUp => "Ctrl+Up",
             CommandId::ScrollLineDown => "Ctrl+Down",
+            CommandId::RecenterCaret => "Alt+L",
+            CommandId::CaretInView => "Alt+Shift+L",
             CommandId::ColumnSelectLeft => "Mod+Shift+Alt+Left",
             CommandId::ColumnSelectRight => "Mod+Shift+Alt+Right",
             CommandId::CaretsAtLineEnds => "Shift+Alt+I",

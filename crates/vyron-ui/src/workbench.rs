@@ -1644,6 +1644,29 @@ impl Workbench {
                     self.save_without_formatting(i);
                 }
             }
+            CommandId::RecenterCaret | CommandId::CaretInView => {
+                if let Some(i) = active {
+                    let d = &mut self.docs[i];
+                    let now = (d.buffer.selection().head, d.buffer.version());
+                    let center = command == CommandId::RecenterCaret;
+                    let last = if center {
+                        d.view.recenter_last
+                    } else {
+                        d.view.caret_in_view_last
+                    };
+                    // Again at once: the next place; else the middle.
+                    let step = match last {
+                        Some((head, version, step)) if (head, version) == now => (step + 1) % 3,
+                        _ => 0,
+                    };
+                    if center {
+                        d.view.recenter_last = Some((now.0, now.1, step));
+                        d.view.recenter = Some(step);
+                    } else {
+                        d.view.caret_in_view = Some(step);
+                    }
+                }
+            }
             CommandId::ScrollLineUp | CommandId::ScrollLineDown => {
                 if let Some(i) = active {
                     let by = if command == CommandId::ScrollLineUp {

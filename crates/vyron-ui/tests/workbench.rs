@@ -10784,8 +10784,12 @@ fn a_file_is_saved_as_it_is_and_the_text_scrolls_a_line_at_a_time() {
     let file = dir.join("notes.txt");
     std::fs::write(&file, "Nora Petit\n").unwrap();
     let mut h = harness(Options::default(), vec![]);
-    h.state_mut()
-        .change_settings(|s| s.files.trim_trailing_whitespace = true);
+    // Only the trimming is checked here, not a formatter that may answer
+    // later.
+    h.state_mut().change_settings(|s| {
+        s.files.trim_trailing_whitespace = true;
+        s.editor.format_on_save = false;
+    });
     h.state_mut().open_path(file.clone());
     settle(&mut h);
     let d = h.state_mut().active_document_mut().unwrap();
@@ -10793,7 +10797,7 @@ fn a_file_is_saved_as_it_is_and_the_text_scrolls_a_line_at_a_time() {
     d.buffer.insert("   ");
     // As it is: the spaces at the end of the line stay.
     h.state_mut().run(CommandId::SaveWithoutFormatting);
-    h.run();
+    settle(&mut h);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "Nora Petit   \n");
     assert!(!h.state().active_document().unwrap().is_dirty());
     // A plain save trims them, as the settings ask.
@@ -10803,7 +10807,7 @@ fn a_file_is_saved_as_it_is_and_the_text_scrolls_a_line_at_a_time() {
         .buffer
         .insert("!  ");
     h.state_mut().run(CommandId::Save);
-    h.run();
+    settle(&mut h);
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "Nora Petit   !\n");
 
     // Ctrl+Down and Ctrl+Up move the text a line, not the caret.
@@ -10840,4 +10844,85 @@ fn a_file_is_saved_as_it_is_and_the_text_scrolls_a_line_at_a_time() {
     }
     h.run();
     assert_eq!(scrolled(&h), 0.0);
+}
+
+#[test]
+fn the_caret_line_comes_to_the_middle_top_and_bottom_and_the_caret_into_the_view() {
+    let dir = temp("recenter");
+    let file = dir.join("journal.txt");
+    let text: String = (1..=300)
+        .map(|n| format!("Jour {n} : Nora Petit écrit.\n"))
+        .collect();
+    std::fs::write(&file, &text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let view = |h: &egui_kittest::Harness<'_, Workbench>| {
+        let v = &h.state().active_document().unwrap().view;
+        (v.scroll_y, v.page_height)
+    };
+    let line = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .caret_position()
+            .0
+    };
+    {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(150, 4);
+        d.buffer.set_caret(at, false);
+    }
+    let press = |h: &mut egui_kittest::Harness<'_, Workbench>, shift: bool| {
+        let m = if shift {
+            Modifiers::ALT | Modifiers::SHIFT
+        } else {
+            Modifiers::ALT
+        };
+        h.key_press_modifiers(m, Key::L);
+        h.run();
+        h.run();
+    };
+    // Alt+L: the line of the caret in the middle, at the top, at the bottom.
+    press(&mut h, false);
+    let (middle, page) = view(&h);
+    assert!(page > 100.0, "{page}");
+    press(&mut h, false);
+    let (top, _) = view(&h);
+    let row = top / 150.0;
+    assert!(row > 5.0 && row < 40.0, "{row}");
+    assert!(
+        (middle - (top - (page - row) / 2.0)).abs() < 1.0,
+        "{middle} {top}"
+    );
+    press(&mut h, false);
+    let (bottom, _) = view(&h);
+    assert!((bottom - (top - page + row)).abs() < 1.0, "{bottom} {top}");
+    assert_eq!(line(&h), 150);
+    // Then the middle again.
+    press(&mut h, false);
+    assert!((view(&h).0 - middle).abs() < 1.0);
+
+    // Alt+Shift+L: the caret in the middle of the view, at its top, at its
+    // bottom; the text does not move, the column stays.
+    let (y, page) = view(&h);
+    let first = (y / row).ceil() as usize;
+    let last = ((y + page) / row).floor() as usize - 1;
+    press(&mut h, true);
+    assert_eq!(line(&h), (first + last) / 2);
+    press(&mut h, true);
+    assert_eq!(line(&h), first);
+    press(&mut h, true);
+    assert_eq!(line(&h), last);
+    assert_eq!(
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .caret_position()
+            .1,
+        4
+    );
+    assert!((view(&h).0 - y).abs() < 1.0);
 }

@@ -731,6 +731,42 @@ pub fn show(
         doc.view.scroll_to = Some((doc.view.scroll_y + by).max(0.0));
     }
     doc.view.scroll_lines = 0;
+    // The caret's line brought to the middle, the top or the bottom.
+    let view_h = doc.view.page_height;
+    if let Some(step) = doc.view.recenter.take()
+        && view_h > 0.0
+    {
+        let head = doc.buffer.selection().head;
+        let y = folds.row_of(doc.buffer.rope().char_to_line(head)) as f32 * row;
+        let top = match step {
+            0 => y - (view_h - row) / 2.0,
+            1 => y,
+            _ => y - view_h + row,
+        };
+        doc.view.scroll_to = Some(top.max(0.0));
+    }
+    // The caret put in the middle, at the top or at the bottom of the
+    // view, its column kept.
+    if let Some(step) = doc.view.caret_in_view.take()
+        && view_h > 0.0
+        && rows > 0
+    {
+        let first = (doc.view.scroll_y / row).ceil() as usize;
+        let last = (((doc.view.scroll_y + view_h) / row).floor() as usize)
+            .saturating_sub(1)
+            .min(rows - 1);
+        let first = first.min(last);
+        let r = match step {
+            0 => (first + last) / 2,
+            1 => first,
+            _ => last,
+        };
+        let line = folds.line_of(r);
+        let (_, column) = doc.buffer.caret_position();
+        let at = doc.buffer.position_at(line, column);
+        doc.buffer.set_caret(at, false);
+        doc.view.caret_in_view_last = Some((at, doc.buffer.version(), step));
+    }
     if let Some(y) = doc.view.scroll_to.take() {
         area = area.vertical_scroll_offset(y);
     }

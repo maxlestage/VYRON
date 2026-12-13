@@ -30,6 +30,16 @@ pub struct View {
     pub scroll_lines: isize,
     /// How far down the text is scrolled, in points, as last drawn.
     pub scroll_y: f32,
+    /// Where to bring the caret's line at the next frame: 0 the middle of
+    /// the view, 1 its top, 2 its bottom.
+    pub recenter: Option<u8>,
+    /// The caret, the version and the place of the last recentering.
+    pub recenter_last: Option<(usize, u64, u8)>,
+    /// Where to put the caret in the view at the next frame: 0 its middle,
+    /// 1 its top, 2 its bottom.
+    pub caret_in_view: Option<u8>,
+    /// The caret, the version and the place it was last put at.
+    pub caret_in_view_last: Option<(usize, u64, u8)>,
     /// The minimap as last drawn.
     pub minimap: Option<crate::editor::Minimap>,
     /// The matches of the search, to light.

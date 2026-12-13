@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 330],
+    pub commands: [&'static str; 332],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5893,6 +5893,8 @@ pub static FR: Strings = Strings {
         "Sélection en colonne vers le bas",
         "Faire défiler d'une ligne vers le haut",
         "Faire défiler d'une ligne vers le bas",
+        "Recentrer sur le curseur (milieu, haut, bas)",
+        "Curseur au milieu, en haut, en bas de la vue",
         "Sélection en colonne vers la gauche",
         "Sélection en colonne vers la droite",
         "Un curseur au bout de chaque ligne",
@@ -9203,6 +9205,8 @@ pub static EN: Strings = Strings {
         "Column Select Down",
         "Scroll Line Up",
         "Scroll Line Down",
+        "Recenter on Caret (Middle, Top, Bottom)",
+        "Caret to Middle, Top, Bottom of View",
         "Column Select Left",
         "Column Select Right",
         "Add Carets to Line Ends",
@@ -12513,6 +12517,8 @@ pub static ES: Strings = Strings {
         "Selección en columna hacia abajo",
         "Desplazar una línea hacia arriba",
         "Desplazar una línea hacia abajo",
+        "Recentrar en el cursor (centro, arriba, abajo)",
+        "Cursor al centro, arriba, abajo de la vista",
         "Selección en columna hacia la izquierda",
         "Selección en columna hacia la derecha",
         "Un cursor al final de cada línea",
