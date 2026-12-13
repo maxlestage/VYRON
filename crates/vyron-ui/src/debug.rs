@@ -18,7 +18,9 @@ use egui::{
 };
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
@@ -212,17 +214,22 @@ struct Variable {
     reference: i64,
 }
 
-/// What a request was for.
+/// What a request was for. What depends on where the program stopped
+/// carries the epoch of the stop: an answer of an older stop is dropped.
 #[derive(Debug, Clone)]
 enum Pending {
     Initialize,
     Launch,
     Breakpoints(PathBuf),
     Configured,
-    StackTrace,
-    Scopes,
-    Variables(i64),
+    StackTrace(u64),
+    Scopes(u64),
+    Variables(u64, i64),
     Evaluate,
+    /// The threads of the program; then pause one, when asked.
+    Threads {
+        pause: bool,
+    },
     Other,
 }
 
@@ -269,9 +276,49 @@ pub(crate) struct Run {
     scopes: Vec<Scope>,
     variables: HashMap<i64, Vec<Variable>>,
     open: HashSet<i64>,
+    /// Grows at each stop, each step and each frame chosen.
+    epoch: u64,
+    /// The threads of the program known, the last one stopped first.
+    threads: Vec<i64>,
+    /// Set when the session stops: the build stops with it.
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Run {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 impl Run {
+    fn new(file: PathBuf) -> Run {
+        Run {
+            phase: Phase::Saving,
+            language: vyron_core::Language::from_path(&file),
+            file,
+            prep: None,
+            plan: None,
+            session: None,
+            pending: HashMap::new(),
+            launched: false,
+            configured: false,
+            frames: Vec::new(),
+            frame: 0,
+            scopes: Vec::new(),
+            variables: HashMap::new(),
+            open: HashSet::new(),
+            epoch: 0,
+            threads: Vec::new(),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// A thread is known, and the last one that stopped goes first.
+    fn thread_seen(&mut self, thread: i64) {
+        self.threads.retain(|&t| t != thread);
+        self.threads.insert(0, thread);
+    }
+
     fn kind(&self) -> Option<Kind> {
         self.plan.as_ref().map(|p| p.adapter.kind)
     }
@@ -284,6 +331,7 @@ impl Run {
     }
 
     fn forget_stop(&mut self) {
+        self.epoch += 1;
         self.frames.clear();
         self.frame = 0;
         self.scopes.clear();
@@ -306,6 +354,9 @@ pub(crate) struct Debugger {
     pub location: Option<(PathBuf, usize)>,
     /// The values written in the editor must be found again.
     values_dirty: bool,
+    /// The adapter to use whatever the language, and how long a request
+    /// waits for its answer (tests).
+    adapter: Option<(adapters::Adapter, PathBuf, Duration)>,
 }
 
 impl Debugger {
@@ -369,6 +420,7 @@ fn problem_text(t: &Strings, problem: &Problem) -> String {
         Problem::Build(_) => t.dbg_build_failed.to_owned(),
         Problem::NoProgram => t.dbg_no_program.to_owned(),
         Problem::Other(e) => e.clone(),
+        Problem::Cancelled => t.dbg_ended.to_owned(),
     }
 }
 
@@ -405,7 +457,14 @@ impl Workbench {
                 if let Some(run) = self.debug.run.as_mut()
                     && run.phase == Phase::Running
                 {
-                    run.ask("pause", json!({ "threadId": 0 }), Pending::Other);
+                    // A thread that exists: the last one that stopped, or
+                    // one the debugger names.
+                    match run.threads.first() {
+                        Some(&thread) => {
+                            run.ask("pause", json!({ "threadId": thread }), Pending::Other);
+                        }
+                        None => run.ask("threads", json!({}), Pending::Threads { pause: true }),
+                    }
                 }
             }
             CommandId::StepOver => self.debug_step("next"),
@@ -432,6 +491,18 @@ impl Workbench {
         }
     }
 
+    /// Debugs every file with this adapter, started in `cwd`, nothing
+    /// built; each request waits `within` for its answer (tests).
+    #[doc(hidden)]
+    pub fn use_debug_adapter(&mut self, program: PathBuf, cwd: PathBuf, within: Duration) {
+        let adapter = adapters::Adapter {
+            kind: Kind::Lldb,
+            program,
+            args: Vec::new(),
+        };
+        self.debug.adapter = Some((adapter, cwd, within));
+    }
+
     /// Debugs the active file.
     fn start_debugging(&mut self) {
         let t = self.strings();
@@ -449,22 +520,7 @@ impl Workbench {
         self.debug.console.clear();
         self.debug.location = None;
         self.save_all();
-        self.debug.run = Some(Run {
-            phase: Phase::Saving,
-            language: vyron_core::Language::from_path(&file),
-            file,
-            prep: None,
-            plan: None,
-            session: None,
-            pending: HashMap::new(),
-            launched: false,
-            configured: false,
-            frames: Vec::new(),
-            frame: 0,
-            scopes: Vec::new(),
-            variables: HashMap::new(),
-            open: HashSet::new(),
-        });
+        self.debug.run = Some(Run::new(file));
     }
 
     /// Ends the session.
@@ -501,6 +557,7 @@ impl Workbench {
         let saving = self.docs.iter().any(|d| d.saving.is_some());
         let top = self.tree.as_ref().map(|t| t.root().to_path_buf());
         let wake = self.waker();
+        let chosen = self.debug.adapter.clone();
         let Some(run) = self.debug.run.as_mut() else {
             return;
         };
@@ -513,6 +570,7 @@ impl Workbench {
                 let (sender, prep) = mpsc::channel();
                 let file = run.file.clone();
                 let language = run.language;
+                let cancel = run.cancel.clone();
                 let _ = std::thread::Builder::new()
                     .name("vyron-debug-prepare".into())
                     .spawn(move || {
@@ -522,7 +580,20 @@ impl Workbench {
                             let _ = tell.send(Prep::Line(line));
                             woken();
                         };
-                        let result = adapters::prepare(&file, language, top.as_deref(), &mut say);
+                        let result = match chosen {
+                            Some((adapter, cwd, _)) => Ok(Plan {
+                                launch: adapters::launch_arguments(adapter.kind, &file, &cwd),
+                                adapter,
+                                cwd,
+                            }),
+                            None => adapters::prepare(
+                                &file,
+                                language,
+                                top.as_deref(),
+                                &mut say,
+                                &cancel,
+                            ),
+                        };
                         let _ = sender.send(match result {
                             Ok(plan) => Prep::Ready(Box::new(plan)),
                             Err(p) => Prep::Failed(p),
@@ -602,8 +673,12 @@ impl Workbench {
                 let wake = self.waker();
                 let run = self.debug.run.as_mut().expect("still there");
                 run.prep = None;
+                let within = self.debug.adapter.as_ref().map(|(_, _, within)| *within);
                 match Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, wake) {
-                    Ok(session) => {
+                    Ok(mut session) => {
+                        if let Some(within) = within {
+                            session.set_timeout(within);
+                        }
                         let kind = plan.adapter.kind;
                         let label = format!(
                             "{} · {}",
@@ -638,6 +713,7 @@ impl Workbench {
                     }
                 }
             }
+            Some(Prep::Failed(Problem::Cancelled)) => self.debug.run = None,
             Some(Prep::Failed(problem)) => {
                 self.debug.run = None;
                 self.debug.say(Voice::Problem, problem_text(t, &problem));
@@ -722,13 +798,19 @@ impl Workbench {
         {
             self.send_breakpoints(false);
         }
-        let Some(run) = self.debug.run.as_ref() else {
+        let Some(run) = self.debug.run.as_mut() else {
             return;
         };
-        let Some(session) = &run.session else {
+        let Some(session) = run.session.as_mut() else {
             return;
         };
         let messages = session.poll();
+        // Asked again when the next request runs out of time.
+        if let Some(at) = session.next_deadline()
+            && let Some(ctx) = self.repaint.get()
+        {
+            ctx.request_repaint_after(at.saturating_duration_since(std::time::Instant::now()));
+        }
         for message in messages {
             match message {
                 Incoming::Response {
@@ -756,6 +838,32 @@ impl Workbench {
                         }
                     }
                 }
+                Incoming::TimedOut {
+                    request_seq,
+                    command,
+                    after,
+                } => {
+                    let Some(run) = self.debug.run.as_mut() else {
+                        return;
+                    };
+                    let what = run.pending.remove(&request_seq).unwrap_or(Pending::Other);
+                    let secs = after.as_secs_f32();
+                    let secs = if secs >= 1.0 {
+                        format!("{secs:.0}")
+                    } else {
+                        format!("{secs:.1}")
+                    };
+                    self.debug
+                        .say(Voice::Problem, fill(t.dbg_no_answer, &[&command, &secs]));
+                    // Without an answer to these, the session cannot go on.
+                    if matches!(
+                        what,
+                        Pending::Initialize | Pending::Launch | Pending::Configured
+                    ) {
+                        self.stop_debugging();
+                        return;
+                    }
+                }
                 Incoming::Event { event, body } => self.debug_event(&event, body),
                 Incoming::Request { seq, command, .. } => {
                     if let Some(s) = self.debug.run.as_mut().and_then(|r| r.session.as_mut()) {
@@ -778,6 +886,13 @@ impl Workbench {
     }
 
     fn debug_answer(&mut self, what: Pending, body: Value) {
+        // The answer of an older stop, or of another frame: it is dropped.
+        if let Pending::StackTrace(epoch) | Pending::Scopes(epoch) | Pending::Variables(epoch, _) =
+            what
+            && self.debug.run.as_ref().is_none_or(|r| r.epoch != epoch)
+        {
+            return;
+        }
         match what {
             Pending::Initialize => {
                 let launches_last = self
@@ -827,7 +942,27 @@ impl Workbench {
                     d.breakpoints.marks.dedup_by_key(|m| m.line);
                 }
             }
-            Pending::StackTrace => {
+            Pending::Threads { pause } => {
+                let threads: Vec<i64> = body["threads"]
+                    .as_array()
+                    .map(|list| list.iter().filter_map(|t| t["id"].as_i64()).collect())
+                    .unwrap_or_default();
+                let Some(run) = self.debug.run.as_mut() else {
+                    return;
+                };
+                for &thread in threads.iter().rev() {
+                    if !run.threads.contains(&thread) {
+                        run.threads.push(thread);
+                    }
+                }
+                if pause
+                    && run.phase == Phase::Running
+                    && let Some(&thread) = run.threads.first()
+                {
+                    run.ask("pause", json!({ "threadId": thread }), Pending::Other);
+                }
+            }
+            Pending::StackTrace(_) => {
                 let frames: Vec<StackFrame> = body["stackFrames"]
                     .as_array()
                     .map(|list| {
@@ -853,7 +988,7 @@ impl Workbench {
                 }
                 self.choose_frame(first);
             }
-            Pending::Scopes => {
+            Pending::Scopes(epoch) => {
                 let scopes: Vec<Scope> = body["scopes"]
                     .as_array()
                     .map(|list| {
@@ -883,11 +1018,11 @@ impl Workbench {
                     run.ask(
                         "variables",
                         json!({ "variablesReference": reference }),
-                        Pending::Variables(reference),
+                        Pending::Variables(epoch, reference),
                     );
                 }
             }
-            Pending::Variables(reference) => {
+            Pending::Variables(epoch, reference) => {
                 let variables: Vec<Variable> = body["variables"]
                     .as_array()
                     .map(|list| {
@@ -910,7 +1045,7 @@ impl Workbench {
                                 run.ask(
                                     "variables",
                                     json!({ "variablesReference": v.reference }),
-                                    Pending::Variables(v.reference),
+                                    Pending::Variables(epoch, v.reference),
                                 );
                             }
                         }
@@ -937,7 +1072,13 @@ impl Workbench {
         run.frame = index;
         run.scopes.clear();
         run.variables.clear();
-        run.ask("scopes", json!({ "frameId": frame.id }), Pending::Scopes);
+        run.epoch += 1;
+        let epoch = run.epoch;
+        run.ask(
+            "scopes",
+            json!({ "frameId": frame.id }),
+            Pending::Scopes(epoch),
+        );
         if let Some(path) = frame.path.filter(|p| p.is_file()) {
             let path = std::fs::canonicalize(&path).unwrap_or(path);
             self.debug.location = Some((path.clone(), frame.line));
@@ -954,14 +1095,20 @@ impl Workbench {
                 let Some(run) = self.debug.run.as_mut() else {
                     return;
                 };
-                let thread = body["threadId"].as_i64().unwrap_or(1);
+                // Without its thread (all stopped): the last one known.
+                let thread = body["threadId"]
+                    .as_i64()
+                    .or_else(|| run.threads.first().copied())
+                    .unwrap_or(1);
+                run.thread_seen(thread);
                 let reason = body["reason"].as_str().unwrap_or("pause").to_owned();
                 run.phase = Phase::Stopped(thread, reason.clone());
                 run.forget_stop();
+                let epoch = run.epoch;
                 run.ask(
                     "stackTrace",
                     json!({ "threadId": thread, "startFrame": 0, "levels": 64 }),
-                    Pending::StackTrace,
+                    Pending::StackTrace(epoch),
                 );
                 if reason == "exception"
                     && let Some(text) = body["text"].as_str().or(body["description"].as_str())
@@ -1000,6 +1147,17 @@ impl Workbench {
                         && let Some(m) = d.breakpoints.marks.iter_mut().find(|m| m.line == line)
                     {
                         m.verified = Some(verified);
+                    }
+                }
+            }
+            "thread" => {
+                if let (Some(run), Some(thread)) =
+                    (self.debug.run.as_mut(), body["threadId"].as_i64())
+                {
+                    if body["reason"] == "exited" {
+                        run.threads.retain(|&t| t != thread);
+                    } else if !run.threads.contains(&thread) {
+                        run.threads.push(thread);
                     }
                 }
             }
@@ -1140,7 +1298,7 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                         run.ask(
                             "variables",
                             json!({ "variablesReference": reference }),
-                            Pending::Variables(reference),
+                            Pending::Variables(run.epoch, reference),
                         );
                     }
                 }

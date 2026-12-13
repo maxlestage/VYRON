@@ -276,7 +276,8 @@ pub(crate) fn kill_tree(child: &mut std::process::Child) {
     if cfg!(unix) {
         // It leads a process group of its own: the whole group goes.
         let _ = Command::new("kill")
-            .args(["-KILL", &format!("-{pid}")])
+            // The POSIX form: `kill -KILL -<pid>` of procps does nothing.
+            .args(["-s", "KILL", "--", &format!("-{pid}")])
             .stderr(Stdio::null())
             .status();
     } else if cfg!(windows) {
@@ -494,6 +495,24 @@ mod tests {
 
     fn temp(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("vyron-playground-{name}-{}", std::process::id()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn what_a_program_started_stops_with_it() {
+        let late = std::env::temp_dir().join(format!("vyron-tree-late-{}", std::process::id()));
+        let _ = std::fs::remove_file(&late);
+        let mut command = Command::new("sh");
+        command.arg("-c").arg(format!(
+            "(sleep 1; echo late > '{}') & sleep 60",
+            late.display()
+        ));
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        let mut child = command.spawn().unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        kill_tree(&mut child);
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!late.exists(), "a program it started went on");
     }
 
     #[test]

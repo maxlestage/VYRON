@@ -44,3 +44,7 @@ workspace = true
 [[test]]
 name = "fake_language_server"
 harness = false
+
+[[test]]
+name = "fake_debugger"
+harness = false

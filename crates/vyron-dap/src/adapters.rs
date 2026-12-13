@@ -6,6 +6,9 @@ use crate::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::time::Duration;
 use vyron_core::Language;
 use vyron_lsp::servers::which;
 
@@ -86,6 +89,8 @@ pub enum Problem {
     NoProgram,
     /// Something else went wrong, in a sentence.
     Other(String),
+    /// The session was stopped while it got ready: the build was stopped.
+    Cancelled,
 }
 
 /// Everything a session needs.
@@ -226,19 +231,21 @@ pub fn root_with(file: &Path, marker: &str, top: Option<&Path>) -> Option<PathBu
 
 /// Gets ready to debug a file: finds the debugger and builds what must be
 /// built, telling on `say` what the build writes. Blocks: run it on a
-/// thread of its own.
+/// thread of its own. When `cancel` becomes true, the build is stopped
+/// and [`Problem::Cancelled`] comes back.
 pub fn prepare(
     file: &Path,
     language: Language,
     top: Option<&Path>,
     say: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
 ) -> Result<Plan, Problem> {
     let folder = file.parent().unwrap_or(file).to_path_buf();
     match language {
         Language::Rust => {
             let adapter = native()?;
             let root = root_with(file, "Cargo.toml", top).unwrap_or(folder);
-            let program = cargo_build(&root, file, say)?;
+            let program = cargo_build(&root, file, say, cancel)?;
             let cwd = top.map(Path::to_path_buf).unwrap_or(root);
             Ok(Plan {
                 launch: launch_arguments(adapter.kind, &program, &cwd),
@@ -248,7 +255,7 @@ pub fn prepare(
         }
         Language::C | Language::Cpp => {
             let adapter = native()?;
-            let program = compile(file, language == Language::Cpp, say)?;
+            let program = compile(file, language == Language::Cpp, say, cancel)?;
             Ok(Plan {
                 launch: launch_arguments(adapter.kind, &program, &folder),
                 adapter,
@@ -269,8 +276,15 @@ pub fn prepare(
 }
 
 /// Runs a build, telling each line of its error output, and gives its
-/// standard output, as lines.
-fn run_build(mut command: Command, say: &mut dyn FnMut(String)) -> Result<Vec<String>, Problem> {
+/// standard output, as lines. Stops it as soon as `cancel` is true.
+pub fn run_build(
+    mut command: Command,
+    say: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
+) -> Result<Vec<String>, Problem> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(Problem::Cancelled);
+    }
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -280,43 +294,98 @@ fn run_build(mut command: Command, say: &mut dyn FnMut(String)) -> Result<Vec<St
         use std::os::windows::process::CommandExt;
         command.creation_flags(0x0800_0000);
     }
+    // A group of its own: what the build starts (build scripts, the
+    // compiler) stops with it.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| Problem::Other(e.to_string()))?;
     let stdout = child.stdout.take().expect("piped");
     let stderr = child.stderr.take().expect("piped");
-    let (sender, lines) = std::sync::mpsc::channel();
-    let errors = std::thread::spawn(move || {
+    // Both outputs are read on threads: this one watches for `cancel`.
+    let (sender, lines) = std::sync::mpsc::channel::<(bool, String)>();
+    let errors = sender.clone();
+    std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let _ = sender.send(line);
+            let _ = errors.send((true, line));
+        }
+    });
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            let _ = sender.send((false, line));
         }
     });
     let mut out = Vec::new();
     let mut tail: Vec<String> = Vec::new();
-    let mut tell = |line: String, tail: &mut Vec<String>| {
-        tail.push(line.clone());
-        if tail.len() > 30 {
-            tail.remove(0);
+    loop {
+        if cancel.load(Ordering::Relaxed) {
+            kill_tree(&mut child);
+            return Err(Problem::Cancelled);
         }
-        say(line);
+        match lines.recv_timeout(Duration::from_millis(50)) {
+            Ok((true, line)) => {
+                tail.push(line.clone());
+                if tail.len() > 30 {
+                    tail.remove(0);
+                }
+                say(line);
+            }
+            Ok((false, line)) => out.push(line),
+            Err(RecvTimeoutError::Timeout) => {}
+            // Both outputs are closed: the build ended.
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let status = loop {
+        if cancel.load(Ordering::Relaxed) {
+            kill_tree(&mut child);
+            return Err(Problem::Cancelled);
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(e) => return Err(Problem::Other(e.to_string())),
+        }
     };
-    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-        out.push(line);
-        for e in lines.try_iter() {
-            tell(e, &mut tail);
-        }
-    }
-    let _ = errors.join();
-    for e in lines.try_iter() {
-        tell(e, &mut tail);
-    }
-    let status = child.wait().map_err(|e| Problem::Other(e.to_string()))?;
     if !status.success() {
         return Err(Problem::Build(tail.join("\n")));
     }
     Ok(out)
 }
 
+/// Stops a program and every program it started.
+fn kill_tree(child: &mut std::process::Child) {
+    let pid = child.id().to_string();
+    if cfg!(unix) {
+        // It leads a process group of its own: the whole group goes.
+        let _ = Command::new("kill")
+            // The POSIX form: `kill -KILL -<pid>` of procps does nothing.
+            .args(["-s", "KILL", "--", &format!("-{pid}")])
+            .stderr(Stdio::null())
+            .status();
+    } else if cfg!(windows) {
+        let mut command = Command::new("taskkill");
+        command
+            .args(["/T", "/F", "/PID", &pid])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        let _ = command.status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Builds a Cargo project for debugging and gives its program.
-fn cargo_build(root: &Path, file: &Path, say: &mut dyn FnMut(String)) -> Result<PathBuf, Problem> {
+fn cargo_build(
+    root: &Path,
+    file: &Path,
+    say: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
+) -> Result<PathBuf, Problem> {
     let cargo = which("cargo").ok_or(Problem::Missing {
         adapter: "cargo",
         install: "https://rustup.rs",
@@ -325,7 +394,7 @@ fn cargo_build(root: &Path, file: &Path, say: &mut dyn FnMut(String)) -> Result<
     command
         .args(["build", "--message-format=json-render-diagnostics"])
         .current_dir(root);
-    let lines = run_build(command, say)?;
+    let lines = run_build(command, say, cancel)?;
     let messages: Vec<Value> = lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
@@ -360,7 +429,12 @@ pub fn pick_executable(messages: &[Value], file: &Path) -> Option<PathBuf> {
 }
 
 /// Compiles a C or C++ file for debugging, into a folder of VYRON.
-fn compile(file: &Path, cpp: bool, say: &mut dyn FnMut(String)) -> Result<PathBuf, Problem> {
+fn compile(
+    file: &Path,
+    cpp: bool,
+    say: &mut dyn FnMut(String),
+    cancel: &AtomicBool,
+) -> Result<PathBuf, Problem> {
     let names: &[&str] = if cpp {
         &["c++", "clang++", "g++"]
     } else {
@@ -409,7 +483,7 @@ fn compile(file: &Path, cpp: bool, say: &mut dyn FnMut(String)) -> Result<PathBu
     if let Some(dir) = file.parent() {
         command.current_dir(dir);
     }
-    run_build(command, say)?;
+    run_build(command, say, cancel)?;
     Ok(program)
 }
 
@@ -465,6 +539,46 @@ mod tests {
         assert_eq!(root_with(&file, "Cargo.toml", None), Some(dir.join("app")));
         assert_eq!(root_with(&file, "Cargo.toml", Some(&src)), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_build_stops_when_the_session_stops() {
+        // A build that would take a minute, and that started a program
+        // that would write a file after a second.
+        let late = std::env::temp_dir().join(format!("vyron-dap-late-{}", std::process::id()));
+        let _ = std::fs::remove_file(&late);
+        let command = if cfg!(windows) {
+            let mut c = Command::new("ping");
+            c.args(["-n", "60", "127.0.0.1"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.arg("-c").arg(format!(
+                "(sleep 1; echo late > '{}') & sleep 60",
+                late.display()
+            ));
+            c
+        };
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            stop.store(true, Ordering::Relaxed);
+        });
+        let start = std::time::Instant::now();
+        let result = run_build(command, &mut |_| {}, &cancel);
+        assert_eq!(result, Err(Problem::Cancelled));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+        // What the build started stopped with it.
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!late.exists(), "a program of the build went on");
+        // Asked to stop before it starts: it never starts.
+        let result = run_build(Command::new("vyron-no-such-build"), &mut |_| {}, &cancel);
+        assert_eq!(result, Err(Problem::Cancelled));
     }
 
     #[test]

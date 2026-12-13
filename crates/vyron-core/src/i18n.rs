@@ -5807,6 +5807,8 @@ pub struct Strings {
     pub dbg_exited: &'static str,
     /// The debugger.
     pub dbg_ended: &'static str,
+    /// A request of the debugger had no answer in time: what, seconds.
+    pub dbg_no_answer: &'static str,
     /// The debugger.
     pub dbg_idle: &'static str,
     /// The debugger.
@@ -9212,6 +9214,7 @@ Alt+Maj+glisser : sélection en colonne
     dbg_adapter_closed: "Le débogueur s'est arrêté : {}",
     dbg_exited: "Le programme s'est terminé avec le code {}.",
     dbg_ended: "Session de débogage terminée.",
+    dbg_no_answer: "Le débogueur n'a pas répondu à « {} » en {} s.",
     dbg_idle: "Posez des points d'arrêt d'un clic dans la marge (ou F9), puis lancez le débogage avec F5 sur un fichier Rust, C, C++ ou Python : VYRON compile ce qu'il faut, puis s'arrête à chaque point d'arrêt.",
     dbg_idle_short: "Prêt (F5 pour lancer)",
     dbg_building: "Compilation…",
@@ -12586,6 +12589,7 @@ Escape: back to one caret",
     dbg_adapter_closed: "The debugger stopped: {}",
     dbg_exited: "The program exited with code {}.",
     dbg_ended: "Debugging session ended.",
+    dbg_no_answer: "The debugger did not answer “{}” within {} s.",
     dbg_idle: "Put breakpoints with a click in the margin (or F9), then start debugging with F5 on a Rust, C, C++ or Python file: VYRON builds what it must, then stops at each breakpoint.",
     dbg_idle_short: "Ready (F5 to start)",
     dbg_building: "Building…",
@@ -15960,6 +15964,7 @@ Esc: volver a un solo cursor",
     dbg_adapter_closed: "El depurador se detuvo: {}",
     dbg_exited: "El programa terminó con el código {}.",
     dbg_ended: "Sesión de depuración terminada.",
+    dbg_no_answer: "El depurador no respondió a «{}» en {} s.",
     dbg_idle: "Pon puntos de interrupción con un clic en el margen (o F9) y luego inicia la depuración con F5 en un archivo Rust, C, C++ o Python: VYRON compila lo necesario y se detiene en cada punto de interrupción.",
     dbg_idle_short: "Listo (F5 para iniciar)",
     dbg_building: "Compilando…",

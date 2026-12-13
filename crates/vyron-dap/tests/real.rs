@@ -9,7 +9,7 @@ use vyron_dap::{Incoming, Session, Value, json};
 
 /// Waits for an event, or the answer to a request, keeping the rest.
 fn wait_for(
-    session: &Session,
+    session: &mut Session,
     seen: &mut Vec<Incoming>,
     mut wanted: impl FnMut(&Incoming) -> bool,
 ) -> Incoming {
@@ -22,13 +22,16 @@ fn wait_for(
             if let Incoming::Closed(why) = &m {
                 panic!("the debugger stopped: {why}");
             }
+            if let Incoming::TimedOut { command, .. } = &m {
+                panic!("no answer to {command}");
+            }
             seen.push(m);
         }
     }
     panic!("nothing came; seen: {seen:#?}");
 }
 
-fn answer(session: &Session, seen: &mut Vec<Incoming>, seq: i64) -> Value {
+fn answer(session: &mut Session, seen: &mut Vec<Incoming>, seq: i64) -> Value {
     match wait_for(
         session,
         seen,
@@ -41,7 +44,7 @@ fn answer(session: &Session, seen: &mut Vec<Incoming>, seq: i64) -> Value {
     }
 }
 
-fn event(session: &Session, seen: &mut Vec<Incoming>, name: &str) -> Value {
+fn event(session: &mut Session, seen: &mut Vec<Incoming>, name: &str) -> Value {
     match wait_for(
         session,
         seen,
@@ -84,8 +87,14 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
     )
     .unwrap();
     let mut said = Vec::new();
-    let mut plan = adapters::prepare(&file, Language::C, Some(&dir), &mut |l| said.push(l))
-        .unwrap_or_else(|p| panic!("{p:?}"));
+    let mut plan = adapters::prepare(
+        &file,
+        Language::C,
+        Some(&dir),
+        &mut |l| said.push(l),
+        &Default::default(),
+    )
+    .unwrap_or_else(|p| panic!("{p:?}"));
     if let Some(adapter) = adapter {
         let program = plan.launch["program"].as_str().unwrap().to_owned();
         plan.launch = adapters::launch_arguments(adapter.kind, Path::new(&program), &plan.cwd);
@@ -100,10 +109,10 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
         "initialize",
         adapters::initialize_arguments(plan.adapter.kind, "en"),
     );
-    answer(&session, &mut seen, init);
+    answer(&mut session, &mut seen, init);
     let kind = plan.adapter.kind;
     let launch = (!kind.launches_last()).then(|| session.request("launch", plan.launch.clone()));
-    event(&session, &mut seen, "initialized");
+    event(&mut session, &mut seen, "initialized");
     let set = session.request(
         "setBreakpoints",
         json!({
@@ -111,21 +120,21 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
             "breakpoints": [{ "line": 8 }],
         }),
     );
-    let set = answer(&session, &mut seen, set);
+    let set = answer(&mut session, &mut seen, set);
     assert_eq!(
         set["breakpoints"].as_array().map(Vec::len),
         Some(1),
         "{set}"
     );
     let done = session.request("configurationDone", json!({}));
-    answer(&session, &mut seen, done);
+    answer(&mut session, &mut seen, done);
     let launch = launch.unwrap_or_else(|| session.request("launch", plan.launch.clone()));
-    answer(&session, &mut seen, launch);
+    answer(&mut session, &mut seen, launch);
 
-    let stopped = event(&session, &mut seen, "stopped");
+    let stopped = event(&mut session, &mut seen, "stopped");
     let thread = stopped["threadId"].as_i64().unwrap_or(1);
     let trace = session.request("stackTrace", json!({ "threadId": thread, "levels": 20 }));
-    let trace = answer(&session, &mut seen, trace);
+    let trace = answer(&mut session, &mut seen, trace);
     let top = &trace["stackFrames"][0];
     assert_eq!(top["line"], 8, "{trace}");
     assert!(
@@ -135,10 +144,10 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
             .ends_with("count.c")
     );
     let scopes = session.request("scopes", json!({ "frameId": top["id"] }));
-    let scopes = answer(&session, &mut seen, scopes);
+    let scopes = answer(&mut session, &mut seen, scopes);
     let locals = scopes["scopes"][0]["variablesReference"].clone();
     let vars = session.request("variables", json!({ "variablesReference": locals }));
-    let vars = answer(&session, &mut seen, vars);
+    let vars = answer(&mut session, &mut seen, vars);
     let total = vars["variables"]
         .as_array()
         .unwrap()
@@ -150,15 +159,15 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
         "evaluate",
         json!({ "expression": "total * 2", "frameId": top["id"], "context": kind.console_context() }),
     );
-    let eval = answer(&session, &mut seen, eval);
+    let eval = answer(&mut session, &mut seen, eval);
     assert!(
         eval["result"].as_str().unwrap_or_default().contains("20"),
         "{eval}"
     );
 
     let go = session.request("continue", json!({ "threadId": thread }));
-    answer(&session, &mut seen, go);
-    let exited = event(&session, &mut seen, "exited");
+    answer(&mut session, &mut seen, go);
+    let exited = event(&mut session, &mut seen, "exited");
     assert_eq!(exited["exitCode"], 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
