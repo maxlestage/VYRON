@@ -380,6 +380,9 @@ pub struct Strings {
     pub d_hot_exit: &'static str,
     /// Said at launch; {} is how many documents with unsaved changes came back.
     pub hot_exit_restored: &'static str,
+    /// Said at launch when the last session stopped on an internal error;
+    /// the report is open next to it.
+    pub crash_reported: &'static str,
     /// Its description.
     pub d_inline_problems: &'static str,
     /// Settings: completion from the words of the open files.
@@ -6407,6 +6410,7 @@ pub static FR: Strings = Strings {
     l_hot_exit: "Garder les modifications non enregistrées",
     d_hot_exit: "En quittant, les documents modifiés et non enregistrés (les nouveaux aussi) sont mis de côté sans question, et reviennent tels quels, toujours non enregistrés, au lancement suivant. Désactivé : VYRON demande s'il faut enregistrer.",
     hot_exit_restored: "Modifications non enregistrées retrouvées : {} document(s).",
+    crash_reported: "La dernière session de VYRON s'est arrêtée sur une erreur interne. Le rapport est ouvert : relisez-le, puis copiez-le pour signaler le problème.",
     d_inline_problems: "Les erreurs et avertissements du serveur de langage sont écrits à la fin de leur ligne, en plus de la vague sous le texte.",
     l_word_suggestions: "Mots des fichiers ouverts",
     d_word_suggestions: "Sans serveur de langage pour compléter, les mots des fichiers ouverts sont proposés pendant la frappe, les plus proches du curseur d'abord.",
@@ -9778,6 +9782,7 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     l_hot_exit: "Keep unsaved changes",
     d_hot_exit: "When quitting, documents with unsaved changes (new ones too) are put aside without a question, and come back as they were, still unsaved, at the next launch. Turned off: VYRON asks whether to save.",
     hot_exit_restored: "Unsaved changes found again: {} document(s).",
+    crash_reported: "The last VYRON session stopped on an internal error. The report is open: read it over, then copy it to report the problem.",
     d_inline_problems: "The errors and warnings of the language server are written at the end of their line, besides the wave under the text.",
     l_word_suggestions: "Words of the open files",
     d_word_suggestions: "Without a language server to complete, the words of the open files are offered as you type, the closest to the caret first.",
@@ -13149,6 +13154,7 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     l_hot_exit: "Conservar los cambios sin guardar",
     d_hot_exit: "Al salir, los documentos con cambios sin guardar (también los nuevos) se apartan sin preguntar, y vuelven tal cual, todavía sin guardar, en el siguiente inicio. Desactivado: VYRON pregunta si hay que guardar.",
     hot_exit_restored: "Cambios sin guardar recuperados: {} documento(s).",
+    crash_reported: "La última sesión de VYRON se detuvo por un error interno. El informe está abierto: revísalo y cópialo para avisar del problema.",
     d_inline_problems: "Los errores y avisos del servidor de lenguaje se escriben al final de su línea, además de la onda bajo el texto.",
     l_word_suggestions: "Palabras de los archivos abiertos",
     d_word_suggestions: "Sin servidor de lenguaje que complete, se proponen las palabras de los archivos abiertos mientras escribes, primero las más cercanas al cursor.",

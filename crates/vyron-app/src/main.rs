@@ -40,6 +40,9 @@ fn main() -> ExitCode {
         }
     };
     let settings = Paths::system();
+    if let Some(paths) = &settings {
+        vyron_core::crash::install(paths.logs.clone());
+    }
     let log = LogBuffer::default();
     logging::init(&log, settings.as_ref());
     tracing::info!(

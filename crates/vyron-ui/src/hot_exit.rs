@@ -2,11 +2,18 @@
 //! those without a file too, are kept aside when the window closes, and
 //! come back as they were, still unsaved, at the next launch. Nothing is
 //! asked; nothing is written to the files themselves.
+//!
+//! They are also kept aside while you work, a moment after each change: if
+//! VYRON stops on an error, or the computer does, they come back all the same.
 
 use crate::document::Document;
 use crate::workbench::Workbench;
 use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 
@@ -74,6 +81,43 @@ pub(crate) fn write(state: &Path, backups: &[Backup]) -> std::io::Result<()> {
     std::fs::rename(&part, &file)
 }
 
+/// The seconds after a change before the documents are kept aside.
+pub(crate) const KEEP_AFTER: f64 = 2.0;
+
+/// The number of each writing, in the order they were asked for.
+static ASKED: AtomicU64 = AtomicU64::new(0);
+
+/// For each file, the number of the last writing done.
+static WRITTEN: Mutex<Option<HashMap<PathBuf, u64>>> = Mutex::new(None);
+
+/// The number of a new writing.
+fn next_writing() -> u64 {
+    ASKED.fetch_add(1, Ordering::SeqCst) + 1
+}
+
+/// Writes the documents kept aside, unless a writing asked for later has
+/// already been done: one made in the background never undoes a newer one.
+fn write_newest(state: &Path, number: u64, backups: &[Backup]) -> std::io::Result<()> {
+    let mut written = WRITTEN.lock().unwrap_or_else(|e| e.into_inner());
+    let done = written.get_or_insert_with(HashMap::new);
+    if done.get(state).is_some_and(|&n| n > number) {
+        return Ok(());
+    }
+    write(state, backups)?;
+    done.insert(state.to_path_buf(), number);
+    Ok(())
+}
+
+/// What tells the documents with changes apart: which, and at which change.
+pub(crate) fn signature(docs: &[Document]) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    for d in docs.iter().filter(|d| d.is_dirty()) {
+        d.id.hash(&mut h);
+        d.buffer.version().hash(&mut h);
+    }
+    h.finish()
+}
+
 /// Takes the documents kept aside: they are read once.
 pub(crate) fn take(state: &Path) -> Vec<Backup> {
     let file = file_of(state);
@@ -115,7 +159,8 @@ impl Workbench {
                 }
             })
             .collect();
-        match write(&state, &backups) {
+        self.kept = signature(&self.docs);
+        match write_newest(&state, next_writing(), &backups) {
             Ok(()) => true,
             Err(e) => {
                 tracing::warn!("could not keep the unsaved documents: {e}");
@@ -124,15 +169,84 @@ impl Workbench {
         }
     }
 
-    /// At launch: the documents kept aside come back, unsaved. Those of a
-    /// file take its text once it is read.
-    pub(crate) fn restore_unsaved(&mut self) {
+    /// While you work: a moment after a change, the documents with changes
+    /// are kept aside in the background, and the file goes once they are
+    /// all saved.
+    pub(crate) fn keep_unsaved_tick(&mut self, ctx: &egui::Context) {
+        if !self.settings.files.hot_exit {
+            return;
+        }
         let Some(state) = self.paths.as_ref().map(|p| p.state.clone()) else {
             return;
         };
+        let now = signature(&self.docs);
+        if now == self.kept {
+            self.keep_since = None;
+            return;
+        }
+        let time = ctx.input(|i| i.time);
+        let since = *self.keep_since.get_or_insert(time);
+        if time - since < KEEP_AFTER {
+            ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                KEEP_AFTER - (time - since),
+            ));
+            return;
+        }
+        self.kept = now;
+        self.keep_since = None;
+        let number = next_writing();
+        // The texts are copied in the background: a rope is shared, not copied.
+        let pending: Vec<_> = self
+            .docs
+            .iter()
+            .filter(|d| d.is_dirty())
+            .map(|d| {
+                let (line, column) = d.buffer.caret_position();
+                (
+                    d.path.clone(),
+                    d.untitled.clone(),
+                    d.buffer.rope().clone(),
+                    line,
+                    column,
+                )
+            })
+            .collect();
+        std::thread::spawn(move || {
+            let backups: Vec<Backup> = pending
+                .into_iter()
+                .map(|(path, name, rope, line, column)| Backup {
+                    path,
+                    name,
+                    text: rope.to_string(),
+                    line,
+                    column,
+                })
+                .collect();
+            if let Err(e) = write_newest(&state, number, &backups) {
+                tracing::warn!("could not keep the unsaved documents aside: {e}");
+            }
+        });
+    }
+
+    /// Quitting with nothing to keep, or without keeping it: what was kept
+    /// aside while working goes.
+    pub(crate) fn forget_unsaved(&mut self) {
+        if let Some(state) = self.paths.as_ref().map(|p| p.state.clone())
+            && let Err(e) = write_newest(&state, next_writing(), &[])
+        {
+            tracing::warn!("could not remove the documents kept aside: {e}");
+        }
+    }
+
+    /// At launch: the documents kept aside come back, unsaved. Those of a
+    /// file take its text once it is read.
+    pub(crate) fn restore_unsaved(&mut self) -> usize {
+        let Some(state) = self.paths.as_ref().map(|p| p.state.clone()) else {
+            return 0;
+        };
         let backups = take(&state);
         if backups.is_empty() {
-            return;
+            return 0;
         }
         let count = backups.len();
         for b in backups {
@@ -171,6 +285,28 @@ impl Workbench {
         }
         let t = self.strings();
         self.say(Level::Info, fill(t.hot_exit_restored, &[&count]));
+        count
+    }
+
+    /// At launch: when the last session stopped on a panic, its report is
+    /// opened and marked read, with a message (and the count of documents
+    /// that came back, if any).
+    pub(crate) fn report_crash(&mut self, restored: usize) {
+        let Some(logs) = self.paths.as_ref().map(|p| p.logs.clone()) else {
+            return;
+        };
+        let Some(report) = vyron_core::crash::pending(&logs) else {
+            return;
+        };
+        let report = vyron_core::crash::mark_read(&report);
+        self.open_path(report);
+        let t = self.strings();
+        let mut text = t.crash_reported.to_string();
+        if restored > 0 {
+            text.push(' ');
+            text.push_str(&fill(t.hot_exit_restored, &[&restored]));
+        }
+        self.say(Level::Warn, text);
     }
 
     /// A file just read: the text kept aside for it, if any, goes back.

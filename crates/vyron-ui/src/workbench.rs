@@ -212,6 +212,10 @@ pub struct Workbench {
     next_id: u64,
     pub(crate) untitled: usize,
     pub(crate) opening: HashSet<PathBuf>,
+    /// The documents with changes last kept aside (`hot_exit::signature`).
+    pub(crate) kept: u64,
+    /// Since when they differ from what was kept aside.
+    pub(crate) keep_since: Option<f64>,
     /// Texts kept aside at the last quit, waiting for their file to be read.
     pub(crate) unsaved: HashMap<PathBuf, crate::hot_exit::Backup>,
     /// The file being opened in a preview tab.
@@ -492,6 +496,8 @@ impl Workbench {
             next_id: 1,
             untitled: 0,
             unsaved: HashMap::new(),
+            kept: crate::hot_exit::signature(&[]),
+            keep_since: None,
             opening: HashSet::new(),
             preview_wanted: None,
             crumb_menu: None,
@@ -626,7 +632,8 @@ impl Workbench {
         for file in options.files {
             wb.open_path(file);
         }
-        wb.restore_unsaved();
+        let restored = wb.restore_unsaved();
+        wb.report_crash(restored);
         wb
     }
 
@@ -1666,6 +1673,9 @@ impl Workbench {
         } else if self.dirty_count() > 0 && !self.keep_unsaved() {
             self.confirm = Some(Confirm::Quit);
         } else {
+            if self.dirty_count() == 0 {
+                self.forget_unsaved();
+            }
             self.closing = true;
         }
     }
@@ -1698,7 +1708,10 @@ impl Workbench {
                     self.check_quit();
                 }
             }
-            (Confirm::Quit, Answer::DontSave) => self.closing = true,
+            (Confirm::Quit, Answer::DontSave) => {
+                self.forget_unsaved();
+                self.closing = true;
+            }
         }
         self.close_next();
     }
@@ -1709,6 +1722,7 @@ impl Workbench {
             && !self.docs.iter().any(|d| d.saving.is_some())
             && self.lsp.format_saves.is_empty()
         {
+            self.forget_unsaved();
             self.closing = true;
         }
     }
@@ -3087,6 +3101,7 @@ impl Workbench {
             }
         }
         self.auto_save(&ctx);
+        self.keep_unsaved_tick(&ctx);
         self.check_disk(&ctx);
         self.lsp_format_timeouts(&ctx);
         self.json_poll();
@@ -3147,6 +3162,9 @@ impl Workbench {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
                 self.confirm = Some(Confirm::Quit);
             } else {
+                if self.dirty_count() == 0 {
+                    self.forget_unsaved();
+                }
                 self.closing = true;
             }
         }

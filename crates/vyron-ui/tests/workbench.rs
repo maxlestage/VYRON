@@ -11976,3 +11976,83 @@ fn a_very_long_line_is_drawn_without_flooding_the_graphics_card() {
     assert_eq!(text.len(), len + 1);
     assert!(text.ends_with("399999,];0\n"));
 }
+
+#[test]
+fn unsaved_work_comes_back_after_a_crash() {
+    let config = temp("config");
+    let paths = Paths::under(&config, &config);
+    let kept = paths.state.with_file_name("unsaved.json");
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = temp("crash");
+    let notes = dir.join("notes.md");
+    std::fs::write(&notes, "# Notes\n").unwrap();
+    // Draws until the file kept aside is there (or gone), at most ten
+    // seconds: it is written in the background, a moment after the change.
+    let wait = |h: &mut Harness<'static, Workbench>, there: bool| {
+        let start = std::time::Instant::now();
+        while kept.exists() != there && start.elapsed() < std::time::Duration::from_secs(10) {
+            h.run_steps(10);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        kept.exists() == there
+    };
+
+    let mut h = harness(with_paths(), vec![]);
+    h.state_mut().open_path(notes.clone());
+    settle(&mut h);
+    h.event(Event::Text("draft ".into()));
+    h.run();
+    assert!(h.state().active_document().unwrap().is_dirty());
+    // Not at once: a moment after the change.
+    assert!(!kept.exists());
+    assert!(wait(&mut h, true), "the unsaved text is kept aside");
+    // VYRON stops on a panic, without quitting: the hook writes a report.
+    drop(h);
+    let report = vyron_core::crash::report("boom", "src/x.rs:1:1", "main", "0: main");
+    vyron_core::crash::write(&paths.logs, &report).unwrap();
+
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    let said = &h.state().message().expect("a message").text;
+    assert!(said.contains("internal error"), "{said}");
+    assert!(said.contains("1 document"), "{said}");
+    // The report is open, and read: it does not come back.
+    let open = h
+        .state()
+        .documents()
+        .iter()
+        .any(|d| d.title().ends_with(".read.txt") && d.buffer.text().contains("Message: boom"));
+    assert!(open);
+    assert_eq!(vyron_core::crash::pending(&paths.logs), None);
+    let doc = h
+        .state()
+        .documents()
+        .iter()
+        .find(|d| d.title() == "notes.md")
+        .map(|d| (d.buffer.text(), d.is_dirty()));
+    assert_eq!(doc, Some(("draft # Notes\n".to_string(), true)));
+    // The file on the disk was never touched.
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "# Notes\n");
+    // Saved: nothing is kept aside any more.
+    h.state_mut().open_path(notes.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(std::fs::read_to_string(&notes).unwrap(), "draft # Notes\n");
+    assert!(wait(&mut h, false), "nothing is left aside once saved");
+
+    // Changes thrown away when quitting do not come back.
+    h.event(Event::Text("more ".into()));
+    h.run();
+    assert!(wait(&mut h, true));
+    h.state_mut().change_settings(|s| s.files.hot_exit = false);
+    h.state_mut().quit();
+    h.run();
+    h.state_mut().answer(vyron_ui::Answer::DontSave);
+    h.run();
+    assert!(h.state().is_closing());
+    assert!(!kept.exists());
+}

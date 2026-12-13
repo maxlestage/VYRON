@@ -6,9 +6,11 @@
 //! - [`shortcut`]: keyboard shortcuts, parsed from text such as `Mod+Shift+P`;
 //! - [`i18n`]: the languages of the interface (French, English, Spanish);
 //! - [`language`]: the programming language of a file, from its name;
-//! - [`log`]: the log of the application, shown in the Output panel.
+//! - [`log`]: the log of the application, shown in the Output panel;
+//! - [`crash`]: the report written when VYRON panics.
 
 pub mod command;
+pub mod crash;
 pub mod emmet;
 pub mod i18n;
 pub mod json;
