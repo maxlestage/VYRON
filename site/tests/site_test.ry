@@ -1802,3 +1802,9 @@ test "the selection in a new file is in the news, in three languages"
   assert(client.get("/en/").body.contains("The selection in a new file") "English")
   assert(client.get("/es/").body.contains("La selección en un archivo nuevo") "Spanish")
 end
+
+test "copies gathered are in the news, in three languages"
+  assert(client.get("/").body.contains("Des copies rassemblées") "French")
+  assert(client.get("/en/").body.contains("Copies gathered") "English")
+  assert(client.get("/es/").body.contains("Copias reunidas") "Spanish")
+end

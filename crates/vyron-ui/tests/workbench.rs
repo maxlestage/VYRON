@@ -11893,3 +11893,42 @@ fn a_selection_goes_to_a_new_file_and_text_is_reversed() {
     h.run();
     assert_eq!(text(&h), "- a\n- b\n- c");
 }
+
+#[test]
+fn copies_are_gathered_one_after_the_other() {
+    let dir = temp("copy-append");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "Nora Petit\nLyon\nnora@example.com\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let last = |h: &Harness<'static, Workbench>| h.state().clipboard.items().next().cloned();
+    let caret = |h: &mut Harness<'static, Workbench>, at: usize| {
+        h.state_mut()
+            .active_document_mut()
+            .unwrap()
+            .buffer
+            .set_caret(at, false);
+    };
+    // The first line, then the third added to it.
+    caret(&mut h, 0);
+    h.state_mut().run(CommandId::CopyAppend);
+    h.run();
+    assert_eq!(last(&h).as_deref(), Some("Nora Petit\n"));
+    caret(&mut h, 17);
+    h.state_mut().run(CommandId::CopyAppend);
+    h.run();
+    assert_eq!(last(&h).as_deref(), Some("Nora Petit\nnora@example.com\n"));
+    // Cut: the line leaves the file and joins the copy.
+    caret(&mut h, 12);
+    h.state_mut().run(CommandId::CutAppend);
+    h.run();
+    assert_eq!(
+        last(&h).as_deref(),
+        Some("Nora Petit\nnora@example.com\nLyon\n")
+    );
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "Nora Petit\nnora@example.com\n"
+    );
+}

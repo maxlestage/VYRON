@@ -1031,6 +1031,38 @@ impl Workbench {
         }
     }
 
+    /// Adds the selection, or the line of the caret, to the end of the last
+    /// copy, on a line of its own, and puts the whole on the clipboard; with
+    /// `cut`, the text leaves the document. Pieces from all over the files
+    /// are gathered this way, to paste them at once.
+    pub(crate) fn copy_append(&mut self, cut: bool) {
+        let t = self.strings();
+        let before = self.clipboard.items().next().cloned();
+        let Some(d) = self.active_document_mut() else {
+            return;
+        };
+        let text = if cut && !d.buffer.is_read_only() {
+            d.buffer.cut()
+        } else {
+            d.buffer.copy()
+        };
+        if text.is_empty() {
+            return;
+        }
+        d.view.scroll_to_caret = true;
+        let joined = match before {
+            Some(b) if b.ends_with('\n') => format!("{b}{text}"),
+            Some(b) => format!("{b}\n{text}"),
+            None => text,
+        };
+        if let Some(ctx) = self.repaint.get() {
+            ctx.copy_text(joined.clone());
+        }
+        self.clipboard.push(&joined);
+        let lines = joined.lines().count();
+        self.say(Level::Info, fill(t.copy_appended, &[&lines]));
+    }
+
     /// A new tab holding the selected text, or the line of the caret, in
     /// the language of the document it comes from; with `cut`, the text
     /// leaves that document.
@@ -2215,6 +2247,8 @@ impl Workbench {
             CommandId::KeepMatchingLines => self.filter_lines(true),
             CommandId::DeleteMatchingLines => self.filter_lines(false),
             CommandId::ToggleQuotes => self.toggle_quotes(),
+            CommandId::CopyAppend => self.copy_append(false),
+            CommandId::CutAppend => self.copy_append(true),
             CommandId::PasteFromHistory => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Clipboard);

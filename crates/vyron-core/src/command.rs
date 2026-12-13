@@ -371,6 +371,10 @@ pub enum CommandId {
     DecrementNumber,
     /// Paste one of the last copies, chosen in a list.
     PasteFromHistory,
+    /// Adds the selection, or the line of the caret, to the end of the last copy, on a line of its own.
+    CopyAppend,
+    /// Cuts the selection, or the line of the caret, and adds it to the end of the last copy.
+    CutAppend,
     /// Copies the selection, or the line of the caret, with the colors of the
     /// theme: pasted in a document, a slide or a mail, the code keeps them.
     CopyWithColors,
@@ -833,7 +837,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 378] = [
+    pub const ALL: [CommandId; 380] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1006,6 +1010,8 @@ impl CommandId {
         CommandId::IncrementNumber,
         CommandId::DecrementNumber,
         CommandId::PasteFromHistory,
+        CommandId::CopyAppend,
+        CommandId::CutAppend,
         CommandId::CopyWithColors,
         CommandId::CopyAsMarkdown,
         CommandId::CopyRelativePath,
@@ -1404,6 +1410,8 @@ impl CommandId {
             CommandId::IncrementNumber => "edit.increment_number",
             CommandId::DecrementNumber => "edit.decrement_number",
             CommandId::PasteFromHistory => "edit.paste_from_history",
+            CommandId::CopyAppend => "edit.copy_append",
+            CommandId::CutAppend => "edit.cut_append",
             CommandId::CopyWithColors => "edit.copy_with_colors",
             CommandId::CopyAsMarkdown => "edit.copy_as_markdown",
             CommandId::CopyRelativePath => "edit.copy_relative_path",
