@@ -3191,6 +3191,55 @@ impl Buffer {
     /// Paragraphs already in that order are sorted the other way. Returns
     /// whether they moved.
     pub fn sort_paragraphs(&mut self) -> bool {
+        self.reorder_paragraphs(|paragraphs| {
+            let key = |p: &Vec<String>| p.join("\n");
+            let mut sorted = paragraphs.to_vec();
+            sorted.sort_by(|a, b| natural_order(&key(a), &key(b)));
+            if sorted == paragraphs {
+                sorted.sort_by(|a, b| natural_order(&key(b), &key(a)));
+            }
+            sorted
+        })
+    }
+
+    /// Puts the paragraphs of the selection, or of the whole text, the
+    /// other way round; the blank lines between them stay where they are.
+    /// Returns whether they moved.
+    pub fn reverse_paragraphs(&mut self) -> bool {
+        self.reorder_paragraphs(|paragraphs| paragraphs.iter().rev().cloned().collect())
+    }
+
+    /// Puts the paragraphs of the selection, or of the whole text, in a
+    /// random order drawn from `seed`, never the one they were in; the
+    /// blank lines between them stay where they are. Returns whether they
+    /// moved.
+    pub fn shuffle_paragraphs(&mut self, seed: u64) -> bool {
+        self.reorder_paragraphs(|paragraphs| {
+            let mut out = paragraphs.to_vec();
+            if paragraphs.iter().all(|p| *p == paragraphs[0]) {
+                return out;
+            }
+            let mut state = seed | 1;
+            while out == paragraphs {
+                // Fisher–Yates, drawn with xorshift.
+                for i in (1..out.len()).rev() {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    out.swap(i, (state % (i as u64 + 1)) as usize);
+                }
+            }
+            out
+        })
+    }
+
+    /// Writes the paragraphs of the selection, or of the whole text, in
+    /// the order `order` gives them; the blank lines between them stay
+    /// where they are. Returns whether they moved.
+    fn reorder_paragraphs(
+        &mut self,
+        order: impl FnOnce(&[Vec<String>]) -> Vec<Vec<String>>,
+    ) -> bool {
         if self.refuse() {
             return false;
         }
@@ -3213,17 +3262,12 @@ impl Buffer {
         if paragraphs.len() < 2 {
             return false;
         }
-        let key = |p: &Vec<String>| p.join("\n");
-        let mut sorted = paragraphs.clone();
-        sorted.sort_by(|a, b| natural_order(&key(a), &key(b)));
-        if sorted == paragraphs {
-            sorted.sort_by(|a, b| natural_order(&key(b), &key(a)));
-        }
-        if sorted == paragraphs {
+        let ordered = order(&paragraphs);
+        if ordered == paragraphs || ordered.len() != paragraphs.len() {
             return false;
         }
         self.extra.clear();
-        let mut next = sorted.into_iter();
+        let mut next = ordered.into_iter();
         let mut out = Vec::new();
         for (text, block) in blocks {
             if text {
@@ -4761,6 +4805,31 @@ mod tests {
         assert_eq!(b.text(), "écrit\nun test\n\nNora\nPetit\n\n\nfin");
         b.set_caret(b.position_at(2, 0), false);
         assert!(!b.swap_paragraph(true));
+    }
+
+    #[test]
+    fn paragraphs_are_reversed_and_shuffled() {
+        let mut b = Buffer::new("one\n\ntwo\nmore\n\n\nthree\n");
+        assert!(b.reverse_paragraphs());
+        assert_eq!(b.text(), "three\n\ntwo\nmore\n\n\none\n");
+        b.undo();
+        assert_eq!(b.text(), "one\n\ntwo\nmore\n\n\nthree\n");
+        // Shuffled: never as they were, the blank lines in place.
+        for seed in 1..20 {
+            let mut c = Buffer::new("one\n\ntwo\nmore\n\n\nthree\n");
+            assert!(c.shuffle_paragraphs(seed));
+            let text = c.text();
+            assert_ne!(text, "one\n\ntwo\nmore\n\n\nthree\n");
+            assert!(text.contains("two\nmore\n"), "a paragraph stays whole");
+            let blanks: Vec<bool> = text.lines().map(|l| l.is_empty()).collect();
+            assert_eq!(blanks.iter().filter(|b| **b).count(), 3);
+        }
+        // One paragraph, or the same ones: nothing to move.
+        let mut d = Buffer::new("one\ntwo\n");
+        assert!(!d.reverse_paragraphs());
+        assert!(!d.shuffle_paragraphs(7));
+        let mut e = Buffer::new("a\n\na\n");
+        assert!(!e.shuffle_paragraphs(7));
     }
 
     #[test]

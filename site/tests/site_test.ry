@@ -1754,3 +1754,9 @@ test "closed tabs kept between launches are in the news, in three languages"
   assert(client.get("/en/").body.contains("Closed tabs kept from one launch to the next") "English")
   assert(client.get("/es/").body.contains("Las pestañas cerradas se conservan de un inicio a otro") "Spanish")
 end
+
+test "tabs to the left closing is in the news, in three languages"
+  assert(client.get("/").body.contains("Les onglets à gauche se ferment aussi") "French")
+  assert(client.get("/en/").body.contains("Tabs to the left close too") "English")
+  assert(client.get("/es/").body.contains("Las pestañas a la izquierda también se cierran") "Spanish")
+end

@@ -11425,3 +11425,57 @@ fn the_closed_tabs_come_back_with_the_session_and_from_the_tab_menu() {
     h.run();
     h.get_by_label("No closed tab to reopen.");
 }
+
+#[test]
+fn tabs_to_the_left_close_and_paragraphs_are_reversed_or_shuffled() {
+    let dir = temp("close-left");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "Nora\n\nPetit\n\nnora@example.com\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    // a is pinned: it stays when the tabs left of c close, from c's menu.
+    h.state_mut().activate(0);
+    h.state_mut().run(CommandId::TogglePinTab);
+    h.run();
+    h.get_by_role_and_label(Role::Tab, "c.txt")
+        .click_secondary();
+    h.run();
+    h.get_by_label("Close Tabs to the Left").click();
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "c.txt", "d.txt"]);
+    // From the palette, from d: c goes too.
+    h.state_mut().activate(2);
+    h.state_mut().run(CommandId::CloseTabsToLeft);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "d.txt"]);
+    // From the first tab not pinned, nothing to close.
+    h.state_mut().activate(1);
+    h.state_mut().run(CommandId::CloseTabsToLeft);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "d.txt"]);
+
+    // The paragraphs of d the other way round, then back with an undo.
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    h.state_mut().run(CommandId::ReverseParagraphs);
+    h.run();
+    assert_eq!(text(&h), "nora@example.com\n\nPetit\n\nNora\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "Nora\n\nPetit\n\nnora@example.com\n");
+    // Shuffled: the same paragraphs, never in the same order.
+    h.state_mut().run(CommandId::ShuffleParagraphs);
+    h.run();
+    let shuffled = text(&h);
+    assert_ne!(shuffled, "Nora\n\nPetit\n\nnora@example.com\n");
+    let mut paragraphs: Vec<&str> = shuffled.split("\n\n").map(str::trim).collect();
+    paragraphs.sort();
+    assert_eq!(paragraphs, ["Nora", "Petit", "nora@example.com"]);
+}

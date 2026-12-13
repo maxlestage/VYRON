@@ -1441,6 +1441,7 @@ impl Workbench {
                 CommandId::CloseSavedTabs => !d.is_dirty(),
                 CommandId::CloseAllTabs => true,
                 CommandId::CloseTabsToRight => from.is_some_and(|f| *i > f),
+                CommandId::CloseTabsToLeft => from.is_some_and(|f| *i < f),
                 _ => false,
             })
             .map(|(_, d)| d.id)
@@ -1849,7 +1850,8 @@ impl Workbench {
             CommandId::CloseOtherTabs
             | CommandId::CloseSavedTabs
             | CommandId::CloseAllTabs
-            | CommandId::CloseTabsToRight => {
+            | CommandId::CloseTabsToRight
+            | CommandId::CloseTabsToLeft => {
                 let ids = self.tabs_to_close(command, active);
                 self.close_many(ids);
             }
@@ -2360,13 +2362,19 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
-            CommandId::SortParagraphs | CommandId::MergeParagraphs => {
+            CommandId::SortParagraphs
+            | CommandId::ReverseParagraphs
+            | CommandId::ShuffleParagraphs
+            | CommandId::MergeParagraphs => {
                 if let Some(d) = self.active_document_mut() {
-                    if command == CommandId::SortParagraphs {
-                        d.buffer.sort_paragraphs();
-                    } else {
-                        d.buffer.merge_paragraphs();
-                    }
+                    match command {
+                        CommandId::SortParagraphs => d.buffer.sort_paragraphs(),
+                        CommandId::ReverseParagraphs => d.buffer.reverse_paragraphs(),
+                        CommandId::ShuffleParagraphs => {
+                            d.buffer.shuffle_paragraphs(crate::snippets::random())
+                        }
+                        _ => d.buffer.merge_paragraphs(),
+                    };
                     d.view.scroll_to_caret = true;
                 }
             }

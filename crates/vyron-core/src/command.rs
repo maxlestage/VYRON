@@ -40,6 +40,8 @@ pub enum CommandId {
     CloseAllTabs,
     /// Closes the tabs to the right of the one shown; pinned tabs stay.
     CloseTabsToRight,
+    /// Closes the tabs left of the one shown, but the pinned ones.
+    CloseTabsToLeft,
     /// Pin the active tab at the left, out of reach of the closings of several
     /// tabs, or unpin it.
     TogglePinTab,
@@ -177,6 +179,10 @@ pub enum CommandId {
     DeleteParagraph,
     /// Sorts the paragraphs of the selection, or of the file; again, the other way.
     SortParagraphs,
+    /// Puts the paragraphs of the selection, or of the file, the other way round.
+    ReverseParagraphs,
+    /// Puts the paragraphs of the selection, or of the file, in a random order.
+    ShuffleParagraphs,
     /// Joins the paragraph of the caret with the next one.
     MergeParagraphs,
     /// Scrolls half a page up; the caret moves as much.
@@ -793,7 +799,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 358] = [
+    pub const ALL: [CommandId; 361] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -809,6 +815,7 @@ impl CommandId {
         CommandId::CloseSavedTabs,
         CommandId::CloseAllTabs,
         CommandId::CloseTabsToRight,
+        CommandId::CloseTabsToLeft,
         CommandId::TogglePinTab,
         CommandId::MoveTabLeft,
         CommandId::MoveTabRight,
@@ -877,6 +884,8 @@ impl CommandId {
         CommandId::DuplicateParagraph,
         CommandId::DeleteParagraph,
         CommandId::SortParagraphs,
+        CommandId::ReverseParagraphs,
+        CommandId::ShuffleParagraphs,
         CommandId::MergeParagraphs,
         CommandId::ScrollHalfPageUp,
         CommandId::ScrollHalfPageDown,
@@ -1187,6 +1196,7 @@ impl CommandId {
             CommandId::CloseSavedTabs => "file.close_saved_tabs",
             CommandId::CloseAllTabs => "file.close_all_tabs",
             CommandId::CloseTabsToRight => "file.close_tabs_to_right",
+            CommandId::CloseTabsToLeft => "file.close_tabs_to_left",
             CommandId::TogglePinTab => "file.toggle_pin_tab",
             CommandId::MoveTabLeft => "view.move_tab_left",
             CommandId::MoveTabRight => "view.move_tab_right",
@@ -1255,6 +1265,8 @@ impl CommandId {
             CommandId::DuplicateParagraph => "edit.duplicate_paragraph",
             CommandId::DeleteParagraph => "edit.delete_paragraph",
             CommandId::SortParagraphs => "edit.sort_paragraphs",
+            CommandId::ReverseParagraphs => "edit.reverse_paragraphs",
+            CommandId::ShuffleParagraphs => "edit.shuffle_paragraphs",
             CommandId::MergeParagraphs => "edit.merge_paragraphs",
             CommandId::ScrollHalfPageUp => "editor.scroll_half_page_up",
             CommandId::ScrollHalfPageDown => "editor.scroll_half_page_down",

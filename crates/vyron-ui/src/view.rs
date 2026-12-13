@@ -3394,6 +3394,11 @@ fn tab_menu(
         t.tab_close_right,
         TabAction::Many(CommandId::CloseTabsToRight),
     );
+    item(
+        ui,
+        t.command(CommandId::CloseTabsToLeft),
+        TabAction::Many(CommandId::CloseTabsToLeft),
+    );
     ui.separator();
     // Open a closed tab again, when there is one.
     ui.add_enabled_ui(closed, |ui| {
