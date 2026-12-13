@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 362],
+    pub commands: [&'static str; 364],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1050,6 +1050,10 @@ pub struct Strings {
     pub no_closed: &'static str,
     /// The button of the tabs closed, at the end of the row: how many.
     pub tabs_closed: &'static str,
+    /// The title of the closed tabs on the welcome screen.
+    pub welcome_closed: &'static str,
+    /// The button that forgets the closed tabs.
+    pub closed_forget: &'static str,
     /// The palette of the copies, with nothing copied yet.
     pub clipboard_empty: &'static str,
     /// How many lines a copy has.
@@ -5871,6 +5875,8 @@ pub static FR: Strings = Strings {
         "Aller au dernier onglet",
         "Rouvrir l'onglet fermé",
         "Rouvrir un onglet fermé…",
+        "Rouvrir tous les onglets fermés",
+        "Oublier les onglets fermés",
         "Fermer le dossier",
         "Quitter",
         "Annuler",
@@ -6746,6 +6752,8 @@ Les raccourcis de VYRON (palette, fichiers, panneaux) marchent toujours ; les au
     closed_hint: "Rechercher dans les onglets fermés",
     no_closed: "Aucun onglet fermé à rouvrir.",
     tabs_closed: "Onglets fermés : {} — cliquez pour en rouvrir un",
+    welcome_closed: "Onglets fermés",
+    closed_forget: "Oublier",
     clipboard_empty: "Rien n'a encore été copié dans VYRON : ce que vous copiez ou coupez s'ajoute ici (en mémoire seulement).",
     clipboard_lines: "{} lignes",
     clipboard_clear: "Effacer l'historique des copies",
@@ -9216,6 +9224,8 @@ pub static EN: Strings = Strings {
         "Go to Last Tab",
         "Reopen Closed Tab",
         "Reopen a Closed Tab…",
+        "Reopen All Closed Tabs",
+        "Forget Closed Tabs",
         "Close Folder",
         "Quit",
         "Undo",
@@ -10091,6 +10101,8 @@ The shortcuts of VYRON (palette, files, panels) still work; the other keys go to
     closed_hint: "Search the closed tabs",
     no_closed: "No closed tab to reopen.",
     tabs_closed: "Closed tabs: {} — click to reopen one",
+    welcome_closed: "Closed tabs",
+    closed_forget: "Forget",
     clipboard_empty: "Nothing was copied in VYRON yet: what you copy or cut is added here (in memory only).",
     clipboard_lines: "{} lines",
     clipboard_clear: "Clear the history of copies",
@@ -12561,6 +12573,8 @@ pub static ES: Strings = Strings {
         "Ir a la última pestaña",
         "Reabrir la pestaña cerrada",
         "Reabrir una pestaña cerrada…",
+        "Reabrir todas las pestañas cerradas",
+        "Olvidar las pestañas cerradas",
         "Cerrar carpeta",
         "Salir",
         "Deshacer",
@@ -13436,6 +13450,8 @@ Los atajos de VYRON (paleta, archivos, paneles) siguen funcionando; las demás t
     closed_hint: "Busca en las pestañas cerradas",
     no_closed: "Ninguna pestaña cerrada que reabrir.",
     tabs_closed: "Pestañas cerradas: {} — haz clic para reabrir una",
+    welcome_closed: "Pestañas cerradas",
+    closed_forget: "Olvidar",
     clipboard_empty: "Todavía no se ha copiado nada en VYRON: lo que copias o cortas se añade aquí (solo en memoria).",
     clipboard_lines: "{} líneas",
     clipboard_clear: "Borrar el historial de copias",

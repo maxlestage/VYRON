@@ -1348,6 +1348,26 @@ impl Workbench {
         }
     }
 
+    /// Opens again every tab closed that is still there, each in its
+    /// place: the last one closed first, as many undos would.
+    pub fn reopen_all_closed(&mut self) {
+        let mut tabs: Vec<ClosedTab> = Vec::new();
+        while let Some(tab) = self.closed.pop() {
+            if self.can_reopen(&tab) && !tabs.iter().any(|t| t.path == tab.path) {
+                tabs.push(tab);
+            }
+        }
+        if !tabs.is_empty() {
+            self.reopen(tabs);
+        }
+    }
+
+    /// Forgets the tabs closed: none to open again.
+    pub fn forget_closed(&mut self) {
+        self.closed.clear();
+        self.remember_session();
+    }
+
     /// The tabs closed that can be opened again, the last one first.
     pub fn closed_tabs(&self) -> Vec<&ClosedTab> {
         self.closed
@@ -1899,6 +1919,8 @@ impl Workbench {
                 }
             }
             CommandId::ReopenClosedTab => self.reopen_closed(),
+            CommandId::ReopenAllClosedTabs => self.reopen_all_closed(),
+            CommandId::ForgetClosedTabs => self.forget_closed(),
             CommandId::ReopenClosedTabFrom => self.open_palette(crate::palette::Mode::Closed),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::Quit => self.quit(),

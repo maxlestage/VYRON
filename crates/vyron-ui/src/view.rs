@@ -361,6 +361,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::CloseSavedTabs,
             CommandId::CloseAllTabs,
             CommandId::ReopenClosedTab,
+            CommandId::ReopenAllClosedTabs,
             CommandId::CloseFolder,
         ] {
             item(ui, wb, t, c);
@@ -3432,7 +3433,11 @@ fn tab_menu(
     ui.separator();
     // Open a closed tab again, when there is one.
     ui.add_enabled_ui(closed, |ui| {
-        for c in [CommandId::ReopenClosedTab, CommandId::ReopenClosedTabFrom] {
+        for c in [
+            CommandId::ReopenClosedTab,
+            CommandId::ReopenClosedTabFrom,
+            CommandId::ReopenAllClosedTabs,
+        ] {
             item(ui, t.command(c), TabAction::Run(c));
         }
     });
@@ -3768,12 +3773,14 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     ui.add_space(14.0);
                     if width > 620.0 {
                         ui.columns(2, |cols| {
+                            closed_card(wb, &mut cols[0], t, colors);
                             recent_card(wb, &mut cols[0], t, colors);
                             themes_card(wb, &mut cols[1], t, colors);
                             cols[1].add_space(12.0);
                             tips(wb, &mut cols[1], t, colors);
                         });
                     } else {
+                        closed_card(wb, ui, t, colors);
                         recent_card(wb, ui, t, colors);
                         ui.add_space(12.0);
                         themes_card(wb, ui, t, colors);
@@ -3922,6 +3929,100 @@ fn recent_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui.add_space(6.0);
         recent_list(wb, ui, t, colors);
     });
+}
+
+/// The tabs closed, when there are some: the last ones, to open one again
+/// where it was, all of them, or to forget them.
+fn closed_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let closed: Vec<PathBuf> = wb
+        .closed_tabs()
+        .into_iter()
+        .map(|c| c.path.clone())
+        .collect();
+    if closed.is_empty() {
+        return;
+    }
+    card(colors).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            section_title(ui, t.welcome_closed, colors);
+            ui.label(
+                RichText::new(closed.len().to_string())
+                    .size(11.0)
+                    .color(colors.text_muted),
+            );
+        });
+        ui.add_space(6.0);
+        for path in closed.iter().take(6) {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let parent = path
+                .parent()
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            let (rect, r) =
+                ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
+            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
+            let painter = ui.painter();
+            if r.hovered() {
+                painter.rect_filled(rect, 8.0, mix(colors.surface, colors.text, 0.05));
+            }
+            painter.text(
+                rect.left_center() + vec2(12.0, 0.0),
+                Align2::LEFT_CENTER,
+                icons::HISTORY,
+                FontId::proportional(14.0),
+                colors.info,
+            );
+            let name_w = painter
+                .text(
+                    rect.left_center() + vec2(36.0, 0.0),
+                    Align2::LEFT_CENTER,
+                    &name,
+                    FontId::proportional(13.0),
+                    colors.text,
+                )
+                .width();
+            let clip = Rect::from_min_max(
+                rect.left_top() + vec2(36.0, 0.0),
+                rect.right_bottom() - vec2(6.0, 0.0),
+            );
+            painter.with_clip_rect(clip).text(
+                rect.left_center() + vec2(46.0 + name_w, 0.0),
+                Align2::LEFT_CENTER,
+                &parent,
+                FontId::proportional(11.0),
+                colors.text_muted,
+            );
+            let r = r
+                .on_hover_text(path.display().to_string())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if r.clicked() {
+                wb.reopen_closed_file(path);
+            }
+        }
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let all = CommandId::ReopenAllClosedTabs;
+            let mut button = ui.button(format!("{}  {}", icons::HISTORY, t.command(all)));
+            if let Some(keys) = wb.keymap.label(all) {
+                button = button.on_hover_text(keys);
+            }
+            if button.clicked() {
+                wb.queue.push(all);
+            }
+            if ui
+                .button(t.closed_forget)
+                .on_hover_text(t.command(CommandId::ForgetClosedTabs))
+                .clicked()
+            {
+                wb.queue.push(CommandId::ForgetClosedTabs);
+            }
+        });
+    });
+    ui.add_space(12.0);
 }
 
 /// The themes, to choose one at first sight.

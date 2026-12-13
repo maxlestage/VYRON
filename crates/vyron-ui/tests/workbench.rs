@@ -1033,15 +1033,16 @@ fn open_recent_lists_the_files_too_and_forgets_them_when_asked() {
     h.run();
     h.state_mut().run(CommandId::OpenRecent);
     h.run();
-    // In the palette, right of the explorer, which names them too.
+    // In the palette, right of the explorer, which names them too, and above
+    // the closed tabs of the welcome screen.
     let in_palette = |h: &Harness<'static, Workbench>, name: &str| {
         h.query_all_by_role_and_label(Role::Button, name)
-            .filter(|n| n.rect().left() > 300.0)
+            .filter(|n| n.rect().left() > 300.0 && n.rect().top() < 300.0)
             .count()
     };
     assert_eq!(in_palette(&h, "lib.rs"), 1);
     h.query_all_by_role_and_label(Role::Button, "main.rs")
-        .find(|n| n.rect().left() > 300.0)
+        .find(|n| n.rect().left() > 300.0 && n.rect().top() < 300.0)
         .expect("main.rs in the palette")
         .click();
     settle(&mut h);
@@ -11529,4 +11530,66 @@ fn the_closed_tabs_are_counted_at_the_end_of_the_row_and_paragraphs_sorted_by_le
     h.state_mut().run(CommandId::SortParagraphsByLength);
     h.run();
     assert_eq!(text(&h), "nora@example.com\n\nNora Petit\n\nNora\n");
+}
+
+#[test]
+fn the_closed_tabs_wait_on_the_welcome_screen_to_come_back_all_or_be_forgotten() {
+    let dir = temp("closed-welcome");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "Nora Petit\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let titles = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.state().documents().iter().map(|d| d.title()).collect()
+    };
+    // Nothing closed yet: no list on the welcome screen.
+    assert!(
+        h.query_by_label_contains("Reopen All Closed Tabs")
+            .is_none()
+    );
+    // Closed one by one: all three wait on the welcome screen.
+    for _ in 0..3 {
+        h.state_mut().activate(0);
+        h.state_mut().run(CommandId::CloseTab);
+        settle(&mut h);
+    }
+    assert!(titles(&h).is_empty());
+    h.get_by_label("CLOSED TABS");
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        h.get_by_role_and_label(Role::Button, name);
+    }
+    // All of them come back, each in its place.
+    h.get_by_label_contains("Reopen All Closed Tabs").click();
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "b.txt", "c.txt"]);
+    assert!(h.state().closed_tabs().is_empty());
+
+    // Closed together, one is picked from the welcome screen.
+    h.state_mut().run(CommandId::CloseAllTabs);
+    settle(&mut h);
+    assert!(titles(&h).is_empty());
+    h.get_by_role_and_label(Role::Button, "b.txt").click();
+    settle(&mut h);
+    assert_eq!(titles(&h), ["b.txt"]);
+    assert_eq!(h.state().closed_tabs().len(), 2);
+    // From the palette too, then the list is forgotten from the screen.
+    // c goes back to the place it closed at, the first one, then a; b came
+    // back before them.
+    h.state_mut().run(CommandId::ReopenAllClosedTabs);
+    settle(&mut h);
+    assert_eq!(titles(&h), ["a.txt", "c.txt", "b.txt"]);
+    h.state_mut().run(CommandId::CloseAllTabs);
+    settle(&mut h);
+    h.get_by_role_and_label(Role::Button, "Forget").click();
+    settle(&mut h);
+    assert!(h.state().closed_tabs().is_empty());
+    assert!(h.query_by_label("CLOSED TABS").is_none());
+    h.state_mut().run(CommandId::ReopenClosedTab);
+    settle(&mut h);
+    assert!(titles(&h).is_empty());
 }

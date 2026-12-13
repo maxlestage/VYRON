@@ -1766,3 +1766,9 @@ test "closed tabs counted are in the news, in three languages"
   assert(client.get("/en/").body.contains("Closed tabs counted") "English")
   assert(client.get("/es/").body.contains("Las pestañas cerradas contadas") "Spanish")
 end
+
+test "closed tabs on the welcome screen are in the news, in three languages"
+  assert(client.get("/").body.contains("onglets fermés à") "French")
+  assert(client.get("/en/").body.contains("Closed tabs on the welcome screen") "English")
+  assert(client.get("/es/").body.contains("Las pestañas cerradas en la bienvenida") "Spanish")
+end

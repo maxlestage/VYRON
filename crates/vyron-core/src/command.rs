@@ -71,6 +71,10 @@ pub enum CommandId {
     ReopenClosedTab,
     /// Lists the tabs closed, to open one of them again where it was.
     ReopenClosedTabFrom,
+    /// Opens again every tab closed, each in its place.
+    ReopenAllClosedTabs,
+    /// Empties the list of the tabs closed.
+    ForgetClosedTabs,
     /// Close the project folder.
     CloseFolder,
     /// Leave VYRON.
@@ -801,7 +805,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 362] = [
+    pub const ALL: [CommandId; 364] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -832,6 +836,8 @@ impl CommandId {
         CommandId::GoToLastTab,
         CommandId::ReopenClosedTab,
         CommandId::ReopenClosedTabFrom,
+        CommandId::ReopenAllClosedTabs,
+        CommandId::ForgetClosedTabs,
         CommandId::CloseFolder,
         CommandId::Quit,
         CommandId::Undo,
@@ -1214,6 +1220,8 @@ impl CommandId {
             CommandId::GoToLastTab => "view.go_to_last_tab",
             CommandId::ReopenClosedTab => "file.reopen_closed_tab",
             CommandId::ReopenClosedTabFrom => "file.reopen_closed_tab_from",
+            CommandId::ReopenAllClosedTabs => "file.reopen_all_closed_tabs",
+            CommandId::ForgetClosedTabs => "file.forget_closed_tabs",
             CommandId::CloseFolder => "file.close_folder",
             CommandId::Quit => "app.quit",
             CommandId::Undo => "edit.undo",
