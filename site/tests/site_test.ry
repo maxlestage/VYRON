@@ -402,7 +402,7 @@ end
 test "every card of what is new leads to a place that exists on its page"
   ["fr" "en" "es"].each { |l|
     nouveautes = contenu.contenu(l).nouveautes
-    nouveautes.map { |n| n.chemin }.uniq.each { |chemin|
+    nouveautes.map { |n| n.chemin }.unique.each { |chemin|
       page = client.get(textes.lien(l chemin)).body
       nouveautes.filter { |n| n.chemin == chemin }.each { |n|
         assert(page.contains("id=\"{n.ancre}\"") "the place {n.ancre} on {n.chemin}")
