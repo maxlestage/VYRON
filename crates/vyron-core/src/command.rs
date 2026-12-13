@@ -173,6 +173,10 @@ pub enum CommandId {
     DuplicateParagraph,
     /// Deletes the paragraph of the caret and the blank lines after it.
     DeleteParagraph,
+    /// Sorts the paragraphs of the selection, or of the file; again, the other way.
+    SortParagraphs,
+    /// Joins the paragraph of the caret with the next one.
+    MergeParagraphs,
     /// Scrolls half a page up; the caret moves as much.
     ScrollHalfPageUp,
     /// Scrolls half a page down; the caret moves as much.
@@ -787,7 +791,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 355] = [
+    pub const ALL: [CommandId; 357] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -869,6 +873,8 @@ impl CommandId {
         CommandId::MoveParagraphDown,
         CommandId::DuplicateParagraph,
         CommandId::DeleteParagraph,
+        CommandId::SortParagraphs,
+        CommandId::MergeParagraphs,
         CommandId::ScrollHalfPageUp,
         CommandId::ScrollHalfPageDown,
         CommandId::ColumnSelectLeft,
@@ -1244,6 +1250,8 @@ impl CommandId {
             CommandId::MoveParagraphDown => "edit.move_paragraph_down",
             CommandId::DuplicateParagraph => "edit.duplicate_paragraph",
             CommandId::DeleteParagraph => "edit.delete_paragraph",
+            CommandId::SortParagraphs => "edit.sort_paragraphs",
+            CommandId::MergeParagraphs => "edit.merge_paragraphs",
             CommandId::ScrollHalfPageUp => "editor.scroll_half_page_up",
             CommandId::ScrollHalfPageDown => "editor.scroll_half_page_down",
             CommandId::ColumnSelectLeft => "edit.column_select_left",

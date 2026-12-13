@@ -3186,6 +3186,84 @@ impl Buffer {
         true
     }
 
+    /// Sorts the paragraphs of the selection, or of the whole text, by
+    /// their text; the blank lines between them stay where they are.
+    /// Paragraphs already in that order are sorted the other way. Returns
+    /// whether they moved.
+    pub fn sort_paragraphs(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let (first, last) = self.lines_to_rework();
+        let lines: Vec<String> = (first..=last).map(|l| self.rope.line(l)).collect();
+        // The paragraphs, and the blank lines as they come, in turn.
+        let mut blocks: Vec<(bool, Vec<String>)> = Vec::new();
+        for l in lines {
+            let text = !l.trim().is_empty();
+            match blocks.last_mut() {
+                Some((t, b)) if *t == text => b.push(l),
+                _ => blocks.push((text, vec![l])),
+            }
+        }
+        let paragraphs: Vec<Vec<String>> = blocks
+            .iter()
+            .filter(|(t, _)| *t)
+            .map(|(_, b)| b.clone())
+            .collect();
+        if paragraphs.len() < 2 {
+            return false;
+        }
+        let key = |p: &Vec<String>| p.join("\n");
+        let mut sorted = paragraphs.clone();
+        sorted.sort_by(|a, b| natural_order(&key(a), &key(b)));
+        if sorted == paragraphs {
+            sorted.sort_by(|a, b| natural_order(&key(b), &key(a)));
+        }
+        if sorted == paragraphs {
+            return false;
+        }
+        self.extra.clear();
+        let mut next = sorted.into_iter();
+        let mut out = Vec::new();
+        for (text, block) in blocks {
+            if text {
+                out.extend(next.next().unwrap_or_default());
+            } else {
+                out.extend(block);
+            }
+        }
+        self.rewrite_and_select(first, last, &out);
+        true
+    }
+
+    /// Joins the paragraph of the caret with the next one: the blank lines
+    /// between them go. False when there is no paragraph below.
+    pub fn merge_paragraphs(&mut self) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let (line, _) = self.caret_position();
+        let Some((_, last)) = self.paragraph_at(line) else {
+            return false;
+        };
+        let lines = self.rope.len_lines();
+        let Some((next, _)) = (last + 1 < lines)
+            .then(|| self.paragraph_near(last + 1, true))
+            .flatten()
+        else {
+            return false;
+        };
+        self.extra.clear();
+        let s = self.selection;
+        let start = self.next_line_start(last);
+        let end = self.rope.line_to_char(next);
+        self.remember(Kind::Other);
+        self.rope.remove(start, end);
+        self.selection = s;
+        self.preferred_column = None;
+        true
+    }
+
     /// Swaps the paragraph of the caret with the one above or below; the
     /// blank lines between them stay where they are, the caret goes with its
     /// paragraph. False when there is no paragraph there to swap with.
@@ -4683,6 +4761,38 @@ mod tests {
         assert_eq!(b.text(), "écrit\nun test\n\nNora\nPetit\n\n\nfin");
         b.set_caret(b.position_at(2, 0), false);
         assert!(!b.swap_paragraph(true));
+    }
+
+    #[test]
+    fn paragraphs_are_sorted_and_merged() {
+        let mut b = Buffer::new("pear\nnut\n\napple\n\n\nfig\n");
+        assert!(b.sort_paragraphs());
+        assert_eq!(b.text(), "apple\n\nfig\n\n\npear\nnut\n");
+        // Already in order: the other way.
+        b.set_caret(0, false);
+        assert!(b.sort_paragraphs());
+        assert_eq!(b.text(), "pear\nnut\n\nfig\n\n\napple\n");
+        // Only the selected paragraphs.
+        let start = b.text().find("fig").unwrap();
+        b.set_caret(start, false);
+        b.set_caret(b.text().len(), true);
+        assert!(b.sort_paragraphs());
+        assert_eq!(b.text(), "pear\nnut\n\napple\n\n\nfig\n");
+
+        // Merged with the next paragraph, the caret where it was.
+        b.set_caret(1, false);
+        assert!(b.merge_paragraphs());
+        assert_eq!(b.text(), "pear\nnut\napple\n\n\nfig\n");
+        assert_eq!(b.caret_position(), (0, 1));
+        assert!(b.merge_paragraphs());
+        assert_eq!(b.text(), "pear\nnut\napple\nfig\n");
+        // Nothing below, nothing on a blank line.
+        assert!(!b.merge_paragraphs());
+        let mut c = Buffer::new("a\n\nb");
+        c.set_caret(2, false);
+        assert!(!c.merge_paragraphs());
+        assert!(c.sort_paragraphs());
+        assert_eq!(c.text(), "b\n\na");
     }
 
     #[test]

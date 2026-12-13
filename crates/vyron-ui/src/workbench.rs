@@ -337,8 +337,11 @@ pub struct Workbench {
     closing_after_save: HashSet<u64>,
     /// Tabs to close one after the other, asking about their changes.
     close_queue: std::collections::VecDeque<u64>,
-    /// The files of the tabs closed, the last one last, with their caret.
-    closed: Vec<(PathBuf, usize, usize)>,
+    /// The files of the tabs closed, the last one last, with their caret,
+    /// their place in the row and whether they were pinned.
+    closed: Vec<(PathBuf, usize, usize, usize, bool)>,
+    /// The file being opened again, with the place and the pin of its tab.
+    reopen_place: Option<(PathBuf, usize, bool)>,
     quit_after_save: bool,
     pub(crate) closing: bool,
     close_sent: bool,
@@ -540,6 +543,7 @@ impl Workbench {
             closing_after_save: HashSet::new(),
             close_queue: Default::default(),
             closed: Vec::new(),
+            reopen_place: None,
             quit_after_save: false,
             closing: false,
             close_sent: false,
@@ -1292,11 +1296,29 @@ impl Workbench {
 
     /// Opens again the last file closed that is not open, and still there.
     pub fn reopen_closed(&mut self) {
-        while let Some((path, line, column)) = self.closed.pop() {
+        while let Some((path, line, column, place, pinned)) = self.closed.pop() {
             if path.is_file() && !self.docs.iter().any(|d| d.is_file(&path)) {
+                self.reopen_place = Some((path.clone(), place, pinned));
                 self.open_at(path, line, column);
                 return;
             }
+        }
+    }
+
+    /// Puts a tab opened again where it was, pinned if it was.
+    fn back_in_place(&mut self, id: u64, path: &Path) {
+        let Some((wanted, place, pinned)) = self.reopen_place.take() else {
+            return;
+        };
+        if wanted != path {
+            self.reopen_place = Some((wanted, place, pinned));
+            return;
+        }
+        if pinned && let Some(i) = self.index_of(id) {
+            self.toggle_pin(i);
+        }
+        if let Some(i) = self.index_of(id) {
+            self.move_tab(i, place.min(self.docs.len() - 1));
         }
     }
 
@@ -1335,7 +1357,7 @@ impl Workbench {
         if let Some(path) = doc.path {
             let (line, column) = doc.buffer.caret_position();
             self.closed.retain(|(p, ..)| *p != path);
-            self.closed.push((path, line, column));
+            self.closed.push((path, line, column, index, doc.pinned));
             if self.closed.len() > 30 {
                 self.closed.remove(0);
             }
@@ -1490,6 +1512,9 @@ impl Workbench {
                 self.opening.remove(&path);
                 if result.is_err() {
                     self.restored(None);
+                    if self.reopen_place.as_ref().is_some_and(|(p, ..)| *p == path) {
+                        self.reopen_place = None;
+                    }
                 }
                 let name = path.display().to_string();
                 match result {
@@ -1508,6 +1533,7 @@ impl Workbench {
                             self.became_preview(self.docs.len() - 1);
                         }
                         self.stamp(id, &path);
+                        self.back_in_place(id, &path);
                         if let Some(i) = self.index_of(id) {
                             self.activate(i);
                         }
@@ -2218,6 +2244,16 @@ impl Workbench {
                         d.buffer.duplicate_paragraph();
                     } else {
                         d.buffer.delete_paragraph();
+                    }
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::SortParagraphs | CommandId::MergeParagraphs => {
+                if let Some(d) = self.active_document_mut() {
+                    if command == CommandId::SortParagraphs {
+                        d.buffer.sort_paragraphs();
+                    } else {
+                        d.buffer.merge_paragraphs();
                     }
                     d.view.scroll_to_caret = true;
                 }

@@ -11210,3 +11210,67 @@ fn a_tab_is_reached_by_its_number_and_a_paragraph_duplicated_or_deleted() {
     h.run();
     assert_eq!(text(&h), "Nora Petit\nrelit.\n\nFin.\n");
 }
+
+#[test]
+fn a_closed_tab_comes_back_in_its_place_and_paragraphs_are_sorted_or_merged() {
+    let dir = temp("reopen-place");
+    let mut h = harness(Options::default(), vec![]);
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        let file = dir.join(name);
+        std::fs::write(&file, "pear\nnut\n\napple\n\nfig\n").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let i = h.state().documents().len() - 1;
+        h.state_mut().keep_tab(i);
+    }
+    let names = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state()
+            .documents()
+            .iter()
+            .map(|d| format!("{}{}", d.title(), if d.pinned { "*" } else { "" }))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    // The third tab closed comes back third, not last.
+    h.state_mut().activate(2);
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    assert_eq!(names(&h), "a.txt b.txt d.txt");
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::T);
+    settle(&mut h);
+    assert_eq!(names(&h), "a.txt b.txt c.txt d.txt");
+    assert_eq!(h.state().active_document().unwrap().title(), "c.txt");
+    // A pinned tab comes back pinned.
+    h.state_mut().run(CommandId::TogglePinTab);
+    h.run();
+    assert_eq!(names(&h), "c.txt* a.txt b.txt d.txt");
+    h.state_mut().run(CommandId::CloseTab);
+    settle(&mut h);
+    h.state_mut().activate(2);
+    h.state_mut().run(CommandId::ReopenClosedTab);
+    settle(&mut h);
+    assert_eq!(names(&h), "c.txt* a.txt b.txt d.txt");
+
+    // From the palette: the paragraphs of the file are sorted, then the
+    // other way; the caret's paragraph joins the next one.
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    h.state_mut().activate(1);
+    h.state_mut().run(CommandId::SortParagraphs);
+    h.run();
+    assert_eq!(text(&h), "apple\n\nfig\n\npear\nnut\n");
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(0, false);
+    h.state_mut().run(CommandId::SortParagraphs);
+    h.run();
+    assert_eq!(text(&h), "pear\nnut\n\nfig\n\napple\n");
+    let d = h.state_mut().active_document_mut().unwrap();
+    d.buffer.set_caret(1, false);
+    h.state_mut().run(CommandId::MergeParagraphs);
+    h.run();
+    assert_eq!(text(&h), "pear\nnut\nfig\n\napple\n");
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert_eq!(text(&h), "pear\nnut\n\nfig\n\napple\n");
+}

@@ -1736,3 +1736,9 @@ test "a tab by its number is in the news, in three languages"
   assert(client.get("/en/").body.contains("A tab by its number") "English")
   assert(client.get("/es/").body.contains("Una pestaña por su número") "Spanish")
 end
+
+test "a closed tab back in its place is in the news, in three languages"
+  assert(client.get("/").body.contains("Un onglet fermé revient à sa place") "French")
+  assert(client.get("/en/").body.contains("A closed tab back in its place") "English")
+  assert(client.get("/es/").body.contains("Una pestaña cerrada vuelve a su lugar") "Spanish")
+end
