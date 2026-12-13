@@ -3060,6 +3060,130 @@ impl Buffer {
         });
     }
 
+    /// The lines of the paragraph at `line`, the run of lines that are not
+    /// blank around it; none on a blank line.
+    fn paragraph_at(&self, line: usize) -> Option<(usize, usize)> {
+        let blank = |l: usize| self.rope.line(l).trim().is_empty();
+        if blank(line) {
+            return None;
+        }
+        let (mut first, mut last) = (line, line);
+        while first > 0 && !blank(first - 1) {
+            first -= 1;
+        }
+        while last + 1 < self.rope.len_lines() && !blank(last + 1) {
+            last += 1;
+        }
+        Some((first, last))
+    }
+
+    /// The first paragraph met from `line`, going down or up.
+    fn paragraph_near(&self, line: usize, down: bool) -> Option<(usize, usize)> {
+        let mut l = line;
+        loop {
+            if let Some(p) = self.paragraph_at(l) {
+                return Some(p);
+            }
+            if down {
+                l += 1;
+                if l >= self.rope.len_lines() {
+                    return None;
+                }
+            } else {
+                l = l.checked_sub(1)?;
+            }
+        }
+    }
+
+    /// Selects the paragraph of each caret, its line break included; on a
+    /// blank line, the paragraph below (or above, at the end). Once a
+    /// paragraph is selected, the next one joins the selection.
+    pub fn select_paragraph(&mut self) {
+        self.each_move(|b| {
+            let s = b.selection;
+            let (line, column) = b.position_of(s.head);
+            if s.head > s.anchor && column == 0 {
+                if let Some((_, last)) = b.paragraph_near(line, true) {
+                    let end = b.next_line_start(last);
+                    b.set_caret(end, true);
+                }
+                return;
+            }
+            let near = b
+                .paragraph_near(line, true)
+                .or_else(|| b.paragraph_near(line, false));
+            if let Some((first, last)) = near {
+                let (start, end) = (b.rope.line_to_char(first), b.next_line_start(last));
+                b.set_caret(start, false);
+                b.set_caret(end, true);
+            }
+        });
+    }
+
+    /// Swaps the paragraph of the caret with the one above or below; the
+    /// blank lines between them stay where they are, the caret goes with its
+    /// paragraph. False when there is no paragraph there to swap with.
+    pub fn swap_paragraph(&mut self, up: bool) -> bool {
+        if self.refuse() {
+            return false;
+        }
+        let (line, _) = self.caret_position();
+        let Some((first, last)) = self.paragraph_at(line) else {
+            return false;
+        };
+        let other = if up {
+            first
+                .checked_sub(1)
+                .and_then(|l| self.paragraph_near(l, false))
+        } else if last + 1 < self.rope.len_lines() {
+            self.paragraph_near(last + 1, true)
+        } else {
+            None
+        };
+        let Some((o_first, o_last)) = other else {
+            return false;
+        };
+        self.extra.clear();
+        let lines = |a: usize, b: usize| (a..=b).map(|l| self.rope.line(l)).collect::<Vec<_>>();
+        let (from, to, top, gap, bottom) = if up {
+            (
+                o_first,
+                last,
+                (first, last),
+                (o_last + 1, first - 1),
+                (o_first, o_last),
+            )
+        } else {
+            (
+                first,
+                o_last,
+                (o_first, o_last),
+                (last + 1, o_first - 1),
+                (first, last),
+            )
+        };
+        let mut out = lines(top.0, top.1);
+        out.extend(lines(gap.0, gap.1));
+        out.extend(lines(bottom.0, bottom.1));
+        // Where the caret's paragraph starts once swapped.
+        let start = if up {
+            o_first
+        } else {
+            first + (o_last - o_first + 1) + (gap.1 + 1 - gap.0)
+        };
+        let s = self.selection;
+        let at = |p: (usize, usize)| {
+            if (first..=last).contains(&p.0) {
+                (start + p.0 - first, p.1)
+            } else {
+                p
+            }
+        };
+        let (a, h) = (at(self.position_of(s.anchor)), at(self.position_of(s.head)));
+        self.rewrite_lines(from, to, &out, a, h);
+        true
+    }
+
     fn paragraph_edge(&self, at: usize, forward: bool) -> usize {
         let blank = |l: usize| self.rope.line(l).trim().is_empty();
         let mut l = self.rope.char_to_line(at);
@@ -4457,5 +4581,41 @@ mod tests {
         // Shift: the selection grows to the paragraph's end, every caret.
         b.move_paragraph(true, true);
         assert_eq!(b.selection().range(), 0..11);
+    }
+
+    #[test]
+    fn a_paragraph_is_selected_and_swapped_with_its_neighbour() {
+        let text = "Nora\nPetit\n\nécrit\nun test\n\n\nfin";
+        let mut b = Buffer::new(text);
+        b.set_caret(b.position_at(4, 2), false);
+        b.select_paragraph();
+        assert_eq!(b.selected_text(), "écrit\nun test\n");
+        // Again: the next paragraph joins, blank lines in between.
+        b.select_paragraph();
+        assert_eq!(b.selected_text(), "écrit\nun test\n\n\nfin");
+        // On a blank line: the paragraph below.
+        b.set_caret(b.position_at(2, 0), false);
+        b.select_paragraph();
+        assert_eq!(b.selected_text(), "écrit\nun test\n");
+
+        // Up: the caret's paragraph and the one above trade places, the
+        // caret with its own; the blank line stays between them.
+        b.set_caret(b.position_at(4, 2), false);
+        assert!(b.swap_paragraph(true));
+        assert_eq!(b.text(), "écrit\nun test\n\nNora\nPetit\n\n\nfin");
+        assert_eq!(b.caret_position(), (1, 2));
+        assert!(!b.swap_paragraph(true));
+        // Down, past two blank lines, to the very end.
+        assert!(b.swap_paragraph(false));
+        assert!(b.swap_paragraph(false));
+        assert_eq!(b.text(), "Nora\nPetit\n\nfin\n\n\nécrit\nun test");
+        assert_eq!(b.caret_position(), (7, 2));
+        assert!(!b.swap_paragraph(false));
+        // One step each: undone in two.
+        b.undo();
+        b.undo();
+        assert_eq!(b.text(), "écrit\nun test\n\nNora\nPetit\n\n\nfin");
+        b.set_caret(b.position_at(2, 0), false);
+        assert!(!b.swap_paragraph(true));
     }
 }

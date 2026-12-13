@@ -534,6 +534,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             CommandId::SelectAllOccurrences,
             CommandId::ExpandSelection,
             CommandId::ShrinkSelection,
+            CommandId::SelectParagraph,
             CommandId::AddCaretAbove,
             CommandId::AddCaretBelow,
             CommandId::CaretsAtLineEnds,

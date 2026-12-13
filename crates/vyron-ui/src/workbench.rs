@@ -2164,6 +2164,19 @@ impl Workbench {
                     d.view.scroll_to_caret = true;
                 }
             }
+            CommandId::MoveParagraphUp | CommandId::MoveParagraphDown => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer
+                        .swap_paragraph(command == CommandId::MoveParagraphUp);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::SelectParagraph => {
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.select_paragraph();
+                    d.view.scroll_to_caret = true;
+                }
+            }
             CommandId::DeleteLine => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.delete_lines();
@@ -2808,6 +2821,19 @@ impl Workbench {
                     | CommandId::DuplicateLine
                     | CommandId::MoveLineUp
                     | CommandId::MoveLineDown
+                    | CommandId::MoveParagraphUp
+                    | CommandId::MoveParagraphDown
+                    | CommandId::SelectParagraph
+                    | CommandId::PreviousParagraph
+                    | CommandId::NextParagraph
+                    | CommandId::SelectToPreviousParagraph
+                    | CommandId::SelectToNextParagraph
+                    | CommandId::ScrollHalfPageUp
+                    | CommandId::ScrollHalfPageDown
+                    | CommandId::ScrollLineUp
+                    | CommandId::ScrollLineDown
+                    | CommandId::RecenterCaret
+                    | CommandId::CaretInView
                     | CommandId::DeleteLine
                     | CommandId::CopyLineUp
                     | CommandId::CopyLineDown

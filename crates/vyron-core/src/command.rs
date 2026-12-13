@@ -139,6 +139,12 @@ pub enum CommandId {
     SelectToPreviousParagraph,
     /// Extends the selection down to the blank line after the paragraph.
     SelectToNextParagraph,
+    /// Selects the paragraph of the caret; again, the next one joins.
+    SelectParagraph,
+    /// Swaps the paragraph of the caret with the one above.
+    MoveParagraphUp,
+    /// Swaps the paragraph of the caret with the one below.
+    MoveParagraphDown,
     /// Scrolls half a page up; the caret moves as much.
     ScrollHalfPageUp,
     /// Scrolls half a page down; the caret moves as much.
@@ -753,7 +759,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 338] = [
+    pub const ALL: [CommandId; 341] = [
         CommandId::NewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
@@ -818,6 +824,9 @@ impl CommandId {
         CommandId::NextParagraph,
         CommandId::SelectToPreviousParagraph,
         CommandId::SelectToNextParagraph,
+        CommandId::SelectParagraph,
+        CommandId::MoveParagraphUp,
+        CommandId::MoveParagraphDown,
         CommandId::ScrollHalfPageUp,
         CommandId::ScrollHalfPageDown,
         CommandId::ColumnSelectLeft,
@@ -1176,6 +1185,9 @@ impl CommandId {
             CommandId::NextParagraph => "go.next_paragraph",
             CommandId::SelectToPreviousParagraph => "edit.select_to_previous_paragraph",
             CommandId::SelectToNextParagraph => "edit.select_to_next_paragraph",
+            CommandId::SelectParagraph => "edit.select_paragraph",
+            CommandId::MoveParagraphUp => "edit.move_paragraph_up",
+            CommandId::MoveParagraphDown => "edit.move_paragraph_down",
             CommandId::ScrollHalfPageUp => "editor.scroll_half_page_up",
             CommandId::ScrollHalfPageDown => "editor.scroll_half_page_down",
             CommandId::ColumnSelectLeft => "edit.column_select_left",
@@ -1583,6 +1595,9 @@ impl CommandId {
             CommandId::SelectToNextParagraph => "Alt+Shift+CloseBracket",
             CommandId::ScrollHalfPageUp => "Alt+PageUp",
             CommandId::ScrollHalfPageDown => "Alt+PageDown",
+            CommandId::SelectParagraph => "Alt+P",
+            CommandId::MoveParagraphUp => "Ctrl+Shift+Up",
+            CommandId::MoveParagraphDown => "Ctrl+Shift+Down",
             CommandId::ColumnSelectLeft => "Mod+Shift+Alt+Left",
             CommandId::ColumnSelectRight => "Mod+Shift+Alt+Right",
             CommandId::CaretsAtLineEnds => "Shift+Alt+I",

@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 338],
+    pub commands: [&'static str; 341],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5899,6 +5899,9 @@ pub static FR: Strings = Strings {
         "Aller au paragraphe suivant",
         "Sélectionner jusqu'au paragraphe précédent",
         "Sélectionner jusqu'au paragraphe suivant",
+        "Sélectionner le paragraphe",
+        "Monter le paragraphe",
+        "Descendre le paragraphe",
         "Monter d'une demi-page",
         "Descendre d'une demi-page",
         "Sélection en colonne vers la gauche",
@@ -9217,6 +9220,9 @@ pub static EN: Strings = Strings {
         "Go to Next Paragraph",
         "Select to Previous Paragraph",
         "Select to Next Paragraph",
+        "Select Paragraph",
+        "Move Paragraph Up",
+        "Move Paragraph Down",
         "Scroll Half a Page Up",
         "Scroll Half a Page Down",
         "Column Select Left",
@@ -12535,6 +12541,9 @@ pub static ES: Strings = Strings {
         "Ir al párrafo siguiente",
         "Seleccionar hasta el párrafo anterior",
         "Seleccionar hasta el párrafo siguiente",
+        "Seleccionar el párrafo",
+        "Subir el párrafo",
+        "Bajar el párrafo",
         "Subir media página",
         "Bajar media página",
         "Selección en columna hacia la izquierda",

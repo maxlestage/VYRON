@@ -11020,3 +11020,77 @@ fn the_caret_jumps_from_paragraph_to_paragraph_and_half_a_page() {
     assert_eq!(view(&h).0, 0.0);
     assert!(!h.state().active_document().unwrap().is_dirty());
 }
+
+#[test]
+fn a_paragraph_is_selected_and_moved_above_or_below_its_neighbour() {
+    let dir = temp("paragraph-swap");
+    let file = dir.join("plan.md");
+    std::fs::write(
+        &file,
+        "Nora Petit\nrelit les notes.\n\nPuis elle\ncorrige un test.\n\nFin.\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let text = |h: &egui_kittest::Harness<'_, Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    let press = |h: &mut egui_kittest::Harness<'_, Workbench>, m: Modifiers, k: Key| {
+        h.key_press_modifiers(m, k);
+        h.run();
+        h.run();
+    };
+    {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(4, 3);
+        d.buffer.set_caret(at, false);
+    }
+    // Alt+P: the paragraph, then the next one with it; nothing typed.
+    press(&mut h, Modifiers::ALT, Key::P);
+    let d = h.state().active_document().unwrap();
+    assert_eq!(d.buffer.selected_text(), "Puis elle\ncorrige un test.\n");
+    press(&mut h, Modifiers::ALT, Key::P);
+    let d = h.state().active_document().unwrap();
+    assert_eq!(
+        d.buffer.selected_text(),
+        "Puis elle\ncorrige un test.\n\nFin.\n"
+    );
+    assert!(!d.is_dirty());
+
+    // Ctrl+Shift+↑: the paragraph goes above the first, the caret with it.
+    {
+        let d = h.state_mut().active_document_mut().unwrap();
+        let at = d.buffer.position_at(4, 3);
+        d.buffer.set_caret(at, false);
+    }
+    press(&mut h, Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowUp);
+    assert_eq!(
+        text(&h),
+        "Puis elle\ncorrige un test.\n\nNora Petit\nrelit les notes.\n\nFin.\n"
+    );
+    let caret = h.state().active_document().unwrap().buffer.caret_position();
+    assert_eq!(caret, (1, 3));
+    // Ctrl+Shift+↓ twice: down below the second, then the last.
+    press(&mut h, Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowDown);
+    h.state_mut().run(CommandId::MoveParagraphDown);
+    h.run();
+    assert_eq!(
+        text(&h),
+        "Nora Petit\nrelit les notes.\n\nFin.\n\nPuis elle\ncorrige un test.\n"
+    );
+    // One step to undo each.
+    h.state_mut().run(CommandId::Undo);
+    h.run();
+    assert!(text(&h).starts_with("Nora Petit\nrelit les notes.\n\nPuis elle"));
+
+    // The search field has the keyboard: the keys are its own, the text
+    // of the editor does not move.
+    let before = text(&h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run();
+    press(&mut h, Modifiers::CTRL | Modifiers::SHIFT, Key::ArrowUp);
+    press(&mut h, Modifiers::ALT, Key::CloseBracket);
+    assert_eq!(text(&h), before);
+    assert!(h.state().find_query().is_some());
+}
