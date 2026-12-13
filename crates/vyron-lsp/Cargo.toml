@@ -15,3 +15,7 @@ serde_json.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "failing_server"
+harness = false

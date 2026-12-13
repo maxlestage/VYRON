@@ -40,3 +40,7 @@ egui_kittest.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "failing_language_server"
+harness = false

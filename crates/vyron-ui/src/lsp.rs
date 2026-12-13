@@ -88,7 +88,16 @@ pub(crate) struct Server {
     open: HashMap<PathBuf, Opened>,
     /// Work in progress, by token.
     pub progress: HashMap<String, proto::Progress>,
+    /// The program, to start it again.
+    program: PathBuf,
+    /// When it stopped and was started again, in the last minutes.
+    restarts: Vec<std::time::Instant>,
 }
+
+/// A server that stops is started again, at most this many times…
+const RESTARTS: usize = 3;
+/// …in this time.
+const RESTARTS_WITHIN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 
 impl Server {
     fn encoding(&self) -> Encoding {
@@ -781,6 +790,8 @@ impl Workbench {
                     init: 0,
                     open: HashMap::new(),
                     progress: HashMap::new(),
+                    program: program.clone(),
+                    restarts: Vec::new(),
                 };
                 match Client::start(&program, spec.args, &root, self.waker()) {
                     Ok(mut client) => {
@@ -882,7 +893,7 @@ impl Workbench {
         }
         self.lsp.by_path.retain(|p, _| open.contains(p));
         for s in 0..self.lsp.servers.len() {
-            let messages = match &self.lsp.servers[s].client {
+            let messages = match &mut self.lsp.servers[s].client {
                 Some(c) => c.poll(),
                 None => continue,
             };
@@ -892,6 +903,16 @@ impl Workbench {
         }
         if self.lsp.servers.iter().any(|s| !s.progress.is_empty()) {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        }
+        // A request that runs out of time is answered with an error then.
+        let deadline = self
+            .lsp
+            .servers
+            .iter()
+            .filter_map(|s| s.client.as_ref()?.next_deadline())
+            .min();
+        if let Some(d) = deadline {
+            ctx.request_repaint_after(d.saturating_duration_since(std::time::Instant::now()));
         }
         // A server that does not answer does not keep the file from moving.
         if let Some(r) = &self.lsp.file_rename {
@@ -916,6 +937,10 @@ impl Workbench {
                                 c.notify("initialized", json!({}));
                             }
                             tracing::info!("{} is ready", server.spec.name);
+                        }
+                        // No answer: the server is stuck, as if it had stopped.
+                        Err(e) if e.starts_with(vyron_lsp::TIMED_OUT) => {
+                            self.lsp_server_down(s, e, ctx);
                         }
                         Err(e) => server.state = ServerState::Failed(e),
                     }
@@ -1086,9 +1111,6 @@ impl Workbench {
                 }
             }
             Incoming::Closed(last) => {
-                let server = &mut self.lsp.servers[s];
-                server.client = None;
-                server.progress.clear();
                 // The line that says what went wrong, rather than the end of a trace.
                 let why = last
                     .lines()
@@ -1097,11 +1119,71 @@ impl Workbench {
                     .unwrap_or_default()
                     .trim()
                     .to_owned();
-                tracing::warn!("{} stopped: {why}", server.spec.name);
-                server.state = ServerState::Failed(why);
-                ctx.request_repaint();
+                self.lsp_server_down(s, why, ctx);
             }
         }
+    }
+
+    /// A server stopped, or stopped answering: its problems go, and it
+    /// starts again, at most [`RESTARTS`] times in [`RESTARTS_WITHIN`].
+    fn lsp_server_down(&mut self, s: usize, why: String, ctx: &egui::Context) {
+        let now = std::time::Instant::now();
+        let locale = locale(self);
+        let waker = self.waker();
+        let server = &mut self.lsp.servers[s];
+        let name = server.spec.name;
+        tracing::warn!("{name} stopped: {why}");
+        server.client = None;
+        server.progress.clear();
+        server.open.clear();
+        server.caps = Capabilities::default();
+        // Its problems are not true any more.
+        let files: Vec<PathBuf> = self
+            .lsp
+            .by_path
+            .iter()
+            .filter(|(_, at)| **at == s)
+            .map(|(p, _)| p.clone())
+            .collect();
+        for path in files {
+            if self.lsp.diagnostics.remove(&path).is_some() {
+                self.lsp.generation += 1;
+                self.lsp.changed.insert(path, self.lsp.generation);
+            }
+        }
+        let server = &mut self.lsp.servers[s];
+        server
+            .restarts
+            .retain(|t| now.duration_since(*t) < RESTARTS_WITHIN);
+        let shown = if why.is_empty() { "—" } else { why.as_str() };
+        let t = self.settings.locale().strings();
+        if server.restarts.len() >= RESTARTS {
+            let text = fill(t.lsp_stopped_given_up, &[&name, &shown, &RESTARTS]);
+            server.state = ServerState::Failed(why);
+            self.say(Level::Error, text);
+        } else {
+            server.restarts.push(now);
+            let n = server.restarts.len();
+            let root = server.root.clone();
+            match Client::start(&server.program, server.spec.args, &root, waker) {
+                Ok(mut client) => {
+                    server.init = client.request("initialize", proto::initialize(&root, locale));
+                    server.client = Some(client);
+                    server.state = ServerState::Starting;
+                }
+                Err(e) => server.state = ServerState::Failed(e.to_string()),
+            }
+            let text = fill(t.lsp_stopped_restarting, &[&name, &shown, &n, &RESTARTS]);
+            self.say(Level::Warn, text);
+        }
+        ctx.request_repaint();
+    }
+
+    /// Uses `program` as the language server of `language`, for the tests.
+    #[doc(hidden)]
+    pub fn use_language_server(&mut self, language: Language, program: PathBuf) {
+        let spec = servers::for_language(language).first();
+        self.lsp.found.insert(language, spec.map(|s| (s, program)));
     }
 
     fn lsp_answer(&mut self, s: usize, pending: Pending, v: Value, ctx: &egui::Context) {

@@ -525,6 +525,11 @@ pub struct Strings {
     pub lsp_restart: &'static str,
     /// Message.
     pub lsp_restarted: &'static str,
+    /// A language server stopped and starts again: its name, why, how many
+    /// times, and the most times.
+    pub lsp_stopped_restarting: &'static str,
+    /// A language server stopped too often: its name, why, the most times.
+    pub lsp_stopped_given_up: &'static str,
     /// Button.
     pub lsp_retry: &'static str,
     /// The folder of the project: {}.
@@ -6509,6 +6514,8 @@ pub static FR: Strings = Strings {
     lsp_renamed: "Renommé : {} changements dans {} fichiers. Ctrl+Z annule dans les fichiers ouverts.",
     lsp_restart: "Redémarrer le serveur",
     lsp_restarted: "Serveurs de langage redémarrés.",
+    lsp_stopped_restarting: "{} s'est arrêté ({}) : ses problèmes sont effacés et il redémarre ({}/{}).",
+    lsp_stopped_given_up: "{} s'est encore arrêté ({}) : déjà {} redémarrages en cinq minutes, il n'est plus relancé. Utilisez « Redémarrer le serveur » quand vous voulez réessayer.",
     lsp_retry: "Chercher à nouveau",
     lsp_root: "Projet : {}",
     lsp_run_in_terminal: "Lancer dans le terminal",
@@ -9881,6 +9888,8 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     lsp_renamed: "Renamed: {} changes in {} files. Ctrl+Z undoes in the open files.",
     lsp_restart: "Restart the server",
     lsp_restarted: "Language servers restarted.",
+    lsp_stopped_restarting: "{} stopped ({}): its problems are cleared and it starts again ({}/{}).",
+    lsp_stopped_given_up: "{} stopped again ({}): already {} restarts in five minutes, it is not started again. Use “Restart the server” when you want to try again.",
     lsp_retry: "Look again",
     lsp_root: "Project: {}",
     lsp_run_in_terminal: "Run in the terminal",
@@ -13253,6 +13262,8 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     lsp_renamed: "Renombrado: {} cambios en {} archivos. Ctrl+Z deshace en los archivos abiertos.",
     lsp_restart: "Reiniciar el servidor",
     lsp_restarted: "Servidores de lenguaje reiniciados.",
+    lsp_stopped_restarting: "{} se detuvo ({}): sus problemas se borran y se reinicia ({}/{}).",
+    lsp_stopped_given_up: "{} se detuvo otra vez ({}): ya van {} reinicios en cinco minutos, no se vuelve a lanzar. Usa «Reiniciar el servidor» cuando quieras intentarlo de nuevo.",
     lsp_retry: "Buscar de nuevo",
     lsp_root: "Proyecto: {}",
     lsp_run_in_terminal: "Ejecutar en la terminal",

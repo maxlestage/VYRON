@@ -13,12 +13,27 @@ pub mod servers;
 
 pub use serde_json::{Value, json};
 
-use std::collections::VecDeque;
-use std::io::{BufRead, BufReader, Write};
+use std::collections::{HashMap, VecDeque};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// The largest message read: a longer one is skipped, unread.
+pub const MAX_MESSAGE: usize = 128 << 20;
+/// Past this length, a server is taken as broken: it is stopped.
+const BROKEN_LENGTH: usize = 1 << 30;
+/// The longest line of a header, and the most lines in a header.
+const MAX_HEADER_LINE: u64 = 4096;
+const MAX_HEADER_LINES: usize = 32;
+/// How the error of a request that ran out of time begins.
+pub const TIMED_OUT: &str = "no answer within";
+/// How long a server has to answer a request.
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a server has to answer `initialize`: it may read the project.
+pub const INIT_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// What came from a server.
 #[derive(Debug, Clone, PartialEq)]
@@ -58,18 +73,65 @@ pub fn frame(message: &Value) -> Vec<u8> {
     out
 }
 
-/// Reads one message; `None` at the end of the stream.
-pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
+/// What was read from a stream of messages.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Frame {
+    /// A message.
+    Message(Value),
+    /// A body that is not JSON; the number of the request it answers, when
+    /// it can be read in it.
+    Invalid(Option<i64>),
+    /// A message longer than [`MAX_MESSAGE`], skipped without being kept.
+    TooLong(usize),
+    /// The end of the stream, or a stream that is not the protocol any
+    /// more (a header line too long, a length past a gigabyte).
+    End,
+}
+
+/// Reads one header line, at most [`MAX_HEADER_LINE`] bytes; `None` at the
+/// end of the stream or for a line too long.
+fn header_line(reader: &mut impl BufRead) -> Option<String> {
+    let mut line = Vec::new();
+    let read = reader
+        .by_ref()
+        .take(MAX_HEADER_LINE)
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    if read == 0 || !line.ends_with(b"\n") {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&line).trim_end().to_owned())
+}
+
+/// The number of the request a broken body answers: the digits after
+/// `"id":`, if any.
+fn id_in(body: &[u8]) -> Option<i64> {
+    let text = String::from_utf8_lossy(&body[..body.len().min(4096)]);
+    let at = text.find("\"id\"")? + 4;
+    let rest = text[at..].trim_start().strip_prefix(':')?.trim_start();
+    let digits: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '-')
+        .collect();
+    digits.parse().ok()
+}
+
+/// Reads one frame: a message, a broken one, or the end. The memory used
+/// is bounded, whatever comes.
+pub fn read_frame(reader: &mut impl BufRead) -> Frame {
     loop {
         let mut length = None;
+        let mut lines = 0;
         loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).ok()? == 0 {
-                return None;
-            }
-            let line = line.trim_end();
+            let Some(line) = header_line(reader) else {
+                return Frame::End;
+            };
             if line.is_empty() {
                 break;
+            }
+            lines += 1;
+            if lines > MAX_HEADER_LINES {
+                return Frame::End;
             }
             if let Some((name, value)) = line.split_once(':')
                 && name.eq_ignore_ascii_case("content-length")
@@ -80,11 +142,38 @@ pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
         let Some(length) = length else {
             continue; // A header without a length: skipped.
         };
+        if length > BROKEN_LENGTH {
+            return Frame::End;
+        }
+        if length > MAX_MESSAGE {
+            let skipped = std::io::copy(
+                &mut reader.by_ref().take(length as u64),
+                &mut std::io::sink(),
+            );
+            return match skipped {
+                Ok(n) if n == length as u64 => Frame::TooLong(length),
+                _ => Frame::End,
+            };
+        }
         let mut body = vec![0; length];
-        reader.read_exact(&mut body).ok()?;
-        match serde_json::from_slice(&body) {
-            Ok(v) => return Some(v),
-            Err(_) => continue,
+        if reader.read_exact(&mut body).is_err() {
+            return Frame::End;
+        }
+        return match serde_json::from_slice(&body) {
+            Ok(v) => Frame::Message(v),
+            Err(_) => Frame::Invalid(id_in(&body)),
+        };
+    }
+}
+
+/// Reads one message; `None` at the end of the stream. Broken messages and
+/// messages too long are skipped.
+pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
+    loop {
+        match read_frame(reader) {
+            Frame::Message(v) => return Some(v),
+            Frame::Invalid(_) | Frame::TooLong(_) => continue,
+            Frame::End => return None,
         }
     }
 }
@@ -124,6 +213,10 @@ pub struct Client {
     writer: Sender<Vec<u8>>,
     incoming: Receiver<Incoming>,
     next_id: i64,
+    /// The requests not answered yet: until when, and how long that was.
+    waiting: HashMap<i64, (Instant, Duration)>,
+    /// The server stopped: nothing more comes.
+    closed: bool,
 }
 
 impl Client {
@@ -189,8 +282,24 @@ impl Client {
             .name("vyron-lsp-read".into())
             .spawn(move || {
                 let mut reader = BufReader::new(stdout);
-                while let Some(message) = read_message(&mut reader) {
-                    if let Some(m) = classify(message) {
+                loop {
+                    let m = match read_frame(&mut reader) {
+                        Frame::Message(message) => classify(message),
+                        // A broken answer still answers its request.
+                        Frame::Invalid(Some(id)) => Some(Incoming::Response {
+                            id,
+                            result: Err("the answer of the server is not valid JSON".into()),
+                        }),
+                        Frame::Invalid(None) => None,
+                        Frame::TooLong(length) => {
+                            let _ = errors.lock().map(|mut e| {
+                                e.push_back(format!("a message of {length} bytes was skipped"))
+                            });
+                            None
+                        }
+                        Frame::End => break,
+                    };
+                    if let Some(m) = m {
                         if sender.send(m).is_err() {
                             return;
                         }
@@ -212,6 +321,8 @@ impl Client {
             writer,
             incoming,
             next_id: 1,
+            waiting: HashMap::new(),
+            closed: false,
         })
     }
 
@@ -219,12 +330,31 @@ impl Client {
         let _ = self.writer.send(frame(&message));
     }
 
-    /// Asks something; the answer comes with this number.
+    /// Asks something; the answer comes with this number, within
+    /// [`TIMEOUT`] ([`INIT_TIMEOUT`] for `initialize`), or else an error.
     pub fn request(&mut self, method: &str, params: Value) -> i64 {
+        let within = if method == "initialize" {
+            INIT_TIMEOUT
+        } else {
+            TIMEOUT
+        };
+        self.request_within(method, params, within)
+    }
+
+    /// Asks something, and gives the server `within` to answer: past that,
+    /// [`poll`](Self::poll) gives an error for it, and a late answer is
+    /// dropped.
+    pub fn request_within(&mut self, method: &str, params: Value, within: Duration) -> i64 {
         let id = self.next_id;
         self.next_id += 1;
+        self.waiting.insert(id, (Instant::now() + within, within));
         self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         id
+    }
+
+    /// When the first request not answered runs out of time.
+    pub fn next_deadline(&self) -> Option<Instant> {
+        self.waiting.values().map(|(until, _)| *until).min()
     }
 
     /// Tells something.
@@ -250,9 +380,50 @@ impl Client {
         self.notify("$/cancelRequest", json!({ "id": id }));
     }
 
-    /// What came since the last time.
-    pub fn poll(&self) -> Vec<Incoming> {
-        self.incoming.try_iter().collect()
+    /// What came since the last time. Every request gets one answer: the
+    /// server's, or an error when its time ran out or the server stopped.
+    pub fn poll(&mut self) -> Vec<Incoming> {
+        let mut out = Vec::new();
+        for m in self.incoming.try_iter() {
+            match m {
+                // Too late, or never asked: dropped.
+                Incoming::Response { id, .. } if self.waiting.remove(&id).is_none() => {}
+                Incoming::Closed(why) => {
+                    self.closed = true;
+                    let mut ids: Vec<i64> = self.waiting.drain().map(|(id, _)| id).collect();
+                    ids.sort_unstable();
+                    for id in ids {
+                        out.push(Incoming::Response {
+                            id,
+                            result: Err("the server stopped".into()),
+                        });
+                    }
+                    out.push(Incoming::Closed(why));
+                }
+                m => out.push(m),
+            }
+        }
+        let now = Instant::now();
+        let mut late: Vec<(i64, Duration)> = self
+            .waiting
+            .iter()
+            .filter(|(_, (until, _))| *until <= now)
+            .map(|(id, (_, within))| (*id, *within))
+            .collect();
+        late.sort_unstable_by_key(|(id, _)| *id);
+        for (id, within) in late {
+            self.waiting.remove(&id);
+            out.push(Incoming::Response {
+                id,
+                result: Err(format!("{TIMED_OUT} {:.1} s", within.as_secs_f32())),
+            });
+        }
+        out
+    }
+
+    /// The server stopped (its end was given by [`poll`](Self::poll)).
+    pub fn is_closed(&self) -> bool {
+        self.closed
     }
 }
 
@@ -313,5 +484,29 @@ mod tests {
         );
         let r = json!({ "id": "x", "method": "workspace/configuration", "params": {} });
         assert!(matches!(classify(r), Some(Incoming::Request { .. })));
+    }
+
+    #[test]
+    fn broken_frames_are_bounded() {
+        let read = |bytes: &[u8]| read_frame(&mut std::io::Cursor::new(bytes.to_vec()));
+        // Not JSON: the request it answers is found all the same.
+        let body = r#"{"id": 12, "result": [1,"#;
+        let broken = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        assert_eq!(read(broken.as_bytes()), Frame::Invalid(Some(12)));
+        assert_eq!(read(b"Content-Length: 3\r\n\r\nabc"), Frame::Invalid(None));
+        // A length past a gigabyte: the stream is not the protocol any more.
+        assert_eq!(read(b"Content-Length: 100000000000\r\n\r\n{"), Frame::End);
+        // A header line too long, or too many of them.
+        let mut long = vec![b'X'; 10_000];
+        long.extend(b"\r\n\r\n");
+        assert_eq!(read(&long), Frame::End);
+        assert_eq!(read(&b"A: b\r\n".repeat(40)), Frame::End);
+        // A message too long is skipped, and the next one is read.
+        let mut big = format!("Content-Length: {}\r\n\r\n", MAX_MESSAGE + 1).into_bytes();
+        big.resize(big.len() + MAX_MESSAGE + 1, b' ');
+        big.extend(frame(&json!({ "id": 1 })));
+        let mut reader = std::io::Cursor::new(big);
+        assert_eq!(read_frame(&mut reader), Frame::TooLong(MAX_MESSAGE + 1));
+        assert_eq!(read_frame(&mut reader), Frame::Message(json!({ "id": 1 })));
     }
 }
