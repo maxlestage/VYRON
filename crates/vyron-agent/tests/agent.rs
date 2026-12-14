@@ -92,6 +92,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         semantic: None,
         sources: Default::default(),
         review: false,
+        memory: None,
     }
 }
 

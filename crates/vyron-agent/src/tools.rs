@@ -108,6 +108,11 @@ pub struct Workspace {
     /// The changes wait for the person before they are written: they are
     /// kept here, the bytes of each file, or none for a file deleted.
     staged: Option<BTreeMap<String, Option<Vec<u8>>>>,
+    /// What the team wrote down about the project (Project Memory).
+    memory: Option<vyron_insight::memory::Memory>,
+    /// The files whose entries of the memory were told, with their first
+    /// reading.
+    told: std::cell::RefCell<std::collections::HashSet<String>>,
 }
 
 impl Workspace {
@@ -128,7 +133,15 @@ impl Workspace {
             semantic: None,
             sources: Default::default(),
             staged: None,
+            memory: None,
+            told: Default::default(),
         }
+    }
+
+    /// What the team wrote down about the project: the entries pinned to a
+    /// file come with its first reading.
+    pub fn set_memory(&mut self, memory: vyron_insight::memory::Memory) {
+        self.memory = Some(memory);
     }
 
     /// The changes wait for the person: nothing is written before they
@@ -517,6 +530,16 @@ impl Workspace {
                 "({}: lines {first}–{shown} of {total}; give start and end for others)\n",
                 show(&rel)
             ));
+        }
+        // What the team wrote down about this file, the first time.
+        if let Some(memory) = &self.memory
+            && self.told.borrow_mut().insert(rel.clone())
+        {
+            let about = memory.about_file(&rel);
+            if !about.is_empty() {
+                out.push_str("\nThe memory of the project, about this file (follow it):\n");
+                out.push_str(&about);
+            }
         }
         Ok((out, (first, shown)))
     }
@@ -1282,6 +1305,38 @@ mod tests {
                 .unwrap()
                 .starts_with("No line")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_memory_about_a_file_comes_with_its_first_reading() {
+        use vyron_insight::memory::{Entry, Kind, Memory, Pin};
+        let (dir, mut ws) = project();
+        let mut memory = Memory::default();
+        memory.entries.push(Entry {
+            id: 1,
+            kind: Kind::Warning,
+            title: "x must stay below 10".into(),
+            body: String::new(),
+            pin: Some(Pin {
+                file: "src/main.rs".into(),
+                line: 2,
+                code: "let x = 1;".into(),
+            }),
+            author: "Nora Petit".into(),
+            time: 0,
+        });
+        ws.set_memory(memory);
+        let (text, _) = ws.read("src/main.rs", None, None).unwrap();
+        assert!(
+            text.ends_with("The memory of the project, about this file (follow it):\n- Warning: x must stay below 10 (src/main.rs:2)\n"),
+            "{text}"
+        );
+        // Once told, not again; another file has nothing to tell.
+        let (again, _) = ws.read("src/main.rs", None, None).unwrap();
+        assert!(!again.contains("memory"), "{again}");
+        let (readme, _) = ws.read("README.md", None, None).unwrap();
+        assert!(!readme.contains("memory"), "{readme}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

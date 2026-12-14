@@ -291,8 +291,22 @@ impl Workbench {
         };
         let mut provider = provider;
         let mut system = t.ai_system.to_owned();
-        // What the team wrote down to keep in mind (Project Memory).
-        let memory = self.memory.memory.brief(crate::agent::MEMORY_BUDGET);
+        // What the team wrote down to keep in mind (Project Memory): about
+        // the files worked on and the last question first.
+        let focus = match self
+            .assistant
+            .turns
+            .iter()
+            .rev()
+            .find(|t| t.role == Role::User)
+        {
+            Some(t) => self.memory_focus(&t.text, t.context.as_ref(), &t.mentions),
+            None => self.memory_focus("", None, &[]),
+        };
+        let memory = self
+            .memory
+            .memory
+            .brief_for(crate::agent::MEMORY_BUDGET, &focus);
         if !memory.is_empty() {
             system.push_str("\n\n");
             system.push_str(&memory);

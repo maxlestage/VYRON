@@ -161,6 +161,76 @@ fn the_assistant_follows_the_project_rules_and_takes_files_named_with_at() {
 }
 
 #[test]
+fn the_memory_about_the_file_in_view_goes_first_and_not_all_of_it() {
+    let (endpoint, seen) = model_server("Noted.");
+    let dir = temp("memory-focus");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join("src/cart.rs"),
+        "pub fn total(items: &[u32]) -> u32 {\n    items.iter().sum()\n}\n",
+    )
+    .unwrap();
+    let mut entries: Vec<String> = (0..30)
+        .map(|i| {
+            format!(
+                r#"{{"id":{i},"kind":"warning","title":"The importer {i} must keep its batches under one megabyte","body":"The server refuses larger ones, and the import stops halfway without a word.","pin":{{"file":"src/import/source{i}.rs","line":3,"code":"send()"}}}}"#
+            )
+        })
+        .collect();
+    entries.push(r#"{"id":100,"kind":"note","title":"Prices are in cents, never in floats","pin":{"file":"src/cart.rs","line":2,"code":"items.iter().sum()"}}"#.into());
+    std::fs::write(
+        dir.join(".vyron/memory.json"),
+        format!(r#"{{"version":1,"entries":[{}]}}"#, entries.join(",")),
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/cart.rs"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.event(Event::Text("Why is the total wrong?".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        if h.query(egui_kittest::kittest::by().label_contains("Noted."))
+            .is_some()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let chat = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.starts_with("POST /v1/chat/completions"))
+        .cloned()
+        .expect("a conversation was sent");
+    // The note about the file in view is there; the warnings about the
+    // importers are only counted.
+    assert!(
+        chat.contains("Prices are in cents, never in floats"),
+        "{chat}"
+    );
+    assert!(!chat.contains("The importer 3 must"), "{chat}");
+    assert!(
+        chat.contains("30 other entries are about other parts of the project"),
+        "{chat}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_provider_that_needs_a_key_says_where_to_put_it() {
     if std::env::var("SAMBANOVA_API_KEY").is_ok() {
         return;

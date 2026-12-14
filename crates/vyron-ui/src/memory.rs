@@ -701,6 +701,32 @@ fn list(
     }
 }
 
+impl Workbench {
+    /// What a question is about, for Project Memory: the file in view, the
+    /// other files open, and the words of the question and of what goes
+    /// with it.
+    pub(crate) fn memory_focus(
+        &self,
+        question: &str,
+        context: Option<&vyron_panels::ai::Context>,
+        mentions: &[vyron_panels::ai::Context],
+    ) -> memory::Focus {
+        let key = |d: &Document| d.path.as_deref().and_then(|p| self.memory.key(p));
+        let mut files: Vec<String> = self.active_document().and_then(key).into_iter().collect();
+        for k in self.documents().iter().filter_map(key) {
+            if !files.contains(&k) {
+                files.push(k);
+            }
+        }
+        let mut words = question.to_owned();
+        for c in context.into_iter().chain(mentions) {
+            words.push(' ');
+            words.push_str(&c.label);
+        }
+        memory::Focus { files, words }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

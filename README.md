@@ -304,7 +304,7 @@ A Jupyter notebook (`.ipynb`) opens as cells, not as JSON: the texts drawn in Ma
 
 ### Project Memory
 
-`Ctrl+Alt+M` (or *Tools › Project Memory*) keeps what the team should know about the project: notes, decisions and warnings, for the whole project or pinned to a line of code (`Ctrl+Alt+K` pins a note to the line of the caret). A pinned entry shows at the end of its line; a click opens it. It follows its line as you write above it, and finds it again by its text when the file changed elsewhere. Everything is written in `.vyron/memory.json`, readable, to commit to share it; the file is read again when it changes (after a `git pull`). The assistant and the agent read the decisions and warnings before they answer.
+`Ctrl+Alt+M` (or *Tools › Project Memory*) keeps what the team should know about the project: notes, decisions and warnings, for the whole project or pinned to a line of code (`Ctrl+Alt+K` pins a note to the line of the caret). A pinned entry shows at the end of its line; a click opens it. It follows its line as you write above it, and finds it again by its text when the file changed elsewhere. Everything is written in `.vyron/memory.json`, readable, to commit to share it; the file is read again when it changes (after a `git pull`). The assistant and the agent read it before they answer, what matters first: the entries pinned to the file in view, then to the other open files, then the decisions and warnings of the whole project, then those whose file or words the question names; the rest is left out, only counted. The agent is told the entries pinned to a file when it first reads it.
 
 ### Visual Pipeline
 

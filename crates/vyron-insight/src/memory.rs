@@ -82,6 +82,52 @@ fn first_version() -> u32 {
     1
 }
 
+/// What a question is about, to choose what the memory tells of it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Focus {
+    /// The files worked on, from the root with `/`: the one in view first,
+    /// then the others open.
+    pub files: Vec<String>,
+    /// What is asked, and what goes with it: its words find the entries
+    /// that speak of the same things, or name their file.
+    pub words: String,
+}
+
+/// Words too common to tell what a text is about, in English, French and
+/// Spanish.
+const COMMON: &[&str] = &[
+    "about", "after", "also", "avec", "before", "cette", "comme", "como", "dans", "does", "donc",
+    "elle", "esta", "este", "from", "have", "into", "just", "mais", "make", "more", "must", "only",
+    "para", "pero", "pour", "quoi", "sans", "should", "some", "sont", "than", "that", "their",
+    "them", "then", "there", "they", "this", "todo", "tous", "tout", "very", "what", "when",
+    "where", "which", "will", "with", "would", "your",
+];
+
+/// The words of a text that tell what it is about: four letters or more,
+/// in lower case, without the most common.
+fn words(text: &str) -> std::collections::HashSet<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| w.chars().count() >= 4)
+        .map(str::to_lowercase)
+        .filter(|w| !COMMON.contains(&w.as_str()))
+        .collect()
+}
+
+/// An entry, as one line for a model.
+fn line_of(e: &Entry) -> String {
+    let mut line = format!("- {}: {}", e.kind.english(), e.title.trim());
+    let body = e.body.split_whitespace().collect::<Vec<_>>().join(" ");
+    if !body.is_empty() {
+        line.push_str(" — ");
+        line.push_str(&body);
+    }
+    if let Some(pin) = &e.pin {
+        line.push_str(&format!(" ({}:{})", pin.file, pin.line));
+    }
+    line.push('\n');
+    line
+}
+
 /// The memory of a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Memory {
@@ -255,22 +301,82 @@ impl Memory {
         let mut entries: Vec<&Entry> = self.entries.iter().collect();
         entries.sort_by_key(|e| order.iter().position(|k| *k == e.kind));
         for e in entries {
-            let mut line = format!("- {}: {}", e.kind.english(), e.title.trim());
-            let body = e.body.split_whitespace().collect::<Vec<_>>().join(" ");
-            if !body.is_empty() {
-                line.push_str(" — ");
-                line.push_str(&body);
-            }
-            if let Some(pin) = &e.pin {
-                line.push_str(&format!(" ({}:{})", pin.file, pin.line));
-            }
-            line.push('\n');
+            let line = line_of(e);
             if text.chars().count() + line.chars().count() > budget {
                 break;
             }
             text.push_str(&line);
         }
         text
+    }
+}
+
+impl Memory {
+    /// What the assistant is told of it for a question: the entries pinned
+    /// to the file in view first, then to the other files worked on, then
+    /// the decisions and warnings of the whole project, then the entries
+    /// whose words or file the question names; each group its warnings
+    /// first. The entries about other parts of the project are left out,
+    /// and counted. At most `budget` characters; empty when nothing is
+    /// worth telling.
+    pub fn brief_for(&self, budget: usize, focus: &Focus) -> String {
+        let asked = words(&focus.words);
+        let order = [Kind::Warning, Kind::Decision, Kind::Note];
+        let mut chosen: Vec<(usize, usize, usize, i64, &Entry)> = Vec::new();
+        let mut left_out = 0;
+        for e in &self.entries {
+            let common = words(&format!("{} {}", e.title, e.body))
+                .intersection(&asked)
+                .count();
+            let place = match &e.pin {
+                Some(p) if focus.files.first() == Some(&p.file) => Some(0),
+                Some(p) if focus.files.contains(&p.file) => Some(1),
+                None if e.kind != Kind::Note => Some(2),
+                Some(p) => {
+                    // The question names the file, or speaks of the same
+                    // things.
+                    let named = words(&p.file).iter().any(|w| asked.contains(w));
+                    (named || common > 0).then_some(3)
+                }
+                None => (common > 0).then_some(3),
+            };
+            let Some(place) = place else {
+                left_out += 1;
+                continue;
+            };
+            let kind = order.iter().position(|k| *k == e.kind).unwrap_or(0);
+            chosen.push((place, kind, usize::MAX - common, -e.time, e));
+        }
+        if chosen.is_empty() {
+            return String::new();
+        }
+        chosen.sort_by_key(|c| (c.0, c.1, c.2, c.3));
+        let mut text = String::from(
+            "The memory of the project: what its team wrote down to keep in mind, about the files worked on first. Follow its decisions and warnings.\n",
+        );
+        for (.., e) in chosen {
+            let line = line_of(e);
+            if text.chars().count() + line.chars().count() > budget {
+                left_out += 1;
+                continue;
+            }
+            text.push_str(&line);
+        }
+        if left_out > 0 {
+            text.push_str(&format!(
+                "({left_out} other entries are about other parts of the project.)\n"
+            ));
+        }
+        text
+    }
+
+    /// The entries pinned to a file, one line each: what the agent is told
+    /// when it reads it. Empty when there is none.
+    pub fn about_file(&self, file: &str) -> String {
+        let order = [Kind::Warning, Kind::Decision, Kind::Note];
+        let mut entries: Vec<&Entry> = self.pinned_to(file).collect();
+        entries.sort_by_key(|e| order.iter().position(|k| *k == e.kind));
+        entries.into_iter().map(line_of).collect()
     }
 }
 
@@ -378,5 +484,108 @@ mod tests {
             "src/a.rs"
         );
         assert_eq!(key(Path::new("/p"), Path::new("/q/a.rs")), None);
+    }
+
+    /// A memory as a team keeps it: many warnings about many files, and a
+    /// note about the file in view.
+    fn busy() -> Memory {
+        let mut m = Memory::default();
+        for i in 0..40 {
+            let mut w = entry(
+                i,
+                Kind::Warning,
+                &format!("The importer {i} must keep its batches under one megabyte"),
+                Some(Pin {
+                    file: format!("src/import/source{i}.rs"),
+                    line: 3,
+                    code: String::new(),
+                }),
+            );
+            w.body =
+                "The server refuses larger ones, and the import then stops halfway without a word."
+                    .into();
+            m.entries.push(w);
+        }
+        m.entries.push(entry(
+            100,
+            Kind::Note,
+            "Prices are in cents, never in floats",
+            Some(Pin {
+                file: "src/cart.rs".into(),
+                line: 8,
+                code: String::new(),
+            }),
+        ));
+        m.entries.push(entry(
+            101,
+            Kind::Decision,
+            "Every amount goes through the Money type",
+            None,
+        ));
+        m.entries
+            .push(entry(102, Kind::Note, "The logo is in assets", None));
+        m.entries.push(entry(
+            103,
+            Kind::Warning,
+            "Discounts are capped at 50 percent",
+            Some(Pin {
+                file: "src/discount.rs".into(),
+                line: 2,
+                code: String::new(),
+            }),
+        ));
+        m
+    }
+
+    #[test]
+    fn the_entries_about_the_files_worked_on_go_first_and_no_more_in_bulk() {
+        let m = busy();
+        // Before: everything, the warnings first, until the budget is full:
+        // the note about the file in view does not fit.
+        let all = m.brief(6000);
+        assert!(!all.contains("Prices are in cents"), "{all}");
+        assert!(all.chars().count() > 5000);
+
+        let focus = Focus {
+            files: vec!["src/cart.rs".into(), "src/shop.rs".into()],
+            words: "Why is the total of the cart wrong after a discount?".into(),
+        };
+        let brief = m.brief_for(6000, &focus);
+        let lines: Vec<&str> = brief.lines().collect();
+        // The file in view first, then the decisions of the whole project,
+        // then what the question speaks of; nothing about the importers.
+        assert!(
+            lines[1].starts_with("- Note: Prices are in cents"),
+            "{brief}"
+        );
+        assert!(lines[2].starts_with("- Decision: Every amount"), "{brief}");
+        assert!(
+            lines[3].starts_with("- Warning: Discounts are capped"),
+            "{brief}"
+        );
+        assert!(!brief.contains("importer"), "{brief}");
+        assert!(!brief.contains("The logo"), "{brief}");
+        assert!(
+            brief.ends_with("(41 other entries are about other parts of the project.)\n"),
+            "{brief}"
+        );
+        assert!(brief.chars().count() < 600, "{}", brief.chars().count());
+
+        // Named by the question, an importer comes back.
+        let named = m.brief_for(
+            6000,
+            &Focus {
+                files: Vec::new(),
+                words: "Is source7 safe to change?".into(),
+            },
+        );
+        assert!(named.contains("The importer 7 must"), "{named}");
+        assert!(!named.contains("The importer 8 must"), "{named}");
+        // Nothing worth telling: nothing.
+        assert_eq!(Memory::default().brief_for(6000, &focus), "");
+        assert_eq!(
+            m.about_file("src/discount.rs"),
+            "- Warning: Discounts are capped at 50 percent (src/discount.rs:2)\n"
+        );
     }
 }

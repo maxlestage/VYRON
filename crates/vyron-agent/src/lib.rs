@@ -73,6 +73,9 @@ pub struct Task {
     /// The changes wait for the person: the agent writes nothing, it
     /// proposes, and runs no command.
     pub review: bool,
+    /// What the team wrote down about the project: the entries pinned to a
+    /// file come when the agent reads it.
+    pub memory: Option<vyron_insight::memory::Memory>,
 }
 
 /// An action, for the person.
@@ -299,6 +302,9 @@ pub fn run(
     let mut ws = Workspace::new(&task.root, &task.exclude);
     if task.review {
         ws.set_review();
+    }
+    if let Some(m) = task.memory.clone() {
+        ws.set_memory(m);
     }
     if let Some(l) = task.lookup.clone() {
         ws.set_lookup(l);
