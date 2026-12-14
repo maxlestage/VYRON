@@ -3,6 +3,7 @@ name = "Encode and decode"
 version = "1.0.0"
 author = "VYRON"
 vyron = ">=0.1"
+api = "1.0"
 description = "Base64, URL and HTML entities: encodes or decodes the selection."
 permissions = ["editor.read", "editor.write", "notify"]
 

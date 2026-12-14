@@ -63,7 +63,8 @@ impl fmt::Display for InstallError {
 
 impl Package {
     /// An extension from its manifest and its module, checked: that this
-    /// VYRON can run it and that its module is one it can run.
+    /// VYRON can run it and that its module is one it can run, made for the
+    /// version of the interface its manifest says.
     pub fn new(
         sandbox: &Sandbox,
         manifest_text: &str,
@@ -71,7 +72,9 @@ impl Package {
         readme: Option<String>,
     ) -> Result<Package, InstallError> {
         let manifest = Manifest::parse(manifest_text).map_err(InstallError::Manifest)?;
-        sandbox.compile(&wasm).map_err(InstallError::Module)?;
+        sandbox
+            .compile_for(&wasm, &manifest)
+            .map_err(InstallError::Module)?;
         Ok(Package {
             manifest,
             manifest_text: manifest_text.to_owned(),
@@ -159,7 +162,7 @@ impl Runner {
             if self.fingerprint.as_deref() != Some(&fingerprint(&bytes)) {
                 return Err(RunError::Modified);
             }
-            self.sandbox.compile(&bytes)
+            self.sandbox.compile_for(&bytes, &self.manifest)
         });
         match module {
             Ok(module) => self

@@ -5723,7 +5723,7 @@ pub struct Strings {
     pub ext_changed: &'static str,
     /// Extensions: Another command of an extension runs: name.
     pub ext_busy: &'static str,
-    /// Extensions: A folder of extensions that cannot be read: what is wrong.
+    /// Extensions: A folder of extensions that is not loaded: why.
     pub ext_broken: &'static str,
     /// Extensions: How to write one.
     pub ext_sdk: &'static str,

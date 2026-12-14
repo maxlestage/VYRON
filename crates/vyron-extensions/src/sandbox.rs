@@ -5,9 +5,13 @@
 //! time and of memory, and a fresh instance for every command, which
 //! forgets everything once it has answered.
 //!
-//! What a module exports, version 1 of the interface:
+//! What a module exports, version 1.0 of the interface ([`API`]):
 //!
 //! - `memory`;
+//! - `vyron_api() -> i32`, optional: the version of the interface it was
+//!   made for, the major version in the 16 high bits, the minor one in
+//!   the 16 low bits; 1.0 when it has none. It must be the version its
+//!   manifest says.
 //! - `vyron_alloc(len: i32) -> i32`: room for `len` bytes, where VYRON
 //!   writes what it gives;
 //! - `vyron_run(ptr: i32, len: i32) -> i64`: runs a command; it is given
@@ -23,7 +27,8 @@
 //!   [`Permission::ProjectRead`]; its content as `vyron_run` answers, or
 //!   a negative [`READ_REFUSED`], [`READ_NOT_FOUND`], [`READ_TOO_BIG`].
 
-use crate::manifest::{Manifest, Permission};
+use crate::api::{API, Api, FIRST};
+use crate::manifest::{Manifest, Permission, api_mismatch};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
@@ -116,6 +121,14 @@ pub enum RunError {
     Crashed(String),
     /// Its files changed since it was installed.
     Modified,
+    /// Its module was made for a version of the interface that is not the
+    /// one its manifest says, or that this VYRON does not run.
+    Api {
+        /// What its module says.
+        module: Api,
+        /// What its manifest says.
+        manifest: Api,
+    },
 }
 
 impl fmt::Display for RunError {
@@ -127,6 +140,11 @@ impl fmt::Display for RunError {
             RunError::Invalid(e) => write!(f, "invalid module: {e}"),
             RunError::Crashed(e) => write!(f, "it stopped: {e}"),
             RunError::Modified => f.write_str("it was modified since it was installed"),
+            RunError::Api { module, manifest } if module != manifest => write!(
+                f,
+                "its module was made for extension API {module}, its manifest says {manifest}"
+            ),
+            RunError::Api { module, .. } => api_mismatch(f, *module),
         }
     }
 }
@@ -155,6 +173,26 @@ struct Host {
     may_read: bool,
     root: Option<PathBuf>,
     logs: Vec<String>,
+}
+
+impl Host {
+    /// The state of an instance with its limits, that may read a project
+    /// or not.
+    fn confined(project: Option<&Path>, may_read: bool) -> Host {
+        Host {
+            limits: StoreLimitsBuilder::new()
+                .memory_size(MEMORY)
+                .table_elements(TABLE_ELEMENTS)
+                .instances(1)
+                .tables(4)
+                .memories(1)
+                .trap_on_grow_failure(true)
+                .build(),
+            may_read,
+            root: project.map(Path::to_path_buf),
+            logs: Vec::new(),
+        }
+    }
 }
 
 impl Sandbox {
@@ -193,6 +231,62 @@ impl Sandbox {
         Ok(module)
     }
 
+    /// Compiles the module of an extension as [`Sandbox::compile`] does,
+    /// and checks that it was made for the version of the interface its
+    /// manifest says, one this VYRON runs.
+    pub fn compile_for(&self, bytes: &[u8], manifest: &Manifest) -> Result<Module, RunError> {
+        let module = self.compile(bytes)?;
+        let made_for = self.api(&module)?;
+        if made_for != manifest.api || !made_for.runs_on(API) {
+            return Err(RunError::Api {
+                module: made_for,
+                manifest: manifest.api,
+            });
+        }
+        Ok(module)
+    }
+
+    /// The version of the interface a module was made for: what its
+    /// `vyron_api` answers, in an instance of its own with no permission;
+    /// the first, 1.0, when it has none.
+    pub fn api(&self, module: &Module) -> Result<Api, RunError> {
+        if module.get_export("vyron_api").is_none() {
+            return Ok(FIRST);
+        }
+        let mut store = Store::new(&self.engine, Host::confined(None, false));
+        store.limiter(|h| &mut h.limits);
+        let _clock = self.time(&mut store)?;
+        let instance = linker(&self.engine)?
+            .instantiate(&mut store, module)
+            .map_err(|e| failure(&e, &store))?;
+        let api = instance
+            .get_typed_func::<(), u32>(&mut store, "vyron_api")
+            .map_err(|e| RunError::Invalid(first_line(&e)))?;
+        let packed = api.call(&mut store, ()).map_err(|e| failure(&e, &store))?;
+        Ok(Api::unpacked(packed))
+    }
+
+    /// Gives a store its budget of work and of time, which runs out once
+    /// what is returned is dropped.
+    fn time(&self, store: &mut Store<Host>) -> Result<Clock, RunError> {
+        store
+            .set_fuel(FUEL)
+            .map_err(|e| RunError::Invalid(first_line(&e)))?;
+        // The clock ticks while it runs; at each tick, it stops once its
+        // time is spent.
+        let clock = Clock::start(&self.engine);
+        let until = Instant::now() + TIME;
+        store.set_epoch_deadline(1);
+        store.epoch_deadline_callback(move |_| {
+            Ok(if Instant::now() < until {
+                UpdateDeadline::Continue(1)
+            } else {
+                UpdateDeadline::Interrupt
+            })
+        });
+        Ok(clock)
+    }
+
     /// Runs a command of a module, with the permissions of its manifest,
     /// in a project or none. What it is not allowed to read is taken out
     /// of the request.
@@ -222,19 +316,7 @@ impl Sandbox {
             request.text = None;
             request.path = None;
         }
-        let host = Host {
-            limits: StoreLimitsBuilder::new()
-                .memory_size(MEMORY)
-                .table_elements(TABLE_ELEMENTS)
-                .instances(1)
-                .tables(4)
-                .memories(1)
-                .trap_on_grow_failure(true)
-                .build(),
-            may_read: manifest.may(Permission::ProjectRead),
-            root: project.map(Path::to_path_buf),
-            logs: Vec::new(),
-        };
+        let host = Host::confined(project, manifest.may(Permission::ProjectRead));
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
         let reply = self.answer(&mut store, module, manifest, &request);
@@ -249,21 +331,7 @@ impl Sandbox {
         manifest: &Manifest,
         request: &Request,
     ) -> Result<Reply, RunError> {
-        store
-            .set_fuel(FUEL)
-            .map_err(|e| RunError::Invalid(first_line(&e)))?;
-        // The clock ticks while it runs; at each tick, it stops once its
-        // time is spent.
-        let _clock = Clock::start(&self.engine);
-        let until = Instant::now() + TIME;
-        store.set_epoch_deadline(1);
-        store.epoch_deadline_callback(move |_| {
-            Ok(if Instant::now() < until {
-                UpdateDeadline::Continue(1)
-            } else {
-                UpdateDeadline::Interrupt
-            })
-        });
+        let _clock = self.time(store)?;
         let linker = linker(&self.engine)?;
         let instance = linker
             .instantiate(&mut *store, module)

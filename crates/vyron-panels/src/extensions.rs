@@ -125,6 +125,7 @@ pub fn reason(error: &RunError, t: &Strings) -> String {
         RunError::Invalid(e) => fill(t.ext_invalid, &[e]),
         RunError::Crashed(e) => fill(t.ext_crashed, &[e]),
         RunError::Modified => t.ext_modified.to_owned(),
+        RunError::Api { .. } => fill(t.ext_invalid, &[&error.to_string()]),
     }
 }
 
@@ -200,7 +201,7 @@ pub fn header(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &Str
         ui.label(RichText::new(icons::EXTENSIONS).color(colors.accent));
         ui.label(RichText::new(m.name_in(locale)).strong().color(colors.text));
         ui.label(
-            RichText::new(m.version.to_string())
+            RichText::new(format!("{} · API {}", m.version, m.api))
                 .color(colors.text_muted)
                 .small(),
         );

@@ -3,6 +3,7 @@ name = "Case"
 version = "1.0.0"
 author = "VYRON"
 vyron = ">=0.1"
+api = "1.0"
 description = "Rewrites identifiers in snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE or Title Case, line by line."
 permissions = ["editor.read", "editor.write"]
 

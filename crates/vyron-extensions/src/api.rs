@@ -1,0 +1,146 @@
+//! The version of the interface between VYRON and its extensions: what a
+//! module exports and imports, what it is sent and what it answers.
+//!
+//! An extension says which version it was made for, in its manifest
+//! (`api = "1.0"`) and in its module (the export `vyron_api`, which the
+//! SDK writes). The rules:
+//!
+//! - a new **minor** version only adds: an optional field to what is sent
+//!   or answered, a new import. An extension made for 1.0 runs on every
+//!   VYRON of API 1.x; one made for 1.2 needs a VYRON of API 1.2 or later;
+//! - a new **major** version may change or remove anything: an extension
+//!   made for another major version does not run, and must be rebuilt
+//!   with the SDK of that version.
+
+use serde::{Deserialize, Deserializer};
+use std::fmt;
+
+/// A version of the interface: `major.minor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Api {
+    /// Changes when something is changed or removed.
+    pub major: u16,
+    /// Changes when something is only added.
+    pub minor: u16,
+}
+
+/// The version of the interface this VYRON offers.
+pub const API: Api = Api { major: 1, minor: 0 };
+
+/// The version an extension that does not say is made for: the first.
+pub const FIRST: Api = Api { major: 1, minor: 0 };
+
+impl Api {
+    /// Reads `1.0`.
+    pub fn parse(text: &str) -> Option<Api> {
+        let (major, minor) = text.trim().split_once('.')?;
+        let number = |s: &str| {
+            (!s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| s.parse().ok())
+                .flatten()
+        };
+        Some(Api {
+            major: number(major)?,
+            minor: number(minor)?,
+        })
+    }
+
+    /// As `vyron_api` answers it: the major version in the 16 high bits,
+    /// the minor one in the 16 low bits.
+    pub fn packed(self) -> u32 {
+        (u32::from(self.major) << 16) | u32::from(self.minor)
+    }
+
+    /// From what `vyron_api` answers.
+    pub fn unpacked(packed: u32) -> Api {
+        Api {
+            major: (packed >> 16) as u16,
+            minor: (packed & 0xFFFF) as u16,
+        }
+    }
+
+    /// Whether an extension made for this version runs on a VYRON that
+    /// offers `host`: the same major version, and no later minor one.
+    pub fn runs_on(self, host: Api) -> bool {
+        self.major == host.major && self.minor <= host.minor
+    }
+
+    /// What to update so that an extension made for this version runs on
+    /// a VYRON that offers `host`; none when it runs.
+    pub fn to_update(self, host: Api) -> Option<Side> {
+        if self.runs_on(host) {
+            None
+        } else if self > host {
+            Some(Side::Vyron)
+        } else {
+            Some(Side::Extension)
+        }
+    }
+}
+
+/// What has to be updated for an extension to run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// VYRON: the extension is newer.
+    Vyron,
+    /// The extension: it was made for an interface this VYRON no longer
+    /// offers.
+    Extension,
+}
+
+impl fmt::Display for Api {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+impl<'de> Deserialize<'de> for Api {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Api, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Api::parse(&text).ok_or_else(|| {
+            serde::de::Error::custom(format!("api: {text:?} is not a version like \"1.0\""))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_and_writes_a_version() {
+        assert_eq!(Api::parse("1.0"), Some(Api { major: 1, minor: 0 }));
+        assert_eq!(
+            Api::parse(" 2.13 "),
+            Some(Api {
+                major: 2,
+                minor: 13
+            })
+        );
+        for bad in [
+            "", "1", "1.", ".1", "1.0.0", "a.b", "-1.0", "1.+2", "70000.0",
+        ] {
+            assert_eq!(Api::parse(bad), None, "{bad}");
+        }
+        assert_eq!(API.to_string(), "1.0");
+        let api = Api {
+            major: 3,
+            minor: 65_535,
+        };
+        assert_eq!(Api::unpacked(api.packed()), api);
+        assert_eq!(API.packed(), 0x0001_0000);
+    }
+
+    #[test]
+    fn the_same_major_and_no_later_minor_runs() {
+        let v = |major, minor| Api { major, minor };
+        let host = v(1, 2);
+        assert!(v(1, 0).runs_on(host) && v(1, 2).runs_on(host));
+        assert!(!v(1, 3).runs_on(host) && !v(2, 0).runs_on(host) && !v(0, 9).runs_on(host));
+        assert_eq!(v(1, 1).to_update(host), None);
+        assert_eq!(v(1, 3).to_update(host), Some(Side::Vyron));
+        assert_eq!(v(2, 0).to_update(host), Some(Side::Vyron));
+        assert_eq!(v(0, 9).to_update(host), Some(Side::Extension));
+        assert!(FIRST.runs_on(API));
+    }
+}

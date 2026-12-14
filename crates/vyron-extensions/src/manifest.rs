@@ -7,6 +7,7 @@
 //! description = "snake_case, camelCase, kebab-case…"
 //! author = "VYRON"
 //! vyron = ">=0.1"
+//! api = "1.0"
 //! permissions = ["editor.read", "editor.write"]
 //!
 //! [descriptions]
@@ -18,6 +19,7 @@
 //! titles = { fr = "En snake_case" }
 //! ```
 
+use crate::api::{API, Api, FIRST, Side};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -117,6 +119,10 @@ pub struct Manifest {
     /// The versions of VYRON it works with: any when absent.
     #[serde(default)]
     pub vyron: Option<semver::VersionReq>,
+    /// The version of the interface it was made for: the first, 1.0,
+    /// when absent. Its module must say the same.
+    #[serde(default = "first_api")]
+    pub api: Api,
     /// Its WebAssembly module, beside the manifest.
     #[serde(default = "default_main")]
     pub main: String,
@@ -126,6 +132,10 @@ pub struct Manifest {
     /// The commands it adds.
     #[serde(default)]
     pub commands: Vec<Command>,
+}
+
+fn first_api() -> Api {
+    FIRST
 }
 
 fn default_main() -> String {
@@ -141,6 +151,9 @@ pub enum ManifestError {
     BadId(String),
     /// It needs another version of VYRON: what it asks for.
     Incompatible(String),
+    /// It was made for a version of the interface this VYRON does not
+    /// offer: which.
+    Api(Api),
     /// Its module is not a plain file name beside the manifest.
     BadMain(String),
     /// It has no command, or two with the same id, or one without a title.
@@ -155,15 +168,44 @@ impl fmt::Display for ManifestError {
             ManifestError::Incompatible(req) => {
                 write!(f, "needs VYRON {req}, this is {VYRON_VERSION}")
             }
+            ManifestError::Api(wants) => api_mismatch(f, *wants),
             ManifestError::BadMain(main) => write!(f, "invalid module: {main:?}"),
             ManifestError::BadCommands => f.write_str("no command, or invalid commands"),
         }
     }
 }
 
+/// Why an extension made for `wants` does not run here, and what to
+/// update.
+pub(crate) fn api_mismatch(f: &mut fmt::Formatter<'_>, wants: Api) -> fmt::Result {
+    match wants.to_update(API) {
+        Some(Side::Extension) => write!(
+            f,
+            "made for extension API {wants}, which this VYRON (API {API}) no longer runs: update the extension"
+        ),
+        _ => write!(
+            f,
+            "made for extension API {wants}, this VYRON offers API {API}: update VYRON"
+        ),
+    }
+}
+
 impl Manifest {
     /// Reads a manifest and checks that this VYRON can run it.
     pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
+        // The version of the interface first: a later one may have fields
+        // this VYRON does not know, and then what to update is what
+        // matters.
+        let loose: toml::Table =
+            toml::from_str(text).map_err(|e| ManifestError::Unreadable(e.message().to_owned()))?;
+        if let Some(api) = loose
+            .get("api")
+            .and_then(|v| v.as_str())
+            .and_then(Api::parse)
+            && !api.runs_on(API)
+        {
+            return Err(ManifestError::Api(api));
+        }
         let manifest: Manifest =
             toml::from_str(text).map_err(|e| ManifestError::Unreadable(e.message().to_owned()))?;
         if !valid_id(&manifest.id) {
@@ -279,6 +321,73 @@ titles = { fr = "En snake_case" }
             [Permission::EditorRead, Permission::EditorWrite]
         );
         assert!(m.may(Permission::EditorWrite) && !m.may(Permission::Notify));
+    }
+
+    #[test]
+    fn says_which_interface_it_was_made_for() {
+        assert_eq!(Manifest::parse(GOOD).unwrap().api, FIRST);
+        let with = |api: &str| {
+            Manifest::parse(&GOOD.replace("vyron = ", &format!("api = {api:?}\nvyron = ")))
+        };
+        assert_eq!(with("1.0").unwrap().api, Api { major: 1, minor: 0 });
+        assert_eq!(with(&API.to_string()).unwrap().api, API);
+        let later_minor = Api {
+            minor: API.minor + 1,
+            ..API
+        };
+        let next_major = Api {
+            major: API.major + 1,
+            minor: 0,
+        };
+        let older_major = Api { major: 0, minor: 9 };
+        for (api, update) in [
+            (later_minor, "update VYRON"),
+            (next_major, "update VYRON"),
+            (older_major, "update the extension"),
+        ] {
+            let refused = with(&api.to_string()).unwrap_err();
+            assert_eq!(refused, ManifestError::Api(api));
+            let message = refused.to_string();
+            assert!(
+                message.contains(&format!("made for extension API {api}")),
+                "{message}"
+            );
+            assert!(message.ends_with(update), "{message}");
+        }
+        assert!(matches!(with("one"), Err(ManifestError::Unreadable(_))));
+    }
+
+    #[test]
+    fn a_later_interface_is_told_before_what_this_vyron_cannot_read() {
+        // A later version may add fields, or change them: what to update
+        // is said, not that the manifest is unreadable.
+        let later = Api {
+            minor: API.minor + 1,
+            ..API
+        };
+        let next = Api {
+            major: API.major + 1,
+            minor: 0,
+        };
+        for api in [later, next] {
+            let text = GOOD.replace(
+                "vyron = ",
+                &format!("api = \"{api}\"\nfuture = true\nvyron = "),
+            );
+            assert_eq!(Manifest::parse(&text), Err(ManifestError::Api(api)));
+            let text =
+                format!("api = \"{api}\"\nid = \"a.b\"\nname = \"x\"\nversion = \"1.0.0\"\n");
+            assert_eq!(Manifest::parse(&text), Err(ManifestError::Api(api)));
+        }
+        // What this VYRON runs is still read strictly.
+        let text = GOOD.replace(
+            "vyron = ",
+            &format!("api = \"{API}\"\nfuture = true\nvyron = "),
+        );
+        assert!(matches!(
+            Manifest::parse(&text),
+            Err(ManifestError::Unreadable(_))
+        ));
     }
 
     #[test]

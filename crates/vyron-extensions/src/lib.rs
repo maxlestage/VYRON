@@ -5,13 +5,16 @@
 //! for. It runs in a Wasmtime [`Sandbox`], a fresh instance for every
 //! command, with no access to the system but what its permissions allow,
 //! and a budget of work and memory. The extensions installed are kept in a
-//! [`Library`]; some come with VYRON in its [`catalog`].
+//! [`Library`]; some come with VYRON in its [`catalog`]. Which extensions
+//! this VYRON runs is said by the version of their interface, [`API`].
 
+pub mod api;
 pub mod catalog;
 pub mod library;
 pub mod manifest;
 pub mod sandbox;
 
+pub use api::{API, Api, Side};
 pub use catalog::catalog;
 pub use library::{Change, InstallError, Installed, Library, Package, Runner};
 pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Permission, VYRON_VERSION};

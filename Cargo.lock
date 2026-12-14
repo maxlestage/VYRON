@@ -5773,6 +5773,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "toml",
+ "vyron-extension-sdk",
  "wasmtime",
  "wat",
 ]

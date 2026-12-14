@@ -19,8 +19,20 @@
 //!
 //! Built with `cargo build --release --target wasm32-unknown-unknown`
 //! as a `cdylib`, the `.wasm` goes beside the `extension.toml`.
+//!
+//! This SDK writes extensions for version [`API_MAJOR`].[`API_MINOR`] of
+//! the interface: the module says so to VYRON, and the `extension.toml`
+//! must say the same, `api = "1.0"`. A VYRON runs an extension made for
+//! the same major version and the same or an earlier minor one.
 
 mod json;
+
+/// The major version of the interface this SDK writes extensions for: it
+/// changes when something is changed or removed.
+pub const API_MAJOR: u16 = 1;
+/// The minor version of the interface this SDK writes extensions for: it
+/// changes when something is only added.
+pub const API_MINOR: u16 = 0;
 
 pub use json::{Value, parse_object};
 
@@ -206,6 +218,14 @@ mod host {
     }
 }
 
+/// The version of the interface, as VYRON reads it: the major version in
+/// the 16 high bits, the minor one in the 16 low bits. Called by
+/// [`extension!`].
+#[doc(hidden)]
+pub fn __api() -> u32 {
+    (u32::from(API_MAJOR) << 16) | u32::from(API_MINOR)
+}
+
 /// Room for `len` bytes, that VYRON fills: called by [`extension!`].
 #[doc(hidden)]
 pub fn __alloc(len: u32) -> u32 {
@@ -250,6 +270,12 @@ pub fn __run(ptr: u32, len: u32, run: fn(Context) -> Reply) -> u64 {
 #[macro_export]
 macro_rules! extension {
     ($run:path) => {
+        /// The version of the interface this extension was made for.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn vyron_api() -> u32 {
+            $crate::__api()
+        }
+
         /// Room for what VYRON sends.
         #[unsafe(no_mangle)]
         pub extern "C" fn vyron_alloc(len: u32) -> u32 {
@@ -282,6 +308,13 @@ mod tests {
         assert_eq!(cx.selection_or_text(), "a\"b\\cé😀");
         assert_eq!(Context::from_json("[1]"), None);
         assert_eq!(Context::from_json(r#"{"a":"b""#), None);
+    }
+
+    #[test]
+    fn says_the_version_of_its_interface() {
+        assert_eq!(__api(), 0x0001_0000);
+        assert_eq!(__api() >> 16, u32::from(API_MAJOR));
+        assert_eq!(__api() & 0xFFFF, u32::from(API_MINOR));
     }
 
     #[test]
