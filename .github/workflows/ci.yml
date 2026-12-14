@@ -76,7 +76,9 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q clangd-22 gdb
           sudo ln -sf /usr/bin/clangd-22 /usr/local/bin/clangd
           npm install -g pyright@1.1.414
-          rustup component add rust-analyzer
+          # rust-analyzer reads the standard library from its sources: without
+          # them, it knows nothing of `std` (no import of `HashMap`).
+          rustup component add rust-analyzer rust-src
           clangd --version && pyright --version && command -v pyright-langserver && rust-analyzer --version && gdb --version
       # One test at a time: several rust-analyzer started at once by the same
       # test program get in each other's way (one of them finds nothing).
