@@ -58,6 +58,19 @@ impl Host for Workbench {
         self.active_document().and_then(|d| d.path.clone())
     }
 
+    fn kept_file(&self, name: &str) -> Option<PathBuf> {
+        Some(self.paths.as_ref()?.state.with_file_name(name))
+    }
+
+    fn journal_paused(&self) -> bool {
+        self.state.journal_paused
+    }
+
+    fn set_journal_paused(&mut self, paused: bool) {
+        self.state.journal_paused = paused;
+        self.save_state();
+    }
+
     fn excluded(&self) -> Vec<String> {
         self.settings.files.exclude.clone()
     }

@@ -240,10 +240,10 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.log_lens, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.data_viewer, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.env_inspector, &ctx, t, &colors);
-    crate::work_journal::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.work_journal, &ctx, t, &colors);
     crate::code_playground::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.unicode_guard, &ctx, t, &colors);
-    crate::test_radar::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.test_radar, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.color_studio, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.changelog, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.repo_weight, &ctx, t, &colors);
@@ -253,7 +253,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::hex_view::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.port_monitor, &ctx, t, &colors);
     crate::tool_host::database_studio_window(wb, &ctx, t, &colors);
-    crate::security_scanner::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.security, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.decoder, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.web_security, &ctx, t, &colors);
     crate::security_lab::window(wb, &ctx, t, &colors);

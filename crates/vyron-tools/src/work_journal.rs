@@ -1,9 +1,6 @@
 //! Work Journal: what was done each day, written down as it happens
 //! (`vyron-insight`), with the commits of Git; a day, a week, a stand-up.
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use jiff::ToSpan;
 use jiff::civil::Date;
@@ -15,6 +12,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::journal::{self, Commit, Day, Event, Journal, Kind};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// How many days the window shows.
 const SHOWN_DAYS: i64 = 28;
@@ -38,9 +39,9 @@ pub struct WorkJournalState {
     /// Whether "Forget everything" was clicked once.
     forget_armed: bool,
     /// The version of each document at the last frame.
-    versions: HashMap<u64, u64>,
+    pub versions: HashMap<u64, u64>,
     /// The document and the minute of the last edit written down.
-    last_edit: Option<(u64, i64)>,
+    pub last_edit: Option<(u64, i64)>,
     job: Option<Receiver<Read>>,
 }
 
@@ -66,76 +67,24 @@ fn today(tz: &TimeZone) -> Date {
     journal::date_of(jiff::Timestamp::now().as_second(), tz)
 }
 
-impl Workbench {
+impl WorkJournalState {
     /// The journal, when VYRON keeps files.
-    pub(crate) fn journal(&self) -> Option<Journal> {
-        let paths = self.paths.as_ref()?;
-        Some(Journal::new(paths.state.with_file_name("journal")))
-    }
-
-    /// Writes down an event, unless the journal is paused.
-    pub(crate) fn journal_record(&mut self, kind: Kind, path: Option<&Path>, text: &str) {
-        if self.state.journal_paused {
-            return;
-        }
-        let Some(journal) = self.journal() else {
-            return;
-        };
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let (project, file) = match (path, &root) {
-            (Some(p), Some(r)) if p.starts_with(r) => (
-                r.to_string_lossy().into_owned(),
-                p.strip_prefix(r)
-                    .unwrap_or(p)
-                    .to_string_lossy()
-                    .replace('\\', "/"),
-            ),
-            (Some(p), _) => (String::new(), p.to_string_lossy().into_owned()),
-            (None, Some(r)) => (r.to_string_lossy().into_owned(), String::new()),
-            (None, None) => (String::new(), String::new()),
-        };
-        let event = Event::now(kind, &project, &file, text);
-        if let Err(e) = journal.append(&event) {
-            tracing::warn!("could not write the journal: {e}");
-        }
-    }
-
-    /// Each frame: writes down the minutes the document shown is changed.
-    pub(crate) fn journal_tick(&mut self) {
-        let Some(i) = self.active else {
-            return;
-        };
-        let Some(doc) = self.docs.get(i) else {
-            return;
-        };
-        let (id, version) = (doc.id, doc.buffer.version());
-        let before = self.work_journal.versions.insert(id, version);
-        if before.is_none_or(|v| v == version) {
-            return;
-        }
-        let Some(path) = doc.path.clone() else {
-            return;
-        };
-        let minute = jiff::Timestamp::now().as_second().div_euclid(60);
-        if self.work_journal.last_edit == Some((id, minute)) {
-            return;
-        }
-        self.work_journal.last_edit = Some((id, minute));
-        self.journal_record(Kind::Edit, Some(&path), "");
+    fn journal(&self, host: &dyn Host) -> Option<Journal> {
+        host.kept_file("journal").map(Journal::new)
     }
 
     /// Opens the Work Journal and reads it.
-    pub(crate) fn show_work_journal(&mut self) {
-        self.work_journal.open = true;
-        self.work_journal.forget_armed = false;
-        self.read_journal();
+    fn show_work_journal(&mut self, host: &mut dyn Host) {
+        self.open = true;
+        self.forget_armed = false;
+        self.read_journal(host);
     }
 
-    fn read_journal(&mut self) {
-        let journal = self.journal();
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+    fn read_journal(&mut self, host: &mut dyn Host) {
+        let journal = self.journal(host);
+        let root = host.root();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-journal".into())
             .spawn(move || {
@@ -181,44 +130,74 @@ impl Workbench {
                 }
             })
             .ok();
-        self.work_journal.job = Some(rx);
+        self.job = Some(rx);
     }
 
     /// Takes what the reading found.
-    pub(crate) fn work_journal_poll(&mut self) {
-        if let Some(rx) = &self.work_journal.job
+    fn work_journal_poll(&mut self, _host: &mut dyn Host) {
+        if let Some(rx) = &self.job
             && let Ok((days, tz)) = rx.try_recv()
         {
-            self.work_journal.job = None;
-            self.work_journal.days = days;
-            self.work_journal.tz = Some(tz);
+            self.job = None;
+            self.days = days;
+            self.tz = Some(tz);
         }
     }
 
-    fn add_note(&mut self) {
-        let note = self.work_journal.note.trim().to_owned();
+    fn add_note(&mut self, host: &mut dyn Host) {
+        let note = self.note.trim().to_owned();
         if note.is_empty() {
             return;
         }
-        let paused = self.state.journal_paused;
-        self.state.journal_paused = false;
-        self.journal_record(Kind::Note, None, &note);
-        self.state.journal_paused = paused;
-        self.work_journal.note.clear();
-        self.work_journal.selected = None;
-        self.read_journal();
-    }
-
-    fn forget_journal(&mut self) {
-        if let Some(journal) = self.journal() {
-            let t = self.strings();
-            match journal.forget() {
-                Ok(()) => self.say(Level::Info, t.jn_forgotten.to_owned()),
-                Err(e) => self.say(Level::Error, e.to_string()),
+        // Written even when the journal is paused: it was asked for.
+        if let Some(journal) = self.journal(host) {
+            let project = host
+                .root()
+                .map(|r| r.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if let Err(e) = journal.append(&Event::now(Kind::Note, &project, "", &note)) {
+                host.say(Level::Error, e.to_string());
             }
         }
-        self.work_journal.forget_armed = false;
-        self.read_journal();
+        self.note.clear();
+        self.selected = None;
+        self.read_journal(host);
+    }
+
+    fn forget_journal(&mut self, host: &mut dyn Host) {
+        if let Some(journal) = self.journal(host) {
+            let t = host.strings();
+            match journal.forget() {
+                Ok(()) => host.say(Level::Info, t.jn_forgotten.to_owned()),
+                Err(e) => host.say(Level::Error, e.to_string()),
+            }
+        }
+        self.forget_armed = false;
+        self.read_journal(host);
+    }
+}
+
+impl Tool for WorkJournalState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_work_journal(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.work_journal_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -360,12 +339,19 @@ struct Asked {
 }
 
 /// The window of the Work Journal.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.work_journal.open {
-        return;
+fn window(
+    me: &mut WorkJournalState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let state = &mut wb.work_journal;
+    let state = &mut *me;
     let tz = state.tz();
     let today = today(&tz);
     let day = state.day();
@@ -377,14 +363,14 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         .map(|(_, d)| d.commits.len())
         .sum();
     let subtitle = fill(t.jn_summary, &[&duration(t, week_minutes), &week_commits]);
-    let paused = wb.state.journal_paused;
-    let can_record = wb.paths.is_some();
+    let paused = host.journal_paused();
+    let can_record = host.kept_file("journal").is_some();
     let header = modal::show(
         ctx,
         "vyron-work-journal",
         t,
         colors,
-        (crate::icons::CALENDAR, t.jn_title, &subtitle),
+        (vyron_panel::icons::CALENDAR, t.jn_title, &subtitle),
         (1120.0, 780.0),
         Some(t.pw_refresh),
         |ui| {
@@ -396,7 +382,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if state.days.is_empty() && state.reading() {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -528,34 +514,34 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if state.reading() {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
             });
         },
     );
     if asked.copied {
-        wb.say(Level::Info, t.jn_copied.to_owned());
+        host.say(Level::Info, t.jn_copied.to_owned());
     }
     if header.refresh {
-        wb.read_journal();
+        me.read_journal(host);
     }
     if let Some(p) = asked.pause {
-        wb.state.journal_paused = p;
-        wb.save_state();
+        host.set_journal_paused(p);
     }
     if asked.note {
-        wb.add_note();
+        me.add_note(host);
     }
     if asked.forget {
-        wb.forget_journal();
+        me.forget_journal(host);
     }
     if let Some(path) = asked.open {
-        wb.work_journal.open = false;
-        wb.open_path(path);
+        me.open = false;
+        host.open_path(path);
     } else if header.close {
-        wb.work_journal.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
+    closed
 }
 
 /// The last weeks, a bar a day: its time of editing, a dot per commit.

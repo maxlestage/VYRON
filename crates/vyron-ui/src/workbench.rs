@@ -1764,11 +1764,11 @@ impl Workbench {
         self.poll_tool(|w| &mut w.log_lens);
         self.poll_tool(|w| &mut w.data_viewer);
         self.poll_tool(|w| &mut w.env_inspector);
-        self.work_journal_poll();
+        self.poll_tool(|w| &mut w.work_journal);
         self.journal_tick();
         self.playground_poll();
         self.poll_tool(|w| &mut w.unicode_guard);
-        self.test_radar_poll();
+        self.poll_tool(|w| &mut w.test_radar);
         self.poll_tool(|w| &mut w.color_studio);
         self.poll_tool(|w| &mut w.changelog);
         self.poll_tool(|w| &mut w.repo_weight);
@@ -1777,7 +1777,7 @@ impl Workbench {
         let mut database = std::mem::take(&mut self.database);
         database.poll(self);
         self.database = database;
-        self.security_poll();
+        self.poll_tool(|w| &mut w.security);
         self.poll_tool(|w| &mut w.decoder);
         self.poll_tool(|w| &mut w.web_security);
         self.security_lab_poll();
@@ -2473,16 +2473,16 @@ impl Workbench {
             CommandId::ShowLogLens => self.show_tool(|w| &mut w.log_lens),
             CommandId::ShowDataViewer => self.show_tool(|w| &mut w.data_viewer),
             CommandId::ShowEnvInspector => self.show_tool(|w| &mut w.env_inspector),
-            CommandId::ShowWorkJournal => self.show_work_journal(),
+            CommandId::ShowWorkJournal => self.show_tool(|w| &mut w.work_journal),
             CommandId::ShowCodePlayground => self.show_code_playground(),
             CommandId::ShowUnicodeGuard => self.show_tool(|w| &mut w.unicode_guard),
-            CommandId::ShowTestRadar => self.show_test_radar(),
+            CommandId::ShowTestRadar => self.show_tool(|w| &mut w.test_radar),
             CommandId::ShowColorStudio => self.show_tool(|w| &mut w.color_studio),
             CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.changelog),
             CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.repo_weight),
             CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
             CommandId::ShowDatabaseStudio => self.show_database_studio(),
-            CommandId::ShowSecurityScanner => self.show_security_scanner(),
+            CommandId::ShowSecurityScanner => self.show_tool(|w| &mut w.security),
             CommandId::ShowDecoder => self.show_tool(|w| &mut w.decoder),
             CommandId::ShowWebSecurity => self.show_tool(|w| &mut w.web_security),
             CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.secret_history),

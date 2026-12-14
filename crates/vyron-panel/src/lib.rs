@@ -5,6 +5,7 @@
 
 pub mod ai_job;
 pub mod chrome;
+pub mod diff_view;
 pub mod host;
 pub mod icons;
 pub mod kind;

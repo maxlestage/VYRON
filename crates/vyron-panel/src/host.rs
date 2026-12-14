@@ -33,6 +33,14 @@ pub trait Host {
     fn root(&self) -> Option<PathBuf>;
     /// The file of the document shown, if it has one.
     fn active_path(&self) -> Option<PathBuf>;
+    /// Where VYRON keeps a file of its own, beside its state; `None`
+    /// when it keeps no files (as in the tests).
+    fn kept_file(&self, name: &str) -> Option<PathBuf>;
+    /// Whether the Work Journal stopped writing down what is done.
+    fn journal_paused(&self) -> bool;
+    /// Pauses the Work Journal, or lets it write again (kept for the next
+    /// sessions).
+    fn set_journal_paused(&mut self, paused: bool);
     /// The patterns of the files the settings leave out.
     fn excluded(&self) -> Vec<String>;
     /// The same, ready to match paths.

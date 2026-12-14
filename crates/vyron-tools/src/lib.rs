@@ -24,9 +24,12 @@ pub mod pipeline;
 pub mod port_monitor;
 pub mod repo_weight;
 pub mod secret_history;
+pub mod security_scanner;
+pub mod test_radar;
 pub mod threat_model;
 pub mod unicode_guard;
 pub mod web_security;
+pub mod work_journal;
 
 /// The colour of a severity.
 pub fn severity_colour(s: Severity, colors: &Palette) -> Color32 {

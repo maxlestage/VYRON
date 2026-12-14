@@ -2,10 +2,6 @@
 //! and kept run after run: what broke, what is slow, what is flaky
 //! (`vyron-insight`).
 
-use crate::code_playground::took;
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +12,11 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::test_radar::{Event, History, Outcome, Run, Stats};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::took;
+use vyron_panel::tool::Tool;
 
 /// Which tests the list shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -110,20 +111,19 @@ struct Asked {
     goto: Option<(PathBuf, usize)>,
 }
 
-impl Workbench {
+impl TestRadarState {
     /// Where the runs of the projects are kept, when VYRON keeps files.
-    fn test_history(&self) -> Option<History> {
-        let paths = self.paths.as_ref()?;
-        let root = self.test_radar.root.as_ref()?;
-        Some(History::of(&paths.state.with_file_name("test-radar"), root))
+    fn test_history(&self, host: &dyn Host) -> Option<History> {
+        let root = self.root.as_ref()?;
+        Some(History::of(&host.kept_file("test-radar")?, root))
     }
 
     /// Opens Test Radar on the project.
-    pub(crate) fn show_test_radar(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.test_radar.root {
+    fn show_test_radar(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
             self.stop_tests();
-            let state = &mut self.test_radar;
+            let state = &mut *self;
             state.root = root.clone();
             state.selected = None;
             state.found = root
@@ -134,30 +134,33 @@ impl Workbench {
                 .map(|s| s.command)
                 .collect();
             state.command = state.found.first().cloned().unwrap_or_default();
-            let runs = self.test_history().map(|h| h.read()).unwrap_or_default();
+            let runs = self
+                .test_history(host)
+                .map(|h| h.read())
+                .unwrap_or_default();
             if let Some(last) = runs.last()
                 && !last.command.is_empty()
             {
-                self.test_radar.command = last.command.clone();
+                self.command = last.command.clone();
             }
-            self.test_radar.set_runs(runs);
+            self.set_runs(runs);
         }
-        self.test_radar.open = true;
+        self.open = true;
     }
 
     /// Runs the tests with the command chosen.
-    pub(crate) fn run_tests(&mut self) {
+    fn run_tests(&mut self) {
         self.stop_tests();
-        let Some(root) = self.test_radar.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let command = self.test_radar.command.trim().to_owned();
+        let command = self.command.trim().to_owned();
         if command.is_empty() {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
         let events = vyron_insight::test_radar::start(root, command, cancel.clone());
-        self.test_radar.going = Some(Going {
+        self.going = Some(Going {
             events,
             cancel,
             progress: (0, 0, 0, String::new()),
@@ -165,14 +168,14 @@ impl Workbench {
     }
 
     fn stop_tests(&mut self) {
-        if let Some(g) = &self.test_radar.going {
+        if let Some(g) = &self.going {
             g.cancel.store(true, Ordering::Relaxed);
         }
     }
 
     /// Takes what the run read.
-    pub(crate) fn test_radar_poll(&mut self) {
-        let Some(going) = &mut self.test_radar.going else {
+    fn test_radar_poll(&mut self, host: &mut dyn Host) {
+        let Some(going) = &mut self.going else {
             return;
         };
         let mut done = None;
@@ -182,16 +185,16 @@ impl Workbench {
                 Event::Done(run) => done = Some(*run),
             }
         }
-        if let Some(ctx) = self.repaint.get() {
+        if let Some(ctx) = host.repaint().get() {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
         let Some(run) = done else {
             return;
         };
-        self.test_radar.going = None;
-        let t = self.strings();
+        self.going = None;
+        let t = host.strings();
         if !run.stopped {
-            self.say(
+            host.say(
                 Level::Info,
                 fill(
                     t.tr_done,
@@ -199,21 +202,21 @@ impl Workbench {
                 ),
             );
         }
-        if let Some(history) = self.test_history()
+        if let Some(history) = self.test_history(host)
             && let Err(e) = history.add(&run)
         {
-            self.say(Level::Error, e.to_string());
+            host.say(Level::Error, e.to_string());
         }
-        let mut runs = std::mem::take(&mut self.test_radar.runs);
+        let mut runs = std::mem::take(&mut self.runs);
         runs.push(run);
         let skip = runs
             .len()
             .saturating_sub(vyron_insight::test_radar::MOST_RUNS);
         runs.drain(..skip);
-        self.test_radar.set_runs(runs);
+        self.set_runs(runs);
     }
 
-    fn act_on_tests(&mut self, asked: Asked) {
+    fn act_on_tests(&mut self, host: &mut dyn Host, asked: Asked) {
         if asked.stop {
             self.stop_tests();
         }
@@ -221,20 +224,44 @@ impl Workbench {
             self.run_tests();
         }
         if asked.clear {
-            if let Some(history) = self.test_history()
+            if let Some(history) = self.test_history(host)
                 && let Err(e) = history.clear()
             {
-                self.say(Level::Error, e.to_string());
+                host.say(Level::Error, e.to_string());
             }
-            self.test_radar.set_runs(Vec::new());
-            self.test_radar.selected = None;
+            self.set_runs(Vec::new());
+            self.selected = None;
         }
         if let Some((rel, line)) = asked.goto
-            && let Some(root) = self.test_radar.root.clone()
+            && let Some(root) = self.root.clone()
         {
-            self.test_radar.open = false;
-            self.open_at(root.join(rel), line.saturating_sub(1), 0);
+            self.open = false;
+            host.open_file(root.join(rel), line.saturating_sub(1), 0);
         }
+    }
+}
+
+impl Tool for TestRadarState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_test_radar(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.test_radar_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -264,26 +291,30 @@ fn when(at: i64) -> String {
 }
 
 /// The window of Test Radar.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.test_radar.open {
-        return;
+fn window(
+    me: &mut TestRadarState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let subtitle = if wb.test_radar.runs.is_empty() {
+    let subtitle = if me.runs.is_empty() {
         String::new()
     } else {
-        fill(
-            t.tr_summary,
-            &[&wb.test_radar.stats.len(), &wb.test_radar.runs.len()],
-        )
+        fill(t.tr_summary, &[&me.stats.len(), &me.runs.len()])
     };
-    let state = &mut wb.test_radar;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-test-radar",
         t,
         colors,
-        (crate::icons::PASS, t.tr_title, &subtitle),
+        (vyron_panel::icons::PASS, t.tr_title, &subtitle),
         (1200.0, 760.0),
         None,
         |ui| {
@@ -308,7 +339,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if let Some(g) = &state.going {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     let (p, f, s, _) = &g.progress;
                     ui.label(
                         RichText::new(fill(t.tr_running, &[p, f, s])).color(if *f > 0 {
@@ -390,10 +421,11 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.close && asked.goto.is_none() {
-        wb.test_radar.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
-    wb.act_on_tests(asked);
+    me.act_on_tests(host, asked);
+    closed
 }
 
 /// The command, the commands found, and the button that runs them.
@@ -432,7 +464,7 @@ fn command_row(
         }
         if running {
             if ui
-                .button(format!("{}  {}", crate::icons::STOP, t.tr_stop))
+                .button(format!("{}  {}", vyron_panel::icons::STOP, t.tr_stop))
                 .clicked()
             {
                 asked.stop = true;
@@ -440,7 +472,7 @@ fn command_row(
         } else if ui
             .add_enabled(
                 !state.command.trim().is_empty(),
-                egui::Button::new(format!("{}  {}", crate::icons::PLAY, t.tr_run)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::PLAY, t.tr_run)),
             )
             .clicked()
         {

@@ -3,10 +3,6 @@
 //! explains one in its context or proposes a fix, read before it is
 //! applied (`vyron-insight`).
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -16,6 +12,12 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::security::{Finding, OWASP, Report, Severity};
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::Host;
+use vyron_panel::host::MarkdownView;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// How many lines around a finding are sent to the model.
 const AROUND: usize = 6;
@@ -188,7 +190,7 @@ fn severity_name(severity: Severity, t: &Strings) -> &'static str {
     }
 }
 
-pub(crate) use vyron_tools::grade_colour;
+pub use crate::grade_colour;
 
 /// The report in Markdown.
 pub fn markdown(data: &Report, t: &Strings) -> String {
@@ -236,32 +238,32 @@ struct Asked {
     url: Option<String>,
 }
 
-impl Workbench {
+impl SecurityScannerState {
     /// Opens the Security Scanner and reads the project.
-    pub(crate) fn show_security_scanner(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.security.root {
-            self.security.data = None;
-            self.security.selected = None;
-            self.security.ai = None;
+    fn show_security_scanner(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
+            self.selected = None;
+            self.ai = None;
         }
-        self.security.root = root;
-        self.security.open = true;
-        self.read_security();
+        self.root = root;
+        self.open = true;
+        self.read_security(host);
     }
 
-    fn read_security(&mut self) {
-        if let Some((_, cancel)) = self.security.job.take() {
+    fn read_security(&mut self, host: &mut dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.security.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-security".into())
             .spawn(move || {
@@ -272,36 +274,35 @@ impl Workbench {
                 }
             })
             .ok();
-        self.security.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found, and what the model answers.
-    pub(crate) fn security_poll(&mut self) {
-        if let Some((rx, _)) = &self.security.job
+    fn security_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.security.job = None;
+            self.job = None;
             // Keep the finding picked if it is still there.
             let picked = self
-                .security
                 .selected
-                .and_then(|i| self.security.data.as_ref()?.findings.get(i).cloned());
-            self.security.selected = picked.and_then(|p| {
+                .and_then(|i| self.data.as_ref()?.findings.get(i).cloned());
+            self.selected = picked.and_then(|p| {
                 data.findings
                     .iter()
                     .position(|f| f.file == p.file && f.rule.id == p.rule.id && f.line == p.line)
             });
-            self.security.data = Some(data);
+            self.data = Some(data);
         }
-        if let Some(task) = &mut self.security.ai {
+        if let Some(task) = &mut self.ai {
             task.job.poll();
         }
     }
 
     /// Asks the model to explain a finding, or to fix it.
-    fn ask_security_ai(&mut self, i: usize, fix: bool) {
-        let t = self.strings();
-        let (Some(root), Some(data)) = (&self.security.root, &self.security.data) else {
+    fn ask_security_ai(&mut self, host: &mut dyn Host, i: usize, fix: bool) {
+        let t = host.strings();
+        let (Some(root), Some(data)) = (&self.root, &self.data) else {
             return;
         };
         let Some(f) = data.findings.get(i).cloned() else {
@@ -347,8 +348,8 @@ impl Workbench {
         } else {
             t.sc_ai_explain_system
         };
-        let job = self.ask_ai(system, question);
-        self.security.ai = Some(AiTask {
+        let job = host.ask_ai(system, question);
+        self.ai = Some(AiTask {
             finding: i,
             fix,
             excerpt: Excerpt {
@@ -362,12 +363,12 @@ impl Workbench {
 
     /// Writes the fix the model proposed in place of its lines, if the
     /// file has not moved since; then reads the project again.
-    fn apply_security_fix(&mut self) {
-        let t = self.strings();
-        let Some(root) = self.security.root.clone() else {
+    fn apply_security_fix(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let Some(task) = &self.security.ai else {
+        let Some(task) = &self.ai else {
             return;
         };
         if !task.fix || !task.job.done || task.job.error.is_some() {
@@ -377,12 +378,8 @@ impl Workbench {
         let code = task.job.code();
         let path = root.join(&excerpt.file);
         let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        let unsaved = self
-            .docs
-            .iter()
-            .any(|d| d.path.as_deref() == Some(real.as_path()) && d.buffer.is_dirty());
-        if unsaved {
-            self.say(Level::Warn, fill(t.sc_unsaved, &[&excerpt.file.display()]));
+        if host.is_unsaved(&real) {
+            host.say(Level::Warn, fill(t.sc_unsaved, &[&excerpt.file.display()]));
             return;
         }
         let Ok(text) = std::fs::read_to_string(&path) else {
@@ -391,7 +388,7 @@ impl Workbench {
         let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
         let end = excerpt.start + excerpt.lines.len();
         if lines.get(excerpt.start..end) != Some(excerpt.lines.as_slice()) {
-            self.say(Level::Warn, t.sc_changed.to_owned());
+            host.say(Level::Warn, t.sc_changed.to_owned());
             return;
         }
         lines.splice(excerpt.start..end, fitted(&excerpt.lines, &code));
@@ -401,53 +398,85 @@ impl Workbench {
         }
         match std::fs::write(&path, new) {
             Ok(()) => {
-                self.reload_from_disk(&real);
-                self.say(
+                host.reload_from_disk(&real);
+                host.say(
                     Level::Info,
                     fill(
                         t.sc_applied,
                         &[&excerpt.file.display(), &(excerpt.start + 1)],
                     ),
                 );
-                self.security.ai = None;
-                self.read_security();
+                self.ai = None;
+                self.read_security(host);
             }
-            Err(e) => self.say(Level::Error, format!("{}: {e}", excerpt.file.display())),
+            Err(e) => host.say(Level::Error, format!("{}: {e}", excerpt.file.display())),
         }
     }
 
     /// Writes the report as SARIF at the root of the project.
-    fn save_sarif(&mut self) {
-        let t = self.strings();
-        let (Some(root), Some(data)) = (&self.security.root, &self.security.data) else {
+    fn save_sarif(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let (Some(root), Some(data)) = (&self.root, &self.data) else {
             return;
         };
         let path = root.join("security.sarif");
         let sarif = data.sarif(|id| title(t, id).to_owned());
         match std::fs::write(&path, sarif) {
-            Ok(()) => self.say(Level::Info, fill(t.sc_saved, &[&path.display()])),
-            Err(e) => self.say(Level::Error, format!("{}: {e}", path.display())),
+            Ok(()) => host.say(Level::Info, fill(t.sc_saved, &[&path.display()])),
+            Err(e) => host.say(Level::Error, format!("{}: {e}", path.display())),
         }
     }
 }
 
-/// The window of the Security Scanner.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.security.open {
-        return;
+impl Tool for SecurityScannerState {
+    fn is_open(&self) -> bool {
+        self.open
     }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_security_scanner(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.security_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
+    }
+}
+
+/// The window of the Security Scanner.
+fn window(
+    me: &mut SecurityScannerState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
+    }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let subtitle = match &wb.security.data {
+    let subtitle = match &me.data {
         Some(d) => fill(t.sc_summary, &[&d.findings.len(), &files_with(d), &d.files]),
         None => String::new(),
     };
-    let state = &mut wb.security;
+    let view = host.markdown_view();
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-security-scanner",
         t,
         colors,
-        (crate::icons::LOCK, t.sc_title, &subtitle),
+        (vyron_panel::icons::LOCK, t.sc_title, &subtitle),
         (1240.0, 820.0),
         Some(t.pw_refresh),
         |ui| {
@@ -464,7 +493,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let reading = state.reading();
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -497,7 +526,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     );
                 }
                 if reading {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t.sc_copy_md).clicked() {
@@ -533,7 +562,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         .and_then(|i| data.findings.get(i).map(|f| (i, f)))
                     {
                         Some((i, f)) => {
-                            detail(ui, i, f, state.ai.as_ref(), t, colors, &mut asked);
+                            detail(ui, i, f, (state.ai.as_ref(), view), t, colors, &mut asked);
                         }
                         None => {
                             ui.add_space(20.0);
@@ -545,26 +574,26 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.read_security();
+        me.read_security(host);
     }
     if let Some((i, fix)) = asked.ai {
-        wb.ask_security_ai(i, fix);
+        me.ask_security_ai(host, i, fix);
     }
     if asked.apply {
-        wb.apply_security_fix();
+        me.apply_security_fix(host);
     }
     if asked.sarif {
-        wb.save_sarif();
+        me.save_sarif(host);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(Level::Info, t.sc_copied.to_owned());
+        host.say(Level::Info, t.sc_copied.to_owned());
     }
     if let Some(url) = asked.url {
         ctx.open_url(egui::OpenUrl::new_tab(url));
     }
     if header.close && asked.goto.is_none() {
-        let state = &mut wb.security;
+        let state = &mut *me;
         state.open = false;
         if let Some((_, cancel)) = state.job.take() {
             cancel.store(true, Ordering::Relaxed);
@@ -572,14 +601,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         if let Some(task) = &mut state.ai {
             task.job.stop();
         }
-        wb.focus_editor = true;
+        closed = true;
     }
     if let Some((rel, line, column)) = asked.goto
-        && let Some(root) = wb.security.root.clone()
+        && let Some(root) = me.root.clone()
     {
-        wb.security.open = false;
-        wb.open_at(root.join(rel), line, column);
+        me.open = false;
+        host.open_file(root.join(rel), line, column);
     }
+    closed
 }
 
 /// The score, then how many of each severity (a click keeps only them),
@@ -793,7 +823,8 @@ fn detail(
     ui: &mut Ui,
     i: usize,
     f: &Finding,
-    ai: Option<&AiTask>,
+    // The model's answer, and how the window shows Markdown.
+    (ai, view): (Option<&AiTask>, MarkdownView),
     t: &'static Strings,
     colors: &Palette,
     asked: &mut Asked,
@@ -883,7 +914,7 @@ fn detail(
                         !busy,
                         egui::Button::new(format!(
                             "{}  {}",
-                            crate::icons::SPARKLE,
+                            vyron_panel::icons::SPARKLE,
                             t.sc_explain_ai
                         )),
                     )
@@ -894,7 +925,11 @@ fn detail(
                 if ui
                     .add_enabled(
                         !busy,
-                        egui::Button::new(format!("{}  {}", crate::icons::SPARKLE, t.sc_fix_ai)),
+                        egui::Button::new(format!(
+                            "{}  {}",
+                            vyron_panel::icons::SPARKLE,
+                            t.sc_fix_ai
+                        )),
                     )
                     .clicked()
                 {
@@ -911,7 +946,7 @@ fn detail(
             }
             if task.job.answer.is_empty() {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
                 });
                 return;
@@ -923,8 +958,7 @@ fn detail(
                     .inner_margin(Margin::same(8))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        let blocks = crate::markdown::parse(&task.job.answer);
-                        crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
+                        view(ui, &task.job.answer, t, colors);
                     });
                 return;
             }
@@ -938,7 +972,7 @@ fn detail(
             let proposed = fitted(&task.excerpt.lines, &task.job.code());
             let old: Vec<&str> = task.excerpt.lines.iter().map(String::as_str).collect();
             let new: Vec<&str> = proposed.iter().map(String::as_str).collect();
-            let rows = crate::ai_edit::diff_rows(&old, &new);
+            let rows = vyron_panel::diff_view::diff_rows(&old, &new);
             Frame::new()
                 .fill(colors.background)
                 .corner_radius(6)
@@ -948,13 +982,13 @@ fn detail(
                     ScrollArea::horizontal()
                         .id_salt("vyron-security-fix")
                         .show(ui, |ui| {
-                            crate::ai_edit::paint_rows(ui, &rows, true, colors);
+                            vyron_panel::diff_view::paint_rows(ui, &rows, true, colors);
                         });
                 });
             ui.add_space(4.0);
             if task.job.done
                 && ui
-                    .button(format!("{}  {}", crate::icons::CHECK, t.sc_apply))
+                    .button(format!("{}  {}", vyron_panel::icons::CHECK, t.sc_apply))
                     .clicked()
             {
                 asked.apply = true;
