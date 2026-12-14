@@ -184,6 +184,21 @@ pub fn serve(scenario: &str) {
                 send_raw(&mut out, &line);
                 send_raw(&mut out, b"\r\n\r\n");
             }
+            // Says how much it counts for the system.
+            "priority" if id.is_some() => answer(&mut out, json!({ "nice": niceness() })),
+            // A server indexing: much progress told, then the answer.
+            "chatty" if id.is_some() => {
+                for n in 0..50 {
+                    send(
+                        &mut out,
+                        &json!({ "jsonrpc": "2.0", "method": "$/progress", "params": {
+                            "token": "indexing",
+                            "value": { "kind": "report", "message": format!("{n}/50") },
+                        }}),
+                    );
+                }
+                answer(&mut out, Value::Null);
+            }
             "crash" if id.is_some() => crash("crashed on a request"),
             "crash-on-change" => match method.as_str() {
                 "textDocument/didOpen" => send(
@@ -274,4 +289,16 @@ fn mirror(
         );
         whole("fake-lsp-mirror.txt", text);
     }
+}
+
+/// The `nice` of this process, as Linux tells it (`/proc/self/stat`, the
+/// 19th field, after the name in brackets); -100 if it cannot be read.
+pub fn niceness() -> i64 {
+    std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|s| {
+            let after = &s[s.rfind(')')? + 2..];
+            after.split(' ').nth(16)?.parse().ok()
+        })
+        .unwrap_or(-100)
 }

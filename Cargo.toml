@@ -66,6 +66,7 @@ md-5 = "0.11.0"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
+rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

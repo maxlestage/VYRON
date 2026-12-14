@@ -106,13 +106,23 @@ fn a_server_that_keeps_stopping_is_started_again_three_times_then_left() {
 
 /// A project of a big file, with a server that keeps a copy of it.
 fn mirrored(name: &str, scenario: &str) -> (std::path::PathBuf, Harness<'static, Workbench>) {
+    mirrored_with(name, scenario, 40_000)
+}
+
+/// [`mirrored`], with a file of `lines` lines.
+fn mirrored_with(
+    name: &str,
+    scenario: &str,
+    lines: usize,
+) -> (std::path::PathBuf, Harness<'static, Workbench>) {
     let dir = std::env::temp_dir().join(format!("vyron-ui-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"nora\"\n").unwrap();
-    // Two megabytes, with characters of two UTF-16 units and of two bytes.
+    // Two megabytes for 40 000 lines, with characters of two UTF-16 units
+    // and of two bytes.
     let mut text = String::new();
-    for i in 0..40_000 {
+    for i in 0..lines {
         text.push_str(&format!("let café_{i} = \"😀 Nora Petit\"; // {i}\n"));
     }
     std::fs::write(dir.join("src/lib.rs"), &text).unwrap();
@@ -203,6 +213,33 @@ fn only_the_range_changed_is_sent_and_the_copy_of_the_server_is_the_text() {
     assert!(changes >= steps, "{changes} changes for {steps} steps");
     // Two megabytes of text, and a few bytes per change.
     assert!(bytes < 200, "{bytes} bytes for {changes} changes");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// On a small file the frames are quick: the completion asked after each
+/// key, of a server that offers none, does not send the whole text each
+/// time either.
+fn whole_texts_go_together_on_a_small_file_too() {
+    let (dir, mut h) = mirrored_with("small", "mirror-full", 200);
+    same_copy(&mut h, &dir, "the document opened");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    let (before, _) = received(&dir);
+    let start = Instant::now();
+    let keys = 40;
+    for _ in 0..keys {
+        h.event(Event::Text("z".into()));
+        h.step();
+    }
+    let took = start.elapsed();
+    h.run();
+    same_copy(&mut h, &dir, "the last keys");
+    let (changes, _) = received(&dir);
+    let changes = changes - before;
+    let most = (took.as_millis() / 75) as usize + 2;
+    assert!(
+        changes <= most.min(keys),
+        "{changes} whole texts for {keys} keys in {took:?}"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -350,7 +387,7 @@ fn a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 5] = [
+    let tests: [(&str, fn()); 6] = [
         (
             "a_server_that_keeps_stopping_is_started_again_three_times_then_left",
             a_server_that_keeps_stopping_is_started_again_three_times_then_left,
@@ -362,6 +399,10 @@ fn main() {
         (
             "whole_texts_go_together_while_typing",
             whole_texts_go_together_while_typing,
+        ),
+        (
+            "whole_texts_go_together_on_a_small_file_too",
+            whole_texts_go_together_on_a_small_file_too,
         ),
         (
             "on_a_big_file_the_server_is_asked_about_the_lines_shown_only",

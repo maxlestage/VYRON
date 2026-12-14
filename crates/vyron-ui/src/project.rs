@@ -105,6 +105,18 @@ impl Workbench {
         }
     }
 
+    /// Like [`Self::waker`], for something that may wait a little: a new
+    /// frame comes within the time given, and many calls in that time
+    /// make one frame.
+    pub(crate) fn waker_after(&self) -> impl Fn(std::time::Duration) + Send + Sync + 'static {
+        let slot = self.repaint.clone();
+        move |after| {
+            if let Some(ctx) = slot.get() {
+                ctx.request_repaint_after(after);
+            }
+        }
+    }
+
     /// Lists the files of the project again, on a thread.
     pub(crate) fn list_project_files(&mut self) {
         let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {

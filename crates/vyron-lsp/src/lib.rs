@@ -35,6 +35,14 @@ pub const TIMED_OUT: &str = "no answer within";
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a server has to answer `initialize`: it may read the project.
 pub const INIT_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a notification of the server may wait for the window to look
+/// at it. A server busy indexing tells its progress hundreds of times a
+/// second: woken for each, the window would draw as many frames.
+pub const NOTICE_DELAY: Duration = Duration::from_millis(100);
+/// How much less a server counts for the system than VYRON (`nice`, from 0
+/// to 19): one indexing a whole project, and the builds it starts, leave
+/// the processor to the window first.
+pub const NICENESS: i32 = 10;
 
 /// What came from a server.
 #[derive(Debug, Clone, PartialEq)]
@@ -258,14 +266,29 @@ pub struct Client {
     closed: bool,
 }
 
+/// Lowers the priority of a server just started, before it is asked
+/// anything: the threads it starts then, and the programs, inherit it. A
+/// VYRON already lower keeps its level; nothing is said if it fails.
+#[cfg(unix)]
+fn lower_priority(child: &Child) {
+    use rustix::process::{Pid, getpriority_process, setpriority_process};
+    let pid = Some(Pid::from_child(child));
+    let now = getpriority_process(pid).unwrap_or(0);
+    if now < NICENESS {
+        let _ = setpriority_process(pid, NICENESS);
+    }
+}
+
 impl Client {
     /// Starts a server in `root`. `wake` is called, from another thread,
-    /// when something came.
+    /// when something came, with how long it may wait to be looked at:
+    /// nothing for an answer or a request of the server, [`NOTICE_DELAY`]
+    /// for a notification.
     pub fn start(
         program: &Path,
         args: &[&str],
         root: &Path,
-        wake: impl Fn() + Send + Sync + 'static,
+        wake: impl Fn(Duration) + Send + Sync + 'static,
     ) -> std::io::Result<Client> {
         let mut command = Command::new(program);
         command
@@ -277,13 +300,16 @@ impl Client {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // No console window.
+            // No console window, and below the normal priority.
+            command.creation_flags(0x0800_0000 | 0x0000_4000);
         }
         let mut child = command.spawn()?;
+        #[cfg(unix)]
+        lower_priority(&child);
         let stdin = child.stdin.take().expect("piped");
         let stdout = child.stdout.take().expect("piped");
         let stderr = child.stderr.take().expect("piped");
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let wake: Arc<dyn Fn(Duration) + Send + Sync> = Arc::new(wake);
 
         // Writing: a thread, so that a slow server never stops the window.
         let (writer, to_write) = channel::<Out>();
@@ -347,10 +373,14 @@ impl Client {
                         Frame::End => break,
                     };
                     if let Some(m) = m {
+                        let wait = match m {
+                            Incoming::Notification { .. } => NOTICE_DELAY,
+                            _ => Duration::ZERO,
+                        };
                         if sender.send(m).is_err() {
                             return;
                         }
-                        woken();
+                        woken(wait);
                     }
                 }
                 // Let the error output be read to its end.
@@ -360,7 +390,7 @@ impl Client {
                     .map(|e| e.iter().cloned().collect::<Vec<_>>().join("\n"))
                     .unwrap_or_default();
                 let _ = sender.send(Incoming::Closed(last));
-                woken();
+                woken(Duration::ZERO);
             })?;
 
         Ok(Client {

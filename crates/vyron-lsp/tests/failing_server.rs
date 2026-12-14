@@ -14,7 +14,7 @@ fn start(scenario: &str) -> Client {
     // The server writes how many times it started in its folder.
     let dir = std::env::temp_dir().join(format!("vyron-lsp-failing-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    Client::start(&me, &[fake::ARG, scenario], &dir, || {}).unwrap()
+    Client::start(&me, &[fake::ARG, scenario], &dir, |_| {}).unwrap()
 }
 
 /// Polls until `done` holds for what came, for at most `within`.
@@ -82,6 +82,55 @@ fn a_request_without_an_answer_times_out() {
     assert!(why.contains("0.3 s"), "{why}");
 }
 
+/// What the server says on its own may wait a little for the window: only
+/// answers wake it at once, so a server telling its progress hundreds of
+/// times a second does not make as many frames.
+fn notifications_wake_the_window_a_little_later_answers_at_once() {
+    let wakes = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = wakes.clone();
+    let me = std::env::current_exe().unwrap();
+    let dir = std::env::temp_dir().join(format!("vyron-lsp-failing-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut client = Client::start(&me, &[fake::ARG, "chatty"], &dir, move |after| {
+        seen.lock().unwrap().push(after)
+    })
+    .unwrap();
+    let init = client.request("initialize", json!({}));
+    let id = client.request("textDocument/hover", json!({}));
+    let came = wait(&mut client, Duration::from_secs(10), |c| {
+        answer(c, init).is_some() && answer(c, id).is_some()
+    });
+    let told = came
+        .iter()
+        .filter(|m| matches!(m, Incoming::Notification { method, .. } if method == "$/progress"))
+        .count();
+    assert_eq!(told, 50, "{came:?}");
+    let wakes = wakes.lock().unwrap().clone();
+    let at_once = wakes.iter().filter(|w| w.is_zero()).count();
+    let later = wakes
+        .iter()
+        .filter(|w| **w == vyron_lsp::NOTICE_DELAY)
+        .count();
+    assert_eq!((at_once, later), (2, 50), "{wakes:?}");
+}
+
+/// A server, often busy indexing a whole project, leaves the processor to
+/// the window first.
+#[cfg(target_os = "linux")]
+fn a_server_runs_below_the_priority_of_the_window() {
+    let (mut client, id) = initialized("priority");
+    let came = wait(&mut client, Duration::from_secs(5), |c| {
+        answer(c, id).is_some()
+    });
+    let Some(Ok(v)) = answer(&came, id) else {
+        panic!("{came:?}");
+    };
+    let mine = fake::niceness();
+    assert!(mine > -100, "the priority of the test can be read");
+    let nice = v["nice"].as_i64().unwrap();
+    assert_eq!(nice, mine.max(vyron_lsp::NICENESS as i64), "{v}");
+}
+
 fn initialize_times_out_too() {
     let mut client = start("hang-init");
     let id = client.request_within("initialize", json!({}), Duration::from_millis(300));
@@ -140,7 +189,7 @@ fn a_late_answer_after_its_time_is_dropped() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 7] = [
+    let mut tests: Vec<(&str, fn())> = vec![
         (
             "invalid_json_answers_the_request_with_an_error",
             invalid_json_answers_the_request_with_an_error,
@@ -150,6 +199,10 @@ fn main() {
             a_request_without_an_answer_times_out,
         ),
         ("initialize_times_out_too", initialize_times_out_too),
+        (
+            "notifications_wake_the_window_a_little_later_answers_at_once",
+            notifications_wake_the_window_a_little_later_answers_at_once,
+        ),
         (
             "a_huge_length_closes_the_server_without_reading_it",
             a_huge_length_closes_the_server_without_reading_it,
@@ -167,6 +220,11 @@ fn main() {
             a_late_answer_after_its_time_is_dropped,
         ),
     ];
+    #[cfg(target_os = "linux")]
+    tests.push((
+        "a_server_runs_below_the_priority_of_the_window",
+        a_server_runs_below_the_priority_of_the_window,
+    ));
     // A name given on the command line runs only the tests that contain it.
     let filter: Vec<String> = std::env::args()
         .skip(1)

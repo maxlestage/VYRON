@@ -839,7 +839,7 @@ impl Workbench {
                     program: program.clone(),
                     restarts: Vec::new(),
                 };
-                match Client::start(&program, spec.args, &root, self.waker()) {
+                match Client::start(&program, spec.args, &root, self.waker_after()) {
                     Ok(mut client) => {
                         server.init =
                             client.request("initialize", proto::initialize(&root, locale));
@@ -1225,7 +1225,7 @@ impl Workbench {
     fn lsp_server_down(&mut self, s: usize, why: String, ctx: &egui::Context) {
         let now = std::time::Instant::now();
         let locale = locale(self);
-        let waker = self.waker();
+        let waker = self.waker_after();
         let server = &mut self.lsp.servers[s];
         let name = server.spec.name;
         tracing::warn!("{name} stopped: {why}");
@@ -1966,8 +1966,11 @@ impl Workbench {
         self.lsp.places = Some(Places { title, items });
     }
 
-    /// The server of the active document, ready, with its encoding; the
-    /// text sent first. Says why when there is none.
+    /// The server of the active document, ready, with its encoding. Says
+    /// why when there is none. The text is not sent here but by
+    /// [`Self::lsp_request`], before a request: asked about after each key
+    /// (completion, outline), a server that has nothing to say would get
+    /// the whole text each time.
     fn lsp_active(&mut self, tell: bool) -> Option<(usize, usize)> {
         let index = self.active?;
         let Some(s) = self.lsp_server_for(index) else {
@@ -1982,7 +1985,6 @@ impl Workbench {
             }
             return None;
         };
-        self.lsp_sync(index, s, true);
         match &self.lsp.servers[s].state {
             ServerState::Ready => Some((index, s)),
             ServerState::Starting => {
