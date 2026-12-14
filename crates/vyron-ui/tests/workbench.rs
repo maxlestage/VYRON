@@ -4493,6 +4493,8 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     // The button of the question, above the list.
     h.get_all_by_label("Remove").next().unwrap().click();
     h.run();
+    // Git removes it on a thread of its own.
+    settle(&mut h);
     wait(&mut h);
     assert!(!other.exists());
     h.get_by_value("1 workspace");

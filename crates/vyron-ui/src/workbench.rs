@@ -772,6 +772,7 @@ impl Workbench {
             || self.threat_model.reading()
             || self.lsp.renaming_file()
             || !self.file_jobs.is_empty()
+            || self.workspaces.working()
     }
 
     /// Files being read or written by the files thread.

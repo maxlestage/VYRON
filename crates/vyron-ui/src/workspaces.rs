@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, channel};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::project::Job;
 use vyron_git::Repo;
 use vyron_git::worktree::{self, State, Worktree};
 
@@ -45,12 +46,39 @@ pub struct WorkspacesState {
     pub focus: bool,
     pub(crate) repo: Option<Repo>,
     pub(crate) reading: Option<Receiver<(PathBuf, Result<State, String>)>>,
+    /// A workspace being made or removed: Git writes or deletes every
+    /// file of the project, which takes seconds on a large one.
+    pub(crate) working: Option<Working>,
+}
+
+/// What Git is doing for a workspace, on a thread of its own.
+pub(crate) enum Work {
+    /// Making the workspace of `branch` in `path`; opened then if `open`.
+    Create {
+        branch: String,
+        path: PathBuf,
+        open: bool,
+    },
+    /// Removing the workspace in this folder.
+    Remove(PathBuf),
+}
+
+/// A workspace being made or removed.
+pub(crate) struct Working {
+    pub(crate) work: Work,
+    job: Job<Result<(), String>>,
+    since: std::time::Instant,
 }
 
 impl WorkspacesState {
     /// Whether the states are still being read.
     pub fn reading(&self) -> bool {
         self.reading.is_some()
+    }
+
+    /// Whether a workspace is being made or removed.
+    pub fn working(&self) -> bool {
+        self.working.is_some()
     }
 }
 
@@ -150,6 +178,16 @@ impl Workbench {
         {
             self.workspaces.saving = false;
             self.switch_workspace(path);
+        }
+        let over = self
+            .workspaces
+            .working
+            .as_ref()
+            .and_then(|w| w.job.answer());
+        if let Some(result) = over
+            && let Some(working) = self.workspaces.working.take()
+        {
+            self.workspace_done(working.work, result);
         }
         let state = &mut self.workspaces;
         let Some(rx) = &state.reading else {
@@ -258,11 +296,39 @@ impl Workbench {
         let path = worktree::suggested_path(&main, &branch);
         let new = !state.branches.contains(&branch);
         let base = (new && !state.base.is_empty()).then(|| state.base.clone());
-        match repo.add_worktree(&path, &branch, new, base.as_deref()) {
-            Ok(()) => {
-                state.branch.clear();
-                state.error = None;
-                let open = state.open_new;
+        state.error = None;
+        let open = state.open_new;
+        let work = Work::Create {
+            branch: branch.clone(),
+            path: path.clone(),
+            open,
+        };
+        self.workspace_job(work, move |_| {
+            repo.add_worktree(&path, &branch, new, base.as_deref())
+                .map_err(|e| e.to_string())
+        });
+    }
+
+    /// Starts what Git does for a workspace on its own thread.
+    fn workspace_job(
+        &mut self,
+        work: Work,
+        run: impl FnOnce(&std::sync::atomic::AtomicBool) -> Result<(), String> + Send + 'static,
+    ) {
+        let job = Job::start(run, self.waker());
+        self.workspaces.working = Some(Working {
+            work,
+            job,
+            since: std::time::Instant::now(),
+        });
+    }
+
+    /// Says how the making or removing of a workspace went.
+    fn workspace_done(&mut self, work: Work, result: Result<(), String>) {
+        let t = self.strings();
+        match (work, result) {
+            (Work::Create { branch, path, open }, Ok(())) => {
+                self.workspaces.branch.clear();
                 self.say(Level::Info, fill(t.pw_created, &[&branch, &short(&path)]));
                 if open {
                     self.switch_workspace(path);
@@ -270,26 +336,27 @@ impl Workbench {
                     self.workspaces_refresh();
                 }
             }
-            Err(e) => state.error = Some(e.to_string()),
+            (Work::Remove(path), Ok(())) => {
+                self.workspaces.states.remove(&path);
+                self.say(Level::Info, fill(t.pw_removed, &[&short(&path)]));
+                self.workspaces_refresh();
+            }
+            (_, Err(e)) => self.workspaces.error = Some(e),
         }
     }
 
     /// Removes a workspace: its folder, and Git forgets it.
     fn remove_workspace(&mut self, path: PathBuf, force: bool) {
-        let t = self.strings();
         let state = &mut self.workspaces;
         state.removing = None;
         let Some(repo) = state.repo.clone() else {
             return;
         };
-        match repo.remove_worktree(&path, force) {
-            Ok(()) => {
-                state.states.remove(&path);
-                self.say(Level::Info, fill(t.pw_removed, &[&short(&path)]));
-                self.workspaces_refresh();
-            }
-            Err(e) => self.workspaces.error = Some(e.to_string()),
-        }
+        let gone = path.clone();
+        self.workspace_job(Work::Remove(path), move |_| {
+            repo.remove_worktree(&gone, force)
+                .map_err(|e| e.to_string())
+        });
     }
 }
 
@@ -307,7 +374,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     if !wb.workspaces.open {
         return;
     }
-    if wb.workspaces.reading() {
+    if wb.workspaces.reading() || wb.workspaces.working() {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     let root = wb.workspace_root();
@@ -334,6 +401,10 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     );
     if header.refresh {
         action = Some(Action::Refresh);
+    }
+    if wb.workspaces.working() && !matches!(action, Some(Action::Refresh)) {
+        // One thing at a time: Git holds the repository.
+        action = None;
     }
     match action {
         Some(Action::Switch(path)) => wb.switch_workspace(path),
@@ -377,6 +448,19 @@ fn contents(
     if state.repo.is_none() {
         return action;
     }
+    // Git writing or deleting the files: the rest waits for it.
+    if let Some(w) = &state.working {
+        banner(ui, colors.accent, colors, |ui| {
+            ui.spinner();
+            let seconds = w.since.elapsed().as_secs();
+            let text = match &w.work {
+                Work::Create { branch, .. } => fill(t.pw_creating, &[branch, &seconds]),
+                Work::Remove(path) => fill(t.pw_removing, &[&short(path), &seconds]),
+            };
+            ui.label(text);
+        });
+    }
+    let busy = state.working.is_some();
     // Changes not saved: asked before leaving.
     if let Some(path) = state.switching.clone() {
         banner(ui, colors.warning, colors, |ui| {
@@ -420,6 +504,9 @@ fn contents(
         .max_height(list_h)
         .auto_shrink([false, true])
         .show(ui, |ui| {
+            if busy {
+                ui.disable();
+            }
             for w in &state.list {
                 let current = root.is_some_and(|r| same(r, &w.path));
                 if let Some(a) = card(ui, w, state.states.get(&w.path), current, t, colors) {
@@ -462,7 +549,7 @@ fn contents(
         }
         ui.checkbox(&mut state.open_new, t.pw_open_new);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            let ok = !branch.is_empty();
+            let ok = !branch.is_empty() && !busy;
             if ui
                 .add_enabled(
                     ok,
@@ -481,7 +568,8 @@ fn contents(
         });
     });
     let branch = state.branch.trim();
-    if !branch.is_empty() {
+    // While Git makes it, its folder exists already: no other one proposed.
+    if !branch.is_empty() && !busy {
         let main = state.list.first().map(|w| w.path.clone());
         let taken = state
             .list
@@ -646,4 +734,51 @@ fn card(
             }
         });
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn git_makes_and_removes_a_workspace_beside_the_interface() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let gone = PathBuf::from("/p/app-fix");
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        wb.workspace_job(Work::Remove(gone.clone()), move |_| {
+            let _ = wait.recv();
+            Ok(())
+        });
+        // Git still at work: the interface goes on, and says it.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        wb.workspaces_poll();
+        assert!(wb.workspaces.working());
+        assert!(wb.is_busy());
+        // Over: said once, and nothing left running.
+        go.send(()).unwrap();
+        let start = std::time::Instant::now();
+        while wb.workspaces.working() && start.elapsed().as_secs() < 10 {
+            wb.workspaces_poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!wb.workspaces.working());
+        let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
+        assert_eq!(said, format!("Workspace removed: {}", short(&gone)));
+
+        // A failure is shown in the window.
+        let work = Work::Create {
+            branch: "fix".into(),
+            path: PathBuf::from("/p/app-fix"),
+            open: true,
+        };
+        wb.workspace_job(work, |_| Err("fatal: 'fix' is already used".into()));
+        let start = std::time::Instant::now();
+        while wb.workspaces.working() && start.elapsed().as_secs() < 10 {
+            wb.workspaces_poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let error = wb.workspaces.error.as_deref();
+        assert_eq!(error, Some("fatal: 'fix' is already used"));
+    }
 }
