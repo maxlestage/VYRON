@@ -7,19 +7,21 @@ use crate::icons;
 use crate::look::{Palette, mix};
 use crate::workbench::{LeftView, Workbench};
 use egui::{Id, RichText, Ui, WidgetInfo};
+use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::{
-    Change, InstallError, Library, Manifest, Outcome, Package, Permission, Request, RunError,
-    catalog,
+    Change, InstallError, Library, Manifest, Package, Permission, Reply, Request, RunError, catalog,
 };
 use vyron_filesystem::project::Job;
 
 /// The most text an extension is given: past it, the document is not.
 const MOST_TEXT: usize = 4 << 20;
+/// The most lines kept of the log of an extension.
+const MOST_LOG_LINES: usize = 200;
 
 /// The extensions of the window.
 #[derive(Default)]
@@ -37,15 +39,20 @@ pub(crate) struct Extensions {
     pub(crate) asking: Option<Package>,
     /// A command running.
     running: Option<Running>,
+    /// What each extension logged, by its id, the last lines: shown in its
+    /// card, whatever came of its commands.
+    logs: HashMap<String, VecDeque<String>>,
 }
 
 /// A command of an extension that runs.
 struct Running {
+    /// The extension, by its id.
+    id: String,
     name: String,
     /// The document it was run on, its version then, and what its answer
     /// replaces.
     target: Option<(u64, u64, Range<usize>)>,
-    answer: Receiver<Result<Outcome, RunError>>,
+    answer: Receiver<(Result<Reply, RunError>, Vec<String>)>,
 }
 
 /// A command an extension adds, for the palette.
@@ -326,9 +333,10 @@ impl Workbench {
         }
         let (tx, answer) = mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(runner.run(project.as_deref(), request));
+            let _ = tx.send(runner.run_logged(project.as_deref(), request));
         });
         self.extensions.running = Some(Running {
+            id: id.to_owned(),
             name,
             target,
             answer,
@@ -341,25 +349,36 @@ impl Workbench {
         let Some(running) = &self.extensions.running else {
             return;
         };
-        let result = match running.answer.try_recv() {
-            Ok(result) => result,
+        let (result, logs) = match running.answer.try_recv() {
+            Ok(answer) => answer,
             Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => Err(RunError::Crashed("panic".into())),
+            Err(mpsc::TryRecvError::Disconnected) => {
+                (Err(RunError::Crashed("panic".into())), Vec::new())
+            }
         };
         let running = self.extensions.running.take().expect("running");
+        // What it logged is kept, whatever came of it: when it fails, that
+        // is what tells why.
+        if !logs.is_empty() {
+            let kept = self.extensions.logs.entry(running.id.clone()).or_default();
+            for line in logs {
+                tracing::info!("{}: {line}", running.name);
+                kept.push_back(line);
+            }
+            while kept.len() > MOST_LOG_LINES {
+                kept.pop_front();
+            }
+        }
         let t = self.strings();
-        let outcome = match result {
-            Ok(outcome) => outcome,
+        let reply = match result {
+            Ok(reply) => reply,
             Err(e) => {
                 let text = fill(t.ext_run_error, &[&running.name, &reason(&e, t)]);
                 self.say(Level::Error, text);
                 return;
             }
         };
-        for line in &outcome.logs {
-            tracing::info!("{}: {line}", running.name);
-        }
-        if let Some(text) = outcome.reply.replace_selection {
+        if let Some(text) = reply.replace_selection {
             let doc = running.target.as_ref().and_then(|(id, version, _)| {
                 self.docs
                     .iter_mut()
@@ -378,7 +397,7 @@ impl Workbench {
                 }
             }
         }
-        if let Some(message) = outcome.reply.notify {
+        if let Some(message) = reply.notify {
             self.say(Level::Info, format!("{} · {message}", running.name));
         }
     }
@@ -390,6 +409,7 @@ enum Act {
     Uninstall(String),
     Enable(String, bool),
     FromFolder,
+    ClearLog(String),
 }
 
 /// The extensions, in the left sidebar: those installed, then the catalog.
@@ -441,6 +461,11 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                 card(ui, colors, ("vyron-ext", id), |ui| {
                     header(ui, &e.manifest, locale, colors, t);
                     describe(ui, &e.manifest, locale, colors, t);
+                    if let Some(lines) = wb.extensions.logs.get(id).filter(|l| !l.is_empty())
+                        && log(ui, id, lines, colors, t)
+                    {
+                        act = Some(Act::ClearLog(id.clone()));
+                    }
                     ui.add_space(6.0);
                     if e.modified {
                         ui.label(
@@ -547,8 +572,37 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::Uninstall(id)) => wb.uninstall_extension(&id),
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
+        Some(Act::ClearLog(id)) => {
+            wb.extensions.logs.remove(&id);
+        }
         None => {}
     }
+}
+
+/// What an extension logged, folded under its count, the last line last;
+/// whether it was asked to be cleared.
+fn log(ui: &mut Ui, id: &str, lines: &VecDeque<String>, colors: &Palette, t: &Strings) -> bool {
+    let mut clear = false;
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new(
+        RichText::new(fill(t.ext_log, &[&lines.len()]))
+            .color(colors.text_muted)
+            .small(),
+    )
+    .id_salt(("vyron-ext-log", id))
+    .show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt(("vyron-ext-log-lines", id))
+            .max_height(160.0)
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for line in lines {
+                    ui.label(RichText::new(line).monospace().small().color(colors.text));
+                }
+            });
+        clear = ui.small_button(t.ext_log_clear).clicked();
+    });
+    clear
 }
 
 /// A line that says something is being done, with a spinner.

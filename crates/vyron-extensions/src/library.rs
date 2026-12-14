@@ -7,7 +7,7 @@
 //! turned off and runs no more until it is installed again.
 
 use crate::manifest::{MANIFEST, Manifest, ManifestError};
-use crate::sandbox::{Outcome, Request, RunError, Sandbox};
+use crate::sandbox::{Outcome, Reply, Request, RunError, Sandbox};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -141,6 +141,17 @@ impl Runner {
     /// Runs a command, in a project or none; compiles the module the first
     /// time.
     pub fn run(&self, project: Option<&Path>, request: Request) -> Result<Outcome, RunError> {
+        let (reply, logs) = self.run_logged(project, request);
+        reply.map(|reply| Outcome { reply, logs })
+    }
+
+    /// Runs a command as [`Runner::run`] does, and gives what it logged
+    /// whatever came of it.
+    pub fn run_logged(
+        &self,
+        project: Option<&Path>,
+        request: Request,
+    ) -> (Result<Reply, RunError>, Vec<String>) {
         let module = self.module.get_or_init(|| {
             let bytes = std::fs::read(&self.wasm)
                 .map_err(|e| RunError::Invalid(format!("{}: {e}", self.wasm.display())))?;
@@ -150,8 +161,12 @@ impl Runner {
             }
             self.sandbox.compile(&bytes)
         });
-        let module = module.as_ref().map_err(Clone::clone)?;
-        self.sandbox.run(module, &self.manifest, project, request)
+        match module {
+            Ok(module) => self
+                .sandbox
+                .run_logged(module, &self.manifest, project, request),
+            Err(e) => (Err(e.clone()), Vec::new()),
+        }
     }
 
     /// The extension it runs.

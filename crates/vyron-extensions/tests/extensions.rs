@@ -441,3 +441,22 @@ fn a_module_may_not_grow_a_table_without_end() {
         Err(RunError::TooMuchMemory)
     );
 }
+
+#[test]
+fn what_a_module_logged_is_kept_when_it_fails() {
+    let (sandbox, compiled, manifest) = module(
+        &format!(
+            r#"(module
+  (import "vyron" "log" (func $log (param i32 i32)))
+  {ALLOC}
+  (data (i32.const 16) "about to fail")
+  (func (export "vyron_run") (param i32 i32) (result i64)
+    (call $log (i32.const 16) (i32.const 13))
+    unreachable))"#
+        ),
+        &[],
+    );
+    let (reply, logs) = sandbox.run_logged(&compiled.unwrap(), &manifest, None, Request::default());
+    assert!(matches!(reply, Err(RunError::Crashed(_))), "{reply:?}");
+    assert_eq!(logs, ["about to fail"]);
+}

@@ -198,8 +198,22 @@ impl Sandbox {
         module: &Module,
         manifest: &Manifest,
         project: Option<&Path>,
-        mut request: Request,
+        request: Request,
     ) -> Result<Outcome, RunError> {
+        let (reply, logs) = self.run_logged(module, manifest, project, request);
+        reply.map(|reply| Outcome { reply, logs })
+    }
+
+    /// Runs a command as [`Sandbox::run`] does, and gives what it logged
+    /// whatever came of it: when it fails, what it logged is what tells
+    /// why.
+    pub fn run_logged(
+        &self,
+        module: &Module,
+        manifest: &Manifest,
+        project: Option<&Path>,
+        mut request: Request,
+    ) -> (Result<Reply, RunError>, Vec<String>) {
         if !manifest.may(Permission::EditorRead) {
             request.selection = None;
             request.text = None;
@@ -220,6 +234,18 @@ impl Sandbox {
         };
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
+        let reply = self.answer(&mut store, module, manifest, &request);
+        (reply, std::mem::take(&mut store.data_mut().logs))
+    }
+
+    /// What a command answers, in a store of its own.
+    fn answer(
+        &self,
+        store: &mut Store<Host>,
+        module: &Module,
+        manifest: &Manifest,
+        request: &Request,
+    ) -> Result<Reply, RunError> {
         store
             .set_fuel(FUEL)
             .map_err(|e| RunError::Invalid(first_line(&e)))?;
@@ -237,16 +263,16 @@ impl Sandbox {
         });
         let linker = linker(&self.engine)?;
         let instance = linker
-            .instantiate(&mut store, module)
-            .map_err(|e| failure(&e, &store))?;
-        let input = serde_json::to_vec(&request).expect("a request in JSON");
-        let ptr = give(&mut store, instance, &input).map_err(|e| failure(&e, &store))?;
+            .instantiate(&mut *store, module)
+            .map_err(|e| failure(&e, store))?;
+        let input = serde_json::to_vec(request).expect("a request in JSON");
+        let ptr = give(store, instance, &input).map_err(|e| failure(&e, store))?;
         let run = instance
-            .get_typed_func::<(u32, u32), u64>(&mut store, "vyron_run")
+            .get_typed_func::<(u32, u32), u64>(&mut *store, "vyron_run")
             .map_err(|e| RunError::Invalid(first_line(&e)))?;
         let packed = run
-            .call(&mut store, (ptr, input.len() as u32))
-            .map_err(|e| failure(&e, &store))?;
+            .call(&mut *store, (ptr, input.len() as u32))
+            .map_err(|e| failure(&e, store))?;
         let reply = if packed == 0 {
             Reply::default()
         } else {
@@ -255,11 +281,11 @@ impl Sandbox {
                 return Err(RunError::Invalid("answer too long".into()));
             }
             let memory = instance
-                .get_memory(&mut store, "memory")
+                .get_memory(&mut *store, "memory")
                 .ok_or_else(|| RunError::Invalid("no memory".into()))?;
             let mut bytes = vec![0; len];
             memory
-                .read(&store, at, &mut bytes)
+                .read(&*store, at, &mut bytes)
                 .map_err(|_| RunError::Invalid("answer outside its memory".into()))?;
             serde_json::from_slice::<Reply>(&bytes)
                 .map_err(|e| RunError::Invalid(format!("answer: {e}")))?
@@ -270,10 +296,7 @@ impl Sandbox {
         if reply.notify.is_some() && !manifest.may(Permission::Notify) {
             return Err(RunError::Refused(Permission::Notify));
         }
-        Ok(Outcome {
-            reply,
-            logs: std::mem::take(&mut store.data_mut().logs),
-        })
+        Ok(reply)
     }
 }
 

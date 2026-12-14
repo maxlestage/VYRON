@@ -2812,6 +2812,10 @@ pub struct Strings {
     pub ext_catalog_reading: &'static str,
     /// An extension of a folder being checked before it is offered.
     pub ext_checking: &'static str,
+    /// What an extension logged, in its card: how many lines.
+    pub ext_log: &'static str,
+    /// Empties the log of an extension.
+    pub ext_log_clear: &'static str,
     /// Extensions: Installs an extension.
     pub ext_install: &'static str,
     /// Extensions: Updates an extension: the version.
@@ -7747,6 +7751,8 @@ Alt+Maj+glisser : sélection en colonne
     ext_all_installed: "Tout le catalogue est installé.",
     ext_catalog_reading: "Vérification du catalogue…",
     ext_checking: "Vérification de l'extension…",
+    ext_log: "Journal · {} lignes",
+    ext_log_clear: "Effacer le journal",
     ext_install: "Installer",
     ext_update: "Mettre à jour ({})",
     ext_uninstall: "Désinstaller",
@@ -11139,6 +11145,8 @@ Escape: back to one caret",
     ext_all_installed: "The whole catalog is installed.",
     ext_catalog_reading: "Checking the catalog…",
     ext_checking: "Checking the extension…",
+    ext_log: "Log · {} lines",
+    ext_log_clear: "Clear the log",
     ext_install: "Install",
     ext_update: "Update ({})",
     ext_uninstall: "Uninstall",
@@ -14531,6 +14539,8 @@ Esc: volver a un solo cursor",
     ext_all_installed: "Todo el catálogo está instalado.",
     ext_catalog_reading: "Comprobando el catálogo…",
     ext_checking: "Comprobando la extensión…",
+    ext_log: "Registro · {} líneas",
+    ext_log_clear: "Borrar el registro",
     ext_install: "Instalar",
     ext_update: "Actualizar ({})",
     ext_uninstall: "Desinstalar",

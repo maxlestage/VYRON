@@ -12131,3 +12131,70 @@ fn unsaved_work_comes_back_after_a_crash() {
     assert!(h.state().is_closing());
     assert!(!kept.exists());
 }
+
+/// An extension in a folder that logs a line, then fails or answers.
+fn logging_extension(dir: &Path) -> PathBuf {
+    let folder = dir.join("logger");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("extension.toml"),
+        "id = \"test.logger\"\nname = \"Logger\"\nversion = \"1.0.0\"\nauthor = \"Nora Petit\"\nvyron = \">=0.1\"\ndescription = \"Logs.\"\npermissions = [\"notify\"]\n\n[[commands]]\nid = \"fail\"\ntitle = \"Log and fail\"\n\n[[commands]]\nid = \"ok\"\ntitle = \"Log and answer\"\n",
+    )
+    .unwrap();
+    // The command id starts at byte 12 of the request: "f" fails.
+    let wat = r#"(module
+  (import "vyron" "log" (func $log (param i32 i32)))
+  (memory (export "memory") 2)
+  (func (export "vyron_alloc") (param i32) (result i32) (i32.const 4096))
+  (data (i32.const 16) "Nora Petit was here")
+  (data (i32.const 64) "{\"notify\":\"Done\"}")
+  (func (export "vyron_run") (param $p i32) (param i32) (result i64)
+    (call $log (i32.const 16) (i32.const 19))
+    (if (i32.eq (i32.load8_u (i32.add (local.get $p) (i32.const 12))) (i32.const 102))
+      (then unreachable))
+    (i64.or (i64.shl (i64.const 64) (i64.const 32)) (i64.const 17))))"#;
+    std::fs::write(folder.join("extension.wasm"), wat::parse_str(wat).unwrap()).unwrap();
+    folder
+}
+
+#[test]
+fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
+    let config = temp("extension-log");
+    let paths = Paths::under(&config, &config);
+    let folder = logging_extension(&config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(folder)],
+    );
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Allow and install").click();
+    h.run();
+    h.get_by_label("INSTALLED · 1");
+    assert!(h.query_by_label_contains("Log · ").is_none());
+
+    // It fails: what it logged before is kept, in its card.
+    palette_run(&mut h, "log and fail");
+    wait_for_extension(&mut h, |wb| {
+        wb.message().is_some_and(|m| m.text.starts_with("“Logger”"))
+    });
+    h.get_by_label("Log · 1 lines").click();
+    h.run();
+    h.get_by_label("Nora Petit was here");
+
+    // It answers: one more line.
+    palette_run(&mut h, "log and answer");
+    wait_for_extension(&mut h, |wb| {
+        wb.message().is_some_and(|m| m.text == "Logger · Done")
+    });
+    h.get_by_label("Log · 2 lines");
+    assert_eq!(h.get_all_by_label("Nora Petit was here").count(), 2);
+
+    // Cleared, it is gone.
+    h.get_by_label("Clear the log").click();
+    h.run();
+    assert!(h.query_by_label_contains("Log · ").is_none());
+}

@@ -5687,6 +5687,7 @@ dependencies = [
  "vyron-nvim",
  "vyron-settings",
  "vyron-terminal",
+ "wat",
 ]
 
 [[package]]
