@@ -4909,10 +4909,13 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     h.run();
     assert!(journal.exists());
     h.get_by_label("Click again to erase it all").click();
-    wait(&mut h);
-    wait(&mut h);
+    h.run();
+    // Said at once: the message goes away after 8 s, and reading the
+    // journal again can take that many frames on a slow machine.
     assert!(!journal.exists());
     h.get_by_label("The journal is erased.");
+    wait(&mut h);
+    wait(&mut h);
     // The commits still show: they come from Git.
     h.get_by_label("Start the app");
     assert!(h.query_by_label("src/app.rs").is_none());
