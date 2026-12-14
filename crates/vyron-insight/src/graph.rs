@@ -371,10 +371,10 @@ fn expand(tree: &str) -> Vec<String> {
 }
 
 static RUST_MOD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;").expect("valid")
+    crate::pattern::fixed(r"^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;")
 });
 static RUST_USE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)(?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);").expect("valid")
+    crate::pattern::fixed(r"(?s)(?:^|\n)\s*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);")
 });
 
 fn rust_uses(
@@ -453,8 +453,7 @@ fn rust_uses(
 // ── JavaScript and TypeScript ───────────────────────────────────────────
 
 static JS_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'\n]+)["']"#)
-        .expect("valid")
+    crate::pattern::fixed(r#"(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"'\n]+)["']"#)
 });
 
 fn js_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
@@ -495,11 +494,10 @@ fn js_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
 // ── Python ──────────────────────────────────────────────────────────────
 
 static PY_FROM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\s*from\s+(\.*)([A-Za-z0-9_.]*)\s+import\s+([A-Za-z0-9_, ()*]+)")
-        .expect("valid")
+    crate::pattern::fixed(r"(?m)^\s*from\s+(\.*)([A-Za-z0-9_.]*)\s+import\s+([A-Za-z0-9_, ()*]+)")
 });
 static PY_IMPORT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^\s*import\s+([A-Za-z0-9_., ]+)").expect("valid"));
+    LazyLock::new(|| crate::pattern::fixed(r"(?m)^\s*import\s+([A-Za-z0-9_., ]+)"));
 
 fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
     let dir = rel.parent().unwrap_or(Path::new(""));
@@ -568,7 +566,7 @@ fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
 
 // ── Go ──────────────────────────────────────────────────────────────────
 
-static GO_IMPORT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""([^"\n]+)""#).expect("valid"));
+static GO_IMPORT: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r#""([^"\n]+)""#));
 
 fn go_uses(rel: &Path, text: &str, module: Option<&str>, files: &[PathBuf]) -> Vec<PathBuf> {
     let Some(module) = module else {
@@ -622,7 +620,7 @@ fn go_uses(rel: &Path, text: &str, module: Option<&str>, files: &[PathBuf]) -> V
 // ── C and C++ ───────────────────────────────────────────────────────────
 
 static C_INCLUDE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*#\s*include\s*"([^"]+)""#).expect("valid"));
+    LazyLock::new(|| crate::pattern::fixed(r#"(?m)^\s*#\s*include\s*"([^"]+)""#));
 
 fn c_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
     let dir = rel.parent().unwrap_or(Path::new(""));

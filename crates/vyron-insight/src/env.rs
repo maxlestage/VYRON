@@ -111,8 +111,7 @@ pub fn is_example(path: &Path) -> bool {
 fn refs(value: &str) -> Vec<String> {
     static REF: OnceLock<Regex> = OnceLock::new();
     let re = REF.get_or_init(|| {
-        Regex::new(r"\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|\$([A-Za-z_][A-Za-z0-9_]*)")
-            .expect("a valid pattern")
+        crate::pattern::fixed(r"\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|\$([A-Za-z_][A-Za-z0-9_]*)")
     });
     re.captures_iter(value)
         .filter_map(|c| c.get(1).or_else(|| c.get(2)))
@@ -279,7 +278,7 @@ fn readers() -> &'static [Regex] {
             r#"GetEnvironmentVariable\(\s*"([A-Za-z_][A-Za-z0-9_]*)""#,
         ]
         .iter()
-        .map(|p| Regex::new(p).expect("a valid pattern"))
+        .map(|p| crate::pattern::fixed(p))
         .collect()
     })
 }
@@ -287,9 +286,7 @@ fn readers() -> &'static [Regex] {
 /// `${NAME}`, in files of configuration and scripts.
 fn shell_reader() -> &'static Regex {
     static SHELL: OnceLock<Regex> = OnceLock::new();
-    SHELL.get_or_init(|| {
-        Regex::new(r"\$\{([A-Z_][A-Z0-9_]*)(?::?[-?=+][^}]*)?\}").expect("a valid pattern")
-    })
+    SHELL.get_or_init(|| crate::pattern::fixed(r"\$\{([A-Z_][A-Z0-9_]*)(?::?[-?=+][^}]*)?\}"))
 }
 
 /// Whether the variables of a file are read in `${NAME}` form.
@@ -592,6 +589,13 @@ pub fn with_keys(text: &str, keys: &[(&str, &str)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_pattern_of_the_readers_compiles() {
+        // Compiled whole the first time: a pattern that does not compile
+        // is found here, not by a person.
+        assert!(readers().len() >= 10);
+    }
 
     #[test]
     fn reads_env_files() {

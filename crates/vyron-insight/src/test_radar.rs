@@ -163,29 +163,29 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
     out
 }
 
-static ANSI: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").expect("a regex"));
+static ANSI: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"\x1b\[[0-9;?]*[A-Za-z]"));
 static CARGO_RUNNING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*Running (?:unittests )?(\S+) \((?:.*[/\\])?([A-Za-z0-9_]+?)(?:-[0-9a-f]{8,})?(?:\.exe)?\)")
-        .expect("a regex")
+    crate::pattern::fixed(
+        r"^\s*Running (?:unittests )?(\S+) \((?:.*[/\\])?([A-Za-z0-9_]+?)(?:-[0-9a-f]{8,})?(?:\.exe)?\)",
+    )
 });
-static CARGO_TEST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^test (\S+)(?: - [^.]*)? \.\.\. (ok|FAILED|ignored)").expect("a regex")
-});
+static CARGO_TEST: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^test (\S+)(?: - [^.]*)? \.\.\. (ok|FAILED|ignored)"));
 static PYTEST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\S+?)::(\S+) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b").expect("a regex")
+    crate::pattern::fixed(r"^(\S+?)::(\S+) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b")
 });
 static PYTEST_DURATION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\d+(?:\.\d+)?)s (call|setup|teardown)\s+(\S+?)::(\S+)").expect("a regex")
+    crate::pattern::fixed(r"^(\d+(?:\.\d+)?)s (call|setup|teardown)\s+(\S+?)::(\S+)")
 });
 static PYTEST_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^_{3,} (\S+) _{3,}$").expect("a regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"^_{3,} (\S+) _{3,}$"));
 static GO_RESULT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*--- (PASS|FAIL|SKIP): (\S+) \((\d+(?:\.\d+)?)s\)").expect("a regex")
+    crate::pattern::fixed(r"^\s*--- (PASS|FAIL|SKIP): (\S+) \((\d+(?:\.\d+)?)s\)")
 });
 static GO_PACKAGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:ok|FAIL|---)?\s*(?:ok|FAIL)?\s+(\S+)\s+(?:\d+(?:\.\d+)?s|\(cached\))")
-        .expect("a regex")
+    crate::pattern::fixed(
+        r"^(?:ok|FAIL|---)?\s*(?:ok|FAIL)?\s+(\S+)\s+(?:\d+(?:\.\d+)?s|\(cached\))",
+    )
 });
 
 /// Reads the output of a test command, line after line.
@@ -754,7 +754,10 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
     }
     let mut out = Vec::new();
     for key in order {
-        let mut s = by.remove(&key).expect("known");
+        // Each key of `order` was put in `by` with it.
+        let Some(mut s) = by.remove(&key) else {
+            continue;
+        };
         let decided: Vec<Outcome> = s
             .outcomes
             .iter()
@@ -794,10 +797,9 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
 }
 
 static PLACE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    crate::pattern::fixed(
         r"([A-Za-z0-9_.\-/\\]+\.(?:rs|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
     )
-    .expect("a regex")
 });
 
 /// The places a failure points at, `(file, line from 1)`, those of the

@@ -283,13 +283,12 @@ pub fn risky(url: &str) -> bool {
 /// sitemap, read from `base`.
 pub fn links(base: &str, html: &str) -> Vec<String> {
     static ATTR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(
+        crate::pattern::fixed(
             r#"(?i)\b(?:href|src|action|data-src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))"#,
         )
-        .unwrap()
     });
     static LOC: std::sync::LazyLock<regex::Regex> =
-        std::sync::LazyLock::new(|| regex::Regex::new(r"(?i)<loc>\s*([^<\s]+)\s*</loc>").unwrap());
+        std::sync::LazyLock::new(|| crate::pattern::fixed(r"(?i)<loc>\s*([^<\s]+)\s*</loc>"));
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     let found = ATTR
@@ -718,7 +717,7 @@ pub struct Issue {
 }
 
 static RE_ERROR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(
+    crate::pattern::fixed(
         r"(?x)
         Traceback\ \(most\ recent\ call\ last\)
         | Werkzeug\ Debugger
@@ -741,38 +740,36 @@ static RE_ERROR: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(||
         | node:internal/
         ",
     )
-    .unwrap()
 });
 
 static RE_EMAIL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}").unwrap()
+    crate::pattern::fixed(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 });
 
 static RE_IP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")
-        .unwrap()
+    crate::pattern::fixed(
+        r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b",
+    )
 });
 
 static RE_PASSWORD: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r#"(?i)type\s*=\s*["']?password"#).unwrap());
+    std::sync::LazyLock::new(|| crate::pattern::fixed(r#"(?i)type\s*=\s*["']?password"#));
 static RE_CSRF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(
+    crate::pattern::fixed(
         r#"(?i)<input[^>]*name\s*=\s*["']?[^"'\s>]*(csrf|xsrf|token|authenticity|nonce|verification)"#,
     )
-    .unwrap()
 });
 static RE_COMMENT: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"(?s)<!--(.*?)-->").unwrap());
+    std::sync::LazyLock::new(|| crate::pattern::fixed(r"(?s)<!--(.*?)-->"));
 
 static RE_TAG: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-    regex::Regex::new(
+    crate::pattern::fixed(
         r"(?is)<(script|link|iframe|img|form|input|audio|video|source|embed|object)\b([^>]*)>",
     )
-    .unwrap()
 });
 
 static RE_FORM: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r"(?is)<form\b([^>]*)>(.*?)</form>").unwrap());
+    std::sync::LazyLock::new(|| crate::pattern::fixed(r"(?is)<form\b([^>]*)>(.*?)</form>"));
 
 /// The value of an attribute in the attributes of a tag.
 fn attr(attrs: &str, name: &str) -> Option<String> {

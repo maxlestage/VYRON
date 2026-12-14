@@ -86,6 +86,7 @@ pub mod ml_runs;
 pub mod models;
 pub mod notebook;
 pub mod observatory;
+mod pattern;
 pub mod pipeline;
 pub mod playground;
 pub mod ports;

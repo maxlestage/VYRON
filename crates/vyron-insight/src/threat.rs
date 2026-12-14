@@ -119,7 +119,7 @@ pub struct Brief {
 }
 
 static ROUTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    crate::pattern::fixed(
         r#"(?x)
         \b(?:app|router|server|api|bp|blueprint|r|e|g|mux|fastify)\.(get|post|put|patch|delete|all|route|use|HandleFunc|Handle|GET|POST|PUT|PATCH|DELETE)\(\s*["'`](/[^"'`]*)
         | @(?:app|router|bp|api)\.(get|post|put|patch|delete|route|websocket)\(\s*["'](/[^"']*)
@@ -130,14 +130,12 @@ static ROUTE: LazyLock<Regex> = LazyLock::new(|| {
         | \.route\(\s*"(/[^"]*)"
         "#,
     )
-    .expect("the pattern of a route")
 });
 
 static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    crate::pattern::fixed(
         r"(?i)\b(password|passwd|login|logout|session|jwt|oauth|bearer|token|csrf|cookie|bcrypt|argon2|hash_password|verify_password|upload|multipart|exec|spawn|subprocess|Command::new|child_process|eval|deserializ|pickle|unserialize|innerHTML|dangerouslySetInnerHTML|raw_sql|execute\(|query\(|encrypt|decrypt|private_key|sign\(|verify\(|admin|role|permission|authorize|redirect)\b",
     )
-    .expect("the pattern of a sensitive place")
 });
 
 /// The manifests read whole (cut), the most telling first.
@@ -177,8 +175,9 @@ const MOST: usize = 8_000;
 /// holding a secret, or naming a password, a token or a key.
 pub fn masked(line: &str) -> String {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(password|passwd|secret|token|api[_-]?key|private[_-]?key|credential)")
-            .expect("the pattern of a secret name")
+        crate::pattern::fixed(
+            r"(?i)(password|passwd|secret|token|api[_-]?key|private[_-]?key|credential)",
+        )
     });
     if !secrets::find(line).is_empty() || NAMED.is_match(line) {
         if let Some(at) = line.find(['=', ':']) {
@@ -365,15 +364,12 @@ pub fn brief(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Brief {
 /// `- [S] [high] component — threat — defence (path:line)`.
 pub fn parse(answer: &str) -> Vec<Threat> {
     static LINE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        crate::pattern::fixed(
             r"(?i)^\s*(?:[-*•]|\d+[.)])?\s*\**\[?\s*([STRIDE])\s*\]?\**\s*[\]:—–-]?\s*\**\[?\s*(critical|high|medium|moderate|low)\s*\]?\**\s*[:—–-]?\s*(.+)$",
         )
-        .expect("the pattern of a threat")
     });
-    static PLACE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\(?`?([\w./\\@+-]+\.\w+):(\d+)`?\)?\s*\.?\s*$")
-            .expect("the pattern of a place")
-    });
+    static PLACE: LazyLock<Regex> =
+        LazyLock::new(|| crate::pattern::fixed(r"\(?`?([\w./\\@+-]+\.\w+):(\d+)`?\)?\s*\.?\s*$"));
     let mut out = Vec::new();
     for line in answer.lines() {
         let Some(c) = LINE.captures(line) else {

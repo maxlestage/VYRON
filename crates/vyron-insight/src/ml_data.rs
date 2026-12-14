@@ -149,13 +149,13 @@ fn size_class(tokens: usize) -> usize {
 }
 
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}").unwrap()
+    crate::pattern::fixed(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 });
 static PHONE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:\+|\b0|\(0)\d[\d .()-]{7,18}\d").unwrap());
-static CARD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:\d[ -]?){13,19}\b").unwrap());
+    LazyLock::new(|| crate::pattern::fixed(r"(?:\+|\b0|\(0)\d[\d .()-]{7,18}\d"));
+static CARD: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"\b(?:\d[ -]?){13,19}\b"));
 static IBAN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b").unwrap()
+    crate::pattern::fixed(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
 });
 
 fn luhn(digits: &str) -> bool {

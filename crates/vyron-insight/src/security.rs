@@ -127,9 +127,9 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         severity,
         checks: checks
             .iter()
-            .map(|(exts, p)| (*exts, Regex::new(p).expect("a rule compiles")))
+            .map(|(exts, p)| (*exts, crate::pattern::fixed(p)))
             .collect(),
-        unless: unless.map(|u| Regex::new(u).expect("a rule compiles")),
+        unless: unless.map(crate::pattern::fixed),
         near: Vec::new(),
     };
     use Severity::{High, Low, Medium};
@@ -233,8 +233,9 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             );
             r.near = vec![(
                 "rs",
-                Regex::new(r#"Command::new\(\s*"(sh|bash|zsh|cmd|cmd\.exe|powershell|pwsh)""#)
-                    .expect("a rule compiles"),
+                crate::pattern::fixed(
+                    r#"Command::new\(\s*"(sh|bash|zsh|cmd|cmd\.exe|powershell|pwsh)""#,
+                ),
             )];
             r
         },
@@ -685,8 +686,7 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                 )],
                 None,
             );
-            let inbound = Regex::new(r"(?i)ingress|inbound|google_compute_firewall")
-                .expect("a rule compiles");
+            let inbound = crate::pattern::fixed(r"(?i)ingress|inbound|google_compute_firewall");
             r.near = TF.iter().map(|kind| (*kind, inbound.clone())).collect();
             r
         },
@@ -1129,7 +1129,8 @@ pub fn check_text(rel: &Path, text: &str) -> (Vec<Finding>, usize) {
     {
         return (out, 0);
     }
-    let secret_rule = rule("hardcoded_secret").expect("the rule exists");
+    // In the table of rules (a test checks it): without it, no secret found.
+    let secret_rule = rule("hardcoded_secret");
     let lines: Vec<&str> = text.lines().collect();
     let target = text.contains("pull_request_target");
     for (n, line) in lines.iter().copied().enumerate() {
@@ -1172,7 +1173,7 @@ pub fn check_text(rel: &Path, text: &str) -> (Vec<Finding>, usize) {
                 in_tests: tests,
             });
         }
-        if let Some(s) = secrets.first() {
+        if let (Some(s), Some(secret_rule)) = (secrets.first(), secret_rule) {
             let column = line[..s.column.min(line.len())].chars().count();
             // The secret is never shown whole.
             let before: String = line[..s.column.min(line.len())]
@@ -1241,6 +1242,12 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_rule_compiles_and_the_secret_rule_is_one() {
+        // The rules are compiled whole the first time one is asked for.
+        assert!(rule("hardcoded_secret").is_some());
+    }
 
     fn ids(kind: &str, line: &str) -> Vec<&'static str> {
         check_line(kind, line, &[])

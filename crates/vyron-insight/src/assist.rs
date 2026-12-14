@@ -148,10 +148,9 @@ pub struct Finding {
 pub fn parse_review(answer: &str) -> Vec<Finding> {
     static LINE: OnceLock<Regex> = OnceLock::new();
     let re = LINE.get_or_init(|| {
-        Regex::new(
+        crate::pattern::fixed(
             r"(?i)^\s*(?:[-*•]|\d+[.)])?\s*\**\[?\**\s*(critical|blocker|high|major|medium|moderate|warning|low|minor|info|nit)\s*\**\]?\**\s*[:—–-]?\s*(?:`?([\w./\\@+-]+\.[\w]+)(?::(\d+))?`?)?\s*[:—–-]*\s*(.+)$",
         )
-        .expect("the pattern of a finding")
     });
     let mut out = Vec::new();
     for line in answer.lines() {

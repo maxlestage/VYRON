@@ -363,29 +363,27 @@ impl Studio {
     }
 }
 
-static HEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b").expect("a regex")
-});
+static HEX: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b"));
 static RGB: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    crate::pattern::fixed(
         r"\brgba?\(\s*(\d{1,3}(?:\.\d+)?%?)\s*[,\s]\s*(\d{1,3}(?:\.\d+)?%?)\s*[,\s]\s*(\d{1,3}(?:\.\d+)?%?)\s*(?:[,/]\s*(\d*\.?\d+%?)\s*)?\)",
     )
-    .expect("a regex")
 });
 static HSL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+    crate::pattern::fixed(
         r"\bhsla?\(\s*(-?\d+(?:\.\d+)?)(?:deg)?\s*[,\s]\s*(\d+(?:\.\d+)?)%\s*[,\s]\s*(\d+(?:\.\d+)?)%\s*(?:[,/]\s*(\d*\.?\d+%?)\s*)?\)",
     )
-    .expect("a regex")
 });
 static CODE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(from_rgba?(?:_unmultiplied|_premultiplied)?)\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(\d{1,3})\s*)?\)")
-        .expect("a regex")
+    crate::pattern::fixed(
+        r"\b(from_rgba?(?:_unmultiplied|_premultiplied)?)\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(\d{1,3})\s*)?\)",
+    )
 });
 static VAR_DEF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(--[A-Za-z0-9_-]+)\s*:\s*$").expect("a regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"(--[A-Za-z0-9_-]+)\s*:\s*$"));
 static VAR_USE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"var\(\s*(--[A-Za-z0-9_-]+)").expect("a regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"var\(\s*(--[A-Za-z0-9_-]+)"));
 
 /// The style files: where `#abc` and `var(--x)` are colours.
 const STYLE: &[&str] = &[
@@ -539,7 +537,7 @@ pub fn colors_in(line: &str, style: bool) -> Vec<(usize, String, Color, Form)> {
         }
     }
     for c in RGB.captures_iter(line) {
-        let m = c.get(0).expect("a match");
+        let m = c.get_match();
         if let (Some(r), Some(g), Some(b)) = (channel(&c[1]), channel(&c[2]), channel(&c[3])) {
             let color = Color {
                 r,
@@ -551,7 +549,7 @@ pub fn colors_in(line: &str, style: bool) -> Vec<(usize, String, Color, Form)> {
         }
     }
     for c in HSL.captures_iter(line) {
-        let m = c.get(0).expect("a match");
+        let m = c.get_match();
         let (Ok(h), Ok(s), Ok(l)) = (c[1].parse(), c[2].parse(), c[3].parse()) else {
             continue;
         };
@@ -560,7 +558,7 @@ pub fn colors_in(line: &str, style: bool) -> Vec<(usize, String, Color, Form)> {
     }
     if !style {
         for c in CODE.captures_iter(line) {
-            let m = c.get(0).expect("a match");
+            let m = c.get_match();
             let n = |i: usize| c.get(i).and_then(|v| v.as_str().parse::<u16>().ok());
             let (Some(r), Some(g), Some(b)) = (n(2), n(3), n(4)) else {
                 continue;

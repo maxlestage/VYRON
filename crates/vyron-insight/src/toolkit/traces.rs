@@ -108,42 +108,33 @@ pub struct Report {
     pub samples: Vec<(usize, String)>,
 }
 
-fn re(cell: &'static OnceLock<Regex>, pattern: &str) -> &'static Regex {
-    cell.get_or_init(|| Regex::new(pattern).expect("pattern"))
-}
-
 fn failed() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(
-        &R,
-        r"Failed (?:password|publickey|keyboard-interactive/pam|none) for (?:invalid user )?(\S*) from ([0-9A-Fa-f:.]+)",
-    )
+    R.get_or_init(|| crate::pattern::fixed(r"Failed (?:password|publickey|keyboard-interactive/pam|none) for (?:invalid user )?(\S*) from ([0-9A-Fa-f:.]+)"))
 }
 
 fn invalid() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"Invalid user (\S*) from ([0-9A-Fa-f:.]+)")
+    R.get_or_init(|| crate::pattern::fixed(r"Invalid user (\S*) from ([0-9A-Fa-f:.]+)"))
 }
 
 fn pam() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(
-        &R,
-        r"authentication failure;.*\brhost=([0-9A-Fa-f:.]+)(?:\s+user=(\S+))?",
-    )
+    R.get_or_init(|| {
+        crate::pattern::fixed(
+            r"authentication failure;.*\brhost=([0-9A-Fa-f:.]+)(?:\s+user=(\S+))?",
+        )
+    })
 }
 
 fn accepted() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(&R, r"Accepted (\S+) for (\S+) from ([0-9A-Fa-f:.]+)")
+    R.get_or_init(|| crate::pattern::fixed(r"Accepted (\S+) for (\S+) from ([0-9A-Fa-f:.]+)"))
 }
 
 fn access() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
-    re(
-        &R,
-        r#"^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) (\S+)[^"]*" (\d{3}) \S+(?: "[^"]*" "([^"]*)")?"#,
-    )
+    R.get_or_init(|| crate::pattern::fixed(r#"^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) (\S+)[^"]*" (\d{3}) \S+(?: "[^"]*" "([^"]*)")?"#))
 }
 
 /// `%2e%2E/` gives `../`.

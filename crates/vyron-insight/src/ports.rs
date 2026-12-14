@@ -443,7 +443,7 @@ pub fn ask(port: u16) -> Option<Answer> {
 }
 
 static TITLE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"(?is)<title[^>]*>\s*(.*?)\s*</title>").expect("regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"(?is)<title[^>]*>\s*(.*?)\s*</title>"));
 
 /// Reads an HTTP answer: its status, its server, the title of its page.
 pub fn read_answer(text: &str) -> Option<Answer> {
@@ -556,7 +556,7 @@ static PORT_PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
         r#"^\s*-\s*["']?(?:[\d.]+:)?(\d{2,5}):\d{2,5}(?:/\w+)?["']?\s*$"#,
     ]
     .iter()
-    .map(|p| regex::Regex::new(p).expect("regex"))
+    .map(|p| crate::pattern::fixed(p))
     .collect()
 });
 
@@ -643,6 +643,11 @@ pub fn clashes<'a>(wanted: &'a [Wanted], ports: &'a [Port]) -> Vec<(&'a Wanted, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_port_pattern_compiles() {
+        assert!(PORT_PATTERNS.len() >= 3);
+    }
 
     #[test]
     fn reads_what_each_system_says() {

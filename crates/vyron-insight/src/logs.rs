@@ -153,10 +153,9 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 pub fn parse_time(text: &str) -> Option<(i64, usize)> {
     static TIME: OnceLock<Regex> = OnceLock::new();
     let re = TIME.get_or_init(|| {
-        Regex::new(
+        crate::pattern::fixed(
             r"^(\d{4})[-/](\d{2})[-/](\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?(?:\s?(Z|[+-]\d{2}:?\d{2}))?",
         )
-        .expect("a valid pattern")
     });
     let c = re.captures(text)?;
     let n = |i: usize| {
@@ -274,9 +273,8 @@ fn json(line: &str) -> Option<Entry> {
 /// message among them.
 fn logfmt(line: &str) -> Option<Entry> {
     static PAIR: OnceLock<Regex> = OnceLock::new();
-    let re = PAIR.get_or_init(|| {
-        Regex::new(r#"([A-Za-z_][\w.@-]*)=("(?:[^"\\]|\\.)*"|\S*)"#).expect("a valid pattern")
-    });
+    let re = PAIR
+        .get_or_init(|| crate::pattern::fixed(r#"([A-Za-z_][\w.@-]*)=("(?:[^"\\]|\\.)*"|\S*)"#));
     let mut fields = Vec::new();
     for c in re.captures_iter(line) {
         let key = c[1].to_owned();
@@ -501,7 +499,7 @@ impl Log {
 pub fn template(message: &str) -> String {
     static VARYING: OnceLock<Regex> = OnceLock::new();
     let re = VARYING.get_or_init(|| {
-        Regex::new(concat!(
+        crate::pattern::fixed(concat!(
             r#"(?P<uuid>\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b)"#,
             r#"|(?P<quoted>"[^"]*"|'[^']*')"#,
             r#"|(?P<email>\b[\w.+-]+@[\w-]+\.[\w.]+\b)"#,
@@ -509,7 +507,6 @@ pub fn template(message: &str) -> String {
             r#"|(?P<hex>\b(?:0x)?[0-9a-fA-F]*\d[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*\b|\b(?:0x)?[0-9a-fA-F]*[a-fA-F][0-9a-fA-F]*\d[0-9a-fA-F]*\b)"#,
             r#"|(?P<number>-?\b\d+(?:[.,]\d+)?)"#,
         ))
-        .expect("a valid pattern")
     });
     re.replace_all(message, |c: &regex::Captures| {
         if c.name("uuid").is_some() {

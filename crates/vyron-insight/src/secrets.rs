@@ -59,7 +59,7 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
     let rule = |(what, service), pattern: &str, sure| Rule {
         what,
         service,
-        pattern: Regex::new(pattern).expect("a valid pattern"),
+        pattern: crate::pattern::fixed(pattern),
         sure,
     };
     vec![
@@ -169,7 +169,7 @@ pub fn find(line: &str) -> Vec<Secret> {
     let mut found: Vec<Secret> = Vec::new();
     for rule in RULES.iter() {
         for c in rule.pattern.captures_iter(line) {
-            let whole = c.get(0).expect("the whole match");
+            let whole = c.get_match();
             let value = c.get(1).unwrap_or(whole);
             if placeholder(value.as_str()) {
                 continue;
@@ -205,6 +205,11 @@ fn preview(secret: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_secret_pattern_compiles() {
+        assert!(RULES.len() >= 10);
+    }
 
     fn kinds(line: &str) -> Vec<(What, &'static str)> {
         find(line).iter().map(|s| (s.what, s.service)).collect()

@@ -74,12 +74,12 @@ pub struct Entry {
 }
 
 static CONVENTIONAL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([A-Za-z]+)(?:\(([^)]*)\))?(!)?:\s*(.+)$").expect("a regex"));
-static REF: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#(\d{1,7})\b").expect("a regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"^([A-Za-z]+)(?:\(([^)]*)\))?(!)?:\s*(.+)$"));
+static REF: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"#(\d{1,7})\b"));
 static TRAILING_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s*\((?:#\d+[,\s]*)+\)\s*$").expect("a regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"\s*\((?:#\d+[,\s]*)+\)\s*$"));
 static VERSION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^([^\d]*)(\d+)\.(\d+)(?:\.(\d+))?").expect("a regex"));
+    LazyLock::new(|| crate::pattern::fixed(r"^([^\d]*)(\d+)\.(\d+)(?:\.(\d+))?"));
 
 /// The section of a conventional commit type.
 fn of_type(kind: &str, scope: Option<&str>, text: &str) -> Section {

@@ -456,8 +456,8 @@ pub fn json_table(value: &serde_json::Value) -> Option<Table> {
         let rows = items
             .iter()
             .take(MOST_ROWS)
-            .map(|item| {
-                let map = item.as_object().expect("an object");
+            .filter_map(serde_json::Value::as_object)
+            .map(|map| {
                 columns
                     .iter()
                     .map(|k| map.get(k).map(cell).unwrap_or_default())
@@ -470,7 +470,8 @@ pub fn json_table(value: &serde_json::Value) -> Option<Table> {
         let rows = items
             .iter()
             .take(MOST_ROWS)
-            .map(|r| r.as_array().expect("an array").iter().map(cell).collect())
+            .filter_map(serde_json::Value::as_array)
+            .map(|r| r.iter().map(cell).collect())
             .collect();
         return Some(Table::new(Vec::new(), rows, None));
     }

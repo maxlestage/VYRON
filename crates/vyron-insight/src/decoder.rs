@@ -87,8 +87,7 @@ pub fn hex_of(bytes: &[u8]) -> String {
 }
 
 fn percent(text: &str) -> Option<String> {
-    static PCT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"%[0-9A-Fa-f]{2}").expect("compiles"));
+    static PCT: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"%[0-9A-Fa-f]{2}"));
     if !PCT.is_match(text) {
         return None;
     }
@@ -156,8 +155,7 @@ fn hex_bytes(text: &str) -> Option<Vec<u8>> {
 
 fn html(text: &str) -> Option<String> {
     static ENTITY: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|amp|lt|gt|quot|apos|nbsp);")
-            .expect("compiles")
+        crate::pattern::fixed(r"&(#[0-9]{1,7}|#[xX][0-9A-Fa-f]{1,6}|amp|lt|gt|quot|apos|nbsp);")
     });
     if !ENTITY.is_match(text) {
         return None;
@@ -183,8 +181,7 @@ fn html(text: &str) -> Option<String> {
 
 fn unicode(text: &str) -> Option<String> {
     static ESCAPE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\\u\{([0-9A-Fa-f]{1,6})\}|\\u([0-9A-Fa-f]{4})|\\x([0-9A-Fa-f]{2})")
-            .expect("compiles")
+        crate::pattern::fixed(r"\\u\{([0-9A-Fa-f]{1,6})\}|\\u([0-9A-Fa-f]{4})|\\x([0-9A-Fa-f]{2})")
     });
     if !ESCAPE.is_match(text) {
         return None;
@@ -200,7 +197,7 @@ fn unicode(text: &str) -> Option<String> {
         }
     };
     for c in ESCAPE.captures_iter(text) {
-        let m = c.get(0).expect("the match");
+        let m = c.get_match();
         if m.start() > last {
             flush(&mut units, &mut out);
             out.push_str(&text[last..m.start()]);
@@ -431,7 +428,7 @@ pub fn jwt(text: &str) -> Option<Jwt> {
 /// a URL…), as of now.
 pub fn find_jwt(text: &str) -> Option<Jwt> {
     static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*").expect("token")
+        crate::pattern::fixed(r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*")
     });
     jwt(text).or_else(|| TOKEN.find_iter(text).find_map(|m| jwt(m.as_str())))
 }

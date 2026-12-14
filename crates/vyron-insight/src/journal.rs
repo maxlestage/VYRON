@@ -282,7 +282,10 @@ pub fn days(events: &[Event], commits: &[Commit], tz: &TimeZone) -> BTreeMap<Dat
         }
     }
     for (date, b) in building {
-        let day = out.get_mut(&date).expect("made above");
+        // Each date of `building` was made a day of `out` above.
+        let Some(day) = out.get_mut(&date) else {
+            continue;
+        };
         day.minutes = b.minutes.len();
         day.files = b
             .files
