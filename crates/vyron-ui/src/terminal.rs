@@ -1106,8 +1106,9 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
             Some((_, Ok(search))) => session.find_all(search, FIND_LIMIT),
             _ => Vec::new(),
         };
-        if fresh {
-            // The newest first: what was just written.
+        // The newest first: what was just written. Also when nothing was
+        // found yet and the shell writes it after the search was typed.
+        if fresh || find.current.is_none() {
             find.current = find.found.len().checked_sub(1);
             if let Some(m) = find.current.and_then(|i| find.found.get(i)) {
                 session.reveal(m.start().line);

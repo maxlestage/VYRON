@@ -8863,6 +8863,31 @@ fn ctrl_tab_goes_through_the_tabs_by_use() {
 
 #[cfg(unix)]
 #[test]
+fn the_terminal_search_shows_what_the_shell_writes_after_it() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    h.run();
+    // The text comes a second after the search is typed.
+    h.event(Event::Text("sleep 1; seq 1 60".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run();
+    h.event(Event::Text("17".into()));
+    h.run();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(15)
+        && h.query_by_label("1 of 1").is_none()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.run();
+    }
+    h.get_by_label("1 of 1");
+}
+
+#[cfg(unix)]
+#[test]
 fn the_terminal_finds_text_in_its_output() {
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().run(CommandId::ToggleTerminal);
