@@ -1,0 +1,17 @@
+[package]
+name = "vyron-highlight"
+description = "The colors of the code in VYRON: a small lexer for each language, line by line."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-editor.workspace = true
+
+[lints]
+workspace = true

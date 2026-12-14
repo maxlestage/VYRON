@@ -32,6 +32,7 @@ vyron-model-studio = { path = "crates/vyron-model-studio" }
 vyron-database-studio = { path = "crates/vyron-database-studio" }
 vyron-db = { path = "crates/vyron-db" }
 vyron-panel = { path = "crates/vyron-panel" }
+vyron-highlight = { path = "crates/vyron-highlight" }
 vyron-security-toolkit = { path = "crates/vyron-security-toolkit" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "wgpu", "wayland", "x11", "persistence"] }

@@ -13,7 +13,8 @@
 
 use vyron_core::Language;
 
-pub use vyron_panel::kind::Kind;
+mod kind;
+pub use kind::Kind;
 
 /// What a line leaves open for the next one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -3720,7 +3721,7 @@ fn comment_spans(c: &[char], start: usize, end: usize, base: Kind) -> Vec<Span> 
 }
 
 /// The language of a block of code in Markdown: ```` ```rust ````.
-pub(crate) fn fence_language(name: &str) -> Option<Language> {
+pub fn fence_language(name: &str) -> Option<Language> {
     let name = name.trim().to_ascii_lowercase();
     let ext = match name.as_str() {
         "" => return None,

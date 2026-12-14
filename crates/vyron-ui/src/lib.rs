@@ -52,7 +52,7 @@ pub mod git_history;
 pub mod guardian;
 pub mod guide;
 pub mod hex_view;
-pub mod highlight;
+pub use vyron_highlight as highlight;
 mod hot_exit;
 pub mod hotspots;
 pub mod http;

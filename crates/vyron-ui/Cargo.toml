@@ -29,6 +29,7 @@ vyron-agent.workspace = true
 vyron-extensions.workspace = true
 vyron-nvim.workspace = true
 vyron-panel.workspace = true
+vyron-highlight.workspace = true
 vyron-security-toolkit.workspace = true
 rmpv.workspace = true
 arboard.workspace = true

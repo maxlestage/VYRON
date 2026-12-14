@@ -5621,6 +5621,14 @@ name = "vyron-git"
 version = "0.1.0"
 
 [[package]]
+name = "vyron-highlight"
+version = "0.1.0"
+dependencies = [
+ "vyron-core",
+ "vyron-editor",
+]
+
+[[package]]
 name = "vyron-insight"
 version = "0.1.0"
 dependencies = [
@@ -5683,6 +5691,7 @@ dependencies = [
  "egui",
  "vyron-ai",
  "vyron-core",
+ "vyron-highlight",
  "vyron-settings",
 ]
 
@@ -5740,6 +5749,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-game-studio",
  "vyron-git",
+ "vyron-highlight",
  "vyron-insight",
  "vyron-lsp",
  "vyron-model-studio",
