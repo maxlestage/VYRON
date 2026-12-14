@@ -1781,10 +1781,10 @@ impl Workbench {
         self.security_lab_poll();
         self.security_toolkit_poll();
         self.spell_sync();
-        self.model_studio_poll();
+        self.model_studio.poll();
         self.secret_history_poll();
         self.threat_model_poll();
-        self.game_studio_poll();
+        self.game_studio.poll();
         self.ai_tools_poll();
         self.read_only_poll();
         for response in self.worker.answers() {

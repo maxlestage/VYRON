@@ -4,10 +4,6 @@
 //! designer: mechanics written in the language of the engine, ideas, game
 //! feel and level design (`vyron-insight::game`).
 
-use crate::ai_job::{AiJob, first_code};
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, TextureHandle, Ui};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,6 +16,11 @@ use vyron_core::log::Level;
 use vyron_filesystem::exclude::Exclude;
 use vyron_insight::game::{self, Asset, AssetKind, Engine, Game, TEMPLATES};
 use vyron_insight::observatory::bytes;
+use vyron_panel::ai_job::{AiJob, first_code};
+use vyron_panel::host::{Host, MarkdownView};
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::{icons, spinner};
 
 /// The tabs of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -172,46 +173,46 @@ struct Asked {
     copy: Option<String>,
 }
 
-impl Workbench {
+impl GameStudioState {
     /// Opens Game Studio and reads the project.
-    pub(crate) fn show_game_studio(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.game_studio.root {
-            self.game_studio.data = None;
-            self.game_studio.asset = None;
-            self.game_studio.scene = 0;
-            self.game_studio.textures.clear();
+    pub fn show(&mut self, app: &mut dyn Host) {
+        let root = app.root();
+        if root != self.root {
+            self.data = None;
+            self.asset = None;
+            self.scene = 0;
+            self.textures.clear();
         }
-        if self.game_studio.folder.is_empty() {
+        if self.folder.is_empty() {
             let parent = root
                 .as_ref()
                 .and_then(|r| r.parent().map(Path::to_path_buf))
                 .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()));
             if let Some(p) = parent {
-                self.game_studio.folder = p.display().to_string();
+                self.folder = p.display().to_string();
             }
         }
-        if self.game_studio.name.is_empty() {
-            self.game_studio.name = "Star Hunt".into();
+        if self.name.is_empty() {
+            self.name = "Star Hunt".into();
         }
-        self.game_studio.root = root;
-        self.game_studio.open = true;
-        self.read_game();
+        self.root = root;
+        self.open = true;
+        self.read(app);
     }
 
     /// Reads the project again.
-    fn read_game(&mut self) {
-        if let Some((_, cancel)) = self.game_studio.job.take() {
+    fn read(&mut self, app: &dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.game_studio.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = Exclude::new(&self.settings.files.exclude);
+        let exclude = Exclude::new(&app.excluded());
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = app.repaint();
         std::thread::Builder::new()
             .name("vyron-game-studio".into())
             .spawn(move || {
@@ -225,36 +226,44 @@ impl Workbench {
                 }
             })
             .ok();
-        self.game_studio.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found, and what the model answers.
-    pub(crate) fn game_studio_poll(&mut self) {
+    pub fn poll(&mut self) {
         let mut done = None;
-        if let Some((rx, _)) = &self.game_studio.job
+        if let Some((rx, _)) = &self.job
             && let Ok(game) = rx.try_recv()
         {
             done = Some(game);
         }
         if let Some(game) = done {
-            self.game_studio.job = None;
+            self.job = None;
             if let Some(engine) = game.engine
                 && game::template(engine).is_some()
             {
-                self.game_studio.engine = engine;
+                self.engine = engine;
             }
-            self.game_studio.textures.clear();
-            self.game_studio.data = Some(game);
+            self.textures.clear();
+            self.data = Some(game);
         }
-        if let Some((_, job)) = &mut self.game_studio.ai {
+        if let Some((_, job)) = &mut self.ai {
             job.poll();
         }
     }
 
+    /// Stops reading, and closes.
+    fn close(&mut self) {
+        self.open = false;
+        if let Some((_, cancel)) = self.job.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     /// Writes a new game from its template and opens it.
-    fn create_game(&mut self) {
-        let t = self.strings();
-        let s = &self.game_studio;
+    fn create_game(&mut self, app: &mut dyn Host) {
+        let t = app.strings();
+        let s = &*self;
         let engine = s.engine;
         let Some(template) = game::template(engine) else {
             return;
@@ -267,21 +276,21 @@ impl Workbench {
         let dir = PathBuf::from(s.folder.trim()).join(game::slug(&name));
         match game::create(template, &dir, &name) {
             Ok(files) => {
-                self.say(
+                app.say(
                     Level::Info,
                     fill(t.gm_created, &[&name, &engine.name(), &dir.display()]),
                 );
-                self.open_folder(dir.clone());
+                app.open_project(dir.clone());
                 if let Some(first) = files
                     .iter()
                     .find(|f| f.extension().is_some_and(|e| e == engine.extension()))
                 {
-                    self.open_at(first.clone(), 0, 0);
+                    app.open_file(first.clone(), 0, 0);
                 }
-                self.show_game_studio();
-                self.game_studio.tab = Tab::Game;
+                self.show(app);
+                self.tab = Tab::Game;
             }
-            Err(e) => self.say(
+            Err(e) => app.say(
                 Level::Error,
                 fill(t.gm_create_failed, &[&dir.display(), &e]),
             ),
@@ -289,15 +298,15 @@ impl Workbench {
     }
 
     /// Asks the model, as game designer.
-    fn ask_game_designer(&mut self, ask: Ask) {
-        let t = self.strings();
-        let Some(data) = &self.game_studio.data else {
+    fn ask_game_designer(&mut self, ask: Ask, app: &mut dyn Host) {
+        let t = app.strings();
+        let Some(data) = &self.data else {
             return;
         };
-        let summary = summary(data, self.game_studio.root.as_deref());
+        let summary = summary(data, self.root.as_deref());
         let (system, question) = match ask {
             Ask::Mechanic => {
-                let engine = data.engine.unwrap_or(self.game_studio.engine);
+                let engine = data.engine.unwrap_or(self.engine);
                 (
                     t.gm_ai_mechanic_system,
                     fill(
@@ -305,7 +314,7 @@ impl Workbench {
                         &[
                             &engine.name(),
                             &engine.language(),
-                            &self.game_studio.mechanic.trim(),
+                            &self.mechanic.trim(),
                             &summary,
                         ],
                     ),
@@ -315,21 +324,18 @@ impl Workbench {
             Ask::Feel => (t.gm_ai_designer_system, fill(t.gm_ai_feel, &[&summary])),
             Ask::Levels => (t.gm_ai_designer_system, fill(t.gm_ai_levels, &[&summary])),
         };
-        let job = self.ask_ai(system, question);
-        self.game_studio.ai = Some((ask, job));
+        let job = app.ask_ai(system, question);
+        self.ai = Some((ask, job));
     }
 
     /// Writes the mechanic the model wrote as a file of the game.
-    fn save_mechanic(&mut self) {
-        let t = self.strings();
-        let (Some(root), Some(data), Some((_, job))) = (
-            self.game_studio.root.clone(),
-            &self.game_studio.data,
-            &self.game_studio.ai,
-        ) else {
+    fn save_mechanic(&mut self, app: &mut dyn Host) {
+        let t = app.strings();
+        let (Some(root), Some(data), Some((_, job))) = (self.root.clone(), &self.data, &self.ai)
+        else {
             return;
         };
-        let engine = data.engine.unwrap_or(self.game_studio.engine);
+        let engine = data.engine.unwrap_or(self.engine);
         let name = game::mechanic_file(&job.answer, engine);
         let code = first_code(&job.answer);
         let mut path = root.join(&name);
@@ -347,12 +353,12 @@ impl Workbench {
             .and_then(|()| std::fs::write(&path, code + "\n"));
         match written {
             Ok(()) => {
-                self.say(Level::Info, fill(t.gm_saved, &[&path.display()]));
-                self.refresh_explorer();
-                self.game_studio.open = false;
-                self.open_at(path, 0, 0);
+                app.say(Level::Info, fill(t.gm_saved, &[&path.display()]));
+                app.refresh_explorer();
+                self.open = false;
+                app.open_file(path, 0, 0);
             }
-            Err(e) => self.say(Level::Error, fill(t.file_error, &[&path.display(), &e])),
+            Err(e) => app.say(Level::Error, fill(t.file_error, &[&path.display(), &e])),
         }
     }
 }
@@ -426,19 +432,23 @@ fn summary(data: &Game, root: Option<&Path>) -> String {
 }
 
 /// The window of Game Studio.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.game_studio.open {
-        return;
+///
+/// Says whether it was closed, so the editor takes the keys back.
+pub fn window(
+    state: &mut GameStudioState,
+    app: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !state.open {
+        return false;
     }
+    let markdown = app.markdown_view();
     let mut asked = Asked::default();
-    let subtitle = match wb.game_studio.data.as_ref().and_then(|d| d.engine) {
+    let subtitle = match state.data.as_ref().and_then(|d| d.engine) {
         Some(e) => {
-            let d = wb
-                .game_studio
-                .data
-                .as_ref()
-                .map(|d| d.name.as_str())
-                .unwrap_or("");
+            let d = state.data.as_ref().map(|d| d.name.as_str()).unwrap_or("");
             if d.is_empty() {
                 e.name().to_owned()
             } else {
@@ -447,13 +457,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         }
         None => String::new(),
     };
-    let state = &mut wb.game_studio;
     let header = modal::show(
         ctx,
         "vyron-game-studio",
         t,
         colors,
-        (crate::icons::GAME, t.gm_title, &subtitle),
+        (icons::GAME, t.gm_title, &subtitle),
         (1120.0, 780.0),
         Some(t.pw_refresh),
         |ui| {
@@ -491,7 +500,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     );
                 }
                 if state.reading() {
-                    crate::spinner::spinner(ui);
+                    spinner::spinner(ui);
                 }
             });
             ui.separator();
@@ -500,48 +509,46 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 Tab::Scenes => scenes_tab(ui, state, t, colors, &mut asked),
                 Tab::Assets => assets_tab(ui, state, t, colors, &mut asked),
                 Tab::New => new_tab(ui, state, t, colors, &mut asked),
-                Tab::Designer => designer_tab(ui, state, t, colors, &mut asked),
+                Tab::Designer => designer_tab(ui, state, t, colors, markdown, &mut asked),
             }
         },
     );
     if header.refresh {
-        wb.read_game();
+        state.read(app);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(Level::Info, t.gm_copied.to_owned());
+        app.say(Level::Info, t.gm_copied.to_owned());
     }
     if let Some(command) = asked.run {
-        wb.terminal_task(fill(t.gm_run_task, &[&subtitle]), command);
+        app.run_in_terminal(fill(t.gm_run_task, &[&subtitle]), command);
     }
     if let Some(command) = asked.edit {
-        wb.terminal_task(fill(t.gm_edit_task, &[&subtitle]), command);
+        app.run_in_terminal(fill(t.gm_edit_task, &[&subtitle]), command);
     }
     if let Some(ask) = asked.ask {
-        wb.ask_game_designer(ask);
+        state.ask_game_designer(ask, app);
     }
     if asked.save {
-        wb.save_mechanic();
-        return;
+        state.save_mechanic(app);
+        return false;
     }
     if asked.create {
-        wb.create_game();
-        return;
+        state.create_game(app);
+        return false;
     }
     if let Some(path) = asked.open
-        && let Some(root) = wb.game_studio.root.clone()
+        && let Some(root) = state.root.clone()
     {
-        wb.game_studio.open = false;
-        wb.open_at(root.join(path), 0, 0);
-        return;
+        state.open = false;
+        app.open_file(root.join(path), 0, 0);
+        return false;
     }
     if header.close {
-        wb.game_studio.open = false;
-        if let Some((_, cancel)) = wb.game_studio.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
-        wb.focus_editor = true;
+        state.close();
+        return true;
     }
+    false
 }
 
 /// A figure and what it is.
@@ -573,7 +580,7 @@ fn waiting(ui: &mut Ui, state: &GameStudioState, t: &Strings, colors: &Palette) 
     }
     if state.data.is_none() {
         ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
             ui.label(RichText::new(t.gm_reading).color(colors.text_muted));
         });
         return false;
@@ -598,10 +605,7 @@ fn game_tab(
     let Some(engine) = data.engine else {
         ui.label(RichText::new(t.gm_no_game).color(colors.text_muted));
         ui.add_space(6.0);
-        if ui
-            .button(format!("{}  {}", crate::icons::ADD, t.gm_new))
-            .clicked()
-        {
+        if ui.button(format!("{}  {}", icons::ADD, t.gm_new)).clicked() {
             state.tab = Tab::New;
         }
         return;
@@ -664,8 +668,7 @@ fn game_tab(
     ui.horizontal(|ui| {
         if let Some(run) = &data.run {
             let b = egui::Button::new(
-                RichText::new(format!("{}  {}", crate::icons::PLAY, t.gm_run))
-                    .color(colors.accent_text),
+                RichText::new(format!("{}  {}", icons::PLAY, t.gm_run)).color(colors.accent_text),
             )
             .fill(colors.accent);
             if ui.add(b).on_hover_text(run.as_str()).clicked() {
@@ -674,7 +677,7 @@ fn game_tab(
         }
         if let Some(edit) = &data.edit
             && ui
-                .button(format!("{}  {}", crate::icons::EDIT, t.gm_edit))
+                .button(format!("{}  {}", icons::EDIT, t.gm_edit))
                 .on_hover_text(edit.as_str())
                 .clicked()
         {
@@ -694,7 +697,7 @@ fn game_tab(
             .max_height(360.0)
             .show(&mut cols[0], |ui| {
                 for s in &data.scripts {
-                    let label = format!("{}  {}", crate::icons::CODE, s.display());
+                    let label = format!("{}  {}", icons::CODE, s.display());
                     if ui
                         .add(
                             egui::Label::new(RichText::new(label).color(colors.text))
@@ -755,7 +758,7 @@ fn scenes_tab(
                             .as_deref()
                             .is_some_and(|m| Path::new(m) == s.path);
                         let text = if main {
-                            format!("{}  {}", crate::icons::STAR, s.path.display())
+                            format!("{}  {}", icons::STAR, s.path.display())
                         } else {
                             s.path.display().to_string()
                         };
@@ -788,9 +791,9 @@ fn scenes_tab(
                         ui.horizontal(|ui| {
                             ui.add_space(n.depth as f32 * 18.0);
                             let icon = if n.depth == 0 {
-                                crate::icons::LIST_TREE
+                                icons::LIST_TREE
                             } else {
-                                crate::icons::DOT
+                                icons::DOT
                             };
                             ui.label(
                                 RichText::new(format!("{icon}  {}", n.name)).color(colors.text),
@@ -812,7 +815,7 @@ fn scenes_tab(
                             if let Some(s) = &n.script {
                                 let r = chip(
                                     ui,
-                                    &format!("{}  {s}", crate::icons::CODE),
+                                    &format!("{}  {s}", icons::CODE),
                                     colors.success,
                                     colors,
                                 )
@@ -991,11 +994,11 @@ fn assets_tab(
 /// The icon of a kind of asset.
 fn kind_icon(kind: AssetKind) -> &'static str {
     match kind {
-        AssetKind::Image => crate::icons::PAINTCAN,
-        AssetKind::Audio => crate::icons::RECORD,
-        AssetKind::Model => crate::icons::LAYERS,
-        AssetKind::Font => crate::icons::KEYWORD,
-        AssetKind::Map => crate::icons::MAP,
+        AssetKind::Image => icons::PAINTCAN,
+        AssetKind::Audio => icons::RECORD,
+        AssetKind::Model => icons::LAYERS,
+        AssetKind::Font => icons::KEYWORD,
+        AssetKind::Map => icons::MAP,
     }
 }
 
@@ -1089,9 +1092,9 @@ fn detail(
                 .speed(0.2),
         );
         let label = if state.playing {
-            crate::icons::DEBUG_PAUSE
+            icons::DEBUG_PAUSE
         } else {
-            crate::icons::PLAY
+            icons::PLAY
         };
         if ui.button(label).clicked() {
             state.playing = !state.playing;
@@ -1233,8 +1236,7 @@ fn new_tab(
     ui.add_space(8.0);
     let ok = !state.folder.trim().is_empty();
     let b = egui::Button::new(
-        RichText::new(format!("{}  {}", crate::icons::ROCKET, t.gm_create))
-            .color(colors.accent_text),
+        RichText::new(format!("{}  {}", icons::ROCKET, t.gm_create)).color(colors.accent_text),
     )
     .fill(colors.accent);
     if ui.add_enabled(ok, b).clicked() {
@@ -1253,6 +1255,7 @@ fn designer_tab(
     state: &mut GameStudioState,
     t: &'static Strings,
     colors: &Palette,
+    markdown: MarkdownView,
     asked: &mut Asked,
 ) {
     if !waiting(ui, state, t, colors) {
@@ -1276,11 +1279,7 @@ fn designer_tab(
         if ui
             .add_enabled(
                 ok,
-                egui::Button::new(format!(
-                    "{}  {}",
-                    crate::icons::SPARKLE,
-                    t.gm_write_mechanic
-                )),
+                egui::Button::new(format!("{}  {}", icons::SPARKLE, t.gm_write_mechanic)),
             )
             .clicked()
         {
@@ -1295,7 +1294,7 @@ fn designer_tab(
             if ui
                 .add_enabled(
                     !busy,
-                    egui::Button::new(format!("{}  {label}", crate::icons::LIGHTBULB)),
+                    egui::Button::new(format!("{}  {label}", icons::LIGHTBULB)),
                 )
                 .clicked()
             {
@@ -1313,7 +1312,7 @@ fn designer_tab(
     }
     if job.answer.is_empty() {
         ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
             ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
         });
         return;
@@ -1327,17 +1326,13 @@ fn designer_tab(
         let name = game::mechanic_file(&job.answer, engine);
         ui.horizontal(|ui| {
             if ui
-                .button(format!(
-                    "{}  {}",
-                    crate::icons::SAVE,
-                    fill(t.gm_save_as, &[&name])
-                ))
+                .button(format!("{}  {}", icons::SAVE, fill(t.gm_save_as, &[&name])))
                 .clicked()
             {
                 asked.save = true;
             }
             if ui
-                .button(format!("{}  {}", crate::icons::COPY, t.gm_copy_code))
+                .button(format!("{}  {}", icons::COPY, t.gm_copy_code))
                 .clicked()
             {
                 asked.copy = Some(first_code(&job.answer));
@@ -1354,8 +1349,7 @@ fn designer_tab(
                 .inner_margin(Margin::same(8))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    let blocks = crate::markdown::parse(&job.answer);
-                    crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
+                    markdown(ui, &job.answer, t, colors);
                 });
         });
 }

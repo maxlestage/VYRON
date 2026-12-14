@@ -5,10 +5,6 @@
 //! say, and new model projects (Ollama, LoRA, PyTorch, scikit-learn) from
 //! templates. The model writes the model card and advises on training.
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,6 +15,11 @@ use vyron_core::{Language, Strings};
 use vyron_insight::ml_data::{self, Fault, Personal};
 use vyron_insight::ml_runs::{self, Finding, Run};
 use vyron_insight::models::{self, Kit, Model, Precision, Safety, Shape, Training};
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::{AnswerView, Host};
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::{icons, spinner};
 
 /// The tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -181,14 +182,16 @@ struct Asked {
     ai: Option<Tab>,
     to_editor: bool,
     from_model: bool,
+    /// How the window shows an answer of the model.
+    answer: Option<AnswerView>,
 }
 
-impl Workbench {
+impl ModelStudioState {
     /// Opens the Model Studio, with the files of the project.
-    pub(crate) fn show_model_studio(&mut self) {
-        let s = &mut self.model_studio;
+    pub fn show(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         s.open = true;
-        if let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) {
+        if let Some(root) = app.root() {
             s.found = discover(&root);
             if s.model_path.is_empty()
                 && let Some(p) = s.found.0.first()
@@ -206,13 +209,16 @@ impl Workbench {
                 s.run_path = p.display().to_string();
             }
             if s.name.is_empty() {
-                s.name =
-                    models::model_name(&self.tree.as_ref().map(|t| t.name()).unwrap_or_default());
+                let folder = root.file_name().map_or_else(
+                    || root.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                s.name = models::model_name(&folder);
             }
         }
         // The file shown, if it is one of these.
-        if let Some(path) = self.active_document().and_then(|d| d.path.clone()) {
-            let s = &mut self.model_studio;
+        if let Some(path) = app.active_path() {
+            let s = &mut *self;
             if models::is_model(&path)
                 && !path
                     .extension()
@@ -232,14 +238,14 @@ impl Workbench {
         // while the window opens; a model is read in the background.
         let small =
             |p: &str| std::fs::metadata(p.trim()).is_ok_and(|m| m.is_file() && m.len() < 32 << 20);
-        let s = &self.model_studio;
+        let s = &*self;
         let (model, data, run) = (
             s.model.is_none() && !s.reading() && !s.model_path.trim().is_empty(),
             s.data.is_none() && small(&s.data_path),
             s.run.is_none() && !s.run_path.trim().is_empty(),
         );
         if model {
-            self.inspect_model();
+            self.inspect_model(app);
         }
         if data {
             self.analyse_dataset();
@@ -250,13 +256,13 @@ impl Workbench {
     }
 
     /// Reads the file of weights, in the background (it may be large).
-    pub(crate) fn inspect_model(&mut self) {
-        let path = PathBuf::from(self.model_studio.model_path.trim());
+    fn inspect_model(&mut self, app: &dyn Host) {
+        let path = PathBuf::from(self.model_path.trim());
         if path.as_os_str().is_empty() {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = app.repaint();
         std::thread::Builder::new()
             .name("vyron-model-studio".into())
             .spawn(move || {
@@ -266,13 +272,13 @@ impl Workbench {
                 }
             })
             .ok();
-        self.model_studio.model_job = Some(rx);
-        self.model_studio.ai = None;
+        self.model_job = Some(rx);
+        self.ai = None;
     }
 
     /// Takes what was read, and what the model answers.
-    pub(crate) fn model_studio_poll(&mut self) {
-        let s = &mut self.model_studio;
+    pub fn poll(&mut self) {
+        let s = &mut *self;
         if let Some(rx) = &s.model_job
             && let Ok(m) = rx.try_recv()
         {
@@ -302,8 +308,8 @@ impl Workbench {
     }
 
     /// Checks the data set.
-    pub(crate) fn analyse_dataset(&mut self) {
-        let s = &mut self.model_studio;
+    fn analyse_dataset(&mut self) {
+        let s = &mut *self;
         let path = PathBuf::from(s.data_path.trim());
         s.ai = None;
         s.data = Some(match std::fs::read_to_string(&path) {
@@ -320,8 +326,8 @@ impl Workbench {
     }
 
     /// Reads the run.
-    pub(crate) fn read_run(&mut self) {
-        let s = &mut self.model_studio;
+    fn read_run(&mut self) {
+        let s = &mut *self;
         s.run = Some(ml_runs::read(Path::new(s.run_path.trim())));
         s.ai = None;
         // Values of another scale than the losses are hidden at first: the
@@ -342,17 +348,13 @@ impl Workbench {
     }
 
     /// Makes the project chosen.
-    fn create_model_project(&mut self) {
-        let t = self.strings();
-        let root = self
-            .tree
-            .as_ref()
-            .map(|t| t.root().to_path_buf())
-            .or_else(|| std::env::current_dir().ok());
+    fn create_model_project(&mut self, app: &mut dyn Host) {
+        let t = app.strings();
+        let root = app.root().or_else(|| std::env::current_dir().ok());
         let Some(root) = root else {
             return;
         };
-        let s = &self.model_studio;
+        let s = &*self;
         let name = models::model_name(&s.name);
         let name = if name.is_empty() {
             "my-model".to_owned()
@@ -363,23 +365,23 @@ impl Workbench {
         let dir = root.join(&name);
         match models::create(kit, &dir, &name) {
             Ok(files) => {
-                self.say(
+                app.say(
                     Level::Info,
                     fill(t.ms_created, &[&name, &kit.name(), &dir.display()]),
                 );
                 if let Some(main) = files.iter().find(|f| f.ends_with(kit.main())) {
-                    self.open_at(main.clone(), 0, 0);
+                    app.open_file(main.clone(), 0, 0);
                 }
-                if let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) {
-                    self.model_studio.found = discover(&root);
+                if let Some(root) = app.root() {
+                    self.found = discover(&root);
                 }
-                let s = &mut self.model_studio;
+                let s = &mut *self;
                 if kit == Kit::Lora {
                     s.data_path = dir.join("data/train.jsonl").display().to_string();
                 }
                 s.name = name;
             }
-            Err(e) => self.say(
+            Err(e) => app.say(
                 Level::Error,
                 fill(t.ms_create_failed, &[&dir.display(), &e]),
             ),
@@ -387,9 +389,9 @@ impl Workbench {
     }
 
     /// Builds the Ollama model of the project made, in a terminal.
-    fn ollama_create(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let name = models::model_name(&self.model_studio.name);
+    fn ollama_create(&mut self, app: &mut dyn Host) {
+        let root = app.root();
+        let name = models::model_name(&self.name);
         let Some(root) = root else { return };
         let dir = root.join(&name);
         let file = if dir.join("Modelfile").is_file() {
@@ -398,26 +400,16 @@ impl Workbench {
             root.join("Modelfile")
         };
         let quote = |p: &Path| format!("\"{}\"", p.display());
-        self.terminal_task(
+        app.run_in_terminal(
             format!("ollama create {name}"),
             format!("ollama create {name} -f {}", quote(&file)),
         );
     }
 
-    /// Opens a new document with a text.
-    pub(crate) fn open_scratch(&mut self, text: &str, language: Language) {
-        self.new_document();
-        if let Some(d) = self.active_document_mut() {
-            d.buffer.set_text(text);
-            d.language = language;
-        }
-        self.focus_editor = true;
-    }
-
     /// Asks the model about the tab shown.
-    fn ask_model_studio(&mut self, tab: Tab) {
-        let t = self.strings();
-        let s = &self.model_studio;
+    fn ask_model_studio(&mut self, tab: Tab, app: &mut dyn Host) {
+        let t = app.strings();
+        let s = &*self;
         let question = match tab {
             Tab::Model => {
                 let Some(Ok(m)) = &s.model else { return };
@@ -509,8 +501,8 @@ impl Workbench {
             Tab::Data => t.ms_ai_data_system,
             _ => t.ms_ai_runs_system,
         };
-        let job = self.ask_ai(system, question);
-        self.model_studio.ai = Some(job);
+        let job = app.ask_ai(system, question);
+        self.ai = Some(job);
     }
 }
 
@@ -576,19 +568,29 @@ pub fn finding_text(t: &Strings, f: &Finding) -> String {
 }
 
 /// The window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.model_studio.open {
-        return;
+///
+/// Says whether it was closed, so the editor takes the keys back.
+pub fn window(
+    state: &mut ModelStudioState,
+    app: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !state.open {
+        return false;
     }
-    let mut asked = Asked::default();
+    let mut asked = Asked {
+        answer: Some(app.answer_view()),
+        ..Asked::default()
+    };
     let total_ram = models::memory_here() as f64;
-    let state = &mut wb.model_studio;
     let header = modal::show(
         ctx,
         "vyron-model-studio",
         t,
         colors,
-        (crate::icons::BEAKER, t.ms_title, t.ms_subtitle),
+        (icons::BEAKER, t.ms_title, t.ms_subtitle),
         (1180.0, 840.0),
         None,
         |ui| {
@@ -622,31 +624,30 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 });
         },
     );
-    if let Some(tab) = asked.pick {
-        let start = wb.tree.as_ref().map(|t| t.root().to_path_buf());
-        if let Some(p) = wb.dialogs.open_file(start.as_deref()) {
-            let s = &mut wb.model_studio;
-            let text = p.display().to_string();
-            match tab {
-                Tab::Model => {
-                    s.model_path = text;
-                    asked.inspect = true;
-                }
-                Tab::Data => {
-                    s.data_path = text;
-                    asked.analyse = true;
-                }
-                _ => {
-                    s.run_path = text;
-                    asked.read_run = true;
-                }
+    if let Some(tab) = asked.pick
+        && let Some(p) = app.pick_file()
+    {
+        let s = &mut *state;
+        let text = p.display().to_string();
+        match tab {
+            Tab::Model => {
+                s.model_path = text;
+                asked.inspect = true;
+            }
+            Tab::Data => {
+                s.data_path = text;
+                asked.analyse = true;
+            }
+            _ => {
+                s.run_path = text;
+                asked.read_run = true;
             }
         }
     }
     if let Some(tab) = asked.active
-        && let Some(p) = wb.active_document().and_then(|d| d.path.clone())
+        && let Some(p) = app.active_path()
     {
-        let s = &mut wb.model_studio;
+        let s = &mut *state;
         let text = p.display().to_string();
         match tab {
             Tab::Model => {
@@ -664,25 +665,25 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         }
     }
     if asked.inspect {
-        wb.inspect_model();
+        state.inspect_model(app);
     }
     if asked.analyse {
-        wb.analyse_dataset();
+        state.analyse_dataset();
     }
     if asked.read_run {
-        wb.read_run();
+        state.read_run();
     }
     if asked.create {
-        wb.create_model_project();
+        state.create_model_project(app);
     }
     if asked.ollama {
-        wb.ollama_create();
+        state.ollama_create(app);
     }
     if asked.from_model
-        && let Some(Ok(m)) = &wb.model_studio.model
+        && let Some(Ok(m)) = &state.model
     {
         let shape = m.shape();
-        let s = &mut wb.model_studio;
+        let s = &mut *state;
         if shape.parameters > 0.0 {
             s.shape.parameters = shape.parameters;
             s.params = models::count(shape.parameters)
@@ -698,26 +699,27 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         s.tab = Tab::Memory;
     }
     if let Some(tab) = asked.ai {
-        wb.ask_model_studio(tab);
+        state.ask_model_studio(tab, app);
     }
     if asked.to_editor
-        && let Some(job) = &wb.model_studio.ai
+        && let Some(job) = &state.ai
     {
         let text = job.answer.clone();
-        wb.model_studio.open = false;
-        wb.open_scratch(&text, Language::Markdown);
+        state.open = false;
+        app.open_scratch(&text, Language::Markdown);
     }
     if let Some((p, line)) = asked.open {
-        wb.model_studio.open = false;
-        wb.open_at(p, line.saturating_sub(1), 0);
+        state.open = false;
+        app.open_file(p, line.saturating_sub(1), 0);
     }
     if header.close {
-        wb.model_studio.open = false;
-        if let Some(job) = &mut wb.model_studio.ai {
+        state.open = false;
+        if let Some(job) = &mut state.ai {
             job.stop();
         }
-        wb.focus_editor = true;
+        return true;
     }
+    false
 }
 
 fn muted(ui: &mut Ui, text: &str, colors: &Palette) {
@@ -812,7 +814,7 @@ fn ai_block(
         if ui
             .add_enabled(
                 !busy,
-                egui::Button::new(format!("{}  {label}", crate::icons::SPARKLE)),
+                egui::Button::new(format!("{}  {label}", icons::SPARKLE)),
             )
             .clicked()
         {
@@ -826,26 +828,9 @@ fn ai_block(
     });
     let Some(job) = job else { return };
     ui.add_space(4.0);
-    if let Some(e) = &job.error {
-        ui.label(RichText::new(e).color(colors.error));
-        return;
+    if let Some(answer) = asked.answer {
+        answer(ui, job, t, colors);
     }
-    if job.answer.is_empty() {
-        ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
-            ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
-        });
-        return;
-    }
-    Frame::new()
-        .fill(mix(colors.background, colors.accent, 0.06))
-        .corner_radius(6)
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let blocks = crate::markdown::parse(&job.answer);
-            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
-        });
 }
 
 fn stat(ui: &mut Ui, label: &str, value: &str, colors: &Palette) {
@@ -883,7 +868,7 @@ fn model_tab(
     }
     if s.reading() {
         ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
             ui.label(t.ms_reading);
         });
         return;
@@ -899,9 +884,9 @@ fn model_tab(
     ui.add_space(8.0);
     // Whether loading it runs code: first, it matters most.
     let (color, icon) = match &m.safety {
-        Safety::Data | Safety::Usual => (colors.success, crate::icons::CHECK),
-        Safety::Unknown(_) => (colors.warning, crate::icons::WARNING),
-        Safety::Dangerous(_) | Safety::Unread => (colors.error, crate::icons::ERROR),
+        Safety::Data | Safety::Usual => (colors.success, icons::CHECK),
+        Safety::Unknown(_) => (colors.warning, icons::WARNING),
+        Safety::Dangerous(_) | Safety::Unread => (colors.error, icons::ERROR),
     };
     Frame::new()
         .fill(mix(colors.background, color, 0.10))
@@ -943,7 +928,7 @@ fn model_tab(
     });
     if m.parameters() > 0
         && ui
-            .button(format!("{}  {}", crate::icons::GRAPH, t.ms_to_memory))
+            .button(format!("{}  {}", icons::GRAPH, t.ms_to_memory))
             .clicked()
     {
         asked.from_model = true;
@@ -1249,8 +1234,7 @@ fn data_tab(
     {
         ui.add_space(6.0);
         ui.label(
-            RichText::new(format!("{}  {}", crate::icons::CHECK, t.ms_data_clean))
-                .color(colors.success),
+            RichText::new(format!("{}  {}", icons::CHECK, t.ms_data_clean)).color(colors.success),
         );
     }
     if !r.faults.is_empty() {
@@ -1319,7 +1303,7 @@ fn data_tab(
         }
         if r.unbalanced() {
             ui.label(
-                RichText::new(format!("{}  {}", crate::icons::WARNING, t.ms_unbalanced))
+                RichText::new(format!("{}  {}", icons::WARNING, t.ms_unbalanced))
                     .color(colors.warning),
             );
         }
@@ -1619,14 +1603,14 @@ fn new_tab(
                 .desired_width(220.0),
         );
         if ui
-            .button(format!("{}  {}", crate::icons::ADD, t.ms_create))
+            .button(format!("{}  {}", icons::ADD, t.ms_create))
             .clicked()
         {
             asked.create = true;
         }
         if s.kit == Kit::Ollama
             && ui
-                .button(format!("{}  {}", crate::icons::PLAY, t.ms_ollama_create))
+                .button(format!("{}  {}", icons::PLAY, t.ms_ollama_create))
                 .on_hover_text(t.ms_ollama_hint)
                 .clicked()
         {

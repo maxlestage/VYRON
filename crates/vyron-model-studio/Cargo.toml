@@ -1,0 +1,19 @@
+[package]
+name = "vyron-model-studio"
+description = "The Model Studio of VYRON: the weights, memory, data sets and training runs of a model, and new model projects."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-insight.workspace = true
+vyron-panel.workspace = true
+egui.workspace = true
+
+[lints]
+workspace = true

@@ -5593,6 +5593,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-game-studio"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "egui",
+ "vyron-core",
+ "vyron-filesystem",
+ "vyron-insight",
+ "vyron-panel",
+]
+
+[[package]]
 name = "vyron-git"
 version = "0.1.0"
 
@@ -5630,6 +5642,16 @@ dependencies = [
  "rustix 1.1.6",
  "serde_json",
  "vyron-core",
+]
+
+[[package]]
+name = "vyron-model-studio"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "vyron-core",
+ "vyron-insight",
+ "vyron-panel",
 ]
 
 [[package]]
@@ -5703,9 +5725,11 @@ dependencies = [
  "vyron-editor",
  "vyron-extensions",
  "vyron-filesystem",
+ "vyron-game-studio",
  "vyron-git",
  "vyron-insight",
  "vyron-lsp",
+ "vyron-model-studio",
  "vyron-nvim",
  "vyron-panel",
  "vyron-security-toolkit",

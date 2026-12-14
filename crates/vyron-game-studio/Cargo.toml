@@ -1,0 +1,21 @@
+[package]
+name = "vyron-game-studio"
+description = "The Game Studio of VYRON: the scenes, assets and scripts of a game, a new game from a template, a game designer to ask."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-insight.workspace = true
+vyron-panel.workspace = true
+egui.workspace = true
+vyron-filesystem.workspace = true
+directories.workspace = true
+
+[lints]
+workspace = true

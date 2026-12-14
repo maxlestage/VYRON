@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_panel::ai_job::AiJob;
-use vyron_panel::host::{AnswerView, Host};
+use vyron_panel::host::{AnswerView, Host, MarkdownView};
 
 impl Host for Workbench {
     fn strings(&self) -> &'static Strings {
@@ -39,6 +39,44 @@ impl Host for Workbench {
     fn answer_view(&self) -> AnswerView {
         crate::ai_tools::answer
     }
+
+    fn markdown_view(&self) -> MarkdownView {
+        markdown
+    }
+
+    fn root(&self) -> Option<PathBuf> {
+        self.tree.as_ref().map(|t| t.root().to_path_buf())
+    }
+
+    fn active_path(&self) -> Option<PathBuf> {
+        self.active_document().and_then(|d| d.path.clone())
+    }
+
+    fn excluded(&self) -> Vec<String> {
+        self.settings.files.exclude.clone()
+    }
+
+    fn open_project(&mut self, folder: PathBuf) {
+        Workbench::open_folder(self, folder);
+    }
+
+    fn open_file(&mut self, path: PathBuf, line: usize, column: usize) {
+        self.open_at(path, line, column);
+    }
+
+    fn refresh_explorer(&mut self) {
+        Workbench::refresh_explorer(self);
+    }
+
+    fn run_in_terminal(&mut self, title: String, command: String) {
+        self.terminal_task(title, command);
+    }
+}
+
+/// Markdown, as the window draws it.
+fn markdown(ui: &mut egui::Ui, text: &str, t: &'static Strings, colors: &Palette) {
+    let blocks = crate::markdown::parse(text);
+    crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
 }
 
 impl Workbench {
@@ -69,6 +107,68 @@ pub(crate) fn security_toolkit_window(
     let mut state = std::mem::take(&mut wb.security_toolkit);
     let closed = crate::security_toolkit::window(&mut state, wb, ctx, t, colors);
     wb.security_toolkit = state;
+    if closed {
+        wb.focus_editor = true;
+    }
+}
+
+impl Workbench {
+    /// Opens a new document with a text.
+    pub(crate) fn open_scratch(&mut self, text: &str, language: Language) {
+        self.new_document();
+        if let Some(d) = self.active_document_mut() {
+            d.buffer.set_text(text);
+            d.language = language;
+        }
+        self.focus_editor = true;
+    }
+
+    /// Opens the Model Studio, with the files of the project.
+    pub(crate) fn show_model_studio(&mut self) {
+        let mut state = std::mem::take(&mut self.model_studio);
+        state.show(self);
+        self.model_studio = state;
+    }
+
+    /// Opens Game Studio and reads the project.
+    pub(crate) fn show_game_studio(&mut self) {
+        let mut state = std::mem::take(&mut self.game_studio);
+        state.show(self);
+        self.game_studio = state;
+    }
+}
+
+/// The window of Game Studio.
+pub(crate) fn game_studio_window(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if !wb.game_studio.open {
+        return;
+    }
+    let mut state = std::mem::take(&mut wb.game_studio);
+    let closed = crate::game_studio::window(&mut state, wb, ctx, t, colors);
+    wb.game_studio = state;
+    if closed {
+        wb.focus_editor = true;
+    }
+}
+
+/// The window of the Model Studio.
+pub(crate) fn model_studio_window(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if !wb.model_studio.open {
+        return;
+    }
+    let mut state = std::mem::take(&mut wb.model_studio);
+    let closed = crate::model_studio::window(&mut state, wb, ctx, t, colors);
+    wb.model_studio = state;
     if closed {
         wb.focus_editor = true;
     }

@@ -258,10 +258,10 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::web_security::window(wb, &ctx, t, &colors);
     crate::security_lab::window(wb, &ctx, t, &colors);
     crate::tool_host::security_toolkit_window(wb, &ctx, t, &colors);
-    crate::model_studio::window(wb, &ctx, t, &colors);
+    crate::tool_host::model_studio_window(wb, &ctx, t, &colors);
     crate::secret_history::window(wb, &ctx, t, &colors);
     crate::threat_model::window(wb, &ctx, t, &colors);
-    crate::game_studio::window(wb, &ctx, t, &colors);
+    crate::tool_host::game_studio_window(wb, &ctx, t, &colors);
     crate::ai_tools::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);

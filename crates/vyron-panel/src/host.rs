@@ -24,7 +24,26 @@ pub trait Host {
     fn repaint(&self) -> Arc<OnceLock<egui::Context>>;
     /// How the window shows an answer of the model (its Markdown).
     fn answer_view(&self) -> AnswerView;
+    /// How the window shows Markdown.
+    fn markdown_view(&self) -> MarkdownView;
+    /// The folder of the project, when one is open.
+    fn root(&self) -> Option<PathBuf>;
+    /// The file of the document shown, if it has one.
+    fn active_path(&self) -> Option<PathBuf>;
+    /// The patterns of the files the settings leave out.
+    fn excluded(&self) -> Vec<String>;
+    /// Opens a folder as the project.
+    fn open_project(&mut self, folder: PathBuf);
+    /// Opens a file at a line and column (counted from 0).
+    fn open_file(&mut self, path: PathBuf, line: usize, column: usize);
+    /// Reads the folders of the explorer again.
+    fn refresh_explorer(&mut self);
+    /// Runs a command in a new tab of the terminal.
+    fn run_in_terminal(&mut self, title: String, command: String);
 }
 
 /// Draws an answer of the model.
 pub type AnswerView = fn(&mut egui::Ui, &AiJob, &'static Strings, &Palette);
+
+/// Draws Markdown.
+pub type MarkdownView = fn(&mut egui::Ui, &str, &'static Strings, &Palette);
