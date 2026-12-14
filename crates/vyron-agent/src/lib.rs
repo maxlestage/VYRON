@@ -9,6 +9,7 @@
 //! the free ones included: no provider has to know about tools.
 
 pub mod protocol;
+pub mod symbols;
 pub mod tools;
 
 pub use protocol::{Call, parse, words};
@@ -70,6 +71,12 @@ pub enum Act {
     Read(String, Option<(usize, usize)>),
     /// Searches the project.
     Search(String),
+    /// Looks for the symbols whose name holds a text.
+    Symbols(String),
+    /// Looks for where a name is defined.
+    Definition(String),
+    /// Looks for where a name is used.
+    References(String),
     /// Edits a file.
     Edit(String),
     /// Writes a file; whether it is new.
@@ -142,6 +149,9 @@ Tools:
 - {{"tool":"list_files","path":"src","depth":2}}: the files and folders under a folder ("." for the root).
 - {{"tool":"read_file","path":"src/main.rs","start":1,"end":200}}: the lines of a file, numbered; start and end are optional.
 - {{"tool":"search","query":"fn parse","path":"src","regex":false}}: the lines holding a text, in every file under path (optional).
+- {{"tool":"symbols","query":"parse","path":"src"}}: the functions, types and constants whose name holds query, with their file and line; with the path of a file and no query, every symbol of the file.
+- {{"tool":"definition","symbol":"Parser"}}: where a name is defined, with its first lines. Faster and surer than search to find a function or a type.
+- {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
 - {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
 - {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
 - {{"tool":"delete_file","path":"old.txt"}}
@@ -150,6 +160,7 @@ Tools:
 
 Rules:
 - Look before you change: read a file before editing it.
+- To find a function or a type, ask definition or symbols before search.
 - Paths are relative to the root of the project.
 - Small changes, in the style of the code around them. Do only what was asked.
 - After changes, build or test with run when the project has a way to, and fix what fails.
@@ -380,6 +391,26 @@ fn act(
             send(Update::Act(Act::Search(q.clone())));
             ws.search(&q, &path, call.flag("regex"), cancel)
         }
+        "symbols" => {
+            let q = call.text("query").unwrap_or("").to_owned();
+            let shown = if q.trim().is_empty() {
+                path.clone()
+            } else {
+                q.clone()
+            };
+            send(Update::Act(Act::Symbols(shown)));
+            ws.symbols(&q, &path, cancel)
+        }
+        "definition" => {
+            let name = need("symbol")?;
+            send(Update::Act(Act::Definition(name.clone())));
+            ws.definition(&name, cancel)
+        }
+        "references" => {
+            let name = need("symbol")?;
+            send(Update::Act(Act::References(name.clone())));
+            ws.references(&name, &path, cancel)
+        }
         "edit_file" => {
             let p = need("path")?;
             let old = need("old")?;
@@ -426,6 +457,8 @@ fn act(
                 }
             }
             let out = ws.run(&command, COMMAND_LIMIT, cancel);
+            // The command may have changed any file.
+            ws.forget_symbols();
             if out.starts_with("Exit code 0") {
                 Ok(out)
             } else {

@@ -51,6 +51,31 @@ const NAMES: &[(&str, &[&str])] = &[
         &["grep", "search_code", "find", "search_files", "rg"],
     ),
     (
+        "symbols",
+        &[
+            "list_symbols",
+            "find_symbol",
+            "find_symbols",
+            "search_symbols",
+            "workspace_symbols",
+            "document_symbols",
+            "outline",
+        ],
+    ),
+    (
+        "definition",
+        &[
+            "go_to_definition",
+            "goto_definition",
+            "find_definition",
+            "get_definition",
+        ],
+    ),
+    (
+        "references",
+        &["find_references", "get_references", "find_usages", "usages"],
+    ),
+    (
         "edit_file",
         &["edit", "replace", "str_replace", "modify", "patch"],
     ),
@@ -215,12 +240,26 @@ fn object_at(text: &str) -> Option<(Map<String, Value>, usize)> {
 
 /// The action an object asks for, if it names a tool.
 fn call_of(mut map: Map<String, Value>) -> Option<Call> {
-    let name = ["tool", "action", "name", "function"]
+    let (key, name) = ["tool", "action", "name", "function"]
         .iter()
-        .find_map(|k| map.get(*k).and_then(Value::as_str).map(str::to_owned))?;
+        .find_map(|k| {
+            map.get(*k)
+                .and_then(Value::as_str)
+                .map(|v| (*k, v.to_owned()))
+        })?;
     let tool = tool_name(&name)?;
+    map.remove(key);
+    // The tool named twice; but "name" may also be an argument, as the
+    // symbol of definition.
     for k in ["tool", "action", "name", "function"] {
-        map.remove(k);
+        if map
+            .get(k)
+            .and_then(Value::as_str)
+            .and_then(tool_name)
+            .is_some_and(|t| t == tool)
+        {
+            map.remove(k);
+        }
     }
     // The arguments: under "args" (or a like name), or beside the tool.
     let mut args = Map::new();
@@ -242,6 +281,11 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
         ],
         "run" => &[("command", &["cmd", "script"])],
         "search" => &[("query", &["pattern", "text", "q", "regex_pattern"])],
+        "symbols" => &[("query", &["name", "symbol", "pattern", "q", "text"])],
+        "definition" | "references" => &[(
+            "symbol",
+            &["name", "identifier", "query", "word", "text", "q"],
+        )],
         "finish" => &[("summary", &["message", "result", "answer", "text"])],
         "read_file" => &[
             ("start", &["start_line", "from_line", "line", "offset"]),
@@ -422,6 +466,28 @@ mod tests {
         assert!(reply[..at.end].ends_with("```"));
         assert!(!reply[..at.end].contains("All tests pass"));
         assert!(parse("```rust\nfn main() { }\n```").is_none());
+    }
+
+    #[test]
+    fn the_symbol_tools_as_models_write_them() {
+        // "name" is the symbol here, not the tool.
+        let call = parse("{\"tool\":\"definition\",\"name\":\"Parser\"}").unwrap();
+        assert_eq!(call.tool, "definition");
+        assert_eq!(call.text("symbol"), Some("Parser"));
+        let call = parse("{\"name\":\"go_to_definition\",\"identifier\":\"parse\"}").unwrap();
+        assert_eq!(call.tool, "definition");
+        assert_eq!(call.text("symbol"), Some("parse"));
+        // The tool named twice.
+        let call =
+            parse("{\"tool\":\"find_references\",\"action\":\"references\",\"query\":\"Cart\",\"file\":\"src\"}")
+                .unwrap();
+        assert_eq!(call.tool, "references");
+        assert_eq!(call.text("symbol"), Some("Cart"));
+        assert_eq!(call.text("path"), Some("src"));
+        assert!(call.args.get("action").is_none());
+        let call = parse("{\"tool\":\"workspace_symbols\",\"name\":\"tot\"}").unwrap();
+        assert_eq!(call.tool, "symbols");
+        assert_eq!(call.text("query"), Some("tot"));
     }
 
     #[test]

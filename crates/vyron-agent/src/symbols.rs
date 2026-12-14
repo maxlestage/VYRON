@@ -1,0 +1,365 @@
+//! The symbols of the project: where each function, type, class or constant
+//! is defined, read from the text of the files by the shape of a definition
+//! in their language. No server is needed, so it works in every project, at
+//! once; a language server, when one runs, knows more.
+
+use regex::Regex;
+use std::sync::LazyLock;
+
+/// A definition found in a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Symbol {
+    /// Its name.
+    pub name: String,
+    /// What it is: `fn`, `struct`, `class`, `def`…, as the language says it.
+    pub kind: String,
+    /// The file, relative to the root, with `/`.
+    pub path: String,
+    /// Its line, from 1.
+    pub line: usize,
+    /// The line, trimmed and shortened.
+    pub text: String,
+}
+
+/// A pattern of definitions: the group of the kind (or a fixed kind) and the
+/// group of the name.
+struct Pattern {
+    regex: Regex,
+    kind: Kind,
+    name: usize,
+}
+
+/// Where the kind of a definition comes from.
+enum Kind {
+    /// From this group of the match.
+    Group(usize),
+    /// Always this.
+    Fixed(&'static str),
+}
+
+fn pattern(re: &str, kind: Kind, name: usize) -> Pattern {
+    Pattern {
+        regex: Regex::new(re).expect("the patterns of definitions are valid"),
+        kind,
+        name,
+    }
+}
+
+static RUST: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r#"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:(?:async|const|unsafe|default|extern\s+"[^"]*")\s+)*(fn|struct|enum|trait|type|mod|const|static|union)\s+([A-Za-z_][A-Za-z0-9_]*)"#,
+            Kind::Group(1),
+            2,
+        ),
+        pattern(
+            r"^\s*macro_rules!\s*([A-Za-z_][A-Za-z0-9_]*)",
+            Kind::Fixed("macro"),
+            1,
+        ),
+    ]
+});
+
+static PYTHON: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r"^\s*(?:async\s+)?(def|class)\s+([A-Za-z_][A-Za-z0-9_]*)",
+            Kind::Group(1),
+            2,
+        ),
+        pattern(
+            r"^([A-Z][A-Z0-9_]*)\s*(?::[^=]*)?=",
+            Kind::Fixed("const"),
+            1,
+        ),
+    ]
+});
+
+static SCRIPT: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r"^\s*(?:export\s+)?(?:default\s+)?(?:declare\s+)?(?:abstract\s+)?(?:async\s+)?(function\*?|class|interface|type|enum|namespace)\s+([A-Za-z_$][A-Za-z0-9_$]*)",
+            Kind::Group(1),
+            2,
+        ),
+        pattern(
+            r"^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][A-Za-z0-9_$]*\s*=>)",
+            Kind::Fixed("function"),
+            1,
+        ),
+        pattern(
+            r"^\s+(?:(?:public|private|protected|static|async|override|readonly|get|set)\s+)*([A-Za-z_$][A-Za-z0-9_$]*)\s*\([^)]*\)\s*(?::\s*[^{=]+)?\{\s*$",
+            Kind::Fixed("method"),
+            1,
+        ),
+    ]
+});
+
+static GO: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r"^func\s+(?:\([^)]*\)\s*)?([A-Za-z_][A-Za-z0-9_]*)",
+            Kind::Fixed("func"),
+            1,
+        ),
+        pattern(r"^type\s+([A-Za-z_][A-Za-z0-9_]*)", Kind::Fixed("type"), 1),
+        pattern(
+            r"^(?:const|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s",
+            Kind::Fixed("var"),
+            1,
+        ),
+    ]
+});
+
+static C_LIKE: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r"^\s*(?:typedef\s+)?(struct|class|enum|union|namespace)\s+([A-Za-z_][A-Za-z0-9_]*)\s*(?:[:{]|$)",
+            Kind::Group(1),
+            2,
+        ),
+        pattern(
+            r"^#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)",
+            Kind::Fixed("define"),
+            1,
+        ),
+        pattern(
+            r"^[A-Za-z_][A-Za-z0-9_:<>,\s\*&]*?[\s\*&]([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_~][A-Za-z0-9_]*)*)\s*\([^;]*$",
+            Kind::Fixed("function"),
+            1,
+        ),
+    ]
+});
+
+static JVM: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r"^\s*(?:(?:public|private|protected|internal|static|final|abstract|sealed|open|data|inner|partial|override|async|virtual|readonly)\s+)*(class|interface|enum|record|object|struct|fun|func|protocol|extension)\s+([A-Za-z_][A-Za-z0-9_]*)",
+            Kind::Group(1),
+            2,
+        ),
+        pattern(
+            r"^\s+(?:(?:public|private|protected|internal|static|final|abstract|synchronized|override|async|virtual)\s+)+[A-Za-z_][A-Za-z0-9_<>,\[\]?\s]*\s([A-Za-z_][A-Za-z0-9_]*)\s*\([^;]*$",
+            Kind::Fixed("method"),
+            1,
+        ),
+    ]
+});
+
+static RUBY: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![pattern(
+        r"^\s*(def|class|module)\s+(?:self\.)?([A-Za-z_][A-Za-z0-9_?!]*)",
+        Kind::Group(1),
+        2,
+    )]
+});
+
+static PHP: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![pattern(
+        r"^\s*(?:(?:public|private|protected|static|abstract|final)\s+)*(function|class|interface|trait|enum)\s+([A-Za-z_][A-Za-z0-9_]*)",
+        Kind::Group(1),
+        2,
+    )]
+});
+
+static LUA: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![pattern(
+        r"^\s*(?:local\s+)?function\s+([A-Za-z_][A-Za-z0-9_.:]*)",
+        Kind::Fixed("function"),
+        1,
+    )]
+});
+
+static SHELL: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![pattern(
+        r"^\s*(?:function\s+)?([A-Za-z_][A-Za-z0-9_-]*)\s*\(\)\s*\{?",
+        Kind::Fixed("function"),
+        1,
+    )]
+});
+
+/// Words a definition never has as its name: the `if (…) {` of a body
+/// looks like a method.
+const NOT_NAMES: [&str; 12] = [
+    "if", "for", "while", "switch", "catch", "return", "else", "do", "try", "foreach", "with",
+    "sizeof",
+];
+
+/// The patterns of a file, by its extension.
+fn patterns(path: &str) -> Option<&'static [Pattern]> {
+    let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    let list: &LazyLock<Vec<Pattern>> = match ext.as_str() {
+        "rs" => &RUST,
+        "py" | "pyi" => &PYTHON,
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &SCRIPT,
+        "go" => &GO,
+        "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => &C_LIKE,
+        "java" | "kt" | "kts" | "cs" | "swift" | "scala" | "dart" => &JVM,
+        "rb" => &RUBY,
+        "php" => &PHP,
+        "lua" => &LUA,
+        "sh" | "bash" | "zsh" => &SHELL,
+        _ => return None,
+    };
+    Some(list.as_slice())
+}
+
+/// Whether the symbols of a file can be read.
+pub fn knows(path: &str) -> bool {
+    patterns(path).is_some()
+}
+
+/// The definitions of a file, in their order.
+pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
+    let Some(patterns) = patterns(path) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.len() > 2000 {
+            continue;
+        }
+        for p in patterns {
+            let Some(c) = p.regex.captures(line) else {
+                continue;
+            };
+            let Some(name) = c.get(p.name).map(|m| m.as_str()) else {
+                continue;
+            };
+            if NOT_NAMES.contains(&name) {
+                continue;
+            }
+            let kind = match p.kind {
+                Kind::Group(g) => c.get(g).map_or("", |m| m.as_str()),
+                Kind::Fixed(k) => k,
+            };
+            out.push(Symbol {
+                name: name.to_owned(),
+                kind: kind.split_whitespace().next().unwrap_or(kind).to_owned(),
+                path: path.to_owned(),
+                line: i + 1,
+                text: crate::tools::shorten(line.trim(), 160),
+            });
+            break;
+        }
+    }
+    out
+}
+
+/// How well a name answers a query: lower is better; none when it does not.
+pub fn rank(name: &str, query: &str) -> Option<u8> {
+    if query.is_empty() {
+        return Some(3);
+    }
+    if name == query {
+        return Some(0);
+    }
+    let (n, q) = (name.to_lowercase(), query.to_lowercase());
+    if n == q {
+        Some(1)
+    } else if n.starts_with(&q) {
+        Some(2)
+    } else if n.contains(&q) {
+        Some(3)
+    } else if n.replace('_', "") == q.replace('_', "") {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names(path: &str, text: &str) -> Vec<(String, String, usize)> {
+        definitions(path, text)
+            .into_iter()
+            .map(|s| (s.kind, s.name, s.line))
+            .collect()
+    }
+
+    fn own(list: &[(&str, &str, usize)]) -> Vec<(String, String, usize)> {
+        list.iter()
+            .map(|(k, n, l)| ((*k).to_owned(), (*n).to_owned(), *l))
+            .collect()
+    }
+
+    #[test]
+    fn rust_definitions_are_found_and_calls_are_not() {
+        let text = "pub struct Parser {\n    at: usize,\n}\n\nimpl Parser {\n    pub(crate) async fn parse(&self) -> Value {\n        parse_value(self)\n    }\n}\n\nconst LIMIT: usize = 4;\nmacro_rules! tell {\n    () => {};\n}\npub enum Kind { A }\n";
+        assert_eq!(
+            names("src/lib.rs", text),
+            own(&[
+                ("struct", "Parser", 1),
+                ("fn", "parse", 6),
+                ("const", "LIMIT", 11),
+                ("macro", "tell", 12),
+                ("enum", "Kind", 15),
+            ])
+        );
+    }
+
+    #[test]
+    fn python_script_and_go_definitions_are_found() {
+        let py = "class Invoice:\n    def total(self):\n        return sum(self.lines)\n\nasync def send(invoice):\n    pass\nRATE = 0.2\n";
+        assert_eq!(
+            names("app.py", py),
+            own(&[
+                ("class", "Invoice", 1),
+                ("def", "total", 2),
+                ("def", "send", 5),
+                ("const", "RATE", 7)
+            ])
+        );
+        let ts = "export class Cart {\n  add(item: Item): void {\n    if (item) {\n    }\n  }\n}\nexport const total = (cart: Cart) => cart.sum;\nfunction helper() {}\ninterface Item { id: string }\n";
+        assert_eq!(
+            names("cart.ts", ts),
+            own(&[
+                ("class", "Cart", 1),
+                ("method", "add", 2),
+                ("function", "total", 7),
+                ("function", "helper", 8),
+                ("interface", "Item", 9),
+            ])
+        );
+        let go = "package main\n\ntype Server struct {}\n\nfunc (s *Server) Start() error {\n\treturn nil\n}\n\nfunc main() {}\n";
+        assert_eq!(
+            names("main.go", go),
+            own(&[
+                ("type", "Server", 3),
+                ("func", "Start", 5),
+                ("func", "main", 9)
+            ])
+        );
+    }
+
+    #[test]
+    fn c_functions_are_found_but_not_their_declarations_or_calls() {
+        let c = "#define LIMIT 4\nstruct point {\n  int x;\n};\nint add(int a, int b);\nint add(int a, int b)\n{\n  return helper(a) + b;\n}\nstatic void tidy(void) {\n}\n";
+        assert_eq!(
+            names("calc.c", c),
+            own(&[
+                ("define", "LIMIT", 1),
+                ("struct", "point", 2),
+                ("function", "add", 6),
+                ("function", "tidy", 10),
+            ])
+        );
+    }
+
+    #[test]
+    fn files_of_other_languages_have_no_symbols() {
+        assert!(!knows("notes.md"));
+        assert!(definitions("notes.md", "# fn title\n").is_empty());
+    }
+
+    #[test]
+    fn names_are_ranked_exact_first() {
+        assert_eq!(rank("parse", "parse"), Some(0));
+        assert_eq!(rank("Parse", "parse"), Some(1));
+        assert_eq!(rank("parse_value", "parse"), Some(2));
+        assert_eq!(rank("reparse", "parse"), Some(3));
+        assert_eq!(rank("value", "parse"), None);
+    }
+}

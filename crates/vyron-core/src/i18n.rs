@@ -5752,6 +5752,12 @@ pub struct Strings {
     pub agent_read_lines: &'static str,
     /// A search: the text.
     pub agent_search: &'static str,
+    /// Symbols looked for: the part of their name, or the file.
+    pub agent_symbols: &'static str,
+    /// A definition looked for: the name.
+    pub agent_definition: &'static str,
+    /// The uses of a name looked for: the name.
+    pub agent_references: &'static str,
     /// A file edited: the file.
     pub agent_edit: &'static str,
     /// A file made: the file.

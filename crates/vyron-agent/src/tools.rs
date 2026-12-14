@@ -13,6 +13,8 @@ use vyron_core::search::Query;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
 
+use crate::symbols::{self, Symbol};
+
 /// The largest file read, in bytes.
 const MAX_READ: u64 = 4 * 1024 * 1024;
 /// The most lines a read gives, when no range is asked.
@@ -21,6 +23,12 @@ const READ_LINES: usize = 400;
 const READ_CHARS: usize = 24_000;
 /// The most lines a search gives.
 const SEARCH_HITS: usize = 80;
+/// The most symbols a listing gives.
+const SYMBOL_HITS: usize = 80;
+/// The most definitions shown with their lines.
+const DEFINITIONS_SHOWN: usize = 5;
+/// The lines shown from each definition.
+const DEFINITION_LINES: usize = 12;
 /// The most entries a listing gives.
 const LIST_ENTRIES: usize = 300;
 /// The most characters of what a command printed.
@@ -68,6 +76,9 @@ pub struct Workspace {
     exclude: Exclude,
     /// The files changed, as they were: in the order of their first change.
     originals: BTreeMap<String, (usize, Option<Vec<u8>>)>,
+    /// The definitions of the project, read at the first question about
+    /// them, then kept up to date with the changes of the agent.
+    symbols: Option<Vec<Symbol>>,
 }
 
 impl Workspace {
@@ -83,6 +94,7 @@ impl Workspace {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
             exclude: Exclude::new(&names),
             originals: BTreeMap::new(),
+            symbols: None,
         }
     }
 
@@ -266,12 +278,36 @@ impl Workspace {
         if query.trim().is_empty() {
             return Err("the query is empty".into());
         }
-        let (dir, _) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
         let mut q = Query::new(query);
         q.regex = regex;
+        self.find(&q, path, cancel)
+    }
+
+    /// The lines of the project where a name is used, as a whole word and
+    /// with its case.
+    pub fn references(
+        &self,
+        name: &str,
+        path: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("the name is empty".into());
+        }
+        let mut q = Query::new(name);
+        q.whole_word = true;
+        q.case_sensitive = true;
+        self.find(&q, path, cancel)
+    }
+
+    /// The lines that answer a query, in every file under `path`.
+    fn find(&self, q: &Query, path: &str, cancel: &AtomicBool) -> Result<String, String> {
+        let query = q.text.as_str();
         if let Some(e) = q.error() {
             return Err(format!("the regular expression is wrong: {e}"));
         }
+        let (dir, _) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
         let files = if dir.is_file() {
             vec![PathBuf::new()]
         } else {
@@ -301,7 +337,7 @@ impl Workspace {
                 .strip_prefix(&self.root)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
-            for m in vyron_filesystem::project::search_text(&decoded.text, &q, SEARCH_HITS) {
+            for m in vyron_filesystem::project::search_text(&decoded.text, q, SEARCH_HITS) {
                 count += 1;
                 if out.len() < SEARCH_HITS {
                     out.push(format!("{rel}:{}: {}", m.line + 1, m.text.trim()));
@@ -316,6 +352,170 @@ impl Workspace {
             text.push_str(&format!("\n… ({count} lines in all: search more narrowly)"));
         }
         Ok(text)
+    }
+
+    /// The text of a file of the project, if it is text and not too large.
+    fn text_of(full: &Path) -> Option<String> {
+        if std::fs::metadata(full).ok()?.len() > MAX_READ {
+            return None;
+        }
+        let bytes = std::fs::read(full).ok()?;
+        decode(&bytes).ok().map(|d| d.text)
+    }
+
+    /// The definitions of the project, read the first time they are asked.
+    fn index(&mut self, cancel: &AtomicBool) -> &[Symbol] {
+        if self.symbols.is_none() {
+            let files = vyron_filesystem::project::list_files(&self.root, &self.exclude, cancel).0;
+            let mut all = Vec::new();
+            for f in files {
+                let rel = f.to_string_lossy().replace('\\', "/");
+                if !symbols::knows(&rel) {
+                    continue;
+                }
+                if let Some(text) = Self::text_of(&self.root.join(&f)) {
+                    all.extend(symbols::definitions(&rel, &text));
+                }
+            }
+            self.symbols = Some(all);
+        }
+        self.symbols.as_deref().unwrap_or_default()
+    }
+
+    /// Reads the definitions of a file again, once it changed.
+    fn reindex(&mut self, rel: &str) {
+        let full = self.root.join(rel);
+        if let Some(index) = &mut self.symbols {
+            index.retain(|s| s.path != rel);
+            if let Some(text) = Self::text_of(&full) {
+                index.extend(symbols::definitions(rel, &text));
+            }
+        }
+    }
+
+    /// Forgets the definitions: a command may have changed any file.
+    pub fn forget_symbols(&mut self) {
+        self.symbols = None;
+    }
+
+    /// The symbols whose name answers `query`, under `path`; every symbol
+    /// of the file when `path` is a file and the query is empty.
+    pub fn symbols(
+        &mut self,
+        query: &str,
+        path: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        let query = query.trim();
+        let path = path.trim();
+        let (full, rel) = self.resolve(if path.is_empty() { "." } else { path })?;
+        let file = full.is_file();
+        if query.is_empty() && !file {
+            return Err(
+                "give a query (part of a name), or the path of a file to list its symbols".into(),
+            );
+        }
+        if file && !symbols::knows(&rel) {
+            return Err(format!(
+                "the symbols of {} cannot be read: search it instead",
+                show(&rel)
+            ));
+        }
+        let under =
+            |p: &str| rel == "." || rel.is_empty() || p == rel || p.starts_with(&format!("{rel}/"));
+        let mut found: Vec<(u8, &Symbol)> = self
+            .index(cancel)
+            .iter()
+            .filter(|s| under(&s.path))
+            .filter_map(|s| symbols::rank(&s.name, query).map(|r| (r, s)))
+            .collect();
+        if found.is_empty() {
+            return Ok(format!(
+                "No symbol matches {query:?}: try a shorter part of the name, or search."
+            ));
+        }
+        if !file {
+            found.sort_by(|a, b| {
+                a.0.cmp(&b.0)
+                    .then(a.1.path.cmp(&b.1.path))
+                    .then(a.1.line.cmp(&b.1.line))
+            });
+        }
+        let count = found.len();
+        let mut text: Vec<String> = found
+            .iter()
+            .take(SYMBOL_HITS)
+            .map(|(_, s)| format!("{}:{}: {}", s.path, s.line, s.text))
+            .collect();
+        if count > SYMBOL_HITS {
+            text.push(format!("… ({count} symbols in all: ask more narrowly)"));
+        }
+        Ok(text.join("\n"))
+    }
+
+    /// Where a name is defined, with the first lines of each definition.
+    pub fn definition(&mut self, name: &str, cancel: &AtomicBool) -> Result<String, String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("the name is empty".into());
+        }
+        // `Parser::parse` or `cart.total`: the last part is the name.
+        let name = name.rsplit([':', '.']).next().unwrap_or(name);
+        let index = self.index(cancel);
+        let best = index
+            .iter()
+            .filter_map(|s| symbols::rank(&s.name, name))
+            .min();
+        let defs: Vec<Symbol> = match best {
+            Some(r) if r <= 1 => index
+                .iter()
+                .filter(|s| symbols::rank(&s.name, name) == Some(r))
+                .cloned()
+                .collect(),
+            _ => {
+                let mut close: Vec<&str> = index
+                    .iter()
+                    .filter(|s| symbols::rank(&s.name, name).is_some())
+                    .map(|s| s.name.as_str())
+                    .collect();
+                close.sort_unstable();
+                close.dedup();
+                close.truncate(10);
+                return Ok(if close.is_empty() {
+                    format!("No definition of {name:?} in the project: search for it instead.")
+                } else {
+                    format!(
+                        "No definition of {name:?}. Close names: {}.",
+                        close.join(", ")
+                    )
+                });
+            }
+        };
+        let mut out = Vec::new();
+        for s in defs.iter().take(DEFINITIONS_SHOWN) {
+            let lines = Self::text_of(&self.root.join(&s.path))
+                .map(|t| {
+                    t.lines()
+                        .enumerate()
+                        .skip(s.line.saturating_sub(1))
+                        .take(DEFINITION_LINES)
+                        .map(|(i, l)| format!("{:>5}  {l}", i + 1))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            out.push(format!(
+                "{}:{} ({} {})\n{lines}",
+                s.path, s.line, s.kind, s.name
+            ));
+        }
+        if defs.len() > DEFINITIONS_SHOWN {
+            out.push(format!(
+                "… ({} definitions in all; list them with symbols)",
+                defs.len()
+            ));
+        }
+        Ok(out.join("\n\n"))
     }
 
     /// Keeps a file as it is, before its first change.
@@ -344,6 +544,7 @@ impl Workspace {
         }
         let text = content.replace("\r\n", "\n");
         write_atomic(&full, &encode(&text, encoding, ending)).map_err(|e| e.to_string())?;
+        self.reindex(&rel);
         let lines = text.lines().count();
         Ok((
             format!(
@@ -395,6 +596,7 @@ impl Workspace {
         }
         self.keep(&full, &rel);
         write_atomic(&full, &encode(&changed, encoding, ending)).map_err(|e| e.to_string())?;
+        self.reindex(&rel);
         let (added, removed) = counts(&text, &changed);
         Ok(format!("Edited {}: +{added} −{removed} lines.", show(&rel)))
     }
@@ -413,6 +615,7 @@ impl Workspace {
         }
         self.keep(&full, &rel);
         std::fs::remove_file(&full).map_err(|e| e.to_string())?;
+        self.reindex(&rel);
         Ok(format!("Deleted {}.", show(&rel)))
     }
 
@@ -780,6 +983,153 @@ mod tests {
         }
         assert_eq!(shorten("abcdefghij", 20), "abcdefghij");
         assert!(shorten(&"x".repeat(100), 10).contains("90 characters left out"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A project where a name is used much more than it is defined.
+    fn shop() -> (PathBuf, Workspace) {
+        let (dir, ws) = project();
+        std::fs::write(
+            dir.join("src/cart.rs"),
+            "/// A cart.\npub struct Cart {\n    items: Vec<u32>,\n}\n\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        self.items.iter().sum()\n    }\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("src/shop.rs"),
+            "use crate::cart::Cart;\n\n// A Cart, a cart, carts.\nfn pay(cart: &Cart) -> u32 {\n    let carts = 1;\n    cart.total() * carts\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("web.ts"),
+            "export function total(items: number[]): number {\n  return items.length;\n}\n",
+        )
+        .unwrap();
+        (dir, ws)
+    }
+
+    #[test]
+    fn a_definition_is_found_without_the_noise_of_a_search() {
+        let (dir, mut ws) = shop();
+        let cancel = AtomicBool::new(false);
+        // A search finds the word everywhere it is written.
+        let searched = ws.search("Cart", "", false, &cancel).unwrap();
+        assert!(searched.lines().count() >= 5, "{searched}");
+        // The definition is one place, with its first lines.
+        let found = ws.definition("Cart", &cancel).unwrap();
+        assert!(found.starts_with("src/cart.rs:2 (struct Cart)"), "{found}");
+        assert!(found.contains("    items: Vec<u32>,"), "{found}");
+        assert!(!found.contains("shop.rs"), "{found}");
+        // A path in the name, and two definitions of the same name.
+        let found = ws.definition("Cart::total", &cancel).unwrap();
+        assert!(found.contains("src/cart.rs:7 (fn total)"), "{found}");
+        assert!(found.contains("web.ts:1 (function total)"), "{found}");
+        // A name that is not defined: the close ones.
+        let found = ws.definition("tot", &cancel).unwrap();
+        assert!(found.contains("Close names: total"), "{found}");
+        let found = ws.definition("nowhere", &cancel).unwrap();
+        assert!(found.starts_with("No definition"), "{found}");
+        assert!(ws.definition("  ", &cancel).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn symbols_are_listed_by_name_or_by_file() {
+        let (dir, mut ws) = shop();
+        let cancel = AtomicBool::new(false);
+        let found = ws.symbols("tot", "", &cancel).unwrap();
+        assert_eq!(
+            found,
+            "src/cart.rs:7: pub fn total(&self) -> u32 {\nweb.ts:1: export function total(items: number[]): number {"
+        );
+        // Under a folder only.
+        let found = ws.symbols("total", "src", &cancel).unwrap();
+        assert_eq!(found.lines().count(), 1, "{found}");
+        // Every symbol of a file, in its order.
+        let found = ws.symbols("", "src/cart.rs", &cancel).unwrap();
+        let lines: Vec<&str> = found
+            .lines()
+            .map(|l| l.split(": ").next().unwrap())
+            .collect();
+        // An impl block is not a definition.
+        assert_eq!(lines, ["src/cart.rs:2", "src/cart.rs:7"]);
+        assert!(ws.symbols("", "", &cancel).is_err());
+        assert!(ws.symbols("", "README.md", &cancel).is_err());
+        assert!(
+            ws.symbols("zzz", "", &cancel)
+                .unwrap()
+                .starts_with("No symbol")
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn references_are_whole_words_with_their_case() {
+        let (dir, ws) = shop();
+        let cancel = AtomicBool::new(false);
+        let found = ws.references("Cart", "src", &cancel).unwrap();
+        // Not "cart", "carts" nor "cart.rs".
+        assert!(found.contains("src/cart.rs:2:"), "{found}");
+        assert!(found.contains("src/shop.rs:1:"), "{found}");
+        assert!(found.contains("src/shop.rs:4:"), "{found}");
+        assert!(!found.contains("src/shop.rs:5:"), "{found}");
+        assert!(!found.contains("src/shop.rs:6:"), "{found}");
+        assert!(ws.references(" ", "", &cancel).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_index_follows_the_changes_of_the_agent() {
+        let (dir, mut ws) = shop();
+        let cancel = AtomicBool::new(false);
+        assert!(
+            ws.definition("Basket", &cancel)
+                .unwrap()
+                .starts_with("No definition")
+        );
+        // A rename by the agent.
+        ws.edit(
+            "src/cart.rs",
+            "pub struct Cart {",
+            "pub struct Basket {",
+            false,
+        )
+        .unwrap();
+        assert!(
+            ws.definition("Basket", &cancel)
+                .unwrap()
+                .starts_with("src/cart.rs:2")
+        );
+        assert!(
+            !ws.definition("Cart", &cancel)
+                .unwrap()
+                .contains("struct Cart")
+        );
+        // A new file, then the file deleted.
+        ws.write("src/pay.rs", "pub fn refund() {}\n").unwrap();
+        assert!(
+            ws.definition("refund", &cancel)
+                .unwrap()
+                .starts_with("src/pay.rs:1")
+        );
+        ws.delete("src/pay.rs").unwrap();
+        assert!(
+            ws.definition("refund", &cancel)
+                .unwrap()
+                .starts_with("No definition")
+        );
+        // A change made outside the agent is read again once forgotten.
+        std::fs::write(dir.join("src/more.rs"), "fn later() {}\n").unwrap();
+        assert!(
+            ws.definition("later", &cancel)
+                .unwrap()
+                .starts_with("No definition")
+        );
+        ws.forget_symbols();
+        assert!(
+            ws.definition("later", &cancel)
+                .unwrap()
+                .starts_with("src/more.rs:1")
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -5487,6 +5487,7 @@ dependencies = [
 name = "vyron-agent"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "serde_json",
  "vyron-ai",
  "vyron-core",
