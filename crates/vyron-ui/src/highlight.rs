@@ -255,12 +255,13 @@ impl Cache {
     }
 
     /// The state at the start of a line, reading the lines before it if
-    /// needed. `text(i)` gives line `i`.
+    /// needed. `text(i)` gives line `i`, or `None` for a line too long to be
+    /// coloured (see [`LONG_LINE`]): it is not even copied.
     pub fn start_of(
         &mut self,
         line: usize,
         language: Language,
-        text: impl Fn(usize) -> String,
+        text: impl Fn(usize) -> Option<String>,
     ) -> State {
         if self.language != Some(language) {
             self.language = Some(language);
@@ -272,7 +273,10 @@ impl Cache {
         while self.starts.len() <= line {
             let i = self.starts.len() - 1;
             let state = self.starts[i];
-            let (_, next) = spans(&text(i), language, state);
+            let next = match text(i) {
+                Some(text) => spans(&text, language, state).1,
+                None => state,
+            };
             self.starts.push(next);
         }
         self.starts[line]
@@ -4772,7 +4776,7 @@ mod tests {
     fn cache_reads_only_what_is_needed() {
         let lines = ["a /*", "b", "c */", "d"];
         let mut cache = Cache::default();
-        let text = |i: usize| lines[i].to_owned();
+        let text = |i: usize| Some(lines[i].to_owned());
         assert_eq!(
             cache.start_of(2, Language::Rust, text).mode,
             Mode::Comment("*/", false)

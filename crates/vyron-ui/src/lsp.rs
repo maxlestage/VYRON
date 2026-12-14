@@ -1282,6 +1282,14 @@ impl Workbench {
         self.lsp.found.insert(language, spec.map(|s| (s, program)));
     }
 
+    /// Uses no language server for `language`, whatever is installed, for
+    /// the tests: what a server on the computer says (or how it fails) does
+    /// not come into them.
+    #[doc(hidden)]
+    pub fn use_no_language_server(&mut self, language: Language) {
+        self.lsp.found.insert(language, None);
+    }
+
     fn lsp_answer(&mut self, s: usize, pending: Pending, v: Value, ctx: &egui::Context) {
         let t = self.strings();
         let enc = self.lsp.servers[s].encoding();

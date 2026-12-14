@@ -1431,6 +1431,12 @@ impl Workbench {
 
     /// Notes the tab shown as just used.
     fn note_tab_use(&mut self) {
+        // The tabs shown while a session comes back, as their files arrive,
+        // are not used: which closes under the limit does not depend on the
+        // order they arrive in.
+        if self.restoring.is_some() {
+            return;
+        }
         let Some(id) = self.active_document().map(|d| d.id) else {
             return;
         };

@@ -486,6 +486,24 @@ fn lay_out_long(
 ) -> (Line, usize) {
     let len = text.chars().count();
     let char_w = ui.fonts_mut(|f| f.glyph_width(font, '0')).max(1.0);
+    let (lo, hi) = long_window(char_w, len);
+    let shown: String = text.chars().skip(lo).take(hi - lo).collect();
+    (
+        lay_out_window(ui, &shown, lo, len, font, colors, spans),
+        len,
+    )
+}
+
+/// A line to colour, or `None` for a line too long to be (see
+/// [`highlight::LONG_LINE`]): it is not copied.
+fn colorable(rope: &vyron_editor::Rope, line: usize) -> Option<String> {
+    (rope.line_len(line) <= highlight::LONG_LINE).then(|| rope.line(line))
+}
+
+/// The columns of a long line laid out: those in view, and a piece on
+/// each side.
+fn long_window(char_w: f32, len: usize) -> (usize, usize) {
+    let char_w = char_w.max(1.0);
     let (lo, hi) = match VIEW_X.with(|v| v.get()) {
         Some((left, right)) => (
             ((left / char_w).max(0.0) as usize).saturating_sub(PIECE),
@@ -493,13 +511,27 @@ fn lay_out_long(
         ),
         None => (0, PIECE.min(len)),
     };
-    let lo = lo.min(hi);
-    let shown: String = text
+    (lo.min(hi), hi)
+}
+
+/// Lays out the part `shown` of a long line of `len` characters, from its
+/// column `lo`: what is before and after it only takes its room. `spans`
+/// are those of the whole line.
+fn lay_out_window(
+    ui: &Ui,
+    shown: &str,
+    lo: usize,
+    len: usize,
+    font: &FontId,
+    colors: &Palette,
+    spans: &[Span],
+) -> Line {
+    let char_w = ui.fonts_mut(|f| f.glyph_width(font, '0')).max(1.0);
+    let shown: String = shown
         .chars()
-        .skip(lo)
-        .take(hi - lo)
         .map(|c| if c == '\t' { ' ' } else { c })
         .collect();
+    let hi = lo + shown.chars().count();
     let shown_spans: Vec<Span> = spans
         .iter()
         .filter(|s| s.end > lo && s.start < hi)
@@ -536,12 +568,11 @@ fn lay_out_long(
             char_w,
         });
     }
-    let line = Line {
+    Line {
         pieces,
         columns: Vec::new(),
         plain: Some(len),
-    };
-    (line, len)
+    }
 }
 
 /// Lays a line out, in the colors of its pieces.
@@ -917,6 +948,28 @@ pub fn show(
             (row, char_w),
         )
     };
+    // A long line (a minified file), without word wrap: laid out from its
+    // part in view, the rest of it never copied. Gives also that part and
+    // its first column.
+    let lay_long = |ui: &Ui, rope: &vyron_editor::Rope, line: usize, spans: &[Span]| {
+        if wrap_cols.is_some() {
+            return None;
+        }
+        let len = rope.line_len(line);
+        if len <= highlight::LONG_LINE {
+            return None;
+        }
+        let (lo, hi) = long_window(char_w, len);
+        let start = rope.line_to_char(line);
+        let shown = rope.slice(start + lo, start + hi);
+        let laid = Laid {
+            parts: vec![(0, lay_out_window(ui, &shown, lo, len, &font, colors, spans))],
+            indent: 0.0,
+            row,
+            len,
+        };
+        Some((laid, shown, lo))
+    };
 
     let full = ui.available_rect_before_wrap();
     ui.painter().rect_filled(full, 0.0, colors.background);
@@ -1028,7 +1081,7 @@ pub fn show(
                 let state = doc
                     .view
                     .highlight
-                    .start_of(line, language, |i| rope.line(i));
+                    .start_of(line, language, |i| colorable(rope, i));
                 let (spans, _) = highlight::spans(&text, language, state);
                 let laid = lay(ui, &text, &[], hints_of(line));
                 let column = laid.column_at(r - folds.row_of(line), pos.x - rect.min.x - gutter);
@@ -1123,8 +1176,11 @@ pub fn show(
         let in_sticky = |pos: Pos2| pos.y < sticky_bottom;
         let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
             let line = line_at(pos.y);
-            let text = doc.buffer.rope().line(line);
-            let laid = lay(ui, &text, &[], hints_of(line));
+            let rope = doc.buffer.rope();
+            let laid = match lay_long(ui, rope, line, &[]) {
+                Some((laid, _, _)) => laid,
+                None => lay(ui, &rope.line(line), &[], hints_of(line)),
+            };
             let k = row_at(pos.y).saturating_sub(folds.row_of(line));
             let column = laid.column_at(k, pos.x - origin.x);
             doc.buffer.rope().line_to_char(line) + column
@@ -1555,7 +1611,7 @@ pub fn show(
         let mut state = doc
             .view
             .highlight
-            .start_of(first.min(lines - 1), language, |i| rope.line(i));
+            .start_of(first.min(lines - 1), language, |i| colorable(rope, i));
         let guide = mix(colors.background, colors.text_muted, 0.2);
         let guide_now = mix(colors.background, colors.text_muted, 0.6);
         let mut indent = 0;
@@ -1595,8 +1651,12 @@ pub fn show(
             };
         let word: Option<Vec<char>> =
             if options.highlight_occurrences && range.is_empty() && !many && symbol.is_none() {
-                let line: Vec<char> = rope.line(caret_line).chars().collect();
-                matching::word_at(&line, caret_col)
+                // Around the caret only: a line can be a whole file.
+                let start = rope.line_to_char(caret_line);
+                let from = caret_col.saturating_sub(PIECE);
+                let to = (caret_col + PIECE).min(rope.line_len(caret_line));
+                let line: Vec<char> = rope.slice(start + from, start + to).chars().collect();
+                matching::word_at(&line, caret_col - from)
                     .filter(|(a, b)| b - a >= 2)
                     .map(|(a, b)| line[a..b].to_vec())
             } else {
@@ -1676,17 +1736,29 @@ pub fn show(
                 state = doc
                     .view
                     .highlight
-                    .start_of(line, language, |i| rope.line(i));
+                    .start_of(line, language, |i| colorable(rope, i));
             }
             let folded_to = folds.folded_at(line);
             expected = folded_to.unwrap_or(line) + 1;
             let y = origin.y + r as f32 * row;
-            let text = rope.line(line);
-            let (spans, next) = highlight::spans(&text, language, state);
-            doc.view.highlight.note(line + 1, next);
-            state = next;
-            let spans = colored(line, spans);
-            let laid = lay(ui, &text, &spans, hints_of(line));
+            // A long line: its part in view only, from its column
+            // `first_col`; not coloured, nor its words checked.
+            let (laid, text, first_col, spans, long) =
+                match lay_long(ui, rope, line, &colored(line, Vec::new())) {
+                    Some((laid, shown, first_col)) => {
+                        doc.view.highlight.note(line + 1, state);
+                        (laid, shown, first_col, Vec::new(), true)
+                    }
+                    None => {
+                        let text = rope.line(line);
+                        let (spans, next) = highlight::spans(&text, language, state);
+                        doc.view.highlight.note(line + 1, next);
+                        state = next;
+                        let spans = colored(line, spans);
+                        let laid = lay(ui, &text, &spans, hints_of(line));
+                        (laid, text, 0, spans, false)
+                    }
+                };
             doc.view.max_width = doc.view.max_width.max(laid.width());
             let height = laid.rows() as f32 * row;
             // The cells of the characters `a..b`, on each of their rows.
@@ -1715,7 +1787,15 @@ pub fn show(
 
             // Indentation guides.
             if options.indent_guides {
-                if let Some(cols) = fold::indentation(&text, tab) {
+                let lead;
+                let lead = if long {
+                    let start = rope.line_to_char(line);
+                    lead = rope.slice(start, start + PIECE);
+                    &lead
+                } else {
+                    &text
+                };
+                if let Some(cols) = fold::indentation(lead, tab) {
                     indent = cols;
                 }
                 for level in 0..indent.div_ceil(tab) {
@@ -1777,6 +1857,7 @@ pub fn show(
             // selected.
             if options.render_whitespace || !picked.is_empty() {
                 for (c, ch) in text.chars().enumerate() {
+                    let c = c + first_col;
                     if !matches!(ch, ' ' | '\t')
                         || !options.render_whitespace && !picked.iter().any(|r| r.contains(&c))
                     {
@@ -1839,6 +1920,7 @@ pub fn show(
             if let Some(word) = &word {
                 let chars: Vec<char> = text.chars().collect();
                 for at in matching::occurrences(&chars, word) {
+                    let at = at + first_col;
                     for cell in cells(at, at + word.len()) {
                         painter.rect_filled(cell, 3.0, lit);
                     }
@@ -1848,6 +1930,7 @@ pub fn show(
             if let Some(piece) = &chosen {
                 let chars: Vec<char> = text.chars().collect();
                 for at in matching::places(&chars, piece) {
+                    let at = at + first_col;
                     if start + at == range.start {
                         continue;
                     }
@@ -2034,7 +2117,7 @@ pub fn show(
             // The problems of the language server: a wave under their text,
             // and the first one written at the end of the line.
             let line_start = rope.line_to_char(line);
-            let line_end = line_start + text.chars().count();
+            let line_end = line_start + laid.len;
             // Nothing is written at the end of the line of a suggestion.
             let mut told = ghost.is_some() && line == caret_line;
             for m in marks.iter() {
@@ -2094,7 +2177,7 @@ pub fn show(
             }
 
             // The words of prose spelled wrong: a dotted wave.
-            if options.spell {
+            if options.spell && !long {
                 for r in crate::spell::mistakes(&text, &spans, language) {
                     for [p0, p1] in under(r.start, r.end, 2.0) {
                         let (x0, x1, base) = (p0.x, p1.x, p0.y);
@@ -2539,7 +2622,7 @@ pub fn show(
                 let state = doc
                     .view
                     .highlight
-                    .start_of(line, language, |i| rope.line(i));
+                    .start_of(line, language, |i| colorable(rope, i));
                 let text = rope.line(line);
                 let (spans, _) = highlight::spans(&text, language, state);
                 let spans = colored(line, spans);
@@ -2849,16 +2932,28 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll<'_>, color
         let mut state = doc
             .view
             .highlight
-            .start_of(first.min(lines - 1), language, |i| rope.line(i));
+            .start_of(first.min(lines - 1), language, |i| colorable(rope, i));
         let left = 8.0;
         let right = map.width() - 4.0;
         let mut regions = Vec::new();
+        // The columns the map has room for.
+        let room = ((right - left) / CHAR).max(0.0) as usize + 1;
         for line in first..last {
-            let text = rope.line(line);
+            // A long line: its start only, not coloured.
+            let (text, spans) = match colorable(rope, line) {
+                Some(text) => {
+                    let (spans, next) = highlight::spans(&text, language, state);
+                    doc.view.highlight.note(line + 1, next);
+                    state = next;
+                    (text, spans)
+                }
+                None => {
+                    doc.view.highlight.note(line + 1, state);
+                    let start = rope.line_to_char(line);
+                    (rope.slice(start, start + room), Vec::new())
+                }
+            };
             let y = (line - first) as f32 * LINE;
-            let (spans, next) = highlight::spans(&text, language, state);
-            doc.view.highlight.note(line + 1, next);
-            state = next;
             if let Some(name) = highlight::region(&text) {
                 regions.push((y, name));
             }
@@ -3355,6 +3450,29 @@ mod tests {
         assert_eq!(gutter_number(4, 4, true), 5, "the caret's keeps its own");
         assert_eq!(gutter_number(9, 4, true), 5);
         assert_eq!(gutter_number(1, 4, true), 3);
+    }
+
+    #[test]
+    fn a_long_line_is_neither_copied_nor_coloured() {
+        let long = "a".repeat(highlight::LONG_LINE + 1);
+        let rope = vyron_editor::Rope::from(format!("/* x\n{long}\n*/ y\n").as_str());
+        assert_eq!(colorable(&rope, 0).as_deref(), Some("/* x"));
+        assert_eq!(colorable(&rope, 1), None);
+        // The comment opened before it goes on after it, as before.
+        let mut cache = highlight::Cache::default();
+        let after = cache.start_of(2, vyron_core::Language::Rust, |i| colorable(&rope, i));
+        assert_ne!(after, highlight::State::NORMAL);
+    }
+
+    #[test]
+    fn a_long_line_is_laid_out_around_the_view() {
+        VIEW_X.with(|v| v.set(Some((80_000.0, 80_800.0))));
+        let around = long_window(8.0, 1_000_000);
+        let at_the_end = long_window(8.0, 10_050);
+        VIEW_X.with(|v| v.set(None));
+        assert_eq!(around, (10_000 - PIECE, 10_100 + PIECE));
+        assert_eq!(at_the_end, (10_000 - PIECE, 10_050));
+        assert_eq!(long_window(8.0, 500), (0, 500));
     }
 
     #[test]

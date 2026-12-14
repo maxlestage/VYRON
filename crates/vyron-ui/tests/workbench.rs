@@ -131,6 +131,9 @@ fn types_in_a_new_document_and_undoes() {
 fn opens_a_project_and_saves_a_file_with_its_line_endings() {
     let dir = project();
     let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    // A server of the computer could say something over "saved".
+    h.state_mut()
+        .use_no_language_server(vyron_core::Language::Rust);
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
     let tree = h.state().tree().expect("a project");
@@ -12050,6 +12053,82 @@ fn a_very_long_line_is_drawn_without_flooding_the_graphics_card() {
     let text = h.state().active_document().unwrap().buffer.text();
     assert_eq!(text.len(), len + 1);
     assert!(text.ends_with("399999,];0\n"));
+}
+
+#[test]
+fn on_a_very_long_line_a_click_lands_in_the_part_in_view() {
+    // A minified file: a line of three million characters, under a few
+    // short ones. Only its part in view is laid out, and read: a click there
+    // puts the caret under the pointer.
+    let dir = temp("long-line-click");
+    let file = dir.join("bundle.min.js");
+    let line: String = (0..400_000).map(|i| format!("{i},")).collect();
+    std::fs::write(&file, format!("a\nb\nc\nd\nvar a=[{line}];\n")).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let len = format!("var a=[{line}];").chars().count();
+    // At its end, far to the right.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.key_press(Key::ArrowUp);
+    h.key_press(Key::End);
+    settle(&mut h);
+    let caret = |h: &Harness<'static, Workbench>| {
+        let doc = h.state().active_document().unwrap();
+        doc.buffer.position_of(doc.buffer.selection().head)
+    };
+    assert_eq!(caret(&h), (4, len));
+    let click = |h: &mut Harness<'static, Workbench>, x: f32, y: f32| {
+        let at = egui::pos2(x, y);
+        h.event(Event::PointerMoved(at));
+        for pressed in [true, false] {
+            h.event(Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+        }
+        h.run();
+        // Apart in time: not a double click.
+        h.run_steps(4);
+    };
+    // Down the editor, where the pointer is over text, until a click
+    // lands on the long line.
+    let mut y = 40.0;
+    loop {
+        assert!(y < 600.0, "the line is not found");
+        h.event(Event::PointerMoved(egui::pos2(500.0, y)));
+        h.run();
+        if h.output().platform_output.cursor_icon == egui::CursorIcon::Text {
+            click(&mut h, 500.0, y);
+            if caret(&h).0 == 4 {
+                break;
+            }
+        }
+        y += 6.0;
+    }
+    // The clicks above, on the short lines, brought the view back to the
+    // left: back at the end of the line, a click there lands near the end.
+    h.key_press(Key::End);
+    settle(&mut h);
+    assert_eq!(caret(&h), (4, len));
+    click(&mut h, 500.0, y);
+    let mut last = caret(&h).1;
+    assert!(len - last < 2_000, "{last} for {len}");
+    for x in [560.0, 620.0, 680.0] {
+        click(&mut h, x, y);
+        let (line, column) = caret(&h);
+        assert_eq!(line, 4);
+        assert!(column > last && column <= len, "{column} after {last}");
+        last = column;
+    }
+    // Typing there works.
+    h.event(Event::Text("7".into()));
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    let start = doc.buffer.rope().line_to_char(4);
+    assert_eq!(doc.buffer.rope().char_at(start + last), Some('7'));
 }
 
 #[test]
