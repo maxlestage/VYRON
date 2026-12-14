@@ -495,10 +495,7 @@ pub(crate) fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Pal
         });
 }
 
-/// Whether a job is still writing.
-pub(crate) fn writing(job: Option<&AiJob>) -> bool {
-    job.is_some_and(|j| !j.done)
-}
+pub(crate) use vyron_panel::ai_job::writing;
 
 /// A main button.
 pub(crate) fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bool {

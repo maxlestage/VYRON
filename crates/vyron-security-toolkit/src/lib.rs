@@ -10,10 +10,6 @@
 //! Ports of a machine other than this computer are tried only once the
 //! user says it is theirs, or that they may test it.
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -25,6 +21,10 @@ use vyron_core::{Language, Strings};
 use vyron_insight::toolkit::{
     self, Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls, traces,
 };
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::{AnswerView, Host};
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
 
 /// The tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -649,21 +649,23 @@ struct Asked {
     traces_file: bool,
     rules: bool,
     copy: Option<String>,
+    /// How the window shows an answer of the model.
+    answer_view: Option<AnswerView>,
 }
 
-impl Workbench {
-    /// Opens the Security Toolkit.
-    pub(crate) fn show_security_toolkit(&mut self) {
-        let s = &mut self.security_toolkit;
-        s.open = true;
-        s.focus = true;
-        if s.target.is_empty() && !self.security_lab.url.trim().is_empty() {
-            s.target = toolkit::host_of(&self.security_lab.url);
+impl ToolkitState {
+    /// Opens the window, on the machine of `site` (the address of the
+    /// Security Lab) when no machine is typed yet.
+    pub fn show(&mut self, site: &str) {
+        self.open = true;
+        self.focus = true;
+        if self.target.is_empty() && !site.trim().is_empty() {
+            self.target = toolkit::host_of(site);
         }
     }
 
-    fn start_scan(&mut self) {
-        let s = &mut self.security_toolkit;
+    fn start_scan(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         if !s.may_scan() || s.scanning() {
             return;
         }
@@ -672,13 +674,13 @@ impl Workbench {
             return;
         };
         let Some(address) = ports::resolve(&host) else {
-            self.say(
+            app.say(
                 vyron_core::log::Level::Error,
-                fill(self.strings().tk_unknown_host, &[&host]),
+                fill(app.strings().tk_unknown_host, &[&host]),
             );
             return;
         };
-        let s = &mut self.security_toolkit;
+        let s = &mut *self;
         s.open_ports.clear();
         s.tried = (0, list.len());
         s.ai = None;
@@ -690,7 +692,7 @@ impl Workbench {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = app.repaint();
         std::thread::Builder::new()
             .name("vyron-toolkit-ports".into())
             .spawn(move || {
@@ -708,11 +710,11 @@ impl Workbench {
                 }
             })
             .ok();
-        self.security_toolkit.scan = Some((rx, stop));
+        self.scan = Some((rx, stop));
     }
 
-    fn start_tls(&mut self) {
-        let s = &mut self.security_toolkit;
+    fn start_tls(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         let host = s.host();
         if !toolkit::valid_host(&host) || s.tls_job.is_some() {
             return;
@@ -720,33 +722,33 @@ impl Workbench {
         let port = toolkit::port_of(&s.target).unwrap_or(443);
         s.tls = None;
         s.ai = None;
-        s.tls_job = Some(spawn("vyron-toolkit-tls", &self.repaint, move || {
+        s.tls_job = Some(spawn("vyron-toolkit-tls", &app.repaint(), move || {
             tls::check(&host, port, Duration::from_secs(8))
         }));
     }
 
-    fn start_dns(&mut self) {
-        let s = &mut self.security_toolkit;
+    fn start_dns(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         let host = s.host();
         if !toolkit::valid_host(&host) || s.dns_job.is_some() || host.parse::<IpAddr>().is_ok() {
             return;
         }
         s.dns = None;
         s.ai = None;
-        s.dns_job = Some(spawn("vyron-toolkit-dns", &self.repaint, move || {
+        s.dns_job = Some(spawn("vyron-toolkit-dns", &app.repaint(), move || {
             dns::lookup(&host)
         }));
     }
 
-    fn start_names(&mut self) {
-        let s = &mut self.security_toolkit;
+    fn start_names(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         let host = s.host();
         if !toolkit::valid_host(&host) || s.names_job.is_some() || host.parse::<IpAddr>().is_ok() {
             return;
         }
         s.names = None;
         s.ai = None;
-        s.names_job = Some(spawn("vyron-toolkit-names", &self.repaint, move || {
+        s.names_job = Some(spawn("vyron-toolkit-names", &app.repaint(), move || {
             let names = subdomains::find(&host)?;
             // Which still answer: a few at a time.
             let names: Vec<String> = names.into_iter().take(400).collect();
@@ -771,23 +773,22 @@ impl Workbench {
         }));
     }
 
-    fn start_pwned(&mut self) {
-        let s = &mut self.security_toolkit;
+    fn start_pwned(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         if s.password.is_empty() || s.pwned_job.is_some() {
             return;
         }
         let pw = s.password.clone();
         let key = passwords::sha1_hex(&pw);
         s.pwned = None;
-        let rx = spawn("vyron-toolkit-pwned", &self.repaint, move || {
+        let rx = spawn("vyron-toolkit-pwned", &app.repaint(), move || {
             passwords::pwned(&pw)
         });
-        self.security_toolkit.pwned_job = Some((key, rx));
+        self.pwned_job = Some((key, rx));
     }
 
-    fn checksum_file(&mut self) {
-        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let Some(path) = self.dialogs.open_file(folder.as_deref()) else {
+    fn checksum_file(&mut self, app: &mut dyn Host) {
+        let Some(path) = app.pick_file() else {
             return;
         };
         match std::fs::read(&path) {
@@ -796,51 +797,49 @@ impl Workbench {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                self.security_toolkit.sums = Some((name, hashes::sums(&bytes)));
+                self.sums = Some((name, hashes::sums(&bytes)));
             }
-            Err(e) => self.say(
+            Err(e) => app.say(
                 vyron_core::log::Level::Error,
                 format!("{}: {e}", path.display()),
             ),
         }
     }
 
-    fn open_keys_file(&mut self) {
-        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let Some(path) = self.dialogs.open_file(folder.as_deref()) else {
+    fn open_keys_file(&mut self, app: &mut dyn Host) {
+        let Some(path) = app.pick_file() else {
             return;
         };
         match std::fs::read(&path) {
             Ok(bytes) => {
-                let s = &mut self.security_toolkit;
+                let s = &mut *self;
                 s.keys = keys::as_text(&bytes);
                 s.key_items = keys::parse(&s.keys);
                 s.ai = None;
             }
-            Err(e) => self.say(
+            Err(e) => app.say(
                 vyron_core::log::Level::Error,
                 format!("{}: {e}", path.display()),
             ),
         }
     }
 
-    fn open_traces_file(&mut self) {
-        if self.security_toolkit.traces_job.is_some() {
+    fn open_traces_file(&mut self, app: &mut dyn Host) {
+        if self.traces_job.is_some() {
             return;
         }
-        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let Some(path) = self.dialogs.open_file(folder.as_deref()) else {
+        let Some(path) = app.pick_file() else {
             return;
         };
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let s = &mut self.security_toolkit;
+        let s = &mut *self;
         s.ai = None;
         s.traces.clear();
         s.traces_report = None;
-        let rx = spawn("vyron-toolkit-traces", &self.repaint, move || {
+        let rx = spawn("vyron-toolkit-traces", &app.repaint(), move || {
             read_end(&path, LOG_LIMIT)
                 .map(|text| traces::analyse(&text))
                 .map_err(|e| format!("{}: {e}", path.display()))
@@ -849,8 +848,8 @@ impl Workbench {
     }
 
     /// Takes what the tools found, and what the model answers.
-    pub(crate) fn security_toolkit_poll(&mut self) {
-        let s = &mut self.security_toolkit;
+    pub fn poll(&mut self, app: &mut dyn Host) {
+        let s = &mut *self;
         let mut ended = false;
         if let Some((rx, _)) = &s.scan {
             loop {
@@ -904,7 +903,7 @@ impl Workbench {
             s.traces_job = None;
             match r {
                 Ok(report) => s.traces_report = Some((name, report)),
-                Err(e) => self.say(vyron_core::log::Level::Error, e),
+                Err(e) => app.say(vyron_core::log::Level::Error, e),
             }
             return;
         }
@@ -913,27 +912,36 @@ impl Workbench {
         }
     }
 
-    fn ask_toolkit_ai(&mut self) {
-        let t = self.strings();
-        let q = report(&self.security_toolkit, t);
-        let job = self.ask_ai(t.tk_ai_system, q);
-        self.security_toolkit.ai = Some(job);
+    fn ask_toolkit_ai(&mut self, app: &mut dyn Host) {
+        let t = app.strings();
+        let q = report(self, t);
+        let job = app.ask_ai(t.tk_ai_system, q);
+        self.ai = Some(job);
     }
 }
 
 /// The window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.security_toolkit.open {
-        return;
+/// True when it was closed: the editor takes the keys again.
+pub fn window(
+    state: &mut ToolkitState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !state.open {
+        return false;
     }
-    let mut asked = Asked::default();
-    let state = &mut wb.security_toolkit;
+    let mut asked = Asked {
+        answer_view: Some(host.answer_view()),
+        ..Asked::default()
+    };
     let header = modal::show(
         ctx,
         "vyron-security-toolkit",
         t,
         colors,
-        (crate::icons::SHIELD, t.tk_title, t.tk_subtitle),
+        (vyron_panel::icons::SHIELD, t.tk_title, t.tk_subtitle),
         (1120.0, 820.0),
         None,
         |ui| {
@@ -971,62 +979,62 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if asked.scan {
-        wb.start_scan();
+        state.start_scan(host);
     }
     if asked.stop
-        && let Some((_, flag)) = &wb.security_toolkit.scan
+        && let Some((_, flag)) = &state.scan
     {
         flag.store(true, Ordering::Relaxed);
     }
     if asked.tls {
-        wb.start_tls();
+        state.start_tls(host);
     }
     if asked.dns {
-        wb.start_dns();
+        state.start_dns(host);
     }
     if asked.names {
-        wb.start_names();
+        state.start_names(host);
     }
     if asked.pwned {
-        wb.start_pwned();
+        state.start_pwned(host);
     }
     if asked.file {
-        wb.checksum_file();
+        state.checksum_file(host);
     }
     if asked.keys_file {
-        wb.open_keys_file();
+        state.open_keys_file(host);
     }
     if asked.traces_file {
-        wb.open_traces_file();
+        state.open_traces_file(host);
     }
     if asked.rules
-        && let Some((_, r)) = &wb.security_toolkit.traces_report
+        && let Some((_, r)) = &state.traces_report
     {
         let text = traces::block_rules(r);
-        wb.security_toolkit.open = false;
-        wb.open_scratch(&text, Language::Shell);
+        state.open = false;
+        host.open_scratch(&text, Language::Shell);
     }
     if asked.ai {
-        wb.ask_toolkit_ai();
+        state.ask_toolkit_ai(host);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
+        host.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
     }
     if asked.report {
-        let text = report(&wb.security_toolkit, t);
-        wb.security_toolkit.open = false;
-        wb.open_scratch(&text, Language::Markdown);
+        let text = report(&*state, t);
+        state.open = false;
+        host.open_scratch(&text, Language::Markdown);
     }
     if asked.to_editor
-        && let Some(job) = &wb.security_toolkit.ai
+        && let Some(job) = &state.ai
     {
         let text = job.answer.clone();
-        wb.security_toolkit.open = false;
-        wb.open_scratch(&text, Language::Markdown);
+        state.open = false;
+        host.open_scratch(&text, Language::Markdown);
     }
     if header.close {
-        let s = &mut wb.security_toolkit;
+        let s = &mut *state;
         s.open = false;
         // The password is not kept once the window is closed.
         s.password.clear();
@@ -1037,8 +1045,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         if let Some(job) = &mut s.ai {
             job.stop();
         }
-        wb.focus_editor = true;
     }
+    header.close
 }
 
 fn intro(ui: &mut Ui, text: &str, colors: &Palette) {
@@ -1130,12 +1138,12 @@ fn ai_row(
     asked: &mut Asked,
 ) {
     ui.add_space(6.0);
-    let busy = crate::ai_tools::writing(s.ai.as_ref());
+    let busy = vyron_panel::ai_job::writing(s.ai.as_ref());
     ui.horizontal(|ui| {
         if ui
             .add_enabled(
                 ready && !busy,
-                egui::Button::new(format!("{}  {}", crate::icons::SPARKLE, t.tk_ai)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SPARKLE, t.tk_ai)),
             )
             .clicked()
         {
@@ -1144,7 +1152,7 @@ fn ai_row(
         if ui
             .add_enabled(
                 ready,
-                egui::Button::new(format!("{}  {}", crate::icons::SAVE, t.sl_report)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SAVE, t.sl_report)),
             )
             .clicked()
         {
@@ -1160,7 +1168,12 @@ fn ai_row(
     });
     if let Some(job) = &s.ai {
         ui.add_space(4.0);
-        crate::ai_tools::answer(ui, job, t, colors);
+        match asked.answer_view {
+            Some(view) => view(ui, job, t, colors),
+            None => {
+                ui.label(&job.answer);
+            }
+        }
     }
 }
 
@@ -1178,13 +1191,13 @@ fn ports_tab(
             .labelled_by(l.id)
             .on_hover_text(t.tk_ports_hint);
         if s.scanning() {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
             ui.label(
                 RichText::new(fill(t.tk_scanning, &[&s.tried.0, &s.tried.1]))
                     .color(colors.text_muted),
             );
             if ui
-                .button(format!("{}  {}", crate::icons::STOP, t.sl_stop))
+                .button(format!("{}  {}", vyron_panel::icons::STOP, t.sl_stop))
                 .clicked()
             {
                 asked.stop = true;
@@ -1193,7 +1206,7 @@ fn ports_tab(
         } else {
             ui.add_enabled(
                 s.may_scan(),
-                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.tk_scan)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SHIELD, t.tk_scan)),
             )
             .clicked()
         }
@@ -1273,12 +1286,12 @@ fn tls_tab(
     let running = s.tls_job.is_some();
     let go = target_row(ui, s, t, colors, t.tk_server_hint, |ui, s| {
         if running {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
             false
         } else {
             ui.add_enabled(
                 toolkit::valid_host(&s.host()),
-                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.tk_check)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SHIELD, t.tk_check)),
             )
             .clicked()
         }
@@ -1388,12 +1401,12 @@ fn dns_tab(
     let running = s.dns_job.is_some();
     let go = target_row(ui, s, t, colors, t.tk_domain_hint, |ui, s| {
         if running {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
             false
         } else {
             ui.add_enabled(
                 toolkit::valid_host(&s.host()),
-                egui::Button::new(format!("{}  {}", crate::icons::SEARCH, t.tk_check)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SEARCH, t.tk_check)),
             )
             .clicked()
         }
@@ -1467,13 +1480,13 @@ fn names_tab(
     let running = s.names_job.is_some();
     let go = target_row(ui, s, t, colors, t.tk_domain_hint, |ui, s| {
         if running {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
             ui.label(RichText::new(t.tk_searching).color(colors.text_muted));
             false
         } else {
             ui.add_enabled(
                 toolkit::valid_host(&s.host()),
-                egui::Button::new(format!("{}  {}", crate::icons::SEARCH, t.tk_find)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SEARCH, t.tk_find)),
             )
             .clicked()
         }
@@ -1550,11 +1563,15 @@ fn passwords_tab(
         ui.checkbox(&mut s.reveal, t.tk_show);
         let running = s.pwned_job.is_some();
         if running {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         } else if ui
             .add_enabled(
                 !s.password.is_empty(),
-                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.tk_pwned_check)),
+                egui::Button::new(format!(
+                    "{}  {}",
+                    vyron_panel::icons::SHIELD,
+                    t.tk_pwned_check
+                )),
             )
             .on_hover_text(t.tk_pwned_privacy)
             .clicked()
@@ -1629,7 +1646,7 @@ fn passwords_tab(
         ui.horizontal(|ui| {
             ui.label(RichText::new(&s.generated).monospace().size(14.0).strong());
             if ui
-                .button(crate::icons::COPY)
+                .button(vyron_panel::icons::COPY)
                 .on_hover_text(t.tk_copy)
                 .clicked()
             {
@@ -1689,7 +1706,11 @@ fn hashes_tab(
     ui.label(RichText::new(t.tk_sums_title).strong());
     ui.horizontal(|ui| {
         if ui
-            .button(format!("{}  {}", crate::icons::FOLDER, t.tk_choose_file))
+            .button(format!(
+                "{}  {}",
+                vyron_panel::icons::FOLDER,
+                t.tk_choose_file
+            ))
             .clicked()
         {
             asked.file = true;
@@ -1726,7 +1747,7 @@ fn hashes_tab(
                     ui.label(RichText::new(k).strong());
                     ui.add(egui::Label::new(RichText::new(v).monospace().size(11.0)).truncate());
                     if ui
-                        .small_button(crate::icons::COPY)
+                        .small_button(vyron_panel::icons::COPY)
                         .on_hover_text(t.tk_copy)
                         .clicked()
                     {
@@ -1877,7 +1898,11 @@ fn keys_tab(
 ) {
     intro(ui, t.tk_keys_intro, colors);
     if ui
-        .button(format!("{}  {}", crate::icons::FOLDER, t.tk_choose_file))
+        .button(format!(
+            "{}  {}",
+            vyron_panel::icons::FOLDER,
+            t.tk_choose_file
+        ))
         .clicked()
     {
         asked.keys_file = true;
@@ -1966,14 +1991,18 @@ fn traces_tab(
         if ui
             .add_enabled(
                 !reading,
-                egui::Button::new(format!("{}  {}", crate::icons::FOLDER, t.tk_traces_open)),
+                egui::Button::new(format!(
+                    "{}  {}",
+                    vyron_panel::icons::FOLDER,
+                    t.tk_traces_open
+                )),
             )
             .clicked()
         {
             asked.traces_file = true;
         }
         if reading {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
             ui.label(RichText::new(t.tk_traces_reading).color(colors.text_muted));
         }
     });
@@ -2071,7 +2100,11 @@ fn traces_tab(
                 );
                 ui.horizontal(|ui| {
                     if ui
-                        .button(format!("{}  {}", crate::icons::COPY, t.tk_traces_copy))
+                        .button(format!(
+                            "{}  {}",
+                            vyron_panel::icons::COPY,
+                            t.tk_traces_copy
+                        ))
                         .clicked()
                     {
                         asked.copy = Some(traces::block_rules(r));

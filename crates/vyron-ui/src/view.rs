@@ -257,7 +257,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::decoder::window(wb, &ctx, t, &colors);
     crate::web_security::window(wb, &ctx, t, &colors);
     crate::security_lab::window(wb, &ctx, t, &colors);
-    crate::security_toolkit::window(wb, &ctx, t, &colors);
+    crate::tool_host::security_toolkit_window(wb, &ctx, t, &colors);
     crate::model_studio::window(wb, &ctx, t, &colors);
     crate::secret_history::window(wb, &ctx, t, &colors);
     crate::threat_model::window(wb, &ctx, t, &colors);
