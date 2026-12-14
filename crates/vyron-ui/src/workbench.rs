@@ -2516,6 +2516,7 @@ impl Workbench {
             CommandId::ShowAiShell => self.show_ai_shell(),
             CommandId::ShowAiReview => self.show_ai_review(),
             CommandId::ShowAiTranslate => self.show_ai_translate(),
+            CommandId::CompareModels => self.show_compare_models(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::NextChange => self.go_to_change(true),
             CommandId::PreviousChange => self.go_to_change(false),

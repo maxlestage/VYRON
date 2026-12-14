@@ -80,6 +80,7 @@ pub mod markdown_links;
 mod markdown_tools;
 pub use vyron_editor_view::matching;
 pub mod memory;
+pub mod models_compare;
 pub use vyron_model_studio as model_studio;
 pub use vyron_panel::modal;
 pub(crate) mod nav;

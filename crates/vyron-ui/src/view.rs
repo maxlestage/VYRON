@@ -659,6 +659,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 CommandId::ShowAiShell,
                 CommandId::ShowAiReview,
                 CommandId::ShowAiTranslate,
+                CommandId::CompareModels,
             ] {
                 item(ui, wb, t, c);
             }

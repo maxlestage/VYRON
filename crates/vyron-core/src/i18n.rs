@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 380],
+    pub commands: [&'static str; 381],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5831,6 +5831,42 @@ pub struct Strings {
     pub agent_piece: &'static str,
     /// A change refused: nothing written.
     pub agent_refused: &'static str,
+    /// Compare models: its title.
+    pub mc_title: &'static str,
+    /// Compare models: the place of a model.
+    pub mc_model_n: &'static str,
+    /// Compare models: what it does.
+    pub mc_intro: &'static str,
+    /// Compare models: the request, empty.
+    pub mc_question_hint: &'static str,
+    /// Compare models: the name of a model, empty.
+    pub mc_model_hint: &'static str,
+    /// Compare models: adds a model.
+    pub mc_add: &'static str,
+    /// Compare models: removes a model.
+    pub mc_remove: &'static str,
+    /// Compare models: sends the request to every model.
+    pub mc_send: &'static str,
+    /// Compare models: stops every answer.
+    pub mc_stop: &'static str,
+    /// Compare models: the time before the first word.
+    pub mc_first: &'static str,
+    /// Compare models: the time of the whole answer.
+    pub mc_took: &'static str,
+    /// Compare models: the tokens sent and received.
+    pub mc_tokens: &'static str,
+    /// Compare models: a model that costs nothing.
+    pub mc_free: &'static str,
+    /// Compare models: a model whose price is not known.
+    pub mc_unknown_price: &'static str,
+    /// Compare models: the fastest answer.
+    pub mc_fastest: &'static str,
+    /// Compare models: the cheapest answer.
+    pub mc_cheapest: &'static str,
+    /// Compare models: the assistant uses this model.
+    pub mc_use: &'static str,
+    /// Compare models: the model the assistant now uses.
+    pub mc_using: &'static str,
     /// The tests run, with their command.
     pub agent_test: &'static str,
     /// The proof of the work by the tests.

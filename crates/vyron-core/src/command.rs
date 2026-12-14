@@ -624,6 +624,8 @@ pub enum CommandId {
     ShowAiReview,
     /// AI Translate: the code written in another language.
     ShowAiTranslate,
+    /// One request sent to several models, their answers side by side.
+    CompareModels,
     /// Hotspots: the map of the code, each file as big as its lines and as hot
     /// as its commits.
     ShowHotspots,
@@ -837,7 +839,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 380] = [
+    pub const ALL: [CommandId; 381] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1123,6 +1125,7 @@ impl CommandId {
         CommandId::ShowAiShell,
         CommandId::ShowAiReview,
         CommandId::ShowAiTranslate,
+        CommandId::CompareModels,
         CommandId::ShowHotspots,
         CommandId::RevertChange,
         CommandId::StageChange,
@@ -1523,6 +1526,7 @@ impl CommandId {
             CommandId::ShowAiShell => "tools.ai_shell",
             CommandId::ShowAiReview => "tools.ai_review",
             CommandId::ShowAiTranslate => "tools.ai_translate",
+            CommandId::CompareModels => "ai.compare_models",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::RevertChange => "git.revert_change",
             CommandId::StageChange => "git.stage_change",

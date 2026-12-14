@@ -106,6 +106,8 @@ pub struct AiToolsState {
     pub review: ReviewState,
     /// AI Translate.
     pub translate: TranslateState,
+    /// One request, several models, side by side.
+    pub compare: vyron_panels::models_compare::Comparison,
 }
 
 /// The name of the shell commands go to.
@@ -516,6 +518,7 @@ pub fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     shell_window(wb, ctx, t, colors);
     review_window(wb, ctx, t, colors);
     translate_window(wb, ctx, t, colors);
+    crate::models_compare::window(wb, ctx, t, colors);
 }
 
 /// AI Shell.

@@ -475,6 +475,7 @@ const TOPICS: &[Topic] = &[
             C::ShowAiShell,
             C::ShowAiReview,
             C::ShowAiTranslate,
+            C::CompareModels,
         ],
     },
     Topic {

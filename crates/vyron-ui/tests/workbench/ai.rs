@@ -727,6 +727,94 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
 }
 
 #[test]
+fn models_are_compared_side_by_side_with_their_time_and_cost() {
+    let a = script_server(vec!["**A** says: use a `HashMap`."]);
+    let b = script_server(vec!["B says: a `BTreeMap` keeps the order."]);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), a);
+        s.ai.models.insert("custom".into(), "tiny-a".into());
+        s.ai.addresses.insert("lmstudio".into(), b);
+        s.ai.models.insert("lmstudio".into(), "tiny-b".into());
+    });
+    // The question being written in the assistant comes along.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.event(Event::Text("Which map should I use?".into()));
+    h.run();
+    h.state_mut().run(CommandId::CompareModels);
+    h.run();
+    h.get_by_label("Compare models");
+    assert_eq!(
+        h.state().ai_tools.compare.question,
+        "Which map should I use?"
+    );
+    // The model in use, and the one chosen for LM Studio; a third without
+    // its key.
+    let picks: Vec<(String, String)> = h
+        .state()
+        .ai_tools
+        .compare
+        .picks
+        .iter()
+        .map(|p| (p.provider.clone(), p.model.clone()))
+        .collect();
+    assert_eq!(
+        picks,
+        [
+            ("custom".to_owned(), "tiny-a".to_owned()),
+            ("lmstudio".to_owned(), "tiny-b".to_owned())
+        ]
+    );
+    h.get_by_label_contains("Add a model").click();
+    h.run();
+    {
+        let c = &mut h.state_mut().ai_tools.compare;
+        c.picks[2].provider = "openai".into();
+        c.picks[2].model = "gpt-test".into();
+    }
+    h.run();
+    h.get_by_label_contains("Send to all").click();
+    let start = std::time::Instant::now();
+    while h.state().ai_tools.compare.writing() || h.state().ai_tools.compare.lanes.is_empty() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    h.run();
+    // Side by side: each answer, its time, its tokens, its cost.
+    h.get_by_label_contains("use a");
+    h.get_by_label_contains("keeps the order.");
+    h.get_by_label("fastest");
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("price unknown"))
+            .is_some()
+    );
+    assert_eq!(
+        h.query_all(egui_kittest::kittest::by().label_contains("in all · ≈"))
+            .count(),
+        2
+    );
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("tokens · free"))
+            .is_some()
+    );
+    h.get_by_label_contains("OpenAI needs a key.");
+    // The assistant takes the model of LM Studio.
+    let uses: Vec<_> = h
+        .query_all(egui_kittest::kittest::by().label_contains("Use this model"))
+        .collect();
+    assert_eq!(uses.len(), 2);
+    uses[1].click();
+    h.run();
+    assert_eq!(h.state().settings().ai.provider, "lmstudio");
+    assert_eq!(h.state().settings().ai.model(), "tiny-b");
+}
+
+#[test]
 fn ai_tools_write_commands_reviews_translations_and_commit_messages() {
     let dir = temp("ai-tools");
     std::fs::create_dir_all(dir.join("src")).unwrap();

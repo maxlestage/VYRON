@@ -293,6 +293,7 @@ commands = [
     "AI Shell : une phrase devient une commande",
     "AI Review : la relecture IA de vos changements",
     "AI Translate : ce code dans un autre langage",
+    "IA : comparer des modèles",
     "Hotspots : la carte de chaleur du code",
     "Git : annuler le changement sous le curseur",
     "Git : indexer le changement sous le curseur",
@@ -3391,6 +3392,24 @@ agent_write_accepted = "Écrire ce qui est accepté"
 agent_refuse_all = "Tout refuser"
 agent_piece = "Morceau {} sur {}"
 agent_refused = "refusé"
+mc_title = "Comparer des modèles"
+mc_model_n = "Modèle {}"
+mc_intro = "La même demande envoyée à plusieurs modèles à la fois : leurs réponses côte à côte, avec le temps et le coût de chacune."
+mc_question_hint = "Votre demande…"
+mc_model_hint = "modèle (vide : le premier proposé)"
+mc_add = "Ajouter un modèle"
+mc_remove = "Retirer ce modèle"
+mc_send = "Envoyer à tous"
+mc_stop = "Arrêter"
+mc_first = "premier mot en {}"
+mc_took = "{} au total"
+mc_tokens = "{} → {} tokens"
+mc_free = "gratuit"
+mc_unknown_price = "prix inconnu"
+mc_fastest = "le plus rapide"
+mc_cheapest = "le moins cher"
+mc_use = "Utiliser ce modèle"
+mc_using = "L'assistant utilise maintenant {}."
 agent_test = "Lance les tests : {}"
 agent_proof = "Preuve par les tests"
 agent_proof_before_after = "Avant : {} en échec sur {}  →  Après : {} en échec sur {}"

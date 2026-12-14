@@ -293,6 +293,7 @@ commands = [
     "AI Shell: a Sentence Becomes a Command",
     "AI Review: Your Changes Reviewed by AI",
     "AI Translate: This Code in Another Language",
+    "AI: Compare Models",
     "Hotspots: Heat Map of the Code",
     "Git: Revert Change at Caret",
     "Git: Stage Change at Caret",
@@ -3391,6 +3392,24 @@ agent_write_accepted = "Write what is accepted"
 agent_refuse_all = "Refuse all"
 agent_piece = "Piece {} of {}"
 agent_refused = "refused"
+mc_title = "Compare models"
+mc_model_n = "Model {}"
+mc_intro = "The same request sent to several models at once: their answers side by side, with the time and the cost of each."
+mc_question_hint = "Your request…"
+mc_model_hint = "model (empty: the first offered)"
+mc_add = "Add a model"
+mc_remove = "Remove this model"
+mc_send = "Send to all"
+mc_stop = "Stop"
+mc_first = "first word in {}"
+mc_took = "{} in all"
+mc_tokens = "{} → {} tokens"
+mc_free = "free"
+mc_unknown_price = "price unknown"
+mc_fastest = "fastest"
+mc_cheapest = "cheapest"
+mc_use = "Use this model"
+mc_using = "The assistant now uses {}."
 agent_test = "Runs the tests: {}"
 agent_proof = "Proof by the tests"
 agent_proof_before_after = "Before: {} failing of {}  →  After: {} failing of {}"
