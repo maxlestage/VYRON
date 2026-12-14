@@ -29,6 +29,7 @@ vyron-deps = { path = "crates/vyron-deps" }
 vyron-insight = { path = "crates/vyron-insight" }
 vyron-game-studio = { path = "crates/vyron-game-studio" }
 vyron-model-studio = { path = "crates/vyron-model-studio" }
+vyron-database-studio = { path = "crates/vyron-database-studio" }
 vyron-db = { path = "crates/vyron-db" }
 vyron-panel = { path = "crates/vyron-panel" }
 vyron-security-toolkit = { path = "crates/vyron-security-toolkit" }

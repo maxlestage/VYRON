@@ -252,7 +252,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::image_view::window(wb, &ctx, t, &colors);
     crate::hex_view::window(wb, &ctx, t, &colors);
     crate::port_monitor::window(wb, &ctx, t, &colors);
-    crate::database_studio::window(wb, &ctx, t, &colors);
+    crate::tool_host::database_studio_window(wb, &ctx, t, &colors);
     crate::security_scanner::window(wb, &ctx, t, &colors);
     crate::decoder::window(wb, &ctx, t, &colors);
     crate::web_security::window(wb, &ctx, t, &colors);

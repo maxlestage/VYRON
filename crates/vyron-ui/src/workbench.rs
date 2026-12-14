@@ -1774,7 +1774,9 @@ impl Workbench {
         self.repo_weight_poll();
         self.git_history_poll();
         self.port_monitor_poll();
-        self.database_poll();
+        let mut database = std::mem::take(&mut self.database);
+        database.poll(self);
+        self.database = database;
         self.security_poll();
         self.decoder_poll();
         self.web_security_poll();

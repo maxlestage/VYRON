@@ -241,14 +241,7 @@ impl Workbench {
     }
 }
 
-/// A time as shown: `340 ms`, `12 s`.
-pub fn took(t: &Strings, d: Duration) -> String {
-    if d < Duration::from_secs(10) {
-        fill(t.cp_ms, &[&d.as_millis()])
-    } else {
-        fill(t.cp_secs, &[&d.as_secs()])
-    }
-}
+pub use vyron_panel::took;
 
 /// How a run ended, in words, and its colour.
 pub fn status(t: &Strings, o: &Outcome, program: &str, colors: &Palette) -> (String, Color32) {

@@ -5533,6 +5533,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-database-studio"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "vyron-core",
+ "vyron-db",
+ "vyron-filesystem",
+ "vyron-git",
+ "vyron-panel",
+]
+
+[[package]]
 name = "vyron-db"
 version = "0.1.0"
 dependencies = [
@@ -5720,6 +5732,7 @@ dependencies = [
  "vyron-ai",
  "vyron-core",
  "vyron-dap",
+ "vyron-database-studio",
  "vyron-db",
  "vyron-deps",
  "vyron-editor",

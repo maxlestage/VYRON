@@ -123,6 +123,13 @@ impl Workbench {
         self.focus_editor = true;
     }
 
+    /// Opens Database Studio and looks for the project's databases.
+    pub(crate) fn show_database_studio(&mut self) {
+        let mut state = std::mem::take(&mut self.database);
+        state.show(self);
+        self.database = state;
+    }
+
     /// Opens the Model Studio, with the files of the project.
     pub(crate) fn show_model_studio(&mut self) {
         let mut state = std::mem::take(&mut self.model_studio);
@@ -169,6 +176,24 @@ pub(crate) fn model_studio_window(
     let mut state = std::mem::take(&mut wb.model_studio);
     let closed = crate::model_studio::window(&mut state, wb, ctx, t, colors);
     wb.model_studio = state;
+    if closed {
+        wb.focus_editor = true;
+    }
+}
+
+/// The window of Database Studio.
+pub(crate) fn database_studio_window(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if !wb.database.open {
+        return;
+    }
+    let mut state = std::mem::take(&mut wb.database);
+    let closed = crate::database_studio::window(&mut state, wb, ctx, t, colors);
+    wb.database = state;
     if closed {
         wb.focus_editor = true;
     }

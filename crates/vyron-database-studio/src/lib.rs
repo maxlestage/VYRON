@@ -3,10 +3,8 @@
 //! query read, the relations drawn, and the model asked to write or
 //! explain SQL (`vyron-db`).
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
+pub mod tools;
+
 use egui::{
     Align2, Color32, FontId, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2,
 };
@@ -20,6 +18,11 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_db::{Conn, Engine, Risk, Rows, Source, Step, Table, Value};
 use vyron_filesystem::project::Job as Thread;
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::{Host, MarkdownView};
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::{icons, spinner};
 
 /// How many rows a page of a table has.
 pub const PAGE: usize = 200;
@@ -167,9 +170,9 @@ pub struct DatabaseStudioState {
     /// Whether the database is being read or written.
     pub busy: usize,
     /// The Compare tab.
-    pub compare: crate::database_tools::CompareState,
+    pub compare: tools::CompareState,
     /// The Audit tab.
-    pub audit: crate::database_tools::AuditState,
+    pub audit: tools::AuditState,
     worker: Option<Worker>,
 }
 
@@ -326,12 +329,17 @@ impl DatabaseStudioState {
     }
 }
 
-impl Workbench {
+impl DatabaseStudioState {
     /// Opens Database Studio and looks for the project's databases.
-    pub(crate) fn show_database_studio(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let wake = self.waker();
-        let state = &mut self.database;
+    pub fn show(&mut self, app: &dyn Host) {
+        let root = app.root();
+        let slot = app.repaint();
+        let wake = move || {
+            if let Some(ctx) = slot.get() {
+                ctx.request_repaint();
+            }
+        };
+        let state = self;
         if root != state.root {
             // Looked for on a thread: a big project never makes the
             // interface wait. Folders Git ignores are left out.
@@ -358,20 +366,17 @@ impl Workbench {
     }
 
     /// Opens a database: a file of the project or a server.
-    pub(crate) fn connect_database(&mut self, source: Source) {
+    fn connect(&mut self, source: Source, app: &dyn Host) {
         let source = match source {
-            Source::Sqlite(p) if p.is_relative() => Source::Sqlite(
-                self.database
-                    .root
-                    .as_ref()
-                    .map_or(p.clone(), |r| r.join(&p)),
-            ),
+            Source::Sqlite(p) if p.is_relative() => {
+                Source::Sqlite(self.root.as_ref().map_or(p.clone(), |r| r.join(&p)))
+            }
             s => s,
         };
-        let read_only = self.database.read_only;
+        let read_only = self.read_only;
         let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
         let (outbox, replies) = std::sync::mpsc::channel::<Reply>();
-        let repaint = self.repaint.clone();
+        let repaint = app.repaint();
         let opened = source.clone();
         std::thread::Builder::new()
             .name("vyron-database".into())
@@ -421,7 +426,7 @@ impl Workbench {
                 }
             })
             .ok();
-        let state = &mut self.database;
+        let state = self;
         state.worker = Some(Worker { jobs, replies });
         state.busy = 1;
         state.source = Some(source);
@@ -433,23 +438,23 @@ impl Workbench {
         state.error = None;
         state.confirm = None;
         state.security = None;
-        state.audit = crate::database_tools::AuditState {
+        state.audit = tools::AuditState {
             sample: state.audit.sample,
             ..Default::default()
         };
     }
 
     /// Takes what the database answered, and the answer of the model.
-    pub(crate) fn database_poll(&mut self) {
-        let t = self.strings();
+    pub fn poll(&mut self, app: &mut dyn Host) {
+        let t = app.strings();
         let mut replies = Vec::new();
-        if let Some(w) = &self.database.worker {
+        if let Some(w) = &self.worker {
             while let Ok(r) = w.replies.try_recv() {
                 replies.push(r);
             }
         }
         for reply in replies {
-            let state = &mut self.database;
+            let state = &mut *self;
             state.busy = state.busy.saturating_sub(1);
             match reply {
                 Reply::Opened(Ok(security)) => {
@@ -496,8 +501,7 @@ impl Workbench {
                     state.plan = Some(steps);
                 }
                 Reply::Applied(Ok(n)) => {
-                    self.say(Level::Info, fill(t.db_applied, &[&n]));
-                    let state = &mut self.database;
+                    app.say(Level::Info, fill(t.db_applied, &[&n]));
                     state.send(Job::Tables);
                 }
                 Reply::Applied(Err(e)) => {
@@ -509,30 +513,29 @@ impl Workbench {
                 }
             }
         }
-        self.database.compare.poll();
+        self.compare.poll();
         let mut done = None;
-        if let Some((purpose, job)) = &mut self.database.ai
+        if let Some((purpose, job)) = &mut self.ai
             && job.poll()
             && job.done
         {
             done = Some(*purpose);
         }
         if done == Some(Purpose::Write)
-            && let Some((_, job)) = &self.database.ai
+            && let Some((_, job)) = &self.ai
             && job.error.is_none()
         {
             let sql = job.code();
             if !sql.is_empty() {
-                self.database.sql = sql;
-                self.database.tab = Tab::Sql;
+                self.sql = sql;
+                self.tab = Tab::Sql;
             }
         }
     }
 
     /// Runs the SQL of the editor, asking first when it would lose data.
-    fn run_sql(&mut self, confirmed: bool) {
-        let t = self.strings();
-        let state = &mut self.database;
+    fn run_sql(&mut self, confirmed: bool, t: &Strings) {
+        let state = self;
         let sql = state.sql.trim().to_owned();
         if sql.is_empty() {
             return;
@@ -561,17 +564,17 @@ impl Workbench {
     }
 
     /// Audits the open database, in its thread.
-    pub(crate) fn start_database_audit(&mut self) {
-        let tables = self.database.tables.clone();
-        self.database.audit.running = true;
-        let sample = self.database.audit.sample;
-        self.database.send(Job::Audit(tables, sample));
+    fn start_audit(&mut self) {
+        let tables = self.tables.clone();
+        self.audit.running = true;
+        let sample = self.audit.sample;
+        self.send(Job::Audit(tables, sample));
     }
 
     /// Asks the model to write, explain or speed up SQL.
-    pub(crate) fn ask_database_ai(&mut self, purpose: Purpose) {
-        let t = self.strings();
-        let state = &self.database;
+    fn ask_ai(&mut self, purpose: Purpose, app: &mut dyn Host) {
+        let t = app.strings();
+        let state = &*self;
         let engine = state.engine().name();
         let schema = vyron_db::schema_text(&state.tables);
         let (system, question) = match purpose {
@@ -609,43 +612,57 @@ impl Workbench {
                 )
             }
         };
-        let job = self.ask_ai(&system, question);
-        self.database.ai = Some((purpose, job));
+        let job = app.ask_ai(&system, question);
+        self.ai = Some((purpose, job));
     }
 }
 
 /// The window of Database Studio.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.database.open {
-        return;
+///
+/// Says whether it was closed, so the editor takes the keys back.
+pub fn window(
+    state: &mut DatabaseStudioState,
+    app: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !state.open {
+        return false;
     }
-    let mut asked = Asked::default();
-    wb.database.take_found();
-    if wb.database.finding.is_some() {
+    let mut asked = Asked {
+        markdown: Some(app.markdown_view()),
+        tools: tools::Asked {
+            answer: Some(app.answer_view()),
+            ..Default::default()
+        },
+        ..Asked::default()
+    };
+    state.take_found();
+    if state.finding.is_some() {
         // The number of files looked at moves.
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     // Mod+Enter runs the SQL, from anywhere in the window.
-    if wb.database.tab == Tab::Sql
-        && wb.database.worker.is_some()
+    if state.tab == Tab::Sql
+        && state.worker.is_some()
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
     {
         asked.run = Some(false);
     }
-    let subtitle = match &wb.database.source {
+    let subtitle = match &state.source {
         Some(s) => {
-            let n = wb.database.tables.len();
+            let n = state.tables.len();
             fill(t.db_summary, &[&s.label(), &n])
         }
         None => String::new(),
     };
-    let state = &mut wb.database;
     let header = modal::show(
         ctx,
         "vyron-database-studio",
         t,
         colors,
-        (crate::icons::DATABASE, t.db_title, &subtitle),
+        (icons::DATABASE, t.db_title, &subtitle),
         (1280.0, 820.0),
         state.source.as_ref().map(|_| t.pw_refresh),
         |ui| {
@@ -678,62 +695,54 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         Tab::Structure => structure_tab(ui, state, t, colors),
                         Tab::Sql => sql_tab(ui, state, t, colors, &mut asked),
                         Tab::Relations => relations_tab(ui, state, t, colors, &mut asked),
-                        Tab::Compare => crate::database_tools::compare_tab(
-                            ui,
-                            state,
-                            t,
-                            colors,
-                            &mut asked.tools,
-                        ),
-                        Tab::Audit => {
-                            crate::database_tools::audit_tab(ui, state, t, colors, &mut asked.tools)
-                        }
+                        Tab::Compare => tools::compare_tab(ui, state, t, colors, &mut asked.tools),
+                        Tab::Audit => tools::audit_tab(ui, state, t, colors, &mut asked.tools),
                     }
                 });
             });
         },
     );
     if header.refresh {
-        wb.database.send(Job::Tables);
+        state.send(Job::Tables);
     }
     if let Some(source) = asked.connect {
-        wb.connect_database(source);
+        state.connect(source, app);
     }
     if let Some(name) = asked.pick {
-        wb.database.pick(&name);
+        state.pick(&name);
     }
     if asked.page {
-        wb.database.read_page();
+        state.read_page();
     }
     if let Some(confirmed) = asked.run {
-        wb.run_sql(confirmed);
+        state.run_sql(confirmed, t);
     }
     if asked.plan {
-        let sql = wb.database.sql.clone();
-        wb.database.send(Job::Plan(sql));
+        let sql = state.sql.clone();
+        state.send(Job::Plan(sql));
     }
     if asked.apply {
-        let list = wb.database.changes();
+        let list = state.changes();
         if !list.is_empty() {
-            wb.database.send(Job::Apply(list));
+            state.send(Job::Apply(list));
         }
     }
     if let Some(purpose) = asked.ai {
-        wb.ask_database_ai(purpose);
+        state.ask_ai(purpose, app);
     }
-    crate::database_tools::act(wb, ctx, asked.tools, t);
+    tools::act(state, app, ctx, asked.tools, t);
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(Level::Info, t.db_copied.to_owned());
+        app.say(Level::Info, t.db_copied.to_owned());
     }
     if header.close {
-        let state = &mut wb.database;
         state.open = false;
         if let Some((_, job)) = &mut state.ai {
             job.stop();
         }
-        wb.focus_editor = true;
+        return true;
     }
+    false
 }
 
 /// What the window asks the workbench to do.
@@ -747,7 +756,9 @@ struct Asked {
     apply: bool,
     ai: Option<Purpose>,
     copy: Option<String>,
-    tools: crate::database_tools::Asked,
+    tools: tools::Asked,
+    /// How the window draws Markdown.
+    markdown: Option<MarkdownView>,
 }
 
 /// The address, read only, open.
@@ -777,9 +788,9 @@ fn connection(
         ui.checkbox(&mut state.read_only, t.db_read_only)
             .on_hover_text(t.db_read_only_why);
         if state.busy > 0 {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
         }
-        crate::database_tools::link_chip(ui, state, t, colors);
+        tools::link_chip(ui, state, t, colors);
     });
 }
 
@@ -800,7 +811,7 @@ fn found(
     ui.add_space(8.0);
     if let Some(finding) = &state.finding {
         ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
             ui.label(
                 RichText::new(fill(t.db_looking, &[&finding.looked()])).color(colors.text_muted),
             );
@@ -861,11 +872,7 @@ fn tables(
                     continue;
                 }
                 let picked = state.selected.as_deref() == Some(table.name.as_str());
-                let icon = if table.view {
-                    crate::icons::EYE
-                } else {
-                    crate::icons::TABLE
-                };
+                let icon = if table.view { icons::EYE } else { icons::TABLE };
                 let count = table.rows.map(|n| n.to_string()).unwrap_or_default();
                 let response = ui.horizontal(|ui| {
                     let r = ui.selectable_label(
@@ -912,11 +919,7 @@ fn tabs(ui: &mut Ui, state: &mut DatabaseStudioState, t: &Strings, colors: &Pale
         if let Some(table) = state.table() {
             ui.add_space(12.0);
             ui.separator();
-            let icon = if table.view {
-                crate::icons::EYE
-            } else {
-                crate::icons::TABLE
-            };
+            let icon = if table.view { icons::EYE } else { icons::TABLE };
             ui.label(RichText::new(icon).color(colors.text_muted));
             ui.label(
                 RichText::new(&table.name)
@@ -1023,7 +1026,7 @@ fn data_tab(
         });
     }
     let Some(page) = state.page.clone() else {
-        crate::spinner::spinner(ui);
+        spinner::spinner(ui);
         return;
     };
     let editable = state.editable();
@@ -1163,7 +1166,7 @@ fn grid(
                             pos2(number.right() - 8.0, number.center().y),
                             Align2::RIGHT_CENTER,
                             if editable && response.hovered() {
-                                crate::icons::TRASH.to_owned()
+                                icons::TRASH.to_owned()
                             } else {
                                 (first + r + 1).to_string()
                             },
@@ -1310,7 +1313,7 @@ fn structure_tab(ui: &mut Ui, state: &DatabaseStudioState, t: &Strings, colors: 
                     for c in &table.columns {
                         ui.horizontal(|ui| {
                             if c.primary {
-                                ui.label(RichText::new(crate::icons::KEY).color(colors.warning))
+                                ui.label(RichText::new(icons::KEY).color(colors.warning))
                                     .on_hover_text(t.db_primary);
                             }
                             ui.label(RichText::new(&c.name).monospace().strong());
@@ -1318,7 +1321,7 @@ fn structure_tab(ui: &mut Ui, state: &DatabaseStudioState, t: &Strings, colors: 
                         ui.label(RichText::new(&c.ty).monospace().color(colors.info));
                         // A primary key never holds NULL, whatever the database says.
                         if c.nullable && !c.primary {
-                            ui.label(RichText::new(crate::icons::CHECK).color(colors.text_muted));
+                            ui.label(RichText::new(icons::CHECK).color(colors.text_muted));
                         } else {
                             ui.label("");
                         }
@@ -1373,7 +1376,7 @@ fn sql_tab(
 ) {
     // Ask in words.
     ui.horizontal(|ui| {
-        ui.label(RichText::new(crate::icons::SPARKLE).color(colors.accent));
+        ui.label(RichText::new(icons::SPARKLE).color(colors.accent));
         let field = ui.add(
             egui::TextEdit::singleline(&mut state.ask)
                 .hint_text(t.db_ask_hint)
@@ -1410,7 +1413,7 @@ fn sql_tab(
         if ui
             .add_enabled(
                 !empty,
-                egui::Button::new(format!("{}  {}", crate::icons::PLAY, t.db_run)),
+                egui::Button::new(format!("{}  {}", icons::PLAY, t.db_run)),
             )
             .on_hover_text("Ctrl+Enter")
             .clicked()
@@ -1491,12 +1494,11 @@ fn sql_tab(
                             ui.label(RichText::new(e).color(colors.error));
                         } else if job.answer.is_empty() {
                             ui.horizontal(|ui| {
-                                crate::spinner::spinner(ui);
+                                spinner::spinner(ui);
                                 ui.label(RichText::new(t.db_thinking).color(colors.text_muted));
                             });
-                        } else {
-                            let blocks = crate::markdown::parse(&job.answer);
-                            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
+                        } else if let Some(markdown) = asked.markdown {
+                            markdown(ui, &job.answer, t, colors);
                         }
                     });
             });
@@ -1559,7 +1561,7 @@ fn results(
         .unwrap_or_else(|| "result".to_owned());
     for (i, r) in results.iter().enumerate() {
         ui.horizontal(|ui| {
-            let took = crate::code_playground::took(t, r.took);
+            let took = vyron_panel::took(t, r.took);
             match r.affected {
                 Some(n) if r.columns.is_empty() => {
                     ui.label(
@@ -1709,11 +1711,7 @@ fn relations_tab(
                     Align2::LEFT_CENTER,
                     format!(
                         "{}  {}",
-                        if table.view {
-                            crate::icons::EYE
-                        } else {
-                            crate::icons::TABLE
-                        },
+                        if table.view { icons::EYE } else { icons::TABLE },
                         table.name
                     ),
                     FontId::proportional(13.0),

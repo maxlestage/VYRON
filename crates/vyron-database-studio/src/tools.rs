@@ -6,10 +6,7 @@
 //! sample of each table, every value masked; the model says how to
 //! protect them.
 
-use crate::ai_tools::answer;
-use crate::database_studio::{DatabaseStudioState, Purpose, Tab};
-use crate::look::{Palette, mix};
-use crate::modal::chip;
+use crate::{DatabaseStudioState, Purpose, Tab};
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
@@ -17,6 +14,10 @@ use vyron_core::i18n::fill;
 use vyron_db::audit::{Audit, Kind, Severity};
 use vyron_db::diff::{self, Change};
 use vyron_db::{Conn, Source, Table};
+use vyron_panel::host::{AnswerView, Host};
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::chip;
+use vyron_panel::{icons, spinner};
 
 /// The rows read in each table by the audit, unless more are asked.
 pub const AUDIT_SAMPLE: usize = 200;
@@ -138,13 +139,7 @@ pub fn link_chip(ui: &mut Ui, state: &DatabaseStudioState, t: &Strings, colors: 
         }
         Security::Plain => (t.db_tls_plain, colors.error, t.db_tls_plain_help),
     };
-    chip(
-        ui,
-        &format!("{}  {text}", crate::icons::LOCK),
-        colour,
-        colors,
-    )
-    .on_hover_text(help);
+    chip(ui, &format!("{}  {text}", icons::LOCK), colour, colors).on_hover_text(help);
 }
 
 /// What the tabs ask Database Studio to do.
@@ -162,6 +157,8 @@ pub struct Asked {
     pub ai: Option<Purpose>,
     /// Show the rows of a table.
     pub pick: Option<String>,
+    /// How the window shows an answer of the model.
+    pub answer: Option<AnswerView>,
 }
 
 /// The changes between the open database and the other, in the direction
@@ -217,7 +214,7 @@ pub fn compare_tab(
             asked.compare = Some(s);
         }
         if state.compare.reading() {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
         }
     });
     // The other databases of the project, one click away.
@@ -288,14 +285,14 @@ pub fn compare_tab(
     let sql = diff::migration(&list, engine);
     ui.horizontal(|ui| {
         if ui
-            .button(format!("{}  {}", crate::icons::COPY, t.db_cmp_copy))
+            .button(format!("{}  {}", icons::COPY, t.db_cmp_copy))
             .clicked()
         {
             asked.copy = Some(sql.clone());
         }
         if state.compare.to_other
             && ui
-                .button(format!("{}  {}", crate::icons::EDIT, t.db_cmp_to_editor))
+                .button(format!("{}  {}", icons::EDIT, t.db_cmp_to_editor))
                 .on_hover_text(t.db_cmp_to_editor_help)
                 .clicked()
         {
@@ -396,7 +393,7 @@ pub fn audit_tab(
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let b = egui::Button::new(
-            RichText::new(format!("{}  {}", crate::icons::SHIELD, t.db_audit_run))
+            RichText::new(format!("{}  {}", icons::SHIELD, t.db_audit_run))
                 .color(colors.accent_text),
         )
         .fill(colors.accent);
@@ -417,7 +414,7 @@ pub fn audit_tab(
                 }
             });
         if state.audit.running {
-            crate::spinner::spinner(ui);
+            spinner::spinner(ui);
             ui.label(RichText::new(t.db_audit_running).color(colors.text_muted));
         }
     });
@@ -456,7 +453,7 @@ pub fn audit_tab(
             );
             ui.horizontal(|ui| {
                 if ui
-                    .small_button(format!("{}  {}", crate::icons::COPY, t.db_audit_copy))
+                    .small_button(format!("{}  {}", icons::COPY, t.db_audit_copy))
                     .clicked()
                 {
                     asked.copy =
@@ -472,12 +469,8 @@ pub fn audit_tab(
                     && ui
                         .add_enabled(
                             !writing,
-                            egui::Button::new(format!(
-                                "{}  {}",
-                                crate::icons::SPARKLE,
-                                t.db_audit_ai
-                            ))
-                            .small(),
+                            egui::Button::new(format!("{}  {}", icons::SPARKLE, t.db_audit_ai))
+                                .small(),
                         )
                         .clicked()
                 {
@@ -499,7 +492,9 @@ pub fn audit_tab(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if let Some((Purpose::Audit, job)) = &state.ai {
-                answer(ui, job, t, colors);
+                if let Some(answer) = asked.answer {
+                    answer(ui, job, t, colors);
+                }
                 ui.add_space(8.0);
             }
             for issue in &audit.issues {
@@ -570,27 +565,32 @@ pub fn audit_tab(
 }
 
 /// Does what the tabs asked.
-pub fn act(wb: &mut crate::workbench::Workbench, ctx: &egui::Context, asked: Asked, t: &Strings) {
+pub(crate) fn act(
+    state: &mut DatabaseStudioState,
+    app: &mut dyn Host,
+    ctx: &egui::Context,
+    asked: Asked,
+    t: &Strings,
+) {
     if let Some(source) = asked.compare {
-        let repaint = wb.repaint.clone();
-        wb.database.compare.read(source, repaint);
+        state.compare.read(source, app.repaint());
     }
     if asked.audit {
-        wb.start_database_audit();
+        state.start_audit();
     }
     if let Some(sql) = asked.to_editor {
-        wb.database.sql = sql;
-        wb.database.tab = Tab::Sql;
+        state.sql = sql;
+        state.tab = Tab::Sql;
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(vyron_core::log::Level::Info, t.db_copied.to_owned());
+        app.say(vyron_core::log::Level::Info, t.db_copied.to_owned());
     }
     if let Some(purpose) = asked.ai {
-        wb.ask_database_ai(purpose);
+        state.ask_ai(purpose, app);
     }
     if let Some(table) = asked.pick {
-        wb.database.tab = Tab::Data;
-        wb.database.pick(&table);
+        state.tab = Tab::Data;
+        state.pick(&table);
     }
 }

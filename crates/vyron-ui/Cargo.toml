@@ -19,6 +19,7 @@ vyron-deps.workspace = true
 vyron-insight.workspace = true
 vyron-game-studio.workspace = true
 vyron-model-studio.workspace = true
+vyron-database-studio.workspace = true
 vyron-db.workspace = true
 vyron-terminal.workspace = true
 vyron-lsp.workspace = true
