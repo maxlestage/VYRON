@@ -73,7 +73,7 @@ pub mod logo;
 pub mod look;
 pub mod lsp;
 pub use vyron_editor_view::macros;
-pub mod markdown;
+pub use vyron_markdown as markdown;
 mod markdown_copy;
 mod markdown_images;
 pub mod markdown_links;

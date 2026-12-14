@@ -35,6 +35,7 @@ vyron-panel = { path = "crates/vyron-panel" }
 vyron-highlight = { path = "crates/vyron-highlight" }
 vyron-nvim-view = { path = "crates/vyron-nvim-view" }
 vyron-editor-view = { path = "crates/vyron-editor-view" }
+vyron-markdown = { path = "crates/vyron-markdown" }
 vyron-tools = { path = "crates/vyron-tools" }
 vyron-security-toolkit = { path = "crates/vyron-security-toolkit" }
 

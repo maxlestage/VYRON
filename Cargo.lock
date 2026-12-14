@@ -5674,6 +5674,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-markdown"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "image",
+ "pulldown-cmark",
+ "vyron-core",
+ "vyron-highlight",
+ "vyron-panel",
+]
+
+[[package]]
 name = "vyron-model-studio"
 version = "0.1.0"
 dependencies = [
@@ -5792,6 +5804,7 @@ dependencies = [
  "vyron-highlight",
  "vyron-insight",
  "vyron-lsp",
+ "vyron-markdown",
  "vyron-model-studio",
  "vyron-nvim",
  "vyron-nvim-view",

@@ -5,8 +5,8 @@
 //! struck text, the task lists and the notes of GitHub), turned into
 //! [`Block`]s once per version, then drawn at every frame.
 
-use crate::highlight;
-use crate::look::{Palette, mix, strong};
+pub mod picture;
+
 use egui::text::LayoutJob;
 use egui::{
     Align, CursorIcon, FontId, Frame, Margin, Rect, Role, ScrollArea, Sense, Stroke, TextFormat,
@@ -19,6 +19,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::Strings;
+use vyron_highlight as highlight;
+use vyron_panel::look::{Palette, mix, strong};
 
 /// How a piece of text looks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -656,7 +658,7 @@ struct Pictures {
 }
 
 /// The file of a picture of a document, if it is one on the disk.
-pub(crate) fn picture_path(base: &Path, url: &str) -> Option<PathBuf> {
+pub fn picture_path(base: &Path, url: &str) -> Option<PathBuf> {
     if url.contains("://") || url.starts_with("data:") || url.is_empty() {
         return None;
     }
@@ -685,7 +687,7 @@ impl Pictures {
             return texture.clone();
         }
         let largest = ctx.input(|i| i.max_texture_side).max(1024);
-        let texture = crate::image_view::decode(&path, largest).ok().map(|d| {
+        let texture = crate::picture::decode(&path, largest).ok().map(|d| {
             ctx.load_texture(
                 format!("vyron-preview-{}", path.display()),
                 d.texture_image(),
@@ -859,7 +861,7 @@ pub fn show(
 /// Shows blocks where the ui is, one under the other, as in the answers
 /// of the assistant; `below_code` draws under each block of code, given its
 /// language and its text. Returns what a click asked for.
-pub(crate) fn inline(
+pub fn inline(
     ui: &mut Ui,
     blocks: &[Placed],
     colors: &Palette,
@@ -1167,7 +1169,7 @@ fn table(
     action
 }
 
-pub(crate) use vyron_panel::code_job::code_job;
+pub use vyron_panel::code_job::code_job;
 
 /// Shows a block of code, in the colors of its language.
 fn code(ui: &mut Ui, language: &str, text: &str, look: &Look) {

@@ -1,0 +1,21 @@
+[package]
+name = "vyron-markdown"
+description = "The preview of Markdown in VYRON, and the reading of the pictures it shows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-highlight.workspace = true
+vyron-panel.workspace = true
+egui.workspace = true
+image.workspace = true
+pulldown-cmark.workspace = true
+
+[lints]
+workspace = true
