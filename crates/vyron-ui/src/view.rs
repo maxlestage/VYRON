@@ -224,11 +224,11 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     confirm(wb, &ctx, t);
     crate::files::windows(wb, &ctx, t);
     crate::git::diff_window(wb, &ctx, t, &colors);
-    crate::timeline::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.timeline, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.guardian, &ctx, t, &colors);
     crate::radar::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.hotspots, &ctx, t, &colors);
-    crate::project_graph::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.project_graph, &ctx, t, &colors);
     crate::memory::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.pipeline, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.regex_lab, &ctx, t, &colors);

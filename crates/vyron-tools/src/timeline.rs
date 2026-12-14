@@ -4,11 +4,6 @@
 //! with the text now or with the one before it, and can be put back into
 //! the editor as one step that undo takes back.
 
-use crate::chrome::icon_button;
-use crate::git::Stamp;
-use crate::icons;
-use crate::look::{Palette, mix};
-use crate::workbench::Workbench;
 use egui::{Align2, Color32, FontId, Frame, Id, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,6 +12,12 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_git::{DiffLine, Hunk, Repo};
+use vyron_panel::chrome::icon_button;
+use vyron_panel::diff_view::Stamp;
+use vyron_panel::host::Host;
+use vyron_panel::icons;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::tool::Tool;
 
 /// Commits read, at most, for one file.
 const COMMITS: usize = 150;
@@ -133,26 +134,22 @@ impl TimelineState {
     }
 }
 
-impl Workbench {
+impl TimelineState {
     /// Opens the Code Timeline of the file being edited.
-    pub(crate) fn show_timeline(&mut self) {
-        let Some(path) = self.active_document().and_then(|d| d.path.clone()) else {
-            self.say(Level::Info, self.strings().tl_no_file.to_owned());
+    fn show_timeline(&mut self, host: &mut dyn Host) {
+        let Some(path) = host.active_path() else {
+            host.say(Level::Info, host.strings().tl_no_file.to_owned());
             return;
         };
-        self.show_timeline_of(path);
+        self.show_timeline_of(host, path);
     }
 
     /// Opens the Code Timeline of a file: reads its versions on a thread.
-    pub fn show_timeline_of(&mut self, path: PathBuf) {
-        let repo = self.git.repo.clone();
-        let history = self
-            .paths
-            .as_ref()
-            .filter(|_| self.settings.files.local_history)
-            .map(|p| p.history.clone());
+    pub fn show_timeline_of(&mut self, host: &mut dyn Host, path: PathBuf) {
+        let repo = host.git_repo();
+        let history = host.history_dir();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         let file = path.clone();
         std::thread::Builder::new()
             .name("vyron-timeline".into())
@@ -164,7 +161,7 @@ impl Workbench {
                 }
             })
             .ok();
-        self.timeline = TimelineState {
+        *self = TimelineState {
             path: Some(path),
             loading: Some(rx),
             ..Default::default()
@@ -172,74 +169,83 @@ impl Workbench {
     }
 
     /// Takes the versions read; puts back a version once its file is open.
-    pub(crate) fn timeline_poll(&mut self) {
-        if let Some(rx) = &self.timeline.loading
+    fn timeline_poll(&mut self, host: &mut dyn Host) {
+        if let Some(rx) = &self.loading
             && let Ok(versions) = rx.try_recv()
         {
             // The last version that differs from the text now.
             let now = self
-                .timeline
                 .path
                 .as_deref()
-                .map(|p| self.text_now(p).0)
+                .map(|p| text_now(host, p))
                 .unwrap_or_default();
-            self.timeline.selected = versions
+            self.selected = versions
                 .iter()
                 .rposition(|v| *v.text != now)
                 .unwrap_or(versions.len().saturating_sub(1));
-            self.timeline.version_lines = versions.iter().map(|v| line_count(&v.text)).collect();
-            self.timeline.versions = versions;
-            self.timeline.loading = None;
-            self.timeline.shown = None;
+            self.version_lines = versions.iter().map(|v| line_count(&v.text)).collect();
+            self.versions = versions;
+            self.loading = None;
+            self.shown = None;
         }
-        if let Some((path, _, _)) = &self.timeline.restore
-            && self.docs.iter().any(|d| d.path.as_ref() == Some(path))
-            && let Some((path, text, when)) = self.timeline.restore.take()
+        if let Some((path, _, _)) = &self.restore
+            && host.document_version(path).is_some()
+            && let Some((path, text, when)) = self.restore.take()
         {
-            self.put_back(&path, &text, &when);
-        }
-    }
-
-    /// The text now: the open document, else the file.
-    fn text_now(&self, path: &Path) -> (String, u64) {
-        match self.docs.iter().find(|d| d.path.as_deref() == Some(path)) {
-            Some(d) => (d.buffer.text(), d.buffer.version()),
-            None => (std::fs::read_to_string(path).unwrap_or_default(), 0),
+            self.put_back(host, &path, &text, &when);
         }
     }
 
     /// Puts a version into the document of its file, as one step of undo.
-    fn put_back(&mut self, path: &Path, text: &str, when: &str) {
-        let Some(i) = self
-            .docs
-            .iter()
-            .position(|d| d.path.as_deref() == Some(path))
-        else {
+    fn put_back(&mut self, host: &mut dyn Host, path: &Path, text: &str, when: &str) {
+        if !host.replace_document_text(path, text) {
             return;
-        };
-        self.docs[i].buffer.set_text(text);
-        self.activate(i);
-        let t = self.strings();
-        self.say(Level::Info, fill(t.tl_restored, &[&when]));
+        }
+        let t = host.strings();
+        host.say(Level::Info, fill(t.tl_restored, &[&when]));
     }
 
     /// Puts the version chosen back, opening its file first if needed.
-    fn restore_selected(&mut self) {
-        let Some(path) = self.timeline.path.clone() else {
+    fn restore_selected(&mut self, host: &mut dyn Host) {
+        let Some(path) = self.path.clone() else {
             return;
         };
-        let Some(v) = self.timeline.versions.get(self.timeline.selected) else {
+        let Some(v) = self.versions.get(self.selected) else {
             return;
         };
-        let when = describe_time(v, self.strings());
+        let when = describe_time(v, host.strings());
         let text = v.text.clone();
-        self.timeline.path = None;
-        if self.docs.iter().any(|d| d.path.as_ref() == Some(&path)) {
-            self.put_back(&path, &text, &when);
+        self.path = None;
+        if host.document_version(&path).is_some() {
+            self.put_back(host, &path, &text, &when);
         } else {
-            self.open_path(path.clone());
-            self.timeline.restore = Some((path, text, when));
+            host.open_path(path.clone());
+            self.restore = Some((path, text, when));
         }
+    }
+}
+
+impl Tool for TimelineState {
+    fn is_open(&self) -> bool {
+        self.path.is_some()
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_timeline(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.timeline_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -251,11 +257,17 @@ fn now_secs() -> i64 {
 
 /// When a version was made, in words.
 fn describe_time(v: &Version, t: &'static Strings) -> String {
-    let ago = crate::git::ago(t, (now_secs() - v.time).max(0));
+    let ago = vyron_panel::ago(t, (now_secs() - v.time).max(0));
     match &v.source {
         Source::Commit { local_time, .. } => format!("{local_time} · {ago}"),
         Source::Saved => ago,
     }
+}
+
+/// The text now: the open document, else the file.
+fn text_now(host: &dyn Host, path: &Path) -> String {
+    host.document_text_of(path)
+        .unwrap_or_else(|| std::fs::read_to_string(path).unwrap_or_default())
 }
 
 fn line_count(text: &str) -> usize {
@@ -267,13 +279,20 @@ fn line_count(text: &str) -> usize {
 }
 
 /// The window of the Code Timeline.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    let Some(path) = wb.timeline.path.clone() else {
-        return;
+fn window(
+    me: &mut TimelineState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    let mut closed = false;
+    let Some(path) = me.path.clone() else {
+        return false;
     };
     // The text now is read (a copy of the document) only when it changed.
-    let stamp = Stamp::of(wb, &path);
-    let count = wb.timeline.versions.len();
+    let stamp = Stamp::of(host, &path);
+    let count = me.versions.len();
     // Moving with the arrows.
     if count > 0 {
         let (left, right) = ctx.input(|i| {
@@ -282,38 +301,34 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 i.key_pressed(egui::Key::ArrowRight),
             )
         });
-        if left && wb.timeline.selected > 0 {
-            wb.timeline.selected -= 1;
+        if left && me.selected > 0 {
+            me.selected -= 1;
         }
-        if right && wb.timeline.selected < count {
-            wb.timeline.selected += 1;
+        if right && me.selected < count {
+            me.selected += 1;
         }
     }
-    let selected = wb.timeline.selected.min(count);
-    let previous = wb.timeline.previous && selected > 0;
+    let selected = me.selected.min(count);
+    let previous = me.previous && selected > 0;
     // The two texts compared: (before, after).
     let key = (selected, previous, stamp.clone());
-    let compare = wb.timeline.shown.as_ref().is_none_or(|s| s.key != key) && count > 0;
-    let recount = wb
-        .timeline
-        .now_lines
-        .as_ref()
-        .is_none_or(|(s, _)| *s != stamp);
+    let compare = me.shown.as_ref().is_none_or(|s| s.key != key) && count > 0;
+    let recount = me.now_lines.as_ref().is_none_or(|(s, _)| *s != stamp);
     let now_text = if compare || recount {
-        wb.text_now(&path).0
+        text_now(host, &path)
     } else {
         String::new()
     };
     if recount {
-        wb.timeline.now_lines = Some((stamp, line_count(&now_text)));
+        me.now_lines = Some((stamp, line_count(&now_text)));
     }
-    let now_lines = wb.timeline.now_lines.as_ref().map_or(0, |(_, n)| *n);
+    let now_lines = me.now_lines.as_ref().map_or(0, |(_, n)| *n);
     if compare {
         let text_of = |i: usize| -> String {
             if i >= count {
                 now_text.clone()
             } else {
-                wb.timeline.versions[i].text.as_str().to_owned()
+                me.versions[i].text.as_str().to_owned()
             }
         };
         let (before, after) = if previous {
@@ -325,13 +340,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             if s.is_empty() {
                 Vec::new()
             } else {
-                crate::git::split_lines(s)
+                vyron_panel::diff_view::split_lines(s)
             }
         };
         let (old, new) = (split(&before), split(&after));
         let hunks = vyron_git::diff_lines(&old, &new);
         let lines = vyron_git::unified(&hunks, old.len(), new.len(), 3);
-        wb.timeline.shown = Some(Shown {
+        me.shown = Some(Shown {
             key,
             old,
             new,
@@ -410,9 +425,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         });
                     });
                     ui.add_space(6.0);
-                    if wb.timeline.loading() {
+                    if me.loading() {
                         ui.horizontal(|ui| {
-                            crate::spinner::spinner(ui);
+                            vyron_panel::spinner::spinner(ui);
                             ui.label(RichText::new(t.tl_loading).color(colors.text_muted));
                         });
                         return;
@@ -426,8 +441,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                     pick = strip(
                         ui,
-                        &wb.timeline.versions,
-                        &wb.timeline.version_lines,
+                        &me.versions,
+                        &me.version_lines,
                         now_lines,
                         selected,
                         t,
@@ -435,7 +450,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     );
                     ui.add_space(8.0);
                     // What the version chosen is.
-                    let (kind, title, detail) = match wb.timeline.versions.get(selected) {
+                    let (kind, title, detail) = match me.versions.get(selected) {
                         Some(v) => match &v.source {
                             Source::Commit {
                                 hash,
@@ -469,7 +484,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         ui.label(RichText::new(detail).size(12.0).color(colors.text_muted));
                     });
                     ui.add_space(4.0);
-                    let shown = wb.timeline.shown.as_ref();
+                    let shown = me.shown.as_ref();
                     let added: usize =
                         shown.map_or(0, |s| s.hunks.iter().map(|h| h.new.len()).sum());
                     let removed: usize =
@@ -510,7 +525,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     });
                     ui.separator();
                     match shown {
-                        Some(s) if !s.hunks.is_empty() => crate::git::diff_rows(
+                        Some(s) if !s.hunks.is_empty() => vyron_panel::diff_view::numbered(
                             ui,
                             "vyron-timeline-lines",
                             &s.old,
@@ -529,25 +544,26 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 });
         });
     if let Some(i) = pick {
-        wb.timeline.selected = i;
+        me.selected = i;
     }
     if toggle_previous {
-        wb.timeline.previous = !wb.timeline.previous;
+        me.previous = !me.previous;
     }
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         open = false;
     }
     if restore {
-        wb.restore_selected();
+        me.restore_selected(host);
     } else if edit {
-        wb.timeline.path = None;
-        wb.open_path(path);
+        me.path = None;
+        host.open_path(path);
     } else if !open {
-        wb.timeline.path = None;
+        me.path = None;
     }
-    if wb.timeline.path.is_none() {
-        wb.focus_editor = true;
+    if me.path.is_none() {
+        closed = true;
     }
+    closed
 }
 
 /// The line of versions: a bar for the size of each, a point for each (a
@@ -660,7 +676,7 @@ fn strip(
     // The dates at the two ends, and the version chosen.
     let font = FontId::proportional(11.0);
     let label_of = |i: usize| match versions.get(i) {
-        Some(v) => crate::git::ago(t, (now_secs() - v.time).max(0)),
+        Some(v) => vyron_panel::ago(t, (now_secs() - v.time).max(0)),
         None => t.tl_now.to_owned(),
     };
     let y = base + 16.0;

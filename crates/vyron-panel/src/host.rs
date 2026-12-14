@@ -63,6 +63,19 @@ pub trait Host {
     fn find_in_file(&mut self, query: String, regex: bool, case_sensitive: bool);
     /// Gives the keyboard back to the editor.
     fn focus_editor(&mut self);
+    /// The id and the version of the text of the document open on
+    /// `path`, when one is.
+    fn document_version(&self, path: &Path) -> Option<(u64, u64)>;
+    /// The text of the document open on `path`, when one is.
+    fn document_text_of(&self, path: &Path) -> Option<String>;
+    /// Puts `text` into the document open on `path` as one step that undo
+    /// takes back, and shows it; `false` when no document is open on it.
+    fn replace_document_text(&mut self, path: &Path, text: &str) -> bool;
+    /// The Git repository of the project, when it has one.
+    fn git_repo(&self) -> Option<vyron_git::Repo>;
+    /// The folder of the saves kept on this computer, when the settings
+    /// keep them.
+    fn history_dir(&self) -> Option<PathBuf>;
     /// Whether a file is open with changes not saved yet.
     fn is_unsaved(&self, path: &Path) -> bool;
     /// Reads again a file a tool changed on disk, if it is open and

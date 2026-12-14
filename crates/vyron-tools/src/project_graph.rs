@@ -1,9 +1,6 @@
 //! Project Graph: the files of the project as dots, linked to the files
 //! they use, laid out by forces (`vyron-insight`).
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -13,6 +10,10 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::graph::Graph;
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// Above this many files, the graph opens by folder.
 const MOST_FILE_NODES: usize = 500;
@@ -200,7 +201,7 @@ impl GraphState {
     }
 
     /// Lays out the graph of the files, or of their folders.
-    fn show(&mut self) {
+    fn lay_out(&mut self) {
         let Some(files) = &self.files else {
             return;
         };
@@ -230,27 +231,27 @@ impl GraphState {
     }
 }
 
-impl Workbench {
+impl GraphState {
     /// Opens Project Graph and reads the project.
-    pub(crate) fn show_graph(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.graph.root {
-            self.graph.files = None;
-            self.graph.layout = None;
+    fn show_project_graph(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.files = None;
+            self.layout = None;
         }
-        self.graph.root = root.clone();
-        self.graph.open = true;
-        if let Some((_, cancel)) = self.graph.job.take() {
+        self.root = root.clone();
+        self.open = true;
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
         let Some(root) = root else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-graph".into())
             .spawn(move || {
@@ -261,19 +262,43 @@ impl Workbench {
                 }
             })
             .ok();
-        self.graph.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes the graph read.
-    pub(crate) fn graph_poll(&mut self) {
-        if let Some((rx, _)) = &self.graph.job
+    fn project_graph_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(graph) = rx.try_recv()
         {
-            self.graph.job = None;
-            self.graph.by_folder = graph.nodes.len() > MOST_FILE_NODES;
-            self.graph.files = Some(graph);
-            self.graph.show();
+            self.job = None;
+            self.by_folder = graph.nodes.len() > MOST_FILE_NODES;
+            self.files = Some(graph);
+            self.lay_out();
         }
+    }
+}
+
+impl Tool for GraphState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_project_graph(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.project_graph_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -285,15 +310,22 @@ fn group_color(group: usize, colors: &Palette) -> Color32 {
 }
 
 /// The window of Project Graph.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.graph.open {
-        return;
+fn window(
+    me: &mut GraphState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut open: Option<PathBuf> = None;
     let mut relayout = false;
-    let subtitle = match &wb.graph.layout {
+    let subtitle = match &me.layout {
         Some(l) => fill(
-            if wb.graph.by_folder {
+            if me.by_folder {
                 t.pg_summary_folders
             } else {
                 t.pg_summary
@@ -302,13 +334,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         ),
         None => String::new(),
     };
-    let g = &mut wb.graph;
+    let g = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-graph",
         t,
         colors,
-        (crate::icons::GRAPH, t.pg_title, &subtitle),
+        (vyron_panel::icons::GRAPH, t.pg_title, &subtitle),
         (1180.0, 700.0),
         Some(t.dg_reload),
         |ui| {
@@ -318,7 +350,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             }
             if g.reading() {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(t.rd_scanning);
                 });
             }
@@ -364,28 +396,29 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if relayout {
-        wb.graph.show();
+        me.lay_out();
     }
     if header.refresh {
-        wb.show_graph();
+        me.show_project_graph(host);
     }
     if let Some(rel) = open {
-        let root = wb.graph.root.clone().unwrap_or_default();
+        let root = me.root.clone().unwrap_or_default();
         let path = root.join(rel);
         if path.is_file() {
-            wb.graph.open = false;
-            wb.open_path(path);
+            me.open = false;
+            host.open_path(path);
         }
     } else if header.close {
-        wb.graph.open = false;
-        if let Some((_, cancel)) = wb.graph.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        closed = true;
     }
-    if wb.graph.open && wb.graph.layout.as_ref().is_some_and(Layout::moving) {
+    if me.open && me.layout.as_ref().is_some_and(Layout::moving) {
         ctx.request_repaint();
     }
+    closed
 }
 
 /// The drawing: links, then dots, then names.

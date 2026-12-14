@@ -261,7 +261,10 @@ impl Workbench {
                 ctx.open_url(egui::OpenUrl::new_tab(vyron_lsp::proto::uri(&dir)));
             }
             FileAction::Terminal(dir) => self.terminal_new_in(dir),
-            FileAction::Timeline(path) => self.show_timeline_of(path),
+            FileAction::Timeline(path) => self.with_tool(
+                |w| &mut w.timeline,
+                |t, host| t.show_timeline_of(host, path),
+            ),
             FileAction::Compare(path) => self.compare_pick(path),
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
             FileAction::Hex(path) => self.hex.open(path),

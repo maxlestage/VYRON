@@ -258,7 +258,7 @@ pub struct Workbench {
     /// Hotspots.
     pub hotspots: crate::hotspots::HotspotsState,
     /// Project Graph.
-    pub graph: crate::project_graph::GraphState,
+    pub project_graph: crate::project_graph::GraphState,
     /// Project Memory.
     pub memory: crate::memory::MemoryState,
     /// Visual Pipeline.
@@ -519,7 +519,7 @@ impl Workbench {
             guardian: Default::default(),
             radar: Default::default(),
             hotspots: Default::default(),
-            graph: Default::default(),
+            project_graph: Default::default(),
             memory: Default::default(),
             pipeline: Default::default(),
             regex_lab: Default::default(),
@@ -773,7 +773,7 @@ impl Workbench {
             || self.guardian.checking()
             || self.radar.scanning()
             || self.hotspots.reading()
-            || self.graph.reading()
+            || self.project_graph.reading()
             || self.secret_history.reading()
             || self.threat_model.reading()
             || self.lsp.renaming_file()
@@ -2452,14 +2452,14 @@ impl Workbench {
                     self.show_diff(path);
                 }
             }
-            CommandId::ShowTimeline => self.show_timeline(),
+            CommandId::ShowTimeline => self.show_tool(|w| &mut w.timeline),
             CommandId::ShowDependencies => self.show_tool(|w| &mut w.guardian),
             CommandId::ExportSbom => {
                 self.with_tool(|w| &mut w.guardian, |g, host| g.export_sbom(host))
             }
             CommandId::ShowRadar => self.show_radar(),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.hotspots),
-            CommandId::ShowGraph => self.show_graph(),
+            CommandId::ShowGraph => self.show_tool(|w| &mut w.project_graph),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
             CommandId::ShowPipeline => self.show_tool(|w| &mut w.pipeline),
@@ -3107,11 +3107,11 @@ impl Workbench {
         self.count_frame(&ctx);
         self.poll();
         self.nvim_poll();
-        self.timeline_poll();
+        self.poll_tool(|w| &mut w.timeline);
         self.poll_tool(|w| &mut w.guardian);
         self.radar_poll();
         self.poll_tool(|w| &mut w.hotspots);
-        self.graph_poll();
+        self.poll_tool(|w| &mut w.project_graph);
         self.memory_poll();
         self.poll_tool(|w| &mut w.pipeline);
         self.terminal_poll(&ctx);

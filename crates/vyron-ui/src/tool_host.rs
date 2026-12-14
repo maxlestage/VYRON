@@ -89,6 +89,40 @@ impl Host for Workbench {
         self.focus_editor = true;
     }
 
+    fn document_version(&self, path: &Path) -> Option<(u64, u64)> {
+        let d = self.docs.iter().find(|d| d.path.as_deref() == Some(path))?;
+        Some((d.id, d.buffer.version()))
+    }
+
+    fn document_text_of(&self, path: &Path) -> Option<String> {
+        let d = self.docs.iter().find(|d| d.path.as_deref() == Some(path))?;
+        Some(d.buffer.text())
+    }
+
+    fn replace_document_text(&mut self, path: &Path, text: &str) -> bool {
+        let Some(i) = self
+            .docs
+            .iter()
+            .position(|d| d.path.as_deref() == Some(path))
+        else {
+            return false;
+        };
+        self.docs[i].buffer.set_text(text);
+        self.activate(i);
+        true
+    }
+
+    fn git_repo(&self) -> Option<vyron_git::Repo> {
+        self.git.repo.clone()
+    }
+
+    fn history_dir(&self) -> Option<PathBuf> {
+        self.paths
+            .as_ref()
+            .filter(|_| self.settings.files.local_history)
+            .map(|p| p.history.clone())
+    }
+
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.paths.as_ref()?.state.with_file_name(name))
     }

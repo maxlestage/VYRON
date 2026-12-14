@@ -3799,7 +3799,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.run();
     settle(&mut h);
     h.run();
-    let layout = h.state().graph.layout.as_ref().expect("read");
+    let layout = h.state().project_graph.layout.as_ref().expect("read");
     assert_eq!(layout.graph.nodes.len(), 4);
     assert_eq!(layout.graph.edges.len(), 4);
     h.get_by_value("4 files · 4 links");
@@ -3820,14 +3820,21 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.run();
     h.run();
     assert_eq!(
-        h.state().graph.layout.as_ref().unwrap().graph.nodes.len(),
+        h.state()
+            .project_graph
+            .layout
+            .as_ref()
+            .unwrap()
+            .graph
+            .nodes
+            .len(),
         1
     );
     h.get_by_label("Files").click();
     h.run();
     h.run();
     // Another search; Open opens the file.
-    h.state_mut().graph.search.clear();
+    h.state_mut().project_graph.search.clear();
     h.get_by_role(egui::accesskit::Role::TextInput).focus();
     h.event(Event::Text("lone".into()));
     h.run();
@@ -3835,7 +3842,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.get_by_label("Open").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().graph.open);
+    assert!(!h.state().project_graph.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("lone.js"));
 }
