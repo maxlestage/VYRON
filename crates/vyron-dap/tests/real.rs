@@ -126,9 +126,12 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
         Some(1),
         "{set}"
     );
+    // As VYRON does: GDB is asked to launch once the breakpoints are set,
+    // and before `configurationDone`, which GDB 16 and later refuse before
+    // `launch` (and answer `launch` only once the configuration is done).
+    let launch = launch.unwrap_or_else(|| session.request("launch", plan.launch.clone()));
     let done = session.request("configurationDone", json!({}));
     answer(&mut session, &mut seen, done);
-    let launch = launch.unwrap_or_else(|| session.request("launch", plan.launch.clone()));
     answer(&mut session, &mut seen, launch);
 
     let stopped = event(&mut session, &mut seen, "stopped");
