@@ -33,10 +33,12 @@ impl Kind {
         }
     }
 
-    /// Whether `launch` waits for the breakpoints: GDB starts the program
-    /// as soon as it is asked, so it is asked once they are set (after
-    /// `configurationDone`); the others are asked at once, and set the
-    /// breakpoints when they say they are ready (`initialized`).
+    /// Whether `launch` waits for the breakpoints: GDB 15 starts the program
+    /// as soon as it is asked, so it is asked once they are set; GDB 16 and
+    /// later start it at `configurationDone`, which they refuse before
+    /// `launch`, so `launch` goes between the two. The others are asked at
+    /// once, and set the breakpoints when they say they are ready
+    /// (`initialized`).
     pub fn launches_last(self) -> bool {
         self == Kind::Gdb
     }

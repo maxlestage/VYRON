@@ -117,6 +117,8 @@ fn serve(scenario: &str) {
     let mut out = Out { seq: 0 };
     let mut stops = 0;
     let mut held: Option<Value> = None;
+    // "gdb": the launch asked, answered once the configuration is done.
+    let mut launch: Option<Value> = None;
     // The breakpoints set (file, line), and the one stopped at.
     let mut placed_at: Vec<(Value, i64)> = Vec::new();
     let mut at: Option<(Value, i64)> = None;
@@ -140,6 +142,15 @@ fn serve(scenario: &str) {
                 out.event("initialized", json!({}));
             }
             "launch" if scenario == "hang-launch" => {}
+            // As GDB 16 and later: the program starts once the
+            // configuration is done, and that comes after `launch`.
+            "launch" if scenario == "gdb" => launch = Some(request),
+            "configurationDone" if scenario == "gdb" && launch.is_none() => {
+                out.refuse(&request, "launch or attach not specified");
+            }
+            "configurationDone" if scenario == "refuse-configuration" => {
+                out.refuse(&request, "the breakpoints could not be read");
+            }
             "setBreakpoints" => {
                 let placed: Vec<Value> = request["arguments"]["breakpoints"]
                     .as_array()
@@ -186,6 +197,9 @@ fn serve(scenario: &str) {
             }
             "configurationDone" => {
                 out.answer(&request, json!({}));
+                if let Some(launch) = launch.take() {
+                    out.answer(&launch, json!({}));
+                }
                 if scenario != "running" {
                     stops += 1;
                     out.stopped("breakpoint");

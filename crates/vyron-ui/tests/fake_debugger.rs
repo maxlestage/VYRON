@@ -18,12 +18,22 @@ use egui_kittest::kittest::{Queryable, by};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
+use vyron_dap::adapters::Kind;
 use vyron_ui::{Options, Workbench};
 
 const PROGRAM: &str = "int main(void) {\n    int a = 1;\n    int b = 2;\n    int c = 3;\n    int d = 4;\n    int e = 5;\n    return a + b + c + d + e;\n}\n";
 
 /// A project with `main.c`, debugged by the fake debugger in `scenario`.
 fn project(scenario: &str, within: Duration) -> (PathBuf, Harness<'static, Workbench>) {
+    project_of(Kind::Lldb, scenario, within)
+}
+
+/// The same, the fake debugger taken for a debugger of this kind.
+fn project_of(
+    kind: Kind,
+    scenario: &str,
+    within: Duration,
+) -> (PathBuf, Harness<'static, Workbench>) {
     let dir = std::env::temp_dir().join(format!(
         "vyron-ui-fake-dap-{scenario}-{}",
         std::process::id()
@@ -44,7 +54,7 @@ fn project(scenario: &str, within: Duration) -> (PathBuf, Harness<'static, Workb
         s.appearance.locale = Some(Locale::En);
         s.editor.cursor_blink = false;
     });
-    wb.use_debug_adapter(adapter, dir.clone(), within);
+    wb.use_debug_adapter_of(kind, adapter, dir.clone(), within);
     let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
         .with_max_steps(32)
@@ -153,9 +163,41 @@ fn pause_names_a_thread_of_the_program() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// GDB 16 and later start the program at `configurationDone`, and refuse it
+/// before `launch`: GDB 17 never stopped at a breakpoint.
+fn gdb_is_asked_to_launch_before_the_configuration_ends() {
+    let (dir, mut h) = project_of(Kind::Gdb, "gdb", Duration::from_secs(5));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the stop", |h| shows(h, "Paused: breakpoint"));
+    assert!(!shows(&h, "launch or attach not specified"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A configuration refused ends the session and says why, rather than
+/// waiting for a program that will never start.
+fn a_refused_configuration_ends_the_session() {
+    let (dir, mut h) = project("refuse-configuration", Duration::from_secs(30));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the reason", |h| {
+        shows(h, "the breakpoints could not be read")
+    });
+    until(&mut h, "the end of the session", |h| {
+        shows(h, "Debugging session ended.")
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 4] = [
+    let tests: [(&str, fn()); 6] = [
+        (
+            "gdb_is_asked_to_launch_before_the_configuration_ends",
+            gdb_is_asked_to_launch_before_the_configuration_ends,
+        ),
+        (
+            "a_refused_configuration_ends_the_session",
+            a_refused_configuration_ends_the_session,
+        ),
         (
             "a_debugger_that_never_launches_is_left",
             a_debugger_that_never_launches_is_left,

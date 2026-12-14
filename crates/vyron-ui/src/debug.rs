@@ -495,8 +495,20 @@ impl Workbench {
     /// built; each request waits `within` for its answer (tests).
     #[doc(hidden)]
     pub fn use_debug_adapter(&mut self, program: PathBuf, cwd: PathBuf, within: Duration) {
+        self.use_debug_adapter_of(Kind::Lldb, program, cwd, within);
+    }
+
+    /// The same, for an adapter that speaks as `kind` does (tests).
+    #[doc(hidden)]
+    pub fn use_debug_adapter_of(
+        &mut self,
+        kind: Kind,
+        program: PathBuf,
+        cwd: PathBuf,
+        within: Duration,
+    ) {
         let adapter = adapters::Adapter {
-            kind: Kind::Lldb,
+            kind,
             program,
             args: Vec::new(),
         };
@@ -786,9 +798,13 @@ impl Workbench {
             json!({ "filters": [] }),
             Pending::Other,
         );
-        run.ask("configurationDone", json!({}), Pending::Configured);
-        if run.kind().is_some_and(Kind::launches_last) {
+        let launches_last = run.kind().is_some_and(Kind::launches_last);
+        if launches_last {
+            // The breakpoints are asked for already: they come first.
             self.launch();
+        }
+        if let Some(run) = self.debug.run.as_mut() {
+            run.ask("configurationDone", json!({}), Pending::Configured);
         }
     }
 
@@ -827,7 +843,11 @@ impl Workbench {
                     match result {
                         Ok(body) => self.debug_answer(what, body),
                         Err(e) => {
-                            if matches!(what, Pending::Launch | Pending::Initialize) {
+                            // Without these, the program never starts.
+                            if matches!(
+                                what,
+                                Pending::Launch | Pending::Initialize | Pending::Configured
+                            ) {
                                 self.debug.say(Voice::Problem, format!("{command}: {e}"));
                                 self.stop_debugging();
                                 return;

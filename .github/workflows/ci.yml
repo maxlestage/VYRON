@@ -82,7 +82,7 @@ jobs:
       # test program get in each other's way (one of them finds nothing).
       - name: The tests with the real servers pass
         run: |
-          cargo test --locked -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
+          cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
           cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
       - name: The extensions that come with VYRON pass their checks and tests
         run: |

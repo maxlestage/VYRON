@@ -3,7 +3,7 @@
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::{Queryable, by};
+use egui_kittest::kittest::{NodeT, Queryable, by};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
@@ -49,13 +49,24 @@ fn until(
     while !done(h) {
         assert!(
             start.elapsed() < Duration::from_secs(60),
-            "waited too long: {what}"
+            "waited too long: {what}; on screen: {}",
+            on_screen(h)
         );
         h.state_mut().wait_until_idle();
         // A spinner may turn meanwhile: the window never settles.
         h.step();
         std::thread::sleep(Duration::from_millis(30));
     }
+}
+
+/// What the window shows, to tell why a wait came to nothing: the debugger
+/// writes there what went wrong.
+fn on_screen(h: &Harness<'static, Workbench>) -> String {
+    h.query_all(by())
+        .filter_map(|n| n.accesskit_node().label())
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ")
 }
 
 fn breakpoints(h: &Harness<'static, Workbench>) -> Vec<usize> {
