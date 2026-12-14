@@ -13,8 +13,10 @@ use std::time::Duration;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::{
-    Change, Library, Manifest, Outcome, Package, Permission, Request, RunError, catalog,
+    Change, InstallError, Library, Manifest, Outcome, Package, Permission, Request, RunError,
+    catalog,
 };
+use vyron_filesystem::project::Job;
 
 /// The most text an extension is given: past it, the document is not.
 const MOST_TEXT: usize = 4 << 20;
@@ -26,6 +28,11 @@ pub(crate) struct Extensions {
     pub(crate) library: Option<Library>,
     /// The catalog, read the first time it is shown.
     catalog: Option<Vec<Package>>,
+    /// Its modules being compiled, beside the interface.
+    catalog_job: Option<Job<Vec<Package>>>,
+    /// An extension of a folder being read and compiled, beside the
+    /// interface, before it is offered.
+    checking: Option<Job<Result<Package, InstallError>>>,
     /// An extension waiting for its permissions to be granted.
     pub(crate) asking: Option<Package>,
     /// A command running.
@@ -66,6 +73,12 @@ impl Extensions {
     /// Whether a command runs.
     pub(crate) fn is_running(&self) -> bool {
         self.running.is_some()
+    }
+
+    /// Whether modules are being compiled: the catalog, or an extension of
+    /// a folder.
+    pub(crate) fn compiling(&self) -> bool {
+        self.catalog_job.is_some() || self.checking.is_some()
     }
 
     /// The commands of the extensions turned on, in a language.
@@ -130,9 +143,49 @@ impl Workbench {
         let Some(folder) = self.dialogs.open_folder(None) else {
             return;
         };
-        match Package::from_folder(&sandbox, &folder) {
-            Ok(package) => self.offer_extension(package),
-            Err(e) => self.say(Level::Error, fill(t.ext_install_error, &[&e])),
+        // Compiling a module takes a while: it is done beside the
+        // interface, and offered once checked.
+        self.extensions.checking = Some(Job::start(
+            move |_| Package::from_folder(&sandbox, &folder),
+            self.waker(),
+        ));
+    }
+
+    /// Reads the catalog beside the interface, the first time it is shown.
+    fn read_catalog(&mut self) {
+        if self.extensions.catalog.is_some() || self.extensions.catalog_job.is_some() {
+            return;
+        }
+        let Some(library) = &self.extensions.library else {
+            return;
+        };
+        let sandbox = library.sandbox.clone();
+        self.extensions.catalog_job = Some(Job::start(
+            move |_| {
+                catalog(&sandbox)
+                    .into_iter()
+                    .filter_map(|p| p.map_err(|e| tracing::error!("catalog: {e}")).ok())
+                    .collect()
+            },
+            self.waker(),
+        ));
+    }
+
+    /// Takes the modules compiled beside the interface, if they are.
+    fn extensions_compiled(&mut self) {
+        if let Some(list) = self.extensions.catalog_job.as_ref().and_then(Job::answer) {
+            self.extensions.catalog = Some(list);
+            self.extensions.catalog_job = None;
+        }
+        if let Some(checked) = self.extensions.checking.as_ref().and_then(Job::answer) {
+            self.extensions.checking = None;
+            match checked {
+                Ok(package) => self.offer_extension(package),
+                Err(e) => {
+                    let t = self.strings();
+                    self.say(Level::Error, fill(t.ext_install_error, &[&e]));
+                }
+            }
         }
     }
 
@@ -284,6 +337,7 @@ impl Workbench {
 
     /// Takes the answer of the command running, if it came.
     pub(crate) fn extensions_poll(&mut self) {
+        self.extensions_compiled();
         let Some(running) = &self.extensions.running else {
             return;
         };
@@ -361,22 +415,21 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         });
     });
     let locale = code(wb.settings.locale());
-    let Some(library) = &wb.extensions.library else {
+    if wb.extensions.library.is_none() {
         ui.label(RichText::new(t.ext_no_place).color(colors.text_muted));
         return;
-    };
-    if wb.extensions.catalog.is_none() {
-        let list = catalog(&library.sandbox)
-            .into_iter()
-            .filter_map(|p| p.map_err(|e| tracing::error!("catalog: {e}")).ok())
-            .collect();
-        wb.extensions.catalog = Some(list);
     }
+    wb.read_catalog();
     let library = wb.extensions.library.as_ref().expect("a library");
+    let checking = wb.extensions.checking.is_some();
+    let reading = wb.extensions.catalog_job.is_some();
     egui::ScrollArea::vertical()
         .id_salt("vyron-extensions")
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            if checking {
+                busy(ui, t.ext_checking, colors);
+            }
             ui.add_space(4.0);
             section_title(ui, &fill(t.ext_installed, &[&library.list.len()]), colors);
             ui.add_space(4.0);
@@ -481,7 +534,9 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                     }
                 });
             }
-            if offered == 0 {
+            if reading {
+                busy(ui, t.ext_catalog_reading, colors);
+            } else if offered == 0 {
                 ui.label(RichText::new(t.ext_all_installed).color(colors.text_muted));
             }
             ui.add_space(12.0);
@@ -494,6 +549,14 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
         None => {}
     }
+}
+
+/// A line that says something is being done, with a spinner.
+fn busy(ui: &mut Ui, text: &str, colors: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(12.0).color(colors.accent));
+        ui.label(RichText::new(text).color(colors.text_muted));
+    });
 }
 
 fn card(

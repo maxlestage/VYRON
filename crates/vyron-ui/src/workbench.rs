@@ -774,6 +774,7 @@ impl Workbench {
             || !self.file_jobs.is_empty()
             || self.workspaces.working()
             || self.md_links.following()
+            || self.extensions.compiling()
     }
 
     /// Files being read or written by the files thread.

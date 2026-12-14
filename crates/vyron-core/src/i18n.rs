@@ -2808,6 +2808,10 @@ pub struct Strings {
     pub ext_none: &'static str,
     /// Extensions: Every extension of the catalog is installed.
     pub ext_all_installed: &'static str,
+    /// The modules of the catalog being checked.
+    pub ext_catalog_reading: &'static str,
+    /// An extension of a folder being checked before it is offered.
+    pub ext_checking: &'static str,
     /// Extensions: Installs an extension.
     pub ext_install: &'static str,
     /// Extensions: Updates an extension: the version.
@@ -7741,6 +7745,8 @@ Alt+Maj+glisser : sélection en colonne
     ext_catalog: "Catalogue",
     ext_none: "Aucune extension installée. Celles du catalogue s'installent en un clic, sans réseau.",
     ext_all_installed: "Tout le catalogue est installé.",
+    ext_catalog_reading: "Vérification du catalogue…",
+    ext_checking: "Vérification de l'extension…",
     ext_install: "Installer",
     ext_update: "Mettre à jour ({})",
     ext_uninstall: "Désinstaller",
@@ -11131,6 +11137,8 @@ Escape: back to one caret",
     ext_catalog: "Catalog",
     ext_none: "No extension installed yet. Those of the catalog install in one click, without a network.",
     ext_all_installed: "The whole catalog is installed.",
+    ext_catalog_reading: "Checking the catalog…",
+    ext_checking: "Checking the extension…",
     ext_install: "Install",
     ext_update: "Update ({})",
     ext_uninstall: "Uninstall",
@@ -14521,6 +14529,8 @@ Esc: volver a un solo cursor",
     ext_catalog: "Catálogo",
     ext_none: "Ninguna extensión instalada. Las del catálogo se instalan en un clic, sin red.",
     ext_all_installed: "Todo el catálogo está instalado.",
+    ext_catalog_reading: "Comprobando el catálogo…",
+    ext_checking: "Comprobando la extensión…",
     ext_install: "Instalar",
     ext_update: "Actualizar ({})",
     ext_uninstall: "Desinstalar",

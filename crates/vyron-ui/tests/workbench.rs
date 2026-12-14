@@ -3194,7 +3194,11 @@ fn extensions_install_with_their_permissions_and_run_from_the_palette() {
         vec![Some(stats)],
     );
     h.state_mut().run(CommandId::ShowExtensions);
-    h.run();
+    // The modules of the catalog are compiled beside the interface: the
+    // first frame only starts it.
+    h.step();
+    assert!(h.state().is_busy());
+    settle(&mut h);
     h.get_by_label("INSTALLED · 0");
     h.get_by_label("CATALOG");
 
@@ -3238,7 +3242,9 @@ fn extensions_install_with_their_permissions_and_run_from_the_palette() {
 
     // From a folder, the same way; its message is shown.
     h.state_mut().run(CommandId::InstallExtension);
-    h.run();
+    // Its module is compiled beside the interface, then offered.
+    assert!(h.state().is_busy());
+    settle(&mut h);
     h.get_by_label("Install “Text statistics”?");
     assert!(h.get_all_by_label_contains("Show messages").count() >= 2);
     h.get_by_label("Allow and install").click();
@@ -3294,7 +3300,7 @@ fn extensions_install_with_their_permissions_and_run_from_the_palette() {
         vec![],
     );
     h.state_mut().run(CommandId::ShowExtensions);
-    h.run();
+    settle(&mut h);
     h.get_by_label_contains("Modified on the disk since it was installed");
     assert!(h.query_by_label("Enabled Text statistics").is_none());
     h.get_by_label("Install again").click();
