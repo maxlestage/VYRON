@@ -4844,7 +4844,9 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     }
     git(&["config", "user.name", "Dev"]);
     git(&["config", "user.email", "dev@example.com"]);
-    std::fs::write(app.join("src/app.rs"), "fn main() {}\n").unwrap();
+    // Plain text: no language server starts, whose notices (a server that
+    // stops and starts again) would take the place of the messages read here.
+    std::fs::write(app.join("src/app.txt"), "The first notes\n").unwrap();
     git(&["add", "."]);
     assert!(git(&["commit", "-qm", "Start the app"]));
     let config = dir.join("config");
@@ -4859,7 +4861,7 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
     let root = std::fs::canonicalize(&app).unwrap();
-    h.state_mut().open_path(root.join("src/app.rs"));
+    h.state_mut().open_path(root.join("src/app.txt"));
     settle(&mut h);
     h.key_press_modifiers(Modifiers::COMMAND, Key::End);
     h.event(Event::Text("// more".into()));
@@ -4873,7 +4875,7 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
         .collect();
     assert!(written.contains(r#""kind":"edit""#), "{written}");
     assert!(written.contains(r#""kind":"save""#), "{written}");
-    assert!(written.contains(r#""file":"src/app.rs""#), "{written}");
+    assert!(written.contains(r#""file":"src/app.txt""#), "{written}");
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
@@ -4889,10 +4891,10 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     wait(&mut h);
     assert!(h.state().work_journal.open);
     h.get_by_label("Files changed");
-    h.get_by_label("src/app.rs");
+    h.get_by_label("src/app.txt");
     h.get_by_label("Start the app");
     h.get_by_label("Stand-up");
-    h.get_by_label_contains("**Today**\n- Start the app\n- Worked on: app.rs (1 min)");
+    h.get_by_label_contains("**Today**\n- Start the app\n- Worked on: app.txt (1 min)");
     // A note for today, in the day and in the stand-up.
     h.state_mut().work_journal.note = "Ask about the API".into();
     h.get_by_label("Add the note").click();
@@ -4920,7 +4922,7 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     wait(&mut h);
     // The commits still show: they come from Git.
     h.get_by_label("Start the app");
-    assert!(h.query_by_label("src/app.rs").is_none());
+    assert!(h.query_by_label("src/app.txt").is_none());
 }
 
 #[test]
