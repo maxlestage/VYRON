@@ -1479,6 +1479,33 @@ enum TreeAction {
     Focus(PathBuf, bool),
 }
 
+/// The copies and trashings running, with a way to stop a copy.
+fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    for job in &wb.file_jobs {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            let name = |p: &Path| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            };
+            match &job.work {
+                crate::files::FileWork::Copy { from, .. } => {
+                    let text = fill(t.ex_copying, &[&name(from), &job.done()]);
+                    ui.label(RichText::new(text).color(colors.text_muted));
+                    if ui.small_button(t.cancel).clicked() {
+                        job.stop();
+                    }
+                }
+                crate::files::FileWork::Trash(path) => {
+                    let text = fill(t.ex_trashing, &[&name(path)]);
+                    ui.label(RichText::new(text).color(colors.text_muted));
+                }
+            }
+        });
+    }
+}
+
 fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let has_tree = wb.tree.is_some();
     let mut collapse = false;
@@ -1505,6 +1532,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if collapse && let Some(tree) = &mut wb.tree {
         tree.collapse_all();
     }
+    file_jobs(wb, ui, t, colors);
     if !wb.docs.is_empty() {
         open_editors(wb, ui, t, colors);
     }

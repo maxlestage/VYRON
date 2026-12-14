@@ -5,10 +5,51 @@
 use crate::workbench::Workbench;
 use egui::{Id, Key, RichText, TextEdit};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::ops::{self, NameProblem};
+use vyron_filesystem::project::Job;
+
+/// What the explorer does on a thread of its own, so that a big folder
+/// never makes the interface wait.
+pub(crate) enum FileWork {
+    /// A copy of `from` to `to`; then its name is asked, for a duplicate.
+    Copy {
+        from: PathBuf,
+        to: PathBuf,
+        ask_name: bool,
+    },
+    /// A file or a folder going to the trash.
+    Trash(PathBuf),
+}
+
+/// The work of a copy or a trashing, as its thread runs it.
+type FileThread = Box<dyn FnOnce(&AtomicBool) -> Result<(), String> + Send>;
+
+/// A copy or a trashing running.
+pub(crate) struct FileJob {
+    pub(crate) work: FileWork,
+    thread: Job<Result<(), String>>,
+    /// The files copied so far.
+    done: Arc<AtomicUsize>,
+    /// Set to stop a copy.
+    cancel: Arc<AtomicBool>,
+}
+
+impl FileJob {
+    /// The files copied so far.
+    pub(crate) fn done(&self) -> usize {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    /// Stops a copy; what was copied is removed.
+    pub(crate) fn stop(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
 
 /// What a name is asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -256,16 +297,102 @@ impl Workbench {
         if moved {
             return self.rename_path(from, &to);
         }
-        match ops::copy_all(from, &to) {
-            Ok(()) => {
+        self.file_job(FileWork::Copy {
+            from: from.to_path_buf(),
+            to,
+            ask_name: false,
+        });
+        true
+    }
+
+    /// Starts a copy or a trashing on its own thread.
+    fn file_job(&mut self, work: FileWork) {
+        let done = Arc::new(AtomicUsize::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (count, stop) = (done.clone(), cancel.clone());
+        let job: FileThread = match &work {
+            FileWork::Copy { from, to, .. } => {
+                let (from, to) = (from.clone(), to.clone());
+                Box::new(move |_| {
+                    ops::copy_all_with(&from, &to, &count, &stop).map_err(|e| {
+                        // Stopped: said apart, not as a failure.
+                        if e.kind() == std::io::ErrorKind::Interrupted {
+                            String::new()
+                        } else {
+                            e.to_string()
+                        }
+                    })
+                })
+            }
+            FileWork::Trash(path) => {
+                let path = path.clone();
+                Box::new(move |_| ops::to_trash(&path))
+            }
+        };
+        self.start_file_job(work, job, done, cancel);
+    }
+
+    fn start_file_job(
+        &mut self,
+        work: FileWork,
+        job: FileThread,
+        done: Arc<AtomicUsize>,
+        cancel: Arc<AtomicBool>,
+    ) {
+        let thread = Job::start(job, self.waker());
+        self.file_jobs.push(FileJob {
+            work,
+            thread,
+            done,
+            cancel,
+        });
+    }
+
+    /// Takes the copies and trashings that are over, and says how they went.
+    pub(crate) fn file_jobs_poll(&mut self, ctx: &egui::Context) {
+        if self.file_jobs.is_empty() {
+            return;
+        }
+        let mut i = 0;
+        while i < self.file_jobs.len() {
+            let Some(result) = self.file_jobs[i].thread.answer() else {
+                i += 1;
+                continue;
+            };
+            let job = self.file_jobs.remove(i);
+            self.file_job_over(job.work, result);
+        }
+        if !self.file_jobs.is_empty() {
+            // The number of files copied moves.
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+    }
+
+    fn file_job_over(&mut self, work: FileWork, result: Result<(), String>) {
+        let t = self.strings();
+        let root = self.root();
+        match (work, result) {
+            (FileWork::Copy { to, ask_name, .. }, Ok(())) => {
                 self.explorer_changed(&to);
                 self.git_refresh();
-                true
+                if ask_name {
+                    self.ask_name(Naming::Rename(to));
+                }
             }
-            Err(e) => {
+            (FileWork::Copy { to, .. }, Err(e)) if e.is_empty() => {
+                self.explorer_changed(&to);
+                let name = shown(&to, root.as_deref());
+                self.say(Level::Info, fill(t.ex_copy_stopped, &[&name]));
+            }
+            (FileWork::Copy { to, .. }, Err(e)) => {
+                self.explorer_changed(&to);
                 let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
                 self.say(Level::Error, text);
-                false
+            }
+            (FileWork::Trash(path), Ok(())) => self.trashed(&path),
+            (FileWork::Trash(path), Err(e)) => {
+                let name = shown(&path, root.as_deref());
+                self.say(Level::Error, fill(t.ex_failed, &[&name, &e]));
             }
         }
     }
@@ -276,15 +403,12 @@ impl Workbench {
             return;
         };
         let to = ops::copy_path(dir, &name.to_string_lossy(), path.is_dir());
-        if let Err(e) = ops::copy_all(path, &to) {
-            let t = self.strings();
-            let text = fill(t.ex_failed, &[&shown(&to, self.root().as_deref()), &e]);
-            self.say(Level::Error, text);
-            return;
-        }
-        self.explorer_changed(&to);
-        self.git_refresh();
-        self.ask_name(Naming::Rename(to));
+        // Its name is asked once it is copied.
+        self.file_job(FileWork::Copy {
+            from: path.to_path_buf(),
+            to,
+            ask_name: true,
+        });
     }
 
     /// Opens the window that asks for a name.
@@ -398,23 +522,24 @@ impl Workbench {
     /// Puts a file or a folder in the trash; the documents of it without
     /// changes close, the others stay.
     pub(crate) fn trash(&mut self, path: PathBuf) {
+        self.file_job(FileWork::Trash(path));
+    }
+
+    /// What follows once a file or a folder is in the trash.
+    fn trashed(&mut self, path: &Path) {
         let t = self.strings();
-        let name = shown(&path, self.root().as_deref());
-        if let Err(e) = ops::to_trash(&path) {
-            self.say(Level::Error, fill(t.ex_failed, &[&name, &e]));
-            return;
-        }
+        let name = shown(path, self.root().as_deref());
         let mut i = 0;
         while i < self.docs.len() {
             let d = &self.docs[i];
-            let inside = d.path.as_ref().is_some_and(|p| p.starts_with(&path));
+            let inside = d.path.as_ref().is_some_and(|p| p.starts_with(path));
             if inside && !d.is_dirty() {
                 self.close(i);
             } else {
                 i += 1;
             }
         }
-        self.explorer_changed(&path);
+        self.explorer_changed(path);
         self.git_refresh();
         self.say(Level::Info, fill(t.ex_trashed, &[&name]));
     }
@@ -422,6 +547,7 @@ impl Workbench {
 
 /// The window that asks for a name, and the question before the trash.
 pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
+    wb.file_jobs_poll(ctx);
     name_window(wb, ctx, t);
     trash_window(wb, ctx, t);
     // The frame after the window closes: until then, what is under it
@@ -620,5 +746,74 @@ impl Workbench {
         }
         self.clipboard.push(&text);
         self.say(Level::Info, fill(t.path_copied, &[&text]));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait_over(wb: &mut Workbench, ctx: &egui::Context) {
+        let start = std::time::Instant::now();
+        while !wb.file_jobs.is_empty() && start.elapsed().as_secs() < 10 {
+            wb.file_jobs_poll(ctx);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(wb.file_jobs.is_empty(), "the work is over");
+    }
+
+    #[test]
+    fn a_copy_runs_beside_the_interface_and_can_be_stopped() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let ctx = egui::Context::default();
+        let dir = std::env::temp_dir().join(format!("vyron-filejob-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+
+        // A copy that lasts until it is stopped.
+        let done = Arc::new(AtomicUsize::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (count, stop) = (done.clone(), cancel.clone());
+        let work = FileWork::Copy {
+            from: dir.join("out"),
+            to: dir.join("out copy"),
+            ask_name: false,
+        };
+        let job: FileThread = Box::new(move |_| {
+            count.store(7, Ordering::Relaxed);
+            while !stop.load(Ordering::Relaxed) {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Err(String::new())
+        });
+        wb.start_file_job(work, job, done, cancel);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        wb.file_jobs_poll(&ctx);
+        // Still running: the interface goes on, the count shown moves.
+        assert_eq!(wb.file_jobs.len(), 1);
+        assert!(wb.is_busy());
+        assert_eq!(wb.file_jobs[0].done(), 7);
+        wb.file_jobs[0].stop();
+        wait_over(&mut wb, &ctx);
+        let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
+        // No folder open: the whole path is said.
+        let copy = dir.join("out copy").display().to_string();
+        let expected = format!("Copy of “{copy}” cancelled: nothing was left half copied.");
+        assert_eq!(said, expected);
+        assert!(!dir.join("out copy").exists());
+
+        // A real duplicate: copied, then its name asked.
+        std::fs::write(dir.join("out/a.txt"), "a").unwrap();
+        wb.duplicate_file(&dir.join("out"));
+        assert_eq!(wb.file_jobs.len(), 1, "the copy is not waited for");
+        wait_over(&mut wb, &ctx);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("out copy/a.txt")).unwrap(),
+            "a"
+        );
+        let asked = wb.naming.as_ref().map(|b| b.what.clone());
+        assert_eq!(asked, Some(Naming::Rename(dir.join("out copy"))));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

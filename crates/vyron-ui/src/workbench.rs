@@ -424,6 +424,8 @@ pub struct Workbench {
     pub(crate) tab_switcher: crate::tab_switcher::TabSwitcher,
     /// What is about to go to the trash, once confirmed.
     pub(crate) trashing: Option<PathBuf>,
+    /// Copies and trashings running on threads of their own.
+    pub(crate) file_jobs: Vec<crate::files::FileJob>,
     /// The tasks of the project.
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
@@ -612,6 +614,7 @@ impl Workbench {
             explorer_keys: Default::default(),
             tab_switcher: Default::default(),
             trashing: None,
+            file_jobs: Vec::new(),
             tasks: Default::default(),
             lsp: Default::default(),
             json: Default::default(),
@@ -768,6 +771,7 @@ impl Workbench {
             || self.secret_history.reading()
             || self.threat_model.reading()
             || self.lsp.renaming_file()
+            || !self.file_jobs.is_empty()
     }
 
     /// Files being read or written by the files thread.

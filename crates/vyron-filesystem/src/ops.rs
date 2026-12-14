@@ -3,6 +3,7 @@
 //! is wrong rather than an error of the system.
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 /// Why a name cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +157,18 @@ pub fn paste_path(from: &Path, dir: &Path, cut: bool) -> Option<PathBuf> {
 /// Copies a file, or a folder and all it holds, to `to`, which must not
 /// exist. Links are copied as links, not followed.
 pub fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    copy_all_with(from, to, &AtomicUsize::new(0), &AtomicBool::new(false))
+}
+
+/// [`copy_all`], counting in `done` the files and links copied, and
+/// stopping when `cancel` becomes true: what was copied is then removed,
+/// and the error is [`std::io::ErrorKind::Interrupted`].
+pub fn copy_all_with(
+    from: &Path,
+    to: &Path,
+    done: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> std::io::Result<()> {
     if std::fs::symlink_metadata(to).is_ok() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
@@ -168,13 +181,31 @@ pub fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
             from.display().to_string(),
         ));
     }
-    copy_one(from, to)
+    let result = copy_one(from, to, done, cancel);
+    if result.is_err() {
+        // Nothing half copied stays behind.
+        let _ = if std::fs::symlink_metadata(to).is_ok_and(|m| m.is_dir()) {
+            std::fs::remove_dir_all(to)
+        } else {
+            std::fs::remove_file(to)
+        };
+    }
+    result
 }
 
-fn copy_one(from: &Path, to: &Path) -> std::io::Result<()> {
+fn copy_one(
+    from: &Path,
+    to: &Path,
+    done: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> std::io::Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(std::io::ErrorKind::Interrupted.into());
+    }
     let meta = std::fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
         let target = std::fs::read_link(from)?;
+        done.fetch_add(1, Ordering::Relaxed);
         #[cfg(unix)]
         return std::os::unix::fs::symlink(target, to);
         #[cfg(windows)]
@@ -188,11 +219,13 @@ fn copy_one(from: &Path, to: &Path) -> std::io::Result<()> {
         std::fs::create_dir(to)?;
         for entry in std::fs::read_dir(from)? {
             let entry = entry?;
-            copy_one(&entry.path(), &to.join(entry.file_name()))?;
+            copy_one(&entry.path(), &to.join(entry.file_name()), done, cancel)?;
         }
         Ok(())
     } else {
-        std::fs::copy(from, to).map(|_| ())
+        std::fs::copy(from, to)?;
+        done.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 }
 
@@ -304,6 +337,38 @@ mod tests {
         // Never over something, never into itself.
         assert!(copy_all(&dir.join("src"), &dir.join("src copy")).is_err());
         assert!(copy_all(&dir.join("src"), &dir.join("src/deep/src")).is_err());
+    }
+
+    #[test]
+    fn a_copy_counts_its_files_and_a_stopped_copy_leaves_nothing() {
+        let dir = temp("copywith");
+        std::fs::create_dir_all(dir.join("out/deep")).unwrap();
+        for k in 0..5 {
+            std::fs::write(dir.join(format!("out/{k}.txt")), "x").unwrap();
+            std::fs::write(dir.join(format!("out/deep/{k}.txt")), "y").unwrap();
+        }
+        let done = AtomicUsize::new(0);
+        copy_all_with(
+            &dir.join("out"),
+            &dir.join("a"),
+            &done,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert_eq!(done.load(Ordering::Relaxed), 10);
+        assert!(dir.join("a/deep/4.txt").is_file());
+
+        // Stopped: the error says so, and the half copy is gone.
+        let done = AtomicUsize::new(0);
+        let stopped = copy_all_with(
+            &dir.join("out"),
+            &dir.join("b"),
+            &done,
+            &AtomicBool::new(true),
+        );
+        assert_eq!(stopped.unwrap_err().kind(), std::io::ErrorKind::Interrupted);
+        assert!(!dir.join("b").exists());
+        assert!(dir.join("out/deep/4.txt").is_file(), "the original stays");
     }
 
     #[test]

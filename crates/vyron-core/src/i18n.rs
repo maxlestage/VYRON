@@ -205,6 +205,12 @@ pub struct Strings {
     pub ex_trash_folder: &'static str,
     /// {} was moved to the trash.
     pub ex_trashed: &'static str,
+    /// A file or a folder being copied by the explorer: its name, the files copied.
+    pub ex_copying: &'static str,
+    /// A file or a folder going to the trash: its name.
+    pub ex_trashing: &'static str,
+    /// A copy stopped before its end: its name.
+    pub ex_copy_stopped: &'static str,
     pub close: &'static str,
 
     // Status bar.
@@ -6327,6 +6333,9 @@ pub static FR: Strings = Strings {
     ex_trash_file: "Vous pourrez le récupérer dans la corbeille du système.",
     ex_trash_folder: "Le dossier et tout ce qu'il contient ; vous pourrez le récupérer dans la corbeille du système.",
     ex_trashed: "« {} » est dans la corbeille.",
+    ex_copying: "Copie de « {} » : {} fichiers",
+    ex_trashing: "Mise à la corbeille de « {} »…",
+    ex_copy_stopped: "Copie de « {} » annulée : rien n'est resté à moitié copié.",
     close: "Fermer",
     line_col: "Ln {}, Col {}",
     selected: "{} sélectionnés",
@@ -9704,6 +9713,9 @@ pub static EN: Strings = Strings {
     ex_trash_file: "You can get it back from the trash of the system.",
     ex_trash_folder: "The folder and everything in it; you can get it back from the trash of the system.",
     ex_trashed: "“{}” is in the trash.",
+    ex_copying: "Copying “{}”: {} files",
+    ex_trashing: "Moving “{}” to the trash…",
+    ex_copy_stopped: "Copy of “{}” cancelled: nothing was left half copied.",
     close: "Close",
     line_col: "Ln {}, Col {}",
     selected: "{} selected",
@@ -13081,6 +13093,9 @@ pub static ES: Strings = Strings {
     ex_trash_file: "Podrás recuperarlo en la papelera del sistema.",
     ex_trash_folder: "La carpeta y todo lo que contiene; podrás recuperarla en la papelera del sistema.",
     ex_trashed: "«{}» está en la papelera.",
+    ex_copying: "Copiando «{}»: {} archivos",
+    ex_trashing: "Moviendo «{}» a la papelera…",
+    ex_copy_stopped: "Copia de «{}» cancelada: no quedó nada copiado a medias.",
     close: "Cerrar",
     line_col: "Lín {}, Col {}",
     selected: "{} seleccionados",
