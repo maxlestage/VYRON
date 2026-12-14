@@ -432,6 +432,11 @@ pub struct AiSettings {
     /// caret, in grey. Off by default: the text around the caret goes to
     /// the provider.
     pub inline: bool,
+    /// The model of embeddings of the provider, for the semantic search
+    /// of the agent (`nomic-embed-text` with Ollama,
+    /// `text-embedding-3-small`…). Empty, by default: no semantic search,
+    /// since the code of the project then goes to the provider.
+    pub embeddings: String,
 }
 
 /// The levels of thinking of the assistant.
@@ -445,6 +450,7 @@ impl Default for AiSettings {
             models: BTreeMap::new(),
             addresses: BTreeMap::new(),
             inline: false,
+            embeddings: String::new(),
         }
     }
 }

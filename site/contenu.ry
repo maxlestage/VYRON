@@ -442,7 +442,7 @@ fr = {
     {icone: "horloge" titre: "Code Timeline" texte: "L'histoire de chaque fichier sur une frise : commits Git et enregistrements locaux, comparés et restaurables." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "eclair" titre: "Neovim, si vous le voulez" texte: "Votre Neovim et tous ses plugins, fluide comme Neovide : défilement, curseur à traînée, ombres, serveur distant, WSL, thème." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensions" texte: "En WebAssembly, isolées, avec les seules permissions accordées ; un catalogue et un SDK Rust." chemin: "/extensions" ancre: "extensions"}
-    {icone: "cerveau" titre: "Agent autonome" texte: "Une tâche menée seule : chaque commande avec votre accord, chaque changement annulable." chemin: "/ai" ancre: "ia"}
+    {icone: "cerveau" titre: "Agent autonome" texte: "Une tâche menée seule : il trouve les définitions et les usages, et le code par son sens si vous le souhaitez. Chaque commande avec votre accord, chaque changement annulable." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Débogueur" texte: "lldb-dap, GDB, debugpy : points d'arrêt, pas à pas, valeurs au bout des lignes." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Version de test" texte: "Linux, Windows et macOS, compilée à chaque modification." chemin: "/download" ancre: "essayer"}
     {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en 468 ms, et une limite claire." chemin: "/performance" ancre: "taille"}
@@ -965,7 +965,7 @@ en = {
     {icone: "horloge" titre: "Code Timeline" texte: "The story of each file on one line: Git commits and local saves, compared and restorable." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "eclair" titre: "Neovim, if you want it" texte: "Your Neovim and all its plugins, as smooth as Neovide: scrolling, a trailing cursor, shadows, a remote server, WSL, themes." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensions" texte: "In WebAssembly, isolated, with only the permissions granted; a catalog and a Rust SDK." chemin: "/extensions" ancre: "extensions"}
-    {icone: "cerveau" titre: "Autonomous agent" texte: "A task carried out alone: every command with your approval, every change undoable." chemin: "/ai" ancre: "ia"}
+    {icone: "cerveau" titre: "Autonomous agent" texte: "A task carried out alone: it finds definitions and uses, and code by its meaning if you wish. Every command with your approval, every change undoable." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Debugger" texte: "lldb-dap, GDB, debugpy: breakpoints, stepping, values at the end of lines." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Test build" texte: "Linux, Windows and macOS, built on every change." chemin: "/download" ancre: "essayer"}
     {icone: "eclair" titre: "Huge files" texte: "A million lines in 468 ms, and a clear limit." chemin: "/performance" ancre: "taille"}
@@ -1488,7 +1488,7 @@ es = {
     {icone: "horloge" titre: "Code Timeline" texte: "La historia de cada archivo en una línea: commits de Git y guardados locales, comparados y restaurables." chemin: "/exclusives" ancre: "exclusives"}
     {icone: "eclair" titre: "Neovim, si lo quieres" texte: "Tu Neovim y todos sus plugins, fluido como Neovide: desplazamiento, cursor con estela, sombras, servidor remoto, WSL, temas." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensiones" texte: "En WebAssembly, aisladas, solo con los permisos concedidos; un catálogo y un SDK en Rust." chemin: "/extensions" ancre: "extensions"}
-    {icone: "cerveau" titre: "Agente autónomo" texte: "Una tarea hecha sola: cada comando con tu permiso, cada cambio se puede deshacer." chemin: "/ai" ancre: "ia"}
+    {icone: "cerveau" titre: "Agente autónomo" texte: "Una tarea hecha sola: encuentra las definiciones y los usos, y el código por su sentido si quieres. Cada comando con tu permiso, cada cambio se puede deshacer." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Depurador" texte: "lldb-dap, GDB, debugpy: puntos de interrupción, paso a paso, valores al final de las líneas." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Versión de prueba" texte: "Linux, Windows y macOS, compilada con cada cambio." chemin: "/download" ancre: "essayer"}
     {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en 468 ms, y un límite claro." chemin: "/performance" ancre: "taille"}

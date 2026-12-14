@@ -76,6 +76,15 @@ const NAMES: &[(&str, &[&str])] = &[
         &["find_references", "get_references", "find_usages", "usages"],
     ),
     (
+        "semantic_search",
+        &[
+            "semantic",
+            "search_semantic",
+            "codebase_search",
+            "semantic_code_search",
+        ],
+    ),
+    (
         "edit_file",
         &["edit", "replace", "str_replace", "modify", "patch"],
     ),
@@ -282,6 +291,7 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
         "run" => &[("command", &["cmd", "script"])],
         "search" => &[("query", &["pattern", "text", "q", "regex_pattern"])],
         "symbols" => &[("query", &["name", "symbol", "pattern", "q", "text"])],
+        "semantic_search" => &[("query", &["question", "text", "q", "search"])],
         "definition" | "references" => &[(
             "symbol",
             &["name", "identifier", "query", "word", "text", "q"],

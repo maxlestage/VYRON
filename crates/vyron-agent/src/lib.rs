@@ -10,6 +10,7 @@
 
 pub mod lookup;
 pub mod protocol;
+pub mod semantic;
 pub mod symbols;
 pub mod tools;
 
@@ -63,6 +64,8 @@ pub struct Task {
     pub exclude: Vec<String>,
     /// The language servers of the editor, asked before the index.
     pub lookup: Option<lookup::Lookup>,
+    /// The semantic search, when a model of embeddings is chosen.
+    pub semantic: Option<semantic::Semantic>,
 }
 
 /// An action, for the person.
@@ -80,6 +83,8 @@ pub enum Act {
     Definition(String),
     /// Looks for where a name is used.
     References(String),
+    /// Looks for the code that answers a question, by its meaning.
+    Semantic(String),
     /// Edits a file.
     Edit(String),
     /// Writes a file; whether it is new.
@@ -138,7 +143,7 @@ pub enum Update {
 }
 
 /// What the model is told of its work.
-fn system(task: &Task) -> String {
+fn system(task: &Task, semantic: bool) -> String {
     let os = std::env::consts::OS;
     let shell = if cfg!(windows) { "cmd" } else { "sh" };
     format!(
@@ -155,7 +160,7 @@ Tools:
 - {{"tool":"symbols","query":"parse","path":"src"}}: the functions, types and constants whose name holds query, with their file and line; with the path of a file and no query, every symbol of the file.
 - {{"tool":"definition","symbol":"Parser"}}: where a name is defined, with its first lines. Faster and surer than search to find a function or a type.
 - {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
-- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
+{semantic}- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
 - {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
 - {{"tool":"delete_file","path":"old.txt"}}
 - {{"tool":"run","command":"cargo test"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).
@@ -170,6 +175,11 @@ Rules:
 - When the request is a question, look in the project, then answer with finish.
 - Write your sentences and the summary in {language}."#,
         limit = COMMAND_LIMIT.as_secs(),
+        semantic = if semantic {
+            "- {\"tool\":\"semantic_search\",\"query\":\"where the price of an order is computed\",\"path\":\"src\"}: the pieces of code nearest a question by their meaning, even without its words. For a question about what the code does, when you do not know the names.\n"
+        } else {
+            ""
+        },
         language = task.language,
     )
 }
@@ -269,8 +279,14 @@ pub fn run(
     if let Some(l) = task.lookup.clone() {
         ws.set_lookup(l);
     }
+    let mut task = task;
+    let semantic = task.semantic.take();
+    let searches = semantic.is_some();
+    if let Some(s) = semantic {
+        ws.set_semantic(s);
+    }
     let mut history = vec![
-        Message::new(Role::System, system(&task)),
+        Message::new(Role::System, system(&task, searches)),
         Message::new(Role::User, brief(&task, &ws)),
     ];
     let mut always = false;
@@ -411,6 +427,11 @@ fn act(
             let name = need("symbol")?;
             send(Update::Act(Act::Definition(name.clone())));
             ws.definition(&name, cancel)
+        }
+        "semantic_search" => {
+            let q = need("query")?;
+            send(Update::Act(Act::Semantic(q.clone())));
+            ws.semantic_search(&q, &path, cancel)
         }
         "references" => {
             let name = need("symbol")?;

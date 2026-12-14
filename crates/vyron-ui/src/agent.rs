@@ -107,6 +107,18 @@ impl Workbench {
         let language = t.agent_language.to_owned();
         let budget = self.context_limit();
         let exclude = self.settings.files.exclude.clone();
+        // Search by meaning, with the model of embeddings chosen.
+        let embeddings = self.settings.ai.embeddings.trim();
+        let semantic = (!embeddings.is_empty() && provider.entry.kind != vyron_ai::Kind::Anthropic)
+            .then(|| {
+                let mut model = provider.clone();
+                model.model = embeddings.to_owned();
+                let file = self.paths.as_ref().and_then(|p| {
+                    let folder = p.history.parent()?.join("embeddings");
+                    Some(vyron_agent::semantic::file_for(&folder, &task_root))
+                });
+                vyron_agent::semantic::Semantic::new(model, file)
+            });
         let no_model = fill(
             t.ai_no_model,
             &[&crate::ai::provider_name(provider.entry, t)],
@@ -143,6 +155,7 @@ impl Workbench {
                     budget,
                     exclude,
                     lookup: Some(lookup),
+                    semantic,
                 };
                 vyron_agent::run(task, &stop, &answers, send);
             });

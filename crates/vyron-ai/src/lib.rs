@@ -504,6 +504,78 @@ fn size(bytes: u64) -> String {
     }
 }
 
+/// The vectors of texts, by the model of embeddings of the provider
+/// (`provider.model`): one a text, in their order. Providers that speak
+/// the protocol of OpenAI answer at `embeddings`, Ollama at `api/embed`;
+/// the Messages protocol has none.
+pub fn embed(provider: &Provider, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+    let address = match provider.entry.kind {
+        Kind::OpenAi => url(&provider.endpoint, "embeddings"),
+        Kind::Ollama => url(&provider.endpoint, "api/embed"),
+        Kind::Anthropic => return Err(format!("{} gives no embeddings", provider.entry.name)),
+    };
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    let time = Duration::from_secs(if is_local(&provider.endpoint) {
+        300
+    } else {
+        60
+    });
+    let mut request = agent(&address, time, Some(time))
+        .post(&address)
+        .header("Content-Type", "application/json");
+    for (name, value) in headers(provider) {
+        request = request.header(name, value);
+    }
+    let body = json!({ "model": provider.model, "input": texts });
+    let mut response = request
+        .send(body.to_string())
+        .map_err(|e| unreachable(&address, &e))?;
+    let status = response.status();
+    let text = response
+        .body_mut()
+        .read_to_string()
+        .map_err(|e| e.to_string())?;
+    if !status.is_success() {
+        return Err(format!("{} — {}", status.as_u16(), error_from_body(&text)));
+    }
+    let value: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    if let Some(message) = error_message(&value) {
+        return Err(message);
+    }
+    let vector = |v: &Value| -> Option<Vec<f32>> {
+        v.as_array()?
+            .iter()
+            .map(|x| x.as_f64().map(|f| f as f32))
+            .collect()
+    };
+    let vectors: Option<Vec<Vec<f32>>> = match value.get("embeddings") {
+        // Ollama: in the order of the texts.
+        Some(list) => list.as_array().and_then(|l| l.iter().map(vector).collect()),
+        // OpenAI: each with its index.
+        None => value
+            .get("data")
+            .and_then(Value::as_array)
+            .and_then(|data| {
+                let mut indexed: Vec<(u64, Vec<f32>)> = data
+                    .iter()
+                    .enumerate()
+                    .map(|(i, d)| {
+                        let index = d.get("index").and_then(Value::as_u64).unwrap_or(i as u64);
+                        Some((index, vector(d.get("embedding")?)?))
+                    })
+                    .collect::<Option<_>>()?;
+                indexed.sort_by_key(|(i, _)| *i);
+                Some(indexed.into_iter().map(|(_, v)| v).collect())
+            }),
+    };
+    match vectors {
+        Some(v) if v.len() == texts.len() => Ok(v),
+        _ => Err("the answer holds no embeddings for these texts".into()),
+    }
+}
+
 /// The models a provider offers, read from it; the free ones first.
 pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
     let entry = provider.entry;
@@ -980,5 +1052,42 @@ mod tests {
         let got = run(&p);
         assert!(got.iter().any(|e| matches!(e, Event::Text(_))), "{got:?}");
         assert_eq!(got.last(), Some(&Event::Done));
+    }
+
+    #[test]
+    fn texts_become_vectors_at_openai_and_at_ollama() {
+        let reply = |body: &str| {
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+        };
+        let (address, server) = serve(vec![
+            // Out of order: the index puts them back.
+            reply(r#"{"data":[{"index":1,"embedding":[0,1]},{"index":0,"embedding":[1,0.5]}]}"#),
+            reply(r#"{"embeddings":[[0.25,0.75]]}"#),
+            reply(r#"{"data":[{"index":0,"embedding":[1]}]}"#),
+        ]);
+        let mut provider = Provider::new(find("custom"));
+        provider.endpoint = address.clone();
+        provider.model = "embed-small".into();
+        let texts = vec!["fn total()".to_owned(), "struct Cart".to_owned()];
+        assert_eq!(
+            embed(&provider, &texts).unwrap(),
+            vec![vec![1.0, 0.5], vec![0.0, 1.0]]
+        );
+        let mut ollama = Provider::new(find("ollama"));
+        ollama.endpoint = address.trim_end_matches("/v1").to_owned();
+        ollama.model = "nomic-embed-text".into();
+        assert_eq!(embed(&ollama, &texts[..1]).unwrap(), vec![vec![0.25, 0.75]]);
+        // One vector for two texts: refused.
+        assert!(embed(&provider, &texts).is_err());
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("POST /v1/embeddings "));
+        assert!(requests[0].contains(r#""input":["fn total()","struct Cart"]"#));
+        assert!(requests[0].contains(r#""model":"embed-small""#));
+        assert!(requests[1].starts_with("POST /api/embed "));
+        assert!(embed(&Provider::new(find("anthropic")), &texts).is_err());
+        assert!(embed(&provider, &[]).unwrap().is_empty());
     }
 }

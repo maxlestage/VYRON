@@ -5758,6 +5758,8 @@ pub struct Strings {
     pub agent_definition: &'static str,
     /// The uses of a name looked for: the name.
     pub agent_references: &'static str,
+    /// Code looked for by its meaning: the question.
+    pub agent_semantic: &'static str,
     /// A file edited: the file.
     pub agent_edit: &'static str,
     /// A file made: the file.

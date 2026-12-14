@@ -14,6 +14,7 @@ use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
 
 use crate::lookup::{self, Ask, Lookup, Place};
+use crate::semantic::{self, Semantic};
 use crate::symbols::{self, Symbol};
 
 /// The largest file read, in bytes.
@@ -24,6 +25,10 @@ const READ_LINES: usize = 400;
 const READ_CHARS: usize = 24_000;
 /// The most lines a search gives.
 const SEARCH_HITS: usize = 80;
+/// The pieces a semantic search shows.
+const SEMANTIC_SHOWN: usize = 6;
+/// The lines shown of each piece.
+const SEMANTIC_LINES: usize = 14;
 /// The most symbols a listing gives.
 const SYMBOL_HITS: usize = 80;
 /// The most definitions shown with their lines.
@@ -82,6 +87,8 @@ pub struct Workspace {
     symbols: Option<Vec<Symbol>>,
     /// The language servers of the editor, when it runs some.
     lookup: Option<Lookup>,
+    /// The semantic search, when a model of embeddings is chosen.
+    semantic: Option<Semantic>,
 }
 
 impl Workspace {
@@ -99,7 +106,85 @@ impl Workspace {
             originals: BTreeMap::new(),
             symbols: None,
             lookup: None,
+            semantic: None,
         }
+    }
+
+    /// Searches by meaning too, with this model of embeddings.
+    pub fn set_semantic(&mut self, semantic: Semantic) {
+        self.semantic = Some(semantic);
+    }
+
+    /// The pieces of code nearest a question by their meaning, under
+    /// `path`, with their first lines.
+    pub fn semantic_search(
+        &mut self,
+        query: &str,
+        path: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Err("the question is empty".into());
+        }
+        if self.semantic.is_none() {
+            return Err(
+                "no model of embeddings is chosen: use search, symbols or definition".into(),
+            );
+        }
+        let (_, rel) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
+        let under =
+            |p: &str| rel == "." || rel.is_empty() || p == rel || p.starts_with(&format!("{rel}/"));
+        let files = vyron_filesystem::project::list_files(&self.root, &self.exclude, cancel).0;
+        let mut pieces = Vec::new();
+        let mut left_out = false;
+        for f in files {
+            let r = f.to_string_lossy().replace('\\', "/");
+            if !under(&r) || !semantic::worth(&r) {
+                continue;
+            }
+            if let Some(text) = Self::text_of(&self.root.join(&f)) {
+                pieces.extend(semantic::pieces(&r, &text));
+            }
+            if pieces.len() >= semantic::MOST_PIECES {
+                pieces.truncate(semantic::MOST_PIECES);
+                left_out = true;
+                break;
+            }
+        }
+        if pieces.is_empty() {
+            return Ok("No file of code or text to search there.".into());
+        }
+        let Some(search) = self.semantic.as_mut() else {
+            return Err("no model of embeddings is chosen".into());
+        };
+        let found = search.nearest(query, &pieces, SEMANTIC_SHOWN, cancel)?;
+        let mut out = Vec::new();
+        for (score, i) in found {
+            let p = &pieces[i];
+            let lines = Self::text_of(&self.root.join(&p.path))
+                .map(|t| {
+                    t.lines()
+                        .enumerate()
+                        .skip(p.start - 1)
+                        .take(SEMANTIC_LINES.min(p.end + 1 - p.start))
+                        .map(|(i, l)| format!("{:>5}  {}", i + 1, shorten(l, 200)))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            out.push(format!(
+                "{}:{}-{} (nearness {score:.2})\n{lines}",
+                p.path, p.start, p.end
+            ));
+        }
+        if left_out {
+            out.push(format!(
+                "… (only the first {} pieces of the project were searched: give a path)",
+                semantic::MOST_PIECES
+            ));
+        }
+        Ok(out.join("\n\n"))
     }
 
     /// Asks the language servers of the editor first, the index after.
@@ -1351,6 +1436,122 @@ mod tests {
         let found = ws.symbols("Car", "", &cancel).unwrap();
         assert!(found.starts_with("src/cart.rs:2:"), "{found}");
         drop(ws);
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A model of embeddings that knows two meanings: money, and people.
+    fn embeddings() -> (String, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = format!("http://{}/v1", listener.local_addr().unwrap());
+        let done = Arc::new(AtomicBool::new(false));
+        let stop = done.clone();
+        let server = std::thread::spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
+                stream.set_nonblocking(false).unwrap();
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                let body = loop {
+                    let n = stream.read(&mut buf).unwrap();
+                    got.extend_from_slice(&buf[..n]);
+                    let text = String::from_utf8_lossy(&got).to_string();
+                    if let Some(end) = text.find("\r\n\r\n") {
+                        let length = text[..end]
+                            .lines()
+                            .find_map(|l| {
+                                l.to_ascii_lowercase()
+                                    .strip_prefix("content-length:")
+                                    .map(|v| v.trim().parse::<usize>().unwrap())
+                            })
+                            .unwrap_or(0);
+                        if got.len() >= end + 4 + length {
+                            break text[end + 4..].to_owned();
+                        }
+                    }
+                };
+                let asked: serde_json::Value = serde_json::from_str(&body).unwrap();
+                let data: Vec<serde_json::Value> = asked["input"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .map(|(i, text)| {
+                        let text = text.as_str().unwrap().to_lowercase();
+                        let has = |words: &[&str]| {
+                            if words.iter().any(|w| text.contains(w)) {
+                                1.0
+                            } else {
+                                0.0
+                            }
+                        };
+                        let money = has(&["cents", "price", "total", "cost"]);
+                        let people = has(&["login", "user", "password"]);
+                        serde_json::json!({"index": i, "embedding": [money, people, 0.1]})
+                    })
+                    .collect();
+                let reply = serde_json::json!({ "data": data }).to_string();
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        (address, done, server)
+    }
+
+    #[test]
+    fn a_question_finds_code_by_its_meaning_and_known_pieces_are_not_sent_again() {
+        let (dir, mut ws) = project();
+        std::fs::write(
+            dir.join("src/cart.rs"),
+            "pub struct Cart {\n    items: Vec<Item>,\n}\n\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        self.items.iter().map(|i| i.cents).sum()\n    }\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("src/auth.rs"),
+            "pub fn login(user: &str, password: &str) -> bool {\n    !user.is_empty() && password.len() > 8\n}\n",
+        )
+        .unwrap();
+        let cancel = AtomicBool::new(false);
+        // Without a model: no search by meaning, and the words are not there.
+        assert!(ws.semantic_search("price", "", &cancel).is_err());
+        let found = ws.search("price", "", false, &cancel).unwrap();
+        assert!(!found.contains("cart.rs"), "{found}");
+        let (address, done, server) = embeddings();
+        let mut provider = vyron_ai::Provider::new(vyron_ai::find("custom"));
+        provider.endpoint = address;
+        provider.model = "embed-small".into();
+        let cache = dir.join("vectors.json");
+        ws.set_semantic(Semantic::new(provider.clone(), Some(cache.clone())));
+        let found = ws
+            .semantic_search("how is the price of the basket computed", "", &cancel)
+            .unwrap();
+        assert!(found.starts_with("src/cart.rs:1-9 (nearness "), "{found}");
+        assert!(
+            found.contains("    7          self.items.iter().map(|i| i.cents).sum()"),
+            "{found}"
+        );
+        let first = ws.semantic.as_ref().unwrap().sent;
+        assert!(first >= 2, "{first}");
+        let found = ws
+            .semantic_search("which user may come in", "src", &cancel)
+            .unwrap();
+        assert!(found.starts_with("src/auth.rs:1-3 "), "{found}");
+        // The pieces are known: only the questions went to the model.
+        assert_eq!(ws.semantic.as_ref().unwrap().sent, first);
+        // Kept on disk: another session sends nothing again.
+        ws.set_semantic(Semantic::new(provider, Some(cache)));
+        ws.semantic_search("price", "", &cancel).unwrap();
+        assert_eq!(ws.semantic.as_ref().unwrap().sent, 0);
+        assert!(ws.semantic_search("  ", "", &cancel).is_err());
+        done.store(true, Ordering::Relaxed);
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }

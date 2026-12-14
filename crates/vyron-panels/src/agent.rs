@@ -153,6 +153,7 @@ pub fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
         Act::Symbols(q) => (icons::OUTLINE, fill(t.agent_symbols, &[q])),
         Act::Definition(n) => (icons::OUTLINE, fill(t.agent_definition, &[n])),
         Act::References(n) => (icons::SEARCH, fill(t.agent_references, &[n])),
+        Act::Semantic(q) => (icons::SEARCH, fill(t.agent_semantic, &[q])),
         Act::Edit(p) => (icons::EDIT, fill(t.agent_edit, &[p])),
         Act::Write(p, true) => (icons::NEW_FILE, fill(t.agent_create, &[p])),
         Act::Write(p, false) => (icons::EDIT, fill(t.agent_write, &[p])),
