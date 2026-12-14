@@ -9,10 +9,13 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range as Span;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_filesystem::project::Job;
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Location, Position, Range, Severity};
 
@@ -32,6 +35,142 @@ pub(crate) struct LinkCheck {
     owned: HashSet<PathBuf>,
     /// The fixes offered for the link at the caret, in the palette.
     fixes: Vec<Fix>,
+    /// The Markdown files of the project being brought up to date after
+    /// a rename, on threads of their own.
+    following: Vec<Following>,
+}
+
+/// The links of the files on the disk following a file renamed or moved.
+struct Following {
+    job: Job<OnDisk>,
+    /// The files looked at so far.
+    looked: Arc<AtomicUsize>,
+    /// What the open documents had changed already: links, documents.
+    open: (usize, usize),
+}
+
+/// What the files on the disk changed.
+#[derive(Default)]
+struct OnDisk {
+    /// The links changed.
+    links: usize,
+    /// The files written.
+    files: usize,
+    /// The files that could not be written, and why.
+    failed: Vec<String>,
+}
+
+/// Past this, the project is not looked at further for Markdown files.
+const MOST_LOOKED: usize = 500_000;
+
+impl LinkCheck {
+    /// Whether the links of files on the disk are being brought up to date.
+    pub(crate) fn following(&self) -> bool {
+        !self.following.is_empty()
+    }
+
+    /// The files looked at so far by the updates running.
+    pub(crate) fn looked(&self) -> usize {
+        self.following
+            .iter()
+            .map(|f| f.looked.load(Ordering::Relaxed))
+            .sum()
+    }
+}
+
+/// Every Markdown file of `base`, but in the folders of `skip` and those
+/// hidden, of builds or of packages; counted in `looked`, stopped by
+/// `cancel`.
+fn all_markdown_files(
+    base: &Path,
+    skip: &[PathBuf],
+    looked: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut queue = std::collections::VecDeque::from([base.to_path_buf()]);
+    while let Some(dir) = queue.pop_front() {
+        if cancel.load(Ordering::Relaxed) || looked.load(Ordering::Relaxed) >= MOST_LOOKED {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') || name == "target" || name == "node_modules" {
+                continue;
+            }
+            let path = entry.path();
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                if !skip.contains(&path) {
+                    queue.push_back(path);
+                }
+                continue;
+            }
+            looked.fetch_add(1, Ordering::Relaxed);
+            let lower = name.to_lowercase();
+            if lower.ends_with(".md") || lower.ends_with(".markdown") {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
+/// Brings the links of the Markdown files of `scope` on the disk up to
+/// date after `from` became `to`, but those of `open` (their documents
+/// are, in the editor).
+fn follow_on_disk(
+    scope: &Path,
+    open: &HashSet<PathBuf>,
+    (from, to): (&Path, &Path),
+    looked: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> OnDisk {
+    const MOST: u64 = 2_000_000;
+    // The folders Git leaves out whole: built, downloaded, not written.
+    let skip = vyron_git::Repo::discover(scope)
+        .map(|r| r.ignored_folders(scope))
+        .unwrap_or_default();
+    let mut done = OnDisk::default();
+    for file in all_markdown_files(scope, &skip, looked, cancel) {
+        if cancel.load(Ordering::Relaxed) {
+            break;
+        }
+        if open.contains(&file) {
+            continue;
+        }
+        // Where it was before: elsewhere if it moved with the rest.
+        let before = vyron_filesystem::ops::moved(&file, to, from).unwrap_or(file.clone());
+        let (Some(old_dir), Some(new_dir)) = (before.parent(), file.parent()) else {
+            continue;
+        };
+        let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MOST);
+        let Some(text) = small.then(|| std::fs::read_to_string(&file).ok()).flatten() else {
+            continue;
+        };
+        let edits = follow_move(&text, old_dir, new_dir, from, to);
+        if edits.is_empty() {
+            continue;
+        }
+        let mut chars: Vec<char> = text.chars().collect();
+        for (range, new) in edits.iter().rev() {
+            chars.splice(range.clone(), new.chars());
+        }
+        let new: String = chars.into_iter().collect();
+        match std::fs::write(&file, new) {
+            Ok(()) => {
+                done.links += edits.len();
+                done.files += 1;
+            }
+            Err(e) => done.failed.push(format!("{}: {e}", file.display())),
+        }
+    }
+    done
 }
 
 /// The actions of the palette are those of this, not of a server.
@@ -1162,6 +1301,7 @@ impl Workbench {
     /// checked for a while, and puts their problems; takes back those of
     /// the files closed, or that a server took. At each frame.
     pub(crate) fn markdown_links_poll(&mut self) {
+        self.markdown_links_followed();
         let t = self.strings();
         let now = Instant::now();
         let mut open: HashSet<PathBuf> = HashSet::new();
@@ -1217,64 +1357,67 @@ impl Workbench {
 
     /// `from` was renamed or moved to `to`: the links of the Markdown files
     /// of the project that led to it lead there again, and those of a
-    /// Markdown file that moved still lead where they did.
+    /// Markdown file that moved still lead where they did. The open
+    /// documents at once; the files on the disk on a thread of their own,
+    /// the whole project being looked at.
     pub(crate) fn markdown_links_follow(&mut self, from: &Path, to: &Path) {
-        const MOST: u64 = 2_000_000;
         let Some(scope) = self.root().or_else(|| to.parent().map(Path::to_path_buf)) else {
             return;
         };
-        let mut files = markdown_files(&scope);
-        for d in &self.docs {
-            if let Some(p) = &d.path
-                && d.language == Language::Markdown
-                && !files.contains(p)
-            {
-                files.push(p.clone());
+        let mut open = HashSet::new();
+        let (mut links, mut files) = (0, 0);
+        for doc in &mut self.docs {
+            let Some(file) = doc.path.clone() else {
+                continue;
+            };
+            if doc.language != Language::Markdown {
+                continue;
             }
-        }
-        let mut changes = 0;
-        let mut changed = 0;
-        for file in files {
-            // Where it was before: elsewhere if it moved with the rest.
+            open.insert(file.clone());
             let before = vyron_filesystem::ops::moved(&file, to, from).unwrap_or(file.clone());
             let (Some(old_dir), Some(new_dir)) = (before.parent(), file.parent()) else {
                 continue;
             };
-            let open = self.docs.iter().position(|d| d.is_file(&file));
-            let text = match open {
-                Some(i) => self.docs[i].buffer.text(),
-                None => {
-                    let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MOST);
-                    match small.then(|| std::fs::read_to_string(&file).ok()).flatten() {
-                        Some(text) => text,
-                        None => continue,
-                    }
-                }
-            };
-            let edits = follow_move(&text, old_dir, new_dir, from, to);
+            let edits = follow_move(&doc.buffer.text(), old_dir, new_dir, from, to);
             if edits.is_empty() {
                 continue;
             }
-            changes += edits.len();
-            changed += 1;
-            match open {
-                Some(i) => self.docs[i].buffer.apply_edits(&edits),
-                None => {
-                    let mut chars: Vec<char> = text.chars().collect();
-                    for (range, new) in edits.iter().rev() {
-                        chars.splice(range.clone(), new.chars());
-                    }
-                    let new: String = chars.into_iter().collect();
-                    if let Err(e) = std::fs::write(&file, new) {
-                        self.say(Level::Error, format!("{}: {e}", file.display()));
-                    }
-                }
-            }
+            links += edits.len();
+            files += 1;
+            doc.buffer.apply_edits(&edits);
         }
-        if changes > 0 {
-            self.md_links.checked.clear();
-            let t = self.strings();
-            self.say(Level::Info, fill(t.md_links_moved, &[&changes, &changed]));
+        let looked = Arc::new(AtomicUsize::new(0));
+        let count = looked.clone();
+        let (from, to) = (from.to_path_buf(), to.to_path_buf());
+        let job = Job::start(
+            move |cancel| follow_on_disk(&scope, &open, (&from, &to), &count, cancel),
+            self.waker(),
+        );
+        self.md_links.following.push(Following {
+            job,
+            looked,
+            open: (links, files),
+        });
+    }
+
+    /// Says what the updates of the links that are over changed.
+    pub(crate) fn markdown_links_followed(&mut self) {
+        let mut i = 0;
+        while i < self.md_links.following.len() {
+            let Some(done) = self.md_links.following[i].job.answer() else {
+                i += 1;
+                continue;
+            };
+            let f = self.md_links.following.remove(i);
+            let (links, files) = (f.open.0 + done.links, f.open.1 + done.files);
+            for e in done.failed {
+                self.say(Level::Error, e);
+            }
+            if links > 0 {
+                self.md_links.checked.clear();
+                let t = self.strings();
+                self.say(Level::Info, fill(t.md_links_moved, &[&links, &files]));
+            }
         }
     }
 
@@ -1475,6 +1618,67 @@ mod tests {
         assert_eq!(all[4], [Fix::Create(dir.join("loin/rien.md"))]);
         assert_eq!(distance("plan", "pln"), 1);
         assert_eq!(distance("écrire", "ecrire"), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn every_markdown_file_of_a_large_project_follows_a_rename() {
+        let dir = std::env::temp_dir().join(format!("vyron-md-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        std::fs::write(dir.join("docs/guide.md"), "# Guide\n").unwrap();
+        // Many files besides: before, only the first 4 000 were looked at.
+        for d in 0..20 {
+            let sub = dir.join(format!("src/m{d:02}"));
+            std::fs::create_dir_all(&sub).unwrap();
+            for f in 0..300 {
+                std::fs::write(sub.join(format!("f{f}.rs")), "").unwrap();
+            }
+            std::fs::write(sub.join("lien.md"), "[guide](../../docs/guide.md)\n").unwrap();
+        }
+        // Left out: hidden, built, ignored by Git, and open in the editor.
+        for skipped in [".cache", "target", "out"] {
+            std::fs::create_dir_all(dir.join(skipped)).unwrap();
+            std::fs::write(dir.join(skipped).join("x.md"), "[g](../docs/guide.md)\n").unwrap();
+        }
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        git(&["init", "-q"]);
+        std::fs::write(dir.join(".gitignore"), "out/\n").unwrap();
+        std::fs::write(dir.join("ouvert.md"), "[g](docs/guide.md)\n").unwrap();
+        let open = HashSet::from([dir.join("ouvert.md")]);
+
+        let from = dir.join("docs/guide.md");
+        let to = dir.join("docs/manuel.md");
+        std::fs::rename(&from, &to).unwrap();
+        let looked = AtomicUsize::new(0);
+        let done = follow_on_disk(&dir, &open, (&from, &to), &looked, &AtomicBool::new(false));
+        assert_eq!((done.links, done.files), (20, 20));
+        assert!(done.failed.is_empty());
+        assert!(looked.load(Ordering::Relaxed) > 6_000);
+        for d in 0..20 {
+            let text = std::fs::read_to_string(dir.join(format!("src/m{d:02}/lien.md"))).unwrap();
+            assert_eq!(text, "[guide](../../docs/manuel.md)\n");
+        }
+        for skipped in [".cache", "target", "out"] {
+            let text = std::fs::read_to_string(dir.join(skipped).join("x.md")).unwrap();
+            assert_eq!(text, "[g](../docs/guide.md)\n", "{skipped} is left out");
+        }
+        let text = std::fs::read_to_string(dir.join("ouvert.md")).unwrap();
+        assert_eq!(
+            text, "[g](docs/guide.md)\n",
+            "its document is changed instead"
+        );
+
+        // Stopped: nothing more is looked at.
+        let looked = AtomicUsize::new(0);
+        let none = all_markdown_files(&dir, &[], &looked, &AtomicBool::new(true));
+        assert!(none.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -1481,6 +1481,16 @@ enum TreeAction {
 
 /// The copies and trashings running, with a way to stop a copy.
 fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    if wb.md_links.following() {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            let text = fill(t.md_links_following, &[&wb.md_links.looked()]);
+            ui.label(RichText::new(text).color(colors.text_muted));
+        });
+        // The number of files looked at moves.
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(100));
+    }
     for job in &wb.file_jobs {
         ui.horizontal(|ui| {
             ui.spinner();

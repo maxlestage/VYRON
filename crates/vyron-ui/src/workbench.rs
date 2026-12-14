@@ -773,6 +773,7 @@ impl Workbench {
             || self.lsp.renaming_file()
             || !self.file_jobs.is_empty()
             || self.workspaces.working()
+            || self.md_links.following()
     }
 
     /// Files being read or written by the files thread.

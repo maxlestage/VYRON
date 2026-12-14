@@ -223,10 +223,18 @@ fn mirror(
         _ => return,
     }
     if let Some(text) = documents.get(&uri) {
-        let _ = std::fs::write("fake-lsp-mirror.txt", text);
-        let _ = std::fs::write(
+        // Whole files, the count first: once the copy is seen, the count
+        // of the changes that made it is there too, never half written.
+        let whole = |name: &str, text: &str| {
+            let part = format!("{name}.part");
+            if std::fs::write(&part, text).is_ok() {
+                let _ = std::fs::rename(&part, name);
+            }
+        };
+        whole(
             "fake-lsp-changes.txt",
-            format!("{} {}", changes.0, changes.1),
+            &format!("{} {}", changes.0, changes.1),
         );
+        whole("fake-lsp-mirror.txt", text);
     }
 }
