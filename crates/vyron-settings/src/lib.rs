@@ -18,9 +18,9 @@ pub mod theme;
 
 pub use keys::Keys;
 pub use settings::{
-    AI_LEVELS, AiSettings, Appearance, AutoSave, ComfortSettings, CursorStyle, EditorSettings,
-    ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded, NeovimSettings, Paths,
-    Settings, TerminalSettings,
+    AI_LEVELS, AiSettings, Appearance, AutoSave, ClipboardWrite, ComfortSettings, CursorStyle,
+    EditorSettings, ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded,
+    NeovimSettings, Paths, Settings, TerminalSettings,
 };
 pub use state::{ClosedFile, OpenFile, OpenSplit, OpenTerminal, Session, State};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};

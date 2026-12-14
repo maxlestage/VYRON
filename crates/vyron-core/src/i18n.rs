@@ -610,6 +610,20 @@ pub struct Strings {
     pub l_term_args: &'static str,
     /// Description of the arguments of the shell.
     pub d_term_args: &'static str,
+    /// Setting: whether programs of the terminal may write to the clipboard.
+    pub l_term_clipboard: &'static str,
+    /// Its description.
+    pub d_term_clipboard: &'static str,
+    /// Its choices: ask, always, never.
+    pub term_clipboard_modes: [&'static str; 3],
+    /// A program asks to copy: the terminal, the length, the start of the text.
+    pub term_clipboard_ask: &'static str,
+    /// Button: copies this once.
+    pub term_clipboard_allow: &'static str,
+    /// Button: copies, and does not ask again.
+    pub term_clipboard_always: &'static str,
+    /// Button: does not copy.
+    pub term_clipboard_deny: &'static str,
     /// Button: empties the screen.
     pub term_clear: &'static str,
     /// Button: shows the help of the terminal.
@@ -6571,6 +6585,13 @@ pub static FR: Strings = Strings {
     d_term_shell: "Le shell des nouveaux terminaux : un programme ou son chemin (zsh, /usr/bin/fish, pwsh.exe). Vide : celui du système. Le menu à côté du + du terminal en ouvre un avec un autre shell. Un projet ne peut pas le changer.",
     l_term_args: "Arguments du shell",
     d_term_args: "Ajoutés au lancement du shell, séparés par des espaces : -l pour un shell de connexion, par exemple.",
+    l_term_clipboard: "Presse-papiers depuis le terminal",
+    d_term_clipboard: "Un programme du terminal peut demander à écrire dans le presse-papiers (séquence OSC 52) et remplacer ce que vous aviez copié. « Demander » vous montre ce qu'il veut copier.",
+    term_clipboard_modes: ["Demander", "Toujours", "Jamais"],
+    term_clipboard_ask: "« {} » veut copier {} caractères dans le presse-papiers : {}",
+    term_clipboard_allow: "Autoriser",
+    term_clipboard_always: "Toujours autoriser",
+    term_clipboard_deny: "Refuser",
     term_clear: "Effacer l'écran et l'historique",
     term_help_button: "Comment utiliser le terminal",
     term_help_title: "Le terminal en bref",
@@ -9954,6 +9975,13 @@ Expand Selection takes it one step out at each press: the word, the string, the 
     d_term_shell: "The shell of new terminals: a program or its path (zsh, /usr/bin/fish, pwsh.exe). Empty: the system's. The menu beside the + of the terminal opens one with another shell. A project cannot change it.",
     l_term_args: "Shell Arguments",
     d_term_args: "Added when the shell starts, separated by spaces: -l for a login shell, for instance.",
+    l_term_clipboard: "Clipboard From the Terminal",
+    d_term_clipboard: "A program of the terminal can ask to write to the clipboard (the OSC 52 sequence) and replace what you had copied. “Ask” shows you what it wants to copy.",
+    term_clipboard_modes: ["Ask", "Always", "Never"],
+    term_clipboard_ask: "“{}” wants to copy {} characters to the clipboard: {}",
+    term_clipboard_allow: "Allow",
+    term_clipboard_always: "Always allow",
+    term_clipboard_deny: "Deny",
     term_clear: "Clear the screen and the history",
     term_help_button: "How to use the terminal",
     term_help_title: "The terminal in short",
@@ -13337,6 +13365,13 @@ Expandir la selección la amplía un paso en cada pulsación: la palabra, la cad
     d_term_shell: "El shell de los nuevos terminales: un programa o su ruta (zsh, /usr/bin/fish, pwsh.exe). Vacío: el del sistema. El menú junto al + del terminal abre uno con otro shell. Un proyecto no puede cambiarlo.",
     l_term_args: "Argumentos del shell",
     d_term_args: "Añadidos al arrancar el shell, separados por espacios: -l para un shell de inicio de sesión, por ejemplo.",
+    l_term_clipboard: "Portapapeles desde el terminal",
+    d_term_clipboard: "Un programa del terminal puede pedir escribir en el portapapeles (secuencia OSC 52) y reemplazar lo que habías copiado. «Preguntar» te muestra lo que quiere copiar.",
+    term_clipboard_modes: ["Preguntar", "Siempre", "Nunca"],
+    term_clipboard_ask: "«{}» quiere copiar {} caracteres al portapapeles: {}",
+    term_clipboard_allow: "Permitir",
+    term_clipboard_always: "Permitir siempre",
+    term_clipboard_deny: "Rechazar",
     term_clear: "Borrar la pantalla y el historial",
     term_help_button: "Cómo usar el terminal",
     term_help_title: "El terminal en breve",

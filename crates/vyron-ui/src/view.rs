@@ -6632,6 +6632,35 @@ fn settings_rows(
             ui.data_mut(|m| m.insert_temp(id, text));
         },
     );
+    rows.row(
+        ui,
+        C::Terminal,
+        t.l_term_clipboard,
+        t.d_term_clipboard,
+        "terminal.clipboard_write",
+        |ui| {
+            use vyron_settings::ClipboardWrite;
+            let modes = [
+                ClipboardWrite::Ask,
+                ClipboardWrite::Always,
+                ClipboardWrite::Never,
+            ];
+            let name = |m: ClipboardWrite| {
+                t.term_clipboard_modes[modes.iter().position(|x| *x == m).unwrap_or(0)]
+            };
+            named(
+                egui::ComboBox::from_id_salt("vyron-terminal-clipboard")
+                    .selected_text(name(d.terminal.clipboard_write))
+                    .show_ui(ui, |ui| {
+                        for m in modes {
+                            ui.selectable_value(&mut d.terminal.clipboard_write, m, name(m));
+                        }
+                    })
+                    .response,
+                t.l_term_clipboard,
+            );
+        },
+    );
     // Comfort.
     rows.row(
         ui,

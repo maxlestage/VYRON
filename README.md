@@ -220,7 +220,8 @@ VYRON is its own editor: it needs no other program and imports nothing from one.
 - **Your shell, or another**: the arrow beside `+` lists the shells installed (bash, zsh, fish, Nushell, PowerShell, Command Prompt, Git Bash, WSL…) and opens a terminal with the one chosen; *Default Shell*, in the same menu or the preferences (Terminal, `terminal.shell` and `terminal.args`), sets the one of new terminals.
 - **Found again**: at the next launch, each folder gets back its terminals — their names, folders and shells, the one shown and the split — with a new shell started in each as it is shown (the terminals of tasks are not kept). *Pick up where you left off*, in the preferences, turns it off with the rest.
 - **A right click** in the terminal: copy, paste, select all, find, *Open Terminal Output in Editor* (the whole text, history included, in a new tab, to search, edit or save it), clear, a new terminal, split, close.
-- *Run Selection in Terminal* sends the lines chosen in the editor. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
+- *Run Selection in Terminal* sends the lines chosen in the editor; sent to a terminal whose shell has ended, they run in a new one. When the shell ends, `Enter` starts a new one. The `?` button sums all of it up.
+- **The clipboard stays yours**: a program that wants to write to it (OSC 52, as tmux or vim over SSH do) asks first, with what it would copy: *Allow*, *Always allow* or *Deny*. The preferences (Terminal, `terminal.clipboard_write`) set ask, always or never.
 
 ### Tasks
 

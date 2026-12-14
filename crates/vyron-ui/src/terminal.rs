@@ -154,6 +154,9 @@ pub(crate) struct TerminalState {
     pub split: Option<usize>,
     /// The tab that had the keyboard at the last frame.
     shown: usize,
+    /// What a program asked to copy, waiting for an answer: the name of
+    /// its terminal, and the text.
+    pub clipboard_ask: Option<(String, String)>,
 }
 
 impl TerminalState {
@@ -577,14 +580,63 @@ impl Workbench {
     pub(crate) fn terminal_run(&mut self, text: String) {
         self.show_terminal();
         let t = &mut self.terminal;
-        if let Some(tab) = t.tabs.get_mut(t.active) {
-            match &tab.session {
-                Some(s) if s.exited().is_none() => {
-                    s.paste(&text);
-                    s.write(b"\r".to_vec());
-                }
-                _ => tab.pending.push(text),
+        let Some(tab) = t.tabs.get_mut(t.active) else {
+            return;
+        };
+        match &tab.session {
+            Some(s) if s.exited().is_none() => {
+                s.paste(&text);
+                s.write(b"\r".to_vec());
             }
+            // Its shell ended: a new one runs it, now. Kept for this one, it
+            // would run whenever the shell is started again, long after.
+            Some(_) => {
+                let folder = tab.directory.clone();
+                self.terminal_open(folder);
+                let t = &mut self.terminal;
+                t.tabs[t.active].pending.push(text);
+            }
+            None => tab.pending.push(text),
+        }
+    }
+
+    /// What a program of the terminal asked to copy, as the settings say:
+    /// copied, asked about, or left.
+    fn terminal_copy_asked(&mut self, ctx: &egui::Context, terminal: String, text: String) {
+        use vyron_settings::ClipboardWrite;
+        match self.settings.terminal.clipboard_write {
+            ClipboardWrite::Always => self.terminal_copy(ctx, text),
+            ClipboardWrite::Ask => {
+                self.terminal.clipboard_ask = Some((terminal, text));
+                ctx.request_repaint();
+            }
+            ClipboardWrite::Never => {}
+        }
+    }
+
+    /// Puts what a program of the terminal copied in the clipboard.
+    fn terminal_copy(&mut self, ctx: &egui::Context, text: String) {
+        self.clipboard.push(&text);
+        ctx.copy_text(text);
+    }
+
+    /// The answer to a program that asked to copy: once, always, or not.
+    pub(crate) fn terminal_clipboard_answer(
+        &mut self,
+        ctx: &egui::Context,
+        copy: bool,
+        always: bool,
+    ) {
+        let Some((_, text)) = self.terminal.clipboard_ask.take() else {
+            return;
+        };
+        if always {
+            self.change_settings(|s| {
+                s.terminal.clipboard_write = vyron_settings::ClipboardWrite::Always;
+            });
+        }
+        if copy {
+            self.terminal_copy(ctx, text);
         }
     }
 
@@ -594,7 +646,9 @@ impl Workbench {
         let palette = ansi_colors(&Palette::of(self.theme()), dark);
         let now = ctx.input(|i| i.time);
         let mut said = Vec::new();
+        let mut copies = Vec::new();
         for tab in &mut self.terminal.tabs {
+            let name = tab.name();
             let Some(session) = &mut tab.session else {
                 continue;
             };
@@ -602,7 +656,7 @@ impl Workbench {
                 match notice {
                     Notice::Title(title) => tab.title = Some(title),
                     Notice::ResetTitle => tab.title = None,
-                    Notice::Copy(text) => ctx.copy_text(text),
+                    Notice::Copy(text) => copies.push((name.clone(), text)),
                     Notice::Bell => {
                         tab.bell = now;
                         ctx.request_repaint_after(std::time::Duration::from_millis(400));
@@ -619,6 +673,9 @@ impl Workbench {
         }
         if !said.is_empty() {
             ctx.request_repaint();
+        }
+        for (terminal, text) in copies {
+            self.terminal_copy_asked(ctx, terminal, text);
         }
     }
 }
@@ -929,6 +986,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     if wb.terminal.help {
         help_card(wb, ui, t, colors);
     }
+    clipboard_ask(wb, ui, t, colors);
     let size = wb.settings.appearance.editor_font_size;
     let font = FontId::monospace(size);
     let italic = FontId::new(size, FontFamily::Name(MONO_ITALIC_FAMILY.into()));
@@ -1015,6 +1073,8 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
         if let Some(tab) = t.tabs.get_mut(t.active) {
             tab.session = None;
             tab.title = None;
+            // What was sent to the shell that ended is not run by the new one.
+            tab.pending.clear();
         }
         ui.ctx().request_repaint();
         return;
@@ -2057,6 +2117,49 @@ fn draw(
 }
 
 /// The search bar, at the top right of the terminal.
+/// A program asked to copy: what, and the answers.
+fn clipboard_ask(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+    let Some((terminal, text)) = &wb.terminal.clipboard_ask else {
+        return;
+    };
+    // The start of it, on one line: enough to know what it is.
+    let mut start: String = text.chars().take(60).collect();
+    if text.chars().count() > 60 {
+        start.push('…');
+    }
+    let start = format!("“{}”", start.replace(['\n', '\r', '\t'], " "));
+    let said = fill(
+        t.term_clipboard_ask,
+        &[terminal, &text.chars().count(), &start],
+    );
+    let mut answer = None;
+    Frame::new()
+        .fill(mix(colors.surface, colors.warning, 0.14))
+        .corner_radius(8)
+        .inner_margin(Margin::symmetric(10, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            // The text on its own lines, the answers under it.
+            ui.add(egui::Label::new(RichText::new(said).color(colors.text)).wrap());
+            ui.horizontal(|ui| {
+                if ui.button(t.term_clipboard_allow).clicked() {
+                    answer = Some((true, false));
+                }
+                if ui.button(t.term_clipboard_always).clicked() {
+                    answer = Some((true, true));
+                }
+                if ui.button(t.term_clipboard_deny).clicked() {
+                    answer = Some((false, false));
+                }
+            });
+        });
+    ui.add_space(4.0);
+    if let Some((copy, always)) = answer {
+        let ctx = ui.ctx().clone();
+        wb.terminal_clipboard_answer(&ctx, copy, always);
+    }
+}
+
 fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &Palette) {
     let Some(mut find) = wb.terminal.find.take() else {
         return;
@@ -2214,3 +2317,94 @@ fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &P
 const ARROW_UP: &str = "\u{EAA1}";
 const ARROW_DOWN: &str = "\u{EA9A}";
 const CASE: &str = "\u{EAB1}";
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A terminal running `script` with `sh`, shown.
+    fn running(wb: &mut Workbench, script: &str) {
+        let start = Start {
+            directory: None,
+            shell: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
+            history: 100,
+        };
+        let size = Size {
+            columns: 40,
+            lines: 5,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut tab = Tab::new(None);
+        tab.label = Some("serveur".into());
+        tab.session = Some(Session::start(&start, size, || {}).unwrap());
+        wb.terminal.tabs.push(tab);
+        wb.terminal.active = wb.terminal.tabs.len() - 1;
+    }
+
+    /// Reads what the shells report until `done`, ten seconds at most.
+    fn until(wb: &mut Workbench, ctx: &egui::Context, done: impl Fn(&Workbench) -> bool) {
+        let start = std::time::Instant::now();
+        while !done(wb) && start.elapsed().as_secs() < 10 {
+            wb.terminal_poll(ctx);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(done(wb), "in time");
+    }
+
+    // "nora@example.com", written to the clipboard with OSC 52.
+    const COPY: &str = "printf '\\033]52;c;bm9yYUBleGFtcGxlLmNvbQ==\\007'; sleep 1";
+
+    #[test]
+    fn a_program_asks_before_it_writes_to_the_clipboard() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let ctx = egui::Context::default();
+        let copied = |wb: &Workbench| wb.clipboard.items().next().cloned();
+
+        // Asked by default, with what it would copy; nothing copied yet.
+        running(&mut wb, COPY);
+        until(&mut wb, &ctx, |wb| wb.terminal.clipboard_ask.is_some());
+        let asked = wb.terminal.clipboard_ask.clone();
+        assert_eq!(asked, Some(("serveur".into(), "nora@example.com".into())));
+        assert_eq!(copied(&wb), None);
+        wb.terminal_clipboard_answer(&ctx, false, false);
+        assert_eq!(copied(&wb), None, "denied");
+        running(&mut wb, COPY);
+        until(&mut wb, &ctx, |wb| wb.terminal.clipboard_ask.is_some());
+        wb.terminal_clipboard_answer(&ctx, true, false);
+        assert_eq!(copied(&wb).as_deref(), Some("nora@example.com"));
+        assert!(wb.terminal.clipboard_ask.is_none());
+
+        // Never: left, and not asked.
+        wb.clipboard = Default::default();
+        wb.change_settings(|s| s.terminal.clipboard_write = vyron_settings::ClipboardWrite::Never);
+        running(&mut wb, COPY);
+        let start = std::time::Instant::now();
+        while start.elapsed().as_millis() < 600 {
+            wb.terminal_poll(&ctx);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(wb.terminal.clipboard_ask.is_none());
+        assert_eq!(copied(&wb), None);
+
+        // Always: copied without asking.
+        wb.change_settings(|s| s.terminal.clipboard_write = vyron_settings::ClipboardWrite::Always);
+        running(&mut wb, COPY);
+        until(&mut wb, &ctx, |wb| copied(wb).is_some());
+        assert!(wb.terminal.clipboard_ask.is_none());
+    }
+
+    #[test]
+    fn a_command_sent_to_an_ended_terminal_runs_in_a_new_one() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let ctx = egui::Context::default();
+        running(&mut wb, "exit 3");
+        until(&mut wb, &ctx, |wb| wb.terminal.tabs[0].exited().is_some());
+        wb.terminal_run("echo Nora".into());
+        // Not kept for the ended one, to be run when it starts again.
+        assert!(wb.terminal.tabs[0].pending.is_empty());
+        assert_eq!(wb.terminal.tabs.len(), 2);
+        assert_eq!(wb.terminal.active, 1);
+        assert_eq!(wb.terminal.tabs[1].pending, ["echo Nora"]);
+    }
+}

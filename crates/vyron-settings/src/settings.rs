@@ -559,6 +559,20 @@ impl Default for ExplorerSettings {
     }
 }
 
+/// Whether a program of the terminal may write to the clipboard (the
+/// OSC 52 sequence): it could replace what was copied without a word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClipboardWrite {
+    /// Asked each time, with what it would copy.
+    #[default]
+    Ask,
+    /// Always, without asking.
+    Always,
+    /// Never.
+    Never,
+}
+
 /// The terminal.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -568,6 +582,8 @@ pub struct TerminalSettings {
     pub shell: String,
     /// The arguments it is started with, such as `-l`.
     pub args: Vec<String>,
+    /// Whether its programs may write to the clipboard.
+    pub clipboard_write: ClipboardWrite,
 }
 
 /// Every setting of VYRON.
