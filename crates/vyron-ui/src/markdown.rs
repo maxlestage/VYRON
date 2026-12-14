@@ -639,6 +639,10 @@ pub struct Preview {
     reveal: Option<usize>,
     /// The pictures of the document, read from the disk.
     images: RefCell<Pictures>,
+    /// The height of each block when it was last drawn, for blocks read at
+    /// once (their address) and a width: a block out of view only takes its
+    /// place.
+    heights: (usize, u32, Vec<f32>),
 }
 
 /// The pictures of the preview: each read once, again when its file changes.
@@ -814,11 +818,26 @@ pub fn show(
                     if blocks.is_empty() {
                         ui.label(egui::RichText::new(t.preview_empty).color(colors.text_muted));
                     }
+                    let key = (blocks.as_ptr() as usize, ui.available_width().to_bits());
+                    let heights = &mut preview.heights;
+                    if (heights.0, heights.1) != key || heights.2.len() != blocks.len() {
+                        *heights = (key.0, key.1, vec![f32::NAN; blocks.len()]);
+                    }
                     for (i, placed) in blocks.iter().enumerate() {
                         let top = ui.cursor().top();
+                        let known = heights.2[i];
+                        let place =
+                            Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=top + known);
+                        // Out of view, a block drawn before only takes its
+                        // place: a long document draws what can be seen.
+                        if known.is_finite() && reveal != Some(i) && !ui.is_rect_visible(place) {
+                            ui.add_space(known);
+                            continue;
+                        }
                         if let Some(a) = block(ui, &placed.block, &look, 0) {
                             action = Some(a);
                         }
+                        heights.2[i] = ui.cursor().top() - top;
                         let area =
                             Rect::from_x_y_ranges(ui.max_rect().x_range(), top..=ui.cursor().top());
                         if reveal == Some(i) {

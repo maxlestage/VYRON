@@ -8563,6 +8563,65 @@ fn go_to_last_edit_location_walks_back_through_the_changes() {
 }
 
 #[test]
+fn long_lists_draw_only_the_rows_in_view() {
+    let dir = std::fs::canonicalize(temp("longlists")).unwrap();
+    std::fs::create_dir_all(dir.join("big")).unwrap();
+    for i in 0..2000 {
+        std::fs::write(dir.join(format!("big/f{i:04}.rs")), "fn nora() {}\n").unwrap();
+    }
+    let mut notes = String::from("# Notes\n\n");
+    for i in 1..=600 {
+        notes.push_str(&format!("## Section {i}\n\nText of Nora {i}.\n\n"));
+    }
+    std::fs::write(dir.join("notes.md"), notes).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+
+    // A folder of 2 000 files: the first rows are drawn, not the last.
+    h.state_mut().toggle_folder(&dir.join("big"));
+    settle(&mut h);
+    h.get_by_label("f0000.rs");
+    assert!(h.query_by_label("f1999.rs").is_none());
+    // The keyboard still goes through all of them, and brings the last one
+    // into view.
+    h.state_mut().run(CommandId::ShowExplorer);
+    settle(&mut h);
+    h.key_press(Key::ArrowDown);
+    settle(&mut h);
+    h.key_press(Key::End);
+    settle(&mut h);
+    assert_eq!(
+        h.state().explorer_cursor(),
+        Some(dir.join("notes.md")),
+        "the last row"
+    );
+    h.key_press(Key::ArrowUp);
+    settle(&mut h);
+    assert_eq!(h.state().explorer_cursor(), Some(dir.join("big/f1999.rs")));
+    h.get_by_label("f1999.rs");
+    assert!(h.query_by_label("f0000.rs").is_none());
+
+    // A preview of 600 sections: the top is drawn, not the bottom, until
+    // the caret goes there.
+    h.state_mut().open_path(dir.join("notes.md"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::MarkdownPreview);
+    settle(&mut h);
+    h.get_by_label("Section 1");
+    assert!(h.query_by_label("Section 590").is_none());
+    let d = h.state_mut().active_document_mut().unwrap();
+    let at = d.buffer.position_at(2 + 589 * 4, 0);
+    d.buffer.set_caret(at, false);
+    d.view.scroll_to_caret = true;
+    settle(&mut h);
+    h.get_by_label("Section 590");
+    h.get_by_label("Text of Nora 590.");
+    assert!(h.query_by_label("Section 1").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_explorer_works_at_the_keyboard() {
     let dir = std::fs::canonicalize(temp("explorerkeys")).unwrap();
     std::fs::create_dir_all(dir.join("docs")).unwrap();

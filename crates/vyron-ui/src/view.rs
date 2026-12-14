@@ -1897,6 +1897,35 @@ fn entry_rows(
         vec![entry.path.clone()]
     };
     let path = chain.last().unwrap_or(&entry.path);
+    let open_dir = entry.is_dir && chain.iter().all(|d| cx.tree.is_open(d));
+    let nested = !entry.children.is_empty();
+    let open_nest = nested && cx.tree.nest_is_open(path, cx.expand);
+    // A row out of view only takes its place: a folder of 10 000 files
+    // draws the few rows that can be seen.
+    let place = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), TREE_ROW));
+    if !ui.is_rect_visible(place) {
+        // The rows of the explorer have no space between them.
+        ui.add_space(TREE_ROW);
+        let cursor = cx.cursor == Some(path);
+        if cursor && cx.scroll {
+            ui.scroll_to_rect(place, None);
+        }
+        cx.rows.borrow_mut().push(crate::explorer_keys::Visible {
+            path: path.to_path_buf(),
+            is_dir: entry.is_dir,
+            open: open_dir,
+            depth,
+        });
+        if open_dir {
+            folder_rows(ui, cx, path, depth + 1, actions);
+        }
+        if open_nest {
+            for child in &entry.children {
+                entry_rows(ui, cx, child, depth + 1, actions);
+            }
+        }
+        return;
+    }
     let name = if chain.len() > 1 {
         chain
             .iter()
@@ -1907,9 +1936,6 @@ fn entry_rows(
     } else {
         entry.name.clone()
     };
-    let open_dir = entry.is_dir && chain.iter().all(|d| cx.tree.is_open(d));
-    let nested = !entry.children.is_empty();
-    let open_nest = nested && cx.tree.nest_is_open(path, cx.expand);
     let selected = cx.active == Some(path);
     let row = Row {
         depth,
@@ -2196,8 +2222,11 @@ fn chevron(painter: &egui::Painter, center: egui::Pos2, open: bool, color: Color
 }
 
 /// Draws a row; returns its response, and whether the click was on its chevron.
+/// The height of a row of the explorer.
+const TREE_ROW: f32 = 24.0;
+
 fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Response, bool) {
-    let height = 24.0;
+    let height = TREE_ROW;
     // Dragged, it moves to a folder.
     let (rect, r) = ui.allocate_exact_size(
         vec2(ui.available_width(), height),

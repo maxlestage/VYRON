@@ -1043,6 +1043,11 @@ fn file_line(
 ) -> Option<FileAction> {
     let mut action = None;
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+    // Out of view, the line only takes its place: 5 000 changed files draw
+    // the few lines that can be seen.
+    if !ui.is_rect_visible(rect) {
+        return None;
+    }
     let name = rel
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
