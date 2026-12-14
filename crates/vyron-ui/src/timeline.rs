@@ -5,6 +5,7 @@
 //! the editor as one step that undo takes back.
 
 use crate::chrome::icon_button;
+use crate::git::Stamp;
 use crate::icons;
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
@@ -97,7 +98,7 @@ pub fn read_versions(path: &Path, repo: Option<&Repo>, history: Option<&Path>) -
 
 /// The differences shown, worked out once for each choice.
 struct Shown {
-    key: (usize, bool, u64),
+    key: (usize, bool, Stamp),
     old: Vec<String>,
     new: Vec<String>,
     hunks: Vec<Hunk>,
@@ -117,6 +118,10 @@ pub struct TimelineState {
     /// Compares with the version before instead of the text now.
     pub previous: bool,
     shown: Option<Shown>,
+    /// The number of lines of each version, counted once.
+    version_lines: Vec<usize>,
+    /// The number of lines of the text now, and what it was counted on.
+    now_lines: Option<(Stamp, usize)>,
     /// A version to put back once its file is open.
     restore: Option<(PathBuf, Arc<String>, String)>,
 }
@@ -182,6 +187,7 @@ impl Workbench {
                 .iter()
                 .rposition(|v| *v.text != now)
                 .unwrap_or(versions.len().saturating_sub(1));
+            self.timeline.version_lines = versions.iter().map(|v| line_count(&v.text)).collect();
             self.timeline.versions = versions;
             self.timeline.loading = None;
             self.timeline.shown = None;
@@ -265,7 +271,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let Some(path) = wb.timeline.path.clone() else {
         return;
     };
-    let (now_text, now_version) = wb.text_now(&path);
+    // The text now is read (a copy of the document) only when it changed.
+    let stamp = Stamp::of(wb, &path);
     let count = wb.timeline.versions.len();
     // Moving with the arrows.
     if count > 0 {
@@ -285,8 +292,23 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let selected = wb.timeline.selected.min(count);
     let previous = wb.timeline.previous && selected > 0;
     // The two texts compared: (before, after).
-    let key = (selected, previous, now_version);
-    if wb.timeline.shown.as_ref().is_none_or(|s| s.key != key) && count > 0 {
+    let key = (selected, previous, stamp.clone());
+    let compare = wb.timeline.shown.as_ref().is_none_or(|s| s.key != key) && count > 0;
+    let recount = wb
+        .timeline
+        .now_lines
+        .as_ref()
+        .is_none_or(|(s, _)| *s != stamp);
+    let now_text = if compare || recount {
+        wb.text_now(&path).0
+    } else {
+        String::new()
+    };
+    if recount {
+        wb.timeline.now_lines = Some((stamp, line_count(&now_text)));
+    }
+    let now_lines = wb.timeline.now_lines.as_ref().map_or(0, |(_, n)| *n);
+    if compare {
         let text_of = |i: usize| -> String {
             if i >= count {
                 now_text.clone()
@@ -402,7 +424,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         });
                         return;
                     }
-                    pick = strip(ui, &wb.timeline.versions, &now_text, selected, t, colors);
+                    pick = strip(
+                        ui,
+                        &wb.timeline.versions,
+                        &wb.timeline.version_lines,
+                        now_lines,
+                        selected,
+                        t,
+                        colors,
+                    );
                     ui.add_space(8.0);
                     // What the version chosen is.
                     let (kind, title, detail) = match wb.timeline.versions.get(selected) {
@@ -526,7 +556,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
 fn strip(
     ui: &mut Ui,
     versions: &[Version],
-    now: &str,
+    version_lines: &[usize],
+    now_lines: usize,
     selected: usize,
     t: &'static Strings,
     colors: &Palette,
@@ -545,10 +576,10 @@ fn strip(
         }
     };
     let base = rect.bottom() - 30.0;
-    let lines: Vec<usize> = versions
+    let lines: Vec<usize> = version_lines
         .iter()
-        .map(|v| line_count(&v.text))
-        .chain(std::iter::once(line_count(now)))
+        .copied()
+        .chain(std::iter::once(now_lines))
         .collect();
     let most = lines.iter().copied().max().unwrap_or(1).max(1) as f32;
     let bar_w = ((rect.width() - 2.0 * pad) / n as f32 * 0.5).clamp(2.0, 14.0);

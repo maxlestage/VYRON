@@ -10,6 +10,7 @@ use crate::modal;
 use crate::workbench::Workbench;
 use egui::{Color32, Key, Modifiers, Rect, RichText, Sense, TextureHandle, Vec2, pos2, vec2};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -183,9 +184,29 @@ pub struct ImageState {
     pub hovered: Option<(u32, u32, [u8; 4])>,
     /// The zoom used in the last frame.
     pub shown_zoom: f32,
+    /// The pictures of the folder, and when the folder last changed: read
+    /// again only when it changes, not at each frame.
+    neighbors: Option<(PathBuf, Option<std::time::SystemTime>, Arc<Vec<PathBuf>>)>,
 }
 
 impl ImageState {
+    /// The pictures of the folder of `path`, by name; the folder is read
+    /// again only when it changed.
+    pub(crate) fn neighbors_of(&mut self, path: &Path) -> Arc<Vec<PathBuf>> {
+        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let changed = std::fs::metadata(&dir).and_then(|m| m.modified()).ok();
+        if let Some((d, c, all)) = &self.neighbors
+            && *d == dir
+            && changed.is_some()
+            && *c == changed
+        {
+            return all.clone();
+        }
+        let all = Arc::new(neighbors(path));
+        self.neighbors = Some((dir, changed, all.clone()));
+        all
+    }
+
     /// Whether a picture is being read.
     pub fn loading(&self) -> bool {
         self.loading.is_some()
@@ -225,10 +246,12 @@ impl Workbench {
             let _ = send.send(decode(&read, largest));
         });
         let backdrop = self.image.backdrop;
+        let neighbors = self.image.neighbors.take();
         self.image = ImageState {
             path: Some(path),
             loading: Some(receive),
             backdrop,
+            neighbors,
             ..Default::default()
         };
     }
@@ -287,7 +310,7 @@ impl Workbench {
         let Some(path) = self.image.path.clone() else {
             return;
         };
-        let all = neighbors(&path);
+        let all = self.image.neighbors_of(&path);
         if all.len() < 2 {
             return;
         }
@@ -310,7 +333,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     wb.image_poll(ctx);
     let name = wb.image_name();
     let path = wb.image.path.clone().unwrap_or_default();
-    let all = neighbors(&path);
+    let all = wb.image.neighbors_of(&path);
     let at = all.iter().position(|p| *p == path);
     let (left, right) = ctx.input_mut(|i| {
         (
@@ -669,6 +692,15 @@ mod tests {
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["a.png", "b.png"]);
+        // Read once while the folder stays the same, again when it changes.
+        let mut state = ImageState::default();
+        let first = state.neighbors_of(&path);
+        assert!(Arc::ptr_eq(&first, &state.neighbors_of(&path)));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(dir.join("c.png"), std::fs::read(&path).unwrap()).unwrap();
+        let again = state.neighbors_of(&path);
+        assert!(!Arc::ptr_eq(&first, &again));
+        assert_eq!(again.len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

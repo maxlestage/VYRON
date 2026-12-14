@@ -1560,12 +1560,20 @@ pub fn show(
         let mut indent = 0;
         // The guide of the block the caret is in, lit.
         let active_guide = if options.indent_guides {
-            fold::active_guide(
-                |l| fold::indentation(&rope.line(l), tab),
-                lines,
-                caret_line,
-                tab,
-            )
+            let key = (doc.buffer.version(), caret_line, tab);
+            match &doc.view.active_guide {
+                Some((k, guide)) if *k == key => *guide,
+                _ => {
+                    let guide = fold::active_guide(
+                        |l| fold::indentation(&rope.line(l), tab),
+                        lines,
+                        caret_line,
+                        tab,
+                    );
+                    doc.view.active_guide = Some((key, guide));
+                    guide
+                }
+            }
         } else {
             None
         };

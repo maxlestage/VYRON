@@ -88,7 +88,8 @@ pub struct GitState {
     /// The repository of the folder, if it is one.
     pub repo: Option<Repo>,
     /// Its last known state.
-    pub status: Option<Status>,
+    /// Shared: the panel takes it at each frame without copying it.
+    pub status: Option<Arc<Status>>,
     /// The last error of git, to show.
     pub error: Option<String>,
     job: Option<Job<Refreshed>>,
@@ -126,6 +127,46 @@ pub struct GitState {
     pub confirm_abort: bool,
     /// The text at the last commit of the file whose differences are shown.
     diff_head: Option<(PathBuf, Option<String>, String)>,
+    /// The differences shown in the window, found again only when the
+    /// text or the commit changes.
+    diff_shown: Option<Arc<DiffShown>>,
+}
+
+/// What the text of a file is now: a version of its open document, or the
+/// file on the disk as it was when last read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Stamp {
+    /// The open document: its id and the version of its text.
+    Document(u64, u64),
+    /// The file: when it was written, and its size.
+    Disk(Option<std::time::SystemTime>, u64),
+}
+
+impl Stamp {
+    /// The stamp of the text of `path` now, without reading it.
+    pub(crate) fn of(wb: &Workbench, path: &Path) -> Stamp {
+        match wb.docs.iter().find(|d| d.path.as_deref() == Some(path)) {
+            Some(d) => Stamp::Document(d.id, d.buffer.version()),
+            None => {
+                let meta = std::fs::metadata(path).ok();
+                Stamp::Disk(
+                    meta.as_ref().and_then(|m| m.modified().ok()),
+                    meta.map_or(0, |m| m.len()),
+                )
+            }
+        }
+    }
+}
+
+/// The differences of a file with its last commit, as the window shows them.
+pub(crate) struct DiffShown {
+    key: (PathBuf, Option<String>, Stamp),
+    old_lines: Vec<String>,
+    new_lines: Vec<String>,
+    lines: Vec<DiffLine>,
+    changed: bool,
+    added: usize,
+    removed: usize,
 }
 
 impl GitState {
@@ -518,7 +559,7 @@ impl Workbench {
                         }
                     }
                 }
-                self.git.status = Some(status);
+                self.git.status = Some(Arc::new(status));
             }
         }
     }
@@ -1533,15 +1574,48 @@ pub fn confirm_discard(
 /// The window of the differences of a file with its last commit.
 pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
     let Some(path) = wb.git.diff.clone() else {
+        wb.git.diff_shown = None;
         return;
     };
+    let commit = wb.git.status.as_ref().and_then(|s| s.commit.clone());
+    let key = (path.clone(), commit.clone(), Stamp::of(wb, &path));
+    // Found again only when the text or the commit changed.
+    let shown = match wb.git.diff_shown.clone() {
+        Some(shown) if shown.key == key => shown,
+        _ => {
+            let shown = Arc::new(find_differences(wb, key));
+            wb.git.diff_shown = Some(shown.clone());
+            shown
+        }
+    };
+    let DiffShown {
+        old_lines,
+        new_lines,
+        lines,
+        changed,
+        added,
+        removed,
+        ..
+    } = &*shown;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    show_differences(
+        wb, ctx, t, colors, &path, &name, old_lines, new_lines, lines, *changed, *added, *removed,
+    );
+}
+
+/// Finds the differences of a file with its last commit.
+fn find_differences(wb: &mut Workbench, key: (PathBuf, Option<String>, Stamp)) -> DiffShown {
+    let (path, commit, _) = &key;
+    let (path, commit) = (path.clone(), commit.clone());
     // The text now: the open document if there is one, else the file.
     let now = match wb.docs.iter().find(|d| d.path.as_ref() == Some(&path)) {
         Some(d) => d.buffer.text(),
         None => std::fs::read_to_string(&path).unwrap_or_default(),
     };
     // The text of the last commit, read once for this file and this commit.
-    let commit = wb.git.status.as_ref().and_then(|s| s.commit.clone());
     let fresh = wb
         .git
         .diff_head
@@ -1573,10 +1647,33 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
     let lines = vyron_git::unified(&hunks, old_lines.len(), new_lines.len(), 3);
     let added: usize = hunks.iter().map(|h| h.new.len()).sum();
     let removed: usize = hunks.iter().map(|h| h.old.len()).sum();
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    DiffShown {
+        key,
+        old_lines,
+        new_lines,
+        lines,
+        changed: !hunks.is_empty(),
+        added,
+        removed,
+    }
+}
+
+/// Draws the window of the differences of a file.
+#[allow(clippy::too_many_arguments)]
+fn show_differences(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+    path: &Path,
+    name: &str,
+    old_lines: &[String],
+    new_lines: &[String],
+    lines: &[DiffLine],
+    changed: bool,
+    added: usize,
+    removed: usize,
+) {
     let mut open = true;
     let mut edit = false;
     let screen = ctx.content_rect();
@@ -1643,7 +1740,7 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
                         });
                     });
                     ui.separator();
-                    if hunks.is_empty() {
+                    if !changed {
                         ui.add_space(20.0);
                         ui.vertical_centered(|ui| {
                             ui.label(RichText::new(t.diff_none).color(colors.text_muted));
@@ -1653,9 +1750,9 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
                     diff_rows(
                         ui,
                         "vyron-diff-lines",
-                        &old_lines,
-                        &new_lines,
-                        &lines,
+                        old_lines,
+                        new_lines,
+                        lines,
                         t,
                         colors,
                     );
@@ -1665,7 +1762,7 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
         open = false;
     }
     if edit {
-        wb.open_path(path.clone());
+        wb.open_path(path.to_path_buf());
         wb.git.diff = None;
     } else if !open {
         wb.git.diff = None;
@@ -2013,6 +2110,61 @@ fn operation_banner(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_differences_are_found_again_only_when_the_text_changes() {
+        let dir = std::env::temp_dir().join(format!("vyron-diff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("notes.txt");
+        std::fs::write(&path, "a\nb\n").unwrap();
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.git.diff = Some(path.clone());
+        let t = vyron_core::Locale::En.strings();
+        let themes = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&themes.all()[0]);
+        let ctx = egui::Context::default();
+        let frame = |wb: &mut Workbench| {
+            ctx.run_ui(Default::default(), |ui| {
+                diff_window(wb, ui.ctx(), t, &colors)
+            })
+            .textures_delta
+            .clear();
+            wb.git.diff_shown.clone().unwrap()
+        };
+        let first = frame(&mut wb);
+        assert_eq!(
+            (first.added, first.removed),
+            (3, 0),
+            "a, b and the empty last line"
+        );
+        // Nothing changed: the same differences, not found again.
+        for _ in 0..3 {
+            assert!(Arc::ptr_eq(&first, &frame(&mut wb)));
+        }
+        // The file opened: its document is read instead, once.
+        wb.new_document();
+        let d = wb.active_document_mut().unwrap();
+        d.path = Some(path.clone());
+        d.buffer.set_text("a\nb\n");
+        let opened = frame(&mut wb);
+        assert!(!Arc::ptr_eq(&first, &opened));
+        assert!(Arc::ptr_eq(&opened, &frame(&mut wb)));
+        // The text changed: found again.
+        wb.active_document_mut().unwrap().buffer.insert("c\n");
+        let after = frame(&mut wb);
+        assert!(!Arc::ptr_eq(&opened, &after));
+        assert_eq!(after.added, first.added + 1);
+        assert!(Arc::ptr_eq(&after, &frame(&mut wb)));
+        // The window closed: forgotten.
+        wb.git.diff = None;
+        ctx.run_ui(Default::default(), |ui| {
+            diff_window(&mut wb, ui.ctx(), t, &colors)
+        })
+        .textures_delta
+        .clear();
+        assert!(wb.git.diff_shown.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     fn doc(head: &str, now: &str) -> Document {
         let mut d = Document::untitled(1, "a".into());

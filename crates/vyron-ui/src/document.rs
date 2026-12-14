@@ -5,6 +5,14 @@ use vyron_core::Language;
 use vyron_editor::Buffer;
 use vyron_filesystem::{Decoded, Encoding, LineEnding};
 
+/// What the indent guide of the caret was found for: the version of the
+/// text, the line of the caret and the tab size.
+pub type GuideKey = (u64, usize, usize);
+
+/// The indent guide of the caret, with what it was found for: its
+/// column, first and last line, if there is one.
+pub type ActiveGuide = (GuideKey, Option<(usize, usize, usize)>);
+
 /// What the editor remembers of a document between two frames.
 #[derive(Debug, Clone, Default)]
 pub struct View {
@@ -78,6 +86,10 @@ pub struct View {
     /// The lines that stay at the top of the view, and what they were
     /// found for: (version of the text, first row, rows).
     pub sticky: Option<((u64, usize, usize), Vec<usize>)>,
+    /// The indent guide of the block of the caret, found again only when
+    /// the text, the line of the caret or the tab size changes: by version,
+    /// line and tab size.
+    pub active_guide: Option<ActiveGuide>,
     /// While the program debugged is stopped in this document: the values
     /// of the variables each line uses, by line.
     pub inline_values: Vec<(usize, String)>,
