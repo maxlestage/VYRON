@@ -3,10 +3,14 @@
 //! the sessions of the debugger. The workbench drives them and draws them
 //! in its window.
 
+pub mod agent;
+pub mod ai;
+pub mod ai_context;
 pub mod debug;
 pub mod extensions;
 pub mod git;
 pub mod git_history;
 pub mod notebook;
+pub mod ollama;
 pub mod terminal;
 pub mod workspaces;

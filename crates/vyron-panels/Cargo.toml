@@ -10,6 +10,8 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+vyron-agent.workspace = true
+vyron-ai.workspace = true
 vyron-core.workspace = true
 vyron-editor.workspace = true
 vyron-settings.workspace = true

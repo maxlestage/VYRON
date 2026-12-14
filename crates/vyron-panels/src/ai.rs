@@ -1,0 +1,652 @@
+//! The assistant, in the right sidebar: a conversation with the model the
+//! person chose, free and without a key (Pollinations, by default), on
+//! their machine (Ollama, LM Studio), or at a provider of the catalog. The
+//! selection, or the active file, goes with each question when the chip
+//! under the question is on; the answer is written as it comes, the
+//! reasoning of the models that think folded above it, and each block of
+//! code in it can be inserted at the caret or copied.
+//!
+//! The conversation is sent on a thread of its own: the window never waits.
+
+use egui::{CollapsingHeader, Frame, Margin, RichText, Stroke, Ui};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
+use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
+use vyron_core::Strings;
+use vyron_markdown::{self as markdown, Placed};
+use vyron_panel::icons;
+use vyron_panel::look::{Palette, icon, mix, strong};
+
+/// The most text of a file sent with a question; around the caret beyond.
+pub const FILE_LIMIT: usize = 48_000;
+
+/// What goes with a question.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Context {
+    /// What it is, for the person: a file, lines of a file.
+    pub label: String,
+    /// The language of the text, as code fences name it.
+    pub language: String,
+    /// The text.
+    pub text: String,
+    /// Where the caret is, said to the model: "The caret is on line 12."
+    pub caret: Option<String>,
+}
+
+impl Context {
+    /// As the model reads it: what it is, the text in a block of code, where
+    /// the caret is.
+    pub fn block(&self) -> String {
+        let mut block = format!(
+            "{}:\n```{}\n{}\n```\n",
+            self.label, self.language, self.text
+        );
+        if let Some(caret) = &self.caret {
+            block.push_str(caret);
+            block.push('\n');
+        }
+        block
+    }
+}
+
+/// A message of the conversation.
+pub struct Turn {
+    /// Who says it.
+    pub role: Role,
+    /// What is said.
+    pub text: String,
+    /// What the model thought before it answered.
+    pub thinking: String,
+    /// The model that answered, when it is known.
+    pub model: String,
+    /// The tokens sent and received; whether they were estimated.
+    pub usage: Option<(u64, u64, bool)>,
+    /// What went with it.
+    pub context: Option<Context>,
+    /// What it named with `@`: files, the problems, the changes…
+    pub mentions: Vec<Context>,
+    /// The text, read as Markdown, for the length it had.
+    blocks: Option<(usize, Vec<Placed>)>,
+    /// The task of the agent this answer is.
+    pub run: Option<Box<crate::agent::Run>>,
+}
+
+impl Turn {
+    /// A turn of `role` saying `text`, with what was told of the editor.
+    pub fn new(role: Role, text: String, context: Option<Context>) -> Turn {
+        Turn {
+            role,
+            text,
+            thinking: String::new(),
+            model: String::new(),
+            usage: None,
+            context,
+            mentions: Vec::new(),
+            blocks: None,
+            run: None,
+        }
+    }
+
+    /// The message sent to the model.
+    pub fn message(&self) -> Message {
+        let mut content = String::new();
+        for c in self.context.iter().chain(&self.mentions) {
+            content.push_str(&c.block());
+        }
+        content.push_str(&self.text);
+        Message::new(self.role, content)
+    }
+}
+
+/// The models of the provider.
+pub enum Models {
+    /// Not asked yet.
+    Unknown,
+    /// Asked, of this provider at this address.
+    Asking(String, mpsc::Receiver<Result<Vec<Model>, String>>),
+    /// Known, for this provider at this address.
+    Known(String, Result<Vec<Model>, String>),
+}
+
+/// An answer being written.
+pub struct Answering {
+    /// What the provider sends, piece by piece.
+    pub events: mpsc::Receiver<Event>,
+    /// Set to stop the answer.
+    pub cancel: Arc<AtomicBool>,
+    /// The characters sent, to estimate the tokens when the provider does
+    /// not count them.
+    pub sent: usize,
+}
+
+/// The key of a provider, in the settings: typed, saved, tested.
+#[derive(Default)]
+pub struct KeyEntry {
+    /// The provider it is for.
+    pub provider: String,
+    /// The key being typed.
+    pub input: String,
+    /// A key is saved for the provider.
+    pub saved: bool,
+    /// Asked: save the key typed, and test the provider.
+    pub save: bool,
+    /// Asked: forget the key saved.
+    pub forget: bool,
+    /// The test under way.
+    pub test: Option<mpsc::Receiver<Result<usize, String>>>,
+    /// How the last test went: the number of models, or why it failed.
+    pub result: Option<Result<usize, String>>,
+}
+
+impl KeyEntry {
+    /// A test is under way.
+    pub fn testing(&self) -> bool {
+        self.test.is_some()
+    }
+}
+
+/// The state of the assistant.
+pub struct Assistant {
+    /// The conversation.
+    pub turns: Vec<Turn>,
+    /// The question being written.
+    pub input: String,
+    /// Whether the selection, or the file, goes with the question.
+    pub attach: bool,
+    /// The keyboard goes to the question at the next frame.
+    pub focus: bool,
+    /// What went wrong with the last answer.
+    pub error: Option<String>,
+    /// The provider whose key is missing, for the link to make one.
+    pub missing_key: Option<&'static Entry>,
+    /// The key in the settings.
+    pub key: KeyEntry,
+    /// The models of Ollama, downloaded and removed.
+    pub ollama: crate::ollama::Ollama,
+    /// A question is a task for the agent.
+    pub agent: bool,
+    /// The proposal chosen for what is typed after `@`.
+    pub pick: usize,
+    /// Proposals for what is typed after `@` were shown.
+    pub proposing: bool,
+    /// The rules of the project, as last read.
+    pub rules: crate::ai_context::RulesCache,
+    /// The answer being written, if any.
+    pub answering: Option<Answering>,
+    /// The models of the provider chosen, asked or known.
+    pub models: Models,
+}
+
+impl Default for Assistant {
+    fn default() -> Self {
+        Assistant {
+            turns: Vec::new(),
+            input: String::new(),
+            attach: true,
+            focus: false,
+            error: None,
+            missing_key: None,
+            key: KeyEntry::default(),
+            ollama: crate::ollama::Ollama::default(),
+            agent: false,
+            pick: 0,
+            proposing: false,
+            rules: Default::default(),
+            answering: None,
+            models: Models::Unknown,
+        }
+    }
+}
+
+impl Assistant {
+    /// An answer is being written.
+    pub fn is_answering(&self) -> bool {
+        self.answering.is_some() || self.agent_running()
+    }
+
+    /// The agent is at a task.
+    pub fn agent_running(&self) -> bool {
+        self.turns
+            .last()
+            .and_then(|t| t.run.as_ref())
+            .is_some_and(|r| r.running())
+    }
+
+    /// Stops the answer being written; what came stays.
+    pub fn stop(&mut self) {
+        if let Some(a) = self.answering.take() {
+            a.cancel.store(true, Ordering::Relaxed);
+        }
+        // The task ends at the next moment it can, its changes kept to
+        // review.
+        if let Some(run) = self.turns.last().and_then(|t| t.run.as_ref()) {
+            run.stop();
+            return;
+        }
+        if self.turns.last().is_some_and(|t| {
+            t.role == Role::Assistant && t.text.is_empty() && t.thinking.is_empty()
+        }) {
+            self.turns.pop();
+        }
+    }
+
+    /// Starts again from nothing.
+    pub fn clear(&mut self) {
+        self.stop();
+        self.turns.clear();
+        self.error = None;
+        self.missing_key = None;
+        self.focus = true;
+    }
+}
+
+/// Leaves out the oldest messages of a conversation longer than `limit`
+/// characters (0: no limit), the instructions and the last question kept.
+pub fn fit(messages: &mut Vec<Message>, limit: usize) {
+    if limit == 0 {
+        return;
+    }
+    let size = |m: &[Message]| m.iter().map(|m| m.content.chars().count()).sum::<usize>();
+    while size(messages) > limit && messages.len() > 2 {
+        messages.remove(1);
+    }
+}
+
+/// The part of a text of `limit` characters at most around a character,
+/// cut at lines: (the first line, the text).
+pub fn around(text: &str, at: usize, limit: usize) -> (usize, String) {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= limit {
+        return (0, text.to_owned());
+    }
+    let at = at.min(chars.len());
+    let mut start = at.saturating_sub(limit / 2);
+    let end = (start + limit).min(chars.len());
+    start = end.saturating_sub(limit);
+    // Whole lines only.
+    while start > 0 && chars[start - 1] != '\n' {
+        start += 1;
+    }
+    let mut stop = end;
+    while stop < chars.len() && stop > start && chars[stop - 1] != '\n' {
+        stop -= 1;
+    }
+    let first = chars[..start].iter().filter(|&&c| c == '\n').count();
+    (first, chars[start..stop].iter().collect())
+}
+
+/// What a click in the panel asks for.
+pub enum Action {
+    /// Insert this code at the caret.
+    Insert(String),
+    /// Open this link of the answer.
+    Link(String),
+    /// Something the agent asks of the person.
+    Agent(crate::agent::Asked),
+}
+
+/// The name of a provider, for a person.
+pub fn provider_name(entry: &Entry, t: &Strings) -> String {
+    if entry.id == CUSTOM {
+        t.ai_custom.to_owned()
+    } else {
+        entry.name.to_owned()
+    }
+}
+
+/// A small badge after a name.
+pub fn badge(ui: &mut Ui, text: &str, color: egui::Color32, colors: &Palette) {
+    Frame::new()
+        .fill(mix(colors.surface_alt, color, 0.18))
+        .corner_radius(6.0)
+        .inner_margin(Margin::symmetric(5, 0))
+        .show(ui, |ui| {
+            ui.label(RichText::new(text).size(10.5).color(color));
+        });
+}
+
+/// A provider, a model, in a menu: its name and its badges.
+pub fn menu_row(
+    ui: &mut Ui,
+    selected: bool,
+    name: &str,
+    badges: &[(&str, egui::Color32)],
+    detail: Option<&str>,
+    colors: &Palette,
+) -> bool {
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        let r = ui.selectable_label(selected, name);
+        clicked = r.clicked();
+        if let Some(d) = detail {
+            r.on_hover_text(d);
+        }
+        for (text, color) in badges {
+            badge(ui, text, *color, colors);
+        }
+    });
+    clicked
+}
+
+/// The chip of what goes with a question.
+pub fn chip(ui: &mut Ui, label: &str, on: bool, colors: &Palette) -> egui::Response {
+    let color = if on { colors.text } else { colors.text_muted };
+    let text = RichText::new(format!("{}  {label}", icons::FILES))
+        .size(11.5)
+        .color(color);
+    let text = if on { text } else { text.strikethrough() };
+    let fill = if on {
+        mix(colors.surface_alt, colors.accent, 0.18)
+    } else {
+        colors.surface_alt
+    };
+    ui.add(
+        egui::Button::new(text)
+            .fill(fill)
+            .stroke(Stroke::new(
+                1.0,
+                mix(colors.surface_alt, colors.border, 0.7),
+            ))
+            .corner_radius(10.0)
+            .truncate(),
+    )
+}
+
+/// A question of the person, in its bubble.
+pub fn user_turn(ui: &mut Ui, turn: &Turn, t: &Strings, colors: &Palette) {
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(t.ai_you)
+            .font(strong(12.0))
+            .color(colors.text_muted),
+    );
+    Frame::new()
+        .fill(mix(colors.surface, colors.accent, 0.10))
+        .corner_radius(8.0)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            if turn.context.is_some() || !turn.mentions.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    for c in turn.context.iter().chain(&turn.mentions) {
+                        ui.add_enabled(false, |ui: &mut Ui| chip(ui, &c.label, true, colors));
+                    }
+                });
+            }
+            ui.add(egui::Label::new(RichText::new(&turn.text).color(colors.text)).wrap());
+        });
+}
+
+/// An answer of the model: its thinking, its text and code, its cost.
+pub fn assistant_turn(
+    ui: &mut Ui,
+    turn: &mut Turn,
+    writing: bool,
+    index: usize,
+    price: Option<Price>,
+    t: &'static Strings,
+    colors: &Palette,
+) -> Option<Action> {
+    if turn.text.is_empty() && turn.thinking.is_empty() && turn.run.is_none() {
+        return None;
+    }
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            RichText::new(icons::SPARKLE)
+                .font(icon(12.0))
+                .color(colors.accent),
+        );
+        ui.label(
+            RichText::new(if turn.run.is_some() {
+                t.agent
+            } else {
+                t.ai_assistant
+            })
+            .font(strong(12.0))
+            .color(colors.text_muted),
+        );
+    });
+    if let Some(run) = turn.run.as_deref_mut() {
+        crate::agent::steps(ui, run, index, t, colors);
+    }
+    if !turn.thinking.is_empty() {
+        let title = RichText::new(format!("{}  {}", icons::LIGHTBULB, t.ai_reasoning))
+            .size(12.0)
+            .color(colors.text_muted);
+        CollapsingHeader::new(title)
+            .id_salt(("vyron-ai-reasoning", index))
+            .default_open(false)
+            .show(ui, |ui| {
+                Frame::new()
+                    .stroke(Stroke::new(1.0, colors.border))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(turn.thinking.trim())
+                                    .size(12.0)
+                                    .italics()
+                                    .color(colors.text_muted),
+                            )
+                            .wrap(),
+                        );
+                    });
+            });
+    }
+    if turn.text.is_empty() {
+        return turn
+            .run
+            .as_deref_mut()
+            .and_then(|run| crate::agent::review(ui, run, index, t, colors))
+            .map(Action::Agent);
+    }
+    let len = turn.text.len();
+    if turn.blocks.as_ref().is_none_or(|(l, _)| *l != len) {
+        turn.blocks = Some((len, markdown::parse(&turn.text)));
+    }
+    let blocks = turn.blocks.as_ref().map_or(&[][..], |(_, b)| b.as_slice());
+    let mut action = None;
+    let mut n = 0;
+    let clicked = ui
+        .push_id(("vyron-ai-turn", index), |ui| {
+            markdown::inline(ui, blocks, colors, t, &mut |ui, _language, code| {
+                n += 1;
+                ui.horizontal(|ui| {
+                    let insert = ui.add_enabled(
+                        !writing,
+                        egui::Button::new(
+                            RichText::new(format!("{}  {}", icons::INSERT, t.ai_insert)).size(12.0),
+                        ),
+                    );
+                    if insert.clicked() {
+                        action = Some(Action::Insert(code.to_owned()));
+                    }
+                    if ui
+                        .button(RichText::new(format!("{}  {}", icons::COPY, t.ai_copy)).size(12.0))
+                        .clicked()
+                    {
+                        ui.ctx().copy_text(code.to_owned());
+                    }
+                });
+            })
+        })
+        .inner;
+    if let Some(markdown::Action::Link(link)) = clicked {
+        action = Some(Action::Link(link));
+    }
+    if let Some(run) = turn.run.as_deref_mut()
+        && let Some(asked) = crate::agent::review(ui, run, index, t, colors)
+    {
+        action = Some(Action::Agent(asked));
+    }
+    if let (Some((input, output, estimated)), false) = (turn.usage, writing) {
+        let mut text = format!(
+            "{}{input} → {output} tokens",
+            if estimated { "≈ " } else { "" }
+        );
+        if let Some(p) = price {
+            text.push_str(" · ");
+            text.push_str(&money(p.cost(input, output), t));
+        }
+        if !turn.model.is_empty() {
+            text = format!("{} · {text}", turn.model);
+        }
+        let hint = if estimated {
+            format!("{}\n{}", t.ai_usage_hint, t.ai_estimated)
+        } else {
+            t.ai_usage_hint.to_owned()
+        };
+        ui.label(RichText::new(text).size(11.0).color(colors.text_muted))
+            .on_hover_text(hint);
+    }
+    action
+}
+
+/// The price of a model: as the provider gave it with its list, or as it
+/// is known.
+pub fn price_of(provider: &str, models: &Models, model: &str) -> Option<Price> {
+    if model.is_empty() {
+        return None;
+    }
+    if let Models::Known(_, Ok(list)) = models
+        && let Some(m) = list.iter().find(|m| m.id == model)
+    {
+        return m.price;
+    }
+    vyron_ai::price(provider, model)
+}
+
+/// A number with the decimal mark of the language.
+pub fn decimal(value: f64, places: usize, t: &Strings) -> String {
+    format!("{value:.places$}").replace('.', t.ai_decimal)
+}
+
+/// An amount of dollars, as precise as it needs to be.
+pub fn money(value: f64, t: &Strings) -> String {
+    let places = if value == 0.0 {
+        0
+    } else if value < 0.01 {
+        4
+    } else {
+        2
+    };
+    format!("{} $", decimal(value, places, t))
+}
+
+/// A price per million tokens: sent → received.
+pub fn price_label(p: Price, t: &Strings) -> String {
+    format!(
+        "{} → {} $",
+        per_million(p.input, t),
+        per_million(p.output, t)
+    )
+}
+
+/// A price per million tokens: two decimals, a third when it counts.
+pub fn per_million(value: f64, t: &Strings) -> String {
+    let mut text = format!("{value:.3}");
+    if text.ends_with('0') {
+        text.pop();
+    }
+    text.replace('.', t.ai_decimal)
+}
+
+/// How much the model thinks: the level, and the menu to change it.
+pub fn level_menu(
+    ui: &mut Ui,
+    current: Level,
+    t: &'static Strings,
+    colors: &Palette,
+) -> Option<Level> {
+    let mut chosen = None;
+    let text = RichText::new(format!(
+        "{}  {}  {}",
+        icons::LIGHTBULB,
+        t.ai_levels[current.index()],
+        icons::CHEVRON_DOWN
+    ))
+    .size(11.5)
+    .color(colors.text_muted);
+    ui.menu_button(text, |ui| {
+        ui.set_min_width(260.0);
+        ui.label(
+            RichText::new(t.ai_level)
+                .font(strong(12.0))
+                .color(colors.text_muted),
+        );
+        for l in Level::ALL {
+            let r = ui.selectable_label(l == current, t.ai_levels[l.index()]);
+            ui.label(
+                RichText::new(t.ai_level_details[l.index()])
+                    .size(11.0)
+                    .color(colors.text_muted),
+            );
+            if r.clicked() {
+                chosen = Some(l);
+                ui.close();
+            }
+        }
+    })
+    .response
+    .on_hover_text(format!(
+        "{} · {}",
+        t.ai_level,
+        t.ai_level_details[current.index()]
+    ));
+    chosen
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_conversation_loses_its_oldest_messages() {
+        let m = |role, n: usize| Message::new(role, "x".repeat(n));
+        let mut messages = vec![
+            m(Role::System, 10),
+            m(Role::User, 50),
+            m(Role::Assistant, 50),
+            m(Role::User, 30),
+        ];
+        fit(&mut messages, 0);
+        assert_eq!(messages.len(), 4);
+        fit(&mut messages, 100);
+        assert_eq!(messages.len(), 3);
+        assert_eq!(messages[1].role, Role::Assistant);
+        fit(&mut messages, 10);
+        assert_eq!(messages.len(), 2, "the instructions and the question stay");
+        assert_eq!(messages[1].content.len(), 30);
+    }
+
+    #[test]
+    fn prices_read_well() {
+        let t = &vyron_core::i18n::EN;
+        assert_eq!(per_million(0.1, t), "0.10");
+        assert_eq!(per_million(0.0999999, t), "0.10");
+        assert_eq!(per_million(0.075, t), "0.075");
+        assert_eq!(per_million(25.0, t), "25.00");
+        assert_eq!(per_million(0.05, &vyron_core::i18n::FR), "0,05");
+        assert_eq!(money(0.0123, t), "0.01 $");
+        assert_eq!(money(0.004, t), "0.0040 $");
+    }
+
+    #[test]
+    fn a_long_text_is_cut_around_the_caret_at_lines() {
+        let text: String = (0..100).map(|i| format!("line {i:02}\n")).collect();
+        assert_eq!(around(&text, 5, 10_000), (0, text.clone()));
+        let at = text.find("line 50").unwrap();
+        let (first, part) = around(&text, at, 80);
+        assert!(part.contains("line 50"), "{part}");
+        assert!(part.starts_with("line "));
+        assert!(part.ends_with('\n'));
+        assert!(part.chars().count() <= 80);
+        assert_eq!(
+            part.lines().next(),
+            Some(format!("line {first:02}").as_str())
+        );
+    }
+}

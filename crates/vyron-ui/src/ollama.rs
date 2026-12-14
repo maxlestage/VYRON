@@ -5,78 +5,12 @@ use crate::chrome::icon_button;
 use crate::icons;
 use crate::look::Palette;
 use crate::workbench::Workbench;
-use egui::{Frame, Margin, ProgressBar, RichText, TextEdit, Ui};
+use egui::{Frame, Margin, ProgressBar, RichText, Ui};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-
-/// Models worth having, offered when none is typed.
-pub(crate) const SUGGESTED: &[&str] = &[
-    "qwen3:8b",
-    "qwen2.5-coder:7b",
-    "llama3.2",
-    "gemma3",
-    "deepseek-r1:8b",
-    "gpt-oss:20b",
-];
-
-/// What a download, a removal, says to the panel.
-enum News {
-    /// Where the download is: its step, and how much is done.
-    Progress(String, Option<f32>),
-    /// The download, or the removal, is over.
-    Done(Result<(), String>),
-}
-
-/// A download, or a removal, under way.
-struct Work {
-    /// The model.
-    model: String,
-    /// A removal, not a download.
-    removing: bool,
-    news: mpsc::Receiver<News>,
-    cancel: Arc<AtomicBool>,
-    /// The step of the download, as Ollama says it.
-    status: String,
-    /// How much of it is done.
-    fraction: Option<f32>,
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
-
-/// The models of Ollama, as the panel handles them.
-#[derive(Default)]
-pub(crate) struct Ollama {
-    /// The name of the model to download.
-    pub input: String,
-    /// The model whose removal waits for a yes.
-    pub confirm: Option<String>,
-    /// What was last done, for the person: a model ready, or why it failed.
-    pub notice: Option<Result<String, String>>,
-    work: Option<Work>,
-}
-
-impl Ollama {
-    /// A download, or a removal, is under way.
-    pub(crate) fn busy(&self) -> bool {
-        self.work.is_some()
-    }
-}
-
-/// The full name of a model: with its tag, as Ollama lists it.
-pub(crate) fn tagged(model: &str) -> String {
-    let model = model.trim();
-    if model.contains(':') {
-        model.to_owned()
-    } else {
-        format!("{model}:latest")
-    }
-}
+pub use vyron_panels::ollama::*;
 
 impl Workbench {
     /// Downloads a model into Ollama.
@@ -212,55 +146,6 @@ impl Workbench {
             Err(e) => self.assistant.ollama.notice = Some(Err(e)),
         }
     }
-}
-
-/// The end of the menu of the models: a model to download.
-pub(crate) fn pull_row(
-    o: &mut Ollama,
-    installed: &[String],
-    ui: &mut Ui,
-    t: &Strings,
-    colors: &Palette,
-) -> Option<String> {
-    let mut pull = None;
-    ui.separator();
-    ui.horizontal(|ui| {
-        let edit = ui.add(
-            TextEdit::singleline(&mut o.input)
-                .hint_text(t.ai_pull_hint)
-                .desired_width(170.0),
-        );
-        edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, t.ai_pull_hint));
-        let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let go = ui
-            .add_enabled(
-                !o.input.trim().is_empty() && o.work.is_none(),
-                egui::Button::new(t.ai_pull),
-            )
-            .clicked();
-        if (go || enter) && !o.input.trim().is_empty() {
-            pull = Some(o.input.trim().to_owned());
-        }
-    });
-    let offered: Vec<&str> = SUGGESTED
-        .iter()
-        .copied()
-        .filter(|m| !installed.iter().any(|i| tagged(i) == tagged(m)))
-        .collect();
-    if !offered.is_empty() {
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for m in offered {
-                let r = ui.add(
-                    egui::Button::new(RichText::new(m).size(11.0).color(colors.text_muted)).small(),
-                );
-                if r.clicked() {
-                    o.input = m.to_owned();
-                }
-            }
-        });
-    }
-    pull
 }
 
 /// Under the header: the download under way, the removal to confirm, what
