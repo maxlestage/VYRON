@@ -6,97 +6,8 @@
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
 use egui::{Align2, FontId, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo, pos2, vec2};
-use std::sync::Arc;
 use vyron_core::Strings;
-use vyron_lsp::proto::{Position, Symbol};
-
-/// How long the typing must pause before the outline is asked again.
-const PAUSE: f64 = 0.6;
-/// How long to wait before asking again a server that is not ready.
-const RETRY: f64 = 2.0;
-/// How long an answer is awaited before asking again.
-const PATIENCE: f64 = 10.0;
-
-/// The outline of the active document.
-pub(crate) struct Outline {
-    /// The document.
-    pub doc: u64,
-    /// The version of its text the symbols were asked for.
-    pub version: u64,
-    /// How its server counts columns.
-    pub enc: vyron_lsp::proto::Encoding,
-    /// The symbols, once known (the old ones while new ones are asked).
-    pub list: Option<Arc<Vec<Symbol>>>,
-    /// An answer is awaited.
-    pub pending: bool,
-    /// No server can give them, for now.
-    pub unavailable: bool,
-    /// When they were last asked.
-    pub asked: f64,
-    /// The symbol of the caret the panel last brought into view.
-    shown: Option<usize>,
-}
-
-impl Outline {
-    /// The outline of a document, not asked yet.
-    pub(crate) fn new(doc: u64, version: u64, now: f64) -> Outline {
-        Outline {
-            doc,
-            version,
-            enc: Default::default(),
-            list: None,
-            pending: false,
-            unavailable: false,
-            asked: now,
-            shown: None,
-        }
-    }
-}
-
-/// The symbols a position is in, from the outside in: indices in `list`.
-pub fn around(list: &[Symbol], at: Position) -> Vec<usize> {
-    let mut chain: Vec<usize> = Vec::new();
-    for (i, s) in list.iter().enumerate() {
-        if s.span.start <= at && at <= s.span.end && s.span.start != s.span.end {
-            // A symbol is in the last of the chain only if it is deeper.
-            while chain.last().is_some_and(|&c| list[c].depth >= s.depth) {
-                chain.pop();
-            }
-            chain.push(i);
-        }
-    }
-    chain
-}
-
-/// The icon of a kind of symbol, and its color.
-pub fn kind_icon(kind: u64, colors: &Palette) -> (&'static str, egui::Color32) {
-    let purple = mix(colors.accent, colors.text, 0.15);
-    let (icon, color) = match kind {
-        1 => ("\u{EB60}", colors.text_muted),       // file
-        2..=4 => ("\u{EA8B}", colors.text_muted),   // module, namespace, package
-        5 => ("\u{EB5B}", colors.warning),          // class
-        6 | 9 | 12 => ("\u{EA8C}", purple),         // method, constructor, function
-        7 => ("\u{EB65}", colors.info),             // property
-        8 => ("\u{EB5F}", colors.info),             // field
-        10 => ("\u{EA95}", colors.warning),         // enum
-        11 => ("\u{EB61}", colors.info),            // interface
-        13 => ("\u{EA88}", colors.info),            // variable
-        14 => ("\u{EB5D}", colors.success),         // constant
-        15 => ("\u{EB8D}", colors.success),         // string
-        16 => ("\u{EA90}", colors.success),         // number
-        17 => ("\u{EA8F}", colors.success),         // boolean
-        18 => ("\u{EA8A}", colors.success),         // array
-        19 | 20 => ("\u{EA93}", colors.text_muted), // object, key
-        21 => ("\u{EB63}", colors.text_muted),      // null
-        22 => ("\u{EB5E}", colors.info),            // enum member
-        23 => ("\u{EA91}", colors.warning),         // struct
-        24 => ("\u{EA86}", colors.warning),         // event
-        25 => ("\u{EB64}", colors.text_muted),      // operator
-        26 => ("\u{EA92}", colors.text_muted),      // type parameter
-        _ => ("\u{EB63}", colors.text_muted),
-    };
-    (icon, color)
-}
+pub use vyron_editor_view::outline::*;
 
 impl Workbench {
     /// Asks the outline of the active document again when its text has
@@ -279,7 +190,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vyron_lsp::proto::Range;
+    use vyron_lsp::proto::{Position, Range, Symbol};
 
     fn symbol(name: &str, depth: usize, from: (usize, usize), to: (usize, usize)) -> Symbol {
         let p = |(line, character)| Position { line, character };

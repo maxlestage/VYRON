@@ -5580,6 +5580,7 @@ dependencies = [
  "arboard",
  "egui",
  "jiff",
+ "pulldown-cmark",
  "serde_json",
  "vyron-core",
  "vyron-editor",
@@ -5588,6 +5589,7 @@ dependencies = [
  "vyron-highlight",
  "vyron-insight",
  "vyron-lsp",
+ "vyron-markdown",
  "vyron-panel",
  "vyron-settings",
 ]

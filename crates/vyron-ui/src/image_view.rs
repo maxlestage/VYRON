@@ -32,6 +32,7 @@ pub fn is_image(path: &Path) -> bool {
 }
 
 pub use vyron_markdown::picture::{Decoded, decode};
+pub use vyron_panel::size;
 
 /// The pictures of a folder, by name.
 pub fn neighbors(path: &Path) -> Vec<PathBuf> {
@@ -59,15 +60,6 @@ pub fn hex(p: [u8; 4]) -> String {
         format!("#{:02X}{:02X}{:02X}", p[0], p[1], p[2])
     } else {
         format!("#{:02X}{:02X}{:02X}{:02X}", p[0], p[1], p[2], p[3])
-    }
-}
-
-/// A size in bytes, for people.
-pub(crate) fn size(bytes: u64) -> String {
-    match bytes {
-        b if b < 1024 => format!("{b} B"),
-        b if b < 1_048_576 => format!("{:.1} KB", b as f64 / 1024.0),
-        b => format!("{:.1} MB", b as f64 / 1_048_576.0),
     }
 }
 

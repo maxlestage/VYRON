@@ -43,3 +43,12 @@ pub fn ago(t: &vyron_core::Strings, secs: i64) -> String {
         _ => fill(years, &[&(d / 365)]),
     }
 }
+
+/// A size in bytes, for people.
+pub fn size(bytes: u64) -> String {
+    match bytes {
+        b if b < 1024 => format!("{b} B"),
+        b if b < 1_048_576 => format!("{:.1} KB", b as f64 / 1024.0),
+        b => format!("{:.1} MB", b as f64 / 1_048_576.0),
+    }
+}
