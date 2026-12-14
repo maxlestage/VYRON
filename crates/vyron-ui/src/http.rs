@@ -3,6 +3,8 @@
 //! `Ctrl+Alt+Enter`), their responses in the bottom panel
 //! (`vyron_insight::http`).
 
+pub use vyron_editor_view::http::DocHttp;
+
 use crate::look::{Palette, mix};
 use crate::modal::chip;
 use crate::workbench::{BottomView, Workbench};
@@ -17,28 +19,6 @@ use vyron_insight::http::{self, Context, Ready, Response, Unready};
 
 /// The most exchanges kept.
 const KEPT: usize = 30;
-
-/// The lines of the requests of a document, read again when it changes.
-#[derive(Debug, Default)]
-pub struct DocHttp {
-    version: Option<u64>,
-    lines: Vec<usize>,
-}
-
-impl DocHttp {
-    /// The lines of its requests.
-    pub fn lines(&mut self, text: impl FnOnce() -> String, version: u64) -> &[usize] {
-        if self.version != Some(version) {
-            self.lines = http::parse(&text())
-                .requests
-                .iter()
-                .map(|r| r.line)
-                .collect();
-            self.version = Some(version);
-        }
-        &self.lines
-    }
-}
 
 /// A request sent, and its response.
 #[derive(Debug, Clone)]

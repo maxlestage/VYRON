@@ -2,6 +2,8 @@
 //! copy the path, show in the file manager, open a terminal there. A small
 //! window asks for the name, and says what is wrong with it.
 
+pub use vyron_editor_view::files::Dragged;
+
 use crate::workbench::Workbench;
 use egui::{Id, Key, RichText, TextEdit};
 use std::path::{Path, PathBuf};
@@ -105,10 +107,6 @@ pub(crate) enum FileAction {
         copy: bool,
     },
 }
-
-/// A file or a folder dragged in the explorer.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Dragged(pub PathBuf);
 
 /// A file or a folder copied or cut in the explorer, to be pasted.
 #[derive(Debug, Clone, PartialEq, Eq)]

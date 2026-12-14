@@ -5581,6 +5581,7 @@ dependencies = [
  "serde_json",
  "vyron-core",
  "vyron-editor",
+ "vyron-filesystem",
  "vyron-git",
  "vyron-highlight",
  "vyron-insight",

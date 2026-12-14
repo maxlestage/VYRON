@@ -6,8 +6,6 @@
 
 use crate::document::{Document, Drag};
 use crate::fold::{self, Folds};
-use crate::highlight::{self, Kind, Span};
-use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::matching;
 use crate::wrap::Rows;
 use egui::text::{CCursor, LayoutJob, TextFormat};
@@ -16,6 +14,8 @@ use egui::{
     Rect, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use std::sync::Arc;
+use vyron_highlight::{self as highlight, Kind, Span};
+use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette, mix};
 
 /// How the editor looks and behaves, from the settings.
 #[derive(Debug, Clone, Copy)]
@@ -820,7 +820,7 @@ pub fn show(
     colors: &Palette,
     label: &str,
 ) -> Output {
-    crate::conflict::update(doc);
+    doc.view.conflicts.update(&doc.buffer);
     let font = FontId::monospace(options.font_size);
     let (row, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
     let row = (row * line_spacing(options.line_height)).ceil();
@@ -2022,7 +2022,7 @@ pub fn show(
             // A request of a file of HTTP requests: a pill to send it.
             if http_lines.binary_search(&line).is_ok() {
                 let galley = painter.layout_no_wrap(
-                    format!("{}  {}", crate::icons::PLAY, options.http_send),
+                    format!("{}  {}", vyron_panel::icons::PLAY, options.http_send),
                     FontId::proportional(options.font_size * 0.8),
                     colors.success,
                 );
@@ -2394,9 +2394,9 @@ pub fn show(
                     pos2(fold_x + fold_w / 2.0, y),
                     Align2::CENTER_CENTER,
                     if folded {
-                        crate::icons::CHEVRON_RIGHT
+                        vyron_panel::icons::CHEVRON_RIGHT
                     } else {
-                        crate::icons::CHEVRON_DOWN
+                        vyron_panel::icons::CHEVRON_DOWN
                     },
                     FontId::proportional(options.font_size * 0.9),
                     color,
@@ -3363,7 +3363,7 @@ fn move_rows(b: &mut vyron_editor::Buffer, folds: &Folds, extend: bool, by: isiz
 }
 
 /// Opens the folds that hide a caret, once the folds followed the text.
-pub(crate) fn reveal_carets(doc: &mut Document, tab: usize) {
+pub fn reveal_carets(doc: &mut Document, tab: usize) {
     let version = doc.buffer.version();
     let rope = doc.buffer.rope().clone();
     doc.view.folds.follow(&rope, version, tab);
@@ -3377,7 +3377,7 @@ pub(crate) fn reveal_carets(doc: &mut Document, tab: usize) {
 }
 
 /// Folds or opens the block a line starts.
-pub(crate) fn toggle_fold(doc: &mut Document, tab: usize, line: usize) {
+pub fn toggle_fold(doc: &mut Document, tab: usize, line: usize) {
     let version = doc.buffer.version();
     let rope = doc.buffer.rope().clone();
     doc.view.folds.toggle(&rope, version, tab, line);
@@ -3386,7 +3386,7 @@ pub(crate) fn toggle_fold(doc: &mut Document, tab: usize, line: usize) {
 
 /// The carets a fold now hides come out: one caret, on the first line of
 /// the block, at its end.
-pub(crate) fn carets_out_of_folds(doc: &mut Document) {
+pub fn carets_out_of_folds(doc: &mut Document) {
     let folds = &doc.view.folds;
     let rope = doc.buffer.rope();
     let hidden = |at: usize| folds.hidden_range(rope.char_to_line(at));

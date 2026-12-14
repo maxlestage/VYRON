@@ -3,100 +3,26 @@
 //! at the end of their lines in the editor, which follow the code as it
 //! changes.
 
+pub use vyron_editor_view::memory::{DocPins, PinMark, kind_color, kind_icon};
+
 use crate::document::Document;
 use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
 use crate::workbench::Workbench;
-use egui::{Color32, Frame, Margin, RichText, ScrollArea, Stroke, Ui};
+use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_editor::Rope;
 use vyron_insight::memory::{self, Entry, FILE, Kind, Memory, Pin};
-
-/// The icon of a kind of entry.
-pub fn kind_icon(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Note => crate::icons::NOTE,
-        Kind::Decision => crate::icons::LAW,
-        Kind::Warning => crate::icons::WARNING,
-    }
-}
-
-/// The color of a kind of entry.
-pub fn kind_color(kind: Kind, colors: &Palette) -> Color32 {
-    match kind {
-        Kind::Note => colors.info,
-        Kind::Decision => colors.success,
-        Kind::Warning => colors.warning,
-    }
-}
 
 fn kind_name(kind: Kind, t: &Strings) -> &'static str {
     match kind {
         Kind::Note => t.pm_note,
         Kind::Decision => t.pm_decision,
         Kind::Warning => t.pm_warning,
-    }
-}
-
-/// An entry pinned to a line of an open document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PinMark {
-    /// The entry.
-    pub id: u64,
-    /// Its line, from 0.
-    pub line: usize,
-    /// What it is.
-    pub kind: Kind,
-    /// Its title.
-    pub title: String,
-    /// Its text.
-    pub body: String,
-}
-
-/// The entries pinned to the lines of a document; they follow its lines.
-#[derive(Debug, Default)]
-pub struct DocPins {
-    /// The pins, by line.
-    pub marks: Vec<PinMark>,
-    /// The version of the memory they come from (0: never read).
-    pub generation: u64,
-    rope: Option<Rope>,
-    version: u64,
-}
-
-impl DocPins {
-    /// Puts the pins found in a text, as it is now.
-    fn set(&mut self, mut marks: Vec<PinMark>, rope: &Rope, version: u64, generation: u64) {
-        marks.sort_by_key(|m| m.line);
-        self.marks = marks;
-        self.rope = Some(rope.clone());
-        self.version = version;
-        self.generation = generation;
-    }
-
-    /// Moves the pins with the changes of the text.
-    pub fn follow(&mut self, rope: &Rope, version: u64) {
-        if self.marks.is_empty() || self.rope.is_some() && self.version == version {
-            return;
-        }
-        if let Some(old) = self.rope.take()
-            && let Some(change) = crate::debug::moved_lines(&old, rope)
-        {
-            for m in &mut self.marks {
-                m.line = change.line(m.line);
-            }
-        }
-        let last = rope.len_lines().saturating_sub(1);
-        for m in &mut self.marks {
-            m.line = m.line.min(last);
-        }
-        self.rope = Some(rope.clone());
-        self.version = version;
     }
 }
 
@@ -778,6 +704,7 @@ fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_editor::Rope;
 
     #[test]
     fn pins_follow_the_lines_and_stay_in_the_text() {

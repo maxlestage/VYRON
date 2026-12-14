@@ -4,9 +4,9 @@
 
 use crate::document::Document;
 use crate::inlay::Hint;
-use crate::look::Palette;
 use egui::{Color32, Pos2};
 use vyron_insight::colors::{self, Color, Form};
+use vyron_panel::look::Palette;
 
 /// The size of the square, against the text.
 pub const SCALE: f32 = 0.72;

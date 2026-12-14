@@ -9,7 +9,6 @@ use egui::{Frame, Margin, Rect, RichText, Stroke, Ui, vec2};
 use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-pub use vyron_editor_view::conflict::*;
 use vyron_git::conflict::{self, Conflict, Keep};
 
 /// Looks for the conflicts of a document again if its text changed.

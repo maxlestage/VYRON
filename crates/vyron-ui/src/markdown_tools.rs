@@ -3,6 +3,8 @@
 //! table of contents kept up to date. A bar of buttons above a `.md`
 //! file, and the same as commands.
 
+pub use vyron_editor_view::markdown_tools::is_url;
+
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
 use egui::{Event, Frame, Key, Margin, Modifiers, RichText, Ui};
@@ -113,21 +115,6 @@ pub fn link(text: &str, sel: Range<usize>) -> Edit {
         text: format!("[{inner}]()"),
         select: at..at,
     }
-}
-
-/// Whether a text is a web address.
-pub fn is_url(s: &str) -> bool {
-    (s.starts_with("https://") || s.starts_with("http://"))
-        && s.len() > 8
-        && !s.contains(char::is_whitespace)
-}
-
-/// What pasting `pasted` over `selected` gives in Markdown: a link, when
-/// an address is pasted over words.
-pub fn paste_link(selected: &str, pasted: &str) -> Option<String> {
-    let url = pasted.trim();
-    (!selected.is_empty() && !selected.contains('\n') && !is_url(selected) && is_url(url))
-        .then(|| format!("[{selected}]({url})"))
 }
 
 /// The lines touched by a selection.
@@ -1475,6 +1462,7 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_editor_view::markdown_tools::paste_link;
 
     fn apply(text: &str, e: &Edit) -> String {
         let chars: Vec<char> = text.chars().collect();

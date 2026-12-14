@@ -2,6 +2,8 @@
 //! own, again and again), the changed lines in the margin of the editor,
 //! the Git view of the sidebar, and the window of the differences.
 
+pub use vyron_editor_view::git::{Base, DocGit};
+
 use crate::chrome::{icon_button, section_title};
 use crate::document::Document;
 use crate::icons;
@@ -27,37 +29,6 @@ use vyron_git::{Change, DiffLine, GitError, Hunk, HunkKind, Repo, Stash, Status}
 
 /// How often the state is read again while the window has the focus.
 const REFRESH_EVERY: f64 = 4.0;
-
-/// What the text of a file was at the last commit.
-#[derive(Debug, Clone, Default)]
-pub enum Base {
-    /// Not known: no repository, or an ignored file.
-    #[default]
-    Unknown,
-    /// The file is new: every line is added.
-    New,
-    /// Its lines at the last commit.
-    Head(Arc<Vec<String>>),
-}
-
-/// The changes of a document against the last commit.
-#[derive(Debug, Clone, Default)]
-pub struct DocGit {
-    /// The text at the last commit.
-    pub base: Base,
-    /// The commit `base` was read at.
-    pub commit: Option<String>,
-    /// The blocks of lines that changed.
-    pub hunks: Arc<Vec<Hunk>>,
-    /// Who wrote each line of the last commit.
-    pub blame: Option<Arc<vyron_git::Blame>>,
-    /// The version of the text the blocks were found for.
-    version: Option<u64>,
-    /// The block whose card is open, from a click in the margin.
-    pub open: Option<usize>,
-    /// Where its card shows, on the screen.
-    pub card_at: egui::Pos2,
-}
 
 /// What a reading of the repository brings back.
 struct Refreshed {

@@ -31,7 +31,7 @@ pub struct View {
     /// When the caret last moved, for its blinking.
     pub last_activity: f64,
     /// The colors of the code, as far as they were read.
-    pub highlight: crate::highlight::Cache,
+    pub highlight: vyron_highlight::Cache,
     /// Scroll to this height at the next frame (the minimap asked).
     pub scroll_to: Option<f32>,
     /// Lines to scroll by at the next frame, the caret where it is.

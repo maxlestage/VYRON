@@ -7,6 +7,8 @@
 //! in the format of VS Code. The snippets of the language servers have
 //! their places too.
 
+pub use vyron_editor_view::snippets::{Active, Session};
+
 use crate::workbench::Workbench;
 use egui::{Event, Key, Modifiers, Ui};
 use serde_json::Value;
@@ -548,30 +550,6 @@ impl Workbench {
             list: list.clone(),
         });
         list
-    }
-}
-
-/// The places of a snippet written in a document, Tab going through them.
-#[derive(Debug, Clone, Default)]
-pub struct Session {
-    active: Option<Active>,
-}
-
-#[derive(Debug, Clone)]
-struct Active {
-    /// The version of the text and its length when last seen.
-    version: u64,
-    total: usize,
-    /// The places, each with its ranges, in the order of Tab; the last is
-    /// where the caret ends.
-    stops: Vec<Vec<Range<usize>>>,
-    current: usize,
-}
-
-impl Session {
-    /// Whether a snippet is being filled.
-    pub fn is_active(&self) -> bool {
-        self.active.is_some()
     }
 }
 

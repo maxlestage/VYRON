@@ -4,6 +4,8 @@
 //! language has no server on the computer, VYRON says which one to install,
 //! and how.
 
+pub use vyron_editor_view::lsp::{Mark, severity_color};
+
 use crate::chrome::icon_button;
 use crate::document::Document;
 use crate::icons;
@@ -26,27 +28,6 @@ use vyron_lsp::proto::{
 };
 use vyron_lsp::servers::{self, Server as Spec};
 use vyron_lsp::{Client, Incoming, Value, json};
-
-/// A problem of the server, placed in the text of a document.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Mark {
-    /// The characters it is about.
-    pub range: Range<usize>,
-    /// How serious.
-    pub severity: Severity,
-    /// What.
-    pub message: String,
-}
-
-/// The color of a severity.
-pub fn severity_color(s: Severity, colors: &Palette) -> Color32 {
-    match s {
-        Severity::Error => colors.error,
-        Severity::Warning => colors.warning,
-        Severity::Info => colors.info,
-        Severity::Hint => colors.text_muted,
-    }
-}
 
 fn severity_icon(s: Severity) -> &'static str {
     match s {
