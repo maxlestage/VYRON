@@ -13,7 +13,10 @@
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
              Description="VYRON $(var.Version)"
              Manufacturer="Maxime Nathan Lestage"/>
-    <MajorUpgrade DowngradeErrorMessage="A newer version of VYRON is already installed."/>
+    <!-- A preview and its stable version have the same number (a .msi takes
+         numbers alone): the stable one replaces the preview. -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of VYRON is already installed."/>
     <Media Id="1" Cabinet="vyron.cab" EmbedCab="yes"/>
     <Icon Id="vyron.ico" SourceFile="$(var.Source)/vyron.ico"/>
     <Property Id="ARPPRODUCTICON" Value="vyron.ico"/>

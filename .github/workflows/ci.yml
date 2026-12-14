@@ -8,7 +8,8 @@ name: CI
 # push. A branch whose name starts with wip/ is tested and never merged.
 # After the merge, the site is published on GitHub Pages (pages.yml).
 # VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs and their
-# installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts).
+# installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts);
+# for a tag vX.Y.Z (scripts/release.sh), to a GitHub release as well.
 
 on:
   push:
@@ -97,6 +98,18 @@ jobs:
           cargo test --manifest-path extensions/Cargo.toml --locked
       - name: Their WebAssembly is the build of their source
         run: scripts/build-extensions.sh --check
+      - name: The notes of a release can be written
+        run: cargo run -q --locked -p vyron-insight --example release_notes -- v0.0.0 --date 2026-01-01
+      # A tag vX.Y.Z makes a release (the release job): its number must be
+      # the version of the workspace, which the programs and installers carry.
+      - name: The tag is the version of the workspace
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::the tag is $GITHUB_REF_NAME, Cargo.toml says $version (scripts/release.sh sets both)"
+            exit 1
+          fi
       - name: What was built, to compare
         if: failure()
         uses: actions/upload-artifact@v7
@@ -285,6 +298,53 @@ jobs:
           if ($p.ExitCode -ne 0) { exit 1 }
           if (Test-Path $exe) { Write-Error "$exe is still there"; exit 1 }
           Write-Output "installed, found and removed"
+
+  # A tag vX.Y.Z (scripts/release.sh) becomes a GitHub release once
+  # everything above has passed: the programs (.tar.gz, .zip), the
+  # installers, their SHA256SUMS, and notes written from the commits since
+  # the version before. A tag with a - (v0.3.0-beta.1) is a preview.
+  release:
+    name: Release on GitHub
+    needs: [test, rust, build, msi, msi-test]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: The files of the release
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          mkdir release
+          for name in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64; do
+            chmod +x "artifacts/vyron-$name/vyron"
+            tar -C artifacts -czf "release/vyron-$version-$name.tar.gz" "vyron-$name"
+          done
+          (cd artifacts && zip -qr "../release/vyron-$version-windows-x86_64.zip" vyron-windows-x86_64)
+          find artifacts -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' \) \
+            -exec cp {} release/ \;
+          chmod +x release/*.AppImage
+          test "$(find release -type f | wc -l)" = 14 || { ls -l release; echo "::error::14 files expected"; exit 1; }
+          (cd release && sha256sum -- * > SHA256SUMS)
+          ls -l release
+      - name: Rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2.9.3
+      - name: The notes, from the commits
+        run: cargo run -q --locked -p vyron-insight --example release_notes -- "$GITHUB_REF_NAME" > notes.md && cat notes.md
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          preview=()
+          case "$GITHUB_REF_NAME" in *-*) preview=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "VYRON ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md "${preview[@]}" release/*
 
   merge:
     name: Merge into master

@@ -93,6 +93,7 @@ pub mod pipeline;
 pub mod playground;
 pub mod ports;
 pub mod radar;
+pub mod release;
 pub mod repo_weight;
 pub mod runs;
 pub mod seclab;

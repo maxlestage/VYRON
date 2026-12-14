@@ -16,6 +16,11 @@ HERE=$(pwd)
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+# A preview (0.3.0-beta.1) as each system writes it: Debian and RPM put a
+# version with ~ before the same one without; a .app and a .msi take numbers
+# alone. The names of the files keep the version as it is.
+PKG_VERSION=${VERSION/-/\~}
+NUM_VERSION=${VERSION%%-*}
 SUMMARY="A code editor that helps you write, run and understand code"
 DOCS=(README.md LICENSE crates/vyron-ui/fonts/SymbolsNerdFont-LICENSE
       crates/vyron-ui/fonts/Inter-LICENSE.txt crates/vyron-ui/fonts/JetBrainsMono-LICENSE.txt)
@@ -60,7 +65,7 @@ linux() {
     mkdir -p "$root/DEBIAN"
     cat > "$root/DEBIAN/control" <<EOF
 Package: vyron
-Version: $VERSION
+Version: $PKG_VERSION
 Architecture: $deb_arch
 Maintainer: Maxime Nathan Lestage <maxlestage@icloud.com>
 Installed-Size: $(du -sk "$root/usr" | cut -f1)
@@ -85,7 +90,7 @@ EOF
 %global __os_install_post %{nil}
 %global _build_id_links none
 Name: vyron
-Version: $VERSION
+Version: $PKG_VERSION
 Release: 1
 Summary: $SUMMARY
 License: LicenseRef-Proprietary
@@ -135,7 +140,7 @@ macos() {
 
     local app=$work/dmg/VYRON.app
     put 755 "$bin" "$app/Contents/MacOS/vyron"
-    sed "s/@VERSION@/$VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+    sed "s/@VERSION@/$NUM_VERSION/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
     put 644 assets/icons/vyron.icns "$app/Contents/Resources/vyron.icns"
     for doc in "${DOCS[@]}"; do
         put 644 "$doc" "$app/Contents/Resources/$(basename "$doc")"
@@ -160,7 +165,7 @@ windows() {
     cp "$exe" "$work/vyron.exe"
     cp assets/icons/vyron.ico "$work/vyron.ico"
     for doc in "${DOCS[@]}"; do cp "$doc" "$work/"; done
-    wixl -a x64 -D Version="$VERSION" -D Source="$work" \
+    wixl -a x64 -D Version="$NUM_VERSION" -D Source="$work" \
         -o "$out/VYRON-${VERSION}-x86_64.msi" packaging/windows/vyron.wxs
 }
 

@@ -490,6 +490,20 @@ Each run of CI attaches the program of each system (`vyron-linux-x86_64`, `vyron
 
 They are made by `scripts/installers.sh` from the program built, and CI opens each one as a person would: the `.deb` is installed and VYRON started, the `.rpm` read, the AppImage started, the `.dmg` mounted and its app checked, the `.msi` installed on Windows, found in Program Files and the Start menu, then removed. The icons (`assets/icons`) are the logo the program draws; a test checks that they still are. The installers are not signed yet: macOS asks to confirm the first opening (*System Settings › Privacy & Security › Open Anyway*, or `xattr -cr /Applications/VYRON.app`), and Windows may show SmartScreen (*More info*, *Run anyway*).
 
+## Versions and releases
+
+VYRON is numbered `0.x` until 1.0; the version is the one of the workspace (`Cargo.toml`), and every program and installer carries it (`vyron --version`). A release is prepared on a computer and published by a tag:
+
+```sh
+scripts/release.sh 0.2.0           # or 0.3.0-beta.1 for a preview
+git add Cargo.toml Cargo.lock CHANGELOG.md
+git commit -m "Version 0.2.0"
+git tag v0.2.0
+git push origin HEAD v0.2.0
+```
+
+`scripts/release.sh` sets the version and puts the notes of the release on top of `CHANGELOG.md`: the title of each commit since the version before, with a link to it (a stable version starts after the stable one before it, so what its previews brought is told again). For the tag, CI checks that it is the version of the workspace, builds and tests everything as for any push, then makes the GitHub release: the programs (`.tar.gz`, `.zip` for Windows), the installers, their `SHA256SUMS` and the same notes. A version with a `-` (`0.3.0-beta.1`) is published as a pre-release; its installers sort before the stable version (`0.3.0~beta.1` for `.deb` and `.rpm`), which replaces it.
+
 ## Working from a phone only
 
 Edit a file on github.com (or in the GitHub app), then commit on any branch.
