@@ -82,7 +82,11 @@ jobs:
           clangd --version && pyright --version && command -v pyright-langserver && rust-analyzer --version && gdb --version
       # One test at a time: several rust-analyzer started at once by the same
       # test program get in each other's way (one of them finds nothing).
+      # rust-analyzer writes what it does to a file, that a failed test shows.
       - name: The tests with the real servers pass
+        env:
+          RA_LOG: warn,rust_analyzer::reload=info,project_model=info
+          RA_LOG_FILE: ${{ runner.temp }}/rust-analyzer.log
         run: |
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
           cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1

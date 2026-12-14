@@ -8,6 +8,25 @@ use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
 use vyron_ui::{Options, Workbench};
 
+/// Every label on screen, to say what was there when a test fails.
+fn on_screen(h: &Harness<'static, Workbench>) -> String {
+    h.query_all(egui_kittest::kittest::by())
+        .filter_map(|n| n.accesskit_node().label())
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ")
+}
+
+/// The end of what the server wrote, when `RA_LOG_FILE` names its log.
+fn server_log() -> String {
+    let Some(path) = std::env::var_os("RA_LOG_FILE") else {
+        return String::new();
+    };
+    let log = std::fs::read_to_string(path).unwrap_or_default();
+    let lines: Vec<&str> = log.lines().collect();
+    lines[lines.len().saturating_sub(80)..].join("\n")
+}
+
 /// Draws until `done`, for at most a minute.
 fn until(h: &mut Harness<'static, Workbench>, what: &str, done: impl Fn(&Workbench) -> bool) {
     let start = Instant::now();
@@ -209,11 +228,33 @@ fn code_actions_import_with_rust_analyzer() {
     let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
     let start = Instant::now();
     while !text(h.state()).contains("use std::collections::HashMap;") {
-        assert!(start.elapsed() < Duration::from_secs(120), "no import");
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "no import; errors and warnings {:?}; on screen: {}\n{}",
+            h.state().problem_counts(),
+            on_screen(&h),
+            server_log()
+        );
         if !h.state().palette_is_open() {
             h.state_mut().run(CommandId::CodeAction);
             h.run();
             h.event(Event::Text("import".into()));
+        }
+        // The list comes when the server answers, however long it
+        // takes: on a busy machine, well after a few hundred ms.
+        let asked = Instant::now();
+        while h
+            .query_all_by_label_contains("looking for what it can do")
+            .next()
+            .is_some()
+        {
+            assert!(
+                asked.elapsed() < Duration::from_secs(60),
+                "no answer; on screen: {}",
+                on_screen(&h)
+            );
+            std::thread::sleep(Duration::from_millis(100));
+            h.run();
         }
         std::thread::sleep(Duration::from_millis(300));
         h.state_mut().wait_until_idle();
