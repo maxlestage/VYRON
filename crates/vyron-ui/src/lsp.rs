@@ -311,7 +311,17 @@ pub(crate) struct ProjectSymbols {
     pub asked: Option<String>,
     /// What was found, best first as the server sorts them.
     pub list: Vec<proto::ProjectSymbol>,
+    /// When nothing was found for a name: a server still reading the
+    /// project may know it a little later, so it is asked again.
+    pub empty_since: Option<std::time::Instant>,
+    /// How many times the same name was asked again.
+    pub tries: u8,
 }
+
+/// How long after an empty answer the same name is asked again.
+const SYMBOLS_AGAIN: std::time::Duration = std::time::Duration::from_secs(1);
+/// How many times, at most, while the palette stays open on that name.
+const SYMBOLS_TRIES: u8 = 10;
 
 /// The list of completion.
 pub(crate) struct Menu {
@@ -447,6 +457,9 @@ pub(crate) fn offer_for(language: Language) -> Option<Offer> {
 #[derive(Default)]
 pub(crate) struct LspState {
     pub servers: Vec<Server>,
+    /// Counts the servers that became ready: what none could answer is
+    /// asked again then.
+    pub ready: u64,
     /// The server installed for a language, once looked for.
     found: HashMap<Language, Option<(&'static Spec, PathBuf)>>,
     /// The server of each file.
@@ -1029,6 +1042,7 @@ impl Workbench {
                         Ok(v) => {
                             server.caps = proto::capabilities(&v);
                             server.state = ServerState::Ready;
+                            self.lsp.ready += 1;
                             if let Some(c) = &server.client {
                                 c.notify("initialized", json!({}));
                             }
@@ -1406,9 +1420,14 @@ impl Workbench {
             Pending::ProjectSymbols { query } => {
                 if let Some(p) = &mut self.lsp.project_symbols {
                     p.list = proto::project_symbols(&v);
+                    let empty = p.list.is_empty() && !query.is_empty();
                     p.answered = Some(query);
                     p.asked = None;
                     ctx.request_repaint();
+                    if empty && p.tries < SYMBOLS_TRIES {
+                        p.empty_since = Some(std::time::Instant::now());
+                        ctx.request_repaint_after(SYMBOLS_AGAIN);
+                    }
                 }
             }
             Pending::Goto(goto) => {
@@ -2631,6 +2650,8 @@ impl Workbench {
             answered: None,
             asked: None,
             list: Vec::new(),
+            empty_since: None,
+            tries: 0,
         });
         self.open_palette(Mode::ProjectSymbols);
     }
@@ -2642,7 +2663,11 @@ impl Workbench {
         let Some(p) = &self.lsp.project_symbols else {
             return;
         };
-        if p.asked.is_some() || p.answered.as_deref() == Some(query) {
+        let again = p.answered.as_deref() == Some(query)
+            && p.list.is_empty()
+            && p.tries < SYMBOLS_TRIES
+            && p.empty_since.is_some_and(|t| t.elapsed() >= SYMBOLS_AGAIN);
+        if p.asked.is_some() || (p.answered.as_deref() == Some(query) && !again) {
             return;
         }
         let s = p.server;
@@ -2651,6 +2676,8 @@ impl Workbench {
         }
         if let Some(p) = &mut self.lsp.project_symbols {
             p.asked = Some(query.to_owned());
+            p.empty_since = None;
+            p.tries = if again { p.tries + 1 } else { 0 };
         }
         let params = serde_json::json!({ "query": query });
         let pending = Pending::ProjectSymbols {

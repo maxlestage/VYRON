@@ -67,6 +67,21 @@ jobs:
         run: scripts/database-servers.sh "$RUNNER_TEMP/databases" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
+      - name: Real language servers and a debugger (clangd 22, pyright, rust-analyzer, gdb)
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-22 main" | sudo tee /etc/apt/sources.list.d/llvm-22.list
+          sudo apt-get update -q && sudo apt-get install -y -q clangd-22 gdb
+          sudo ln -sf /usr/bin/clangd-22 /usr/local/bin/clangd
+          npm install -g pyright@1.1.414
+          rustup component add rust-analyzer
+          clangd --version && pyright --version && command -v pyright-langserver && rust-analyzer --version && gdb --version
+      # One test at a time: several rust-analyzer started at once by the same
+      # test program get in each other's way (one of them finds nothing).
+      - name: The tests with the real servers pass
+        run: |
+          cargo test --locked -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
+          cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
       - name: The extensions that come with VYRON pass their checks and tests
         run: |
           cargo fmt --manifest-path extensions/Cargo.toml --all --check

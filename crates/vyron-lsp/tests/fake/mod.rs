@@ -94,12 +94,19 @@ fn diagnostic(uri: &Value) -> Value {
 ///   some lines), the inlay hints and help on hover (it has none to give),
 ///   writes each question to
 ///   `fake-lsp-asked.txt` (`method first-line last-line`), and answers with
-///   one name and one hint on the first line asked.
+///   one name and one hint on the first line asked;
+/// - `slow`: takes a second and a half to start, finds the places of a
+///   symbol (the first two characters of the first line), finds the symbol
+///   `Basket` of the project only the third time it is asked (it is still
+///   reading the project before), and offers after half a second an action
+///   that adds `// fixed` above the first line.
 pub fn serve(scenario: &str) {
     let mut input = BufReader::new(std::io::stdin());
     let mut out = std::io::stdout();
     let mut documents = std::collections::HashMap::<String, String>::new();
     let mut changes = (0usize, 0usize);
+    let mut opened = Value::Null;
+    let mut symbol_asks = 0;
     while let Some(message) = vyron_lsp::read_message(&mut input) {
         let id = message.get("id").cloned();
         let method = message["method"].as_str().unwrap_or_default().to_owned();
@@ -130,8 +137,53 @@ pub fn serve(scenario: &str) {
                 capabilities["inlayHintProvider"] = json!(true);
                 capabilities["hoverProvider"] = json!(true);
             }
+            if scenario == "slow" {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+                capabilities["documentHighlightProvider"] = json!(true);
+                capabilities["workspaceSymbolProvider"] = json!(true);
+                capabilities["codeActionProvider"] = json!(true);
+            }
             if scenario != "hang-init" {
                 answer(&mut out, json!({ "capabilities": capabilities }));
+            }
+            continue;
+        }
+        if method == "textDocument/didOpen" {
+            opened = message["params"]["textDocument"]["uri"].clone();
+        }
+        if scenario == "slow" {
+            let start = json!({ "line": 0, "character": 0 });
+            let range = json!({ "start": start, "end": { "line": 0, "character": 2 } });
+            match method.as_str() {
+                "textDocument/documentHighlight" => {
+                    answer(&mut out, json!([{ "range": range, "kind": 3 }]));
+                }
+                "workspace/symbol" => {
+                    symbol_asks += 1;
+                    let found = if symbol_asks >= 3 {
+                        json!([{ "name": "Basket", "kind": 5,
+                            "location": { "uri": opened, "range": range } }])
+                    } else {
+                        json!([])
+                    };
+                    answer(&mut out, found);
+                }
+                "textDocument/codeAction" => {
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    let edit = json!({ "range": { "start": start, "end": start },
+                        "newText": "// fixed\n" });
+                    let mut changes = serde_json::Map::new();
+                    changes.insert(
+                        opened.as_str().unwrap_or_default().to_owned(),
+                        json!([edit]),
+                    );
+                    answer(
+                        &mut out,
+                        json!([{ "title": "Mark as fixed", "kind": "quickfix",
+                        "edit": { "changes": changes } }]),
+                    );
+                }
+                _ => answer(&mut out, Value::Null),
             }
             continue;
         }

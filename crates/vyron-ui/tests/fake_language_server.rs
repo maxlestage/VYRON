@@ -15,9 +15,10 @@ mod fake;
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use std::path::Path;
 use std::time::{Duration, Instant};
-use vyron_core::{Language, Locale};
+use vyron_core::{CommandId, Language, Locale};
 use vyron_ui::{Options, Workbench};
 
 /// Draws until `done`, for at most twenty seconds.
@@ -385,9 +386,75 @@ fn a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A server that takes its time: what was asked before it was ready, or
+/// before it had read the project, or before it answered, is not lost.
+fn a_slow_server_is_awaited() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-slow-lsp-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"nora\"\n").unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "fn nora() {}\n").unwrap();
+    std::fs::write(dir.join("fake-lsp.txt"), "slow").unwrap();
+    let server = dir.join(format!("fake-lsp{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![dir.join("src/lib.rs")],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    wb.use_language_server(Language::Rust, server);
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+
+    // The caret rests on a name while the server starts: its places come
+    // once it is ready.
+    until(&mut h, "the places of the name", |wb| {
+        !wb.active_document()
+            .unwrap()
+            .view
+            .symbol_marks
+            .list
+            .is_empty()
+    });
+
+    // Enter before the actions came: they are awaited, then chosen.
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(h.state().palette_is_open(), "the palette closed empty");
+    let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
+    let start = Instant::now();
+    while !text(h.state()).starts_with("// fixed") {
+        assert!(start.elapsed() < Duration::from_secs(20), "no action");
+        h.run();
+        if h.state().palette_is_open() && h.query_by_label("Mark as fixed").is_some() {
+            h.key_press(Key::Enter);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // A name of the project asked while the server reads it: asked again
+    // until it is found.
+    h.state_mut().run(CommandId::GoToSymbolInProject);
+    h.run();
+    h.event(Event::Text("Baske".into()));
+    let start = Instant::now();
+    while h.query_by_label("Basket").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no symbol came");
+        h.run();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 6] = [
+    let tests: [(&str, fn()); 7] = [
+        ("a_slow_server_is_awaited", a_slow_server_is_awaited),
         (
             "a_server_that_keeps_stopping_is_started_again_three_times_then_left",
             a_server_that_keeps_stopping_is_started_again_three_times_then_left,

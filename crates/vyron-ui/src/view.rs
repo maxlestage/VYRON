@@ -5409,7 +5409,13 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                     });
                 });
         });
-    if enter {
+    // Enter while the server has not answered yet: the list is awaited, not
+    // closed empty.
+    let awaited = found.is_empty()
+        && note
+            .as_deref()
+            .is_some_and(|n| [t.actions_loading, t.symbols_loading, t.files_loading].contains(&n));
+    if enter && !awaited {
         chosen = chosen.or_else(|| found.get(state.selected).map(|i| i.choice.clone()));
         keep = false;
     }

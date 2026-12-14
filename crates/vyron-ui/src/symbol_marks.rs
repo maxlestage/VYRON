@@ -41,6 +41,9 @@ pub struct Marks {
     asked: Option<(Key, f64)>,
     /// An answer is awaited.
     pub(crate) waiting: bool,
+    /// No server could answer when they were asked, with the count of the
+    /// servers ready then: asked again once one more is.
+    no_server: Option<u64>,
 }
 
 impl Marks {
@@ -119,18 +122,22 @@ impl Workbench {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(PAUSE - rested + 0.02));
             return;
         }
+        let ready = self.lsp.ready;
         let marks = &self.docs[index].view.symbol_marks;
         if let Some((k, at)) = marks.asked
             && k == key
             && (!marks.waiting || now - at < PATIENCE)
+            && marks.no_server.is_none_or(|r| r == ready)
         {
-            // Asked already: awaited, or no server could answer.
+            // Asked already: awaited, or no server could answer (and none
+            // became ready since).
             return;
         }
         let asked = self.lsp_symbol_marks_request(index);
         let marks = &mut self.docs[index].view.symbol_marks;
         marks.asked = Some((key, now));
         marks.waiting = asked;
+        marks.no_server = (!asked).then_some(ready);
     }
 }
 
