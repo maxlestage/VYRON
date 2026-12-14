@@ -228,16 +228,28 @@ fn code_actions_import_with_rust_analyzer() {
     let text = |wb: &Workbench| wb.active_document().unwrap().buffer.text();
     let start = Instant::now();
     while !text(h.state()).contains("use std::collections::HashMap;") {
-        assert!(
-            start.elapsed() < Duration::from_secs(120),
-            "no import; errors and warnings {:?}; on screen: {}\n{}",
-            h.state().problem_counts(),
-            on_screen(&h),
-            server_log()
-        );
+        if start.elapsed() >= Duration::from_secs(120) {
+            // The problems found, in their panel, to say what the server saw.
+            h.state_mut().run(CommandId::ShowProblems);
+            h.run();
+            panic!(
+                "no import; errors and warnings {:?}; on screen: {}\n{}",
+                h.state().problem_counts(),
+                on_screen(&h),
+                server_log()
+            );
+        }
         if !h.state().palette_is_open() {
             h.state_mut().run(CommandId::CodeAction);
             h.run();
+            // While the server starts, nothing opens: what is typed then
+            // would go into the code, and break the name to import.
+            if !h.state().palette_is_open() {
+                std::thread::sleep(Duration::from_millis(200));
+                h.state_mut().wait_until_idle();
+                h.run();
+                continue;
+            }
             h.event(Event::Text("import".into()));
         }
         // The list comes when the server answers, however long it
