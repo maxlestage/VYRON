@@ -264,7 +264,7 @@ impl Workbench {
             FileAction::Timeline(path) => self.show_timeline_of(path),
             FileAction::Compare(path) => self.compare_pick(path),
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
-            FileAction::Hex(path) => self.hex_open(path),
+            FileAction::Hex(path) => self.hex.open(path),
             FileAction::SearchIn(dir) => self.search_in_folder(&dir),
             FileAction::Copy(path) => self.file_clip = Some(FileClip { path, cut: false }),
             FileAction::Cut(path) => self.file_clip = Some(FileClip { path, cut: true }),

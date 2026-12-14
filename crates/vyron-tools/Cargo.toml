@@ -19,6 +19,7 @@ vyron-deps.workspace = true
 serde_json.workspace = true
 egui.workspace = true
 jiff.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 vyron-settings.workspace = true

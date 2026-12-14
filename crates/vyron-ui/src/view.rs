@@ -231,7 +231,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::project_graph::window(wb, &ctx, t, &colors);
     crate::memory::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.pipeline, &ctx, t, &colors);
-    crate::regex_lab::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.regex_lab, &ctx, t, &colors);
     crate::tours::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.observatory, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.build_flow, &ctx, t, &colors);
@@ -241,7 +241,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.data_viewer, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.env_inspector, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.work_journal, &ctx, t, &colors);
-    crate::code_playground::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.playground, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.unicode_guard, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.test_radar, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.color_studio, &ctx, t, &colors);
@@ -250,7 +250,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::git_history::window(wb, &ctx, t, &colors);
     crate::compare::window(wb, &ctx, t, &colors);
     crate::image_view::window(wb, &ctx, t, &colors);
-    crate::hex_view::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.hex, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.port_monitor, &ctx, t, &colors);
     crate::tool_host::database_studio_window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.security, &ctx, t, &colors);

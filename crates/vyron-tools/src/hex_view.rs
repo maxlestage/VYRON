@@ -4,15 +4,16 @@
 //! A click on a byte shows what it means as numbers of every width; the
 //! viewer goes to an offset and finds bytes or text.
 
-use crate::look::{Palette, mix};
-use crate::modal;
-use crate::workbench::Workbench;
 use egui::{Color32, FontId, Key, Modifiers, RichText, Sense, TextEdit, pos2, vec2};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal;
+use vyron_panel::tool::Tool;
 
 /// Bytes on a row.
 pub const WIDTH: u64 = 16;
@@ -173,6 +174,17 @@ impl HexState {
         self.path.is_some()
     }
 
+    /// Shows a file byte by byte.
+    pub fn open(&mut self, path: PathBuf) {
+        let size = std::fs::metadata(&path).map(|m| m.len());
+        *self = HexState {
+            size: *size.as_ref().unwrap_or(&0),
+            error: size.err().map(|e| e.to_string()),
+            path: Some(path),
+            ..Default::default()
+        };
+    }
+
     /// Whether a search runs.
     pub fn searching(&self) -> bool {
         self.searching.is_some()
@@ -212,66 +224,75 @@ impl HexState {
     }
 }
 
-impl Workbench {
-    /// Shows a file byte by byte.
-    pub fn hex_open(&mut self, path: PathBuf) {
-        let size = std::fs::metadata(&path).map(|m| m.len());
-        self.hex = HexState {
-            size: *size.as_ref().unwrap_or(&0),
-            error: size.err().map(|e| e.to_string()),
-            path: Some(path),
-            ..Default::default()
-        };
-    }
-
+impl HexState {
     /// Opens the file being edited in the hex viewer.
-    pub(crate) fn hex_open_active(&mut self) {
-        match self.active_document().and_then(|d| d.path.clone()) {
-            Some(path) => self.hex_open(path),
+    fn show_hex(&mut self, host: &mut dyn Host) {
+        match host.active_path() {
+            Some(path) => self.open(path),
             None => {
-                let t = self.strings();
-                self.say(vyron_core::log::Level::Info, t.cmp_never_saved.to_owned());
+                let t = host.strings();
+                host.say(vyron_core::log::Level::Info, t.cmp_never_saved.to_owned());
             }
         }
     }
 
     /// Looks for what was typed, after the byte chosen.
-    pub fn hex_find(&mut self) {
-        let t = self.strings();
-        let (Some(path), Some(needle)) = (self.hex.path.clone(), needle(&self.hex.query)) else {
+    pub fn hex_find(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let (Some(path), Some(needle)) = (self.path.clone(), needle(&self.query)) else {
             return;
         };
-        let from = self.hex.selected.map_or(0, |s| s + 1);
+        let from = self.selected.map_or(0, |s| s + 1);
         let (send, receive) = channel();
         std::thread::spawn(move || {
             let _ = send.send(find(&path, &needle, from));
         });
-        self.hex.searching = Some(receive);
-        self.hex.note = Some(t.hex_searching.to_owned());
+        self.searching = Some(receive);
+        self.note = Some(t.hex_searching.to_owned());
     }
 
-    fn hex_poll(&mut self, ctx: &egui::Context) {
-        let Some(receive) = &self.hex.searching else {
+    fn take_found(&mut self, host: &mut dyn Host, ctx: &egui::Context) {
+        let Some(receive) = &self.searching else {
             return;
         };
-        let t = self.strings();
+        let t = host.strings();
         match receive.try_recv() {
             Err(TryRecvError::Empty) => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
             }
-            Err(TryRecvError::Disconnected) => self.hex.searching = None,
+            Err(TryRecvError::Disconnected) => self.searching = None,
             Ok(result) => {
-                self.hex.searching = None;
+                self.searching = None;
                 match result {
                     Ok(Some(at)) => {
-                        self.hex.select(at);
-                        self.hex.note = Some(fill(t.hex_found, &[&format!("0x{at:X}")]));
+                        self.select(at);
+                        self.note = Some(fill(t.hex_found, &[&format!("0x{at:X}")]));
                     }
-                    Ok(None) => self.hex.note = Some(t.hex_not_found.to_owned()),
-                    Err(e) => self.hex.note = Some(e.to_string()),
+                    Ok(None) => self.note = Some(t.hex_not_found.to_owned()),
+                    Err(e) => self.note = Some(e.to_string()),
                 }
             }
         }
+    }
+}
+
+impl Tool for HexState {
+    fn is_open(&self) -> bool {
+        self.path.is_some()
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_hex(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -287,24 +308,30 @@ fn tint(b: u8, colors: &Palette) -> Color32 {
 }
 
 /// The window of the hex viewer.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.hex.is_open() {
-        return;
+fn window(
+    me: &mut HexState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.is_open() {
+        return false;
     }
-    wb.hex_poll(ctx);
-    let name = wb
-        .hex
+    let mut closed = false;
+    me.take_found(host, ctx);
+    let name = me
         .path
         .as_deref()
         .and_then(Path::file_name)
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let size = wb.hex.size;
+    let size = me.size;
     let subtitle = format!("{name}  ·  {}", fill(t.hex_bytes, &[&size.to_string()]));
     let mut find = false;
     // The arrows move the byte chosen, when no field has the keyboard.
     if !ctx.egui_wants_keyboard_input()
-        && let Some(sel) = wb.hex.selected
+        && let Some(sel) = me.selected
     {
         let moved = ctx.input_mut(|i| {
             let mut to = sel as i64;
@@ -323,16 +350,16 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             (to != sel as i64).then_some(to.clamp(0, size.saturating_sub(1) as i64) as u64)
         });
         if let Some(to) = moved {
-            wb.hex.select(to);
+            me.select(to);
         }
     }
-    let s = &mut wb.hex;
+    let s = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-hex",
         t,
         colors,
-        (crate::icons::CODE, t.hex_title, &subtitle),
+        (vyron_panel::icons::CODE, t.hex_title, &subtitle),
         (1180.0, 820.0),
         None,
         |ui| {
@@ -540,12 +567,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if find {
-        wb.hex_find();
+        me.hex_find(host);
     }
     if header.close {
-        wb.hex = HexState::default();
-        wb.focus_editor = true;
+        *me = HexState::default();
+        closed = true;
     }
+    closed
 }
 
 #[cfg(test)]

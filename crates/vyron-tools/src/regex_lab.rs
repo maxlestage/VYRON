@@ -2,9 +2,6 @@
 //! matches highlighted, its groups listed, its replacement shown — and
 //! explained piece by piece (`vyron_core::regex_lab`).
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Color32, FontId, Frame, Margin, RichText, ScrollArea, TextBuffer, TextEdit, Ui, Widget, vec2,
@@ -14,6 +11,10 @@ use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::regex_lab::{self, Flags, Piece, Trial, What};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The most text taken from the open file.
 const FROM_FILE: usize = 64 * 1024;
@@ -111,23 +112,19 @@ impl RegexLabState {
     }
 }
 
-impl Workbench {
+impl RegexLabState {
     /// Opens Regex Lab, with the selection — or else the open file — as
     /// the text to try the pattern on.
-    pub(crate) fn show_regex_lab(&mut self) {
-        let doc = self.active_document();
-        let selected = doc
-            .map(|d| d.buffer.selected_text())
-            .filter(|s| !s.is_empty());
-        let file = doc.map(|d| {
-            let text = d.buffer.text();
+    fn show_regex_lab(&mut self, host: &mut dyn Host) {
+        let selected = host.selected_text();
+        let file = host.document_text().map(|text| {
             let mut end = text.len().min(FROM_FILE);
             while !text.is_char_boundary(end) {
                 end -= 1;
             }
             text[..end].to_owned()
         });
-        let lab = &mut self.regex_lab;
+        let lab = &mut *self;
         if let Some(s) = selected {
             lab.text = s;
         } else if lab.text.is_empty()
@@ -141,17 +138,31 @@ impl Workbench {
     }
 
     /// Puts the pattern in the search bar of the file, and closes the lab.
-    fn regex_lab_to_find(&mut self) {
-        let query = self.regex_lab.for_find();
-        let case_sensitive = !self.regex_lab.flags.ignore_case;
-        self.regex_lab.open = false;
-        self.open_find(false);
-        if let Some(find) = self.find.as_mut() {
-            find.query = query;
-            find.regex = true;
-            find.whole_word = false;
-            find.case_sensitive = case_sensitive;
-        }
+    fn regex_lab_to_find(&mut self, host: &mut dyn Host) {
+        let query = self.for_find();
+        let case_sensitive = !self.flags.ignore_case;
+        self.open = false;
+        host.find_in_file(query, true, case_sensitive);
+    }
+}
+
+impl Tool for RegexLabState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_regex_lab(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -268,13 +279,20 @@ fn highlighted(
 }
 
 /// Shows Regex Lab, if it is open.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.regex_lab.open {
-        return;
+fn window(
+    me: &mut RegexLabState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    wb.regex_lab.refresh();
-    let subtitle = match wb.regex_lab.trial() {
-        Some(Ok(_)) if wb.regex_lab.pattern.is_empty() => String::new(),
+    let mut closed = false;
+    me.refresh();
+    let subtitle = match me.trial() {
+        Some(Ok(_)) if me.pattern.is_empty() => String::new(),
         Some(Ok(trial)) => {
             let count = match trial.found.len() {
                 0 => t.rx_none.to_owned(),
@@ -290,13 +308,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         _ => String::new(),
     };
     let mut to_find = false;
-    let state = &mut wb.regex_lab;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-regex-lab",
         t,
         colors,
-        (crate::icons::REGEX, t.rx_title, &subtitle),
+        (vyron_panel::icons::REGEX, t.rx_title, &subtitle),
         (1040.0, 680.0),
         None,
         |ui| {
@@ -330,7 +348,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             ok,
                             egui::Button::new(format!(
                                 "{}  {}",
-                                crate::icons::SEARCH,
+                                vyron_panel::icons::SEARCH,
                                 t.rx_use_find
                             )),
                         )
@@ -343,12 +361,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.close {
-        wb.regex_lab.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
     if to_find {
-        wb.regex_lab_to_find();
+        me.regex_lab_to_find(host);
     }
+    closed
 }
 
 /// The pattern and its flags; its error, if it is not one.
@@ -604,7 +623,7 @@ fn code(ui: &mut Ui, state: &RegexLabState, t: &Strings, colors: &Palette) {
             ui.label(RichText::new(language).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui
-                    .small_button(format!("{}  {}", crate::icons::COPY, t.rx_copy))
+                    .small_button(format!("{}  {}", vyron_panel::icons::COPY, t.rx_copy))
                     .clicked()
                 {
                     ui.ctx().copy_text(snippet.clone());

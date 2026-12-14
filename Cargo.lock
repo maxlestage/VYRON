@@ -5732,6 +5732,7 @@ dependencies = [
  "egui",
  "jiff",
  "serde_json",
+ "tracing",
  "vyron-core",
  "vyron-deps",
  "vyron-filesystem",

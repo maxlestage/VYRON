@@ -58,6 +58,37 @@ impl Host for Workbench {
         self.active_document().and_then(|d| d.path.clone())
     }
 
+    fn selected_text(&self) -> Option<String> {
+        let text = self.active_document()?.buffer.selected_text();
+        (!text.is_empty()).then_some(text)
+    }
+
+    fn document_text(&self) -> Option<String> {
+        Some(self.active_document()?.buffer.text())
+    }
+
+    fn active_language(&self) -> Option<Language> {
+        Some(self.active_document()?.language)
+    }
+
+    fn active_title(&self) -> Option<String> {
+        Some(self.active_document()?.title())
+    }
+
+    fn find_in_file(&mut self, query: String, regex: bool, case_sensitive: bool) {
+        self.open_find(false);
+        if let Some(find) = self.find.as_mut() {
+            find.query = query;
+            find.regex = regex;
+            find.whole_word = false;
+            find.case_sensitive = case_sensitive;
+        }
+    }
+
+    fn focus_editor(&mut self) {
+        self.focus_editor = true;
+    }
+
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.paths.as_ref()?.state.with_file_name(name))
     }

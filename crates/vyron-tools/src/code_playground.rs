@@ -1,9 +1,6 @@
 //! Code Playground: a piece of code run at once in the language chosen,
 //! with what it printed beside it (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::text::LayoutJob;
 use egui::{Color32, Frame, Key, Margin, Modifiers, RichText, ScrollArea, Ui};
 use std::collections::BTreeSet;
@@ -15,6 +12,10 @@ use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_insight::playground::{self, Ended, Outcome};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// How long after the last change the code runs again, as you type.
 const LIVE_DELAY: f64 = 0.7;
@@ -87,17 +88,16 @@ impl PlaygroundState {
     }
 }
 
-impl Workbench {
+impl PlaygroundState {
     /// The folder where each language keeps its last try.
-    fn snippets(&self) -> Option<PathBuf> {
-        let paths = self.paths.as_ref()?;
-        Some(paths.state.with_file_name("playground"))
+    fn snippets(&self, host: &dyn Host) -> Option<PathBuf> {
+        host.kept_file("playground")
     }
 
     /// Keeps the code of the language shown for the next time.
-    fn keep_snippet(&self) {
-        let p = &self.playground;
-        if let (Some(dir), Some(r)) = (self.snippets(), playground::runner(p.language)) {
+    fn keep_snippet(&self, host: &dyn Host) {
+        let p = self;
+        if let (Some(dir), Some(r)) = (self.snippets(host), playground::runner(p.language)) {
             let _ = std::fs::create_dir_all(&dir);
             if let Err(e) = std::fs::write(dir.join(r.file), &p.code) {
                 tracing::warn!("could not keep the snippet: {e}");
@@ -106,69 +106,65 @@ impl Workbench {
     }
 
     /// Shows `language`, with its last try or its example.
-    pub(crate) fn playground_language(&mut self, language: Language) {
+    pub(crate) fn playground_language(&mut self, host: &mut dyn Host, language: Language) {
         let Some(r) = playground::runner(language) else {
             return;
         };
-        if self.playground.language != language && !self.playground.code.is_empty() {
-            self.keep_snippet();
+        if self.language != language && !self.code.is_empty() {
+            self.keep_snippet(host);
         }
         let kept = self
-            .snippets()
+            .snippets(host)
             .and_then(|d| std::fs::read_to_string(d.join(r.file)).ok())
             .filter(|c| !c.trim().is_empty());
-        self.playground.language = language;
-        self.playground.code = kept.unwrap_or_else(|| r.example.to_owned());
-        self.playground.from = None;
+        self.language = language;
+        self.code = kept.unwrap_or_else(|| r.example.to_owned());
+        self.from = None;
     }
 
     /// Opens the Code Playground: with the text selected in the editor,
     /// in its language, when there is some.
-    pub(crate) fn show_code_playground(&mut self) {
-        if self.playground.open {
-            self.close_playground();
+    fn show_code_playground(&mut self, host: &mut dyn Host) {
+        if self.open {
+            self.close_playground(host);
             return;
         }
-        self.playground.open = true;
-        let selected = self.active.and_then(|i| self.docs.get(i)).and_then(|d| {
-            let text = d.buffer.selected_text();
-            playground::runner(d.language)
-                .filter(|_| !text.trim().is_empty())
-                .map(|_| (d.language, text, d.title()))
+        self.open = true;
+        let language = host
+            .active_language()
+            .filter(|l| playground::runner(*l).is_some());
+        let selected = language.and_then(|language| {
+            let text = host.selected_text().filter(|t| !t.trim().is_empty())?;
+            Some((language, text, host.active_title().unwrap_or_default()))
         });
         match selected {
             Some((language, text, name)) => {
-                if !self.playground.code.is_empty() {
-                    self.keep_snippet();
+                if !self.code.is_empty() {
+                    self.keep_snippet(host);
                 }
-                self.playground.language = language;
-                self.playground.code = text;
-                self.playground.from = Some(name);
+                self.language = language;
+                self.code = text;
+                self.from = Some(name);
             }
-            None if self.playground.code.is_empty() => {
-                let language = self
-                    .active
-                    .and_then(|i| self.docs.get(i))
-                    .map(|d| d.language)
-                    .filter(|l| playground::runner(*l).is_some())
-                    .unwrap_or(self.playground.language);
-                self.playground_language(language);
+            None if self.code.is_empty() => {
+                let language = language.unwrap_or(self.language);
+                self.playground_language(host, language);
             }
             None => {}
         }
     }
 
-    fn close_playground(&mut self) {
-        self.keep_snippet();
+    fn close_playground(&mut self, host: &mut dyn Host) {
+        self.keep_snippet(host);
         self.stop_playground();
-        self.playground.open = false;
-        self.focus_editor = true;
+        self.open = false;
+        host.focus_editor();
     }
 
     /// Runs the code shown.
-    pub(crate) fn run_playground(&mut self) {
+    pub(crate) fn run_playground(&mut self, host: &mut dyn Host) {
         self.stop_playground();
-        let p = &mut self.playground;
+        let p = &mut *self;
         p.edited_at = None;
         let Some(runner) = playground::runner(p.language) else {
             return;
@@ -185,7 +181,7 @@ impl Workbench {
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-playground".into())
             .spawn(move || {
@@ -205,23 +201,23 @@ impl Workbench {
             })
             .ok();
         p.job = Some((rx, cancel, p.language));
-        self.keep_snippet();
+        self.keep_snippet(host);
     }
 
     /// Stops the code running.
-    pub(crate) fn stop_playground(&mut self) {
-        if let Some((_, cancel, _)) = &self.playground.job {
+    fn stop_playground(&mut self) {
+        if let Some((_, cancel, _)) = &self.job {
             cancel.store(true, Ordering::Relaxed);
         }
     }
 
     /// Takes what the run gave.
-    pub(crate) fn playground_poll(&mut self) {
-        if let Some((rx, _, language)) = &self.playground.job
+    fn playground_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _, language)) = &self.job
             && let Ok(outcome) = rx.try_recv()
         {
             let language = *language;
-            let p = &mut self.playground;
+            let p = &mut *self;
             p.job = None;
             p.runs.insert(0, Run { language, outcome });
             p.runs.truncate(KEPT_RUNS);
@@ -229,15 +225,35 @@ impl Workbench {
     }
 
     /// Opens the code in a new tab, in its language.
-    fn playground_to_tab(&mut self) {
-        let code = self.playground.code.clone();
-        let language = self.playground.language;
-        self.close_playground();
-        self.new_document();
-        if let Some(doc) = self.docs.last_mut() {
-            doc.buffer.set_text(&code);
-            doc.language = language;
-        }
+    fn playground_to_tab(&mut self, host: &mut dyn Host) {
+        let code = self.code.clone();
+        let language = self.language;
+        self.close_playground(host);
+        host.open_scratch(&code, language);
+    }
+}
+
+impl Tool for PlaygroundState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_code_playground(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.playground_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -269,7 +285,7 @@ pub fn status(t: &Strings, o: &Outcome, program: &str, colors: &Palette) -> (Str
 
 /// The code in the colors of its language, the lines at fault marked.
 fn layout(text: &str, language: Language, faults: &BTreeSet<usize>, colors: &Palette) -> LayoutJob {
-    let mut job = crate::markdown::code_job(text, Some(language), 13.5, colors);
+    let mut job = vyron_panel::code_job::code_job(text, Some(language), 13.5, colors);
     if faults.is_empty() {
         return job;
     }
@@ -311,9 +327,15 @@ struct Asked {
 }
 
 /// The window of the Code Playground.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.playground.open {
-        return;
+fn window(
+    me: &mut PlaygroundState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
     let mut asked = Asked::default();
     let now = ctx.input(|i| i.time);
@@ -326,7 +348,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     } else {
         "Ctrl+Enter"
     };
-    let p = &mut wb.playground;
+    let p = &mut *me;
     let runner = playground::runner(p.language);
     let found = runner.and_then(playground::available);
     let program = found
@@ -348,7 +370,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         "vyron-code-playground",
         t,
         colors,
-        (crate::icons::BEAKER, t.cp_title, &subtitle),
+        (vyron_panel::icons::BEAKER, t.cp_title, &subtitle),
         (1180.0, 760.0),
         None,
         |ui| {
@@ -391,7 +413,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     {
                         asked.stop = true;
                     }
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 } else if ui
                     .add_enabled(can_run, egui::Button::new(RichText::new(t.cp_run).strong()))
                     .on_hover_text(run_keys)
@@ -498,7 +520,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     // As you type: once the code has rested a moment.
-    let p = &mut wb.playground;
+    let p = &mut *me;
     if p.live
         && let Some(at) = p.edited_at
     {
@@ -512,25 +534,26 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         ctx.request_repaint_after(Duration::from_millis(100));
     }
     if let Some(language) = asked.language {
-        wb.playground_language(language);
+        me.playground_language(host, language);
     }
     if asked.example
-        && let Some(r) = playground::runner(wb.playground.language)
+        && let Some(r) = playground::runner(me.language)
     {
-        wb.playground.code = r.example.to_owned();
-        wb.playground.from = None;
+        me.code = r.example.to_owned();
+        me.from = None;
     }
     if asked.stop {
-        wb.stop_playground();
+        me.stop_playground();
     }
     if asked.run {
-        wb.run_playground();
+        me.run_playground(host);
     }
     if asked.tab {
-        wb.playground_to_tab();
+        me.playground_to_tab(host);
     } else if header.close {
-        wb.close_playground();
+        me.close_playground(host);
     }
+    false
 }
 
 /// What the last run printed, how it ended, and the runs before it.

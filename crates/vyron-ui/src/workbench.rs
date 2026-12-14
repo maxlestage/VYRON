@@ -1766,7 +1766,7 @@ impl Workbench {
         self.poll_tool(|w| &mut w.env_inspector);
         self.poll_tool(|w| &mut w.work_journal);
         self.journal_tick();
-        self.playground_poll();
+        self.poll_tool(|w| &mut w.playground);
         self.poll_tool(|w| &mut w.unicode_guard);
         self.poll_tool(|w| &mut w.test_radar);
         self.poll_tool(|w| &mut w.color_studio);
@@ -1871,7 +1871,7 @@ impl Workbench {
                         );
                         self.say(Level::Warn, text);
                     }
-                    Err(ReadError::Binary) => self.hex_open(path.clone()),
+                    Err(ReadError::Binary) => self.hex.open(path.clone()),
                     Err(ReadError::Io(e)) => {
                         self.say(Level::Error, fill(t.file_error, &[&name, &e]))
                     }
@@ -2326,7 +2326,7 @@ impl Workbench {
             | CommandId::SaveWithEncoding
             | CommandId::ChangeLineEnding => self.encoding_command(command),
             CommandId::CompareWithFile => self.compare_with_file(),
-            CommandId::OpenInHexViewer => self.hex_open_active(),
+            CommandId::OpenInHexViewer => self.show_tool(|w| &mut w.hex),
             CommandId::MarkdownBold
             | CommandId::MarkdownItalic
             | CommandId::MarkdownStrikethrough
@@ -2463,7 +2463,7 @@ impl Workbench {
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
             CommandId::ShowPipeline => self.show_tool(|w| &mut w.pipeline),
-            CommandId::ShowRegexLab => self.show_regex_lab(),
+            CommandId::ShowRegexLab => self.show_tool(|w| &mut w.regex_lab),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::ShowTours => self.show_tours(),
             CommandId::ShowObservatory => self.show_tool(|w| &mut w.observatory),
@@ -2474,7 +2474,7 @@ impl Workbench {
             CommandId::ShowDataViewer => self.show_tool(|w| &mut w.data_viewer),
             CommandId::ShowEnvInspector => self.show_tool(|w| &mut w.env_inspector),
             CommandId::ShowWorkJournal => self.show_tool(|w| &mut w.work_journal),
-            CommandId::ShowCodePlayground => self.show_code_playground(),
+            CommandId::ShowCodePlayground => self.show_tool(|w| &mut w.playground),
             CommandId::ShowUnicodeGuard => self.show_tool(|w| &mut w.unicode_guard),
             CommandId::ShowTestRadar => self.show_tool(|w| &mut w.test_radar),
             CommandId::ShowColorStudio => self.show_tool(|w| &mut w.color_studio),

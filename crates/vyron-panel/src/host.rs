@@ -51,6 +51,18 @@ pub trait Host {
     fn open_file(&mut self, path: PathBuf, line: usize, column: usize);
     /// Opens a file where its caret was, or a folder as the project.
     fn open_path(&mut self, path: PathBuf);
+    /// The text selected in the document shown, when some is.
+    fn selected_text(&self) -> Option<String>;
+    /// The whole text of the document shown.
+    fn document_text(&self) -> Option<String>;
+    /// The language of the document shown.
+    fn active_language(&self) -> Option<Language>;
+    /// The name of the tab of the document shown.
+    fn active_title(&self) -> Option<String>;
+    /// Opens the search bar of the document shown with this search.
+    fn find_in_file(&mut self, query: String, regex: bool, case_sensitive: bool);
+    /// Gives the keyboard back to the editor.
+    fn focus_editor(&mut self);
     /// Whether a file is open with changes not saved yet.
     fn is_unsaved(&self, path: &Path) -> bool;
     /// Reads again a file a tool changed on disk, if it is open and
