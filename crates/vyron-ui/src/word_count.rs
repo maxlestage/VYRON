@@ -142,7 +142,7 @@ impl Workbench {
         let whole = match self.word_stats_cache {
             Some((k, s)) if k == key => s,
             _ => {
-                let s = count(&b.rope().to_string());
+                let s = count(&b.rope().text());
                 self.word_stats_cache = Some((key, s));
                 s
             }

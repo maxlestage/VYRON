@@ -375,7 +375,7 @@ impl Workbench {
         };
         let selected = doc.buffer.selected_text();
         let (label, text) = if selected.trim().is_empty() {
-            (doc.title(), doc.buffer.rope().to_string())
+            (doc.title(), doc.buffer.rope().text())
         } else {
             (fill(t.ax_selection_of, &[&doc.title()]), selected)
         };

@@ -89,7 +89,11 @@ fn diagnostic(uri: &Value) -> Value {
 ///   and writes the last one changed to `fake-lsp-mirror.txt`, with the
 ///   number of changes received and the bytes of their texts in
 ///   `fake-lsp-changes.txt` (`changes bytes`);
-/// - `mirror-full`: the same, taking only whole texts.
+/// - `mirror-full`: the same, taking only whole texts;
+/// - `colors`: offers the colors of the names (for a whole document and for
+///   some lines) and the inlay hints, writes each question to
+///   `fake-lsp-asked.txt` (`method first-line last-line`), and answers with
+///   one name and one hint on the first line asked.
 pub fn serve(scenario: &str) {
     let mut input = BufReader::new(std::io::stdin());
     let mut out = std::io::stdout();
@@ -115,12 +119,43 @@ pub fn serve(scenario: &str) {
         }
         if method == "initialize" {
             let sync = if scenario == "mirror" { 2 } else { 1 };
-            if scenario != "hang-init" {
-                answer(
-                    &mut out,
-                    json!({ "capabilities": { "textDocumentSync": sync } }),
-                );
+            let mut capabilities = json!({ "textDocumentSync": sync });
+            if scenario == "colors" {
+                capabilities["semanticTokensProvider"] = json!({
+                    "legend": { "tokenTypes": ["function"], "tokenModifiers": [] },
+                    "full": true,
+                    "range": true,
+                });
+                capabilities["inlayHintProvider"] = json!(true);
             }
+            if scenario != "hang-init" {
+                answer(&mut out, json!({ "capabilities": capabilities }));
+            }
+            continue;
+        }
+        if scenario == "colors" && id.is_some() {
+            let params = &message["params"];
+            let line = |at: &str| params.pointer(at).and_then(Value::as_u64);
+            let (first, last) = match line("/range/start/line") {
+                Some(first) => (first, line("/range/end/line").unwrap_or(first)),
+                None => (0, u64::MAX),
+            };
+            let mut asked = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open("fake-lsp-asked.txt")
+                .expect("the folder can be written");
+            let _ = writeln!(asked, "{method} {first} {last}");
+            let result = match method.as_str() {
+                "textDocument/semanticTokens/full" => json!({ "data": [0, 0, 2, 0, 0] }),
+                "textDocument/semanticTokens/range" => json!({ "data": [first, 0, 2, 0, 0] }),
+                "textDocument/inlayHint" => json!([{
+                    "position": { "line": first, "character": 3 },
+                    "label": ": u8",
+                }]),
+                _ => Value::Null,
+            };
+            answer(&mut out, result);
             continue;
         }
         if scenario.starts_with("mirror") {

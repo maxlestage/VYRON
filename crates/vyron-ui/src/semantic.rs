@@ -33,6 +33,9 @@ pub struct Semantic {
     /// The version of the text they were worked out for, and its number
     /// of lines.
     pub version: Option<(u64, usize)>,
+    /// The lines they were asked for; None: all of them. On a big file,
+    /// only those around the lines shown.
+    pub window: Option<std::ops::Range<usize>>,
     /// When they were last asked, and for which version.
     asked: Option<(u64, f64)>,
     /// An answer is awaited.
@@ -66,9 +69,16 @@ impl Semantic {
     }
 
     /// The answer for a version of the text.
-    pub(crate) fn answered(&mut self, version: u64, lines: usize, list: Vec<Token>) {
+    pub(crate) fn answered(
+        &mut self,
+        version: u64,
+        lines: usize,
+        list: Vec<Token>,
+        window: Option<std::ops::Range<usize>>,
+    ) {
         self.list = Arc::new(list);
         self.version = Some((version, lines));
+        self.window = window;
         self.waiting = false;
     }
 }
@@ -164,7 +174,9 @@ impl Workbench {
         }
         let version = doc.buffer.version();
         let colors = &doc.view.semantic;
-        if colors.version.is_some_and(|(v, _)| v == version) && !colors.refresh {
+        // On a big file, asked again once the lines shown leave those asked.
+        let seen = crate::lsp::covers(colors.window.as_ref(), &doc.view.shown);
+        if colors.version.is_some_and(|(v, _)| v == version) && !colors.refresh && seen {
             return;
         }
         if let Some((asked, at)) = colors.asked {
@@ -178,7 +190,15 @@ impl Workbench {
                 return;
             }
         }
-        let asked = self.lsp_semantic_request(index);
+        let Some(asked) = self.lsp_semantic_request(index) else {
+            // Nothing to ask: the colors of the syntax are enough.
+            let lines = self.docs[index].buffer.rope().len_lines();
+            let colors = &mut self.docs[index].view.semantic;
+            colors.answered(version, lines, Vec::new(), None);
+            colors.asked = Some((version, now));
+            colors.refresh = false;
+            return;
+        };
         let colors = &mut self.docs[index].view.semantic;
         colors.asked = Some((version, now));
         colors.refresh = false;
@@ -266,6 +286,7 @@ mod tests {
                     mutable: false,
                 },
             ],
+            None,
         );
         assert_eq!(s.of_line(2).len(), 2);
         assert_eq!(s.mutable_of(2), [span(1, 3, Kind::Parameter)]);

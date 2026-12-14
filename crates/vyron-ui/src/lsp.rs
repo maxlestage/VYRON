@@ -248,6 +248,8 @@ enum Pending {
         doc: u64,
         version: u64,
         enc: Encoding,
+        /// The lines asked; None: all of them.
+        window: Option<Range<usize>>,
     },
     /// The code lenses of a document, at a version.
     Lens {
@@ -265,6 +267,8 @@ enum Pending {
         doc: u64,
         version: u64,
         enc: Encoding,
+        /// The lines asked; None: all of them.
+        window: Option<Range<usize>>,
     },
     /// The places of the symbol under the caret, for a place of it.
     Marks {
@@ -868,7 +872,7 @@ impl Workbench {
             let text = rope.clone();
             let at = path.clone();
             client.notify_with("textDocument/didOpen", move || {
-                proto::did_open(&at, id, 1, &text.to_string())
+                proto::did_open(&at, id, 1, text.text())
             });
             server.open.insert(
                 path,
@@ -900,7 +904,7 @@ impl Workbench {
                     let text = rope.clone();
                     let at = path.clone();
                     client.notify_with("textDocument/didChange", move || {
-                        proto::did_change(&at, number, &text.to_string())
+                        proto::did_change(&at, number, text.text())
                     });
                 }
                 Sync::Incremental => {
@@ -1571,7 +1575,12 @@ impl Workbench {
                     ctx.request_repaint();
                 }
             }
-            Pending::Inlay { doc, version, enc } => {
+            Pending::Inlay {
+                doc,
+                version,
+                enc,
+                window,
+            } => {
                 let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
                     return;
                 };
@@ -1599,7 +1608,7 @@ impl Workbench {
                         }
                     })
                     .collect();
-                d.view.inlay.answered(version, list);
+                d.view.inlay.answered(version, list, window);
                 ctx.request_repaint();
             }
             Pending::Lens { doc, version } => {
@@ -1634,7 +1643,12 @@ impl Workbench {
                     ctx.request_repaint();
                 }
             }
-            Pending::Semantic { doc, version, enc } => {
+            Pending::Semantic {
+                doc,
+                version,
+                enc,
+                window,
+            } => {
                 let Some(legend) = self.lsp.servers[s].caps.semantic_tokens.clone() else {
                     return;
                 };
@@ -1676,7 +1690,7 @@ impl Workbench {
                         });
                     }
                 }
-                d.view.semantic.answered(version, lines, list);
+                d.view.semantic.answered(version, lines, list, window);
                 ctx.request_repaint();
             }
             Pending::Marks {
@@ -2035,19 +2049,19 @@ impl Workbench {
         if typed.chars().count() < if asked { 1 } else { 2 } {
             return false;
         }
-        let current = doc.buffer.text();
+        let (current, at) = crate::words::around(doc.buffer.rope(), caret);
         let others: Vec<(String, String)> = self
             .docs
             .iter()
             .enumerate()
             .filter(|&(i, _)| i != index)
             .take(20)
-            .map(|(_, d)| (d.title(), d.buffer.text()))
+            .map(|(_, d)| (d.title(), crate::words::head(d.buffer.rope())))
             .collect();
         let words = crate::words::offer(
             &typed,
             &current,
-            caret,
+            at,
             others.iter().map(|(n, t)| (n.as_str(), t.as_str())),
         );
         if words.is_empty() {
@@ -2677,26 +2691,18 @@ impl Workbench {
             return false;
         }
         let doc = &self.docs[index];
-        let rope = doc.buffer.rope();
-        let last = rope.len_lines().saturating_sub(1);
-        let text = rope.line(last);
-        let end = proto::Position {
-            line: last,
-            character: self.lsp.servers[s]
-                .encoding()
-                .to_server(&text, text.chars().count()),
-        };
+        let enc = self.lsp.servers[s].encoding();
+        let window = window(doc);
+        let lines = window.clone().unwrap_or(0..usize::MAX);
         let params = proto::inlay_hints(
             &doc.path.clone().unwrap_or_default(),
-            proto::Range {
-                start: proto::Position::default(),
-                end,
-            },
+            lines_range(doc.buffer.rope(), lines, enc),
         );
         let pending = Pending::Inlay {
             doc: doc.id,
             version: doc.buffer.version(),
-            enc: self.lsp.servers[s].encoding(),
+            enc,
+            window,
         };
         self.lsp_request(s, "textDocument/inlayHint", params, pending);
         true
@@ -2785,25 +2791,38 @@ impl Workbench {
 
     /// Asks the colors of the names of a document shown; false when no
     /// server can answer.
-    pub(crate) fn lsp_semantic_request(&mut self, index: usize) -> bool {
+    pub(crate) fn lsp_semantic_request(&mut self, index: usize) -> Option<bool> {
         if self.active != Some(index) {
-            return false;
+            return Some(false);
         }
         let Some((index, s)) = self.lsp_active(false) else {
-            return false;
+            return Some(false);
         };
-        if self.lsp.servers[s].caps.semantic_tokens.is_none() {
-            return false;
-        }
+        let Some(legend) = &self.lsp.servers[s].caps.semantic_tokens else {
+            return Some(false);
+        };
         let doc = &self.docs[index];
-        let params = proto::document(&doc.path.clone().unwrap_or_default());
+        let path = doc.path.clone().unwrap_or_default();
+        let enc = self.lsp.servers[s].encoding();
+        let window = window(doc);
+        let (method, params) = match &window {
+            None => ("textDocument/semanticTokens/full", proto::document(&path)),
+            Some(lines) if legend.range => (
+                "textDocument/semanticTokens/range",
+                proto::document_range(&path, lines_range(doc.buffer.rope(), lines.clone(), enc)),
+            ),
+            // A big file, and a server that only answers for all of it:
+            // the colors of the syntax are enough.
+            Some(_) => return None,
+        };
         let pending = Pending::Semantic {
             doc: doc.id,
             version: doc.buffer.version(),
-            enc: self.lsp.servers[s].encoding(),
+            enc,
+            window,
         };
-        self.lsp_request(s, "textDocument/semanticTokens/full", params, pending);
-        true
+        self.lsp_request(s, method, params, pending);
+        Some(true)
     }
 
     /// Asks the places of the symbol under the caret of a document shown;
@@ -4829,6 +4848,61 @@ pub(crate) fn show_problems(wb: &mut Workbench) {
     if !wb.settings().layout.bottom_panel {
         wb.queue.push(vyron_core::CommandId::ToggleBottomPanel);
     }
+}
+
+/// Past this many characters, a server is asked about the lines shown and
+/// some around them only: its answer for a whole big file (the colors of
+/// every name, the hints of every line) would weigh gigabytes once read.
+pub(crate) const WINDOW_FROM: usize = 1_000_000;
+/// The lines asked before and after those shown, on a big file.
+pub(crate) const WINDOW_AROUND: usize = 300;
+
+/// The lines a server is asked about for a document: all of them (None),
+/// or, on a big file, those shown and some around.
+pub(crate) fn window(doc: &Document) -> Option<Range<usize>> {
+    let rope = doc.buffer.rope();
+    if rope.len_chars() <= WINDOW_FROM {
+        return None;
+    }
+    let shown = &doc.view.shown;
+    let lines = rope.len_lines();
+    let start = shown.start.saturating_sub(WINDOW_AROUND).min(lines);
+    let end = shown
+        .end
+        .max(shown.start + 1)
+        .saturating_add(WINDOW_AROUND)
+        .min(lines);
+    Some(start..end.max(start))
+}
+
+/// Whether what was asked for `have` (None: the whole text) holds the lines
+/// shown.
+pub(crate) fn covers(have: Option<&Range<usize>>, shown: &Range<usize>) -> bool {
+    have.is_none_or(|h| h.start <= shown.start && shown.end <= h.end)
+}
+
+/// The place of lines in a text, for a server: from the start of the first
+/// to the start of the one after the last, or the end of the text.
+fn lines_range(rope: &Rope, lines: Range<usize>, enc: Encoding) -> proto::Range {
+    let count = rope.len_lines();
+    let start = proto::Position {
+        line: lines.start.min(count.saturating_sub(1)),
+        character: 0,
+    };
+    let end = if lines.end < count {
+        proto::Position {
+            line: lines.end,
+            character: 0,
+        }
+    } else {
+        let last = count.saturating_sub(1);
+        let text = rope.line(last);
+        proto::Position {
+            line: last,
+            character: enc.to_server(&text, text.chars().count()),
+        }
+    };
+    proto::Range { start, end }
 }
 
 #[cfg(test)]

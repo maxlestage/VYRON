@@ -33,6 +33,9 @@ pub struct Hints {
     pub list: Arc<Vec<Hint>>,
     /// The version of the text they were worked out for.
     pub version: Option<u64>,
+    /// The lines they were asked for; None: all of them. On a big file,
+    /// only those around the lines shown.
+    pub window: Option<std::ops::Range<usize>>,
     /// When they were last asked, and for which version.
     asked: Option<(u64, f64)>,
     /// An answer is awaited.
@@ -52,9 +55,15 @@ impl Hints {
     }
 
     /// The answer for a version of the text.
-    pub(crate) fn answered(&mut self, version: u64, list: Vec<Hint>) {
+    pub(crate) fn answered(
+        &mut self,
+        version: u64,
+        list: Vec<Hint>,
+        window: Option<std::ops::Range<usize>>,
+    ) {
         self.list = Arc::new(list);
         self.version = Some(version);
+        self.window = window;
         self.waiting = false;
     }
 }
@@ -76,7 +85,9 @@ impl Workbench {
         }
         let version = doc.buffer.version();
         let hints = &doc.view.inlay;
-        if hints.version == Some(version) && !hints.refresh {
+        // On a big file, asked again once the lines shown leave those asked.
+        let seen = crate::lsp::covers(hints.window.as_ref(), &doc.view.shown);
+        if hints.version == Some(version) && !hints.refresh && seen {
             return;
         }
         if let Some((asked, at)) = hints.asked {
@@ -128,7 +139,11 @@ mod tests {
             swatch: None,
         };
         let mut h = Hints::default();
-        h.answered(3, vec![hint(0, 5), hint(2, 1), hint(2, 7), hint(9, 0)]);
+        h.answered(
+            3,
+            vec![hint(0, 5), hint(2, 1), hint(2, 7), hint(9, 0)],
+            None,
+        );
         assert_eq!(h.of_lines(2, 2).len(), 2);
         assert_eq!(h.of_lines(1, 8).len(), 2);
         assert!(h.of_lines(3, 8).is_empty());

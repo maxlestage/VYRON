@@ -179,7 +179,7 @@ pub(crate) fn copy(wb: &mut Workbench) {
     if plain.is_empty() {
         return;
     }
-    let text = doc.buffer.rope().to_string();
+    let text = doc.buffer.rope().text();
     let look = Look {
         colors: &colors,
         font: &wb.settings.appearance.editor_font,

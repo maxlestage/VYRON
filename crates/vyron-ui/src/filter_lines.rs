@@ -48,7 +48,7 @@ impl Workbench {
         let scope = find.scope_in(doc);
         let rope = doc.buffer.rope();
         let found: BTreeSet<usize> = matches.iter().map(|m| rope.char_to_line(m.start)).collect();
-        let text = rope.to_string();
+        let text = rope.text();
         let raw: Vec<&str> = text.split('\n').collect();
         let lines: Vec<&str> = raw
             .iter()

@@ -328,7 +328,7 @@ impl Workbench {
         let doc = &self.docs[index];
         let language = doc.language.name().to_lowercase();
         let name = doc.title();
-        let text = doc.buffer.rope().to_string();
+        let text = doc.buffer.rope().text();
         let room = limit.saturating_sub(edit.original.chars().count());
         let (from, around) = crate::ai::around(&text, edit.range.start, room);
         let lines = edit.original.lines().count().max(1);

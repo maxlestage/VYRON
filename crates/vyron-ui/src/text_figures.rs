@@ -149,7 +149,7 @@ impl Workbench {
             })
             .collect();
         Some(if selected.is_empty() {
-            rope.to_string()
+            rope.text()
         } else {
             selected.join("\n")
         })

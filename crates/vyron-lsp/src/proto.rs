@@ -299,6 +299,8 @@ pub struct Legend {
     pub types: Vec<String>,
     /// What is said of a token, by the number of its bit.
     pub modifiers: Vec<String>,
+    /// The server also answers for some lines only (`semanticTokens/range`).
+    pub range: bool,
 }
 
 /// A name as the server sees it: where it is on its line, what it is.
@@ -357,7 +359,8 @@ pub fn semantic_tokens(result: &Value, legend: &Legend) -> Vec<SemanticToken> {
 }
 
 /// A document opened.
-pub fn did_open(path: &Path, language_id: &str, version: i64, text: &str) -> Value {
+/// The text is taken, not copied: it can be a whole big file.
+pub fn did_open(path: &Path, language_id: &str, version: i64, text: String) -> Value {
     json!({
         "textDocument": {
             "uri": uri(path),
@@ -368,8 +371,8 @@ pub fn did_open(path: &Path, language_id: &str, version: i64, text: &str) -> Val
     })
 }
 
-/// A document changed: its whole text.
-pub fn did_change(path: &Path, version: i64, text: &str) -> Value {
+/// A document changed: its whole text, taken, not copied.
+pub fn did_change(path: &Path, version: i64, text: String) -> Value {
     json!({
         "textDocument": { "uri": uri(path), "version": version },
         "contentChanges": [{ "text": text }],
@@ -504,6 +507,15 @@ pub fn project_symbols(result: &Value) -> Vec<ProjectSymbol> {
 }
 
 /// The hints of a range of a document: types, names of parameters.
+/// Some lines of a document: for the semantic tokens of a part of it.
+pub fn document_range(path: &Path, range: Range) -> Value {
+    json!({
+        "textDocument": { "uri": uri(path) },
+        "range": { "start": position_json(range.start), "end": position_json(range.end) },
+    })
+}
+
+/// The hints of some lines of a document.
 pub fn inlay_hints(path: &Path, range: Range) -> Value {
     json!({
         "textDocument": { "uri": uri(path) },
@@ -1039,6 +1051,7 @@ pub fn capabilities(result: &Value) -> Capabilities {
                 let legend = Legend {
                     types: names("tokenTypes"),
                     modifiers: names("tokenModifiers"),
+                    range: offered(p, "range"),
                 };
                 (!legend.types.is_empty()).then_some(legend)
             }),
@@ -1875,6 +1888,7 @@ mod tests {
             "full": { "delta": true } } } }));
         let legend = caps.semantic_tokens.unwrap();
         assert_eq!(legend.types.len(), 3);
+        assert!(!legend.range, "only the whole document");
         // Line 0: `fn` at 3 (declaration), `x` at 6 (parameter); line 2:
         // `y` at 4 (readonly, mutable variable).
         let v = json!({ "data": [0, 3, 2, 2, 1, 0, 3, 1, 1, 0, 2, 4, 1, 0, 6, 0, 2, 1, 9, 0] });
@@ -1896,6 +1910,10 @@ mod tests {
             none.semantic_tokens.is_none(),
             "the whole document is needed"
         );
+        let both = capabilities(&json!({ "capabilities": { "semanticTokensProvider": {
+            "legend": { "tokenTypes": ["variable"], "tokenModifiers": [] },
+            "full": true, "range": true } } }));
+        assert!(both.semantic_tokens.unwrap().range);
     }
 
     #[test]

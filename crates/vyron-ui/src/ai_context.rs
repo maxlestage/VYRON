@@ -310,7 +310,7 @@ impl Workbench {
                     .docs
                     .iter()
                     .find(|d| d.path.as_deref() == Some(full.as_path()))
-                    .map(|d| d.buffer.rope().to_string())
+                    .map(|d| d.buffer.rope().text())
                     .or_else(|| std::fs::read_to_string(&full).ok());
                 match text {
                     Some(text) => Context {

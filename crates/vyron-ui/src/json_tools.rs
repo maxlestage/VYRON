@@ -139,7 +139,7 @@ impl Workbench {
     fn json_rewrite(&mut self, index: usize, minify: bool, tell: bool) {
         let t = self.strings();
         let doc = &self.docs[index];
-        let text = doc.buffer.rope().to_string();
+        let text = doc.buffer.rope().text();
         let lenient = lenient(doc);
         let result = if minify {
             json::minify(&text, lenient)
@@ -200,7 +200,7 @@ impl Workbench {
             return;
         };
         let doc = &self.docs[index];
-        let text = doc.buffer.rope().to_string();
+        let text = doc.buffer.rope().text();
         let lenient = lenient(doc);
         let compact = match json::sort_keys(&text, lenient) {
             Ok(Some(c)) => c,
@@ -264,7 +264,7 @@ impl Workbench {
         {
             return Some(path.clone());
         }
-        let text = doc.buffer.rope().to_string();
+        let text = doc.buffer.rope().text();
         let path = json::path_text(&json::path_at(&text, key.2));
         self.json.path = Some((key, path.clone()));
         Some(path)
@@ -282,7 +282,7 @@ impl Workbench {
         let crammed = match self.json.crammed.get(&id) {
             Some(&(v, c)) if v == version => c,
             _ => {
-                let c = len > 400 && json::crammed(&doc.buffer.rope().to_string());
+                let c = len > 400 && json::crammed(&doc.buffer.rope().text());
                 self.json.crammed.insert(id, (version, c));
                 c
             }
@@ -317,7 +317,7 @@ impl Workbench {
             let list = if doc.buffer.rope().len_chars() > MAX_CHECKED {
                 Vec::new()
             } else {
-                let text = doc.buffer.rope().to_string();
+                let text = doc.buffer.rope().text();
                 json::check(&text, lenient(doc))
                     .iter()
                     .take(200)

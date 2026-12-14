@@ -40,6 +40,8 @@ pub struct View {
     pub half_pages: isize,
     /// How far down the text is scrolled, in points, as last drawn.
     pub scroll_y: f32,
+    /// The lines drawn at the last frame.
+    pub shown: std::ops::Range<usize>,
     /// Where to bring the caret's line at the next frame: 0 the middle of
     /// the view, 1 its top, 2 its bottom.
     pub recenter: Option<u8>,

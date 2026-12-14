@@ -401,7 +401,7 @@ impl Buffer {
 
     /// The whole text, as a string.
     pub fn text(&self) -> String {
-        self.rope.to_string()
+        self.rope.text()
     }
 
     /// Whether the text changed since it was last saved.

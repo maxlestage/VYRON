@@ -3,7 +3,9 @@
 //! - one that keeps stopping: its problems go, it starts again three times
 //!   in five minutes, then VYRON leaves it, and the editing never stops;
 //! - one that keeps its own copy of the documents: whatever the changes,
-//!   its copy is the text of the editor, and only what changed is sent.
+//!   its copy is the text of the editor, and only what changed is sent;
+//! - one that colors the names and gives hints: on a big file, it is asked
+//!   about the lines shown only, its answer read whole otherwise.
 //!
 //! This test program is also the server (see `fake`): it runs without the
 //! test harness, so that what it writes is only the protocol.
@@ -229,9 +231,86 @@ fn whole_texts_go_together_while_typing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The questions the server was asked: method, first and last line.
+fn asked(dir: &Path) -> Vec<(String, u64, u64)> {
+    std::fs::read_to_string(dir.join("fake-lsp-asked.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let mut w = l.split_whitespace();
+            Some((
+                w.next()?.to_owned(),
+                w.next()?.parse().ok()?,
+                w.next()?.parse().ok()?,
+            ))
+        })
+        .collect()
+}
+
+fn on_a_big_file_the_server_is_asked_about_the_lines_shown_only() {
+    let (dir, mut h) = mirrored("colors", "colors");
+    // A whole file of two megabytes would come back as gigabytes of colors
+    // and hints from a real server: only the lines around those shown.
+    until(&mut h, "the colors of the lines shown", |wb| {
+        wb.active_document()
+            .is_some_and(|d| !d.view.semantic.list.is_empty() && !d.view.inlay.list.is_empty())
+    });
+    let first = asked(&dir);
+    assert!(
+        first
+            .iter()
+            .all(|(m, _, last)| m.ends_with("/range")
+                || m == "textDocument/inlayHint" && *last < 1000),
+        "{first:?}"
+    );
+    assert!(
+        first
+            .iter()
+            .any(|(m, _, _)| m == "textDocument/semanticTokens/range")
+    );
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.view.semantic.list[0].line, 0);
+    assert!(
+        doc.view
+            .semantic
+            .window
+            .as_ref()
+            .is_some_and(|w| w.end < 1000)
+    );
+
+    // At the end of the file: asked again, about the last lines.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    until(&mut h, "the colors of the last lines", |wb| {
+        wb.active_document().is_some_and(|d| {
+            d.view
+                .semantic
+                .list
+                .first()
+                .is_some_and(|t| t.line > 39_000)
+                && d.view.inlay.list.first().is_some_and(|t| t.line > 39_000)
+        })
+    });
+    let all = asked(&dir);
+    assert!(
+        all.iter()
+            .all(|(m, _, _)| m != "textDocument/semanticTokens/full"),
+        "{all:?}"
+    );
+
+    // A small file: all of it at once, as before.
+    std::fs::write(dir.join("src/small.rs"), "fn small() {}\n").unwrap();
+    h.state_mut().open_path(dir.join("src/small.rs"));
+    until(&mut h, "the colors of the small file", |_| {
+        asked(&dir)
+            .iter()
+            .any(|(m, _, _)| m == "textDocument/semanticTokens/full")
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 3] = [
+    let tests: [(&str, fn()); 4] = [
         (
             "a_server_that_keeps_stopping_is_started_again_three_times_then_left",
             a_server_that_keeps_stopping_is_started_again_three_times_then_left,
@@ -243,6 +322,10 @@ fn main() {
         (
             "whole_texts_go_together_while_typing",
             whole_texts_go_together_while_typing,
+        ),
+        (
+            "on_a_big_file_the_server_is_asked_about_the_lines_shown_only",
+            on_a_big_file_the_server_is_asked_about_the_lines_shown_only,
         ),
     ];
     // A name given on the command line runs only the tests that contain it.

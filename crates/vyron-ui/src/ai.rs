@@ -311,7 +311,7 @@ impl Workbench {
             return None;
         }
         let caret = doc.buffer.selection().head;
-        let (first, text) = around(&rope.to_string(), caret, self.context_limit());
+        let (first, text) = around(&rope.text(), caret, self.context_limit());
         let label = if first == 0 && text.chars().count() == rope.len_chars() {
             name
         } else {

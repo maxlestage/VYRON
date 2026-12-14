@@ -230,7 +230,7 @@ impl Workbench {
             comment: d.language.line_comment(),
             prose: crate::word_count::counts(d.language),
         };
-        let text = d.buffer.rope().to_string();
+        let text = d.buffer.rope().text();
         // The lines as read, and without the `\r` of Windows endings.
         let raw: Vec<&str> = text.split('\n').collect();
         let lines: Vec<&str> = raw

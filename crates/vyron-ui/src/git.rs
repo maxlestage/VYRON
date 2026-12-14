@@ -246,6 +246,13 @@ pub(crate) fn split_lines(text: &str) -> Vec<String> {
         .collect()
 }
 
+/// The lines of a text, without their ends, borrowed.
+fn line_slices(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect()
+}
+
 /// Finds the changed blocks of a document again, if its text changed.
 pub fn update_hunks(doc: &mut Document) {
     let version = doc.buffer.version();
@@ -253,22 +260,28 @@ pub fn update_hunks(doc: &mut Document) {
         return;
     }
     doc.git.version = Some(version);
-    let now = split_lines(&doc.buffer.text());
+    // No copy of the text unless there is something to compare it with:
+    // on a big file, a copy of every line weighs more than the file.
     let hunks = match &doc.git.base {
         Base::Unknown => Vec::new(),
         Base::New => {
-            let empty = now.len() == 1 && now[0].is_empty();
-            if empty {
+            let rope = doc.buffer.rope();
+            if rope.len_chars() == 0 {
                 Vec::new()
             } else {
                 vec![Hunk {
                     kind: HunkKind::Added,
                     old: 0..0,
-                    new: 0..now.len(),
+                    new: 0..rope.len_lines(),
                 }]
             }
         }
-        Base::Head(old) => vyron_git::diff_lines(old, &now),
+        Base::Head(old) => {
+            let text = doc.buffer.text();
+            let now = line_slices(&text);
+            let old: Vec<&str> = old.iter().map(String::as_str).collect();
+            vyron_git::diff_lines(&old, &now)
+        }
     };
     doc.git.hunks = Arc::new(hunks);
     if doc.git.open.is_some_and(|i| i >= doc.git.hunks.len()) {

@@ -285,6 +285,17 @@ impl Rope {
         self.root.info().bytes
     }
 
+    /// The whole text, in one string made at its size at once: grown by
+    /// doubling, a copy of a big file would leave blocks of its sizes
+    /// behind it in the memory of the program.
+    pub fn text(&self) -> String {
+        let mut text = String::with_capacity(self.len_bytes());
+        for chunk in self.chunks() {
+            text.push_str(chunk);
+        }
+        text
+    }
+
     /// The number of lines: one more than the line breaks.
     pub fn len_lines(&self) -> usize {
         self.root.info().newlines + 1

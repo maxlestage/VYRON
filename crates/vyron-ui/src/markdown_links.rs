@@ -1288,7 +1288,7 @@ impl Workbench {
         if rope.len_bytes() > MAX_CHECKED {
             return None;
         }
-        let text = rope.to_string();
+        let text = rope.text();
         let at = text.char_indices().nth(at).map_or(text.len(), |(b, _)| b);
         let base = doc.path.as_ref().and_then(|p| p.parent());
         let (range, followed) = follow_at(&text, at, base)?;
@@ -1323,7 +1323,7 @@ impl Workbench {
             self.md_links.checked.insert(id, (version, now));
             let list: Vec<Diagnostic> = match path.parent() {
                 Some(base) if doc.buffer.rope().len_chars() <= MAX_CHECKED => {
-                    let text = doc.buffer.rope().to_string();
+                    let text = doc.buffer.rope().text();
                     broken_links(&text, base)
                         .iter()
                         .take(200)

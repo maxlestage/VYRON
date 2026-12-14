@@ -114,10 +114,55 @@ impl Query {
         found
     }
 
-    /// Where the query is found in `text`.
+    /// Where the query is found in `text`, in characters: the same as
+    /// `find_in`, without a copy of the text in characters (four bytes
+    /// each, 200 MB for a file of 50 MB).
     pub fn find(&self, text: &str) -> Vec<Range<usize>> {
-        let chars: Vec<char> = text.chars().collect();
-        self.find_in(&chars)
+        if self.regex {
+            return self
+                .regex_matches(text)
+                .into_iter()
+                .map(|(r, _)| r)
+                .collect();
+        }
+        let needle: Vec<char> = self.text.chars().collect();
+        let n = needle.len();
+        let mut found = Vec::new();
+        if n == 0 {
+            return found;
+        }
+        // The byte and the character a match is tried at, and the
+        // character before it.
+        let (mut byte, mut char) = (0, 0);
+        let mut before: Option<char> = None;
+        while let Some(first) = text[byte..].chars().next() {
+            let mut end = byte;
+            let mut same_chars = 0;
+            for (c, wanted) in text[byte..].chars().zip(&needle) {
+                if !same(c, *wanted, self.case_sensitive) {
+                    break;
+                }
+                end += c.len_utf8();
+                same_chars += 1;
+            }
+            let bounded = !self.whole_word
+                || before.is_none_or(|c| !is_word(c))
+                    && text[end..].chars().next().is_none_or(|c| !is_word(c));
+            if same_chars == n && bounded {
+                found.push(char..char + n);
+                if found.len() >= MAX_MATCHES {
+                    break;
+                }
+                before = text[byte..end].chars().next_back();
+                byte = end;
+                char += n;
+            } else {
+                before = Some(first);
+                byte += first.len_utf8();
+                char += 1;
+            }
+        }
+        found
     }
 
     /// The matches of a regular expression, in characters, with where they
@@ -351,6 +396,39 @@ mod tests {
             apply(text, &q.replacements(text, "${1}_key")),
             "user_key USER_KEY"
         );
+    }
+
+    #[test]
+    fn finding_in_a_text_finds_what_finding_in_its_characters_finds() {
+        let texts = [
+            "Nora Petit écrit à nora@example.com : NORA, nora_x, Nora.",
+            "ééé ÉÉ éé É",
+            "aaaa",
+            "😀a😀A😀 a",
+            "",
+            "the id is not in width; id, (id) and ID",
+        ];
+        let words = ["nora", "Nora", "éé", "aa", "😀a", "a", "id", "", "ΣΣ"];
+        for text in texts {
+            let chars: Vec<char> = text.chars().collect();
+            for word in words {
+                for case_sensitive in [false, true] {
+                    for whole_word in [false, true] {
+                        let q = Query {
+                            text: word.into(),
+                            case_sensitive,
+                            whole_word,
+                            ..Query::default()
+                        };
+                        assert_eq!(
+                            q.find(text),
+                            q.find_in(&chars),
+                            "{word:?} in {text:?}, case {case_sensitive}, word {whole_word}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

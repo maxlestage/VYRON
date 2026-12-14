@@ -54,7 +54,7 @@ pub(crate) fn update(doc: &mut crate::document::Document) {
     c.version = Some(version);
     let rope = doc.buffer.rope();
     let list = if rope.len_bytes() <= MOST && has_marker(rope.chunks()) {
-        conflict::find(&rope.to_string())
+        conflict::find(&rope.text())
     } else {
         Vec::new()
     };

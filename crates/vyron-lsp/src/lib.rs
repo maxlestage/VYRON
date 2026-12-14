@@ -74,6 +74,29 @@ pub fn frame(message: &Value) -> Vec<u8> {
     out
 }
 
+/// Writes a message with its header, without making it a text first: its
+/// length is counted, then it is written as it is turned into JSON. A
+/// message that carries a big file is never held twice in memory.
+pub fn write_frame(out: &mut impl Write, message: &Value) -> std::io::Result<()> {
+    /// Counts the bytes written to it, and keeps none.
+    struct Count(usize);
+    impl Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, message).map_err(std::io::Error::other)?;
+    let mut out = std::io::BufWriter::new(out);
+    write!(out, "Content-Length: {}\r\n\r\n", count.0)?;
+    serde_json::to_writer(&mut out, message).map_err(std::io::Error::other)?;
+    out.flush()
+}
+
 /// What was read from a stream of messages.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Frame {
@@ -179,18 +202,23 @@ pub fn read_message(reader: &mut impl BufRead) -> Option<Value> {
     }
 }
 
+/// Sorts a message out. Its parts are moved, not copied: an answer can
+/// weigh hundreds of megabytes on a big file.
 fn classify(v: Value) -> Option<Incoming> {
+    let Value::Object(mut v) = v else {
+        return None;
+    };
     let method = v.get("method").and_then(Value::as_str).map(str::to_owned);
-    let id = v.get("id").cloned().filter(|i| !i.is_null());
+    let id = v.remove("id").filter(|i| !i.is_null());
     match (method, id) {
         (Some(method), Some(id)) => Some(Incoming::Request {
             id,
             method,
-            params: v.get("params").cloned().unwrap_or(Value::Null),
+            params: v.remove("params").unwrap_or(Value::Null),
         }),
         (Some(method), None) => Some(Incoming::Notification {
             method,
-            params: v.get("params").cloned().unwrap_or(Value::Null),
+            params: v.remove("params").unwrap_or(Value::Null),
         }),
         (None, Some(id)) => {
             let id = id.as_i64()?;
@@ -200,7 +228,7 @@ fn classify(v: Value) -> Option<Incoming> {
                     .and_then(Value::as_str)
                     .unwrap_or("error")
                     .to_owned()),
-                None => Ok(v.get("result").cloned().unwrap_or(Value::Null)),
+                None => Ok(v.remove("result").unwrap_or(Value::Null)),
             };
             Some(Incoming::Response { id, result })
         }
@@ -266,11 +294,11 @@ impl Client {
             .spawn(move || {
                 let mut stdin = stdin;
                 for out in to_write {
-                    let bytes = match out {
-                        Out::Ready(bytes) => bytes,
-                        Out::Build(build) => frame(&build()),
+                    let wrote = match out {
+                        Out::Ready(bytes) => stdin.write_all(&bytes).and_then(|_| stdin.flush()),
+                        Out::Build(build) => write_frame(&mut stdin, &build()),
                     };
-                    let failed = stdin.write_all(&bytes).and_then(|_| stdin.flush()).is_err();
+                    let failed = wrote.is_err();
                     written.fetch_sub(1, Ordering::Relaxed);
                     if failed {
                         break;
@@ -496,6 +524,17 @@ impl Drop for Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_written_as_it_goes_is_the_same_as_one_made_first() {
+        let m = json!({ "jsonrpc": "2.0", "method": "textDocument/didOpen",
+            "params": { "textDocument": { "text": "fn é() {}\n\"Nora Petit\"\t😀" } } });
+        let mut written = Vec::new();
+        write_frame(&mut written, &m).unwrap();
+        assert_eq!(written, frame(&m));
+        let mut reader = std::io::Cursor::new(written);
+        assert_eq!(read_message(&mut reader), Some(m));
+    }
 
     #[test]
     fn frames_go_and_come_back() {

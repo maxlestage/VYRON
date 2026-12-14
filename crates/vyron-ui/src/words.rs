@@ -12,6 +12,22 @@ const READ: usize = 1_000_000;
 /// The words offered, at most.
 const MOST: usize = 200;
 
+/// The part of a text the words are read in: `READ` characters around the
+/// caret, and where the caret is in them. Only that part is copied: a big
+/// file is not copied whole at each key.
+pub(crate) fn around(rope: &vyron_editor::Rope, caret: usize) -> (String, usize) {
+    let len = rope.len_chars();
+    let caret = caret.min(len);
+    let from = caret.saturating_sub(READ / 2).min(len.saturating_sub(READ));
+    let to = (from + READ).min(len);
+    (rope.slice(from, to), caret - from)
+}
+
+/// The start of a text the words are read in, for the other files.
+pub(crate) fn head(rope: &vyron_editor::Rope) -> String {
+    rope.slice(0, rope.len_chars().min(READ))
+}
+
 /// A word offered: where it was found, the closest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Word {
@@ -123,6 +139,24 @@ pub(crate) fn offer<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_words_near_the_caret_are_read_in_a_big_file() {
+        // Two million characters, a word near the end only.
+        let mut text = "filler ".repeat(300_000);
+        text.push_str("noraPetit here ");
+        let rope = vyron_editor::Rope::from(text.as_str());
+        let caret = rope.len_chars();
+        let (part, at) = around(&rope, caret);
+        assert_eq!(part.chars().count(), READ);
+        assert_eq!(at, READ);
+        let words = offer("nor", &part, at, std::iter::empty());
+        assert_eq!(texts(&words), ["noraPetit"]);
+        // A small text: all of it.
+        let small = vyron_editor::Rope::from("one two");
+        assert_eq!(around(&small, 3), ("one two".to_owned(), 3));
+        assert_eq!(head(&rope).chars().count(), READ);
+    }
 
     fn texts(words: &[Word]) -> Vec<&str> {
         words.iter().map(|w| w.text.as_str()).collect()

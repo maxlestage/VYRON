@@ -2955,9 +2955,7 @@ fn markdown_preview(
 ) {
     let doc = &wb.docs[index];
     let (id, version) = (doc.id, doc.buffer.version());
-    let blocks = wb
-        .preview
-        .blocks(id, version, || doc.buffer.rope().to_string());
+    let blocks = wb.preview.blocks(id, version, || doc.buffer.rope().text());
     let (line, _) = doc.buffer.caret_position();
     wb.preview.follow(id, line, &blocks);
     // A line between the text and its preview, and a title with a close button.

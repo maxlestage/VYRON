@@ -119,8 +119,9 @@ impl FindState {
             let mut matches = if query.is_empty() {
                 Vec::new()
             } else {
-                let chars: Vec<char> = doc.buffer.rope().chunks().flat_map(str::chars).collect();
-                query.find_in(&chars)
+                // The text once, in bytes: not a copy in characters, four
+                // times its size.
+                query.find(&doc.buffer.text())
             };
             if let Some(s) = &scope {
                 matches.retain(|m| s.start <= m.start && m.end <= s.end);

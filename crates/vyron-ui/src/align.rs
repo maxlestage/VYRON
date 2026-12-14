@@ -209,7 +209,7 @@ impl Workbench {
             return;
         };
         let tab = d.buffer.indent.tab_size.max(1);
-        let text = d.buffer.rope().to_string();
+        let text = d.buffer.rope().text();
         let raw: Vec<&str> = text.split('\n').collect();
         let lines: Vec<&str> = raw
             .iter()

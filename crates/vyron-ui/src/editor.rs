@@ -1477,6 +1477,7 @@ pub fn show(
         let last_row = ((viewport.max.y / row).ceil() as usize + 1).min(rows);
         let first = folds.line_of(first_row.min(rows - 1));
         let last = folds.line_of(last_row.saturating_sub(1)) + 1;
+        doc.view.shown = first..last;
         let selection = doc.buffer.selection();
         let range = selection.range();
         let (caret_line, caret_col) = doc.buffer.caret_position();

@@ -11,6 +11,7 @@ use crate::workbench::Workbench;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,14 +31,21 @@ pub(crate) struct Backup {
 }
 
 impl Backup {
-    fn to_json(&self) -> Value {
-        json!({
+    /// Writes it as a JSON object, its text straight from where it is.
+    fn write_json(&self, out: &mut impl Write) -> std::io::Result<()> {
+        let fields = json!({
             "path": self.path.as_ref().map(|p| p.to_string_lossy()),
             "name": self.name,
-            "text": self.text,
             "line": self.line,
             "column": self.column,
-        })
+        });
+        let fields = serde_json::to_string(&fields).map_err(std::io::Error::other)?;
+        out.write_all(b"{\"text\":")?;
+        serde_json::to_writer(&mut *out, &self.text).map_err(std::io::Error::other)?;
+        out.write_all(b",")?;
+        // The other fields, without their braces.
+        out.write_all(&fields.as_bytes()[1..fields.len() - 1])?;
+        out.write_all(b"}")
     }
 
     fn from_json(v: &Value) -> Option<Backup> {
@@ -74,10 +82,19 @@ pub(crate) fn write(state: &Path, backups: &[Backup]) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let all: Vec<Value> = backups.iter().map(Backup::to_json).collect();
-    let json = serde_json::to_string(&all).map_err(std::io::Error::other)?;
     let part = file.with_extension("json.part");
-    std::fs::write(&part, json)?;
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&part)?);
+    // Written as it goes: the text of a big file is not copied once more
+    // into a JSON value, then into a JSON text.
+    out.write_all(b"[")?;
+    for (i, backup) in backups.iter().enumerate() {
+        if i > 0 {
+            out.write_all(b",")?;
+        }
+        backup.write_json(&mut out)?;
+    }
+    out.write_all(b"]")?;
+    out.into_inner().map_err(|e| e.into_error())?;
     std::fs::rename(&part, &file)
 }
 
@@ -217,7 +234,7 @@ impl Workbench {
                 .map(|(path, name, rope, line, column)| Backup {
                     path,
                     name,
-                    text: rope.to_string(),
+                    text: rope.text(),
                     line,
                     column,
                 })
