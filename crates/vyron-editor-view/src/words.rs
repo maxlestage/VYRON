@@ -15,7 +15,7 @@ const MOST: usize = 200;
 /// The part of a text the words are read in: `READ` characters around the
 /// caret, and where the caret is in them. Only that part is copied: a big
 /// file is not copied whole at each key.
-pub(crate) fn around(rope: &vyron_editor::Rope, caret: usize) -> (String, usize) {
+pub fn around(rope: &vyron_editor::Rope, caret: usize) -> (String, usize) {
     let len = rope.len_chars();
     let caret = caret.min(len);
     let from = caret.saturating_sub(READ / 2).min(len.saturating_sub(READ));
@@ -24,13 +24,13 @@ pub(crate) fn around(rope: &vyron_editor::Rope, caret: usize) -> (String, usize)
 }
 
 /// The start of a text the words are read in, for the other files.
-pub(crate) fn head(rope: &vyron_editor::Rope) -> String {
+pub fn head(rope: &vyron_editor::Rope) -> String {
     rope.slice(0, rope.len_chars().min(READ))
 }
 
 /// A word offered: where it was found, the closest first.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Word {
+pub struct Word {
     /// The word.
     pub text: String,
     /// The file it was found in, when not the one being written.
@@ -41,7 +41,7 @@ pub(crate) struct Word {
 }
 
 /// A character of a word.
-pub(crate) fn is_word(c: char) -> bool {
+pub fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
@@ -95,7 +95,7 @@ fn starts_like(word: &str, typed: &[char]) -> bool {
 /// The words to offer for `typed`: those of the file being written
 /// (`current`, with the caret at `caret`), closest first, then those of
 /// the other files (`others`: name and text).
-pub(crate) fn offer<'a>(
+pub fn offer<'a>(
     typed: &str,
     current: &str,
     caret: usize,

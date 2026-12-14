@@ -5574,6 +5574,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-editor-view"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "vyron-core",
+ "vyron-editor",
+]
+
+[[package]]
 name = "vyron-extension-sdk"
 version = "0.1.0"
 
@@ -5775,6 +5784,7 @@ dependencies = [
  "vyron-db",
  "vyron-deps",
  "vyron-editor",
+ "vyron-editor-view",
  "vyron-extensions",
  "vyron-filesystem",
  "vyron-game-studio",
