@@ -3537,11 +3537,21 @@ fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
     h.get_by_label("INSTALLED · 1");
     assert!(h.query_by_label_contains("Log · ").is_none());
 
-    // It fails: what it logged before is kept, in its card.
+    // It fails: what it logged before is kept, in its card. The message
+    // of the install starts with its name too (“Logger” 1.0 installed.):
+    // the wait is for the error itself, or it could end before the run.
+    let failed = |wb: &Workbench| {
+        wb.message()
+            .is_some_and(|m| m.text.starts_with("“Logger”:"))
+    };
+    assert!(
+        h.state()
+            .message()
+            .is_some_and(|m| m.text.starts_with("“Logger”"))
+    );
+    assert!(!failed(h.state()));
     palette_run(&mut h, "log and fail");
-    wait_for_extension(&mut h, |wb| {
-        wb.message().is_some_and(|m| m.text.starts_with("“Logger”"))
-    });
+    wait_for_extension(&mut h, failed);
     h.get_by_label("Log · 1 lines").click();
     h.run();
     h.get_by_label("Nora Petit was here");

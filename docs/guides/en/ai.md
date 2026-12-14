@@ -1,0 +1,36 @@
+# Work with AI
+
+**English** · [Français](../fr/ai.md) · [Español](../es/ai.md) · [All guides](../../../README.md#guides)
+
+Nothing is sent until you ask, and you choose where it goes.
+
+## Choose a model
+
+The AI item of the status bar (or the welcome screen) picks the provider:
+
+- **free and without a key** to start with (Pollinations);
+- **on your computer**: Ollama or LM Studio, nothing leaves it; Ollama models are downloaded from the same menu;
+- **some twenty providers** (OpenRouter, Groq, Gemini, Mistral, Anthropic, OpenAI, DeepSeek…) or any OpenAI-compatible server.
+
+A key pasted in the settings is kept in the keychain of the system, never in the settings file. *Save and test* checks it.
+
+## Ask
+
+- `Ctrl+L` opens the assistant. The selection, or the file and the caret's line, goes with the question.
+- `@` names a file, `@selection`, `@problems`, `@diff`, `@terminal`, or what the project tools know: `@hotspots`, `@experts`, `@tests`, `@history`…
+- The rules of the project (`AGENTS.md`, `.vyron/rules.md`, `.cursorrules`…) go with every question.
+
+## Change the code
+
+- `Ctrl+Shift+I` (*Edit with the Assistant*): say what to change; the change shows line by line, `Ctrl+Enter` accepts, `Esc` rejects.
+- The ✦ before a problem in *Problems* fixes it with AI.
+- A right click: explain, document, write tests, make faster or simpler, translate to another language.
+- *Toggle AI Suggestions* proposes what follows, in grey; `Tab` takes it.
+
+## Let the agent work
+
+The *Agent* toggle by the question gives it a task. It reads, searches and edits the project, runs a command only once you allow it, proves a fix with the tests before and after, and lists every file it changed: keep them or undo them. With *Review first*, it writes nothing until you accept each piece.
+
+## Compare
+
+*AI: Compare Models* sends one request to up to four models and shows their answers, speed and cost side by side.

@@ -1,0 +1,27 @@
+# Lenguajes y servidores de lenguaje
+
+[English](../en/languages.md) · [Français](../fr/languages.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
+
+VYRON colorea por sí mismo unos 70 lenguajes, de Rust, Python y TypeScript a SQL, Dockerfile, GDScript y WGSL. El JSON se lee sin ningún servidor: los errores se explican, `Mayús+Alt+F` le da formato.
+
+## Los servidores de lenguaje
+
+Un servidor de lenguaje lee tu código como el compilador. VYRON inicia uno por proyecto al abrir un archivo: rust-analyzer, Pyright, clangd, gopls, typescript-language-server y los de unos sesenta lenguajes.
+
+**¿Falta uno?** Un aviso lo dice y propone **Instalar**: el comando adecuado para tu ordenador se ejecuta en el terminal, y el servidor arranca en cuanto está. *Más tarde* lo calla.
+
+## Lo que aporta
+
+- Los errores mientras escribes, listados en *Problemas* (`Ctrl+Mayús+M`); `F8` va al siguiente.
+- Sugerencias (`Ctrl+Espacio`) y la firma de la llamada.
+- `Ctrl+.` propone correcciones: importar un nombre, extraer una función…
+- `F2` renombra en todas partes; renombrar un archivo en el explorador actualiza sus imports.
+- `Mayús+Alt+F` da formato (o al guardar: *Formatear al guardar*); `Mayús+Alt+O` ordena los imports.
+- Indicaciones grises en el texto (tipos, nombres de parámetros) y ▶︎ Run encima de un `main` o de un test.
+- `F12`, `Mayús+F12`, `Ctrl+F12`, `Mayús+Alt+H` llevan a la definición, los usos, las implementaciones, las llamadas.
+
+Cada uno se desactiva en las preferencias (`editor.inlay_hints`, `editor.code_lens`…).
+
+## Sin servidor
+
+Se proponen las palabras de los archivos abiertos, las rutas se completan en las cadenas y los enlaces, y un archivo soltado con `Mayús` pulsada se escribe como lo quiere el lenguaje (`<img src="…">`, `import … from "…"`).

@@ -1,0 +1,29 @@
+# Ajustes, temas y comodidad
+
+[English](../en/settings.md) · [Français](../fr/settings.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
+
+## Los ajustes
+
+`Ctrl+,` abre las preferencias, con un buscador; cada ajuste muestra su clave. Todo está también en `settings.toml`, que solo guarda lo que difiere de los valores por defecto. Un proyecto puede tener los suyos en `.vyron/settings.toml`, pero nunca elige los programas que VYRON inicia ni adónde envía el código el asistente.
+
+Se siguen los archivos `.editorconfig`, antes que las preferencias.
+
+## El idioma
+
+La interfaz habla francés, inglés y español: un clic en el idioma de la barra de estado o de la pantalla de bienvenida.
+
+## Los temas
+
+35 temas, oscuros y claros, elegidos desde la pantalla de bienvenida o las preferencias: los de VYRON, Ayu y Dracula. Cada uno puede cambiar cualquiera de sus 37 colores de código en su tabla `[syntax]`. Un test comprueba que cada color se lee sobre su fondo.
+
+La fuente del editor (`appearance.editor_font`), la altura de las líneas, las reglas verticales, los números relativos, la forma del cursor y el minimapa también están en las preferencias. `Ctrl+rueda` agranda el texto del editor.
+
+## La comodidad
+
+- VYRON propone una pausa cada 50 minutos, y cada 20 minutos mirar a lo lejos 20 segundos (*Preferencias › Comodidad*).
+- `Ctrl+Alt+Z` deja solo el código.
+- **Contraste** es el tema con más contraste; **Prisme** mantiene los colores distintos para los ojos daltónicos.
+
+## Los atajos
+
+*Ayuda › Todos los atajos de teclado* los lista todos, para buscar por nombre o por tecla. Las preferencias los cambian, o la tabla `[keybindings]` de `settings.toml`: `"editor.rename" = "Mod+R"` (`Mod` es `Cmd` en macOS y `Ctrl` en los demás).

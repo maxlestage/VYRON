@@ -1,0 +1,34 @@
+# Work with Git
+
+**English** · [Français](../fr/git.md) · [Español](../es/git.md) · [All guides](../../../README.md#guides)
+
+VYRON uses the `git` of your computer, with your credentials. A folder without a repository gets the offer to make one.
+
+## See the changes
+
+- In the margin, green for added lines, blue for changed ones, a red mark for removed ones. A click shows the old lines, puts them back, or **stages this change alone**.
+- At the end of the caret's line: who changed it last, when, and why.
+- In the explorer, a letter for each changed file (M, A, U, D).
+
+## Commit
+
+`Ctrl+Shift+G` opens the Git view: `+` stages, `−` unstages. Write the message, `Ctrl+Enter` commits. The ✦ button beside *Commit* writes the message with the AI, in the style of your recent commits.
+
+## Branches and sync
+
+A click on the branch in the status bar lists the branches; type a new name to make one. Fetch, pull and push are at the head of the Git view.
+
+## Put aside, look back
+
+- The box at the head of the changes puts them aside (`git stash`); *Stashes* applies them again.
+- *Git: Repository History* draws the commits as a graph. From a commit: make a branch, revert it, cherry-pick it, or *Rebase from here…*.
+- `Ctrl+Alt+T` shows the story of a file, Git commits and local saves, to compare or put an old version back.
+- *Git: Copy Link to Lines* gives a GitHub (GitLab, Bitbucket…) link to the selected lines.
+
+## Conflicts
+
+After a merge or a rebase, each conflict is coloured, and a bar keeps one side, the other, both, or asks the AI. A banner says what git is doing: *Continue*, *Skip this commit* or *Abort*.
+
+## Several branches at once
+
+`Ctrl+Alt+W` (*Parallel Workspaces*) keeps several branches open side by side, each in its own folder with its own tabs.

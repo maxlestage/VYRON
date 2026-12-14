@@ -1,0 +1,52 @@
+# Build VYRON and its site
+
+**English** · [Français](../fr/contribute.md) · [Español](../es/contribute.md) · [All guides](../../../README.md#guides)
+
+## The repository
+
+```
+crates/      VYRON, in Rust, with an interface drawn by egui
+extensions/  the extensions of the catalog
+themes/      the 35 themes
+site/        the site, in Rythme with Facile
+packaging/   what the installers are made of
+scripts/     installers, releases, measures
+docs/        the guides and the roadmap
+```
+
+## Build and test
+
+```sh
+cargo run -p vyron-app --release
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace
+```
+
+Every push checks the formatting, runs Clippy and the tests (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS. `scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files.
+
+## Make a release
+
+```sh
+scripts/release.sh 0.2.0           # or 0.3.0-beta.1 for a preview
+git add Cargo.toml Cargo.lock CHANGELOG.md
+git commit -m "Version 0.2.0"
+git tag v0.2.0
+git push origin HEAD v0.2.0
+```
+
+The script sets the version and writes the notes on top of `CHANGELOG.md`. For the tag, CI checks the version, builds and tests everything, then publishes the GitHub release with the programs, the installers and their `SHA256SUMS`.
+
+## The site
+
+The site is written in [Rythme](https://github.com/maxlestage/Rythme) with [Facile](https://github.com/maxlestage/Facile), in French, English and Spanish.
+
+```sh
+curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
+rythme install facile
+facile serve site        # http://localhost:3000
+facile test site
+scripts/export-pages.sh  # static export in dist/
+```
+
+From a phone: edit a file on github.com and commit on any branch. CI tests the site; if everything passes, the branch is merged into `master` and GitHub Pages is published. A branch whose name starts with `wip/` is only tested.

@@ -1,0 +1,52 @@
+# Compilar VYRON y su sitio
+
+[English](../en/contribute.md) · [Français](../fr/contribute.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
+
+## El repositorio
+
+```
+crates/      VYRON, en Rust, con una interfaz dibujada por egui
+extensions/  las extensiones del catálogo
+themes/      los 35 temas
+site/        el sitio, en Rythme con Facile
+packaging/   de qué están hechos los instaladores
+scripts/     instaladores, versiones, mediciones
+docs/        las guías y la hoja de ruta
+```
+
+## Compilar y probar
+
+```sh
+cargo run -p vyron-app --release
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace
+```
+
+Cada envío comprueba el formato, pasa Clippy y los tests (algunos manejan la ventana: clics, teclas, escritura), y luego compila VYRON y sus instaladores para Linux, Windows y macOS. `scripts/mesures.sh ruta/a/vyron` mide el procesador, la memoria y el tiempo de los fotogramas con archivos de prueba.
+
+## Publicar una versión
+
+```sh
+scripts/release.sh 0.2.0           # o 0.3.0-beta.1 para una versión preliminar
+git add Cargo.toml Cargo.lock CHANGELOG.md
+git commit -m "Version 0.2.0"
+git tag v0.2.0
+git push origin HEAD v0.2.0
+```
+
+El script fija la versión y escribe las notas al principio de `CHANGELOG.md`. Para la etiqueta, la CI comprueba la versión, compila y prueba todo, y luego publica la release de GitHub con los programas, los instaladores y sus `SHA256SUMS`.
+
+## El sitio
+
+El sitio está escrito en [Rythme](https://github.com/maxlestage/Rythme) con [Facile](https://github.com/maxlestage/Facile), en francés, inglés y español.
+
+```sh
+curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
+rythme install facile
+facile serve site        # http://localhost:3000
+facile test site
+scripts/export-pages.sh  # exportación estática en dist/
+```
+
+Desde un móvil: edita un archivo en github.com y confirma en cualquier rama. La CI prueba el sitio; si todo pasa, la rama se fusiona en `master` y se publica GitHub Pages. Una rama cuyo nombre empieza por `wip/` solo se prueba.

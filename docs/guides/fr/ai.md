@@ -1,0 +1,36 @@
+# Travailler avec l'IA
+
+[English](../en/ai.md) · **Français** · [Español](../es/ai.md) · [Tous les guides](../../../README.fr.md#guides)
+
+Rien n'est envoyé tant que vous ne le demandez pas, et vous choisissez où.
+
+## Choisir un modèle
+
+L'élément IA de la barre d'état (ou l'écran d'accueil) choisit le fournisseur :
+
+- **gratuit et sans clé** pour commencer (Pollinations) ;
+- **sur votre ordinateur** : Ollama ou LM Studio, rien n'en sort ; les modèles Ollama se téléchargent depuis le même menu ;
+- **une vingtaine de fournisseurs** (OpenRouter, Groq, Gemini, Mistral, Anthropic, OpenAI, DeepSeek…) ou tout serveur compatible OpenAI.
+
+Une clé collée dans les réglages est gardée dans le trousseau du système, jamais dans le fichier de réglages. *Enregistrer et tester* la vérifie.
+
+## Demander
+
+- `Ctrl+L` ouvre l'assistant. La sélection, ou le fichier et la ligne du curseur, accompagne la question.
+- `@` nomme un fichier, `@selection`, `@problems`, `@diff`, `@terminal`, ou ce que savent les outils du projet : `@hotspots`, `@experts`, `@tests`, `@historique`…
+- Les règles du projet (`AGENTS.md`, `.vyron/rules.md`, `.cursorrules`…) accompagnent chaque question.
+
+## Modifier le code
+
+- `Ctrl+Maj+I` (*Modifier avec l'assistant*) : dites quoi changer ; la modification s'affiche ligne par ligne, `Ctrl+Entrée` l'accepte, `Échap` la refuse.
+- Le ✦ devant un problème de *Problèmes* le corrige avec l'IA.
+- Un clic droit : expliquer, documenter, écrire des tests, rendre plus rapide ou plus simple, traduire dans un autre langage.
+- *Activer ou couper les suggestions de l'IA* propose la suite, en gris ; `Tab` la prend.
+
+## Laisser travailler l'agent
+
+L'interrupteur *Agent* près de la question lui confie une tâche. Il lit, cherche et modifie le projet, ne lance une commande qu'avec votre accord, prouve une correction par les tests avant et après, et liste chaque fichier modifié : gardez-les ou annulez-les. Avec *Relire d'abord*, il n'écrit rien tant que vous n'avez pas accepté chaque morceau.
+
+## Comparer
+
+*IA : comparer des modèles* envoie une même demande à quatre modèles au plus et montre côte à côte leurs réponses, leur vitesse et leur coût.

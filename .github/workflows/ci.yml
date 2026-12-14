@@ -155,6 +155,8 @@ jobs:
           pack() {
             mkdir -p "dist/vyron-$2"
             cp "target/$1/release/${{ matrix.exe }}" README.md LICENSE crates/vyron-ui/fonts/SymbolsNerdFont-LICENSE crates/vyron-ui/fonts/Inter-LICENSE.txt crates/vyron-ui/fonts/JetBrainsMono-LICENSE.txt "dist/vyron-$2/"
+            # The guides the README leads to, at the same place.
+            mkdir -p "dist/vyron-$2/docs" && cp -R docs/guides "dist/vyron-$2/docs/"
           }
           pack "${{ matrix.target }}" "${{ matrix.package || matrix.name }}"
           if [ -n "${{ matrix.target2 }}" ]; then pack "${{ matrix.target2 }}" "${{ matrix.package2 }}"; fi

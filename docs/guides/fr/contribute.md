@@ -1,0 +1,52 @@
+# Construire VYRON et son site
+
+[English](../en/contribute.md) · **Français** · [Español](../es/contribute.md) · [Tous les guides](../../../README.fr.md#guides)
+
+## Le dépôt
+
+```
+crates/      VYRON, en Rust, avec une interface dessinée par egui
+extensions/  les extensions du catalogue
+themes/      les 35 thèmes
+site/        le site, en Rythme avec Facile
+packaging/   ce dont sont faits les installateurs
+scripts/     installateurs, versions, mesures
+docs/        les guides et la feuille de route
+```
+
+## Compiler et tester
+
+```sh
+cargo run -p vyron-app --release
+cargo fmt --all
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace
+```
+
+Chaque envoi vérifie la mise en forme, passe Clippy et les tests (certains pilotent la fenêtre : clics, touches, frappe), puis construit VYRON et ses installateurs pour Linux, Windows et macOS. `scripts/mesures.sh chemin/vers/vyron` mesure le processeur, la mémoire et le temps des images sur des fichiers de test.
+
+## Publier une version
+
+```sh
+scripts/release.sh 0.2.0           # ou 0.3.0-beta.1 pour une préversion
+git add Cargo.toml Cargo.lock CHANGELOG.md
+git commit -m "Version 0.2.0"
+git tag v0.2.0
+git push origin HEAD v0.2.0
+```
+
+Le script fixe la version et écrit les notes en tête de `CHANGELOG.md`. Pour l'étiquette, la CI vérifie la version, compile et teste tout, puis publie la release GitHub avec les programmes, les installateurs et leurs `SHA256SUMS`.
+
+## Le site
+
+Le site est écrit en [Rythme](https://github.com/maxlestage/Rythme) avec [Facile](https://github.com/maxlestage/Facile), en français, en anglais et en espagnol.
+
+```sh
+curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
+rythme install facile
+facile serve site        # http://localhost:3000
+facile test site
+scripts/export-pages.sh  # export statique dans dist/
+```
+
+Depuis un téléphone : modifiez un fichier sur github.com et validez sur n'importe quelle branche. La CI teste le site ; si tout passe, la branche est fusionnée dans `master` et GitHub Pages est publié. Une branche dont le nom commence par `wip/` est seulement testée.
