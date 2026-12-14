@@ -456,6 +456,7 @@ VYRON has its own editor and offers nothing else by itself. But if you live in N
 
 - **`F1` opens the guide**: every feature explained simply, topic by topic (first steps, writing, several carets, finding, understanding the code, Git, terminal, comfort), with the shortcuts as they are set on your computer and a “Try it” button on each line.
 - **Every shortcut**, searchable by name or by key (“F2”, “rename”).
+- **Help › Report a Bug…** writes a bug report: what happened in your words, the version and the system, and, if you tick them, the last 40 lines of the log and the last crash report. The window shows exactly what will be sent; VYRON sends nothing itself: the report opens as a new issue on GitHub in your browser (or is copied). No text of your files is in it, and your home folder, user name, e-mail addresses and keys are hidden.
 - Tooltips on the buttons, explanations in the empty panels, tips on the welcome screen, and an “F1: help” reminder in the status bar.
 
 ### The colors of the code

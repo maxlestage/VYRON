@@ -389,6 +389,7 @@ commands = [
     "Take a Break",
     "Open Guide",
     "Every Keyboard Shortcut",
+    "Report a Bug…",
     "About VYRON",
 ]
 explorer = "Explorer"
@@ -3539,3 +3540,17 @@ dbg_reasons = [
     "exception",
     "entry",
 ]
+br_intro = "VYRON sends nothing by itself: the report opens as a new issue on GitHub, in your browser, where you read it again before sending it. No text of your files is in it."
+br_what = "What happened?"
+br_hint = "What were you doing, what happened, what did you expect?"
+br_log = "Join the last {} lines of the log"
+br_no_log = "The log is empty."
+br_crash = "Join the last crash report"
+br_no_crash = "No crash report."
+br_hidden = "Your home folder, your user name, e-mail addresses and keys are hidden."
+br_preview = "What will be sent"
+br_shortened = "Too long for an address: GitHub will get the newest lines only. Copy gives the whole report, to paste in the issue."
+br_open = "Open on GitHub"
+br_copy = "Copy"
+br_opened = "The report is open in your browser: read it, then send it from GitHub."
+br_copied = "Report copied."

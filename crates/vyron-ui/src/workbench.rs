@@ -263,6 +263,8 @@ pub struct Workbench {
     pub hotspots: crate::hotspots::HotspotsState,
     /// Project health: what the tools found, in order.
     pub health: crate::health::HealthState,
+    /// A bug report for VYRON being written.
+    pub bug_report: crate::bug_report::BugReportState,
     /// Project Graph.
     pub project_graph: crate::project_graph::GraphState,
     /// Project Memory.
@@ -534,6 +536,7 @@ impl Workbench {
             radar: Default::default(),
             hotspots: Default::default(),
             health: Default::default(),
+            bug_report: Default::default(),
             project_graph: Default::default(),
             memory: Default::default(),
             pipeline: Default::default(),
@@ -2985,6 +2988,7 @@ impl Workbench {
                     None => Some(Default::default()),
                 }
             }
+            CommandId::ReportBug => self.show_bug_report(),
             CommandId::ShowShortcuts => {
                 self.guide = Some(crate::guide::GuideState {
                     topic: crate::guide::ALL,

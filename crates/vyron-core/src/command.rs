@@ -824,6 +824,8 @@ pub enum CommandId {
     ShowGuide,
     /// Lists every command with its shortcut.
     ShowShortcuts,
+    /// Writes a bug report for VYRON, to send on GitHub.
+    ReportBug,
     /// Show what VYRON is.
     About,
 }
@@ -841,7 +843,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 382] = [
+    pub const ALL: [CommandId; 383] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1223,6 +1225,7 @@ impl CommandId {
         CommandId::TakeBreak,
         CommandId::ShowGuide,
         CommandId::ShowShortcuts,
+        CommandId::ReportBug,
         CommandId::About,
     ];
 
@@ -1625,6 +1628,7 @@ impl CommandId {
             CommandId::TakeBreak => "comfort.break",
             CommandId::ShowGuide => "help.guide",
             CommandId::ShowShortcuts => "help.shortcuts",
+            CommandId::ReportBug => "help.report_bug",
             CommandId::About => "app.about",
         }
     }

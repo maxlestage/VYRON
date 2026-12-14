@@ -79,6 +79,7 @@ mod markdown_images;
 pub mod markdown_links;
 mod markdown_tools;
 pub use vyron_editor_view::matching;
+pub mod bug_report;
 pub mod health;
 pub mod memory;
 pub mod models_compare;

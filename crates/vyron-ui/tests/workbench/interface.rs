@@ -423,3 +423,91 @@ fn the_time_of_the_frames_is_shown_once_asked_for() {
     frames(&mut h);
     assert!(h.query_by_label_contains(" fps · p50 ").is_none());
 }
+
+#[test]
+fn a_bug_report_shows_what_it_sends_and_opens_github() {
+    let config = temp("bug-report");
+    let paths = Paths::under(&config, &config);
+    let log = vyron_core::log::LogBuffer::default();
+    let home = std::env::var("HOME").unwrap_or_default();
+    // Built here, so that this file holds no real-looking token.
+    let token = format!("ghp_{}", "Zq8Xw2Lm4N".repeat(4));
+    log.push(
+        vyron_core::log::Level::Info,
+        "vyron::files",
+        format!("opened {home}/shop/notes.md"),
+    );
+    log.push(
+        vyron_core::log::Level::Warn,
+        "vyron::ai",
+        format!("header token = {token}"),
+    );
+    let crash = vyron_core::crash::report(
+        "byte index 3 is not a char boundary of `Le café de Nora`",
+        "src/x.rs:1:1",
+        "main",
+        "0: main",
+    );
+    vyron_core::crash::write(&paths.logs, &crash).unwrap();
+    let options = Options {
+        paths: Some(paths.clone()),
+        log,
+        ..Options::default()
+    };
+    let mut h = harness(options, vec![]);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ReportBug);
+    h.run();
+    assert!(h.state().bug_report.open);
+    assert!(h.query_all_by_label_contains("Report a Bug").count() >= 1);
+    // Nothing is joined until it is ticked: the version and the system.
+    let r = h.state().bug_report.report();
+    assert!(!r.body.contains("Log:"), "{}", r.body);
+    assert!(!r.body.contains("crash"), "{}", r.body);
+    assert!(
+        r.body
+            .contains(&format!("**VYRON** {}", vyron_core::VERSION))
+    );
+    // The description has the keyboard, and what is typed is in the
+    // preview of the same frame, not of the next one.
+    h.event(Event::Text("The terminal froze".into()));
+    h.step();
+    assert!(
+        h.query_all_by_label("The terminal froze").count() >= 1,
+        "the title in the preview at once"
+    );
+    h.run();
+    h.get_by_label_contains("lines of the log").click();
+    h.get_by_label("Join the last crash report").click();
+    h.run();
+    let r = h.state().bug_report.report();
+    assert_eq!(r.title, "The terminal froze");
+    assert!(r.body.starts_with("The terminal froze\n"), "{}", r.body);
+    assert!(r.body.contains("Log: the last"), "{}", r.body);
+    if home.len() > 1 {
+        assert!(r.body.contains("opened ~/shop/notes.md"), "{}", r.body);
+        assert!(!r.body.contains(&home), "{}", r.body);
+    }
+    // No key, no piece of a text.
+    assert!(r.body.contains("header token = ***"), "{}", r.body);
+    assert!(!r.body.contains(&token[4..]));
+    assert!(
+        r.body
+            .contains("Message: byte index 3 is not a char boundary of `…`")
+    );
+    assert!(!r.body.contains("café"));
+    // What will be sent is shown as it is.
+    assert!(h.query_by_label_contains("header token = ***").is_some());
+    h.get_by_label_contains("Open on GitHub").click();
+    h.run();
+    let sent = h.state().bug_report.sent.clone().expect("opened");
+    assert!(
+        sent.starts_with(
+            "https://github.com/maxlestage/VYRON/issues/new?title=The%20terminal%20froze&body=The%20terminal%20froze"
+        ),
+        "{sent}"
+    );
+    assert!(!h.state().bug_report.open);
+    let said = &h.state().message().expect("a message").text;
+    assert!(said.contains("open in your browser"), "{said}");
+}

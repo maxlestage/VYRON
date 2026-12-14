@@ -389,6 +389,7 @@ commands = [
     "Faire une pause",
     "Ouvrir le guide",
     "Tous les raccourcis clavier",
+    "Signaler un bug…",
     "À propos de VYRON",
 ]
 explorer = "Explorateur"
@@ -3539,3 +3540,17 @@ dbg_reasons = [
     "exception",
     "début",
 ]
+br_intro = "VYRON n'envoie rien de lui-même : le rapport s'ouvre comme un nouveau ticket sur GitHub, dans votre navigateur, où vous le relisez avant de l'envoyer. Aucun texte de vos fichiers n'y figure."
+br_what = "Que s'est-il passé ?"
+br_hint = "Que faisiez-vous, que s'est-il passé, qu'attendiez-vous ?"
+br_log = "Joindre les {} dernières lignes du journal"
+br_no_log = "Le journal est vide."
+br_crash = "Joindre le dernier rapport de plantage"
+br_no_crash = "Aucun rapport de plantage."
+br_hidden = "Votre dossier personnel, votre nom d'utilisateur, les adresses e-mail et les clés sont masqués."
+br_preview = "Ce qui sera envoyé"
+br_shortened = "Trop long pour une adresse : GitHub ne recevra que les lignes les plus récentes. Copier donne le rapport entier, à coller dans le ticket."
+br_open = "Ouvrir sur GitHub"
+br_copy = "Copier"
+br_opened = "Le rapport est ouvert dans votre navigateur : relisez-le, puis envoyez-le depuis GitHub."
+br_copied = "Rapport copié."

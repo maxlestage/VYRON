@@ -229,6 +229,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.radar, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.hotspots, &ctx, t, &colors);
     crate::health::window(wb, &ctx, t, &colors);
+    crate::bug_report::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.project_graph, &ctx, t, &colors);
     crate::memory::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.pipeline, &ctx, t, &colors);
@@ -746,6 +747,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         item(ui, wb, t, CommandId::CommandPalette);
         ui.separator();
         item(ui, wb, t, CommandId::LanguageServerInfo);
+        item(ui, wb, t, CommandId::ReportBug);
         ui.separator();
         item(ui, wb, t, CommandId::About);
     });

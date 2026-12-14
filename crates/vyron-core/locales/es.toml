@@ -389,6 +389,7 @@ commands = [
     "Tomar una pausa",
     "Abrir la guía",
     "Todos los atajos de teclado",
+    "Informar de un error…",
     "Acerca de VYRON",
 ]
 explorer = "Explorador"
@@ -3539,3 +3540,17 @@ dbg_reasons = [
     "excepción",
     "inicio",
 ]
+br_intro = "VYRON no envía nada por sí solo: el informe se abre como una nueva incidencia en GitHub, en tu navegador, donde lo relees antes de enviarlo. No contiene ningún texto de tus archivos."
+br_what = "¿Qué ha pasado?"
+br_hint = "¿Qué estabas haciendo, qué pasó, qué esperabas?"
+br_log = "Adjuntar las últimas {} líneas del registro"
+br_no_log = "El registro está vacío."
+br_crash = "Adjuntar el último informe de fallo"
+br_no_crash = "Ningún informe de fallo."
+br_hidden = "Tu carpeta personal, tu nombre de usuario, las direcciones de correo y las claves quedan ocultos."
+br_preview = "Lo que se enviará"
+br_shortened = "Demasiado largo para una dirección: GitHub solo recibirá las líneas más recientes. Copiar da el informe entero, para pegarlo en la incidencia."
+br_open = "Abrir en GitHub"
+br_copy = "Copiar"
+br_opened = "El informe está abierto en tu navegador: reléelo y envíalo desde GitHub."
+br_copied = "Informe copiado."

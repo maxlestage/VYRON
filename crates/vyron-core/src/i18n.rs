@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 382],
+    pub commands: [&'static str; 383],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -6077,6 +6077,34 @@ pub struct Strings {
     pub breakpoint_help: &'static str,
     /// Why the program stopped: a breakpoint, a step, a pause, an exception, its start.
     pub dbg_reasons: [&'static str; 5],
+    /// Bug report: what the window says first.
+    pub br_intro: &'static str,
+    /// Bug report: the field of the description.
+    pub br_what: &'static str,
+    /// Bug report: the hint of the description.
+    pub br_hint: &'static str,
+    /// Bug report: join the log, with the count of its lines.
+    pub br_log: &'static str,
+    /// Bug report: no log yet.
+    pub br_no_log: &'static str,
+    /// Bug report: join the last crash report.
+    pub br_crash: &'static str,
+    /// Bug report: no crash report.
+    pub br_no_crash: &'static str,
+    /// Bug report: what is hidden.
+    pub br_hidden: &'static str,
+    /// Bug report: the heading of what will be sent.
+    pub br_preview: &'static str,
+    /// Bug report: the address holds less than the whole report.
+    pub br_shortened: &'static str,
+    /// Bug report: the button that opens the issue.
+    pub br_open: &'static str,
+    /// Bug report: the button that copies the report.
+    pub br_copy: &'static str,
+    /// Bug report: said once the issue is open in the browser.
+    pub br_opened: &'static str,
+    /// Bug report: said once the report is copied.
+    pub br_copied: &'static str,
 }
 
 impl Strings {
