@@ -85,6 +85,8 @@ pub trait Host {
     fn refresh_explorer(&mut self);
     /// Runs a command in a new tab of the terminal.
     fn run_in_terminal(&mut self, title: String, command: String);
+    /// Sends the HTTP request under the caret of the document shown.
+    fn send_http_at_caret(&mut self);
 }
 
 /// Draws an answer of the model.

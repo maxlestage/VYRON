@@ -173,6 +173,10 @@ impl Host for Workbench {
     fn run_in_terminal(&mut self, title: String, command: String) {
         self.terminal_task(title, command);
     }
+
+    fn send_http_at_caret(&mut self) {
+        Workbench::send_http_at_caret(self);
+    }
 }
 
 /// Markdown, as the window draws it.

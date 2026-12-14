@@ -1780,7 +1780,7 @@ impl Workbench {
         self.poll_tool(|w| &mut w.security);
         self.poll_tool(|w| &mut w.decoder);
         self.poll_tool(|w| &mut w.web_security);
-        self.security_lab_poll();
+        self.poll_tool(|w| &mut w.security_lab);
         self.security_toolkit_poll();
         self.spell_sync();
         self.model_studio.poll();
@@ -2457,7 +2457,7 @@ impl Workbench {
             CommandId::ExportSbom => {
                 self.with_tool(|w| &mut w.guardian, |g, host| g.export_sbom(host))
             }
-            CommandId::ShowRadar => self.show_radar(),
+            CommandId::ShowRadar => self.show_tool(|w| &mut w.radar),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.hotspots),
             CommandId::ShowGraph => self.show_tool(|w| &mut w.project_graph),
             CommandId::ShowMemory => self.show_memory(None),
@@ -2488,7 +2488,14 @@ impl Workbench {
             CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.secret_history),
             CommandId::ShowThreatModel => self.show_tool(|w| &mut w.threat_model),
             CommandId::ShowGameStudio => self.show_game_studio(),
-            CommandId::ShowSecurityLab => self.show_security_lab(),
+            CommandId::ShowSecurityLab => {
+                // The address checked in Web Security, when none was typed.
+                let web = self.web_security.url.trim();
+                if self.security_lab.url.is_empty() && !web.is_empty() {
+                    self.security_lab.url = web.to_owned();
+                }
+                self.show_tool(|w| &mut w.security_lab)
+            }
             CommandId::ShowModelStudio => self.show_model_studio(),
             CommandId::ExplainWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Explain),
             CommandId::DocumentWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Document),
@@ -3109,7 +3116,7 @@ impl Workbench {
         self.nvim_poll();
         self.poll_tool(|w| &mut w.timeline);
         self.poll_tool(|w| &mut w.guardian);
-        self.radar_poll();
+        self.poll_tool(|w| &mut w.radar);
         self.poll_tool(|w| &mut w.hotspots);
         self.poll_tool(|w| &mut w.project_graph);
         self.memory_poll();

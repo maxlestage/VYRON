@@ -10,11 +10,7 @@
 //! A site that is not on this computer or its network is visited only
 //! once the user says it is theirs, or that they may test it.
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
 use crate::security_scanner::grade_colour;
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,6 +19,11 @@ use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_insight::seclab::{self, Exchange, Issue, Severity, Strength, Tokens};
 use vyron_insight::websec::Report as WebReport;
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::{Host, MarkdownView};
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -252,20 +253,37 @@ struct Asked {
     copy: Option<String>,
 }
 
-impl Workbench {
-    /// Opens the Security Lab.
-    pub(crate) fn show_security_lab(&mut self) {
-        let s = &mut self.security_lab;
-        s.open = true;
-        s.focus = true;
-        if s.url.is_empty() && !self.web_security.url.trim().is_empty() {
-            s.url = self.web_security.url.trim().to_owned();
-        }
+impl Tool for SecurityLabState {
+    fn is_open(&self) -> bool {
+        self.open
     }
 
+    /// Opens the Security Lab.
+    fn show(&mut self, _host: &mut dyn Host) {
+        self.open = true;
+        self.focus = true;
+    }
+
+    /// Takes what the visit found, and what the model answers.
+    fn poll(&mut self, _host: &mut dyn Host) {
+        self.take_found();
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
+    }
+}
+
+impl SecurityLabState {
     /// Starts the visit, in the background.
-    fn start_security_lab(&mut self) {
-        let s = &mut self.security_lab;
+    fn start(&mut self, host: &dyn Host) {
+        let s = self;
         if !s.may_start() || s.running() {
             return;
         }
@@ -284,7 +302,7 @@ impl Workbench {
         };
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         let flag = stop.clone();
         std::thread::Builder::new()
             .name("vyron-security-lab".into())
@@ -305,8 +323,8 @@ impl Workbench {
     }
 
     /// Collects the values of a cookie, in the background.
-    fn collect_tokens(&mut self) {
-        let s = &mut self.security_lab;
+    fn collect_tokens(&mut self, host: &dyn Host) {
+        let s = self;
         if s.cookie.trim().is_empty() || !s.may_start() || s.collecting() {
             return;
         }
@@ -314,7 +332,7 @@ impl Workbench {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-security-lab-tokens".into())
             .spawn(move || {
@@ -328,8 +346,8 @@ impl Workbench {
     }
 
     /// Takes what the visit found, and what the model answers.
-    pub(crate) fn security_lab_poll(&mut self) {
-        let s = &mut self.security_lab;
+    fn take_found(&mut self) {
+        let s = self;
         let mut ended = false;
         if let Some((rx, _)) = &s.job {
             loop {
@@ -365,55 +383,55 @@ impl Workbench {
         }
     }
 
-    fn ask_security_lab_ai(&mut self) {
-        let t = self.strings();
-        let mut q = report(&self.security_lab, t);
+    fn ask_ai(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let mut q = report(self, t);
         // What the site is made with: the versions it gives away.
-        if let Some(home) = self.security_lab.exchanges.first() {
+        if let Some(home) = self.exchanges.first() {
             for h in ["server", "x-powered-by"] {
                 if let Some(v) = home.header(h) {
                     q.push_str(&format!("\n{h}: {v}"));
                 }
             }
         }
-        let job = self.ask_ai(t.sl_ai_system, q);
-        self.security_lab.ai = Some(job);
+        self.ai = Some(host.ask_ai(t.sl_ai_system, q));
     }
 }
 
-/// The window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.security_lab.open {
-        return;
+/// The window; `true` when the person closed it.
+fn window(
+    me: &mut SecurityLabState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
     let mut asked = Asked::default();
-    let subtitle = if wb.security_lab.exchanges.is_empty() {
+    let subtitle = if me.exchanges.is_empty() {
         t.sl_subtitle.to_owned()
     } else {
-        let count = |s: Severity| {
-            wb.security_lab
-                .issues
-                .iter()
-                .filter(|i| i.severity == s)
-                .count()
-        };
+        let count = |s: Severity| me.issues.iter().filter(|i| i.severity == s).count();
         fill(
             t.sl_summary,
             &[
                 &count(Severity::High),
                 &count(Severity::Medium),
                 &count(Severity::Low),
-                &wb.security_lab.exchanges.len(),
+                &me.exchanges.len(),
             ],
         )
     };
-    let state = &mut wb.security_lab;
+    let markdown = host.markdown_view();
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-security-lab",
         t,
         colors,
-        (crate::icons::SHIELD, t.sl_title, &subtitle),
+        (vyron_panel::icons::SHIELD, t.sl_title, &subtitle),
         (1240.0, 860.0),
         None,
         |ui| {
@@ -452,7 +470,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             });
             ui.separator();
             match state.tab {
-                Tab::Issues => issues_tab(ui, state, t, colors, &mut asked),
+                Tab::Issues => issues_tab(ui, state, t, colors, markdown, &mut asked),
                 Tab::Map => map_tab(ui, state, t, colors),
                 Tab::History => history_tab(ui, state, t, colors, &mut asked),
                 Tab::Compare => compare_tab(ui, state, t, colors),
@@ -461,56 +479,57 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if asked.start {
-        wb.start_security_lab();
+        me.start(host);
     }
     if asked.stop
-        && let Some((_, flag)) = &wb.security_lab.job
+        && let Some((_, flag)) = &me.job
     {
         flag.store(true, Ordering::Relaxed);
     }
     if asked.collect {
-        wb.collect_tokens();
+        me.collect_tokens(host);
     }
     if asked.measure {
-        let s = &mut wb.security_lab;
+        let s = &mut *me;
         let list: Vec<String> = s.tokens_text.lines().map(str::to_owned).collect();
         s.tokens = Some(seclab::measure(&list));
     }
     if asked.ai {
-        wb.ask_security_lab_ai();
+        me.ask_ai(host);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
+        host.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
     }
     if asked.report {
-        let text = report(&wb.security_lab, t);
-        wb.security_lab.open = false;
-        wb.open_scratch(&text, Language::Markdown);
+        let text = report(me, t);
+        me.open = false;
+        host.open_scratch(&text, Language::Markdown);
     }
     if asked.to_editor
-        && let Some(job) = &wb.security_lab.ai
+        && let Some(job) = &me.ai
     {
         let text = job.answer.clone();
-        wb.security_lab.open = false;
-        wb.open_scratch(&text, Language::Markdown);
+        me.open = false;
+        host.open_scratch(&text, Language::Markdown);
     }
     if let Some(i) = asked.resend
-        && let Some(ex) = wb.security_lab.exchanges.get(i)
+        && let Some(ex) = me.exchanges.get(i)
     {
         let text = ex.as_http();
-        wb.security_lab.open = false;
-        wb.open_scratch(&text, Language::Http);
-        wb.send_http_at_caret();
+        me.open = false;
+        host.open_scratch(&text, Language::Http);
+        host.send_http_at_caret();
     }
     if header.close {
-        let s = &mut wb.security_lab;
+        let s = &mut *me;
         s.open = false;
         if let Some(job) = &mut s.ai {
             job.stop();
         }
-        wb.focus_editor = true;
+        return true;
     }
+    false
 }
 
 /// The address, the limits, the button.
@@ -532,12 +551,12 @@ fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, ask
         ui.checkbox(&mut s.probes, t.sl_probes)
             .on_hover_text(t.sl_probes_hint);
         if s.running() {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
             ui.label(
                 RichText::new(fill(t.sl_running, &[&s.exchanges.len()])).color(colors.text_muted),
             );
             if ui
-                .button(format!("{}  {}", crate::icons::STOP, t.sl_stop))
+                .button(format!("{}  {}", vyron_panel::icons::STOP, t.sl_stop))
                 .clicked()
             {
                 asked.stop = true;
@@ -545,7 +564,7 @@ fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, ask
         } else if (ui
             .add_enabled(
                 s.may_start(),
-                egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.sl_start)),
+                egui::Button::new(format!("{}  {}", vyron_panel::icons::SHIELD, t.sl_start)),
             )
             .clicked()
             || enter)
@@ -598,7 +617,7 @@ fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, ask
                     });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui
-                            .button(format!("{}  {}", crate::icons::SAVE, t.sl_report))
+                            .button(format!("{}  {}", vyron_panel::icons::SAVE, t.sl_report))
                             .clicked()
                         {
                             asked.report = true;
@@ -614,6 +633,7 @@ fn issues_tab(
     s: &mut SecurityLabState,
     t: &'static Strings,
     colors: &Palette,
+    markdown: MarkdownView,
     asked: &mut Asked,
 ) {
     ScrollArea::vertical()
@@ -697,7 +717,7 @@ fn issues_tab(
                 if ui
                     .add_enabled(
                         !busy && !s.issues.is_empty() && !s.running(),
-                        egui::Button::new(format!("{}  {}", crate::icons::SPARKLE, t.sl_ai)),
+                        egui::Button::new(format!("{}  {}", vyron_panel::icons::SPARKLE, t.sl_ai)),
                     )
                     .clicked()
                 {
@@ -716,7 +736,7 @@ fn issues_tab(
                     ui.label(RichText::new(e).color(colors.error));
                 } else if job.answer.is_empty() {
                     ui.horizontal(|ui| {
-                        crate::spinner::spinner(ui);
+                        vyron_panel::spinner::spinner(ui);
                         ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
                     });
                 } else {
@@ -726,8 +746,7 @@ fn issues_tab(
                         .inner_margin(Margin::same(8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
-                            let blocks = crate::markdown::parse(&job.answer);
-                            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
+                            markdown(ui, &job.answer, t, colors);
                         });
                 }
             }
@@ -770,7 +789,7 @@ fn map_tab(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette)
                     ui.horizontal(|ui| {
                         ui.add_space(depth as f32 * 16.0);
                         ui.label(
-                            RichText::new(format!("{}  {folder}/", crate::icons::FOLDER))
+                            RichText::new(format!("{}  {folder}/", vyron_panel::icons::FOLDER))
                                 .color(colors.text_muted),
                         );
                     });
@@ -882,7 +901,7 @@ fn history_tab(
             });
             ui.horizontal(|ui| {
                 if ui
-                    .button(format!("{}  {}", crate::icons::PLAY, t.sl_resend))
+                    .button(format!("{}  {}", vyron_panel::icons::PLAY, t.sl_resend))
                     .on_hover_text(t.sl_resend_hint)
                     .clicked()
                 {
@@ -898,7 +917,11 @@ fn history_tab(
                     }
                 }
                 if ui
-                    .button(format!("{}  {}", crate::icons::COPY, t.sl_copy_answer))
+                    .button(format!(
+                        "{}  {}",
+                        vyron_panel::icons::COPY,
+                        t.sl_copy_answer
+                    ))
                     .clicked()
                 {
                     asked.copy = Some(ex.answer_text());
@@ -1060,7 +1083,7 @@ fn tokens_tab(
         ui.add(egui::DragValue::new(&mut s.samples).range(10..=500))
             .labelled_by(l.id);
         if s.collecting() {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         } else if ui
             .add_enabled(
                 !s.cookie.trim().is_empty() && s.may_start(),

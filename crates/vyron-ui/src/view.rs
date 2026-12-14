@@ -226,7 +226,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::git::diff_window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.timeline, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.guardian, &ctx, t, &colors);
-    crate::radar::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.radar, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.hotspots, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.project_graph, &ctx, t, &colors);
     crate::memory::window(wb, &ctx, t, &colors);
@@ -256,7 +256,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.security, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.decoder, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.web_security, &ctx, t, &colors);
-    crate::security_lab::window(wb, &ctx, t, &colors);
+    crate::tool_host::tool_window(wb, |w| &mut w.security_lab, &ctx, t, &colors);
     crate::tool_host::security_toolkit_window(wb, &ctx, t, &colors);
     crate::tool_host::model_studio_window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.secret_history, &ctx, t, &colors);

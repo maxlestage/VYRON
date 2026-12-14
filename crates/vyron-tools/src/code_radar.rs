@@ -1,9 +1,6 @@
 //! Code Radar: the notes left in the comments of the project, with their
 //! age, and the secrets forgotten in its code (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, RichText, ScrollArea, Ui};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -13,6 +10,10 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::radar::{Kind, Marker, Radar};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// Which list is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,26 +64,30 @@ fn kind_color(kind: Kind, colors: &Palette) -> Color32 {
     }
 }
 
-impl Workbench {
+impl Tool for RadarState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
     /// Opens Code Radar and reads the project again.
-    pub(crate) fn show_radar(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.radar.root {
-            self.radar.radar = None;
+    fn show(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.radar = None;
         }
-        self.radar.root = root.clone();
-        self.radar.open = true;
-        if let Some((_, cancel)) = self.radar.job.take() {
+        self.root = root.clone();
+        self.open = true;
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
         let Some(root) = root else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-radar".into())
             .spawn(move || {
@@ -93,38 +98,55 @@ impl Workbench {
                 }
             })
             .ok();
-        self.radar.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found.
-    pub(crate) fn radar_poll(&mut self) {
-        if let Some((rx, _)) = &self.radar.job
+    fn poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(radar) = rx.try_recv()
         {
-            self.radar.job = None;
-            self.radar.radar = Some(radar);
+            self.job = None;
+            self.radar = Some(radar);
         }
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
-/// The window of Code Radar.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.radar.open {
-        return;
+/// The window of Code Radar; `true` when the person closed it.
+fn window(
+    me: &mut RadarState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut goto: Option<(PathBuf, usize)> = None;
-    let subtitle = match &wb.radar.radar {
+    let subtitle = match &me.radar {
         Some(r) if r.cut => format!("{} · {}", fill(t.rd_summary, &[&r.files]), t.rd_cut),
         Some(r) => fill(t.rd_summary, &[&r.files]),
         None => String::new(),
     };
-    let state = &mut wb.radar;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-radar",
         t,
         colors,
-        (crate::icons::RADAR, t.rd_title, &subtitle),
+        (vyron_panel::icons::RADAR, t.rd_title, &subtitle),
         (920.0, 640.0),
         Some(t.dg_reload),
         |ui| {
@@ -134,7 +156,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             }
             if state.scanning() {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(t.rd_scanning);
                 });
             }
@@ -173,19 +195,20 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.show_radar();
+        me.show(host);
     }
     if let Some((rel, line)) = goto {
-        let root = wb.radar.root.clone().unwrap_or_default();
-        wb.radar.open = false;
-        wb.open_at(root.join(rel), line, 0);
+        let root = me.root.clone().unwrap_or_default();
+        me.open = false;
+        host.open_file(root.join(rel), line, 0);
     } else if header.close {
-        wb.radar.open = false;
-        if let Some((_, cancel)) = wb.radar.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        closed = true;
     }
+    closed
 }
 
 /// The filters of the notes.
@@ -286,7 +309,7 @@ fn notes(
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let age = match (m.time, &m.author) {
                             (Some(time), Some(author)) => {
-                                format!("{author} · {}", crate::git::ago(t, (now - time).max(0)))
+                                format!("{author} · {}", vyron_panel::ago(t, (now - time).max(0)))
                             }
                             _ => t.rd_not_committed.to_owned(),
                         };
@@ -309,7 +332,7 @@ fn notes(
         });
 }
 
-pub use vyron_tools::secret_name;
+use crate::secret_name;
 
 fn secrets(
     ui: &mut Ui,
@@ -334,7 +357,7 @@ fn secrets(
         .show(ui, |ui| {
             for s in &radar.secrets {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(crate::icons::KEY).color(if s.sure {
+                    ui.label(RichText::new(vyron_panel::icons::KEY).color(if s.sure {
                         colors.error
                     } else {
                         colors.warning
