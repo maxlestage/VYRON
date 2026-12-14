@@ -5742,6 +5742,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-panels"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "jiff",
+ "serde_json",
+ "vyron-core",
+ "vyron-dap",
+ "vyron-editor",
+ "vyron-editor-view",
+ "vyron-filesystem",
+ "vyron-git",
+ "vyron-highlight",
+ "vyron-insight",
+ "vyron-panel",
+ "vyron-settings",
+ "vyron-terminal",
+]
+
+[[package]]
 name = "vyron-security-toolkit"
 version = "0.1.0"
 dependencies = [
@@ -5821,6 +5841,7 @@ dependencies = [
  "vyron-nvim",
  "vyron-nvim-view",
  "vyron-panel",
+ "vyron-panels",
  "vyron-security-toolkit",
  "vyron-settings",
  "vyron-terminal",

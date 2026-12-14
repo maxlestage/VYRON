@@ -1,0 +1,461 @@
+//! Git in the window: the state of the repository (read on a thread of its
+//! own, again and again), the changed lines in the margin of the editor,
+//! the Git view of the sidebar, and the window of the differences.
+
+use egui::{Align2, Color32, FontId, Sense, Stroke, Ui, vec2};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vyron_core::Strings;
+use vyron_editor_view::document::Document;
+use vyron_editor_view::git::Base;
+use vyron_filesystem::project::Job;
+use vyron_git::{Change, DiffLine, GitError, Hunk, HunkKind, Repo, Stash, Status};
+use vyron_panel::ago;
+use vyron_panel::chrome::icon_button;
+use vyron_panel::diff_view::Stamp;
+use vyron_panel::icons;
+use vyron_panel::look::{Palette, mix};
+
+/// Pull and push, in the header of the view.
+pub const ARROW_DOWN: &str = "\u{EA9A}";
+
+/// The arrow of the commits to push.
+pub const ARROW_UP: &str = "\u{EAA1}";
+
+/// How often the state is read again while the window has the focus.
+pub const REFRESH_EVERY: f64 = 4.0;
+
+/// What a reading of the repository brings back.
+pub struct Refreshed {
+    /// The repository of the folder, if it is one.
+    pub repo: Option<Repo>,
+    /// Its changes and branch, or why they could not be read.
+    pub status: Result<Status, GitError>,
+    /// The text at the last commit of the files asked for.
+    pub heads: Vec<(PathBuf, Option<String>, Option<vyron_git::Blame>)>,
+    /// The changes put aside.
+    pub stashes: Vec<Stash>,
+}
+
+/// What to do with what git stopped in the middle of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpStep {
+    /// Go on, the conflicts solved.
+    Continue,
+    /// Leave out the commit it stopped at.
+    Skip,
+    /// Give it all up.
+    Abort,
+}
+
+/// The Git side of the workbench.
+#[derive(Default)]
+pub struct GitState {
+    /// Whether git can be run here (`None` until known).
+    pub available: Option<bool>,
+    /// The repository of the folder, if it is one.
+    pub repo: Option<Repo>,
+    /// Its last known state.
+    /// Shared: the panel takes it at each frame without copying it.
+    pub status: Option<Arc<Status>>,
+    /// The last error of git, to show.
+    pub error: Option<String>,
+    /// The reading of the status, while it runs.
+    pub job: Option<Job<Refreshed>>,
+    /// A Git command run (commit, push, pull…), while it runs.
+    pub action: Option<Job<Result<String, GitError>>>,
+    /// The folder the state is for.
+    pub folder: Option<PathBuf>,
+    /// When the status was last read, in seconds.
+    pub last: f64,
+    /// Read again at the next frame.
+    pub stale: bool,
+    /// The message of the next commit.
+    pub message: String,
+    /// The next commit replaces the last one.
+    pub amend: bool,
+    /// What each changed file (and each folder holding one) shows.
+    pub marks: HashMap<PathBuf, Change>,
+    /// The folders holding a change.
+    pub dirs: HashSet<PathBuf>,
+    /// The file whose differences are shown, if any.
+    pub diff: Option<PathBuf>,
+    /// A file whose changes would be lost: the question is asked.
+    pub confirm_discard: Option<PathBuf>,
+    /// Whether the short help of the view is unfolded.
+    pub help: bool,
+    /// A file to read again once the running action is done.
+    pub reload: Option<PathBuf>,
+    /// The branches, read when the palette lists them.
+    pub branches: Vec<vyron_git::Branch>,
+    /// The changes put aside, the last one first.
+    pub stashes: Vec<Stash>,
+    /// The files of each stash, by its commit, read when first shown.
+    pub stash_files: HashMap<String, Vec<(char, PathBuf)>>,
+    /// The stash whose deletion awaits a second click, by its commit.
+    pub confirm_drop: Option<String>,
+    /// Giving up the merge or rebase in progress awaits a second click.
+    pub confirm_abort: bool,
+    /// The text at the last commit of the file whose differences are shown.
+    pub diff_head: Option<(PathBuf, Option<String>, String)>,
+    /// The differences shown in the window, found again only when the
+    /// text or the commit changes.
+    pub diff_shown: Option<Arc<DiffShown>>,
+}
+
+/// The differences of a file with its last commit, as the window shows them.
+pub struct DiffShown {
+    /// The file, the commit, and the version of the text compared.
+    pub key: (PathBuf, Option<String>, Stamp),
+    /// The lines before.
+    pub old_lines: Vec<String>,
+    /// The lines after.
+    pub new_lines: Vec<String>,
+    /// The lines of the difference.
+    pub lines: Vec<DiffLine>,
+    /// The two texts differ.
+    pub changed: bool,
+    /// The lines added.
+    pub added: usize,
+    /// The lines removed.
+    pub removed: usize,
+}
+
+impl GitState {
+    /// An action of Git runs (a commit, a pull, a switch of branch…).
+    pub fn action_running(&self) -> bool {
+        self.action.is_some()
+    }
+
+    /// Git is being read, or an action runs.
+    pub fn is_busy(&self) -> bool {
+        self.job.is_some() || self.action.is_some()
+    }
+
+    /// The repository and its state, if known: nothing for a folder that
+    /// is in no repository (its status is empty, not that of a `HEAD`).
+    pub fn branch_label(&self) -> Option<String> {
+        self.repo.as_ref()?;
+        let s = self.status.as_ref()?;
+        let mut label = s
+            .branch
+            .clone()
+            .or_else(|| s.commit.clone())
+            .unwrap_or_else(|| "HEAD".into());
+        if s.ahead > 0 {
+            label.push_str(&format!(" ↑{}", s.ahead));
+        }
+        if s.behind > 0 {
+            label.push_str(&format!(" ↓{}", s.behind));
+        }
+        Some(label)
+    }
+
+    /// The mark of a path of the explorer: a file's own change, or a dot
+    /// for a folder that holds one.
+    pub fn mark(&self, path: &Path) -> Option<(Change, bool)> {
+        if let Some(c) = self.marks.get(path) {
+            return Some((*c, false));
+        }
+        // A new folder: everything in it is new.
+        if let Some(c) = path
+            .ancestors()
+            .skip(1)
+            .find_map(|a| self.marks.get(a).filter(|c| **c == Change::Untracked))
+        {
+            return Some((*c, false));
+        }
+        self.dirs.contains(path).then_some((Change::Modified, true))
+    }
+}
+
+/// The color of a change.
+pub fn change_color(change: Change, colors: &Palette) -> Color32 {
+    match change {
+        Change::Modified | Change::TypeChanged => colors.warning,
+        Change::Added | Change::Untracked | Change::Copied => colors.success,
+        Change::Deleted | Change::Conflict => colors.error,
+        Change::Renamed => colors.info,
+    }
+}
+
+/// What a change means, in words.
+pub fn change_name(change: Change, t: &Strings) -> &'static str {
+    match change {
+        Change::Modified => t.change_modified,
+        Change::Added => t.change_added,
+        Change::Deleted => t.change_deleted,
+        Change::Renamed => t.change_renamed,
+        Change::Copied => t.change_copied,
+        Change::TypeChanged => t.change_type,
+        Change::Untracked => t.change_untracked,
+        Change::Conflict => t.change_conflict,
+    }
+}
+
+/// The lines of a text, without their ends, borrowed.
+pub fn line_slices(text: &str) -> Vec<&str> {
+    text.split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect()
+}
+
+/// Finds the changed blocks of a document again, if its text changed.
+pub fn update_hunks(doc: &mut Document) {
+    let version = doc.buffer.version();
+    if doc.git.version == Some(version) {
+        return;
+    }
+    doc.git.version = Some(version);
+    // No copy of the text unless there is something to compare it with:
+    // on a big file, a copy of every line weighs more than the file.
+    let hunks = match &doc.git.base {
+        Base::Unknown => Vec::new(),
+        Base::New => {
+            let rope = doc.buffer.rope();
+            if rope.len_chars() == 0 {
+                Vec::new()
+            } else {
+                vec![Hunk {
+                    kind: HunkKind::Added,
+                    old: 0..0,
+                    new: 0..rope.len_lines(),
+                }]
+            }
+        }
+        Base::Head(old) => {
+            let text = doc.buffer.text();
+            let now = line_slices(&text);
+            let old: Vec<&str> = old.iter().map(String::as_str).collect();
+            vyron_git::diff_lines(&old, &now)
+        }
+    };
+    doc.git.hunks = Arc::new(hunks);
+    if doc.git.open.is_some_and(|i| i >= doc.git.hunks.len()) {
+        doc.git.open = None;
+    }
+}
+
+/// Writes who last changed the line of the caret, for the editor to show.
+pub fn update_blame(doc: &mut Document, enabled: bool, t: &Strings) {
+    doc.view.blame = None;
+    if !enabled || !doc.buffer.selection().is_empty() {
+        return;
+    }
+    let (line, _) = doc.buffer.caret_position();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
+    let commit = match (&doc.git.base, &doc.git.blame) {
+        (Base::New, _) => None,
+        (Base::Head(_), Some(blame)) => match blame.commit_of(&doc.git.hunks, line) {
+            Some(c) => Some(c.clone()),
+            None if vyron_git::blame::old_line(&doc.git.hunks, line).is_none() => None,
+            // A line past the end of what blame read: say nothing.
+            None => return,
+        },
+        _ => return,
+    };
+    let said = match &commit {
+        None => t.blame_uncommitted.to_owned(),
+        Some(c) => {
+            let mut summary: String = c.summary.chars().take(60).collect();
+            if c.summary.chars().count() > 60 {
+                summary.push('…');
+            }
+            format!("{}, {} · {summary}", c.author, ago(t, now - c.time))
+        }
+    };
+    let details = match &commit {
+        None => t.blame_uncommitted.to_owned(),
+        Some(c) => format!(
+            "{}  {} <{}>\n{}\n\n{}",
+            c.short(),
+            c.author,
+            c.email,
+            c.local_time(),
+            c.summary
+        ),
+    };
+    doc.view.blame = Some((line, said, details));
+}
+
+/// Puts back the lines of the last commit in place of a block, as one step
+/// of the history.
+pub fn revert_hunk(doc: &mut Document, index: usize) {
+    let Base::Head(old) = &doc.git.base else {
+        return;
+    };
+    let Some(h) = doc.git.hunks.get(index).cloned() else {
+        return;
+    };
+    let rope = doc.buffer.rope();
+    let lines = rope.len_lines();
+    let old_text = old[h.old.clone()].join("\n");
+    let line_start = |l: usize| {
+        if l >= lines {
+            rope.len_chars()
+        } else {
+            rope.line_to_char(l)
+        }
+    };
+    let (range, with) = if h.new.end < lines {
+        let start = line_start(h.new.start);
+        let end = line_start(h.new.end);
+        let with = if h.old.is_empty() {
+            String::new()
+        } else {
+            format!("{old_text}\n")
+        };
+        (start..end, with)
+    } else if h.new.is_empty() {
+        // Lines deleted at the very end.
+        let end = rope.len_chars();
+        (end..end, format!("\n{old_text}"))
+    } else {
+        // The block reaches the last line.
+        let mut start = line_start(h.new.start);
+        let with = if h.old.is_empty() {
+            start = start.saturating_sub(1);
+            String::new()
+        } else {
+            old_text
+        };
+        (start..rope.len_chars(), with)
+    };
+    doc.buffer.replace_ranges(&[range], &with);
+    doc.view.scroll_to_caret = true;
+    doc.git.open = None;
+}
+
+/// A small round button with an icon or a letter.
+pub fn small_button(ui: &mut Ui, text: &str, help: &str, colors: &Palette) -> bool {
+    icon_button(ui, text, help, 22.0, false, colors).clicked()
+}
+
+/// A line of the view: a file and what happened to it.
+pub fn file_line(
+    ui: &mut Ui,
+    rel: &Path,
+    change: Change,
+    staged: bool,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<FileAction> {
+    let mut action = None;
+    let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+    // Out of view, the line only takes its place: 5 000 changed files draw
+    // the few lines that can be seen.
+    if !ui.is_rect_visible(rect) {
+        return None;
+    }
+    let name = rel
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let dir = rel
+        .parent()
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let painter = ui.painter();
+    if r.hovered() {
+        painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.06));
+    }
+    let color = change_color(change, colors);
+    let letter =
+        painter.layout_no_wrap(change.letter().to_string(), FontId::monospace(11.5), color);
+    let mut x = rect.left() + 8.0;
+    let name_g = painter.layout_no_wrap(name.clone(), FontId::proportional(13.0), colors.text);
+    let clip = egui::Rect::from_min_max(rect.min, rect.max - vec2(64.0, 0.0));
+    let painter = painter.with_clip_rect(clip);
+    let deleted = change == Change::Deleted;
+    let name_color = if deleted {
+        colors.text_muted
+    } else {
+        colors.text
+    };
+    painter.galley(
+        egui::pos2(x, rect.center().y - name_g.size().y / 2.0),
+        name_g.clone(),
+        name_color,
+    );
+    if deleted {
+        let y = rect.center().y;
+        painter.line_segment(
+            [egui::pos2(x, y), egui::pos2(x + name_g.size().x, y)],
+            Stroke::new(1.0, colors.text_muted),
+        );
+    }
+    x += name_g.size().x + 8.0;
+    if !dir.is_empty() {
+        painter.text(
+            egui::pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            &dir,
+            FontId::proportional(11.5),
+            colors.text_muted,
+        );
+    }
+    ui.painter().galley(
+        egui::pos2(
+            rect.right() - 14.0 - letter.size().x / 2.0,
+            rect.center().y - letter.size().y / 2.0,
+        ),
+        letter,
+        color,
+    );
+    // The buttons of the line, when the pointer is on it.
+    let hovered = ui.rect_contains_pointer(rect);
+    if hovered {
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(egui::Rect::from_min_max(
+                    egui::pos2(rect.right() - 82.0, rect.top()),
+                    egui::pos2(rect.right() - 26.0, rect.bottom()),
+                ))
+                .layout(egui::Layout::right_to_left(egui::Align::Center)),
+        );
+        child.spacing_mut().item_spacing.x = 2.0;
+        if staged {
+            if small_button(&mut child, icons::REMOVE, t.git_unstage, colors) {
+                action = Some(FileAction::Unstage);
+            }
+        } else {
+            if small_button(&mut child, icons::ADD, t.git_stage, colors) {
+                action = Some(FileAction::Stage);
+            }
+            if small_button(&mut child, icons::DISCARD, t.git_discard, colors) {
+                action = Some(FileAction::Discard);
+            }
+        }
+    }
+    let tip = format!(
+        "{}\n{}\n\n{}",
+        rel.display(),
+        change_name(change, t),
+        t.git_file_help
+    );
+    let r = r.on_hover_text(tip);
+    if action.is_none() && r.clicked() {
+        action = Some(FileAction::Open);
+    }
+    if r.double_clicked() {
+        action = Some(FileAction::Edit);
+    }
+    action
+}
+
+/// What a click on a changed file asks.
+pub enum FileAction {
+    /// Show its changes.
+    Open,
+    /// Open the file.
+    Edit,
+    /// Add it to the next commit.
+    Stage,
+    /// Take it out of the next commit.
+    Unstage,
+    /// Throw its changes away.
+    Discard,
+}

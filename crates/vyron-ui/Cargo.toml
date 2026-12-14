@@ -32,6 +32,7 @@ vyron-panel.workspace = true
 vyron-highlight.workspace = true
 vyron-nvim-view.workspace = true
 vyron-editor-view.workspace = true
+vyron-panels.workspace = true
 vyron-markdown.workspace = true
 vyron-tools.workspace = true
 vyron-security-toolkit.workspace = true

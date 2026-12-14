@@ -7,241 +7,21 @@ use crate::icons;
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::workbench::{BottomView, Workbench};
 use egui::{
-    Align2, Color32, CursorIcon, Event, EventFilter, FontFamily, FontId, Frame, Id, Key, Margin,
-    Modifiers, PointerButton, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
+    Align2, CursorIcon, Event, EventFilter, FontFamily, FontId, Frame, Id, Key, Margin, Modifiers,
+    PointerButton, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+pub use vyron_panels::terminal::*;
 use vyron_settings::ThemeKind;
-use vyron_terminal::engine::index::{Column, Line, Point, Side};
 use vyron_terminal::engine::selection::{Selection, SelectionType};
 use vyron_terminal::engine::term::TermMode;
-use vyron_terminal::engine::term::cell::Flags;
-use vyron_terminal::engine::vte::ansi::{Color, CursorShape, Rgb};
 use vyron_terminal::keys::{self, Mods};
 use vyron_terminal::links::{self, Link};
 use vyron_terminal::shells::{self, Shell};
-use vyron_terminal::{Colors, Found, Notice, Search, Session, Size, Start};
-
-/// Lines kept above the screen.
-const HISTORY: usize = 10_000;
-
-/// The id of the terminal: whichever tab is shown, the keyboard goes there.
-pub(crate) fn focus_id() -> Id {
-    Id::unique("vyron-terminal")
-}
-
-/// A terminal in its tab.
-pub(crate) struct Tab {
-    /// The shell, once started.
-    pub session: Option<Session>,
-    /// The title the program gave.
-    pub title: Option<String>,
-    /// Why the shell did not start.
-    pub error: Option<String>,
-    /// The folder it started in.
-    pub directory: Option<PathBuf>,
-    /// When the bell rang, on egui's clock.
-    pub bell: f64,
-    /// Text to run once the shell is there.
-    pub pending: Vec<String>,
-    /// The task it runs, as shown: `cargo: build`.
-    pub task: Option<String>,
-    /// The name it was given.
-    pub label: Option<String>,
-    /// The shell it runs; the system's when none.
-    pub shell: Option<Shell>,
-}
-
-impl Tab {
-    fn new(directory: Option<PathBuf>) -> Tab {
-        Tab {
-            session: None,
-            title: None,
-            error: None,
-            directory,
-            bell: f64::NEG_INFINITY,
-            pending: Vec::new(),
-            task: None,
-            label: None,
-            shell: None,
-        }
-    }
-
-    /// The name of the tab: the one it was given, its task, the title of
-    /// the program, or the shell's.
-    pub(crate) fn name(&self) -> String {
-        if let Some(label) = &self.label {
-            return label.clone();
-        }
-        if let Some(task) = &self.task {
-            return task.clone();
-        }
-        if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
-            return t.clone();
-        }
-        match &self.shell {
-            Some(shell) => shell.name.clone(),
-            None => shell_name(),
-        }
-    }
-
-    /// How to start its shell.
-    fn start(&self) -> Start {
-        Start {
-            directory: self.directory.clone(),
-            shell: self
-                .shell
-                .as_ref()
-                .map(|s| (s.program.clone(), s.args.clone())),
-            history: HISTORY,
-        }
-    }
-
-    fn exited(&self) -> Option<Option<i32>> {
-        self.session.as_ref().and_then(Session::exited)
-    }
-}
-
-/// The shells installed, looked for once.
-pub(crate) fn installed_shells() -> &'static [Shell] {
-    static FOUND: std::sync::OnceLock<Vec<Shell>> = std::sync::OnceLock::new();
-    FOUND.get_or_init(shells::installed)
-}
-
-fn shell_name() -> String {
-    let shell = if cfg!(windows) {
-        "powershell".to_owned()
-    } else {
-        std::env::var("SHELL").unwrap_or_else(|_| "sh".to_owned())
-    };
-    shell
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or("sh")
-        .trim_end_matches(".exe")
-        .to_owned()
-}
-
-/// The terminals.
-#[derive(Default)]
-pub(crate) struct TerminalState {
-    /// The tabs.
-    pub tabs: Vec<Tab>,
-    /// The tab shown.
-    pub active: usize,
-    /// Give it the keyboard at the next frame.
-    pub focus: bool,
-    /// The terminal has the keyboard.
-    pub focused: bool,
-    /// The help card is open.
-    pub help: bool,
-    /// The last one was closed on purpose: do not open one by itself.
-    pub closed: bool,
-    /// Wheel movement not yet a whole line.
-    wheel: f32,
-    /// A mouse button held, as reported to the program.
-    held: Option<u8>,
-    /// The search in the text of the terminal, when its bar is open.
-    pub find: Option<TermFind>,
-    /// The tab being named, and the name typed so far.
-    pub renaming: Option<(usize, String)>,
-    /// Give the field of the name the keyboard at the next frame.
-    rename_focus: bool,
-    /// The tab shown beside the one with the keyboard, when split.
-    pub split: Option<usize>,
-    /// The tab that had the keyboard at the last frame.
-    shown: usize,
-    /// What a program asked to copy, waiting for an answer: the name of
-    /// its terminal, and the text.
-    pub clipboard_ask: Option<(String, String)>,
-}
-
-impl TerminalState {
-    /// Keeps the two sides of a split apart: a click on the tab of the
-    /// other side swaps them, a side closed ends the split.
-    fn fix_split(&mut self) {
-        let len = self.tabs.len();
-        if let Some(j) = self.split {
-            if j >= len {
-                self.split = None;
-            } else if j == self.active {
-                self.split = (self.shown < len && self.shown != j).then_some(self.shown);
-            }
-        }
-        self.shown = self.active;
-    }
-}
-
-/// A terminal tab being dragged to another place.
-struct TabDrag(usize);
-
-/// What a search was made from: the text, then the case and regex options.
-type SearchKey = (String, bool, bool);
-
-/// The search bar of the terminal.
-#[derive(Default)]
-pub(crate) struct TermFind {
-    pub query: String,
-    pub case: bool,
-    pub regex: bool,
-    /// The search, for the text and options it was made with.
-    made: Option<(SearchKey, Result<Search, String>)>,
-    /// What it found, from the top of the history.
-    pub found: Vec<Found>,
-    /// The place shown.
-    pub current: Option<usize>,
-    /// Give the field the keyboard, its text selected.
-    pub focus: bool,
-}
-
-/// The id of the field of the search bar of the terminal.
-pub(crate) fn find_id() -> Id {
-    Id::unique("vyron-terminal-find")
-}
-
-/// The most places looked for at once.
-const FIND_LIMIT: usize = 5_000;
-
-/// The colors of the terminal, from the theme: the usual ANSI colors,
-/// moved towards those the theme gives errors, success, warnings and info.
-fn ansi_colors(p: &Palette, dark: bool) -> Colors {
-    let rgb = |c: Color32| Rgb {
-        r: c.r(),
-        g: c.g(),
-        b: c.b(),
-    };
-    let hex = |v: u32| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8);
-    let base: [u32; 16] = if dark {
-        [
-            0x1d1f26, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xc8ccd4,
-            0x5c6370, 0xf07a84, 0xa9d68a, 0xf0cc8a, 0x7cc0f7, 0xd68fe8, 0x6fcbd6, 0xffffff,
-        ]
-    } else {
-        [
-            0x1f2328, 0xc4314b, 0x1a7f37, 0x9a6700, 0x0b5cc2, 0x8250df, 0x1b7c83, 0x6e7781,
-            0x57606a, 0xd94f63, 0x2a9a4a, 0xb88200, 0x2f74d0, 0x9a6ee8, 0x2a929a, 0x8c959f,
-        ]
-    };
-    let mut ansi: [Rgb; 16] = std::array::from_fn(|i| rgb(hex(base[i])));
-    for (i, theme) in [(1, p.error), (2, p.success), (3, p.warning), (4, p.info)] {
-        ansi[i] = rgb(mix(hex(base[i]), theme, 0.5));
-        ansi[i + 8] = rgb(mix(hex(base[i + 8]), theme, 0.35));
-    }
-    ansi[5] = rgb(mix(hex(base[5]), p.accent, 0.35));
-    Colors {
-        foreground: rgb(p.text),
-        background: rgb(p.surface),
-        cursor: rgb(p.caret),
-        ansi,
-    }
-}
-
-fn color32(c: Rgb) -> Color32 {
-    Color32::from_rgb(c.r, c.g, c.b)
-}
+use vyron_terminal::{Notice, Search, Session, Size};
 
 impl Workbench {
     fn terminal_folder(&self) -> Option<PathBuf> {
@@ -680,8 +460,6 @@ impl Workbench {
     }
 }
 
-// ── Header ─────────────────────────────────────────────────────────────
-
 /// The tabs of the terminals and their buttons, in the header of the
 /// bottom panel (drawn from right to left).
 pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
@@ -969,8 +747,6 @@ fn name_field(wb: &mut Workbench, ui: &mut Ui, index: usize, t: &Strings, colors
     wb.terminal.focus = true;
 }
 
-// ── Body ───────────────────────────────────────────────────────────────
-
 /// The terminal shown, filling the panel.
 pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     if wb.terminal.tabs.is_empty() {
@@ -1251,36 +1027,6 @@ fn other_side(
     }
 }
 
-/// Where the cells are.
-struct Geometry {
-    origin: Pos2,
-    cell_w: f32,
-    row_h: f32,
-    columns: u16,
-    lines: u16,
-}
-
-impl Geometry {
-    /// The cell under a point of the screen (row of the screen, column), and
-    /// on which half of it.
-    fn cell(&self, pos: Pos2) -> (usize, usize, Side) {
-        let x = (pos.x - self.origin.x) / self.cell_w;
-        let y = (pos.y - self.origin.y) / self.row_h;
-        let column = (x.max(0.0) as usize).min(self.columns as usize - 1);
-        let row = (y.max(0.0) as usize).min(self.lines as usize - 1);
-        let side = if x - x.floor() < 0.5 {
-            Side::Left
-        } else {
-            Side::Right
-        };
-        (row, column, side)
-    }
-}
-
-fn point(row: usize, column: usize, offset: usize) -> Point {
-    Point::new(Line(row as i32 - offset as i32), Column(column))
-}
-
 fn empty(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     ui.add_space(10.0);
     ui.vertical_centered(|ui| {
@@ -1355,56 +1101,6 @@ fn help_card(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
             }
         });
     ui.add_space(4.0);
-}
-
-// ── Keyboard ───────────────────────────────────────────────────────────
-
-fn egui_key(key: Key) -> Option<keys::Key> {
-    use keys::Key as K;
-    Some(match key {
-        Key::Enter => K::Enter,
-        Key::Backspace => K::Backspace,
-        Key::Tab => K::Tab,
-        Key::Escape => K::Escape,
-        Key::ArrowUp => K::Up,
-        Key::ArrowDown => K::Down,
-        Key::ArrowLeft => K::Left,
-        Key::ArrowRight => K::Right,
-        Key::Home => K::Home,
-        Key::End => K::End,
-        Key::PageUp => K::PageUp,
-        Key::PageDown => K::PageDown,
-        Key::Insert => K::Insert,
-        Key::Delete => K::Delete,
-        Key::F1 => K::F(1),
-        Key::F2 => K::F(2),
-        Key::F3 => K::F(3),
-        Key::F4 => K::F(4),
-        Key::F5 => K::F(5),
-        Key::F6 => K::F(6),
-        Key::F7 => K::F(7),
-        Key::F8 => K::F(8),
-        Key::F9 => K::F(9),
-        Key::F10 => K::F(10),
-        Key::F11 => K::F(11),
-        Key::F12 => K::F(12),
-        Key::Space => K::Char(' '),
-        Key::OpenBracket => K::Char('['),
-        Key::CloseBracket => K::Char(']'),
-        Key::Backslash => K::Char('\\'),
-        Key::Minus => K::Char('-'),
-        Key::Slash => K::Char('/'),
-        Key::Questionmark => K::Char('?'),
-        Key::Backtick => K::Char('`'),
-        k => {
-            let name = k.name();
-            let mut chars = name.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if c.is_ascii_alphanumeric() => K::Char(c.to_ascii_lowercase()),
-                _ => return None,
-            }
-        }
-    })
 }
 
 /// Sends the keyboard to the shell. Returns true when a new shell should
@@ -1502,69 +1198,6 @@ fn keyboard(wb: &mut Workbench, ui: &mut Ui, focused: bool, mac: bool) -> bool {
     }
     restart
 }
-
-fn ctrl() -> Mods {
-    Mods {
-        shift: false,
-        ctrl: true,
-        alt: false,
-    }
-}
-
-/// A key pressed; true when the terminal used it.
-fn key_event(
-    session: &Session,
-    key: Key,
-    m: Modifiers,
-    mac: bool,
-    lines: i32,
-    copied: &mut Option<String>,
-) -> bool {
-    // The keys of the window (Command on a Mac) are not the shell's.
-    if m.mac_cmd {
-        if key == Key::K {
-            session.clear();
-            return true;
-        }
-        return false;
-    }
-    // Shift with the page keys moves in the history.
-    if m.shift && !m.ctrl && !m.alt {
-        match key {
-            Key::PageUp => {
-                session.scroll(lines - 1);
-                return true;
-            }
-            Key::PageDown => {
-                session.scroll(-(lines - 1));
-                return true;
-            }
-            _ => {}
-        }
-    }
-    // Control+Shift+C copies, as in the terminals of Linux.
-    if m.ctrl && m.shift && key == Key::C && !mac {
-        if let Some(s) = session.lock().selection_to_string() {
-            *copied = Some(s);
-        }
-        return true;
-    }
-    let Some(k) = egui_key(key) else {
-        return false;
-    };
-    // Text is sent by the text events; only Control makes a letter a key.
-    if matches!(k, keys::Key::Char(_)) && !m.ctrl {
-        return false;
-    }
-    let mods = Mods {
-        shift: m.shift,
-        ctrl: m.ctrl,
-        alt: m.alt,
-    };
-    session.key(k, mods)
-}
-
-// ── Mouse ──────────────────────────────────────────────────────────────
 
 /// Selection, scrolling, the mouse of full-screen programs, links. Returns
 /// the link to open.
@@ -1805,37 +1438,6 @@ fn mouse(
     open
 }
 
-/// Tells a program about the mouse, as xterm does.
-fn report(
-    session: &Session,
-    mode: TermMode,
-    button: u8,
-    m: Modifiers,
-    column: usize,
-    row: usize,
-    pressed: bool,
-) {
-    let mut code = button;
-    if m.shift {
-        code += 4;
-    }
-    if m.alt {
-        code += 8;
-    }
-    if m.ctrl {
-        code += 16;
-    }
-    if mode.contains(TermMode::SGR_MOUSE) {
-        let end = if pressed { 'M' } else { 'm' };
-        session.write(format!("\x1b[<{code};{};{}{end}", column + 1, row + 1).into_bytes());
-    } else {
-        // The old encoding: one byte each, released buttons are 3.
-        let code = if pressed || button >= 64 { code } else { 3 };
-        let at = |v: usize| (32 + 1 + v).min(255) as u8;
-        session.write(vec![0x1b, b'[', b'M', 32 + code, at(column), at(row)]);
-    }
-}
-
 fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
     match link {
         Link::Url(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
@@ -1865,256 +1467,6 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
             }
         }
     }
-}
-
-// ── Drawing ────────────────────────────────────────────────────────────
-
-/// A piece of a line drawn in one go.
-struct Run {
-    row: usize,
-    column: usize,
-    text: String,
-    color: Color32,
-    italic: bool,
-    bold: bool,
-    underline: bool,
-    strike: bool,
-}
-
-/// Draws the screen; returns how far up in the history it is.
-#[allow(clippy::too_many_arguments)]
-fn draw(
-    session: &Session,
-    painter: &egui::Painter,
-    g: &Geometry,
-    k: &Colors,
-    colors: &Palette,
-    font: &FontId,
-    italic: &FontId,
-    focused: bool,
-    found: &[Found],
-    current: Option<usize>,
-) -> usize {
-    let term = session.lock();
-    let content = term.renderable_content();
-    let offset = content.display_offset;
-    let changed = content.colors;
-    let selection = content.selection;
-    let cursor = content.cursor;
-    let default_bg = k.background;
-    let selected_bg = colors.selection;
-    let cell_rect = |row: usize, column: usize, width: usize| {
-        Rect::from_min_size(
-            pos2(
-                g.origin.x + column as f32 * g.cell_w,
-                g.origin.y + row as f32 * g.row_h,
-            ),
-            vec2(g.cell_w * width as f32, g.row_h),
-        )
-    };
-    let paint_run = |run: &Run| {
-        if run.text.trim().is_empty() && !run.underline && !run.strike {
-            return;
-        }
-        let rect = cell_rect(run.row, run.column, run.text.chars().count());
-        let f = if run.italic { italic } else { font };
-        painter.text(rect.min, Align2::LEFT_TOP, &run.text, f.clone(), run.color);
-        if run.bold {
-            painter.text(
-                rect.min + vec2(0.6, 0.0),
-                Align2::LEFT_TOP,
-                &run.text,
-                f.clone(),
-                run.color,
-            );
-        }
-        if run.underline {
-            let y = rect.bottom() - 2.0;
-            painter.hline(rect.x_range(), y, Stroke::new(1.0, run.color));
-        }
-        if run.strike {
-            painter.hline(rect.x_range(), rect.center().y, Stroke::new(1.0, run.color));
-        }
-    };
-
-    let mut run: Option<Run> = None;
-    let mut bg_run: Option<(usize, usize, usize, Color32)> = None;
-    let flush_bg = |bg: &mut Option<(usize, usize, usize, Color32)>| {
-        if let Some((row, column, width, color)) = bg.take() {
-            painter.rect_filled(cell_rect(row, column, width), 0.0, color);
-        }
-    };
-    // Backgrounds first, then text, so that wide letters are not cut.
-    let mut texts: Vec<Run> = Vec::new();
-    let mut singles: Vec<(usize, usize, usize, String, Color32, bool)> = Vec::new();
-    for indexed in content.display_iter {
-        let cell = indexed.cell;
-        let p = indexed.point;
-        let row = (p.line.0 + offset as i32) as usize;
-        let column = p.column.0;
-        if cell
-            .flags
-            .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
-        {
-            continue;
-        }
-        let width = if cell.flags.contains(Flags::WIDE_CHAR) {
-            2
-        } else {
-            1
-        };
-        // Bold makes the eight first colors bright, as terminals do.
-        let fg_color = match cell.fg {
-            Color::Named(n) if cell.flags.contains(Flags::BOLD) && (n as usize) < 8 => {
-                Color::Indexed(n as u8 + 8)
-            }
-            c => c,
-        };
-        let mut fg = k.resolve(fg_color, changed);
-        let mut bg = k.resolve(cell.bg, changed);
-        if cell.flags.contains(Flags::DIM) {
-            fg = Rgb {
-                r: (fg.r as u16 * 2 / 3) as u8,
-                g: (fg.g as u16 * 2 / 3) as u8,
-                b: (fg.b as u16 * 2 / 3) as u8,
-            };
-        }
-        if cell.flags.contains(Flags::INVERSE) {
-            std::mem::swap(&mut fg, &mut bg);
-        }
-        let mut bg32 = color32(bg);
-        let selected = selection.is_some_and(|s| s.contains(p));
-        if selected {
-            bg32 = selected_bg;
-        }
-        // Found by the search: lit, the place shown more.
-        let hit = found.partition_point(|m| *m.start() <= p);
-        let lit = hit.checked_sub(1).filter(|&i| p <= *found[i].end());
-        if let Some(i) = lit {
-            bg32 = if Some(i) == current {
-                mix(bg32, colors.accent, 0.75)
-            } else {
-                mix(bg32, colors.warning, 0.45)
-            };
-        }
-        // Background, merged along the line.
-        if bg != default_bg || selected || lit.is_some() {
-            match &mut bg_run {
-                Some((r, c, w, color)) if *r == row && *c + *w == column && *color == bg32 => {
-                    *w += width;
-                }
-                _ => {
-                    flush_bg(&mut bg_run);
-                    bg_run = Some((row, column, width, bg32));
-                }
-            }
-        } else {
-            flush_bg(&mut bg_run);
-        }
-        // Text.
-        let fg32 = color32(fg);
-        let hidden = cell.flags.contains(Flags::HIDDEN);
-        let c = if hidden { ' ' } else { cell.c };
-        let zero = cell.zerowidth().filter(|z| !z.is_empty());
-        let italic_cell = cell.flags.contains(Flags::ITALIC);
-        let bold = cell.flags.contains(Flags::BOLD);
-        let underline = cell.flags.intersects(Flags::ALL_UNDERLINES);
-        let strike = cell.flags.contains(Flags::STRIKEOUT);
-        if !c.is_ascii() || zero.is_some() || width == 2 {
-            if let Some(r) = run.take() {
-                texts.push(r);
-            }
-            let mut s = c.to_string();
-            if let Some(z) = zero {
-                s.extend(z.iter());
-            }
-            singles.push((row, column, width, s, fg32, italic_cell));
-            continue;
-        }
-        let same = run.as_ref().is_some_and(|r| {
-            r.row == row
-                && r.column + r.text.len() == column
-                && r.color == fg32
-                && r.italic == italic_cell
-                && r.bold == bold
-                && r.underline == underline
-                && r.strike == strike
-        });
-        if same {
-            if let Some(r) = run.as_mut() {
-                r.text.push(c);
-            }
-        } else {
-            if let Some(r) = run.take() {
-                texts.push(r);
-            }
-            run = Some(Run {
-                row,
-                column,
-                text: c.to_string(),
-                color: fg32,
-                italic: italic_cell,
-                bold,
-                underline,
-                strike,
-            });
-        }
-    }
-    flush_bg(&mut bg_run);
-    if let Some(r) = run.take() {
-        texts.push(r);
-    }
-    for r in &texts {
-        paint_run(r);
-    }
-    for (row, column, width, s, color, it) in &singles {
-        let rect = cell_rect(*row, *column, *width);
-        let f = if *it { italic } else { font };
-        painter.text(rect.center(), Align2::CENTER_CENTER, s, f.clone(), *color);
-    }
-
-    // The caret.
-    let row = cursor.point.line.0 + offset as i32;
-    if row >= 0 && (row as usize) < g.lines as usize && cursor.shape != CursorShape::Hidden {
-        let row = row as usize;
-        let column = cursor.point.column.0.min(g.columns as usize - 1);
-        let wide = term.grid()[cursor.point].flags.contains(Flags::WIDE_CHAR);
-        let rect = cell_rect(row, column, if wide { 2 } else { 1 });
-        let caret = color32(k.cursor);
-        match (focused, cursor.shape) {
-            (false, _) | (_, CursorShape::HollowBlock) => {
-                painter.rect_stroke(rect, 1.0, Stroke::new(1.0, caret), egui::StrokeKind::Inside);
-            }
-            (true, CursorShape::Beam) => {
-                painter.rect_filled(
-                    Rect::from_min_size(rect.min, vec2(2.0, rect.height())),
-                    0.0,
-                    caret,
-                );
-            }
-            (true, CursorShape::Underline) => {
-                painter.rect_filled(
-                    Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.max),
-                    0.0,
-                    caret,
-                );
-            }
-            (true, _) => {
-                painter.rect_filled(rect, 1.0, caret);
-                let cell = &term.grid()[cursor.point];
-                if cell.c != ' ' {
-                    painter.text(
-                        rect.center(),
-                        Align2::CENTER_CENTER,
-                        cell.c,
-                        font.clone(),
-                        color32(k.background),
-                    );
-                }
-            }
-        }
-    }
-    offset
 }
 
 /// The search bar, at the top right of the terminal.
@@ -2314,14 +1666,10 @@ fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &P
     wb.terminal.find = Some(find);
 }
 
-/// The arrows of the search bar, and its option of case.
-const ARROW_UP: &str = "\u{EAA1}";
-const ARROW_DOWN: &str = "\u{EA9A}";
-const CASE: &str = "\u{EAB1}";
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use vyron_terminal::Start;
 
     /// A terminal running `script` with `sh`, shown.
     fn running(wb: &mut Workbench, script: &str) {

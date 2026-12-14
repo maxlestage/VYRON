@@ -1,0 +1,29 @@
+[package]
+name = "vyron-panels"
+description = "What the panels of VYRON (Git, its history, the terminal, the debugger) keep and work out without the workbench."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-editor.workspace = true
+vyron-settings.workspace = true
+vyron-filesystem.workspace = true
+vyron-git.workspace = true
+vyron-insight.workspace = true
+vyron-terminal.workspace = true
+vyron-dap.workspace = true
+vyron-panel.workspace = true
+vyron-highlight.workspace = true
+vyron-editor-view.workspace = true
+egui.workspace = true
+jiff.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
