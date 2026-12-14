@@ -10,12 +10,13 @@
 
 pub mod lookup;
 pub mod protocol;
+pub mod review;
 pub mod semantic;
 pub mod symbols;
 pub mod tools;
 
 pub use protocol::{Call, parse, words};
-pub use tools::{Change, Workspace, counts, revert};
+pub use tools::{Change, Proposed, Workspace, counts, revert};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,6 +70,9 @@ pub struct Task {
     /// The runs of the tests and the findings on the dependencies, for the
     /// tools of the project.
     pub sources: vyron_insight::brief::Sources,
+    /// The changes wait for the person: the agent writes nothing, it
+    /// proposes, and runs no command.
+    pub review: bool,
 }
 
 /// An action, for the person.
@@ -149,6 +153,7 @@ pub enum Update {
 
 /// What the model is told of its work.
 fn system(task: &Task, semantic: bool) -> String {
+    let review = task.review;
     let os = std::env::consts::OS;
     let shell = if cfg!(windows) { "cmd" } else { "sh" };
     format!(
@@ -169,24 +174,34 @@ Tools:
 {semantic}- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
 - {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
 - {{"tool":"delete_file","path":"old.txt"}}
-- {{"tool":"run","command":"cargo test"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).
-- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
+{run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
 
 Rules:
 - Look before you change: read a file before editing it.
 - To find a function or a type, ask definition or symbols before search.
 - Paths are relative to the root of the project.
 - Small changes, in the style of the code around them. Do only what was asked.
-- After changes, build or test with run when the project has a way to, and fix what fails.
-- When the request is a question, look in the project, then answer with finish.
+{after}- When the request is a question, look in the project, then answer with finish.
 - Write your sentences and the summary in {language}."#,
-        limit = COMMAND_LIMIT.as_secs(),
         semantic = if semantic {
             "- {\"tool\":\"semantic_search\",\"query\":\"where the price of an order is computed\",\"path\":\"src\"}: the pieces of code nearest a question by their meaning, even without its words. For a question about what the code does, when you do not know the names.\n"
         } else {
             ""
         },
         language = task.language,
+        run = if review {
+            String::new()
+        } else {
+            format!(
+                "- {{\"tool\":\"run\",\"command\":\"cargo test\"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).\n",
+                limit = COMMAND_LIMIT.as_secs()
+            )
+        },
+        after = if review {
+            "- The person reviews your changes before they are written: they are proposed, not on the disk yet. read_file shows them; search, symbols and the tools of the project see the files as they are on the disk. No command runs: finish once the changes are proposed.\n"
+        } else {
+            "- After changes, build or test with run when the project has a way to, and fix what fails.\n"
+        },
     )
 }
 
@@ -282,6 +297,9 @@ pub fn run(
     mut send: impl FnMut(Update),
 ) {
     let mut ws = Workspace::new(&task.root, &task.exclude);
+    if task.review {
+        ws.set_review();
+    }
     if let Some(l) = task.lookup.clone() {
         ws.set_lookup(l);
     }
@@ -382,6 +400,16 @@ pub fn run(
 }
 
 /// Does an action.
+/// Tells that a file changed on the disk: not when it is only proposed.
+fn changed(ws: &Workspace, path: &str, send: &mut impl FnMut(Update)) {
+    if ws.reviewing() {
+        return;
+    }
+    if let Ok((full, _)) = ws.resolve(path) {
+        send(Update::Changed(full));
+    }
+}
+
 fn act(
     call: &Call,
     ws: &mut Workspace,
@@ -464,34 +492,31 @@ fn act(
             let new = call.text("new").unwrap_or("").to_owned();
             send(Update::Act(Act::Edit(p.clone())));
             let done = ws.edit(&p, &old, &new, call.flag("all"))?;
-            if let Ok((full, _)) = ws.resolve(&p) {
-                send(Update::Changed(full));
-            }
+            changed(ws, &p, send);
             Ok(done)
         }
         "write_file" => {
             let p = need("path")?;
             let content = need("content")?;
-            let new = ws.resolve(&p).map(|(f, _)| !f.exists()).unwrap_or(true);
+            let new = !ws.has_file(&p);
             send(Update::Act(Act::Write(p.clone(), new)));
             let (done, _) = ws.write(&p, &content)?;
-            if let Ok((full, _)) = ws.resolve(&p) {
-                send(Update::Changed(full));
-            }
+            changed(ws, &p, send);
             Ok(done)
         }
         "delete_file" => {
             let p = need("path")?;
             send(Update::Act(Act::Delete(p.clone())));
             let done = ws.delete(&p)?;
-            if let Ok((full, _)) = ws.resolve(&p) {
-                send(Update::Changed(full));
-            }
+            changed(ws, &p, send);
             Ok(done)
         }
         "run" => {
             let command = need("command")?;
             send(Update::Act(Act::Run(command.clone())));
+            if ws.reviewing() {
+                return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
+            }
             if !*always {
                 send(Update::Approve(command.clone()));
                 match approval(answers, cancel) {

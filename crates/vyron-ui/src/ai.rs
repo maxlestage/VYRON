@@ -925,6 +925,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let mut stop = false;
     let mut toggle = false;
     let mut agent = false;
+    let mut review = false;
     let current_level = Level::parse(&wb.settings.ai.level).unwrap_or_default();
     let mut level = None;
     {
@@ -1031,6 +1032,27 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         if r.clicked() {
                             agent = true;
                         }
+                        if on {
+                            let first = wb.settings.ai.agent_review;
+                            // An icon: the row keeps room for the button that sends.
+                            let text = RichText::new(icons::EYE).size(12.0).color(if first {
+                                colors.text
+                            } else {
+                                colors.text_muted
+                            });
+                            let r = ui
+                                .add_enabled(
+                                    !answering,
+                                    egui::Button::selectable(first, text).corner_radius(10.0),
+                                )
+                                .on_hover_text(format!(
+                                    "{}\n{}",
+                                    t.agent_review, t.agent_review_hint
+                                ));
+                            if r.clicked() {
+                                review = true;
+                            }
+                        }
                     });
                 });
             });
@@ -1057,6 +1079,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     }
     if agent {
         wb.assistant.agent = !wb.assistant.agent;
+        wb.assistant.focus = true;
+    }
+    if review {
+        wb.change_settings(|s| s.ai.agent_review = !s.ai.agent_review);
         wb.assistant.focus = true;
     }
     if stop {

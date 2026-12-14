@@ -5817,6 +5817,20 @@ pub struct Strings {
     pub agent_keep: &'static str,
     /// Undoes every change.
     pub agent_revert_all: &'static str,
+    /// The agent proposes its changes, to review first (the toggle).
+    pub agent_review: &'static str,
+    /// What reviewing first means.
+    pub agent_review_hint: &'static str,
+    /// The changes proposed, none written yet.
+    pub agent_proposed: &'static str,
+    /// Writes the pieces accepted.
+    pub agent_write_accepted: &'static str,
+    /// Refuses every change proposed.
+    pub agent_refuse_all: &'static str,
+    /// A piece of a change, among the pieces of its file.
+    pub agent_piece: &'static str,
+    /// A change refused: nothing written.
+    pub agent_refused: &'static str,
     /// Undoes the change of a file.
     pub agent_revert: &'static str,
     /// A change undone.

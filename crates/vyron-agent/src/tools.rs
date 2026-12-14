@@ -40,6 +40,16 @@ const LIST_ENTRIES: usize = 300;
 /// The most characters of what a command printed.
 const OUTPUT_CHARS: usize = 10_000;
 
+/// What the agent proposes for a file, when it writes nothing before the
+/// person accepts it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Proposed {
+    /// These bytes.
+    Bytes(Vec<u8>),
+    /// No file.
+    Deleted,
+}
+
 /// A file the agent changed: as it was before.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Change {
@@ -47,6 +57,9 @@ pub struct Change {
     pub path: String,
     /// Its bytes before the first change; none if the agent made it.
     pub before: Option<Vec<u8>>,
+    /// What the agent proposes, while the disk has not changed yet: the
+    /// person reviews it first. None once it is on the disk.
+    pub proposed: Option<Proposed>,
 }
 
 impl Change {
@@ -92,6 +105,9 @@ pub struct Workspace {
     /// What the tools of the project read besides it: the runs of the
     /// tests, the findings of the Dependency Guardian.
     sources: vyron_insight::brief::Sources,
+    /// The changes wait for the person before they are written: they are
+    /// kept here, the bytes of each file, or none for a file deleted.
+    staged: Option<BTreeMap<String, Option<Vec<u8>>>>,
 }
 
 impl Workspace {
@@ -111,6 +127,57 @@ impl Workspace {
             lookup: None,
             semantic: None,
             sources: Default::default(),
+            staged: None,
+        }
+    }
+
+    /// The changes wait for the person: nothing is written before they
+    /// are reviewed, and no command runs.
+    pub fn set_review(&mut self) {
+        self.staged.get_or_insert_with(BTreeMap::new);
+    }
+
+    /// Whether the changes wait for the person.
+    pub fn reviewing(&self) -> bool {
+        self.staged.is_some()
+    }
+
+    /// The bytes of a file as the agent sees it: proposed, or on the disk.
+    fn current(&self, full: &Path, rel: &str) -> Option<Vec<u8>> {
+        match self.staged.as_ref().and_then(|s| s.get(rel)) {
+            Some(proposed) => proposed.clone(),
+            None => std::fs::read(full).ok(),
+        }
+    }
+
+    /// Whether a file of the project is there, as the agent sees it.
+    pub fn has_file(&self, path: &str) -> bool {
+        self.resolve(path)
+            .is_ok_and(|(full, rel)| self.exists(&full, &rel))
+    }
+
+    /// Whether a file is there, as the agent sees it.
+    fn exists(&self, full: &Path, rel: &str) -> bool {
+        match self.staged.as_ref().and_then(|s| s.get(rel)) {
+            Some(proposed) => proposed.is_some(),
+            None => full.exists(),
+        }
+    }
+
+    /// Puts bytes in a file, or proposes them.
+    fn put(&mut self, full: &Path, rel: &str, bytes: Option<Vec<u8>>) -> Result<(), String> {
+        if let Some(staged) = &mut self.staged {
+            staged.insert(rel.to_owned(), bytes);
+            return Ok(());
+        }
+        match bytes {
+            Some(b) => {
+                if let Some(dir) = full.parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                }
+                write_atomic(full, &b).map_err(|e| e.to_string())
+            }
+            None => std::fs::remove_file(full).map_err(|e| e.to_string()),
         }
     }
 
@@ -271,14 +338,26 @@ impl Workspace {
         &self.root
     }
 
-    /// The files changed, as they were before, in the order they changed.
+    /// The files changed, as they were before, in the order they changed;
+    /// when they wait for the person, with what is proposed, and none that
+    /// came back as it was.
     pub fn changes(&self) -> Vec<Change> {
         let mut list: Vec<_> = self.originals.iter().collect();
         list.sort_by_key(|(_, (order, _))| *order);
         list.into_iter()
-            .map(|(path, (_, before))| Change {
-                path: path.clone(),
-                before: before.clone(),
+            .filter_map(|(path, (_, before))| {
+                let proposed = match self.staged.as_ref().and_then(|s| s.get(path)) {
+                    None if self.reviewing() => return None,
+                    None => None,
+                    Some(after) if after == before => return None,
+                    Some(Some(bytes)) => Some(Proposed::Bytes(bytes.clone())),
+                    Some(None) => Some(Proposed::Deleted),
+                };
+                Some(Change {
+                    path: path.clone(),
+                    before: before.clone(),
+                    proposed,
+                })
             })
             .collect()
     }
@@ -383,6 +462,13 @@ impl Workspace {
 
     /// The text of a file, and how it is written.
     fn read_text(&self, full: &Path, rel: &str) -> Result<(String, Encoding, LineEnding), String> {
+        if let Some(proposed) = self.staged.as_ref().and_then(|s| s.get(rel)) {
+            let bytes = proposed
+                .as_deref()
+                .ok_or_else(|| format!("{} does not exist", show(rel)))?;
+            let decoded = decode(bytes).map_err(|_| format!("{} is not text", show(rel)))?;
+            return Ok((decoded.text, decoded.encoding, decoded.line_ending));
+        }
         let meta = std::fs::metadata(full).map_err(|_| format!("{} does not exist", show(rel)))?;
         if meta.is_dir() {
             return Err(format!("{} is a folder: list it", show(rel)));
@@ -611,9 +697,13 @@ impl Workspace {
     /// Reads the definitions of a file again, once it changed.
     fn reindex(&mut self, rel: &str) {
         let full = self.root.join(rel);
+        let text = self
+            .current(&full, rel)
+            .and_then(|b| decode(&b).ok())
+            .map(|d| d.text);
         if let Some(index) = &mut self.symbols {
             index.retain(|s| s.path != rel);
-            if let Some(text) = Self::text_of(&full) {
+            if let Some(text) = text {
                 index.extend(symbols::definitions(rel, &text));
             }
         }
@@ -811,13 +901,10 @@ impl Workspace {
             Ok((_, encoding, ending)) => (encoding, ending),
             Err(_) => (Encoding::Utf8, LineEnding::Lf),
         };
-        let new = !full.exists();
+        let new = !self.exists(&full, &rel);
         self.keep(&full, &rel);
-        if let Some(dir) = full.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
         let text = content.replace("\r\n", "\n");
-        write_atomic(&full, &encode(&text, encoding, ending)).map_err(|e| e.to_string())?;
+        self.put(&full, &rel, Some(encode(&text, encoding, ending)))?;
         self.reindex(&rel);
         let lines = text.lines().count();
         Ok((
@@ -869,7 +956,7 @@ impl Workspace {
             ));
         }
         self.keep(&full, &rel);
-        write_atomic(&full, &encode(&changed, encoding, ending)).map_err(|e| e.to_string())?;
+        self.put(&full, &rel, Some(encode(&changed, encoding, ending)))?;
         self.reindex(&rel);
         let (added, removed) = counts(&text, &changed);
         Ok(format!("Edited {}: +{added} −{removed} lines.", show(&rel)))
@@ -884,11 +971,11 @@ impl Workspace {
                 show(&rel)
             ));
         }
-        if !full.exists() {
+        if !self.exists(&full, &rel) {
             return Err(format!("{} does not exist", show(&rel)));
         }
         self.keep(&full, &rel);
-        std::fs::remove_file(&full).map_err(|e| e.to_string())?;
+        self.put(&full, &rel, None)?;
         self.reindex(&rel);
         Ok(format!("Deleted {}.", show(&rel)))
     }

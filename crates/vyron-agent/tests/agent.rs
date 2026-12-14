@@ -91,6 +91,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         lookup: None,
         semantic: None,
         sources: Default::default(),
+        review: false,
     }
 }
 
@@ -202,5 +203,69 @@ fn a_command_refused_is_not_run_and_a_reply_without_action_ends() {
             Vec::new()
         ))
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
+    let root = project("review");
+    std::fs::write(root.join("src/old.rs"), "// to remove\n").unwrap();
+    let (endpoint, server) = model(vec![
+        "I fix it.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```",
+        "I read it back.\n```json\n{\"tool\":\"read_file\",\"path\":\"src/lib.rs\"}\n```",
+        "A note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"add adds.\\n\"}\n```",
+        "The old file goes.\n```json\n{\"tool\":\"delete_file\",\"path\":\"src/old.rs\"}\n```",
+        "I check it.\n```json\n{\"tool\":\"run\",\"command\":\"touch ran\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Proposed.\"}\n```",
+    ]);
+    let (_answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    let mut asked = task(&endpoint, &root, "Fix add");
+    asked.review = true;
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        updates.push(u)
+    });
+    let seen = server.join().unwrap();
+
+    // The model is told its changes wait, and is shown them.
+    assert!(seen[0].contains("The person reviews your changes"));
+    assert!(!seen[0].contains("\\\"tool\\\":\\\"run\\\""));
+    assert!(seen[2].contains("a + b"), "{}", seen[2]);
+    // No command, and the disk as it was.
+    assert!(!updates.iter().any(|u| matches!(u, Update::Approve(_))));
+    assert!(!updates.iter().any(|u| matches!(u, Update::Changed(_))));
+    assert!(!root.join("ran").exists());
+    assert!(
+        std::fs::read_to_string(root.join("src/lib.rs"))
+            .unwrap()
+            .contains("a - b")
+    );
+    assert!(!root.join("NOTES.md").exists());
+    assert!(root.join("src/old.rs").exists());
+    let Some(Update::End(Outcome::Done(_), changes)) = updates.last() else {
+        panic!("no end: {updates:?}");
+    };
+    let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+    assert_eq!(paths, ["src/lib.rs", "NOTES.md", "src/old.rs"]);
+    assert!(changes.iter().all(|c| c.proposed.is_some()));
+    // The person takes the fix and the note, not the deletion.
+    for c in &changes[..2] {
+        let n = vyron_agent::review::pieces(c).len();
+        vyron_agent::review::write(&root, c, &vec![true; n]).unwrap();
+    }
+    assert_eq!(
+        vyron_agent::review::write(&root, &changes[2], &[false]),
+        Ok(vyron_agent::review::Written::Nothing)
+    );
+    assert!(
+        std::fs::read_to_string(root.join("src/lib.rs"))
+            .unwrap()
+            .contains("a + b")
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("NOTES.md")).unwrap(),
+        "add adds.\n"
+    );
+    assert!(root.join("src/old.rs").exists());
     let _ = std::fs::remove_dir_all(root);
 }

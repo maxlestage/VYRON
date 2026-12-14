@@ -5493,6 +5493,7 @@ dependencies = [
  "vyron-ai",
  "vyron-core",
  "vyron-filesystem",
+ "vyron-git",
  "vyron-insight",
 ]
 

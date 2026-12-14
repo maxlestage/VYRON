@@ -522,6 +522,88 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
 }
 
 #[test]
+fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
+    let dir = temp("agent-review");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let before = "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n\n// one\n// two\n// three\n// four\n\npub fn sub(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
+    std::fs::write(dir.join("src/lib.rs"), before).unwrap();
+    let endpoint = script_server(vec![
+        "Add subtracts.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\\n}\\n\\n// one\",\"new\":\"    a + b\\n}\\n\\n// one\"}\n```",
+        "Sub adds.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"sub(a: i32, b: i32) -> i32 {\\n    a + b\",\"new\":\"sub(a: i32, b: i32) -> i32 {\\n    a - b\"}\n```",
+        "A note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"Fixed.\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Proposed the fixes.\"}\n```",
+    ]);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/lib.rs"));
+    settle(&mut h);
+
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    // Review first, from its toggle beside the agent.
+    h.get_by_label(vyron_ui::icons::EYE).click();
+    h.run();
+    assert!(h.state().settings().ai.agent_review);
+    h.event(Event::Text("Fix add and sub".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "Nothing is written before you accept");
+    h.get_by_label_contains("Changes proposed: 2");
+    // The disk and the editor wait.
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+        before
+    );
+    assert!(!dir.join("NOTES.md").exists());
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
+
+    // Its two pieces are shown; the second is refused.
+    h.get(egui_kittest::kittest::by().label_contains("src/lib.rs  +2"))
+        .click_accesskit();
+    h.run();
+    h.get_by_label("Piece 1 of 2");
+    h.get_by_label("Piece 2 of 2").click_accesskit();
+    h.run();
+    h.get_by_label(&format!(
+        "{}  Write what is accepted",
+        vyron_ui::icons::CHECK
+    ))
+    .click_accesskit();
+    h.run();
+    h.run();
+    let fixed = before.replacen("    a - b", "    a + b", 1);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+        fixed
+    );
+    assert_eq!(
+        std::fs::read_to_string(dir.join("NOTES.md")).unwrap(),
+        "Fixed.\n"
+    );
+    // The editor follows the file written.
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), fixed);
+
+    // Once written, all of it is undone in one click.
+    h.get(egui_kittest::kittest::by().label_contains("Undo all"))
+        .click();
+    h.run();
+    h.run();
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
+        before
+    );
+    assert!(!dir.join("NOTES.md").exists());
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn ai_tools_write_commands_reviews_translations_and_commit_messages() {
     let dir = temp("ai-tools");
     std::fs::create_dir_all(dir.join("src")).unwrap();

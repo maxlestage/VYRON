@@ -120,6 +120,7 @@ impl Workbench {
                 vyron_agent::semantic::Semantic::new(model, file)
             });
         let sources = self.fact_sources(&task_root);
+        let review = self.settings.ai.agent_review;
         let no_model = fill(
             t.ai_no_model,
             &[&crate::ai::provider_name(provider.entry, t)],
@@ -158,6 +159,7 @@ impl Workbench {
                     lookup: Some(lookup),
                     semantic,
                     sources,
+                    review,
                 };
                 vyron_agent::run(task, &stop, &answers, send);
             });

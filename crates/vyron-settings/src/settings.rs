@@ -437,6 +437,10 @@ pub struct AiSettings {
     /// `text-embedding-3-small`…). Empty, by default: no semantic search,
     /// since the code of the project then goes to the provider.
     pub embeddings: String,
+    /// The agent proposes its changes, and the person accepts or refuses
+    /// each piece before anything is written; no command runs then. Off by
+    /// default: the agent writes, and every change can be undone.
+    pub agent_review: bool,
 }
 
 /// The levels of thinking of the assistant.
@@ -451,6 +455,7 @@ impl Default for AiSettings {
             addresses: BTreeMap::new(),
             inline: false,
             embeddings: String::new(),
+            agent_review: false,
         }
     }
 }

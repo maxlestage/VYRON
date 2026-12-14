@@ -1,0 +1,252 @@
+//! The changes the agent proposes, before the disk changes: cut into pieces
+//! the person accepts or refuses one by one, then written, only the pieces
+//! accepted.
+
+use std::ops::Range;
+use std::path::Path;
+use vyron_filesystem::text::{decode, encode};
+use vyron_filesystem::write_atomic;
+
+use crate::tools::{Change, Proposed};
+
+/// A piece of a change: lines of the file as it is, replaced by lines
+/// proposed. A file made or deleted is one piece.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    /// The lines of the file as it is, from 0.
+    pub old: Range<usize>,
+    /// The lines proposed, from 0.
+    pub new: Range<usize>,
+}
+
+/// The lines of a text, each with its end.
+pub fn lines(text: &str) -> Vec<&str> {
+    text.split_inclusive('\n').collect()
+}
+
+/// The text of bytes, empty if they are none or not text.
+fn text_of(bytes: Option<&[u8]>) -> String {
+    bytes
+        .map(|b| decode(b).map_or_else(|_| String::new(), |d| d.text))
+        .unwrap_or_default()
+}
+
+/// The text of the file as it is, and as proposed: empty when there is none.
+pub fn texts(change: &Change) -> (String, String) {
+    let before = text_of(change.before.as_deref());
+    let after = match &change.proposed {
+        Some(Proposed::Bytes(b)) => text_of(Some(b)),
+        Some(Proposed::Deleted) => String::new(),
+        None => String::new(),
+    };
+    (before, after)
+}
+
+/// Whether the change is cut into pieces: a file kept, as text, not made
+/// nor deleted.
+fn by_pieces(change: &Change) -> bool {
+    let text = |b: &[u8]| decode(b).is_ok_and(|d| !d.lossy);
+    matches!(
+        (&change.before, &change.proposed),
+        (Some(before), Some(Proposed::Bytes(after))) if text(before) && text(after)
+    )
+}
+
+/// The pieces of a proposed change, in the order of the file.
+pub fn pieces(change: &Change) -> Vec<Piece> {
+    let (before, after) = texts(change);
+    let (old, new) = (lines(&before), lines(&after));
+    if !by_pieces(change) {
+        return vec![Piece {
+            old: 0..old.len(),
+            new: 0..new.len(),
+        }];
+    }
+    vyron_git::diff_lines(&old, &new)
+        .into_iter()
+        .map(|h| Piece {
+            old: h.old,
+            new: h.new,
+        })
+        .collect()
+}
+
+/// The text with the pieces accepted taken in, and only them.
+pub fn merge(before: &str, after: &str, pieces: &[Piece], accepted: &[bool]) -> String {
+    let (old, new) = (lines(before), lines(after));
+    let mut out = String::with_capacity(after.len().max(before.len()));
+    let mut at = 0;
+    for (i, p) in pieces.iter().enumerate() {
+        if !accepted.get(i).copied().unwrap_or(false) {
+            continue;
+        }
+        out.extend(old[at..p.old.start].iter().copied());
+        out.extend(new[p.new.clone()].iter().copied());
+        at = p.old.end;
+    }
+    out.extend(old[at..].iter().copied());
+    out
+}
+
+/// What writing a proposed change did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Written {
+    /// The pieces accepted are on the disk: the change, to keep or undo.
+    Done(Change),
+    /// No piece was accepted: the file is as it was.
+    Nothing,
+}
+
+/// Writes the pieces of a proposed change that were accepted. The file
+/// must still be as the agent read it: if it changed since, nothing is
+/// written.
+pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written, String> {
+    let Some(proposed) = &change.proposed else {
+        return Err(format!("{} is already written", change.path));
+    };
+    if !accepted.iter().any(|a| *a) {
+        return Ok(Written::Nothing);
+    }
+    let path = root.join(&change.path);
+    let now = std::fs::read(&path).ok();
+    if now != change.before {
+        return Err(format!(
+            "{} changed on the disk since the agent read it",
+            change.path
+        ));
+    }
+    let bytes = match proposed {
+        Proposed::Deleted => None,
+        Proposed::Bytes(after) if by_pieces(change) && !accepted.iter().all(|a| *a) => {
+            let (before, text) = texts(change);
+            let Ok(written) = decode(after) else {
+                return Err(format!("{} is not text", change.path));
+            };
+            let merged = merge(&before, &text, &pieces(change), accepted);
+            Some(encode(&merged, written.encoding, written.line_ending))
+        }
+        Proposed::Bytes(after) => Some(after.clone()),
+    };
+    match &bytes {
+        Some(b) => {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            }
+            write_atomic(&path, b).map_err(|e| e.to_string())?;
+        }
+        None => std::fs::remove_file(&path).map_err(|e| e.to_string())?,
+    }
+    Ok(Written::Done(Change {
+        path: change.path.clone(),
+        before: change.before.clone(),
+        proposed: None,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder of its own for a test, empty.
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("vyron-agent-review-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn proposal(before: Option<&str>, after: Option<&str>) -> Change {
+        Change {
+            path: "a.txt".into(),
+            before: before.map(|b| b.as_bytes().to_vec()),
+            proposed: Some(match after {
+                Some(a) => Proposed::Bytes(a.as_bytes().to_vec()),
+                None => Proposed::Deleted,
+            }),
+        }
+    }
+
+    #[test]
+    fn only_the_pieces_accepted_are_written() {
+        let dir = folder("only_the_pieces_accepted_are_written");
+        let before = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+        let after = "ONE\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n";
+        std::fs::write(dir.as_path().join("a.txt"), before).unwrap();
+        let change = proposal(Some(before), Some(after));
+        let p = pieces(&change);
+        assert_eq!(p.len(), 2, "{p:?}");
+        assert_eq!((p[0].old.clone(), p[0].new.clone()), (0..1, 0..1));
+        assert_eq!((p[1].old.clone(), p[1].new.clone()), (6..7, 6..8));
+        // The first refused, the second accepted.
+        let done = write(dir.as_path(), &change, &[false, true]).unwrap();
+        let on_disk = std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap();
+        assert_eq!(on_disk, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n");
+        // Written, it is a change like the others: it can be undone.
+        let Written::Done(written) = done else {
+            panic!("nothing written");
+        };
+        assert_eq!(written.proposed, None);
+        crate::revert(dir.as_path(), &written).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn the_line_ends_of_the_file_are_kept() {
+        let dir = folder("the_line_ends_of_the_file_are_kept");
+        let before = "a\r\nb\r\nc\r\nd\r\ne\r\nf\r\n";
+        let after = "A\r\nb\r\nc\r\nd\r\ne\r\nF\r\n";
+        std::fs::write(dir.as_path().join("a.txt"), before).unwrap();
+        let change = proposal(Some(before), Some(after));
+        assert_eq!(pieces(&change).len(), 2);
+        write(dir.as_path(), &change, &[true, false]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
+            "A\r\nb\r\nc\r\nd\r\ne\r\nf\r\n"
+        );
+    }
+
+    #[test]
+    fn nothing_accepted_writes_nothing() {
+        let dir = folder("nothing_accepted_writes_nothing");
+        let change = proposal(None, Some("new\n"));
+        assert_eq!(pieces(&change).len(), 1);
+        assert_eq!(
+            write(dir.as_path(), &change, &[false]),
+            Ok(Written::Nothing)
+        );
+        assert!(!dir.as_path().join("a.txt").exists());
+        // Accepted, the file is made.
+        write(dir.as_path(), &change, &[true]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
+            "new\n"
+        );
+    }
+
+    #[test]
+    fn a_deletion_is_one_piece() {
+        let dir = folder("a_deletion_is_one_piece");
+        std::fs::write(dir.as_path().join("a.txt"), "old\nfile\n").unwrap();
+        let change = proposal(Some("old\nfile\n"), None);
+        assert_eq!(pieces(&change).len(), 1);
+        write(dir.as_path(), &change, &[true]).unwrap();
+        assert!(!dir.as_path().join("a.txt").exists());
+    }
+
+    #[test]
+    fn a_file_changed_since_is_not_written() {
+        let dir = folder("a_file_changed_since_is_not_written");
+        std::fs::write(dir.as_path().join("a.txt"), "edited by the person\n").unwrap();
+        let change = proposal(Some("one\n"), Some("two\n"));
+        let e = write(dir.as_path(), &change, &[true]).unwrap_err();
+        assert!(e.contains("changed on the disk"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
+            "edited by the person\n"
+        );
+    }
+}
