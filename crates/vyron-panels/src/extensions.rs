@@ -1,0 +1,255 @@
+//! The extensions in the window: their view in the left sidebar, the
+//! question before one is installed, their commands in the palette, and
+//! running them on the document.
+
+use egui::{RichText, Ui};
+use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
+use std::sync::mpsc::Receiver;
+use vyron_core::i18n::{Locale, Strings, fill};
+use vyron_extensions::{InstallError, Library, Manifest, Package, Permission, Reply, RunError};
+use vyron_filesystem::project::Job;
+use vyron_panel::chrome;
+use vyron_panel::icons;
+use vyron_panel::look::Palette;
+
+/// The most text an extension is given: past it, the document is not.
+pub const MOST_TEXT: usize = 4 << 20;
+
+/// The most lines kept of the log of an extension.
+pub const MOST_LOG_LINES: usize = 200;
+
+/// The extensions of the window.
+#[derive(Default)]
+pub struct Extensions {
+    /// Those installed; none without a data folder.
+    pub library: Option<Library>,
+    /// The catalog, read the first time it is shown.
+    pub catalog: Option<Vec<Package>>,
+    /// Its modules being compiled, beside the interface.
+    pub catalog_job: Option<Job<Vec<Package>>>,
+    /// An extension of a folder being read and compiled, beside the
+    /// interface, before it is offered.
+    pub checking: Option<Job<Result<Package, InstallError>>>,
+    /// An extension waiting for its permissions to be granted.
+    pub asking: Option<Package>,
+    /// A command running.
+    pub running: Option<Running>,
+    /// What each extension logged, by its id, the last lines: shown in its
+    /// card, whatever came of its commands.
+    pub logs: HashMap<String, VecDeque<String>>,
+}
+
+/// A command of an extension that runs.
+pub struct Running {
+    /// The extension, by its id.
+    pub id: String,
+    /// The command, by its name.
+    pub name: String,
+    /// The document it was run on, its version then, and what its answer
+    /// replaces.
+    pub target: Option<(u64, u64, Range<usize>)>,
+    /// Its answer and what it logged, once it ends.
+    pub answer: Receiver<(Result<Reply, RunError>, Vec<String>)>,
+}
+
+/// A command an extension adds, for the palette.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExtCommand {
+    /// The extension.
+    pub extension: String,
+    /// The command, by its id in the manifest.
+    pub command: String,
+    /// The name of the extension.
+    pub name: String,
+    /// The title of the command.
+    pub title: String,
+}
+
+impl Extensions {
+    /// The extensions installed under a data folder.
+    pub fn open(folder: Option<&std::path::Path>) -> Extensions {
+        Extensions {
+            library: folder.map(Library::open),
+            ..Extensions::default()
+        }
+    }
+
+    /// Whether a command runs.
+    pub fn is_running(&self) -> bool {
+        self.running.is_some()
+    }
+
+    /// Whether modules are being compiled: the catalog, or an extension of
+    /// a folder.
+    pub fn compiling(&self) -> bool {
+        self.catalog_job.is_some() || self.checking.is_some()
+    }
+
+    /// The commands of the extensions turned on, in a language.
+    pub fn commands(&self, locale: Locale) -> Vec<ExtCommand> {
+        let Some(library) = &self.library else {
+            return Vec::new();
+        };
+        library
+            .list
+            .iter()
+            .filter(|e| e.enabled)
+            .flat_map(|e| {
+                e.manifest.commands.iter().map(|c| ExtCommand {
+                    extension: e.manifest.id.clone(),
+                    command: c.id.clone(),
+                    name: e.manifest.name_in(code(locale)).to_owned(),
+                    title: c.title_in(code(locale)).to_owned(),
+                })
+            })
+            .collect()
+    }
+}
+
+/// The code of a language, as extensions read it.
+pub fn code(locale: Locale) -> &'static str {
+    match locale {
+        Locale::Fr => "fr",
+        Locale::En => "en",
+        Locale::Es => "es",
+    }
+}
+
+/// Why a command failed, for people.
+pub fn reason(error: &RunError, t: &Strings) -> String {
+    match error {
+        RunError::TooLong => t.ext_too_long.to_owned(),
+        RunError::TooMuchMemory => t.ext_too_much_memory.to_owned(),
+        RunError::Refused(p) => fill(t.ext_refused, &[&t.ext_permissions[p.index()]]),
+        RunError::Invalid(e) => fill(t.ext_invalid, &[e]),
+        RunError::Crashed(e) => fill(t.ext_crashed, &[e]),
+        RunError::Modified => t.ext_modified.to_owned(),
+    }
+}
+
+/// What a click in the view asks for.
+pub enum Act {
+    /// Install this extension of the catalog.
+    Install(Box<Package>),
+    /// Uninstall this extension, by its id.
+    Uninstall(String),
+    /// Turn this extension on or off.
+    Enable(String, bool),
+    /// Install an extension from a folder.
+    FromFolder,
+    /// Clear what this extension logged.
+    ClearLog(String),
+}
+
+/// What an extension logged, folded under its count, the last line last;
+/// whether it was asked to be cleared.
+pub fn log(ui: &mut Ui, id: &str, lines: &VecDeque<String>, colors: &Palette, t: &Strings) -> bool {
+    let mut clear = false;
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new(
+        RichText::new(fill(t.ext_log, &[&lines.len()]))
+            .color(colors.text_muted)
+            .small(),
+    )
+    .id_salt(("vyron-ext-log", id))
+    .show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .id_salt(("vyron-ext-log-lines", id))
+            .max_height(160.0)
+            .stick_to_bottom(true)
+            .show(ui, |ui| {
+                for line in lines {
+                    ui.label(RichText::new(line).monospace().small().color(colors.text));
+                }
+            });
+        clear = ui.small_button(t.ext_log_clear).clicked();
+    });
+    clear
+}
+
+/// A line that says something is being done, with a spinner.
+pub fn busy(ui: &mut Ui, text: &str, colors: &Palette) {
+    ui.horizontal(|ui| {
+        ui.add(egui::Spinner::new().size(12.0).color(colors.accent));
+        ui.label(RichText::new(text).color(colors.text_muted));
+    });
+}
+
+/// A framed card holding `body`, one per extension.
+pub fn card(
+    ui: &mut Ui,
+    colors: &Palette,
+    id: impl std::hash::Hash + std::fmt::Debug,
+    body: impl FnOnce(&mut Ui),
+) {
+    ui.push_id(id, |ui| {
+        chrome::card(colors)
+            .inner_margin(egui::Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                body(ui);
+            });
+    });
+    ui.add_space(6.0);
+}
+
+/// Its name, its version and who made it.
+pub fn header(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &Strings) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(icons::EXTENSIONS).color(colors.accent));
+        ui.label(RichText::new(m.name_in(locale)).strong().color(colors.text));
+        ui.label(
+            RichText::new(m.version.to_string())
+                .color(colors.text_muted)
+                .small(),
+        );
+    });
+    if !m.author.is_empty() {
+        ui.label(
+            RichText::new(fill(t.ext_by, &[&m.author]))
+                .color(colors.text_muted)
+                .small(),
+        );
+    }
+}
+
+/// What it does, what it may do, its commands.
+pub fn describe(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &Strings) {
+    let description = m.description_in(locale);
+    if !description.is_empty() {
+        ui.label(RichText::new(description).color(colors.text));
+    }
+    ui.add_space(4.0);
+    permissions(ui, &m.permissions_sorted(), colors, t);
+    ui.label(
+        RichText::new(match m.commands.len() {
+            1 => t.ext_command_one.to_owned(),
+            n => fill(t.ext_commands, &[&n]),
+        })
+        .color(colors.text_muted)
+        .small(),
+    );
+}
+
+/// The permissions, one a line, or that it has none.
+pub fn permissions(ui: &mut Ui, list: &[Permission], colors: &Palette, t: &Strings) {
+    if list.is_empty() {
+        ui.label(
+            RichText::new(format!("{} {}", icons::PASS, t.ext_no_permission))
+                .color(colors.success)
+                .small(),
+        );
+    }
+    for p in list {
+        let sign = match p {
+            Permission::EditorWrite | Permission::ProjectRead => colors.warning,
+            _ => colors.text_muted,
+        };
+        ui.label(
+            RichText::new(format!("{} {}", icons::DOT, t.ext_permissions[p.index()]))
+                .color(sign)
+                .small(),
+        );
+    }
+}

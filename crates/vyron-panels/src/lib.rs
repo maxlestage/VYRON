@@ -4,6 +4,9 @@
 //! in its window.
 
 pub mod debug;
+pub mod extensions;
 pub mod git;
 pub mod git_history;
+pub mod notebook;
 pub mod terminal;
+pub mod workspaces;
