@@ -3569,3 +3569,113 @@ fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
     h.run();
     assert!(h.query_by_label_contains("Log · ").is_none());
 }
+
+#[test]
+fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed() {
+    let config = temp("extensions-online");
+    let paths = Paths::under(&config, &config);
+    let site = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../site/public");
+    let (address, asked) = file_server(site);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            catalog: Some(format!("{address}/catalog/index.json")),
+            ..Options::default()
+        },
+        vec![],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    h.step();
+    settle(&mut h);
+    h.get_by_label("ONLINE");
+    h.get_by_label_contains("More extensions, at 127.0.0.1:");
+    // Nothing is asked for before the click.
+    assert!(asked.lock().unwrap().is_empty());
+
+    // Below the catalog: scrolled to, as one would.
+    h.get_by_label("Look online").scroll_to_me();
+    h.run();
+    h.get_by_label("Look online").click();
+    h.step();
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    assert_eq!(*asked.lock().unwrap(), ["/catalog/index.json"]);
+    // What comes with VYRON is offered in its catalog, not twice: what is
+    // only online is offered here.
+    h.get_by_label("Lorem ipsum");
+    // The three that come with VYRON, and this one.
+    assert_eq!(h.get_all_by_label("1.0.0 · API 1.0").count(), 4);
+    h.get_by_label_contains("Writes placeholder text at the caret");
+
+    // The catalog that comes with VYRON first, then the one online.
+    h.get_all_by_label("Install").last().unwrap().scroll_to_me();
+    h.run();
+    h.get_all_by_label("Install").last().unwrap().click();
+    // Downloaded beside the interface, with a spinner.
+    h.step();
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    // Its permission is asked for, as for any other.
+    h.get_by_label("Install “Lorem ipsum”?");
+    h.get_by_label("Allow and install").click();
+    h.run();
+    assert_eq!(
+        h.state().message().unwrap().text,
+        "“Lorem ipsum” 1.0.0 installed."
+    );
+    assert!(
+        paths
+            .extensions
+            .join("vyron.lorem/extension.wasm")
+            .is_file()
+    );
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            "/catalog/index.json",
+            "/catalog/vyron.lorem/1.0.0/extension.toml",
+            "/catalog/vyron.lorem/1.0.0/extension.wasm",
+        ]
+    );
+    h.get_by_label("Nothing more online for now.");
+
+    // It runs from the palette, at the caret.
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    palette_run(&mut h, "Lorem ipsum: a sentence");
+    wait_for_extension(&mut h, |wb| {
+        wb.active_document()
+            .is_some_and(|d| d.buffer.text().starts_with("Lorem ipsum dolor sit amet"))
+    });
+}
+
+#[test]
+fn a_catalog_online_that_cannot_be_read_says_why_and_can_be_asked_again() {
+    let config = temp("extensions-offline");
+    let paths = Paths::under(&config, &config);
+    let (address, asked) = file_server(config.join("nothing-here"));
+    let mut h = harness(
+        Options {
+            paths: Some(paths),
+            catalog: Some(format!("{address}/catalog/index.json")),
+            ..Options::default()
+        },
+        vec![],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    h.step();
+    settle(&mut h);
+    // Below the catalog: scrolled to, as one would.
+    h.get_by_label("Look online").scroll_to_me();
+    h.run();
+    h.get_by_label("Look online").click();
+    h.step();
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    h.get_by_label_contains("The catalog online could not be read:");
+    h.get_by_label_contains("HTTP 404");
+    // Below the catalog: scrolled to, as one would.
+    h.get_by_label("Look online").scroll_to_me();
+    h.run();
+    h.get_by_label("Look online").click();
+    h.step();
+    wait_for_extension(&mut h, |wb| !wb.is_busy());
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}

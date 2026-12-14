@@ -11,7 +11,10 @@ use std::sync::mpsc;
 use std::time::Duration;
 use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
-use vyron_extensions::{Change, Package, Permission, Request, RunError, catalog};
+use vyron_extensions::api::Side;
+use vyron_extensions::{
+    API, Change, Entry, Index, Package, Permission, Request, RunError, catalog, online,
+};
 use vyron_filesystem::project::Job;
 pub use vyron_panels::extensions::*;
 
@@ -63,8 +66,66 @@ impl Workbench {
         ));
     }
 
+    /// Reads the catalog online beside the interface: asked for by a
+    /// click, never on its own.
+    pub(crate) fn look_online(&mut self) {
+        if self.extensions.online_job.is_some() {
+            return;
+        }
+        let url = self.extensions.online_url.clone();
+        self.extensions.online_job = Some(Job::start(
+            move |_| Index::fetch(&url, &online::http_get).map_err(|e| e.to_string()),
+            self.waker(),
+        ));
+    }
+
+    /// Downloads an extension of the catalog online beside the interface,
+    /// checks it, then offers it as one of a folder.
+    pub(crate) fn download_extension(&mut self, entry: Entry) {
+        if self.extensions.downloading.is_some() {
+            return;
+        }
+        let Some(library) = &self.extensions.library else {
+            return;
+        };
+        let sandbox = library.sandbox.clone();
+        let url = self.extensions.online_url.clone();
+        let id = entry.id.clone();
+        let job = Job::start(
+            move |_| {
+                entry
+                    .download(&sandbox, &url, &online::http_get)
+                    .map_err(|e| e.to_string())
+            },
+            self.waker(),
+        );
+        self.extensions.downloading = Some((id, job));
+    }
+
     /// Takes the modules compiled beside the interface, if they are.
     fn extensions_compiled(&mut self) {
+        if let Some(index) = self.extensions.online_job.as_ref().and_then(Job::answer) {
+            self.extensions.online_job = None;
+            if let Err(e) = &index {
+                tracing::warn!("catalog online: {e}");
+            }
+            self.extensions.online = Some(index);
+        }
+        if let Some(downloaded) = self
+            .extensions
+            .downloading
+            .as_ref()
+            .and_then(|(_, job)| job.answer())
+        {
+            self.extensions.downloading = None;
+            match downloaded {
+                Ok(package) => self.offer_extension(package),
+                Err(e) => {
+                    let t = self.strings();
+                    self.say(Level::Error, fill(t.ext_install_error, &[&e]));
+                }
+            }
+        }
         if let Some(list) = self.extensions.catalog_job.as_ref().and_then(Job::answer) {
             self.extensions.catalog = Some(list);
             self.extensions.catalog_job = None;
@@ -446,6 +507,9 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             } else if offered == 0 {
                 ui.label(RichText::new(t.ext_all_installed).color(colors.text_muted));
             }
+            if let Some(online) = online_section(wb, ui, locale, colors, t) {
+                act = Some(online);
+            }
             ui.add_space(12.0);
             ui.label(RichText::new(t.ext_sdk).color(colors.text_muted).small());
         });
@@ -457,8 +521,133 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::ClearLog(id)) => {
             wb.extensions.logs.remove(&id);
         }
+        Some(Act::LookOnline) => wb.look_online(),
+        Some(Act::Download(entry)) => wb.download_extension(*entry),
         None => {}
     }
+}
+
+/// The catalog online: a button until it is asked for, then what it has
+/// that is not here yet.
+fn online_section(
+    wb: &Workbench,
+    ui: &mut Ui,
+    locale: &str,
+    colors: &Palette,
+    t: &Strings,
+) -> Option<Act> {
+    let mut act = None;
+    ui.add_space(12.0);
+    section_title(ui, t.ext_online, colors);
+    ui.add_space(4.0);
+    let look = |ui: &mut Ui, act: &mut Option<Act>| {
+        ui.label(
+            RichText::new(fill(t.ext_online_hint, &[&host(&wb.extensions.online_url)]))
+                .color(colors.text_muted)
+                .small(),
+        );
+        ui.add_space(4.0);
+        if ui
+            .button(RichText::new(t.ext_online_look).strong())
+            .clicked()
+        {
+            *act = Some(Act::LookOnline);
+        }
+    };
+    if wb.extensions.online_job.is_some() {
+        busy(ui, t.ext_online_reading, colors);
+        return None;
+    }
+    let index = match &wb.extensions.online {
+        None => {
+            look(ui, &mut act);
+            return act;
+        }
+        Some(Err(e)) => {
+            ui.label(
+                RichText::new(format!(
+                    "{} {}",
+                    icons::WARNING,
+                    fill(t.ext_online_error, &[e])
+                ))
+                .color(colors.warning)
+                .small(),
+            );
+            ui.add_space(4.0);
+            look(ui, &mut act);
+            return act;
+        }
+        Some(Ok(index)) => index,
+    };
+    let library = wb.extensions.library.as_ref();
+    let mut offered = 0;
+    for e in &index.extensions {
+        let Some(version) = e.semver() else {
+            continue;
+        };
+        let installed = library.and_then(|l| l.get(&e.id));
+        // What is installed, or comes with VYRON, at this version or a
+        // later one, is not offered again.
+        let here = installed.is_some_and(|i| i.manifest.version >= version)
+            || wb
+                .extensions
+                .catalog
+                .iter()
+                .flatten()
+                .any(|p| p.manifest.id == e.id && p.manifest.version >= version);
+        if here {
+            continue;
+        }
+        offered += 1;
+        card(ui, colors, ("vyron-ext-online", &e.id), |ui| {
+            entry(ui, e, locale, colors, t);
+            ui.add_space(6.0);
+            match e.api.to_update(API) {
+                Some(side) => {
+                    let text = match side {
+                        Side::Vyron => t.ext_online_update_vyron,
+                        Side::Extension => t.ext_online_too_old,
+                    };
+                    ui.label(
+                        RichText::new(format!("{} {}", icons::WARNING, fill(text, &[&e.api])))
+                            .color(colors.warning)
+                            .small(),
+                    );
+                }
+                None if wb
+                    .extensions
+                    .downloading
+                    .as_ref()
+                    .is_some_and(|(id, _)| id == &e.id) =>
+                {
+                    busy(ui, t.ext_online_downloading, colors);
+                }
+                None => {
+                    let label = match installed {
+                        Some(_) => fill(t.ext_update, &[&e.version]),
+                        None => t.ext_install.to_owned(),
+                    };
+                    let button = egui::Button::new(RichText::new(label).strong()).fill(mix(
+                        colors.surface_alt,
+                        colors.accent,
+                        0.35,
+                    ));
+                    let enabled = wb.extensions.downloading.is_none();
+                    if ui
+                        .add_enabled(enabled, button)
+                        .on_hover_text(e.name_in(locale))
+                        .clicked()
+                    {
+                        act = Some(Act::Download(Box::new(e.clone())));
+                    }
+                }
+            }
+        });
+    }
+    if offered == 0 {
+        ui.label(RichText::new(t.ext_online_none).color(colors.text_muted));
+    }
+    act
 }
 
 /// The question before an extension that asks for permissions is

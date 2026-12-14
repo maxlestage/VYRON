@@ -5725,6 +5725,28 @@ pub struct Strings {
     pub ext_busy: &'static str,
     /// Extensions: A folder of extensions that is not loaded: why.
     pub ext_broken: &'static str,
+    /// Extensions: The title of the catalog online.
+    pub ext_online: &'static str,
+    /// Extensions: The button that reads the catalog online.
+    pub ext_online_look: &'static str,
+    /// Extensions: Where the catalog online is, its host, and that it is
+    /// read only on a click.
+    pub ext_online_hint: &'static str,
+    /// Extensions: The catalog online being read.
+    pub ext_online_reading: &'static str,
+    /// Extensions: The catalog online could not be read: why.
+    pub ext_online_error: &'static str,
+    /// Extensions: The catalog online has nothing that is not already here.
+    pub ext_online_none: &'static str,
+    /// Extensions: An extension of the catalog online being downloaded and
+    /// checked.
+    pub ext_online_downloading: &'static str,
+    /// Extensions: An extension online made for a later interface: its
+    /// version.
+    pub ext_online_update_vyron: &'static str,
+    /// Extensions: An extension online made for an interface this VYRON no
+    /// longer runs: its version.
+    pub ext_online_too_old: &'static str,
     /// Extensions: How to write one.
     pub ext_sdk: &'static str,
     /// Extensions: No data folder to install in.

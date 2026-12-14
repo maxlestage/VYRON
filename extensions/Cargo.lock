@@ -17,6 +17,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-ext-lorem"
+version = "1.0.0"
+dependencies = [
+ "vyron-extension-sdk",
+]
+
+[[package]]
 name = "vyron-ext-stats"
 version = "1.0.0"
 dependencies = [

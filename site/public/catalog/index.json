@@ -1,0 +1,105 @@
+{
+  "format": 1,
+  "extensions": [
+    {
+      "id": "vyron.case",
+      "version": "1.0.0",
+      "api": "1.0",
+      "name": "Case",
+      "names": {
+        "es": "Mayúsculas y minúsculas",
+        "fr": "Casse"
+      },
+      "description": "Rewrites identifiers in snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE or Title Case, line by line.",
+      "descriptions": {
+        "es": "Reescribe los identificadores en snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE o Tipo Título, línea por línea.",
+        "fr": "Réécrit les identifiants en snake_case, camelCase, PascalCase, kebab-case, CONSTANT_CASE ou Casse De Titre, ligne par ligne."
+      },
+      "author": "VYRON",
+      "manifest": {
+        "path": "vyron.case/1.0.0/extension.toml",
+        "sha256": "42fa06549c6fe80db80ddef9373c61015a2fdf060bde110f69a752461edddf9f",
+        "size": 1264
+      },
+      "module": {
+        "path": "vyron.case/1.0.0/extension.wasm",
+        "sha256": "692bb11c2d006d22eb8b3f8d4f5bf6c97d7a48a1cc9bb915d206af098d307eca",
+        "size": 63323
+      }
+    },
+    {
+      "id": "vyron.encode",
+      "version": "1.0.0",
+      "api": "1.0",
+      "name": "Encode and decode",
+      "names": {
+        "es": "Codificar y decodificar",
+        "fr": "Encoder et décoder"
+      },
+      "description": "Base64, URL and HTML entities: encodes or decodes the selection.",
+      "descriptions": {
+        "es": "Base64, URL y entidades HTML: codifica o decodifica la selección.",
+        "fr": "Base64, URL et entités HTML : encode ou décode la sélection."
+      },
+      "author": "VYRON",
+      "manifest": {
+        "path": "vyron.encode/1.0.0/extension.toml",
+        "sha256": "16fbeb308d23b59b385da5fe1e870e7c6045b7d73cf6fa15b5dc3b46b4128656",
+        "size": 1213
+      },
+      "module": {
+        "path": "vyron.encode/1.0.0/extension.wasm",
+        "sha256": "085f54f25a3bac9a35001bfec80da96b509b6b53efe46bc903dc5dc20d920bfa",
+        "size": 41904
+      }
+    },
+    {
+      "id": "vyron.lorem",
+      "version": "1.0.0",
+      "api": "1.0",
+      "name": "Lorem ipsum",
+      "description": "Writes placeholder text at the caret: a sentence, a paragraph or three, always the same.",
+      "descriptions": {
+        "es": "Escribe un texto de relleno en el cursor: una frase, un párrafo o tres, siempre los mismos.",
+        "fr": "Écrit un texte de remplissage au curseur : une phrase, un paragraphe ou trois, toujours les mêmes."
+      },
+      "author": "VYRON",
+      "manifest": {
+        "path": "vyron.lorem/1.0.0/extension.toml",
+        "sha256": "1138174f5cfe947392b650bc951d491ba82158d4c9e58754245c2d8909fe0030",
+        "size": 910
+      },
+      "module": {
+        "path": "vyron.lorem/1.0.0/extension.wasm",
+        "sha256": "6bed9dbda37f257d18528844bea400532914199511781196c8281d09e17e04cd",
+        "size": 41822
+      }
+    },
+    {
+      "id": "vyron.text-stats",
+      "version": "1.0.0",
+      "api": "1.0",
+      "name": "Text statistics",
+      "names": {
+        "es": "Estadísticas del texto",
+        "fr": "Statistiques du texte"
+      },
+      "description": "Counts the words, lines and characters of the selection or the document, and the time it takes to read.",
+      "descriptions": {
+        "es": "Cuenta las palabras, las líneas y los caracteres de la selección o del documento, y el tiempo que se tarda en leerlo.",
+        "fr": "Compte les mots, les lignes et les caractères de la sélection ou du document, et le temps qu'il faut pour le lire."
+      },
+      "author": "VYRON",
+      "manifest": {
+        "path": "vyron.text-stats/1.0.0/extension.toml",
+        "sha256": "41e77b7b245302feff0a37dae42ae4adf77a67ccfa05a811e5144c629cad6478",
+        "size": 722
+      },
+      "module": {
+        "path": "vyron.text-stats/1.0.0/extension.wasm",
+        "sha256": "2c7ae80350285ff1d728772d44c9c92011466e059db83312a523b04a66378e18",
+        "size": 29776
+      }
+    }
+  ]
+}

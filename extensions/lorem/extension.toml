@@ -1,0 +1,27 @@
+id = "vyron.lorem"
+name = "Lorem ipsum"
+version = "1.0.0"
+author = "VYRON"
+vyron = ">=0.1"
+api = "1.0"
+description = "Writes placeholder text at the caret: a sentence, a paragraph or three, always the same."
+permissions = ["editor.write"]
+
+[descriptions]
+fr = "Écrit un texte de remplissage au curseur : une phrase, un paragraphe ou trois, toujours les mêmes."
+es = "Escribe un texto de relleno en el cursor: una frase, un párrafo o tres, siempre los mismos."
+
+[[commands]]
+id = "sentence"
+title = "Lorem ipsum: a sentence"
+titles = { fr = "Lorem ipsum : une phrase", es = "Lorem ipsum: una frase" }
+
+[[commands]]
+id = "paragraph"
+title = "Lorem ipsum: a paragraph"
+titles = { fr = "Lorem ipsum : un paragraphe", es = "Lorem ipsum: un párrafo" }
+
+[[commands]]
+id = "paragraphs"
+title = "Lorem ipsum: three paragraphs"
+titles = { fr = "Lorem ipsum : trois paragraphes", es = "Lorem ipsum: tres párrafos" }

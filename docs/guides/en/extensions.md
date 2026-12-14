@@ -6,6 +6,8 @@
 
 The puzzle piece (or *Tools › Extensions*) lists the extensions installed, with their permissions, a switch and a button to remove them, then the catalog that comes with VYRON, installed in one click. *Install from a folder* takes an `extension.toml` and its `.wasm`.
 
+Under *Online*, *Look online* reads the catalog published with the website of VYRON, only when you click: nothing is sent but the requests for its files. It offers what is not here yet; each file is checked against the SHA-256 the catalog gives before anything is installed, and an extension made for another API says to update VYRON or the extension. A catalog of your own: start VYRON with `VYRON_CATALOG=https://…/index.json`.
+
 Their commands are in the palette; they work on the selection or the word at the caret.
 
 ## Safe by design
@@ -50,6 +52,8 @@ cargo build --release --target wasm32-unknown-unknown
 ```
 
 Copy the `.wasm` beside the manifest as `extension.wasm`, then *Install from a folder* in VYRON. What the extension logs shows in its card and in the *Output* panel.
+
+The extensions of `extensions/` are published in the catalog online by `cargo run -p vyron-extensions --example online-catalog -- site/public/catalog`.
 
 ## The interface, API 1.0
 

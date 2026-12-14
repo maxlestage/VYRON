@@ -80,6 +80,8 @@ fn main() -> ExitCode {
                 // The keys of the providers in the keychain of the system,
                 // when there is one; else in keys.toml.
                 vault: Some(std::sync::Arc::new(vyron_settings::SystemVault)),
+                // That of VYRON, or VYRON_CATALOG.
+                catalog: None,
             });
             Ok(Box::new(App { workbench }))
         }),

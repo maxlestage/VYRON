@@ -1,0 +1,351 @@
+//! The catalog online: more extensions than come with VYRON, published
+//! with its website, read only when someone asks for it.
+//!
+//! The catalog is an index, `index.json`, and beside it each extension in
+//! a folder of its own: its `extension.toml`, its module and its README.
+//! The index says what each one is, for the list, and the fingerprint
+//! (SHA-256) and size of each of its files: what is downloaded is
+//! installed only if it is what the index says, and then checked as an
+//! extension of a folder is: its manifest, the version of its interface,
+//! its module. Nothing is sent but the requests for these files.
+
+use crate::api::{API, Api};
+use crate::library::{InstallError, Package, fingerprint};
+use crate::manifest::MANIFEST;
+use crate::sandbox::Sandbox;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::fmt;
+use std::time::Duration;
+
+/// Where the catalog of VYRON is, with its website.
+pub const CATALOG_URL: &str = "https://maxlestage.github.io/VYRON/static/catalog/index.json";
+
+/// The version of the format of the index this VYRON reads.
+pub const FORMAT: u32 = 1;
+
+/// The most a file of the catalog may weigh: the index, or a file of an
+/// extension.
+pub const MOST_FILE: usize = 16 << 20;
+
+/// What downloads a file: its address and the most bytes it may have,
+/// to its bytes or why not. [`http_get`] in VYRON; a folder in the tests.
+pub type Get<'a> = dyn Fn(&str, usize) -> Result<Vec<u8>, String> + 'a;
+
+/// The index of a catalog.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Index {
+    /// The version of its format.
+    pub format: u32,
+    /// Its extensions, by their ids.
+    pub extensions: Vec<Entry>,
+}
+
+/// An extension of the catalog, as the index lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    /// Who it is.
+    pub id: String,
+    /// Its version.
+    pub version: String,
+    /// The version of the interface it was made for.
+    pub api: Api,
+    /// Its name, in English.
+    pub name: String,
+    /// Its name in other languages, by code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
+    /// What it does, in English.
+    #[serde(default)]
+    pub description: String,
+    /// What it does in other languages, by code.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub descriptions: BTreeMap<String, String>,
+    /// Who made it.
+    #[serde(default)]
+    pub author: String,
+    /// Its `extension.toml`.
+    pub manifest: File,
+    /// Its module.
+    pub module: File,
+    /// Its README, if it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub readme: Option<File>,
+}
+
+/// A file of the catalog: where it is, beside the index, and what it must
+/// be.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct File {
+    /// Its path from the folder of the index: `vyron.case/1.0.0/extension.toml`.
+    pub path: String,
+    /// Its SHA-256, in hexadecimal.
+    pub sha256: String,
+    /// Its size, in bytes.
+    pub size: u64,
+}
+
+/// Why the catalog, or an extension of it, could not be had.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OnlineError {
+    /// It could not be downloaded: why.
+    Network(String),
+    /// The index is not one: what is wrong.
+    Unreadable(String),
+    /// The index is of a format this VYRON does not read.
+    Format(u32),
+    /// A path of the index leads outside the catalog.
+    BadPath(String),
+    /// A file is larger than the index says, or than [`MOST_FILE`].
+    TooBig(String),
+    /// A file is not what the index says: which.
+    Tampered(String),
+    /// What was downloaded is another extension than the index says.
+    NotTheOne,
+    /// It cannot be installed.
+    Install(InstallError),
+}
+
+impl fmt::Display for OnlineError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            OnlineError::Network(e) => f.write_str(e),
+            OnlineError::Unreadable(e) => write!(f, "the index cannot be read: {e}"),
+            OnlineError::Format(v) => {
+                write!(
+                    f,
+                    "the index is of format {v}, this VYRON reads {FORMAT}: update VYRON"
+                )
+            }
+            OnlineError::BadPath(p) => write!(f, "the index leads outside the catalog: {p:?}"),
+            OnlineError::TooBig(p) => write!(f, "{p} is too large"),
+            OnlineError::Tampered(p) => {
+                write!(
+                    f,
+                    "{p} is not the file the index says: it was not installed"
+                )
+            }
+            OnlineError::NotTheOne => {
+                f.write_str("the files are of another extension than the index says")
+            }
+            OnlineError::Install(e) => e.fmt(f),
+        }
+    }
+}
+
+impl Index {
+    /// The index of extensions, their files in a folder each,
+    /// `<id>/<version>/`.
+    pub fn of(packages: &[Package]) -> Index {
+        let file = |p: &Package, name: &str, bytes: &[u8]| File {
+            path: format!("{}/{}/{name}", p.manifest.id, p.manifest.version),
+            sha256: fingerprint(bytes),
+            size: bytes.len() as u64,
+        };
+        let mut extensions: Vec<Entry> = packages
+            .iter()
+            .map(|p| {
+                let m = &p.manifest;
+                Entry {
+                    id: m.id.clone(),
+                    version: m.version.to_string(),
+                    api: m.api,
+                    name: m.name.clone(),
+                    names: m.names.clone(),
+                    description: m.description.clone(),
+                    descriptions: m.descriptions.clone(),
+                    author: m.author.clone(),
+                    manifest: file(p, MANIFEST, p.manifest_text.as_bytes()),
+                    module: file(p, &m.main, &p.wasm),
+                    readme: p
+                        .readme
+                        .as_ref()
+                        .map(|r| file(p, "README.md", r.as_bytes())),
+                }
+            })
+            .collect();
+        extensions.sort_by(|a, b| a.id.cmp(&b.id));
+        Index {
+            format: FORMAT,
+            extensions,
+        }
+    }
+
+    /// Reads an index, of a format this VYRON reads.
+    pub fn parse(bytes: &[u8]) -> Result<Index, OnlineError> {
+        #[derive(Deserialize)]
+        struct Head {
+            format: u32,
+        }
+        let head: Head =
+            serde_json::from_slice(bytes).map_err(|e| OnlineError::Unreadable(e.to_string()))?;
+        if head.format != FORMAT {
+            return Err(OnlineError::Format(head.format));
+        }
+        serde_json::from_slice(bytes).map_err(|e| OnlineError::Unreadable(e.to_string()))
+    }
+
+    /// The index in JSON, as it is published.
+    pub fn to_json(&self) -> String {
+        // An index is only strings and numbers: it is always written.
+        let mut json = serde_json::to_string_pretty(self).unwrap_or_default();
+        json.push('\n');
+        json
+    }
+
+    /// Downloads and reads the index at an address.
+    pub fn fetch(url: &str, get: &Get<'_>) -> Result<Index, OnlineError> {
+        Index::parse(&get(url, MOST_FILE).map_err(OnlineError::Network)?)
+    }
+}
+
+impl Entry {
+    /// Its name in a language, in English when it has no translation.
+    pub fn name_in(&self, language: &str) -> &str {
+        self.names.get(language).unwrap_or(&self.name)
+    }
+
+    /// What it does in a language, in English when it has none.
+    pub fn description_in(&self, language: &str) -> &str {
+        self.descriptions.get(language).unwrap_or(&self.description)
+    }
+
+    /// Its version, if it is one.
+    pub fn semver(&self) -> Option<semver::Version> {
+        semver::Version::parse(&self.version).ok()
+    }
+
+    /// Whether this VYRON runs it.
+    pub fn runs_here(&self) -> bool {
+        self.api.runs_on(API)
+    }
+
+    /// Downloads its files beside the index at `index_url`, checks each is
+    /// what the index says, then that it is an extension this VYRON can
+    /// run: the extension, ready to be offered.
+    pub fn download(
+        &self,
+        sandbox: &Sandbox,
+        index_url: &str,
+        get: &Get<'_>,
+    ) -> Result<Package, OnlineError> {
+        let folder = index_url.rsplit_once('/').map_or("", |(folder, _)| folder);
+        let fetch = |file: &File| -> Result<Vec<u8>, OnlineError> {
+            if !safe_path(&file.path) {
+                return Err(OnlineError::BadPath(file.path.clone()));
+            }
+            if file.size > MOST_FILE as u64 {
+                return Err(OnlineError::TooBig(file.path.clone()));
+            }
+            let bytes = get(&format!("{folder}/{}", file.path), file.size as usize)
+                .map_err(OnlineError::Network)?;
+            if bytes.len() as u64 > file.size {
+                return Err(OnlineError::TooBig(file.path.clone()));
+            }
+            if bytes.len() as u64 != file.size
+                || fingerprint(&bytes) != file.sha256.to_ascii_lowercase()
+            {
+                return Err(OnlineError::Tampered(file.path.clone()));
+            }
+            Ok(bytes)
+        };
+        let manifest = fetch(&self.manifest)?;
+        let manifest = String::from_utf8(manifest)
+            .map_err(|_| OnlineError::Tampered(self.manifest.path.clone()))?;
+        let wasm = fetch(&self.module)?;
+        let readme = match &self.readme {
+            Some(file) => Some(String::from_utf8_lossy(&fetch(file)?).into_owned()),
+            None => None,
+        };
+        let package =
+            Package::new(sandbox, &manifest, wasm, readme).map_err(OnlineError::Install)?;
+        if package.manifest.id != self.id || package.manifest.version.to_string() != self.version {
+            return Err(OnlineError::NotTheOne);
+        }
+        Ok(package)
+    }
+}
+
+/// Whether a path of the index stays in the catalog: plain names, no
+/// `..`, no address of its own.
+fn safe_path(path: &str) -> bool {
+    !path.is_empty()
+        && path.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+        })
+}
+
+/// Downloads a file, at most `most` bytes: what VYRON reads the catalog
+/// with.
+pub fn http_get(url: &str, most: usize) -> Result<Vec<u8>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        // The certificates of the system: those of a company proxy too.
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .timeout_global(Some(Duration::from_secs(30)))
+        .http_status_as_error(false)
+        .user_agent(concat!("VYRON/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .into();
+    let mut response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
+    let status = response.status().as_u16();
+    if status >= 400 {
+        return Err(format!("{url}: HTTP {status}"));
+    }
+    response
+        .body_mut()
+        .with_config()
+        // One more byte than allowed: what is larger is then seen.
+        .limit(most as u64 + 1)
+        .read_to_vec()
+        .map_err(|e| format!("{url}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_stays_in_the_catalog() {
+        assert!(safe_path("vyron.case/1.0.0/extension.toml"));
+        assert!(safe_path("a/1.0.0+build/x_y-z.wasm"));
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../../x",
+            "a//b",
+            "https://evil.example/x",
+            "a/./b",
+            "a\\b",
+            "a/b c",
+        ] {
+            assert!(!safe_path(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_index_of_another_format_is_said_so() {
+        assert_eq!(
+            Index::parse(br#"{"format": 2, "anything": []}"#),
+            Err(OnlineError::Format(2))
+        );
+        assert!(matches!(
+            Index::parse(b"<html>"),
+            Err(OnlineError::Unreadable(_))
+        ));
+        let empty = Index {
+            format: FORMAT,
+            extensions: Vec::new(),
+        };
+        assert_eq!(Index::parse(empty.to_json().as_bytes()), Ok(empty));
+    }
+}

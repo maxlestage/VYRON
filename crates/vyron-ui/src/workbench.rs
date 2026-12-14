@@ -58,6 +58,9 @@ pub struct Options {
     /// Where the keys of the providers go, besides `keys.toml`: the
     /// keychain of the system in the app; none in the tests.
     pub vault: Option<std::sync::Arc<dyn vyron_settings::Vault>>,
+    /// Where the catalog online of extensions is read: that of VYRON, or
+    /// `VYRON_CATALOG`, when none.
+    pub catalog: Option<String>,
 }
 
 impl Default for Options {
@@ -69,6 +72,7 @@ impl Default for Options {
             folder: None,
             files: Vec::new(),
             vault: None,
+            catalog: None,
         }
     }
 }
@@ -493,9 +497,15 @@ impl Workbench {
             })
             .unwrap_or_default();
         let moved = keys.moved();
-        let extensions = crate::extensions::Extensions::open(
+        let mut extensions = crate::extensions::Extensions::open(
             options.paths.as_ref().map(|p| p.extensions.as_path()),
         );
+        extensions.online_url = options
+            .catalog
+            .clone()
+            .or_else(|| std::env::var("VYRON_CATALOG").ok())
+            .filter(|url| !url.trim().is_empty())
+            .unwrap_or_else(|| vyron_extensions::CATALOG_URL.to_owned());
         let mut wb = Workbench {
             paths: options.paths,
             dialogs: options.dialogs,

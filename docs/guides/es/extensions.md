@@ -6,6 +6,8 @@
 
 La pieza de puzle (o *Herramientas › Extensiones*) lista las extensiones instaladas, con sus permisos, un interruptor y un botón para quitarlas, y luego el catálogo que trae VYRON, instalado con un clic. *Instalar desde una carpeta…* toma un `extension.toml` y su `.wasm`.
 
+En *En línea*, *Buscar en línea* lee el catálogo publicado con la web de VYRON, solo cuando haces clic: no se envía nada más que las peticiones de sus archivos. Ofrece lo que aún no está aquí; cada archivo se compara con el SHA-256 que da el catálogo antes de instalar nada, y una extensión hecha para otra API dice que actualices VYRON o la extensión. Un catálogo propio: abre VYRON con `VYRON_CATALOG=https://…/index.json`.
+
 Sus comandos están en la paleta; actúan sobre la selección o la palabra del cursor.
 
 ## Seguras por diseño
@@ -50,6 +52,8 @@ cargo build --release --target wasm32-unknown-unknown
 ```
 
 Copia el `.wasm` junto al manifiesto como `extension.wasm` y luego *Instalar desde una carpeta…* en VYRON. Lo que la extensión registra aparece en su tarjeta y en el panel *Salida*.
+
+Las extensiones de `extensions/` se publican en el catálogo en línea con `cargo run -p vyron-extensions --example online-catalog -- site/public/catalog`.
 
 ## La interfaz, API 1.0
 

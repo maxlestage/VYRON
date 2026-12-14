@@ -7,7 +7,9 @@ use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
 use std::sync::mpsc::Receiver;
 use vyron_core::i18n::{Locale, Strings, fill};
-use vyron_extensions::{InstallError, Library, Manifest, Package, Permission, Reply, RunError};
+use vyron_extensions::{
+    Entry, Index, InstallError, Library, Manifest, Package, Permission, Reply, RunError,
+};
 use vyron_filesystem::project::Job;
 use vyron_panel::chrome;
 use vyron_panel::icons;
@@ -33,6 +35,16 @@ pub struct Extensions {
     pub checking: Option<Job<Result<Package, InstallError>>>,
     /// An extension waiting for its permissions to be granted.
     pub asking: Option<Package>,
+    /// Where the catalog online is read.
+    pub online_url: String,
+    /// The catalog online, once asked for: its index, or why it could not
+    /// be read.
+    pub online: Option<Result<Index, String>>,
+    /// The catalog online being read, beside the interface.
+    pub online_job: Option<Job<Result<Index, String>>>,
+    /// An extension of the catalog online being downloaded and checked,
+    /// beside the interface: its id.
+    pub downloading: Option<(String, Job<Result<Package, String>>)>,
     /// A command running.
     pub running: Option<Running>,
     /// What each extension logged, by its id, the last lines: shown in its
@@ -80,10 +92,13 @@ impl Extensions {
         self.running.is_some()
     }
 
-    /// Whether modules are being compiled: the catalog, or an extension of
-    /// a folder.
+    /// Whether modules are being compiled, or downloaded: the catalog, an
+    /// extension of a folder, the catalog online or one of its extensions.
     pub fn compiling(&self) -> bool {
-        self.catalog_job.is_some() || self.checking.is_some()
+        self.catalog_job.is_some()
+            || self.checking.is_some()
+            || self.online_job.is_some()
+            || self.downloading.is_some()
     }
 
     /// The commands of the extensions turned on, in a language.
@@ -141,6 +156,10 @@ pub enum Act {
     FromFolder,
     /// Clear what this extension logged.
     ClearLog(String),
+    /// Read the catalog online.
+    LookOnline,
+    /// Download this extension of the catalog online, and offer it.
+    Download(Box<Entry>),
 }
 
 /// What an extension logged, folded under its count, the last line last;
@@ -212,6 +231,37 @@ pub fn header(ui: &mut Ui, m: &Manifest, locale: &str, colors: &Palette, t: &Str
                 .color(colors.text_muted)
                 .small(),
         );
+    }
+}
+
+/// The host of an address: what is shown of where the catalog online is.
+pub fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    rest.split(['/', '?', '#']).next().unwrap_or(rest)
+}
+
+/// An extension of the catalog online, before it is downloaded: its name,
+/// its version, who made it and what it does.
+pub fn entry(ui: &mut Ui, e: &Entry, locale: &str, colors: &Palette, t: &Strings) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new(icons::EXTENSIONS).color(colors.accent));
+        ui.label(RichText::new(e.name_in(locale)).strong().color(colors.text));
+        ui.label(
+            RichText::new(format!("{} · API {}", e.version, e.api))
+                .color(colors.text_muted)
+                .small(),
+        );
+    });
+    if !e.author.is_empty() {
+        ui.label(
+            RichText::new(fill(t.ext_by, &[&e.author]))
+                .color(colors.text_muted)
+                .small(),
+        );
+    }
+    let description = e.description_in(locale);
+    if !description.is_empty() {
+        ui.label(RichText::new(description).color(colors.text));
     }
 }
 

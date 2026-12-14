@@ -7,15 +7,18 @@
 //! and a budget of work and memory. The extensions installed are kept in a
 //! [`Library`]; some come with VYRON in its [`catalog`]. Which extensions
 //! this VYRON runs is said by the version of their interface, [`API`].
+//! More are in the catalog [`online`], read only when asked for.
 
 pub mod api;
 pub mod catalog;
 pub mod library;
 pub mod manifest;
+pub mod online;
 pub mod sandbox;
 
 pub use api::{API, Api, Side};
 pub use catalog::catalog;
 pub use library::{Change, InstallError, Installed, Library, Package, Runner};
 pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Permission, VYRON_VERSION};
+pub use online::{CATALOG_URL, Entry, Index, OnlineError};
 pub use sandbox::{Outcome, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};
