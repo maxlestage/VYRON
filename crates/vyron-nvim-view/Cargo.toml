@@ -1,0 +1,20 @@
+[package]
+name = "vyron-nvim-view"
+description = "Neovim drawn in the window of VYRON, the way Neovide draws it: a grid per window, smooth scrolling, a cursor with a trail."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-nvim.workspace = true
+egui.workspace = true
+rmpv.workspace = true
+directories.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

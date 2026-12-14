@@ -17,16 +17,16 @@ use vyron_nvim::{
 };
 
 /// The font family of Neovim's screen.
-pub(crate) const FAMILY: &str = "vyron-nvim";
+pub const FAMILY: &str = "vyron-nvim";
 /// Its bold face.
-pub(crate) const FAMILY_BOLD: &str = "vyron-nvim-bold";
+pub const FAMILY_BOLD: &str = "vyron-nvim-bold";
 /// Its italic face.
-pub(crate) const FAMILY_ITALIC: &str = "vyron-nvim-italic";
+pub const FAMILY_ITALIC: &str = "vyron-nvim-italic";
 
 /// The faces found for the font of the screen: those missing are drawn by
 /// thickening the regular one, or slanting it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Faces {
+pub struct Faces {
     /// A bold face was found.
     pub bold: bool,
     /// An italic face was found.
@@ -87,7 +87,7 @@ impl Glide {
 
 /// The particles and rings the cursor leaves (`g:neovide_cursor_vfx_mode`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub(crate) enum Vfx {
+pub enum Vfx {
     /// Nothing.
     #[default]
     None,
@@ -125,7 +125,7 @@ impl Vfx {
 
 /// The `g:neovide_*` variables VYRON follows, with Neovide's defaults.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Feel {
+pub struct Feel {
     scroll: f32,
     position: f32,
     cursor: f32,
@@ -261,7 +261,8 @@ struct Cursor {
 }
 
 /// A running Neovim and what its view remembers between frames.
-pub(crate) struct NvimView {
+pub struct NvimView {
+    /// The Neovim it draws and sends the keys to.
     pub nvim: Neovim,
     cursor: Cursor,
     slides: HashMap<u64, Slide>,
@@ -295,6 +296,7 @@ pub(crate) struct NvimView {
 }
 
 impl NvimView {
+    /// The view of a Neovim just started.
     pub fn new(nvim: Neovim) -> NvimView {
         NvimView {
             nvim,
@@ -373,7 +375,7 @@ fn rotate(v: Vec2, angle: f32) -> Vec2 {
 /// Neovim's name for a key, with its modifiers: `<C-w>`, `<S-Tab>`, `<Esc>`.
 /// `None` for keys that come as text (letters without Control…). On macOS,
 /// Option makes characters (é, ©…) unless `option_is_meta`.
-pub(crate) fn key_notation(
+pub fn key_notation(
     key: egui::Key,
     m: egui::Modifiers,
     mac: bool,
@@ -461,7 +463,7 @@ pub(crate) fn key_notation(
 }
 
 /// Text as keys: `<` is written `<lt>`.
-pub(crate) fn escape(text: &str) -> String {
+pub fn escape(text: &str) -> String {
     text.replace('<', "<lt>")
 }
 
@@ -550,9 +552,12 @@ fn simplify(name: &str) -> String {
 
 /// A face of a font family.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(crate) enum Face {
+pub enum Face {
+    /// The upright face.
     Regular,
+    /// The bold face.
     Bold,
+    /// The italic face.
     Italic,
 }
 
@@ -604,17 +609,21 @@ fn pick_font<'a>(family: &str, face: Face, fonts: &'a [(String, PathBuf)]) -> Op
 /// A font of the user for the screen: the name of its family, and the
 /// bytes of its faces.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct UserFont {
+pub struct UserFont {
+    /// The name of its family.
     pub name: String,
+    /// The bytes of its upright face.
     pub regular: Vec<u8>,
+    /// The bytes of its bold face, when it has one.
     pub bold: Option<Vec<u8>>,
+    /// The bytes of its italic face, when it has one.
     pub italic: Option<Vec<u8>>,
 }
 
 /// The faces of each family found on the computer, in the order asked:
 /// the first draws the text, the others the characters it lacks (as the
 /// fallbacks of `guifont` and `guifontwide` do in Neovide).
-pub(crate) fn load_fonts(families: &[String]) -> Vec<UserFont> {
+pub fn load_fonts(families: &[String]) -> Vec<UserFont> {
     type Cache = Mutex<HashMap<(String, Face), Option<Vec<u8>>>>;
     static CACHE: OnceLock<Cache> = OnceLock::new();
     let cache = CACHE.get_or_init(Mutex::default);
@@ -654,7 +663,7 @@ pub(crate) fn load_fonts(families: &[String]) -> Vec<UserFont> {
 // ── Drawing ─────────────────────────────────────────────────────────────
 
 /// The id of Neovim's screen, which takes the keyboard.
-pub(crate) fn screen_id() -> egui::Id {
+pub fn screen_id() -> egui::Id {
     egui::Id::unique("vyron-nvim-screen")
 }
 
@@ -896,7 +905,7 @@ impl Rows<'_> {
 }
 
 /// Draws Neovim, sends it the keyboard and the mouse.
-pub(crate) fn show(ui: &mut Ui, view: &mut NvimView, size: f32) {
+pub fn show(ui: &mut Ui, view: &mut NvimView, size: f32) {
     let rect = ui.available_rect_before_wrap();
     let id = screen_id();
     let response = ui.interact(rect, id, Sense::click_and_drag());

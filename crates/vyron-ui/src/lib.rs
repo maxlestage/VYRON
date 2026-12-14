@@ -86,7 +86,7 @@ pub(crate) mod nav;
 mod notebook;
 mod number_base;
 pub(crate) mod nvim;
-pub(crate) mod nvim_view;
+pub(crate) use vyron_nvim_view as nvim_view;
 pub use vyron_tools::observatory;
 pub(crate) mod ollama;
 pub mod outline;
