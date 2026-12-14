@@ -6963,6 +6963,24 @@ fn settings_rows(
                         key.forget = true;
                     }
                 });
+                if key.saved {
+                    let (mark, text) = if key.in_keychain {
+                        (icons::LOCK, t.ai_key_in_keychain)
+                    } else {
+                        (icons::FILE, t.ai_key_in_file)
+                    };
+                    // As wide as the field and its button: a long line
+                    // wraps instead of running out of the card.
+                    ui.horizontal_wrapped(|ui| {
+                        ui.set_max_width(290.0);
+                        ui.label(
+                            RichText::new(mark)
+                                .font(icon(11.0))
+                                .color(colors.text_muted),
+                        );
+                        ui.label(RichText::new(text).size(11.0).color(colors.text_muted));
+                    });
+                }
                 let set = std::env::var(entry.key_variable).is_ok_and(|k| !k.trim().is_empty());
                 ui.horizontal(|ui| {
                     let (mark, color) = if key.saved || set {

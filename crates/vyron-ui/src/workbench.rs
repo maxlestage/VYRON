@@ -55,6 +55,9 @@ pub struct Options {
     pub folder: Option<PathBuf>,
     /// Files to open at start.
     pub files: Vec<PathBuf>,
+    /// Where the keys of the providers go, besides `keys.toml`: the
+    /// keychain of the system in the app; none in the tests.
+    pub vault: Option<std::sync::Arc<dyn vyron_settings::Vault>>,
 }
 
 impl Default for Options {
@@ -65,6 +68,7 @@ impl Default for Options {
             dialogs: Box::new(NoDialogs),
             folder: None,
             files: Vec::new(),
+            vault: None,
         }
     }
 }
@@ -481,8 +485,12 @@ impl Workbench {
         let keys = options
             .paths
             .as_ref()
-            .map(|p| vyron_settings::Keys::load(&p.keys))
+            .map(|p| match &options.vault {
+                Some(vault) => vyron_settings::Keys::open(&p.keys, vault.clone()),
+                None => vyron_settings::Keys::load(&p.keys),
+            })
             .unwrap_or_default();
+        let moved = keys.moved();
         let extensions = crate::extensions::Extensions::open(
             options.paths.as_ref().map(|p| p.extensions.as_path()),
         );
@@ -639,6 +647,10 @@ impl Workbench {
             lsp_caret_top: egui::Pos2::ZERO,
         };
         wb.load_settings(theme_problems);
+        if moved > 0 {
+            let t = wb.strings();
+            wb.say(Level::Info, fill(t.ai_keys_moved, &[&moved]));
+        }
         wb.nvim_init();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
             wb.restore_last_session();

@@ -128,6 +128,8 @@ pub struct KeyEntry {
     pub input: String,
     /// A key is saved for the provider.
     pub saved: bool,
+    /// The key saved is in the keychain of the system (else in `keys.toml`).
+    pub in_keychain: bool,
     /// Asked: save the key typed, and test the provider.
     pub save: bool,
     /// Asked: forget the key saved.

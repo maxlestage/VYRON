@@ -77,6 +77,9 @@ fn main() -> ExitCode {
                 dialogs: Box::new(dialogs::SystemDialogs),
                 folder,
                 files,
+                // The keys of the providers in the keychain of the system,
+                // when there is one; else in keys.toml.
+                vault: Some(std::sync::Arc::new(vyron_settings::SystemVault)),
             });
             Ok(Box::new(App { workbench }))
         }),

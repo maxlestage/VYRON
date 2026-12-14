@@ -5953,6 +5953,12 @@ pub struct Strings {
     pub ph_welcome_open: &'static str,
     /// Guide: Project health.
     pub gi_health: &'static str,
+    /// The keys moved from keys.toml to the keychain of the system.
+    pub ai_keys_moved: &'static str,
+    /// The key is kept in the keychain of the system.
+    pub ai_key_in_keychain: &'static str,
+    /// The key is kept in keys.toml, there being no keychain.
+    pub ai_key_in_file: &'static str,
     /// The tests run, with their command.
     pub agent_test: &'static str,
     /// The proof of the work by the tests.

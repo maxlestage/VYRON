@@ -5,8 +5,9 @@
 //!   the project. A layer only writes what it changes.
 //! - [`theme`]: the themes, the built-in ones and those of the user.
 //! - [`State`]: what VYRON remembers between two launches (recent folders).
-//! - [`Keys`]: the keys of the providers of the assistant, in a file of
-//!   their own that only the user can read.
+//! - [`Keys`]: the keys of the providers of the assistant, in the keychain
+//!   of the system ([`Vault`]), or else in a file of their own that only the
+//!   user can read.
 //!
 //! A problem in a file never stops VYRON: the layer that has it is skipped,
 //! and the problem is reported.
@@ -16,7 +17,7 @@ pub mod settings;
 pub mod state;
 pub mod theme;
 
-pub use keys::Keys;
+pub use keys::{Keys, MemoryVault, Place, SystemVault, Vault};
 pub use settings::{
     AI_LEVELS, AiSettings, Appearance, AutoSave, ClipboardWrite, ComfortSettings, CursorStyle,
     EditorSettings, ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded,

@@ -3454,6 +3454,9 @@ ph_untested_do = "Start them once from Test Radar: VYRON will then know which fa
 ph_welcome = "Health of {}"
 ph_welcome_open = "See all"
 gi_health = "The project health brings together what Code Radar (forgotten secrets), the Dependency Guardian (known flaws, versions behind), Test Radar (failing, unstable tests), Knowledge Map (code nobody knows any more) and Hotspots (big files changed often) find, and ranks it: what to do first comes first, with a grade from A to E. A click opens the file or the tool. The welcome screen of a project shows its start."
+ai_keys_moved = "API keys moved from keys.toml to the system keychain: {}"
+ai_key_in_keychain = "Kept in the system keychain"
+ai_key_in_file = "Kept in keys.toml, readable by you alone: no system keychain here"
 agent_test = "Runs the tests: {}"
 agent_proof = "Proof by the tests"
 agent_proof_before_after = "Before: {} failing of {}  →  After: {} failing of {}"
@@ -3479,7 +3482,7 @@ d_ai_provider = "Where the assistant sends your questions. Pollinations is free 
 l_ai_level = "Thinking"
 d_ai_level = "How much the model thinks before it answers. Higher: more careful answers, but slower and costlier. Each provider gets the setting it understands."
 l_ai_key = "Key"
-d_ai_key = "Kept in keys.toml, a file only you can read, never in the settings; otherwise read from the provider's environment variable. The test reads the list of its models."
+d_ai_key = "Kept in the system keychain (Keychain on macOS, Credential Manager on Windows, Secret Service on Linux), or in keys.toml, a file only you can read, where there is none; never in the settings. Otherwise read from the provider's environment variable. The test reads the list of its models."
 ai_levels = [
     "Low",
     "Medium",

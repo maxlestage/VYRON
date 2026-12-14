@@ -92,7 +92,7 @@ impl Workbench {
     pub(crate) fn provider_of(&self, ai: &vyron_settings::AiSettings) -> Provider {
         let entry = vyron_ai::find(&ai.provider);
         let address = ai.address();
-        let key = self.keys.get(entry.id).map(str::to_owned).or_else(|| {
+        let key = self.keys.get(entry.id).or_else(|| {
             (!entry.key_variable.is_empty())
                 .then(|| std::env::var(entry.key_variable).ok())
                 .flatten()
@@ -114,7 +114,8 @@ impl Workbench {
     /// Before the key row of the settings is drawn: for the provider of
     /// `ai`, what is saved, and how the test went.
     pub(crate) fn key_entry_before(&mut self, ai: &vyron_settings::AiSettings) {
-        let saved = self.keys.get(&ai.provider).is_some();
+        let place = self.keys.place(&ai.provider);
+        let saved = place.is_some();
         let k = &mut self.assistant.key;
         if k.provider != ai.provider {
             *k = KeyEntry {
@@ -123,6 +124,7 @@ impl Workbench {
             };
         }
         k.saved = saved;
+        k.in_keychain = place == Some(vyron_settings::Place::Keychain);
         if let Some(rx) = &k.test
             && let Ok(result) = rx.try_recv()
         {
@@ -141,9 +143,9 @@ impl Workbench {
         let input = std::mem::take(&mut k.input);
         let provider_id = ai.provider.clone();
         let written = if forget {
-            self.keys.set(&provider_id, None)
+            self.keys.set(&provider_id, None).map(|_| ())
         } else if !input.trim().is_empty() {
-            self.keys.set(&provider_id, Some(&input))
+            self.keys.set(&provider_id, Some(&input)).map(|_| ())
         } else {
             Ok(())
         };
@@ -153,7 +155,9 @@ impl Workbench {
             k.result = Some(Err(e.to_string()));
             return;
         }
-        k.saved = self.keys.get(&provider_id).is_some();
+        let place = self.keys.place(&provider_id);
+        k.saved = place.is_some();
+        k.in_keychain = place == Some(vyron_settings::Place::Keychain);
         // The models are asked again, with the key.
         self.assistant.models = Models::Unknown;
         self.assistant.missing_key = None;

@@ -301,6 +301,115 @@ fn a_key_pasted_in_the_settings_is_saved_and_tested() {
 }
 
 #[test]
+fn the_keys_go_to_the_keychain_and_leave_keys_toml() {
+    use vyron_settings::{MemoryVault, Paths, Vault};
+    let (endpoint, seen) = model_server("Hi");
+    let config = temp("keychain");
+    let paths = Paths::under(&config, &config);
+    // Saved by an older VYRON, in keys.toml.
+    vyron_settings::Keys::load(&paths.keys)
+        .set("groq", Some("gsk_old"))
+        .unwrap();
+    assert!(paths.keys.exists());
+    let vault = std::sync::Arc::new(MemoryVault::default());
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            vault: Some(vault.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    // On opening, the key moved: in the keychain, out of the file.
+    assert_eq!(vault.get("groq").unwrap().as_deref(), Some("gsk_old"));
+    assert!(!paths.keys.exists());
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "groq".into();
+        s.ai.addresses.insert("groq".into(), endpoint);
+    });
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Assistant settings"))
+        .click();
+    h.run();
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Kept in the system keychain"));
+    // A new key replaces it, in the keychain alone.
+    h.get(egui_kittest::kittest::by().role(egui::Role::PasswordInput))
+        .click();
+    h.run();
+    h.event(Event::Text("gsk_new".into()));
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Save and test"))
+        .click();
+    let start = std::time::Instant::now();
+    while h
+        .query(egui_kittest::kittest::by().label_contains("It works: 2 models"))
+        .is_none()
+    {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(vault.get("groq").unwrap().as_deref(), Some("gsk_new"));
+    assert!(!paths.keys.exists());
+    let asked = seen.lock().unwrap().join("\n");
+    assert!(asked.contains("Bearer gsk_new"), "{asked}");
+    // Forgotten: gone from the keychain too.
+    h.get(egui_kittest::kittest::by().label("Forget")).click();
+    h.run();
+    h.run();
+    assert_eq!(vault.get("groq").unwrap(), None);
+    assert!(
+        h.query(egui_kittest::kittest::by().label("Kept in the system keychain"))
+            .is_none()
+    );
+}
+
+#[test]
+fn without_a_keychain_the_settings_say_the_key_is_in_keys_toml() {
+    use vyron_settings::{MemoryVault, Paths};
+    let config = temp("no-keychain");
+    let paths = Paths::under(&config, &config);
+    vyron_settings::Keys::load(&paths.keys)
+        .set("groq", Some("gsk_kept"))
+        .unwrap();
+    let missing = std::sync::Arc::new(MemoryVault {
+        missing: true,
+        ..MemoryVault::default()
+    });
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            vault: Some(missing),
+            ..Options::default()
+        },
+        vec![],
+    );
+    // Nothing moved: the file keeps the key.
+    assert_eq!(
+        vyron_settings::Keys::load(&paths.keys)
+            .get("groq")
+            .as_deref(),
+        Some("gsk_kept")
+    );
+    h.state_mut()
+        .change_settings(|s| s.ai.provider = "groq".into());
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.get(egui_kittest::kittest::by().label("Assistant settings"))
+        .click();
+    h.run();
+    h.run();
+    h.get(
+        egui_kittest::kittest::by()
+            .label("Kept in keys.toml, readable by you alone: no system keychain here"),
+    );
+}
+
+#[test]
 fn the_assistant_rewrites_the_selected_lines_once_accepted() {
     let (endpoint, seen) =
         model_server("Here:\n```rust\n    let total = 1;\n    let twice = total * 2;\n```\n");

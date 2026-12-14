@@ -3454,6 +3454,9 @@ ph_untested_do = "Lancez-les une fois depuis Test Radar : VYRON saura alors lesq
 ph_welcome = "Santé de {}"
 ph_welcome_open = "Voir tout"
 gi_health = "La santé du projet réunit ce que trouvent Code Radar (secrets oubliés), le Dependency Guardian (failles connues, versions en retard), Test Radar (tests en échec, instables), Knowledge Map (code que plus personne ne connaît) et Hotspots (gros fichiers souvent modifiés), et le classe : ce qu'il faut faire en premier vient en premier, avec une note de A à E. Un clic ouvre le fichier ou l'outil. L'écran d'accueil d'un projet en montre le début."
+ai_keys_moved = "Clés d'API déplacées de keys.toml vers le trousseau du système : {}"
+ai_key_in_keychain = "Gardée dans le trousseau du système"
+ai_key_in_file = "Gardée dans keys.toml, lisible par vous seul : pas de trousseau du système ici"
 agent_test = "Lance les tests : {}"
 agent_proof = "Preuve par les tests"
 agent_proof_before_after = "Avant : {} en échec sur {}  →  Après : {} en échec sur {}"
@@ -3479,7 +3482,7 @@ d_ai_provider = "Où l'assistant envoie vos questions. Pollinations est gratuit 
 l_ai_level = "Réflexion"
 d_ai_level = "Combien le modèle réfléchit avant de répondre. Plus haut : des réponses plus soignées, mais plus lentes et plus coûteuses. Chaque fournisseur reçoit le réglage qu'il comprend."
 l_ai_key = "Clé"
-d_ai_key = "Gardée dans keys.toml, un fichier que vous seul pouvez lire, jamais dans les réglages ; à défaut, lue dans la variable d'environnement du fournisseur. Le test lit la liste de ses modèles."
+d_ai_key = "Gardée dans le trousseau du système (Trousseau sur macOS, Gestionnaire d'identification sur Windows, Secret Service sur Linux), ou dans keys.toml, un fichier que vous seul pouvez lire, là où il n'y en a pas ; jamais dans les réglages. À défaut, lue dans la variable d'environnement du fournisseur. Le test lit la liste de ses modèles."
 ai_levels = [
     "Faible",
     "Moyenne",
