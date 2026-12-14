@@ -277,7 +277,7 @@ A Jupyter notebook (`.ipynb`) opens as cells, not as JSON: the texts drawn in Ma
 ### Extensions
 
 - **The Extensions view** (the puzzle piece icon, or *Tools › Extensions*): those installed, each with its permissions, a switch to enable it and a button to uninstall it; then the catalog that comes with VYRON (identifier case, Base64 / URL / HTML, text statistics), installed in one click, without a network.
-- **Each extension is a WebAssembly module isolated in a Wasmtime sandbox**: no files, no network, no clock, no process; only what its permissions grant (read or change the text of the editor, read the files of the project, show a message), asked for before installing. A budget of work and memory stops it if it runs away.
+- **Each extension is a WebAssembly module isolated in a Wasmtime sandbox**: no files, no network, no clock, no process; only what its permissions grant (read or change the text of the editor, read the files of the project, show a message), asked for before installing. A budget of work, of time (3 seconds a command, even spent reading files) and of memory stops it if it runs away.
 - **A SHA-256 fingerprint** of each extension is kept when it is installed: modified on the disk afterwards, or copied without being installed, it is turned off and runs no more until it is installed again.
 - **Its commands are in the palette**, on the selection, or on the word at the caret.
 - **Install from a folder**: an `extension.toml` and its `.wasm`. The official Rust SDK (`crates/vyron-extension-sdk`, no dependency) and the extensions of the catalog (`extensions/`) are examples; `scripts/build-extensions.sh` builds them.

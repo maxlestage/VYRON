@@ -15,4 +15,4 @@ pub mod sandbox;
 pub use catalog::catalog;
 pub use library::{Change, InstallError, Installed, Library, Package, Runner};
 pub use manifest::{Command, MANIFEST, Manifest, ManifestError, Permission, VYRON_VERSION};
-pub use sandbox::{Outcome, Reply, Request, RunError, Sandbox};
+pub use sandbox::{Outcome, Reply, Request, RunError, Sandbox, TABLE_ELEMENTS, TIME};

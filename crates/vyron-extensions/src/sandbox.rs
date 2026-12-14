@@ -1,9 +1,9 @@
 //! Where an extension runs: a Wasmtime sandbox.
 //!
 //! A module has no access to anything but what VYRON hands it: no file,
-//! no network, no clock, no process. It is given a budget of work and of
-//! memory, and a fresh instance for every command, which forgets
-//! everything once it has answered.
+//! no network, no clock, no process. It is given a budget of work, of
+//! time and of memory, and a fresh instance for every command, which
+//! forgets everything once it has answered.
 //!
 //! What a module exports, version 1 of the interface:
 //!
@@ -27,14 +27,27 @@ use crate::manifest::{Manifest, Permission};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use wasmtime::{
     Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
+    UpdateDeadline,
 };
 
 /// The work a command may do: about a second.
 pub const FUEL: u64 = 1_000_000_000;
+/// The time a command may take, whatever it spends it on: its work, or
+/// what it asks VYRON to do (read files…), which its budget of work does
+/// not count.
+pub const TIME: Duration = Duration::from_secs(3);
+/// How often the time of a command is looked at.
+const TICK: Duration = Duration::from_millis(50);
 /// The memory a command may use.
 pub const MEMORY: usize = 64 << 20;
+/// The most elements its tables may hold: a table grows outside the
+/// memory counted above.
+pub const TABLE_ELEMENTS: usize = 10_000;
 /// The most a command may answer, and a file it may read.
 pub const MOST_BYTES: usize = 8 << 20;
 /// The most lines a command may log.
@@ -91,7 +104,7 @@ pub struct Outcome {
 /// Why a command did not answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RunError {
-    /// It worked longer than [`FUEL`] allows.
+    /// It worked longer than [`FUEL`] or [`TIME`] allow.
     TooLong,
     /// It asked for more memory than [`MEMORY`].
     TooMuchMemory,
@@ -149,6 +162,7 @@ impl Sandbox {
     pub fn new() -> Sandbox {
         let mut config = Config::new();
         config.consume_fuel(true);
+        config.epoch_interruption(true);
         config.max_wasm_stack(1 << 20);
         let engine = Engine::new(&config).expect("a Wasmtime engine");
         Sandbox { engine }
@@ -194,6 +208,7 @@ impl Sandbox {
         let host = Host {
             limits: StoreLimitsBuilder::new()
                 .memory_size(MEMORY)
+                .table_elements(TABLE_ELEMENTS)
                 .instances(1)
                 .tables(4)
                 .memories(1)
@@ -208,6 +223,18 @@ impl Sandbox {
         store
             .set_fuel(FUEL)
             .map_err(|e| RunError::Invalid(first_line(&e)))?;
+        // The clock ticks while it runs; at each tick, it stops once its
+        // time is spent.
+        let _clock = Clock::start(&self.engine);
+        let until = Instant::now() + TIME;
+        store.set_epoch_deadline(1);
+        store.epoch_deadline_callback(move |_| {
+            Ok(if Instant::now() < until {
+                UpdateDeadline::Continue(1)
+            } else {
+                UpdateDeadline::Interrupt
+            })
+        });
         let linker = linker(&self.engine)?;
         let instance = linker
             .instantiate(&mut store, module)
@@ -247,6 +274,38 @@ impl Sandbox {
             reply,
             logs: std::mem::take(&mut store.data_mut().logs),
         })
+    }
+}
+
+/// What makes the epochs of an engine go by while a command runs, until it
+/// is dropped. Other commands that run at the same time only make them go
+/// by faster: each looks at its own time.
+struct Clock {
+    over: Arc<AtomicBool>,
+    thread: std::thread::Thread,
+}
+
+impl Clock {
+    fn start(engine: &Engine) -> Clock {
+        let over = Arc::new(AtomicBool::new(false));
+        let engine = engine.clone();
+        let done = over.clone();
+        let thread = std::thread::spawn(move || {
+            while !done.load(Ordering::Relaxed) {
+                std::thread::park_timeout(TICK);
+                engine.increment_epoch();
+            }
+        })
+        .thread()
+        .clone();
+        Clock { over, thread }
+    }
+}
+
+impl Drop for Clock {
+    fn drop(&mut self) {
+        self.over.store(true, Ordering::Relaxed);
+        self.thread.unpark();
     }
 }
 
@@ -349,14 +408,19 @@ pub fn inside(root: &Path, asked: &str) -> Option<PathBuf> {
 
 /// Why a call failed, from what it trapped on.
 fn failure(error: &wasmtime::Error, store: &Store<Host>) -> RunError {
-    if error.downcast_ref::<Trap>() == Some(&Trap::OutOfFuel) {
+    if matches!(
+        error.downcast_ref::<Trap>(),
+        Some(Trap::OutOfFuel | Trap::Interrupt)
+    ) {
         return RunError::TooLong;
     }
     if store.get_fuel().is_ok_and(|f| f == 0) {
         return RunError::TooLong;
     }
     let text = format!("{error:#}");
-    if text.contains("forcing trap when growing memory") {
+    if text.contains("forcing trap when growing memory")
+        || text.contains("forcing trap when growing table")
+    {
         return RunError::TooMuchMemory;
     }
     RunError::Crashed(first_line(error))

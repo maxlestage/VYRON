@@ -386,3 +386,58 @@ fn what_changes_behind_its_back_runs_no_more() {
     assert!(encode.modified && !encode.enabled);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A module that reads a file of the project again and again, forever: the
+/// work is in VYRON, which its budget of work does not count.
+fn reread(path: &str) -> String {
+    format!(
+        r#"(module
+  (import "vyron" "read_file" (func $read (param i32 i32) (result i64)))
+  (memory (export "memory") 40)
+  (func (export "vyron_alloc") (param $len i32) (result i32) (i32.const 4096))
+  (data (i32.const 16) "{path}")
+  (func (export "vyron_run") (param i32 i32) (result i64)
+    (loop $l (drop (call $read (i32.const 16) (i32.const {len}))) (br $l))
+    (i64.const 0)))"#,
+        len = path.len()
+    )
+}
+
+#[test]
+fn a_module_that_reads_files_without_end_is_stopped_on_time() {
+    let dir = folder("reread");
+    std::fs::write(dir.join("big.txt"), "Nora Petit\n".repeat(100_000)).unwrap();
+    let (sandbox, compiled, manifest) = module(&reread("big.txt"), &["project.read"]);
+    let started = std::time::Instant::now();
+    assert_eq!(
+        sandbox.run(
+            &compiled.unwrap(),
+            &manifest,
+            Some(&dir),
+            Request::default()
+        ),
+        Err(RunError::TooLong)
+    );
+    let took = started.elapsed();
+    assert!(
+        took >= vyron_extensions::TIME && took < vyron_extensions::TIME * 2,
+        "{took:?}"
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_module_may_not_grow_a_table_without_end() {
+    let (sandbox, compiled, manifest) = module(
+        &format!(
+            r#"(module {ALLOC} (table 1 funcref)
+  (func (export "vyron_run") (param i32 i32) (result i64)
+    (drop (table.grow (ref.null func) (i32.const 50000000))) (i64.const 0)))"#
+        ),
+        &[],
+    );
+    assert_eq!(
+        sandbox.run(&compiled.unwrap(), &manifest, None, Request::default()),
+        Err(RunError::TooMuchMemory)
+    );
+}
