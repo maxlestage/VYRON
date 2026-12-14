@@ -5578,8 +5578,15 @@ name = "vyron-editor-view"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "serde_json",
  "vyron-core",
  "vyron-editor",
+ "vyron-git",
+ "vyron-highlight",
+ "vyron-insight",
+ "vyron-lsp",
+ "vyron-panel",
+ "vyron-settings",
 ]
 
 [[package]]

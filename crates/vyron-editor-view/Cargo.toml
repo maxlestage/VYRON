@@ -12,7 +12,16 @@ repository.workspace = true
 [dependencies]
 vyron-core.workspace = true
 vyron-editor.workspace = true
+vyron-settings.workspace = true
+vyron-insight.workspace = true
+vyron-highlight.workspace = true
+vyron-panel.workspace = true
+vyron-lsp.workspace = true
+vyron-git.workspace = true
 egui.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
 
 [lints]
 workspace = true

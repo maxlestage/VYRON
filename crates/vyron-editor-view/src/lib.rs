@@ -5,9 +5,15 @@
 
 pub mod caret_history;
 pub mod clipboard;
+pub mod conflict;
 pub mod fold;
+pub mod inlay;
 pub mod keys;
+pub mod lens;
 pub mod macros;
 pub mod matching;
+pub mod semantic;
+pub mod spell;
+pub mod symbol_marks;
 pub mod words;
 pub mod wrap;
