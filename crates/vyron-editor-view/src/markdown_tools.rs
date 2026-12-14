@@ -91,6 +91,19 @@ pub fn wrap(text: &str, sel: Range<usize>, mark: &str) -> Edit {
             select: sel.start..sel.start + count,
         };
     }
+    // Spaces at the edges stay outside the marks: `** bold**` is not bold.
+    let lead = inner.chars().take_while(|c| c.is_whitespace()).count();
+    let (sel, inner, len) = if lead < len {
+        let trail = inner
+            .chars()
+            .rev()
+            .take_while(|c| c.is_whitespace())
+            .count();
+        let sel = sel.start + lead..sel.end - trail;
+        (sel.clone(), slice(&chars, sel), len - lead - trail)
+    } else {
+        (sel, inner, len)
+    };
     Edit {
         range: sel.clone(),
         text: format!("{mark}{inner}{mark}"),
@@ -1344,6 +1357,18 @@ mod tests {
         assert_eq!(run(t, wrap(t, 10..14, "*")), "make it ***[bold]*** now");
         // Nothing around the caret: the marks, the caret between.
         assert_eq!(run("a  b", wrap("a  b", 2..2, "`")), "a `|` b");
+    }
+
+    #[test]
+    fn spaces_at_the_edges_of_the_selection_stay_outside_the_marks() {
+        // A word selected with the space before it, as Ctrl+Shift+Right
+        // does: `** texte**` would not be bold in CommonMark.
+        let t = "Un texte gras";
+        assert_eq!(run(t, wrap(t, 2..8, "**")), "Un **[texte]** gras");
+        assert_eq!(run(t, wrap(t, 3..9, "*")), "Un *[texte]* gras");
+        assert_eq!(run(t, wrap(t, 2..9, "~~")), "Un ~~[texte]~~ gras");
+        // Only spaces: the marks go around them, as before.
+        assert_eq!(run("a  b", wrap("a  b", 1..3, "`")), "a`[  ]`b");
     }
 
     #[test]
