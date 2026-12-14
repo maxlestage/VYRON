@@ -5691,6 +5691,7 @@ dependencies = [
  "egui",
  "vyron-ai",
  "vyron-core",
+ "vyron-filesystem",
  "vyron-highlight",
  "vyron-settings",
 ]
@@ -5721,6 +5722,20 @@ name = "vyron-terminal"
 version = "0.1.0"
 dependencies = [
  "alacritty_terminal",
+]
+
+[[package]]
+name = "vyron-tools"
+version = "0.1.0"
+dependencies = [
+ "egui",
+ "jiff",
+ "vyron-core",
+ "vyron-filesystem",
+ "vyron-git",
+ "vyron-insight",
+ "vyron-panel",
+ "vyron-settings",
 ]
 
 [[package]]
@@ -5758,6 +5773,7 @@ dependencies = [
  "vyron-security-toolkit",
  "vyron-settings",
  "vyron-terminal",
+ "vyron-tools",
  "wat",
 ]
 

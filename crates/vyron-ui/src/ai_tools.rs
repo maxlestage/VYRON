@@ -15,7 +15,7 @@ use crate::ai_job::{AiJob, first_code};
 use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
 use crate::workbench::Workbench;
-use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
+use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -497,11 +497,7 @@ pub(crate) fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Pal
 
 pub(crate) use vyron_panel::ai_job::writing;
 
-/// A main button.
-pub(crate) fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bool {
-    let b = egui::Button::new(RichText::new(text).color(colors.accent_text)).fill(colors.accent);
-    ui.add_enabled(enabled, b).clicked()
-}
+pub(crate) use vyron_panel::chrome::primary;
 
 /// What a window asks the workbench to do.
 #[derive(Default)]
@@ -704,14 +700,7 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
     }
 }
 
-/// The colour of a severity.
-pub(crate) fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
-    match s {
-        Severity::High => colors.error,
-        Severity::Medium => colors.warning,
-        Severity::Low => colors.info,
-    }
-}
+pub(crate) use vyron_tools::severity_colour;
 
 /// AI Review.
 fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {

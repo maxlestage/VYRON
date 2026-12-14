@@ -4,9 +4,6 @@
 //! knowledge is gone, and whom to ask about the file open.
 
 use crate::hotspots::{group_by, squarify};
-use crate::look::{Palette, mix};
-use crate::modal;
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -15,6 +12,10 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::knowledge::{FileKnowledge, KNOWS, Knowledge};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal;
+use vyron_panel::tool::Tool;
 
 /// The people who get a colour of their own; the others share one.
 pub const COLOURED: usize = 10;
@@ -40,31 +41,19 @@ impl KnowledgeState {
     }
 }
 
-impl Workbench {
-    /// Opens the Knowledge Map and reads the project.
-    pub(crate) fn show_knowledge(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.knowledge.root {
-            self.knowledge.data = None;
-            self.knowledge.selected = None;
-        }
-        self.knowledge.root = root;
-        self.knowledge.open = true;
-        self.read_knowledge();
-    }
-
-    fn read_knowledge(&mut self) {
-        if let Some((_, cancel)) = self.knowledge.job.take() {
+impl KnowledgeState {
+    fn read(&mut self, host: &dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.knowledge.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-knowledge".into())
             .spawn(move || {
@@ -75,24 +64,48 @@ impl Workbench {
                 }
             })
             .ok();
-        self.knowledge.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
+    }
+}
+
+impl Tool for KnowledgeState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens the Knowledge Map and reads the project.
+    fn show(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
+            self.selected = None;
+        }
+        self.root = root;
+        self.open = true;
+        self.read(host);
     }
 
     /// Takes what the reading found.
-    pub(crate) fn knowledge_poll(&mut self) {
-        if let Some((rx, _)) = &self.knowledge.job
+    fn poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.knowledge.job = None;
-            if self
-                .knowledge
-                .selected
-                .is_some_and(|p| p >= data.people.len())
-            {
-                self.knowledge.selected = None;
+            self.job = None;
+            if self.selected.is_some_and(|p| p >= data.people.len()) {
+                self.selected = None;
             }
-            self.knowledge.data = Some(data);
+            self.data = Some(data);
         }
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -157,32 +170,34 @@ fn percent(share: f64) -> String {
     format!("{:.0} %", share * 100.0)
 }
 
-/// The window of the Knowledge Map.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.knowledge.open {
-        return;
+/// The window of the Knowledge Map; `true` when the person closed it.
+fn window(
+    me: &mut KnowledgeState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    let current: Option<PathBuf> = match (&wb.knowledge.root, wb.active_document()) {
-        (Some(root), Some(doc)) => doc
-            .path
-            .as_ref()
-            .and_then(|p| p.strip_prefix(root).ok())
-            .map(Path::to_path_buf),
+    let current: Option<PathBuf> = match (&me.root, host.active_path()) {
+        (Some(root), Some(path)) => path.strip_prefix(root).ok().map(Path::to_path_buf),
         _ => None,
     };
     let mut goto: Option<PathBuf> = None;
     let mut pick: Option<Option<usize>> = None;
-    let subtitle = match &wb.knowledge.data {
+    let subtitle = match &me.data {
         Some(d) if d.in_git => fill(t.km_summary, &[&d.people.len(), &d.files.len()]),
         _ => String::new(),
     };
-    let state = &wb.knowledge;
+    let state = &*me;
     let header = modal::show(
         ctx,
         "vyron-knowledge",
         t,
         colors,
-        (crate::icons::PEOPLE, t.km_title, &subtitle),
+        (vyron_panel::icons::PEOPLE, t.km_title, &subtitle),
         (1180.0, 720.0),
         Some(t.pw_refresh),
         |ui| {
@@ -198,7 +213,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(4.0);
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -236,22 +251,23 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if let Some(p) = pick {
-        wb.knowledge.selected = p;
+        me.selected = p;
     }
     if header.refresh {
-        wb.read_knowledge();
+        me.read(host);
     }
     if let Some(rel) = goto {
-        let root = wb.knowledge.root.clone().unwrap_or_default();
-        wb.knowledge.open = false;
-        wb.open_path(root.join(rel));
+        let root = me.root.clone().unwrap_or_default();
+        me.open = false;
+        host.open_path(root.join(rel));
     } else if header.close {
-        wb.knowledge.open = false;
-        if let Some((_, cancel)) = wb.knowledge.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        return true;
     }
+    false
 }
 
 /// A figure and what it is.
@@ -349,7 +365,7 @@ fn tiles(ui: &mut Ui, data: &Knowledge, reading: bool, t: &Strings, colors: &Pal
             colors,
         );
         if reading {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         }
     });
 }
@@ -438,7 +454,7 @@ fn map(
             .on_hover_ui_at_pointer(|ui| {
                 ui.label(RichText::new(f.file.display().to_string()).strong());
                 let when = if f.last > 0 {
-                    crate::git::ago(t, data.now - f.last)
+                    vyron_panel::ago(t, data.now - f.last)
                 } else {
                     "—".to_owned()
                 };
@@ -536,7 +552,7 @@ fn people(
     ui.add_space(4.0);
     for (i, person) in data.people.iter().enumerate().take(COLOURED) {
         let on = selected == Some(i);
-        let when = crate::git::ago(t, data.now - person.last);
+        let when = vyron_panel::ago(t, data.now - person.last);
         let row = Frame::new()
             .fill(if on {
                 mix(colors.surface, person_colour(i, colors), 0.22)
@@ -699,7 +715,7 @@ mod tests {
     #[test]
     fn people_get_colours_apart() {
         let themes = vyron_settings::ThemeSet::built_in();
-        let colors = crate::look::Palette::of(&themes.all()[0]);
+        let colors = vyron_panel::look::Palette::of(&themes.all()[0]);
         let hues: Vec<Color32> = (0..COLOURED).map(|p| person_colour(p, &colors)).collect();
         for (i, a) in hues.iter().enumerate() {
             for b in &hues[i + 1..] {

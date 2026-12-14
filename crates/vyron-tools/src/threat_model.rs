@@ -5,11 +5,7 @@
 //! and its defence; the model is saved as `THREAT_MODEL.md`, a checklist
 //! for the team.
 
-use crate::ai_job::AiJob;
-use crate::ai_tools::{answer, primary, severity_colour, writing};
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
+use crate::severity_colour;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,8 +16,15 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::assist::Severity;
 use vyron_insight::threat::{self, Brief, Stride, Threat};
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::ai_job::writing;
+use vyron_panel::chrome::primary;
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
-/// The Threat Model window.
+/// The Threat Model window; `true` when the person closed it.
 #[derive(Default)]
 pub struct ThreatModelState {
     /// Whether it is open.
@@ -61,35 +64,35 @@ pub fn family(s: Stride, t: &Strings) -> (&'static str, &'static str) {
     }
 }
 
-impl Workbench {
+impl ThreatModelState {
     /// Opens Threat Model.
-    pub(crate) fn show_threat_model(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let t = self.strings();
+    fn show_threat_model(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        let t = host.strings();
         let Some(root) = root else {
-            self.say(Level::Info, t.tm_no_folder.to_owned());
+            host.say(Level::Info, t.tm_no_folder.to_owned());
             return;
         };
-        if Some(&root) != self.threat_model.root.as_ref() {
-            self.threat_model = ThreatModelState::default();
+        if Some(&root) != self.root.as_ref() {
+            *self = ThreatModelState::default();
         }
-        self.threat_model.root = Some(root);
-        self.threat_model.open = true;
+        self.root = Some(root);
+        self.open = true;
     }
 
     /// Reads the project, then asks the model.
-    fn build_threat_model(&mut self) {
-        if let Some((_, cancel)) = self.threat_model.job.take() {
+    fn build_threat_model(&mut self, host: &mut dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.threat_model.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-threat-model".into())
             .spawn(move || {
@@ -99,32 +102,31 @@ impl Workbench {
                 }
             })
             .ok();
-        self.threat_model.job = Some((rx, cancel));
-        self.threat_model.ai = None;
-        self.threat_model.threats.clear();
-        self.threat_model.read = false;
+        self.job = Some((rx, cancel));
+        self.ai = None;
+        self.threats.clear();
+        self.read = false;
     }
 
     /// Takes the brief (and sends it), and what the model answers.
-    pub(crate) fn threat_model_poll(&mut self) {
-        if let Some((rx, _)) = &self.threat_model.job
+    fn threat_model_poll(&mut self, host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(brief) = rx.try_recv()
         {
-            self.threat_model.job = None;
-            let t = self.strings();
+            self.job = None;
+            let t = host.strings();
             let name = self
-                .threat_model
                 .root
                 .as_ref()
                 .and_then(|r| r.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
             let question = fill(t.tm_question, &[&name, &brief.text]);
-            self.threat_model.brief = Some(brief);
-            let job = self.ask_ai(t.tm_ai_system, question);
-            self.threat_model.ai = Some(job);
+            self.brief = Some(brief);
+            let job = host.ask_ai(t.tm_ai_system, question);
+            self.ai = Some(job);
         }
-        let m = &mut self.threat_model;
+        let m = &mut *self;
         if let Some(job) = &mut m.ai {
             job.poll();
             if job.done && !m.read {
@@ -135,9 +137,9 @@ impl Workbench {
     }
 
     /// Writes `THREAT_MODEL.md` at the root of the project, and opens it.
-    fn save_threat_model(&mut self) {
-        let t = self.strings();
-        let Some(root) = self.threat_model.root.clone() else {
+    fn save_threat_model(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let Some(root) = self.root.clone() else {
             return;
         };
         let name = root
@@ -152,8 +154,8 @@ impl Workbench {
             .unwrap_or(jiff::Timestamp::UNIX_EPOCH)
             .to_zoned_datetime(jiff::tz::TimeZone::system());
         let date = format!("{:04}-{:02}-{:02}", z.year(), z.month(), z.day());
-        let mut text = threat::markdown(&name, &self.threat_model.threats, &date);
-        if let Some(job) = &self.threat_model.ai {
+        let mut text = threat::markdown(&name, &self.threats, &date);
+        if let Some(job) = &self.ai {
             text.push_str("\n---\n\n");
             text.push_str(&job.answer);
             text.push('\n');
@@ -161,12 +163,36 @@ impl Workbench {
         let path = root.join("THREAT_MODEL.md");
         match std::fs::write(&path, text) {
             Ok(()) => {
-                self.say(Level::Info, fill(t.tm_saved, &[&path.display()]));
-                self.threat_model.open = false;
-                self.open_at(path, 0, 0);
+                host.say(Level::Info, fill(t.tm_saved, &[&path.display()]));
+                self.open = false;
+                host.open_file(path, 0, 0);
             }
-            Err(e) => self.say(Level::Error, fill(t.tm_save_failed, &[&e])),
+            Err(e) => host.say(Level::Error, fill(t.tm_save_failed, &[&e])),
         }
+    }
+}
+
+impl Tool for ThreatModelState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_threat_model(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.threat_model_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -177,23 +203,31 @@ struct Asked {
     open: Option<(PathBuf, usize)>,
 }
 
-/// The Threat Model window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.threat_model.open {
-        return;
+/// The Threat Model window; `true` when the person closed it.
+fn window(
+    me: &mut ThreatModelState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
+    let answer = host.answer_view();
     let mut asked = Asked::default();
-    let subtitle = match &wb.threat_model.brief {
+    let subtitle = match &me.brief {
         Some(b) => fill(t.tm_summary, &[&b.files, &b.routes.len(), &b.sensitive]),
         None => String::new(),
     };
-    let m = &mut wb.threat_model;
+    let m = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-threat-model",
         t,
         colors,
-        (crate::icons::SHIELD, t.tm_title, &subtitle),
+        (vyron_panel::icons::SHIELD, t.tm_title, &subtitle),
         (1100.0, 820.0),
         None,
         |ui| {
@@ -208,20 +242,24 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 if primary(
                     ui,
                     !busy,
-                    format!("{}  {}", crate::icons::SPARKLE, t.tm_build),
+                    format!("{}  {}", vyron_panel::icons::SPARKLE, t.tm_build),
                     colors,
                 ) {
                     asked.build = true;
                 }
                 if m.reading() {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.tm_reading).color(colors.text_muted));
                 }
                 if !m.threats.is_empty()
                     && ui
                         .add_enabled(
                             !busy,
-                            egui::Button::new(format!("{}  {}", crate::icons::SAVE, t.tm_save)),
+                            egui::Button::new(format!(
+                                "{}  {}",
+                                vyron_panel::icons::SAVE,
+                                t.tm_save
+                            )),
                         )
                         .clicked()
                 {
@@ -277,26 +315,27 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if asked.build {
-        wb.build_threat_model();
+        me.build_threat_model(host);
     }
     if asked.save {
-        wb.save_threat_model();
-        return;
+        me.save_threat_model(host);
+        return false;
     }
     if let Some((path, line)) = asked.open
-        && let Some(root) = wb.threat_model.root.clone()
+        && let Some(root) = me.root.clone()
     {
-        wb.threat_model.open = false;
-        wb.open_at(root.join(path), line.saturating_sub(1), 0);
-        return;
+        me.open = false;
+        host.open_file(root.join(path), line.saturating_sub(1), 0);
+        return false;
     }
     if header.close {
-        if let Some((_, cancel)) = wb.threat_model.job.take() {
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.threat_model.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
+    closed
 }
 
 /// The six families: how many threats each, the gravest colour; a click
@@ -370,7 +409,7 @@ fn row(ui: &mut Ui, th: &Threat, t: &Strings, colors: &Palette) -> Option<(PathB
             });
             if !th.defence.is_empty() {
                 ui.horizontal_top(|ui| {
-                    ui.label(RichText::new(crate::icons::SHIELD).color(colors.success));
+                    ui.label(RichText::new(vyron_panel::icons::SHIELD).color(colors.success));
                     ui.add(
                         egui::Label::new(
                             RichText::new(&th.defence)

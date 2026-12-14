@@ -123,6 +123,13 @@ pub fn switch(ui: &mut Ui, on: &mut bool, colors: &Palette) -> Response {
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A main button.
+pub fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bool {
+    let b =
+        egui::Button::new(egui::RichText::new(text).color(colors.accent_text)).fill(colors.accent);
+    ui.add_enabled(enabled, b).clicked()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

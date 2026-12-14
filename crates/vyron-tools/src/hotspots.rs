@@ -1,9 +1,6 @@
 //! Hotspots: the project as a map, each file of code as big as its lines
 //! and as hot as the commits that changed it (`vyron-insight`).
 
-use crate::look::{Palette, mix};
-use crate::modal;
-use crate::workbench::Workbench;
 use egui::{Color32, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,6 +9,10 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::hotspots::{FileHeat, Hotspots};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal;
+use vyron_panel::tool::Tool;
 
 /// The Hotspots window.
 pub struct HotspotsState {
@@ -45,31 +46,20 @@ impl HotspotsState {
     }
 }
 
-impl Workbench {
-    /// Opens Hotspots and reads the project.
-    pub(crate) fn show_hotspots(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.hotspots.root {
-            self.hotspots.data = None;
-        }
-        self.hotspots.root = root;
-        self.hotspots.open = true;
-        self.read_hotspots();
-    }
-
-    fn read_hotspots(&mut self) {
-        if let Some((_, cancel)) = self.hotspots.job.take() {
+impl HotspotsState {
+    fn read(&mut self, host: &dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.hotspots.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
-        let days = self.hotspots.days;
+        let exclude = host.exclude();
+        let days = self.days;
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-hotspots".into())
             .spawn(move || {
@@ -80,17 +70,44 @@ impl Workbench {
                 }
             })
             .ok();
-        self.hotspots.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
+    }
+}
+
+impl Tool for HotspotsState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Opens Hotspots and reads the project.
+    fn show(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
+        }
+        self.root = root;
+        self.open = true;
+        self.read(host);
     }
 
     /// Takes what the reading found.
-    pub(crate) fn hotspots_poll(&mut self) {
-        if let Some((rx, _)) = &self.hotspots.job
+    fn poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.hotspots.job = None;
-            self.hotspots.data = Some(data);
+            self.job = None;
+            self.data = Some(data);
         }
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -169,14 +186,20 @@ fn heat(commits: usize, most: usize, colors: &Palette) -> Color32 {
     }
 }
 
-/// The window of Hotspots.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.hotspots.open {
-        return;
+/// The window of Hotspots; `true` when the person closed it.
+fn window(
+    me: &mut HotspotsState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
     let mut goto: Option<PathBuf> = None;
     let mut period: Option<u32> = None;
-    let subtitle = match &wb.hotspots.data {
+    let subtitle = match &me.data {
         Some(d) => fill(
             t.hs_summary,
             &[
@@ -186,13 +209,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         ),
         None => String::new(),
     };
-    let state = &wb.hotspots;
+    let state = &*me;
     let header = modal::show(
         ctx,
         "vyron-hotspots",
         t,
         colors,
-        (crate::icons::FLAME, t.hs_title, &subtitle),
+        (vyron_panel::icons::FLAME, t.hs_title, &subtitle),
         (1100.0, 680.0),
         Some(t.dg_reload),
         |ui| {
@@ -213,7 +236,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if state.reading() {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
                 ui.label(RichText::new(t.hs_help).size(11.5).color(colors.text_muted));
             });
@@ -239,23 +262,24 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if let Some(days) = period {
-        wb.hotspots.days = days;
-        wb.read_hotspots();
+        me.days = days;
+        me.read(host);
     }
     if header.refresh {
-        wb.read_hotspots();
+        me.read(host);
     }
     if let Some(rel) = goto {
-        let root = wb.hotspots.root.clone().unwrap_or_default();
-        wb.hotspots.open = false;
-        wb.open_path(root.join(rel));
+        let root = me.root.clone().unwrap_or_default();
+        me.open = false;
+        host.open_path(root.join(rel));
     } else if header.close {
-        wb.hotspots.open = false;
-        if let Some((_, cancel)) = wb.hotspots.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        return true;
     }
+    false
 }
 
 /// The folder of a file, `depth` levels down at most; `/` for the root.

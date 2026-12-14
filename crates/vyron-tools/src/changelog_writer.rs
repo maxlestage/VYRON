@@ -1,9 +1,6 @@
 //! Changelog Writer: the notes of the next release written from the
 //! commits since the last tag (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -11,6 +8,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::changelog::{Bump, Entry, Options, Section, Web};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// What was read from Git.
 #[derive(Debug, Clone, Default)]
@@ -123,25 +124,25 @@ pub fn load(root: &std::path::Path, since: Option<Option<String>>) -> Loaded {
     }
 }
 
-impl Workbench {
+impl ChangelogState {
     /// Opens Changelog Writer and reads Git.
-    pub(crate) fn show_changelog_writer(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.changelog.root {
-            self.changelog.data = None;
+    fn show_changelog_writer(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
         }
-        self.changelog.root = root;
-        self.changelog.open = true;
-        let since = self.changelog.data.as_ref().map(|d| d.since.clone());
-        self.read_changelog(since);
+        self.root = root;
+        self.open = true;
+        let since = self.data.as_ref().map(|d| d.since.clone());
+        self.read_changelog(host, since);
     }
 
-    fn read_changelog(&mut self, since: Option<Option<String>>) {
-        let Some(root) = self.changelog.root.clone() else {
+    fn read_changelog(&mut self, host: &mut dyn Host, since: Option<Option<String>>) {
+        let Some(root) = self.root.clone() else {
             return;
         };
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-changelog".into())
             .spawn(move || {
@@ -151,92 +152,120 @@ impl Workbench {
                 }
             })
             .ok();
-        self.changelog.job = Some(rx);
+        self.job = Some(rx);
     }
 
     /// Takes what was read.
-    pub(crate) fn changelog_poll(&mut self) {
-        if let Some(rx) = &self.changelog.job
+    fn changelog_poll(&mut self, _host: &mut dyn Host) {
+        if let Some(rx) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.changelog.job = None;
-            self.changelog.version =
+            self.job = None;
+            self.version =
                 vyron_insight::changelog::next_version(data.since.as_deref(), &data.entries);
-            self.changelog.data = Some(data);
+            self.data = Some(data);
         }
     }
 
     /// Puts the release on top of CHANGELOG.md.
-    fn write_changelog(&mut self) {
-        let Some(root) = self.changelog.root.clone() else {
+    fn write_changelog(&mut self, host: &mut dyn Host) {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let t = self.strings();
+        let t = host.strings();
         let path = root.join("CHANGELOG.md");
         let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        let unsaved = self
-            .docs
-            .iter()
-            .any(|d| d.path.as_deref() == Some(real.as_path()) && d.buffer.is_dirty());
-        if unsaved {
-            self.say(Level::Warn, fill(t.ug_unsaved, &[&"CHANGELOG.md"]));
+        if host.is_unsaved(&real) {
+            host.say(Level::Warn, fill(t.ug_unsaved, &[&"CHANGELOG.md"]));
             return;
         }
         let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let new = vyron_insight::changelog::insert(&old, &self.changelog.markdown(t));
+        let new = vyron_insight::changelog::insert(&old, &self.markdown(t));
         match std::fs::write(&path, new) {
             Ok(()) => {
-                self.reload_from_disk(&real);
-                let version = self.changelog.version.clone();
-                self.say(Level::Info, fill(t.cw_written, &[&version]));
+                host.reload_from_disk(&real);
+                let version = self.version.clone();
+                host.say(Level::Info, fill(t.cw_written, &[&version]));
             }
-            Err(e) => self.say(Level::Error, e.to_string()),
+            Err(e) => host.say(Level::Error, e.to_string()),
         }
     }
 
-    fn act_on_changelog(&mut self, asked: Asked) {
+    fn act_on_changelog(&mut self, host: &mut dyn Host, asked: Asked) {
         if let Some(since) = asked.since {
-            self.read_changelog(Some(since));
+            self.read_changelog(host, Some(since));
         }
         if asked.copy {
-            let text = self.changelog.markdown(self.strings());
-            if let Some(ctx) = self.repaint.get() {
+            let text = self.markdown(host.strings());
+            if let Some(ctx) = host.repaint().get() {
                 ctx.copy_text(text);
             }
-            let t = self.strings();
-            self.say(Level::Info, t.cw_copied.to_owned());
+            let t = host.strings();
+            host.say(Level::Info, t.cw_copied.to_owned());
         }
         if asked.write {
-            self.write_changelog();
+            self.write_changelog(host);
         }
     }
 }
 
-/// The window of Changelog Writer.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.changelog.open {
-        return;
+impl Tool for ChangelogState {
+    fn is_open(&self) -> bool {
+        self.open
     }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_changelog_writer(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.changelog_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
+    }
+}
+
+/// The window of Changelog Writer; `true` when the person closed it.
+fn window(
+    me: &mut ChangelogState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
+    }
+    let mut closed = false;
+    let code_view = host.code_view();
     let mut asked = Asked::default();
-    let subtitle = match &wb.changelog.data {
+    let subtitle = match &me.data {
         Some(d) if d.git => fill(
             t.cw_summary,
             &[
                 &d.entries.len(),
                 &d.since.as_deref().unwrap_or(t.cw_beginning),
-                &wb.changelog.version,
+                &me.version,
             ],
         ),
         _ => String::new(),
     };
-    let preview = wb.changelog.markdown(t);
-    let state = &mut wb.changelog;
+    let preview = me.markdown(t);
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-changelog-writer",
         t,
         colors,
-        (crate::icons::TAG, t.cw_title, &subtitle),
+        (vyron_panel::icons::TAG, t.cw_title, &subtitle),
         (1180.0, 760.0),
         Some(t.pw_refresh),
         |ui| {
@@ -253,7 +282,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let reading = state.reading();
             let Some(data) = &mut state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -298,13 +327,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui
-                                .button(format!("{}  {}", crate::icons::SAVE, t.cw_write))
+                                .button(format!("{}  {}", vyron_panel::icons::SAVE, t.cw_write))
                                 .clicked()
                             {
                                 asked.write = true;
                             }
                             if ui
-                                .button(format!("{}  {}", crate::icons::COPY, t.cw_copy))
+                                .button(format!("{}  {}", vyron_panel::icons::COPY, t.cw_copy))
                                 .clicked()
                             {
                                 asked.copy = true;
@@ -320,7 +349,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                                 .id_salt("vyron-changelog-preview")
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    let job = crate::markdown::code_job(
+                                    let job = code_view(
                                         &preview,
                                         Some(vyron_core::Language::Markdown),
                                         12.5,
@@ -334,14 +363,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        let since = wb.changelog.data.as_ref().map(|d| d.since.clone());
-        wb.read_changelog(since);
+        let since = me.data.as_ref().map(|d| d.since.clone());
+        me.read_changelog(host, since);
     }
     if header.close {
-        wb.changelog.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
-    wb.act_on_changelog(asked);
+    me.act_on_changelog(host, asked);
+    closed
 }
 
 /// Since which tag, which version, what the Markdown holds.
@@ -404,7 +434,7 @@ fn settings(
         };
         chip(ui, why, colour, colors);
         if reading {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.checkbox(&mut options.authors, t.cw_authors);

@@ -4,11 +4,6 @@
 //! to revoke each one with its service; the plan to clean the history is
 //! one copy away.
 
-use crate::ai_job::AiJob;
-use crate::ai_tools::{answer, primary, writing};
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -18,11 +13,18 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::secret_history::{self, Leak, Report};
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::ai_job::writing;
+use vyron_panel::chrome::primary;
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// What a reading of the history gives.
 type Reading = Result<Report, String>;
 
-/// The Secret History window.
+/// The Secret History window; `true` when the person closed it.
 #[derive(Default)]
 pub struct SecretHistoryState {
     /// Whether it is open.
@@ -59,11 +61,11 @@ pub fn question(report: &Report, t: &Strings) -> String {
     for l in &report.leaks {
         q.push_str(&format!(
             "- {} — {}:{} — commit {} ({}) — {}\n",
-            crate::radar::secret_name(&l.secret, t),
+            crate::secret_name(&l.secret, t),
             l.secret.file.display(),
             l.secret.line + 1,
             l.short(),
-            crate::git::ago(t, now() - l.time),
+            vyron_panel::ago(t, now() - l.time),
             if l.still_there {
                 t.sh_still_there
             } else {
@@ -74,41 +76,39 @@ pub fn question(report: &Report, t: &Strings) -> String {
     q
 }
 
-impl Workbench {
+impl SecretHistoryState {
     /// Opens Secret History and reads the history of the project.
-    pub(crate) fn show_secret_history(&mut self) {
-        let root = self
-            .tree
-            .as_ref()
-            .map(|t| t.root().to_path_buf())
+    fn show_secret_history(&mut self, host: &mut dyn Host) {
+        let root = host
+            .root()
             .and_then(|r| vyron_git::Repo::discover(&r).map(|g| g.root().to_path_buf()));
-        let t = self.strings();
+        let t = host.strings();
         let Some(root) = root else {
-            self.say(Level::Info, t.ax_no_repo.to_owned());
+            host.say(Level::Info, t.ax_no_repo.to_owned());
             return;
         };
-        if Some(&root) != self.secret_history.root.as_ref() {
-            self.secret_history.data = None;
-            self.secret_history.ai = None;
+        if Some(&root) != self.root.as_ref() {
+            self.data = None;
+            self.ai = None;
         }
-        self.secret_history.root = Some(root);
-        self.secret_history.open = true;
-        if self.secret_history.data.is_none() {
-            self.read_secret_history();
+        self.root = Some(root);
+        self.open = true;
+        if self.data.is_none() {
+            self.read_secret_history(host);
         }
     }
 
-    fn read_secret_history(&mut self) {
-        if let Some((_, cancel)) = self.secret_history.job.take() {
+    fn read_secret_history(&mut self, host: &mut dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.secret_history.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-secret-history".into())
             .spawn(move || {
@@ -118,31 +118,55 @@ impl Workbench {
                 }
             })
             .ok();
-        self.secret_history.job = Some((rx, cancel));
-        self.secret_history.ai = None;
+        self.job = Some((rx, cancel));
+        self.ai = None;
     }
 
     /// Takes what the reading found, and what the model answers.
-    pub(crate) fn secret_history_poll(&mut self) {
-        if let Some((rx, _)) = &self.secret_history.job
+    fn secret_history_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.secret_history.job = None;
-            self.secret_history.data = Some(data);
+            self.job = None;
+            self.data = Some(data);
         }
-        if let Some(job) = &mut self.secret_history.ai {
+        if let Some(job) = &mut self.ai {
             job.poll();
         }
     }
 
-    fn ask_secret_history_ai(&mut self) {
-        let t = self.strings();
-        let Some(Ok(report)) = &self.secret_history.data else {
+    fn ask_secret_history_ai(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let Some(Ok(report)) = &self.data else {
             return;
         };
         let q = question(report, t);
-        let job = self.ask_ai(t.sh_ai_system, q);
-        self.secret_history.ai = Some(job);
+        let job = host.ask_ai(t.sh_ai_system, q);
+        self.ai = Some(job);
+    }
+}
+
+impl Tool for SecretHistoryState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_secret_history(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.secret_history_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -154,23 +178,31 @@ struct Asked {
     open: Option<(PathBuf, usize)>,
 }
 
-/// The Secret History window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.secret_history.open {
-        return;
+/// The Secret History window; `true` when the person closed it.
+fn window(
+    me: &mut SecretHistoryState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
+    let answer = host.answer_view();
     let mut asked = Asked::default();
-    let subtitle = match &wb.secret_history.data {
+    let subtitle = match &me.data {
         Some(Ok(r)) => fill(t.sh_summary, &[&r.leaks.len(), &r.commits]),
         _ => String::new(),
     };
-    let state = &mut wb.secret_history;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-secret-history",
         t,
         colors,
-        (crate::icons::KEY, t.sh_title, &subtitle),
+        (vyron_panel::icons::KEY, t.sh_title, &subtitle),
         (1040.0, 780.0),
         Some(t.sh_read),
         |ui| {
@@ -182,7 +214,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if state.reading() {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.sh_reading).color(colors.text_muted));
                 });
                 return;
@@ -216,7 +248,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 ui.checkbox(&mut state.only_history, t.sh_only_history_filter);
                 ui.add_space(12.0);
                 if ui
-                    .button(format!("{}  {}", crate::icons::COPY, t.sh_copy_plan))
+                    .button(format!("{}  {}", vyron_panel::icons::COPY, t.sh_copy_plan))
                     .on_hover_text(t.sh_copy_plan_help)
                     .clicked()
                 {
@@ -225,7 +257,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 if primary(
                     ui,
                     !writing(state.ai.as_ref()),
-                    format!("{}  {}", crate::icons::SPARKLE, t.sh_ai),
+                    format!("{}  {}", vyron_panel::icons::SPARKLE, t.sh_ai),
                     colors,
                 ) {
                     asked.ai = true;
@@ -253,26 +285,27 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if asked.read || header.refresh {
-        wb.read_secret_history();
+        me.read_secret_history(host);
     }
     if asked.ai {
-        wb.ask_secret_history_ai();
+        me.ask_secret_history_ai(host);
     }
     if let Some(c) = asked.copy {
         ctx.copy_text(c);
-        wb.say(Level::Info, t.gm_copied.to_owned());
+        host.say(Level::Info, t.gm_copied.to_owned());
     }
     if let Some((path, line)) = asked.open
-        && let Some(root) = wb.secret_history.root.clone()
+        && let Some(root) = me.root.clone()
     {
-        wb.secret_history.open = false;
-        wb.open_at(root.join(path), line, 0);
-        return;
+        me.open = false;
+        host.open_file(root.join(path), line, 0);
+        return false;
     }
     if header.close {
-        wb.secret_history.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
+    closed
 }
 
 fn tiles(ui: &mut Ui, r: &Report, t: &Strings, colors: &Palette) {
@@ -328,7 +361,7 @@ fn row(ui: &mut Ui, l: &Leak, t: &Strings, colors: &Palette) -> Option<(PathBuf,
                     colors,
                 );
                 ui.label(
-                    RichText::new(crate::radar::secret_name(&l.secret, t))
+                    RichText::new(crate::secret_name(&l.secret, t))
                         .strong()
                         .color(colors.text),
                 );
@@ -354,7 +387,7 @@ fn row(ui: &mut Ui, l: &Leak, t: &Strings, colors: &Palette) -> Option<(PathBuf,
                         &[
                             &l.short(),
                             &l.author,
-                            &crate::git::ago(t, now() - l.time),
+                            &vyron_panel::ago(t, now() - l.time),
                             &l.summary,
                         ],
                     ))

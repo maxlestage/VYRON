@@ -1760,20 +1760,20 @@ impl Workbench {
         self.observatory_poll();
         self.build_flow_poll();
         self.workspaces_poll();
-        self.knowledge_poll();
+        self.poll_tool(|w| &mut w.knowledge);
         self.log_lens_poll();
         self.data_viewer_poll();
-        self.env_inspector_poll();
+        self.poll_tool(|w| &mut w.env_inspector);
         self.work_journal_poll();
         self.journal_tick();
         self.playground_poll();
-        self.unicode_guard_poll();
+        self.poll_tool(|w| &mut w.unicode_guard);
         self.test_radar_poll();
-        self.color_studio_poll();
-        self.changelog_poll();
-        self.repo_weight_poll();
+        self.poll_tool(|w| &mut w.color_studio);
+        self.poll_tool(|w| &mut w.changelog);
+        self.poll_tool(|w| &mut w.repo_weight);
         self.git_history_poll();
-        self.port_monitor_poll();
+        self.poll_tool(|w| &mut w.port_monitor);
         let mut database = std::mem::take(&mut self.database);
         database.poll(self);
         self.database = database;
@@ -1784,8 +1784,8 @@ impl Workbench {
         self.security_toolkit_poll();
         self.spell_sync();
         self.model_studio.poll();
-        self.secret_history_poll();
-        self.threat_model_poll();
+        self.poll_tool(|w| &mut w.secret_history);
+        self.poll_tool(|w| &mut w.threat_model);
         self.game_studio.poll();
         self.ai_tools_poll();
         self.read_only_poll();
@@ -2456,7 +2456,7 @@ impl Workbench {
             CommandId::ShowDependencies => self.show_dependencies(),
             CommandId::ExportSbom => self.export_sbom(),
             CommandId::ShowRadar => self.show_radar(),
-            CommandId::ShowHotspots => self.show_hotspots(),
+            CommandId::ShowHotspots => self.show_tool(|w| &mut w.hotspots),
             CommandId::ShowGraph => self.show_graph(),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
@@ -2467,24 +2467,24 @@ impl Workbench {
             CommandId::ShowObservatory => self.show_observatory(),
             CommandId::ShowBuildFlow => self.show_build_flow(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
-            CommandId::ShowKnowledgeMap => self.show_knowledge(),
+            CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.knowledge),
             CommandId::ShowLogLens => self.show_log_lens(),
             CommandId::ShowDataViewer => self.show_data_viewer(),
-            CommandId::ShowEnvInspector => self.show_env_inspector(),
+            CommandId::ShowEnvInspector => self.show_tool(|w| &mut w.env_inspector),
             CommandId::ShowWorkJournal => self.show_work_journal(),
             CommandId::ShowCodePlayground => self.show_code_playground(),
-            CommandId::ShowUnicodeGuard => self.show_unicode_guard(),
+            CommandId::ShowUnicodeGuard => self.show_tool(|w| &mut w.unicode_guard),
             CommandId::ShowTestRadar => self.show_test_radar(),
-            CommandId::ShowColorStudio => self.show_color_studio(),
-            CommandId::ShowChangelogWriter => self.show_changelog_writer(),
-            CommandId::ShowRepoWeight => self.show_repo_weight(),
-            CommandId::ShowPortMonitor => self.show_port_monitor(),
+            CommandId::ShowColorStudio => self.show_tool(|w| &mut w.color_studio),
+            CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.changelog),
+            CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.repo_weight),
+            CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
             CommandId::ShowDatabaseStudio => self.show_database_studio(),
             CommandId::ShowSecurityScanner => self.show_security_scanner(),
             CommandId::ShowDecoder => self.show_decoder(),
             CommandId::ShowWebSecurity => self.show_web_security(),
-            CommandId::ShowSecretHistory => self.show_secret_history(),
-            CommandId::ShowThreatModel => self.show_threat_model(),
+            CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.secret_history),
+            CommandId::ShowThreatModel => self.show_tool(|w| &mut w.threat_model),
             CommandId::ShowGameStudio => self.show_game_studio(),
             CommandId::ShowSecurityLab => self.show_security_lab(),
             CommandId::ShowModelStudio => self.show_model_studio(),
@@ -3108,7 +3108,7 @@ impl Workbench {
         self.timeline_poll();
         self.guardian_poll();
         self.radar_poll();
-        self.hotspots_poll();
+        self.poll_tool(|w| &mut w.hotspots);
         self.graph_poll();
         self.memory_poll();
         self.pipeline_poll();

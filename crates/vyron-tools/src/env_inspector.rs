@@ -1,9 +1,6 @@
 //! Env Inspector: the `.env` files of the project side by side, checked
 //! against the variables its code reads (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +10,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::env::{Inspection, Problem, is_secret};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The Env Inspector window.
 #[derive(Default)]
@@ -46,31 +47,31 @@ struct Asked {
     goto: Option<(PathBuf, usize)>,
 }
 
-impl Workbench {
+impl EnvInspectorState {
     /// Opens the Env Inspector and reads the project.
-    pub(crate) fn show_env_inspector(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.env_inspector.root {
-            self.env_inspector.data = None;
-            self.env_inspector.selected = None;
+    fn show_env_inspector(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
+            self.selected = None;
         }
-        self.env_inspector.root = root;
-        self.env_inspector.open = true;
-        self.read_env();
+        self.root = root;
+        self.open = true;
+        self.read_env(host);
     }
 
-    fn read_env(&mut self) {
-        if let Some((_, cancel)) = self.env_inspector.job.take() {
+    fn read_env(&mut self, host: &mut dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.env_inspector.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-env".into())
             .spawn(move || {
@@ -81,34 +82,34 @@ impl Workbench {
                 }
             })
             .ok();
-        self.env_inspector.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found.
-    pub(crate) fn env_inspector_poll(&mut self) {
-        if let Some((rx, _)) = &self.env_inspector.job
+    fn env_inspector_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.env_inspector.job = None;
-            self.env_inspector.data = Some(data);
+            self.job = None;
+            self.data = Some(data);
         }
     }
 
     /// Writes a file of the project, says so, and reads the project again.
-    fn write_env_file(&mut self, rel: &Path, text: &str) {
-        let Some(root) = self.env_inspector.root.clone() else {
+    fn write_env_file(&mut self, host: &mut dyn Host, rel: &Path, text: &str) {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let t = self.strings();
+        let t = host.strings();
         match std::fs::write(root.join(rel), text) {
-            Ok(()) => self.say(Level::Info, fill(t.ei_written, &[&rel.display()])),
-            Err(e) => self.say(Level::Error, e.to_string()),
+            Ok(()) => host.say(Level::Info, fill(t.ei_written, &[&rel.display()])),
+            Err(e) => host.say(Level::Error, e.to_string()),
         }
-        self.read_env();
+        self.read_env(host);
     }
 
-    fn act_on_env(&mut self, asked: Asked) {
-        let Some(root) = self.env_inspector.root.clone() else {
+    fn act_on_env(&mut self, host: &mut dyn Host, asked: Asked) {
+        let Some(root) = self.root.clone() else {
             return;
         };
         if let Some(rel) = asked.ignore {
@@ -120,10 +121,10 @@ impl Workbench {
             text.push('/');
             text.push_str(&rel.to_string_lossy().replace('\\', "/"));
             text.push('\n');
-            self.write_env_file(Path::new(".gitignore"), &text);
+            self.write_env_file(host, Path::new(".gitignore"), &text);
         }
         if let Some(i) = asked.add_missing
-            && let Some(data) = &self.env_inspector.data
+            && let Some(data) = &self.data
             && let Some(file) = data.files.get(i)
         {
             let missing = data.missing(i);
@@ -142,18 +143,42 @@ impl Workbench {
             let rel = file.path.clone();
             let text = std::fs::read_to_string(root.join(&rel)).unwrap_or_default();
             let text = vyron_insight::env::with_keys(&text, &values);
-            self.write_env_file(&rel, &text);
+            self.write_env_file(host, &rel, &text);
         }
         if asked.create_example
-            && let Some(data) = &self.env_inspector.data
+            && let Some(data) = &self.data
         {
             let text = data.example_text();
-            self.write_env_file(Path::new(".env.example"), &text);
+            self.write_env_file(host, Path::new(".env.example"), &text);
         }
         if let Some((rel, line)) = asked.goto {
-            self.env_inspector.open = false;
-            self.open_at(root.join(rel), line, 0);
+            self.open = false;
+            host.open_file(root.join(rel), line, 0);
         }
+    }
+}
+
+impl Tool for EnvInspectorState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_env_inspector(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.env_inspector_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -177,23 +202,30 @@ pub fn shown_value(key: &str, value: &str, reveal: bool) -> String {
     }
 }
 
-/// The window of the Env Inspector.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.env_inspector.open {
-        return;
+/// The window of the Env Inspector; `true` when the person closed it.
+fn window(
+    me: &mut EnvInspectorState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let subtitle = match &wb.env_inspector.data {
+    let subtitle = match &me.data {
         Some(d) => fill(t.ei_summary, &[&d.files.len(), &d.keys().len()]),
         None => String::new(),
     };
-    let state = &mut wb.env_inspector;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-env-inspector",
         t,
         colors,
-        (crate::icons::VARIABLES, t.ei_title, &subtitle),
+        (vyron_panel::icons::VARIABLES, t.ei_title, &subtitle),
         (1180.0, 740.0),
         Some(t.pw_refresh),
         |ui| {
@@ -209,7 +241,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(4.0);
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -224,7 +256,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.horizontal(|ui| {
                 ui.checkbox(&mut state.reveal, t.ei_show_values);
                 if state.reading() {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
             });
             let avail = ui.available_size();
@@ -271,16 +303,17 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.read_env();
+        me.read_env(host);
     }
     if header.close && asked.goto.is_none() {
-        wb.env_inspector.open = false;
-        if let Some((_, cancel)) = wb.env_inspector.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        closed = true;
     }
-    wb.act_on_env(asked);
+    me.act_on_env(host, asked);
+    closed
 }
 
 /// A line of the findings: a dot of colour, what it says, maybe a button.

@@ -2,10 +2,11 @@
 
 use crate::ai_job::AiJob;
 use crate::look::Palette;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_filesystem::Exclude;
 
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
@@ -26,16 +27,27 @@ pub trait Host {
     fn answer_view(&self) -> AnswerView;
     /// How the window shows Markdown.
     fn markdown_view(&self) -> MarkdownView;
+    /// How the window colours code.
+    fn code_view(&self) -> CodeView;
     /// The folder of the project, when one is open.
     fn root(&self) -> Option<PathBuf>;
     /// The file of the document shown, if it has one.
     fn active_path(&self) -> Option<PathBuf>;
     /// The patterns of the files the settings leave out.
     fn excluded(&self) -> Vec<String>;
+    /// The same, ready to match paths.
+    fn exclude(&self) -> Arc<Exclude>;
     /// Opens a folder as the project.
     fn open_project(&mut self, folder: PathBuf);
     /// Opens a file at a line and column (counted from 0).
     fn open_file(&mut self, path: PathBuf, line: usize, column: usize);
+    /// Opens a file where its caret was, or a folder as the project.
+    fn open_path(&mut self, path: PathBuf);
+    /// Whether a file is open with changes not saved yet.
+    fn is_unsaved(&self, path: &Path) -> bool;
+    /// Reads again a file a tool changed on disk, if it is open and
+    /// holds no change of its own.
+    fn reload_from_disk(&mut self, path: &Path);
     /// Reads the folders of the explorer again.
     fn refresh_explorer(&mut self);
     /// Runs a command in a new tab of the terminal.
@@ -47,3 +59,6 @@ pub type AnswerView = fn(&mut egui::Ui, &AiJob, &'static Strings, &Palette);
 
 /// Draws Markdown.
 pub type MarkdownView = fn(&mut egui::Ui, &str, &'static Strings, &Palette);
+
+/// Colours code: its text, its language, the size of its letters.
+pub type CodeView = fn(&str, Option<Language>, f32, &Palette) -> egui::text::LayoutJob;

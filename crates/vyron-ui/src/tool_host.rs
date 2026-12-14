@@ -3,12 +3,14 @@
 
 use crate::look::Palette;
 use crate::workbench::Workbench;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_filesystem::Exclude;
 use vyron_panel::ai_job::AiJob;
-use vyron_panel::host::{AnswerView, Host, MarkdownView};
+use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
+use vyron_panel::tool::Tool;
 
 impl Host for Workbench {
     fn strings(&self) -> &'static Strings {
@@ -44,6 +46,10 @@ impl Host for Workbench {
         markdown
     }
 
+    fn code_view(&self) -> CodeView {
+        crate::markdown::code_job
+    }
+
     fn root(&self) -> Option<PathBuf> {
         self.tree.as_ref().map(|t| t.root().to_path_buf())
     }
@@ -56,12 +62,30 @@ impl Host for Workbench {
         self.settings.files.exclude.clone()
     }
 
+    fn exclude(&self) -> Arc<Exclude> {
+        self.exclude.clone()
+    }
+
     fn open_project(&mut self, folder: PathBuf) {
         Workbench::open_folder(self, folder);
     }
 
     fn open_file(&mut self, path: PathBuf, line: usize, column: usize) {
         self.open_at(path, line, column);
+    }
+
+    fn open_path(&mut self, path: PathBuf) {
+        Workbench::open_path(self, path);
+    }
+
+    fn is_unsaved(&self, path: &Path) -> bool {
+        self.docs
+            .iter()
+            .any(|d| d.path.as_deref() == Some(path) && d.buffer.is_dirty())
+    }
+
+    fn reload_from_disk(&mut self, path: &Path) {
+        Workbench::reload_from_disk(self, path);
     }
 
     fn refresh_explorer(&mut self) {
@@ -194,6 +218,42 @@ pub(crate) fn database_studio_window(
     let mut state = std::mem::take(&mut wb.database);
     let closed = crate::database_studio::window(&mut state, wb, ctx, t, colors);
     wb.database = state;
+    if closed {
+        wb.focus_editor = true;
+    }
+}
+
+impl Workbench {
+    /// Opens a tool of its own window.
+    pub(crate) fn show_tool<T: Tool>(&mut self, pick: fn(&mut Workbench) -> &mut T) {
+        // Its state is taken out while it works: the window is its host.
+        let mut state = std::mem::take(pick(self));
+        state.show(self);
+        *pick(self) = state;
+    }
+
+    /// Takes what the work of a tool found.
+    pub(crate) fn poll_tool<T: Tool>(&mut self, pick: fn(&mut Workbench) -> &mut T) {
+        let mut state = std::mem::take(pick(self));
+        state.poll(self);
+        *pick(self) = state;
+    }
+}
+
+/// The window of a tool, when it is open.
+pub(crate) fn tool_window<T: Tool>(
+    wb: &mut Workbench,
+    pick: fn(&mut Workbench) -> &mut T,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if !pick(wb).is_open() {
+        return;
+    }
+    let mut state = std::mem::take(pick(wb));
+    let closed = state.window(wb, ctx, t, colors);
+    *pick(wb) = state;
     if closed {
         wb.focus_editor = true;
     }

@@ -1,9 +1,6 @@
 //! Unicode Guard: the characters of the code that are not what they look
 //! like, found across the project and put right (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -14,6 +11,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::unicode::{Finding, Guard, Kind, Severity};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The Unicode Guard window.
 #[derive(Default)]
@@ -57,30 +58,30 @@ struct Asked {
     goto: Option<(PathBuf, usize, usize)>,
 }
 
-impl Workbench {
+impl UnicodeGuardState {
     /// Opens Unicode Guard and reads the project.
-    pub(crate) fn show_unicode_guard(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.unicode_guard.root {
-            self.unicode_guard.data = None;
+    fn show_unicode_guard(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
         }
-        self.unicode_guard.root = root;
-        self.unicode_guard.open = true;
-        self.read_unicode();
+        self.root = root;
+        self.open = true;
+        self.read_unicode(host);
     }
 
-    fn read_unicode(&mut self) {
-        if let Some((_, cancel)) = self.unicode_guard.job.take() {
+    fn read_unicode(&mut self, host: &mut dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.unicode_guard.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-unicode".into())
             .spawn(move || {
@@ -91,23 +92,23 @@ impl Workbench {
                 }
             })
             .ok();
-        self.unicode_guard.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found.
-    pub(crate) fn unicode_guard_poll(&mut self) {
-        if let Some((rx, _)) = &self.unicode_guard.job
+    fn unicode_guard_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.unicode_guard.job = None;
-            self.unicode_guard.data = Some(data);
+            self.job = None;
+            self.data = Some(data);
         }
     }
 
     /// Puts findings right on disk, file by file, leaving alone the files
     /// open with unsaved changes; then reads the project again.
-    fn fix_unicode(&mut self, which: &[usize]) {
-        let (Some(root), Some(data)) = (&self.unicode_guard.root, &self.unicode_guard.data) else {
+    fn fix_unicode(&mut self, host: &mut dyn Host, which: &[usize]) {
+        let (Some(root), Some(data)) = (&self.root, &self.data) else {
             return;
         };
         let root = root.clone();
@@ -120,17 +121,13 @@ impl Workbench {
                     .push((f.line, f.column));
             }
         }
-        let t = self.strings();
+        let t = host.strings();
         let (mut chars, mut files) = (0, 0);
         for (rel, places) in by_file {
             let path = root.join(&rel);
             let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-            let unsaved = self
-                .docs
-                .iter()
-                .any(|d| d.path.as_deref() == Some(real.as_path()) && d.buffer.is_dirty());
-            if unsaved {
-                self.say(Level::Warn, fill(t.ug_unsaved, &[&rel.display()]));
+            if host.is_unsaved(&real) {
+                host.say(Level::Warn, fill(t.ug_unsaved, &[&rel.display()]));
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&path) else {
@@ -141,15 +138,39 @@ impl Workbench {
                 Ok(()) => {
                     chars += places.len();
                     files += 1;
-                    self.reload_from_disk(&real);
+                    host.reload_from_disk(&real);
                 }
-                Err(e) => self.say(Level::Error, format!("{}: {e}", rel.display())),
+                Err(e) => host.say(Level::Error, format!("{}: {e}", rel.display())),
             }
         }
         if files > 0 {
-            self.say(Level::Info, fill(t.ug_fixed, &[&chars, &files]));
+            host.say(Level::Info, fill(t.ug_fixed, &[&chars, &files]));
         }
-        self.read_unicode();
+        self.read_unicode(host);
+    }
+}
+
+impl Tool for UnicodeGuardState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_unicode_guard(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.unicode_guard_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -182,26 +203,33 @@ pub fn remedy(kind: Kind, t: &Strings) -> String {
     }
 }
 
-/// The window of Unicode Guard.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.unicode_guard.open {
-        return;
+/// The window of Unicode Guard; `true` when the person closed it.
+fn window(
+    me: &mut UnicodeGuardState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let subtitle = match &wb.unicode_guard.data {
+    let subtitle = match &me.data {
         Some(d) => fill(
             t.ug_summary,
             &[&d.findings.len(), &d.files().len(), &d.files],
         ),
         None => String::new(),
     };
-    let state = &mut wb.unicode_guard;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-unicode-guard",
         t,
         colors,
-        (crate::icons::WHITESPACE, t.ug_title, &subtitle),
+        (vyron_panel::icons::WHITESPACE, t.ug_title, &subtitle),
         (1100.0, 740.0),
         Some(t.pw_refresh),
         |ui| {
@@ -218,7 +246,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let reading = state.reading();
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -248,7 +276,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if reading {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
@@ -267,24 +295,25 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.read_unicode();
+        me.read_unicode(host);
     }
     if header.close && asked.goto.is_none() {
-        wb.unicode_guard.open = false;
-        if let Some((_, cancel)) = wb.unicode_guard.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        closed = true;
     }
     if !asked.fix.is_empty() {
-        wb.fix_unicode(&asked.fix);
+        me.fix_unicode(host, &asked.fix);
     }
     if let Some((rel, line, column)) = asked.goto
-        && let Some(root) = wb.unicode_guard.root.clone()
+        && let Some(root) = me.root.clone()
     {
-        wb.unicode_guard.open = false;
-        wb.open_at(root.join(rel), line, column);
+        me.open = false;
+        host.open_file(root.join(rel), line, column);
     }
+    closed
 }
 
 /// A figure and what it is.
@@ -464,7 +493,7 @@ fn context(text: &str, colors: &Palette) -> egui::text::LayoutJob {
     let odd = egui::TextFormat {
         font_id: egui::FontId::monospace(12.0),
         color: colors.error,
-        background: crate::look::mix(colors.surface, colors.error, 0.2),
+        background: vyron_panel::look::mix(colors.surface, colors.error, 0.2),
         ..Default::default()
     };
     let mut rest = text.trim_start();

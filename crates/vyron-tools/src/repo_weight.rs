@@ -1,9 +1,6 @@
 //! Repo Weight: what makes the Git repository heavy, its whole history
 //! counted, and what to do about it (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,6 +11,10 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::observatory::bytes;
 use vyron_insight::repo_weight::{Advice, File, Share, Weight};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The tabs of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -110,32 +111,32 @@ struct Asked {
     open: Option<String>,
 }
 
-impl Workbench {
+impl RepoWeightState {
     /// Opens Repo Weight and reads the repository.
-    pub(crate) fn show_repo_weight(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.repo_weight.root {
-            self.repo_weight.data = None;
-            self.repo_weight.selected = None;
-            self.repo_weight.no_repo = false;
+    fn show_repo_weight(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
+            self.selected = None;
+            self.no_repo = false;
         }
-        self.repo_weight.root = root;
-        self.repo_weight.open = true;
-        self.read_weight(false);
+        self.root = root;
+        self.open = true;
+        self.read_weight(host, false);
     }
 
     /// Reads the repository again; packs it first when `gc`.
-    fn read_weight(&mut self, gc: bool) {
-        if let Some((_, cancel)) = self.repo_weight.job.take() {
+    fn read_weight(&mut self, host: &mut dyn Host, gc: bool) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.repo_weight.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-repo-weight".into())
             .spawn(move || {
@@ -157,64 +158,95 @@ impl Workbench {
                 }
             })
             .ok();
-        self.repo_weight.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found.
-    pub(crate) fn repo_weight_poll(&mut self) {
+    fn repo_weight_poll(&mut self, host: &mut dyn Host) {
         let mut done = Vec::new();
-        if let Some((rx, _)) = &self.repo_weight.job {
+        if let Some((rx, _)) = &self.job {
             while let Ok(r) = rx.try_recv() {
                 done.push(r);
             }
         }
-        let t = self.strings();
+        let t = host.strings();
         for r in done {
             match r {
                 Read::Packed(Err(e)) => {
-                    self.repo_weight.packing = None;
-                    self.say(Level::Error, format!("git gc: {e}"));
+                    self.packing = None;
+                    host.say(Level::Error, format!("git gc: {e}"));
                 }
                 Read::Packed(Ok(())) => {}
                 Read::NoRepo => {
-                    self.repo_weight.job = None;
-                    self.repo_weight.no_repo = true;
-                    self.repo_weight.data = None;
+                    self.job = None;
+                    self.no_repo = true;
+                    self.data = None;
                 }
                 Read::Weight(w) => {
-                    self.repo_weight.job = None;
-                    self.repo_weight.no_repo = false;
-                    if let Some(before) = self.repo_weight.packing.take() {
-                        self.say(
+                    self.job = None;
+                    self.no_repo = false;
+                    if let Some(before) = self.packing.take() {
+                        host.say(
                             Level::Info,
                             fill(t.rw_gc_done, &[&bytes(before), &bytes(w.git_dir)]),
                         );
                     }
-                    self.repo_weight.data = Some(*w);
+                    self.data = Some(*w);
                 }
             }
         }
     }
 }
 
-/// The window of Repo Weight.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.repo_weight.open {
-        return;
+impl Tool for RepoWeightState {
+    fn is_open(&self) -> bool {
+        self.open
     }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_repo_weight(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.repo_weight_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
+    }
+}
+
+/// The window of Repo Weight; `true` when the person closed it.
+fn window(
+    me: &mut RepoWeightState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
+    }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let subtitle = match &wb.repo_weight.data {
+    let subtitle = match &me.data {
         Some(d) => fill(t.rw_summary, &[&bytes(d.git_dir), &d.commits]),
         None => String::new(),
     };
-    let state = &mut wb.repo_weight;
+    let state = &mut *me;
     let reading = state.reading();
     let header = modal::show(
         ctx,
         "vyron-repo-weight",
         t,
         colors,
-        (crate::icons::DATABASE, t.rw_title, &subtitle),
+        (vyron_panel::icons::DATABASE, t.rw_title, &subtitle),
         (1100.0, 760.0),
         Some(t.pw_refresh),
         |ui| {
@@ -234,7 +266,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             }
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.rw_reading).color(colors.text_muted));
                 });
                 return;
@@ -257,7 +289,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if reading {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
             });
             ui.separator();
@@ -272,30 +304,31 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.read_weight(false);
+        me.read_weight(host, false);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(Level::Info, t.rw_copied.to_owned());
+        host.say(Level::Info, t.rw_copied.to_owned());
     }
     if asked.gc {
-        wb.repo_weight.packing = wb.repo_weight.data.as_ref().map(|d| d.git_dir);
-        wb.read_weight(true);
+        me.packing = me.data.as_ref().map(|d| d.git_dir);
+        me.read_weight(host, true);
     }
     if let Some(path) = asked.open
-        && let Some(root) = wb.repo_weight.data.as_ref().map(|d| d.root.clone())
+        && let Some(root) = me.data.as_ref().map(|d| d.root.clone())
     {
-        wb.repo_weight.open = false;
-        wb.open_at(root.join(path), 0, 0);
-        return;
+        me.open = false;
+        host.open_file(root.join(path), 0, 0);
+        return false;
     }
     if header.close {
-        wb.repo_weight.open = false;
-        if let Some((_, cancel)) = wb.repo_weight.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        closed = true;
     }
+    closed
 }
 
 /// A figure and what it is.
@@ -454,7 +487,7 @@ fn files_tab(
 /// One file: its path, its marks, its weight. True when clicked.
 fn file_row(ui: &mut Ui, f: &File, top: u64, picked: bool, t: &Strings, colors: &Palette) -> bool {
     let fill = if picked {
-        crate::look::mix(colors.surface, colors.accent, 0.18)
+        vyron_panel::look::mix(colors.surface, colors.accent, 0.18)
     } else {
         Color32::TRANSPARENT
     };
@@ -535,7 +568,7 @@ fn told(template: &str, e: &vyron_insight::repo_weight::Event, t: &Strings) -> S
     let now = jiff::Timestamp::now().as_second();
     fill(
         template,
-        &[&e.short, &e.author, &crate::git::ago(t, now - e.at)],
+        &[&e.short, &e.author, &vyron_panel::ago(t, now - e.at)],
     )
 }
 

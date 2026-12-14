@@ -13,7 +13,6 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::radar::{Kind, Marker, Radar};
-use vyron_insight::secrets::{Secret, What};
 
 /// Which list is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -310,18 +309,7 @@ fn notes(
         });
 }
 
-/// What a secret is, in the language of the interface.
-pub fn secret_name(s: &Secret, t: &Strings) -> String {
-    match s.what {
-        What::Key => fill(t.rd_key, &[&s.service]),
-        What::Token => fill(t.rd_token, &[&s.service]),
-        What::Webhook => fill(t.rd_webhook, &[&s.service]),
-        What::PrivateKey => t.rd_private_key.to_owned(),
-        What::PasswordInUrl => t.rd_password_url.to_owned(),
-        What::PasswordInClear => t.rd_password_clear.to_owned(),
-        What::Jwt => t.rd_jwt.to_owned(),
-    }
-}
+pub use vyron_tools::secret_name;
 
 fn secrets(
     ui: &mut Ui,

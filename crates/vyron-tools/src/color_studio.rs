@@ -2,9 +2,6 @@
 //! palette, their contrast, those that should be one, and those a CSS
 //! variable names (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -15,6 +12,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::colors::{Color, Grade, Studio, contrast, grade};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// Which part of the window shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -67,32 +68,32 @@ fn paint(c: Color) -> Color32 {
     Color32::from_rgba_unmultiplied(c.r, c.g, c.b, (c.a * 255.0).round() as u8)
 }
 
-impl Workbench {
+impl ColorStudioState {
     /// Opens Color Studio and reads the project.
-    pub(crate) fn show_color_studio(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.color_studio.root {
-            self.color_studio.data = None;
-            self.color_studio.selected = None;
-            self.color_studio.with = None;
+    fn show_color_studio(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.data = None;
+            self.selected = None;
+            self.with = None;
         }
-        self.color_studio.root = root;
-        self.color_studio.open = true;
-        self.read_colors();
+        self.root = root;
+        self.open = true;
+        self.read_colors(host);
     }
 
-    fn read_colors(&mut self) {
-        if let Some((_, cancel)) = self.color_studio.job.take() {
+    fn read_colors(&mut self, host: &mut dyn Host) {
+        if let Some((_, cancel)) = self.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        let Some(root) = self.color_studio.root.clone() else {
+        let Some(root) = self.root.clone() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-colors".into())
             .spawn(move || {
@@ -103,23 +104,23 @@ impl Workbench {
                 }
             })
             .ok();
-        self.color_studio.job = Some((rx, cancel));
+        self.job = Some((rx, cancel));
     }
 
     /// Takes what the reading found.
-    pub(crate) fn color_studio_poll(&mut self) {
-        if let Some((rx, _)) = &self.color_studio.job
+    fn color_studio_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.color_studio.job = None;
-            self.color_studio.data = Some(data);
+            self.job = None;
+            self.data = Some(data);
         }
     }
 
     /// Writes uses of colours anew, file by file, leaving alone the files
     /// open with unsaved changes; then reads the project again.
-    fn rewrite_colors(&mut self, edits: Vec<(usize, String)>) {
-        let (Some(root), Some(data)) = (&self.color_studio.root, &self.color_studio.data) else {
+    fn rewrite_colors(&mut self, host: &mut dyn Host, edits: Vec<(usize, String)>) {
+        let (Some(root), Some(data)) = (&self.root, &self.data) else {
             return;
         };
         let root = root.clone();
@@ -134,17 +135,13 @@ impl Workbench {
                 ));
             }
         }
-        let t = self.strings();
+        let t = host.strings();
         let (mut count, mut files) = (0, 0);
         for (rel, edits) in by_file {
             let path = root.join(&rel);
             let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-            let unsaved = self
-                .docs
-                .iter()
-                .any(|d| d.path.as_deref() == Some(real.as_path()) && d.buffer.is_dirty());
-            if unsaved {
-                self.say(Level::Warn, fill(t.ug_unsaved, &[&rel.display()]));
+            if host.is_unsaved(&real) {
+                host.say(Level::Warn, fill(t.ug_unsaved, &[&rel.display()]));
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&path) else {
@@ -158,35 +155,59 @@ impl Workbench {
                 Ok(()) => {
                     count += done;
                     files += 1;
-                    self.reload_from_disk(&real);
+                    host.reload_from_disk(&real);
                 }
-                Err(e) => self.say(Level::Error, format!("{}: {e}", rel.display())),
+                Err(e) => host.say(Level::Error, format!("{}: {e}", rel.display())),
             }
         }
         if files > 0 {
-            self.say(Level::Info, fill(t.co_written, &[&count, &files]));
+            host.say(Level::Info, fill(t.co_written, &[&count, &files]));
         }
-        self.read_colors();
+        self.read_colors(host);
     }
 
-    fn act_on_colors(&mut self, asked: Asked) {
+    fn act_on_colors(&mut self, host: &mut dyn Host, asked: Asked) {
         if let Some(text) = asked.copy {
-            if let Some(ctx) = self.repaint.get() {
+            if let Some(ctx) = host.repaint().get() {
                 ctx.copy_text(text.clone());
             }
-            let t = self.strings();
+            let t = host.strings();
             let shown: String = text.chars().take(40).collect();
-            self.say(Level::Info, fill(t.co_copied, &[&shown]));
+            host.say(Level::Info, fill(t.co_copied, &[&shown]));
         }
         if !asked.rewrite.is_empty() {
-            self.rewrite_colors(asked.rewrite);
+            self.rewrite_colors(host, asked.rewrite);
         }
         if let Some((rel, line, column)) = asked.goto
-            && let Some(root) = self.color_studio.root.clone()
+            && let Some(root) = self.root.clone()
         {
-            self.color_studio.open = false;
-            self.open_at(root.join(rel), line, column);
+            self.open = false;
+            host.open_file(root.join(rel), line, column);
         }
+    }
+}
+
+impl Tool for ColorStudioState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_color_studio(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.color_studio_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -237,23 +258,30 @@ pub fn as_css(studio: &Studio) -> String {
     out
 }
 
-/// The window of Color Studio.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.color_studio.open {
-        return;
+/// The window of Color Studio; `true` when the person closed it.
+fn window(
+    me: &mut ColorStudioState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
     let mut asked = Asked::default();
-    let subtitle = match &wb.color_studio.data {
+    let subtitle = match &me.data {
         Some(d) => fill(t.co_summary, &[&d.swatches.len(), &d.uses.len(), &d.files]),
         None => String::new(),
     };
-    let state = &mut wb.color_studio;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-color-studio",
         t,
         colors,
-        (crate::icons::PAINTCAN, t.co_title, &subtitle),
+        (vyron_panel::icons::PAINTCAN, t.co_title, &subtitle),
         (1180.0, 760.0),
         Some(t.pw_refresh),
         |ui| {
@@ -270,7 +298,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let reading = state.reading();
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -290,7 +318,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if reading {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.small_button(t.co_export).clicked() {
@@ -344,16 +372,17 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.read_colors();
+        me.read_colors(host);
     }
     if header.close && asked.goto.is_none() {
-        wb.color_studio.open = false;
-        if let Some((_, cancel)) = wb.color_studio.job.take() {
+        me.open = false;
+        if let Some((_, cancel)) = me.job.take() {
             cancel.store(true, Ordering::Relaxed);
         }
-        wb.focus_editor = true;
+        closed = true;
     }
-    wb.act_on_colors(asked);
+    me.act_on_colors(host, asked);
+    closed
 }
 
 /// A figure and what it is.
@@ -575,7 +604,7 @@ fn detail(
                                 ui.horizontal(|ui| {
                                     ui.label(RichText::new(&value).monospace().size(12.5));
                                     if ui
-                                        .small_button(crate::icons::COPY)
+                                        .small_button(vyron_panel::icons::COPY)
                                         .on_hover_text(t.co_copy)
                                         .clicked()
                                     {

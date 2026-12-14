@@ -335,23 +335,7 @@ pub fn update_blame(doc: &mut Document, enabled: bool, t: &Strings) {
     doc.view.blame = Some((line, said, details));
 }
 
-/// How long ago, in words.
-pub fn ago(t: &Strings, secs: i64) -> String {
-    let [now, min, hours, yesterday, days, month, months, year, years] = t.ago;
-    let minutes = secs / 60;
-    let d = secs / 86_400;
-    match () {
-        _ if secs < 60 => now.to_owned(),
-        _ if minutes < 60 => fill(min, &[&minutes]),
-        _ if minutes < 24 * 60 => fill(hours, &[&(minutes / 60)]),
-        _ if d < 2 => yesterday.to_owned(),
-        _ if d < 30 => fill(days, &[&d]),
-        _ if d < 60 => month.to_owned(),
-        _ if d < 365 => fill(months, &[&(d / 30)]),
-        _ if d < 730 => year.to_owned(),
-        _ => fill(years, &[&(d / 365)]),
-    }
-}
+pub use vyron_panel::ago;
 
 /// Puts back the lines of the last commit in place of a block, as one step
 /// of the history.

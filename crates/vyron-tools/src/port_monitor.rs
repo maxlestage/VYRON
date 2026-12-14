@@ -2,9 +2,6 @@
 //! each, the project's first, and the ports the project asks for that
 //! something else holds (`vyron-insight`).
 
-use crate::look::Palette;
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,6 +12,10 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::observatory::bytes;
 use vyron_insight::ports::{Answer, Port, Wanted};
+use vyron_panel::host::Host;
+use vyron_panel::look::Palette;
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// How often the list is read again when live.
 const EVERY: Duration = Duration::from_millis(2500);
@@ -124,26 +125,26 @@ struct Asked {
     free: Option<u16>,
 }
 
-impl Workbench {
+impl PortMonitorState {
     /// Opens Port Monitor and reads the ports.
-    pub(crate) fn show_port_monitor(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.port_monitor.root {
-            self.port_monitor.wanted.clear();
+    fn show_port_monitor(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.wanted.clear();
         }
-        self.port_monitor.root = root;
-        self.port_monitor.open = true;
-        self.read_ports();
+        self.root = root;
+        self.open = true;
+        self.read_ports(host);
     }
 
-    fn read_ports(&mut self) {
-        if self.port_monitor.job.is_some() {
+    fn read_ports(&mut self, host: &mut dyn Host) {
+        if self.job.is_some() {
             return;
         }
-        let root = self.port_monitor.root.clone();
-        let known: HashSet<Key> = self.port_monitor.answers.keys().copied().collect();
+        let root = self.root.clone();
+        let known: HashSet<Key> = self.answers.keys().copied().collect();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-ports".into())
             .spawn(move || {
@@ -176,13 +177,13 @@ impl Workbench {
                 }
             })
             .ok();
-        self.port_monitor.job = Some(rx);
-        self.port_monitor.last = Some(Instant::now());
+        self.job = Some(rx);
+        self.last = Some(Instant::now());
     }
 
     /// Takes what the reading found, and reads again when live.
-    pub(crate) fn port_monitor_poll(&mut self) {
-        let state = &mut self.port_monitor;
+    fn port_monitor_poll(&mut self, host: &mut dyn Host) {
+        let state = &mut *self;
         if let Some(rx) = &state.job
             && let Ok(read) = rx.try_recv()
         {
@@ -210,8 +211,32 @@ impl Workbench {
             && state.job.is_none()
             && state.last.is_some_and(|l| l.elapsed() >= EVERY)
         {
-            self.read_ports();
+            self.read_ports(host);
         }
+    }
+}
+
+impl Tool for PortMonitorState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_port_monitor(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.port_monitor_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -233,28 +258,35 @@ fn named(p: &Port, t: &Strings) -> String {
     }
 }
 
-/// The window of Port Monitor.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.port_monitor.open {
-        return;
+/// The window of Port Monitor; `true` when the person closed it.
+fn window(
+    me: &mut PortMonitorState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    if wb.port_monitor.live {
+    let mut closed = false;
+    if me.live {
         ctx.request_repaint_after(EVERY);
     }
     let mut asked = Asked::default();
-    let subtitle = if wb.port_monitor.read {
-        let mine = wb.port_monitor.ports.iter().filter(|p| p.mine).count();
-        fill(t.pt_summary, &[&wb.port_monitor.ports.len(), &mine])
+    let subtitle = if me.read {
+        let mine = me.ports.iter().filter(|p| p.mine).count();
+        fill(t.pt_summary, &[&me.ports.len(), &mine])
     } else {
         String::new()
     };
-    let state = &mut wb.port_monitor;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-port-monitor",
         t,
         colors,
-        (crate::icons::PLUG, t.pt_title, &subtitle),
+        (vyron_panel::icons::PLUG, t.pt_title, &subtitle),
         (1060.0, 740.0),
         Some(t.pw_refresh),
         |ui| {
@@ -266,7 +298,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if !state.read {
                 ui.horizontal(|ui| {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -280,15 +312,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.port_monitor.last = None;
-        wb.read_ports();
+        me.last = None;
+        me.read_ports(host);
     }
     if let Some(c) = asked.confirm {
-        wb.port_monitor.confirm = c;
+        me.confirm = c;
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text.clone());
-        wb.say(Level::Info, fill(t.pt_copied, &[&text]));
+        host.say(Level::Info, fill(t.pt_copied, &[&text]));
     }
     if let Some(url) = asked.browse {
         ctx.open_url(egui::OpenUrl::new_tab(url));
@@ -297,32 +329,33 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         match vyron_insight::ports::free_port(from) {
             Some(port) => {
                 ctx.copy_text(port.to_string());
-                wb.say(Level::Info, fill(t.pt_is_free, &[&port]));
+                host.say(Level::Info, fill(t.pt_is_free, &[&port]));
             }
-            None => wb.say(Level::Warn, t.pt_none_shown.to_owned()),
+            None => host.say(Level::Warn, t.pt_none_shown.to_owned()),
         }
     }
     if let Some((pid, name)) = asked.stop {
-        wb.port_monitor.confirm = None;
+        me.confirm = None;
         match vyron_insight::ports::stop(pid) {
-            Ok(()) => wb.say(Level::Info, fill(t.pt_stopped, &[&name, &pid])),
-            Err(e) => wb.say(Level::Error, fill(t.pt_not_stopped, &[&name, &e])),
+            Ok(()) => host.say(Level::Info, fill(t.pt_stopped, &[&name, &pid])),
+            Err(e) => host.say(Level::Error, fill(t.pt_not_stopped, &[&name, &e])),
         }
         // Give it a moment to let go of its port.
-        wb.port_monitor.last = Instant::now().checked_sub(EVERY - Duration::from_millis(400));
+        me.last = Instant::now().checked_sub(EVERY - Duration::from_millis(400));
     }
     if let Some((rel, line)) = asked.goto
-        && let Some(root) = wb.port_monitor.root.clone()
+        && let Some(root) = me.root.clone()
     {
-        wb.port_monitor.open = false;
-        wb.open_at(root.join(rel), line, 0);
-        return;
+        me.open = false;
+        host.open_file(root.join(rel), line, 0);
+        return false;
     }
     if header.close {
-        wb.port_monitor.open = false;
-        wb.port_monitor.confirm = None;
-        wb.focus_editor = true;
+        me.open = false;
+        me.confirm = None;
+        closed = true;
     }
+    closed
 }
 
 /// A figure and what it is.
@@ -392,7 +425,7 @@ fn clashes(
 ) {
     for (i, (w, p)) in state.clashes().into_iter().enumerate() {
         Frame::new()
-            .fill(crate::look::mix(colors.surface, colors.error, 0.12))
+            .fill(vyron_panel::look::mix(colors.surface, colors.error, 0.12))
             .corner_radius(8)
             .inner_margin(Margin::symmetric(10, 6))
             .show(ui, |ui| {
@@ -451,7 +484,7 @@ fn toolbar(
         );
         ui.checkbox(&mut state.live, t.pt_live);
         if state.reading() {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(t.pt_free).clicked() {

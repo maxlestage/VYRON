@@ -1,0 +1,25 @@
+[package]
+name = "vyron-tools"
+description = "The tools of VYRON that read a project and show it in a window of their own: Hotspots, Knowledge Map, Env Inspector and the others."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-filesystem.workspace = true
+vyron-git.workspace = true
+vyron-insight.workspace = true
+vyron-panel.workspace = true
+egui.workspace = true
+jiff.workspace = true
+
+[dev-dependencies]
+vyron-settings.workspace = true
+
+[lints]
+workspace = true
