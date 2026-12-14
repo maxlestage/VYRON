@@ -1104,7 +1104,7 @@ pub fn show(
                     // the first line under them.
                     for _ in 0..3 {
                         let under = folds.line_of((first_row + chain.len()).min(rows - 1));
-                        let mut next = fold::enclosing(rope, under, tab);
+                        let mut next = doc.view.enclosing.of(rope, under, tab);
                         next.truncate(STICKY);
                         if next == chain {
                             break;

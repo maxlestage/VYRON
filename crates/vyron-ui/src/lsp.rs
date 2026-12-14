@@ -463,6 +463,11 @@ pub(crate) struct LspState {
     card_rect: Option<Rect>,
     /// The word under the pointer, and since when.
     resting: Option<(u64, Range<usize>, f64)>,
+    /// The word whose card the pointer resting on it opened, with the
+    /// version of the text: while the pointer stays there and the text does
+    /// not change, the server is not asked again, even when it had nothing
+    /// to say (the card then closed at once).
+    rested: Option<(u64, Range<usize>, u64)>,
     pub signature: Option<Signature>,
     /// The definition shown in a card (Alt+F12).
     pub peek: Option<Peek>,
@@ -3573,7 +3578,11 @@ pub(crate) fn after_editor(
                 wb.lsp.card.as_ref().is_some_and(|c| {
                     c.doc == doc_id && (c.range == range || c.range.contains(&at))
                 });
+            let rested = (doc_id, range.clone(), doc.buffer.version());
             if same_card || over_card {
+                wb.lsp.resting = None;
+            } else if wb.lsp.rested.as_ref() == Some(&rested) {
+                // Already asked about this word.
                 wb.lsp.resting = None;
             } else {
                 if wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
@@ -3583,6 +3592,7 @@ pub(crate) fn after_editor(
                     Some((d, r, since)) if *d == doc_id && *r == range => {
                         if now - since > 0.45 {
                             wb.lsp.resting = None;
+                            wb.lsp.rested = Some(rested);
                             wb.lsp_open_card(index, at, pos + vec2(0.0, 18.0), false);
                         } else {
                             ui.ctx()
@@ -3599,6 +3609,9 @@ pub(crate) fn after_editor(
         }
         _ => {
             wb.lsp.resting = None;
+            if !over_card {
+                wb.lsp.rested = None;
+            }
             if !over_card && wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
                 wb.lsp.card = None;
             }

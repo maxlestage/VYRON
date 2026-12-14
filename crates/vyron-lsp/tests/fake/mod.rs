@@ -91,7 +91,8 @@ fn diagnostic(uri: &Value) -> Value {
 ///   `fake-lsp-changes.txt` (`changes bytes`);
 /// - `mirror-full`: the same, taking only whole texts;
 /// - `colors`: offers the colors of the names (for a whole document and for
-///   some lines) and the inlay hints, writes each question to
+///   some lines), the inlay hints and help on hover (it has none to give),
+///   writes each question to
 ///   `fake-lsp-asked.txt` (`method first-line last-line`), and answers with
 ///   one name and one hint on the first line asked.
 pub fn serve(scenario: &str) {
@@ -127,6 +128,7 @@ pub fn serve(scenario: &str) {
                     "range": true,
                 });
                 capabilities["inlayHintProvider"] = json!(true);
+                capabilities["hoverProvider"] = json!(true);
             }
             if scenario != "hang-init" {
                 answer(&mut out, json!({ "capabilities": capabilities }));

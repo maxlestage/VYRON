@@ -308,9 +308,49 @@ fn on_a_big_file_the_server_is_asked_about_the_lines_shown_only() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests() {
+    let (dir, mut h) = mirrored("hover", "colors");
+    until(&mut h, "the server ready", |wb| {
+        wb.active_document()
+            .is_some_and(|d| !d.view.semantic.list.is_empty())
+    });
+    let hovers = |dir: &Path| {
+        asked(dir)
+            .iter()
+            .filter(|(m, _, _)| m == "textDocument/hover")
+            .count()
+    };
+    // The pointer rests on the text: the server, asked, has nothing to say.
+    // Along a line until the pointer is on its text.
+    let mut x = 100.0;
+    while hovers(&dir) == 0 {
+        assert!(x < 1200.0, "no word under the pointer");
+        h.event(Event::PointerMoved(egui::pos2(x, 160.0)));
+        for _ in 0..4 {
+            h.run();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        x += 40.0;
+    }
+    assert_eq!(hovers(&dir), 1);
+    // It stays there: the server is not asked again and again, and the
+    // interface does not keep drawing.
+    for _ in 0..60 {
+        h.run();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(hovers(&dir), 1);
+    // On another word: asked about it.
+    h.event(Event::PointerMoved(egui::pos2(x - 40.0, 240.0)));
+    until(&mut h, "the server asked about the other word", |_| {
+        hovers(&dir) == 2
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 4] = [
+    let tests: [(&str, fn()); 5] = [
         (
             "a_server_that_keeps_stopping_is_started_again_three_times_then_left",
             a_server_that_keeps_stopping_is_started_again_three_times_then_left,
@@ -326,6 +366,10 @@ fn main() {
         (
             "on_a_big_file_the_server_is_asked_about_the_lines_shown_only",
             on_a_big_file_the_server_is_asked_about_the_lines_shown_only,
+        ),
+        (
+            "a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests",
+            a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests,
         ),
     ];
     // A name given on the command line runs only the tests that contain it.

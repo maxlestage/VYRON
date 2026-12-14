@@ -88,6 +88,9 @@ pub struct View {
     /// The lines that stay at the top of the view, and what they were
     /// found for: (version of the text, first row, rows).
     pub sticky: Option<((u64, usize, usize), Vec<usize>)>,
+    /// The blocks the sticky lines were found from, kept while the text
+    /// changes below them.
+    pub enclosing: crate::fold::Enclosing,
     /// The indent guide of the block of the caret, found again only when
     /// the text, the line of the caret or the tab size changes: by version,
     /// line and tab size.

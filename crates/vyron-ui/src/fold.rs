@@ -129,24 +129,89 @@ pub fn block(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
 /// line itself not included): the lines above it, each less indented than
 /// the one after, and the one a closing bracket closes.
 pub fn enclosing(rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
+    match own_indent(rope, line, tab) {
+        Some(own) => enclosing_at(rope, line, own, tab),
+        None => Vec::new(),
+    }
+}
+
+/// The indentation of the block a line is in: its own, or for a blank line
+/// that of the next line that is not.
+fn own_indent(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
     let lines = rope.len_lines();
     let indent = |l: usize| indentation(&rope.line(l), tab);
-    // A blank line is in the block of the next line that is not.
-    let Some(mut own) = (line..lines.min(line + LOOK_AHEAD))
+    (line..lines.min(line + LOOK_AHEAD))
         .find_map(indent)
         .or_else(|| indent(line))
-    else {
-        return Vec::new();
+}
+
+/// The last line before `before` whose indentation (`None` when blank)
+/// suits `wanted`. The text is read backwards once, piece by piece: in a
+/// block of a million lines, its head is found without going down the tree
+/// for each line.
+fn up(
+    rope: &Rope,
+    before: usize,
+    tab: usize,
+    wanted: impl Fn(Option<usize>) -> bool,
+) -> Option<usize> {
+    if before == 0 {
+        return None;
+    }
+    let tab = tab.max(1);
+    // Read backwards, a line is seen from its end: the spaces seen since the
+    // last other character, and that character, give its indentation once
+    // its start is reached.
+    let indent_of = |spaces: &[char], first: Option<char>| match first {
+        None | Some('\r') => None,
+        Some(_) => {
+            let mut col = 0;
+            for c in spaces.iter().rev() {
+                col += if *c == '\t' { tab - col % tab } else { 1 };
+            }
+            Some(col)
+        }
     };
+    let mut line = before - 1;
+    let mut spaces: Vec<char> = Vec::new();
+    let mut first = None;
+    // The break that ends the line just before `before`.
+    let mut skip = true;
+    for piece in rope.chunks_before(rope.line_to_char(before)) {
+        for c in piece.chars().rev() {
+            if std::mem::take(&mut skip) && c == '\n' {
+                continue;
+            }
+            match c {
+                '\n' => {
+                    if wanted(indent_of(&spaces, first)) {
+                        return Some(line);
+                    }
+                    line -= 1;
+                    spaces.clear();
+                    first = None;
+                }
+                ' ' | '\t' => spaces.push(c),
+                _ => {
+                    spaces.clear();
+                    first = Some(c);
+                }
+            }
+        }
+    }
+    wanted(indent_of(&spaces, first)).then_some(line)
+}
+
+/// The blocks around `line`, whose block is indented by `own`.
+fn enclosing_at(rope: &Rope, line: usize, mut own: usize, tab: usize) -> Vec<usize> {
+    let indent = |l: usize| indentation(&rope.line(l), tab);
     let mut chain = Vec::new();
     let mut at = line;
     let text = rope.line(line);
     if closes(&text)
-        && let Some(above) = (0..line).rev().find(|&l| indent(l).is_some())
+        && let Some(above) = up(rope, line, tab, |i| i.is_some())
         && indent(above).is_some_and(|c| c > own)
-        && let Some(head) = (0..above)
-            .rev()
-            .find(|&l| indent(l).is_some_and(|c| c <= own))
+        && let Some(head) = up(rope, above, tab, |i| i.is_some_and(|c| c <= own))
         && indent(head) == Some(own)
         && opens(&rope.line(head))
     {
@@ -158,9 +223,7 @@ pub fn enclosing(rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
     let first_of = |mut head: usize| {
         while closes(&rope.line(head))
             && let Some(cols) = indent(head)
-            && let Some(up) = (0..head)
-                .rev()
-                .find(|&l| indent(l).is_some_and(|c| c <= cols))
+            && let Some(up) = up(rope, head, tab, |i| i.is_some_and(|c| c <= cols))
             && indent(up) == Some(cols)
             && opens(&rope.line(up))
         {
@@ -169,7 +232,7 @@ pub fn enclosing(rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
         head
     };
     while own > 0 {
-        let Some(head) = (0..at).rev().find(|&l| indent(l).is_some_and(|c| c < own)) else {
+        let Some(head) = up(rope, at, tab, |i| i.is_some_and(|c| c < own)) else {
             break;
         };
         own = indent(head).unwrap_or(0);
@@ -179,6 +242,55 @@ pub fn enclosing(rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
     }
     chain.reverse();
     chain
+}
+
+/// The blocks `enclosing` found, kept while the line asked about and those
+/// above it stay the same: typing under the sticky lines does not make them
+/// look for the head of their block again, all the way up.
+#[derive(Debug, Clone, Default)]
+pub struct Enclosing {
+    /// The text they were found in, and its tab size.
+    rope: Option<(Rope, usize)>,
+    /// For a line and the indentation of its block: the blocks.
+    found: Vec<(usize, usize, Vec<usize>)>,
+    /// How many times the blocks were looked for.
+    pub looked: usize,
+}
+
+impl Enclosing {
+    /// How many lines are remembered.
+    const KEPT: usize = 16;
+
+    /// What `enclosing(rope, line, tab)` gives.
+    pub fn of(&mut self, rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
+        match &self.rope {
+            Some((old, t)) if *t == tab => {
+                let same = old.common_prefix(rope);
+                if same < old.len_chars().max(rope.len_chars()) {
+                    // The lines before the one the change starts in are the
+                    // same, with their breaks.
+                    let changed = rope.char_to_line(same);
+                    self.found.retain(|&(l, _, _)| l < changed);
+                }
+            }
+            _ => self.found.clear(),
+        }
+        self.rope = Some((rope.clone(), tab));
+        // The lines under it give the indentation of its block (a few).
+        let Some(own) = own_indent(rope, line, tab) else {
+            return Vec::new();
+        };
+        if let Some((_, _, chain)) = self.found.iter().find(|f| f.0 == line && f.1 == own) {
+            return chain.clone();
+        }
+        self.looked += 1;
+        let chain = enclosing_at(rope, line, own, tab);
+        if self.found.len() >= Self::KEPT {
+            self.found.remove(0);
+        }
+        self.found.push((line, own, chain.clone()));
+        chain
+    }
 }
 
 /// The folds of a document.
@@ -545,6 +657,87 @@ fn other() {
         assert_eq!(enclosing(&r, 10, 4), [9]);
         let long = Rope::from("pub fn show(\n    a: u8,\n    b: u8,\n) -> u8 {\n    a\n}\n");
         assert_eq!(enclosing(&long, 4, 4), [0], "the first line of the head");
+    }
+
+    #[test]
+    fn a_line_above_is_found_reading_backwards_as_line_by_line() {
+        // Tabs, blank lines, line breaks of Windows, characters of several
+        // bytes, over many pieces of the text.
+        let parts = [
+            "fn a() {", "    b();", "", "  \t", "\tc();", "    \r", "  é😀", "}\r", "\t\td", "x",
+        ];
+        let mut text = String::new();
+        for i in 0..1_200 {
+            text.push_str(parts[(i * 7 + i / 13) % parts.len()]);
+            text.push('\n');
+        }
+        let r = Rope::from(text.as_str());
+        let lines = r.len_lines();
+        for tab in [1, 4, 8] {
+            let indent = |l: usize| indentation(&r.line(l), tab);
+            for before in (0..lines).step_by(53).chain([0, 1, 2, lines - 1]) {
+                for limit in 0..6 {
+                    let naive = (0..before)
+                        .rev()
+                        .find(|&l| indent(l).is_some_and(|c| c < limit));
+                    assert_eq!(
+                        up(&r, before, tab, |i| i.is_some_and(|c| c < limit)),
+                        naive,
+                        "before {before}, under {limit}, tab {tab}"
+                    );
+                }
+                let blank = (0..before).rev().find(|&l| indent(l).is_none());
+                assert_eq!(up(&r, before, tab, |i| i.is_none()), blank);
+            }
+        }
+        assert_eq!(up(&Rope::from("a\nb"), 1, 4, |_| true), Some(0));
+        assert_eq!(up(&Rope::from(""), 0, 4, |_| true), None);
+    }
+
+    #[test]
+    fn the_blocks_are_looked_for_again_only_when_the_lines_they_read_change() {
+        // A long block: its head is far above the line asked about.
+        let mut text = String::from("fn main() {\n    if a {\n");
+        for _ in 0..500 {
+            text.push_str("        b();\n");
+        }
+        text.push_str("    }\n}\n");
+        let mut r = Rope::from(text.as_str());
+        let mut kept = Enclosing::default();
+        assert_eq!(kept.of(&r, 300, 4), [0, 1]);
+        assert_eq!(kept.of(&r, 300, 4), [0, 1]);
+        assert_eq!(kept.looked, 1, "the same text");
+        // Typing below, near or far: the head is not looked for again.
+        for line in [450, 301] {
+            let below = r.line_to_char(line + 1) - 1;
+            r.insert(below, "x");
+            assert_eq!(kept.of(&r, 300, 4), enclosing(&r, 300, 4));
+            assert_eq!(kept.looked, 1, "a change at line {line}");
+        }
+        // Under a blank line, a change of the indentation of its block:
+        // looked for again.
+        let blank = r.line_to_char(302);
+        r.insert(blank, "\n");
+        assert_eq!(kept.of(&r, 302, 4), [0, 1]);
+        assert_eq!(kept.looked, 2);
+        let next = r.line_to_char(303);
+        r.remove(next, next + 4);
+        assert_eq!(kept.of(&r, 302, 4), enclosing(&r, 302, 4));
+        assert_eq!(kept.of(&r, 302, 4), [0]);
+        assert_eq!(kept.looked, 3);
+        // The line itself, or one above: looked for again, and right.
+        let on = r.line_to_char(301) - 1;
+        r.insert(on, "y");
+        assert_eq!(kept.of(&r, 300, 4), enclosing(&r, 300, 4));
+        assert_eq!(kept.looked, 4, "a change on the line");
+        let above = r.line_to_char(1);
+        r.remove(above, r.line_to_char(2));
+        assert_eq!(kept.of(&r, 300, 4), enclosing(&r, 300, 4));
+        assert_eq!(kept.of(&r, 300, 4), [0]);
+        assert_eq!(kept.looked, 5, "a change above");
+        // Another tab size: looked for again.
+        kept.of(&r, 300, 8);
+        assert_eq!(kept.looked, 6);
     }
 
     #[test]

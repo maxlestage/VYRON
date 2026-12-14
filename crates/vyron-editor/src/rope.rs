@@ -342,6 +342,36 @@ impl Rope {
         }
     }
 
+    /// The pieces of the text before a position, from the last to the
+    /// first: to read the text backwards without going down the tree for
+    /// each line.
+    pub fn chunks_before(&self, end: usize) -> ChunksBack<'_> {
+        let mut end = end.min(self.len_chars());
+        let mut stack = Vec::new();
+        let mut node = &self.root;
+        loop {
+            match &**node {
+                Node::Branch { left, right, .. } => {
+                    let lc = left.chars();
+                    if end <= lc {
+                        node = left;
+                    } else {
+                        stack.push(left);
+                        end -= lc;
+                        node = right;
+                    }
+                }
+                Node::Leaf { text, .. } => {
+                    let cut = text.char_indices().nth(end).map_or(text.len(), |(i, _)| i);
+                    return ChunksBack {
+                        first: Some(&text[..cut]),
+                        stack,
+                    };
+                }
+            }
+        }
+    }
+
     /// The character at a position.
     pub fn char_at(&self, at: usize) -> Option<char> {
         if at >= self.len_chars() {
@@ -620,6 +650,41 @@ impl<'a> Iterator for Chunks<'a> {
     }
 }
 
+/// The pieces of a text before a position, from the last (see
+/// [`Rope::chunks_before`]).
+pub struct ChunksBack<'a> {
+    /// The end of the piece the position is in.
+    first: Option<&'a str>,
+    /// The trees before it, the last one on top.
+    stack: Vec<&'a Arc<Node>>,
+}
+
+impl<'a> Iterator for ChunksBack<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        if let Some(first) = self.first.take()
+            && !first.is_empty()
+        {
+            return Some(first);
+        }
+        while let Some(node) = self.stack.pop() {
+            match &**node {
+                Node::Leaf { text, .. } => {
+                    if !text.is_empty() {
+                        return Some(text);
+                    }
+                }
+                Node::Branch { left, right, .. } => {
+                    self.stack.push(left);
+                    self.stack.push(right);
+                }
+            }
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -734,6 +799,30 @@ mod tests {
         prop_assert_eq!(a.common_prefix(&fresh), naive_common(&text, &bs, false));
         prop_assert_eq!(fresh.common_suffix(&a), naive_common(&bs, &text, true));
     }
+
+        #[test]
+        fn the_pieces_before_a_position_read_backwards_are_the_text_before_it(
+            start in "[a-z\né😀]{0,5000}",
+            ops in prop::collection::vec(op(), 0..20),
+            end in any::<usize>(),
+        ) {
+            let mut rope = Rope::from(start.as_str());
+            for op in ops {
+                let len = rope.len_chars();
+                match op {
+                    Op::Insert(at, s) => rope.insert(at % (len + 1), &s),
+                    Op::Remove(at, n) => {
+                        let at = at % (len + 1);
+                        rope.remove(at, (at + n).min(len));
+                    }
+                }
+            }
+            let end = end % (rope.len_chars() + 2);
+            let mut pieces: Vec<&str> = rope.chunks_before(end).collect();
+            prop_assert!(pieces.iter().all(|p| !p.is_empty()));
+            pieces.reverse();
+            prop_assert_eq!(pieces.concat(), rope.slice(0, end.min(rope.len_chars())));
+        }
 
         #[test]
         fn behaves_like_a_string(start in "[a-z\né😀]{0,3000}", ops in prop::collection::vec(op(), 1..80)) {
