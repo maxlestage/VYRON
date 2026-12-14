@@ -2,3 +2,4 @@ dist/
 source.tgz
 .DS_Store
 target/
+installers/

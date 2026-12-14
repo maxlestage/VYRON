@@ -476,6 +476,20 @@ On the right, a **minimap** shows the whole file with the names of its sections 
 
 Every push checks the formatting, runs Clippy and the tests (including tests that drive the window: clicks, keys, typing), then builds VYRON for **Linux (x86_64 and ARM), Windows and macOS (Apple silicon and Intel)**. The programs are attached to the run, in *Actions → CI → Artifacts*; the Linux build needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later).
 
+## Installers
+
+Each run of CI attaches the program of each system (`vyron-linux-x86_64`, `vyron-linux-arm64`, `vyron-windows-x86_64`, `vyron-macos-arm64`, `vyron-macos-x86_64`) and, next to it, its installers, one file each:
+
+| System | Installer | What it does |
+| --- | --- | --- |
+| Debian, Ubuntu | `vyron_<version>_amd64.deb`, `_arm64.deb` | `sudo apt install ./vyron_….deb`: VYRON in the menus, with its icon; removed with `sudo apt remove vyron` |
+| Fedora, openSUSE | `vyron-<version>-1.x86_64.rpm`, `.aarch64.rpm` | `sudo dnf install ./vyron-….rpm` |
+| Any Linux | `VYRON-<version>-x86_64.AppImage`, `-aarch64.AppImage` | one file that runs without installing: `chmod +x`, then open it |
+| macOS | `VYRON-<version>-arm64.dmg`, `-x86_64.dmg` | open it and drag VYRON into Applications |
+| Windows | `VYRON-<version>-x86_64.msi` | installs VYRON in Program Files, with a shortcut in the Start menu; a newer version replaces the older one |
+
+They are made by `scripts/installers.sh` from the program built, and CI opens each one as a person would: the `.deb` is installed and VYRON started, the `.rpm` read, the AppImage started, the `.dmg` mounted and its app checked, the `.msi` installed on Windows, found in Program Files and the Start menu, then removed. The icons (`assets/icons`) are the logo the program draws; a test checks that they still are. The installers are not signed yet: macOS asks to confirm the first opening (*System Settings › Privacy & Security › Open Anyway*, or `xattr -cr /Applications/VYRON.app`), and Windows may show SmartScreen (*More info*, *Run anyway*).
+
 ## Working from a phone only
 
 Edit a file on github.com (or in the GitHub app), then commit on any branch.

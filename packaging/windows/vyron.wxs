@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The installer of VYRON for Windows, built by wixl (msitools):
+    wixl -a x64 -D Version=0.1.0 -D Source=DIR -o vyron.msi vyron.wxs
+  DIR holds vyron.exe, vyron.ico, README.md, LICENSE and the licenses of
+  the fonts. The UpgradeCode never changes: a newer version replaces the
+  older one.
+-->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="VYRON" Language="1033" Version="$(var.Version)"
+           Manufacturer="Maxime Nathan Lestage"
+           UpgradeCode="3eb9212b-1bce-4464-aa04-6b9c18d9fdc7">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
+             Description="VYRON $(var.Version)"
+             Manufacturer="Maxime Nathan Lestage"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of VYRON is already installed."/>
+    <Media Id="1" Cabinet="vyron.cab" EmbedCab="yes"/>
+    <Icon Id="vyron.ico" SourceFile="$(var.Source)/vyron.ico"/>
+    <Property Id="ARPPRODUCTICON" Value="vyron.ico"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/maxlestage/VYRON"/>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="VYRON">
+          <Component Id="Program" Guid="deb9d34c-bbff-485c-9039-6996bb8d3e75" Win64="yes">
+            <File Id="VyronExe" Name="vyron.exe" Source="$(var.Source)/vyron.exe" KeyPath="yes"/>
+            <File Id="Readme" Name="README.md" Source="$(var.Source)/README.md"/>
+            <File Id="License" Name="LICENSE" Source="$(var.Source)/LICENSE"/>
+            <File Id="SymbolsLicense" Name="SymbolsNerdFont-LICENSE" Source="$(var.Source)/SymbolsNerdFont-LICENSE"/>
+            <File Id="InterLicense" Name="Inter-LICENSE.txt" Source="$(var.Source)/Inter-LICENSE.txt"/>
+            <File Id="MonoLicense" Name="JetBrainsMono-LICENSE.txt" Source="$(var.Source)/JetBrainsMono-LICENSE.txt"/>
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="Shortcut" Guid="4f217bb8-7629-47ba-8910-f2b5728bf919" Win64="yes">
+          <Shortcut Id="StartMenu" Name="VYRON" Description="VYRON"
+                    Target="[INSTALLDIR]vyron.exe" WorkingDirectory="INSTALLDIR"
+                    Icon="vyron.ico"/>
+          <RegistryValue Root="HKLM" Key="Software\VYRON" Name="Shortcut"
+                         Type="integer" Value="1" KeyPath="yes"/>
+        </Component>
+      </Directory>
+    </Directory>
+
+    <Feature Id="Main" Title="VYRON" Level="1">
+      <ComponentRef Id="Program"/>
+      <ComponentRef Id="Shortcut"/>
+    </Feature>
+  </Product>
+</Wix>

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=VYRON
+GenericName=Code Editor
+GenericName[fr]=Éditeur de code
+GenericName[es]=Editor de código
+Comment=Write, run and understand code
+Comment[fr]=Écrire, lancer et comprendre du code
+Comment[es]=Escribe, ejecuta y entiende código
+Exec=vyron %F
+Icon=vyron
+Terminal=false
+Categories=Development;IDE;TextEditor;
+Keywords=code;editor;ide;
+StartupWMClass=vyron
+MimeType=text/plain;inode/directory;

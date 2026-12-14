@@ -7,8 +7,8 @@ name: CI
 # merges the branch into master by itself: nothing to do from a phone but
 # push. A branch whose name starts with wip/ is tested and never merged.
 # After the merge, the site is published on GitHub Pages (pages.yml).
-# VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs are attached
-# to the run (Artifacts).
+# VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs and their
+# installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts).
 
 on:
   push:
@@ -156,6 +156,135 @@ jobs:
           name: vyron-${{ matrix.package2 }}
           path: dist/vyron-${{ matrix.package2 }}
           retention-days: 30
+      # The installers, each one its own artifact, not zipped: .deb, .rpm and
+      # AppImage for Linux, VYRON.app in a .dmg for macOS (the .msi is made by
+      # the msi job). The name of each artifact is the name of its file.
+      - name: Installers
+        id: installers
+        if: matrix.name != 'windows-x86_64'
+        shell: bash
+        run: |
+          if [ "${{ matrix.name }}" = macos ]; then
+            scripts/installers.sh macos target/aarch64-apple-darwin/release/vyron arm64 installers
+            scripts/installers.sh macos target/x86_64-apple-darwin/release/vyron x86_64 installers
+            echo "dmg_arm64=$(ls installers/*-arm64.dmg)" >> "$GITHUB_OUTPUT"
+            echo "dmg_x86_64=$(ls installers/*-x86_64.dmg)" >> "$GITHUB_OUTPUT"
+          else
+            sudo apt-get update -q && sudo apt-get install -y -q rpm
+            curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+              "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$(uname -m).AppImage"
+            chmod +x "$RUNNER_TEMP/appimagetool"
+            APPIMAGETOOL="$RUNNER_TEMP/appimagetool" scripts/installers.sh linux \
+              "target/${{ matrix.target }}/release/vyron" "$(uname -m)" installers
+            echo "deb=$(ls installers/*.deb)" >> "$GITHUB_OUTPUT"
+            echo "rpm=$(ls installers/*.rpm)" >> "$GITHUB_OUTPUT"
+            echo "appimage=$(ls installers/*.AppImage)" >> "$GITHUB_OUTPUT"
+          fi
+      # Each installer is opened as a person would, and the program in it runs.
+      - name: The installers work
+        if: matrix.name != 'windows-x86_64'
+        shell: bash
+        run: |
+          if [ "${{ matrix.name }}" = macos ]; then
+            for arch in arm64 x86_64; do
+              hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/$arch" installers/*-$arch.dmg
+              codesign --verify --deep --strict "$RUNNER_TEMP/$arch/VYRON.app"
+              plutil -lint "$RUNNER_TEMP/$arch/VYRON.app/Contents/Info.plist"
+              test -L "$RUNNER_TEMP/$arch/Applications"
+              if [ $arch = arm64 ]; then "$RUNNER_TEMP/$arch/VYRON.app/Contents/MacOS/vyron" --version; fi
+              hdiutil detach "$RUNNER_TEMP/$arch"
+            done
+          else
+            sudo apt-get install -y -q "./${{ steps.installers.outputs.deb }}"
+            vyron --version
+            test -f /usr/share/applications/vyron.desktop
+            sudo apt-get remove -y -q vyron
+            rpm -qip "${{ steps.installers.outputs.rpm }}"
+            test "$(rpm -qlp "${{ steps.installers.outputs.rpm }}" | grep -c '^/usr/bin/vyron$')" = 1
+            APPIMAGE_EXTRACT_AND_RUN=1 "./${{ steps.installers.outputs.appimage }}" --version
+          fi
+      - uses: actions/upload-artifact@v7
+        if: steps.installers.outputs.deb
+        with:
+          path: ${{ steps.installers.outputs.deb }}
+          archive: false
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: steps.installers.outputs.rpm
+        with:
+          path: ${{ steps.installers.outputs.rpm }}
+          archive: false
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: steps.installers.outputs.appimage
+        with:
+          path: ${{ steps.installers.outputs.appimage }}
+          archive: false
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: steps.installers.outputs.dmg_arm64
+        with:
+          path: ${{ steps.installers.outputs.dmg_arm64 }}
+          archive: false
+          retention-days: 30
+      - uses: actions/upload-artifact@v7
+        if: steps.installers.outputs.dmg_x86_64
+        with:
+          path: ${{ steps.installers.outputs.dmg_x86_64 }}
+          archive: false
+          retention-days: 30
+
+  # The installer of Windows is made on Linux by wixl (msitools), from the
+  # program built on Windows, then tried on Windows: installed, found in
+  # Program Files and in the Start menu, removed.
+  msi:
+    name: Installer for Windows
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: vyron-windows-x86_64
+          path: dist/vyron-windows-x86_64
+      - name: wixl
+        run: sudo apt-get update -q && sudo apt-get install -y -q wixl
+      - name: The .msi
+        id: msi
+        run: |
+          scripts/installers.sh windows dist/vyron-windows-x86_64/vyron.exe installers
+          echo "msi=$(ls installers/*.msi)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.msi.outputs.msi }}
+          archive: false
+          retention-days: 30
+
+  msi-test:
+    name: The .msi installs on Windows
+    needs: msi
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: "*.msi"
+          path: pkg
+      - name: Install, find, remove
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem pkg -Recurse -Filter *.msi | Select-Object -First 1).FullName
+          if (-not $msi) { Get-ChildItem pkg -Recurse; Write-Error "no .msi"; exit 1 }
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v install.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 60; exit 1 }
+          $exe = "$env:ProgramFiles\VYRON\vyron.exe"
+          $link = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\VYRON.lnk"
+          if (-not (Test-Path $exe)) { Write-Error "no $exe"; exit 1 }
+          if (-not (Test-Path $link)) { Write-Error "no $link"; exit 1 }
+          $p = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          if (Test-Path $exe) { Write-Error "$exe is still there"; exit 1 }
+          Write-Output "installed, found and removed"
 
   merge:
     name: Merge into master
