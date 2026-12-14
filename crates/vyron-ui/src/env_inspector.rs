@@ -229,7 +229,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             });
             let avail = ui.available_size();
             let side = 320.0_f32.min(avail.x * 0.32);
-            let data = state.data.as_ref().expect("read");
+            let Some(data) = state.data.as_ref() else {
+                return;
+            };
             let mut pick = None;
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {

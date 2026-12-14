@@ -131,9 +131,13 @@ pub fn copy_path(dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     if let Some(p) = free(format!("{stem} copy{ext}")) {
         return p;
     }
-    (2..)
-        .find_map(|n| free(format!("{stem} copy {n}{ext}")))
-        .expect("a free name")
+    let mut n: u64 = 2;
+    loop {
+        if let Some(p) = free(format!("{stem} copy {n}{ext}")) {
+            return p;
+        }
+        n += 1;
+    }
 }
 
 /// Where a file or a folder copied or cut goes when pasted in `dir`: its

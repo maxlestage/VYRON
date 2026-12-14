@@ -671,7 +671,9 @@ impl Workbench {
         match end {
             Some(Prep::Ready(plan)) => {
                 let wake = self.waker();
-                let run = self.debug.run.as_mut().expect("still there");
+                let Some(run) = self.debug.run.as_mut() else {
+                    return;
+                };
                 run.prep = None;
                 let within = self.debug.adapter.as_ref().map(|(_, _, within)| *within);
                 match Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, wake) {

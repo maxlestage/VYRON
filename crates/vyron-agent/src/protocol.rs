@@ -263,8 +263,8 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
     for (name, others) in aliases.iter().chain(std::iter::once(&path)) {
         if !args.contains_key(*name)
             && let Some(other) = others.iter().find(|o| args.contains_key(**o))
+            && let Some(value) = args.remove(*other)
         {
-            let value = args.remove(*other).expect("just found");
             args.insert((*name).to_owned(), value);
         }
     }

@@ -103,6 +103,8 @@ impl Worker {
                     wake();
                 }
             })
+            // As `std::thread::spawn`: a computer that cannot start one
+            // more thread cannot run VYRON either.
             .expect("the files thread starts");
         Worker {
             requests,

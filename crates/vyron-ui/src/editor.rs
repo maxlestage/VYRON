@@ -3002,7 +3002,9 @@ fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll<'_>, color
         }
         doc.view.minimap = Some(Minimap { key, mesh, regions });
     }
-    let cached = doc.view.minimap.as_ref().expect("just made");
+    let Some(cached) = doc.view.minimap.as_ref() else {
+        return;
+    };
     let mut mesh = cached.mesh.clone();
     mesh.translate(map.min.to_vec2());
     painter.add(egui::Shape::mesh(mesh));

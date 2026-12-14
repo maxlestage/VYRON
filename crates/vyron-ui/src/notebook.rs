@@ -234,7 +234,9 @@ impl Workbench {
                 self.notebooks.remove(&id);
                 continue;
             };
-            let view = self.notebooks.get_mut(&id).expect("listed");
+            let Some(view) = self.notebooks.get_mut(&id) else {
+                continue;
+            };
             if view.poll(now).is_some() {
                 said = Some(t.nb_stopped);
             }
@@ -602,7 +604,9 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let busy = view.busy();
     for ask in asks {
         let doc = &wb.docs[index];
-        let view = wb.notebooks.get_mut(&doc_id).expect("shown");
+        let Some(view) = wb.notebooks.get_mut(&doc_id) else {
+            continue;
+        };
         match ask {
             Ask::Run(i) => view.run(i, doc, wake.clone(), now),
             Ask::RunAll => {

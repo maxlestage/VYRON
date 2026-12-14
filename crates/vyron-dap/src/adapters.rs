@@ -299,8 +299,10 @@ pub fn run_build(
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| Problem::Other(e.to_string()))?;
-    let stdout = child.stdout.take().expect("piped");
-    let stderr = child.stderr.take().expect("piped");
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = child.kill();
+        return Err(Problem::Other("its pipes could not be opened".into()));
+    };
     // Both outputs are read on threads: this one watches for `cancel`.
     let (sender, lines) = std::sync::mpsc::channel::<(bool, String)>();
     let errors = sender.clone();

@@ -1419,8 +1419,9 @@ impl Buffer {
             self.rope.insert(start, with);
             shift += len as isize - (r.end - r.start) as isize;
         }
-        let last = ranges.last().expect("not empty");
-        self.selection = Selection::caret((last.end as isize + shift) as usize);
+        if let Some(last) = ranges.last() {
+            self.selection = Selection::caret((last.end as isize + shift) as usize);
+        }
         self.preferred_column = None;
     }
 
@@ -3044,8 +3045,8 @@ impl Buffer {
             };
             // Two carets on the same lines: wrapped once.
             if edits.last().is_some_and(|e| edit.0.start < e.0.end) {
-                if main {
-                    edits.last_mut().unwrap().3 = true;
+                if main && let Some(last) = edits.last_mut() {
+                    last.3 = true;
                 }
                 continue;
             }

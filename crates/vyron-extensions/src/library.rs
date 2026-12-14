@@ -389,12 +389,8 @@ impl Library {
             installed: self.installed.clone(),
         };
         std::fs::create_dir_all(&self.folder)
-            .and_then(|()| {
-                std::fs::write(
-                    self.folder.join(STATE),
-                    toml::to_string(&state).expect("the state in TOML"),
-                )
-            })
+            .and_then(|()| toml::to_string(&state).map_err(std::io::Error::other))
+            .and_then(|text| std::fs::write(self.folder.join(STATE), text))
             .map_err(|e| InstallError::Disk(e.to_string()))
     }
 }

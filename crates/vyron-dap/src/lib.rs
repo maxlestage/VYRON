@@ -151,9 +151,12 @@ impl Session {
             command.creation_flags(0x0800_0000); // No console window.
         }
         let mut child = command.spawn()?;
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = child.stdout.take().expect("piped");
-        let stderr = child.stderr.take().expect("piped");
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            let _ = child.kill();
+            return Err(std::io::Error::other("its pipes could not be opened"));
+        };
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
 
         let (writer, to_write) = channel::<Vec<u8>>();

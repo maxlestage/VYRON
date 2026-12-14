@@ -188,8 +188,9 @@ impl Manifest {
             return Err(ManifestError::BadCommands);
         }
         if let Some(req) = &manifest.vyron {
-            let this = semver::Version::parse(VYRON_VERSION).expect("the version of VYRON");
-            if !req.matches(&this) {
+            // The version of this crate, which a test reads.
+            let this = semver::Version::parse(VYRON_VERSION);
+            if !this.is_ok_and(|this| req.matches(&this)) {
                 return Err(ManifestError::Incompatible(req.to_string()));
             }
         }
@@ -254,6 +255,13 @@ id = "snake"
 title = "To snake_case"
 titles = { fr = "En snake_case" }
 "#;
+
+    #[test]
+    fn the_version_of_vyron_is_one_semver_reads() {
+        // Read at each check of an extension's needs: an unreadable one
+        // would refuse them all.
+        assert!(semver::Version::parse(VYRON_VERSION).is_ok());
+    }
 
     #[test]
     fn reads_a_manifest() {

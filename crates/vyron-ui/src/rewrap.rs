@@ -153,7 +153,9 @@ fn paragraphs(lines: &[&str], rules: &Rules) -> Vec<(usize, usize)> {
 
 /// One paragraph laid out again.
 fn wrap(lines: &[&str], rules: &Rules) -> Vec<String> {
-    let first = read(lines[0], rules).expect("a paragraph");
+    let Some(first) = lines.first().and_then(|l| read(l, rules)) else {
+        return lines.iter().map(|l| (*l).to_owned()).collect();
+    };
     let words: Vec<&str> = lines
         .iter()
         .filter_map(|l| read(l, rules))

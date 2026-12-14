@@ -4599,28 +4599,26 @@ fn palette_items(
             );
             let items = filter(&state.query, &all, |(title, _, _)| title.as_str())
                 .into_iter()
-                .map(|(_, ext, command)| match (ext, command) {
-                    (Some(c), _) => Item {
+                .filter_map(|(_, ext, command)| match (ext, command) {
+                    (Some(c), _) => Some(Item {
                         category: format!("{}:", c.name),
                         name: c.title.clone(),
                         detail: String::new(),
                         keys: None,
                         choice: Choice::Extension(c.extension.clone(), c.command.clone()),
-                    },
-                    (None, command) => {
-                        let c = command.expect("a command");
-                        Item {
-                            category: format!("{}:", category_of(c, t)),
-                            name: t.command(c).to_owned(),
-                            detail: if used.contains(&c) {
-                                t.recently_used.to_owned()
-                            } else {
-                                String::new()
-                            },
-                            keys: wb.keymap.label(c).map(str::to_owned),
-                            choice: Choice::Command(c),
-                        }
-                    }
+                    }),
+                    (None, &None) => None,
+                    (None, &Some(c)) => Some(Item {
+                        category: format!("{}:", category_of(c, t)),
+                        name: t.command(c).to_owned(),
+                        detail: if used.contains(&c) {
+                            t.recently_used.to_owned()
+                        } else {
+                            String::new()
+                        },
+                        keys: wb.keymap.label(c).map(str::to_owned),
+                        choice: Choice::Command(c),
+                    }),
                 })
                 .collect();
             (items, None)

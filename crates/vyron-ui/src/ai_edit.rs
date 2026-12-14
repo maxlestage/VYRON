@@ -190,7 +190,7 @@ impl AiEdit {
             };
             self.diff = Some((len, diff_rows(&old, &new)));
         }
-        &self.diff.as_ref().expect("just made").1
+        self.diff.as_ref().map_or(&[], |(_, rows)| rows.as_slice())
     }
 }
 

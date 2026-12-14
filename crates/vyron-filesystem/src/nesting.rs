@@ -127,8 +127,9 @@ impl Nesting {
         let mut children: Vec<Vec<Entry>> = vec![Vec::new(); entries.len()];
         let mut slots: Vec<Option<Entry>> = entries.into_iter().map(Some).collect();
         for i in 0..slots.len() {
-            if roots[i] != i {
-                let child = slots[i].take().expect("each entry is taken once");
+            if roots[i] != i
+                && let Some(child) = slots[i].take()
+            {
                 children[roots[i]].push(child);
             }
         }

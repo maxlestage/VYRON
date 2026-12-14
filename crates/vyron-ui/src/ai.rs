@@ -1216,7 +1216,7 @@ fn assistant_turn(
     if turn.blocks.as_ref().is_none_or(|(l, _)| *l != len) {
         turn.blocks = Some((len, markdown::parse(&turn.text)));
     }
-    let blocks = &turn.blocks.as_ref().expect("just read").1;
+    let blocks = turn.blocks.as_ref().map_or(&[][..], |(_, b)| b.as_slice());
     let mut action = None;
     let mut n = 0;
     let clicked = ui

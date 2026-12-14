@@ -767,12 +767,11 @@ impl Workbench {
         {
             return None;
         }
-        let offer = self
-            .lsp
-            .offers
-            .entry(language)
-            .or_insert_with(|| offer_for(language).expect("a server"))
-            .clone();
+        if let Some(offer) = self.lsp.offers.get(&language) {
+            return Some((language, offer.clone()));
+        }
+        let offer = offer_for(language)?;
+        self.lsp.offers.insert(language, offer.clone());
         Some((language, offer))
     }
 
@@ -1718,7 +1717,9 @@ impl Workbench {
                         let len = text.trim_end_matches(['\n', '\r']).chars().count();
                         line_text = Some((tok.line, text, len));
                     }
-                    let (_, text, len) = line_text.as_ref().expect("set above");
+                    let Some((_, text, len)) = line_text.as_ref() else {
+                        continue;
+                    };
                     let start = enc.from_server(text, tok.start).min(*len);
                     let end = enc.from_server(text, tok.start + tok.length).min(*len);
                     if start < end {
@@ -3291,7 +3292,8 @@ impl Workbench {
                 .copied()
                 .rev()
                 .find(|&m| m < caret)
-                .unwrap_or(*marks.last().expect("not empty"))
+                .or_else(|| marks.last().copied())
+                .unwrap_or(caret)
         };
         let doc = &mut self.docs[index];
         doc.buffer.set_caret(target, false);

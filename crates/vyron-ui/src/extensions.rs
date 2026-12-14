@@ -289,7 +289,9 @@ impl Workbench {
             self.say(Level::Info, fill(t.ext_busy, &[&running.name]));
             return;
         }
-        let library = self.extensions.library.as_ref().expect("an extension");
+        let Some(library) = self.extensions.library.as_ref() else {
+            return;
+        };
         let runner = installed.runner(&library.sandbox);
         let name = installed
             .manifest
@@ -356,7 +358,9 @@ impl Workbench {
                 (Err(RunError::Crashed("panic".into())), Vec::new())
             }
         };
-        let running = self.extensions.running.take().expect("running");
+        let Some(running) = self.extensions.running.take() else {
+            return;
+        };
         // What it logged is kept, whatever came of it: when it fails, that
         // is what tells why.
         if !logs.is_empty() {
@@ -440,7 +444,9 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         return;
     }
     wb.read_catalog();
-    let library = wb.extensions.library.as_ref().expect("a library");
+    let Some(library) = wb.extensions.library.as_ref() else {
+        return;
+    };
     let checking = wb.extensions.checking.is_some();
     let reading = wb.extensions.catalog_job.is_some();
     egui::ScrollArea::vertical()
@@ -735,7 +741,9 @@ pub(crate) fn windows(
         answer = Some(false);
     }
     if let Some(yes) = answer {
-        let package = wb.extensions.asking.take().expect("asking");
+        let Some(package) = wb.extensions.asking.take() else {
+            return;
+        };
         if yes {
             wb.install_extension(&package);
         }

@@ -106,7 +106,7 @@ pub fn trial(
             cut = true;
             break;
         }
-        let whole = caps.get(0).expect("the whole match");
+        let whole = caps.get_match();
         let groups = (1..caps.len())
             .map(|i| Group {
                 index: i,

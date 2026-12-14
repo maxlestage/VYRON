@@ -246,7 +246,9 @@ impl ThemeSet {
     pub fn built_in() -> ThemeSet {
         let mut set = ThemeSet { themes: Vec::new() };
         for text in BUILT_IN {
-            set.add_text(text).expect("a built-in theme is valid");
+            // One that could not be read would be missing from the names the
+            // test `the_built_in_themes_are_complete` lists.
+            let _ = set.add_text(text);
         }
         set
     }

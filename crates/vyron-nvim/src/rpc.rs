@@ -67,6 +67,8 @@ impl Client {
         std::thread::Builder::new()
             .name("vyron-nvim-reader".into())
             .spawn(move || read_loop(reader, pending, tx, wake, answerer, handler))
+            // As `std::thread::spawn`: a computer that cannot start one
+            // more thread cannot run VYRON either.
             .expect("a thread can be started");
         (client, rx)
     }

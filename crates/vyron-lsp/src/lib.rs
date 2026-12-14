@@ -306,9 +306,12 @@ impl Client {
         let mut child = command.spawn()?;
         #[cfg(unix)]
         lower_priority(&child);
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = child.stdout.take().expect("piped");
-        let stderr = child.stderr.take().expect("piped");
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            let _ = child.kill();
+            return Err(std::io::Error::other("its pipes could not be opened"));
+        };
         let wake: Arc<dyn Fn(Duration) + Send + Sync> = Arc::new(wake);
 
         // Writing: a thread, so that a slow server never stops the window.

@@ -164,6 +164,9 @@ impl Sandbox {
         config.consume_fuel(true);
         config.epoch_interruption(true);
         config.max_wasm_stack(1 << 20);
+        // The settings above are fixed, and every test of this file makes
+        // an engine with them: Wasmtime refuses only settings it does not
+        // support, which would be a mistake of this code.
         let engine = Engine::new(&config).expect("a Wasmtime engine");
         Sandbox { engine }
     }
@@ -265,7 +268,7 @@ impl Sandbox {
         let instance = linker
             .instantiate(&mut *store, module)
             .map_err(|e| failure(&e, store))?;
-        let input = serde_json::to_vec(request).expect("a request in JSON");
+        let input = serde_json::to_vec(request).map_err(|e| RunError::Crashed(e.to_string()))?;
         let ptr = give(store, instance, &input).map_err(|e| failure(&e, store))?;
         let run = instance
             .get_typed_func::<(u32, u32), u64>(&mut *store, "vyron_run")
