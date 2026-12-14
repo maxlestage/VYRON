@@ -1,0 +1,3507 @@
+//! The tools: studios, security, insight and the other windows of their own.
+
+use crate::common::*;
+use egui::{Event, Key, Modifiers, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use std::path::Path;
+use vyron_core::CommandId;
+use vyron_settings::Paths;
+use vyron_ui::{Options, Workbench};
+
+#[test]
+fn extensions_install_with_their_permissions_and_run_from_the_palette() {
+    let config = temp("extensions");
+    let paths = Paths::under(&config, &config);
+    let stats = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/stats");
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(stats)],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    // The modules of the catalog are compiled beside the interface: the
+    // first frame only starts it.
+    h.step();
+    assert!(h.state().is_busy());
+    settle(&mut h);
+    h.get_by_label("INSTALLED · 0");
+    h.get_by_label("CATALOG");
+
+    // From the catalog: its permissions are asked for first.
+    h.get_all_by_label("Install").next().unwrap().click();
+    h.run();
+    h.get_by_label("Install “Case”?");
+    // In the question and in the catalog.
+    assert_eq!(
+        h.get_all_by_label_contains("Change the text of the editor")
+            .count(),
+        3
+    );
+    h.get_by_label("Allow and install").click();
+    h.run();
+    assert_eq!(h.state().message().unwrap().text, "“Case” 1.0.0 installed.");
+    h.get_by_label("INSTALLED · 1");
+    assert!(paths.extensions.join("vyron.case/extension.wasm").is_file());
+
+    // Its commands are in the palette: on the word at the caret.
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("let parseHttpRequest = 1;".into()));
+    h.run();
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(8, false);
+    palette_run(&mut h, "snake");
+    wait_for_extension(&mut h, |wb| {
+        wb.active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .contains("parse_http")
+    });
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "let parse_http_request = 1;");
+    assert_eq!(doc.buffer.selected_text(), "parse_http_request");
+
+    // From a folder, the same way; its message is shown.
+    h.state_mut().run(CommandId::InstallExtension);
+    // Its module is compiled beside the interface, then offered.
+    assert!(h.state().is_busy());
+    settle(&mut h);
+    h.get_by_label("Install “Text statistics”?");
+    assert!(h.get_all_by_label_contains("Show messages").count() >= 2);
+    h.get_by_label("Allow and install").click();
+    h.run();
+    h.get_by_label("INSTALLED · 2");
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .select(0, 0);
+    palette_run(&mut h, "count words");
+    wait_for_extension(&mut h, |wb| {
+        wb.message()
+            .is_some_and(|m| m.text.starts_with("Text statistics"))
+    });
+    assert_eq!(
+        h.state().message().unwrap().text,
+        "Text statistics · 4 words · 1 lines · 27 characters (24 not blank) · 1 min to read"
+    );
+
+    // Turned off, its commands leave the palette; off it stays.
+    h.get_by_label("Enabled Case").click();
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.event(Event::Text("snake".into()));
+    h.run();
+    assert!(h.query_by_label_contains("To snake_case").is_none());
+    h.key_press(Key::Escape);
+    h.run();
+    let again = vyron_extensions_state(&paths);
+    assert!(again.contains("vyron.case"), "{again}");
+
+    // Uninstalled, it is gone from the disk.
+    h.get_all_by_label("Uninstall").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().message().unwrap().text, "“Case” uninstalled.");
+    h.get_by_label("INSTALLED · 1");
+    assert!(!paths.extensions.join("vyron.case").exists());
+
+    // Changed on the disk behind its back: it is off, until installed again,
+    // and its permissions are asked for again.
+    let module = paths.extensions.join("vyron.text-stats/extension.wasm");
+    let mut bytes = std::fs::read(&module).unwrap();
+    bytes.push(0);
+    std::fs::write(&module, bytes).unwrap();
+    drop(h);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    settle(&mut h);
+    h.get_by_label_contains("Modified on the disk since it was installed");
+    assert!(h.query_by_label("Enabled Text statistics").is_none());
+    h.get_by_label("Install again").click();
+    h.run();
+    h.get_by_label("Install “Text statistics”?");
+    h.get_by_label("Allow and install").click();
+    h.run();
+    assert!(h.query_by_label_contains("Modified on the disk").is_none());
+    h.get_by_label("Enabled Text statistics");
+}
+
+#[test]
+fn neovim_mode_edits_with_a_real_neovim() {
+    if vyron_nvim::find_program("", &vyron_nvim::NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let dir = project();
+    let mut h = harness(
+        Options {
+            folder: Some(dir.clone()),
+            ..Default::default()
+        },
+        vec![],
+    );
+    settle(&mut h);
+    h.state_mut()
+        .change_settings(|s| s.neovim.args = vec!["--clean".into(), "-n".into()]);
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(&mut h, "Neovim starts", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.contains('~'))
+    });
+    assert!(h.state().settings().neovim.enabled, "the choice is kept");
+    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim");
+    // The explorer opens files in Neovim.
+    h.get_by_label("▸ src").click();
+    settle(&mut h);
+    h.get_by_label("main.rs").click();
+    until(&mut h, "the file in Neovim", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.contains("println!"))
+    });
+    // Keys go to Neovim, even those that are shortcuts of VYRON.
+    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim")
+        .click();
+    h.step();
+    h.event(Event::Text("ggOhello <vyron>".into()));
+    h.key_press(Key::Escape);
+    until(&mut h, "the typed text", |wb| {
+        wb.neovim_screen()
+            .is_some_and(|s| s.starts_with("hello <vyron>"))
+    });
+    // Ctrl+A is "select all" in VYRON, "increment" in Neovim.
+    h.event(Event::Text("Otask 41".into()));
+    h.key_press(Key::Escape);
+    h.key_press_modifiers(Modifiers::CTRL, Key::A);
+    until(&mut h, "Ctrl+A goes to Neovim", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.starts_with("task 42"))
+    });
+    // Back to VYRON: Neovim asks about the changed buffer.
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(&mut h, "the question", |wb| {
+        wb.neovim_screen()
+            .is_some_and(|s| s.contains("Save changes"))
+    });
+    h.event(Event::Text("N".into()));
+    until(&mut h, "Neovim exits", |wb| !wb.neovim_running());
+    assert!(!h.state().settings().neovim.enabled);
+    assert!(
+        std::fs::read_to_string(dir.join("src/main.rs"))
+            .unwrap()
+            .starts_with("fn main"),
+        "nothing saved"
+    );
+}
+
+#[test]
+fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
+    let dir = temp("guardian");
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1.0\"\nrand = \"0.8\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.100\"\n\n[[package]]\nname = \"rand\"\nversion = \"0.8.5\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("requirements.txt"), "requests==2.31.0\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::G);
+    h.run();
+    assert!(h.state().guardian.open);
+    let names: Vec<&str> = h
+        .state()
+        .guardian
+        .deps
+        .iter()
+        .map(|d| d.name.as_str())
+        .collect();
+    assert_eq!(names, ["rand", "serde", "requests"]);
+    h.get_by_value("3 dependencies in 2 manifests");
+    h.get_by_value("requirements.txt");
+
+    // Checked against the small server, never the real registries.
+    let address = registries();
+    h.state_mut().guardian.sources = Some(vyron_deps::Sources {
+        crates: format!("{address}/crates"),
+        npm: format!("{address}/npm"),
+        pypi: format!("{address}/pypi"),
+        go: format!("{address}/go"),
+        osv: format!("{address}/osv"),
+    });
+    h.get_by_label("Check online").click();
+    h.run_steps(2);
+    settle(&mut h);
+    h.run();
+    assert!(h.state().guardian.findings.is_some());
+    h.get_by_value("1 vulnerable · 2 to update · 0 up to date");
+    h.get_by_value("1.0.228");
+    h.get_by_value("0.9.2");
+    h.get_by_value("Requests leaks a header");
+    h.get_by_value("fixed in 2.32.0");
+    // The bill of materials, with the vulnerability found.
+    h.get_by_label(&format!("{}  Export the SBOM", vyron_ui::icons::SAVE))
+        .click();
+    h.run();
+    let bom: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("sbom.cdx.json")).unwrap()).unwrap();
+    assert_eq!(bom["bomFormat"], "CycloneDX");
+    let purls: Vec<&str> = bom["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["purl"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        purls,
+        [
+            "pkg:cargo/rand@0.8.5",
+            "pkg:cargo/serde@1.0.100",
+            "pkg:pypi/requests@2.31.0"
+        ]
+    );
+    assert_eq!(
+        bom["vulnerabilities"][0]["affects"][0]["ref"],
+        "pkg:pypi/requests@2.31.0"
+    );
+    // Only the vulnerable one.
+    // The filter comes before the chip of the row.
+    h.get_all_by_label("Vulnerable").next().unwrap().click();
+    h.run();
+    assert_eq!(
+        h.state().guardian.filter,
+        vyron_ui::guardian::Filter::Vulnerable
+    );
+    assert!(h.query_by_label("serde").is_none());
+    h.get_by_label("requests");
+    // The name opens the manifest at its line.
+    h.get_by_label("requests").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().guardian.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("requirements.txt"));
+}
+
+#[test]
+fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
+    let dir = temp("radar");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    // TODO: read the arguments\n    run(); // FIXME: too slow\n}\n",
+    )
+    .unwrap();
+    // Built here, so that this file holds no real-looking token.
+    let token = format!("ghp_{}", "Zq8Xw2Lm4N".repeat(4));
+    std::fs::write(dir.join("config.toml"), format!("token = \"{token}\"\n")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::R);
+    h.run_steps(2);
+    settle(&mut h);
+    h.run();
+    let radar = h.state().radar.radar.as_ref().expect("read");
+    assert_eq!(radar.markers.len(), 2);
+    h.get_by_label("Notes (2)");
+    h.get_by_value("src/main.rs");
+    h.get_by_label("read the arguments");
+    h.get_by_label("too slow");
+    // The secrets: only the start of the token is shown.
+    h.get_by_label("Secrets (1)").click();
+    h.run();
+    h.get_by_value("GitHub token");
+    h.get_by_value("ghp_Zq8X…");
+    assert!(h.query_by_value(&token).is_none());
+    h.get_by_value("Out of Git");
+    // A click opens the line.
+    h.get_by_label("config.toml:1").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().radar.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("config.toml"));
+}
+
+#[test]
+fn hotspots_draws_the_code_and_ranks_what_changes_most() {
+    let dir = temp("hotspots");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::write(dir.join("src/stable.rs"), "fn a() {}\n".repeat(40)).unwrap();
+    std::fs::write(dir.join("src/busy.rs"), "fn b() {}\n".repeat(10)).unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "First"]).unwrap();
+    for i in 0..4 {
+        std::fs::write(
+            dir.join("src/busy.rs"),
+            format!("fn b{i}() {{}}\n").repeat(10),
+        )
+        .unwrap();
+        git(&["commit", "-q", "-am", "Again"]).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowHotspots);
+    h.run();
+    settle(&mut h);
+    h.run();
+    let data = h.state().hotspots.data.as_ref().expect("read");
+    assert_eq!(data.files.len(), 2);
+    h.get_by_value("2 code files · 50 lines");
+    h.get_by_value("Look here first");
+    // The busy file first, then the stable one.
+    h.get_by_value("10 lines · commits: 5 · src");
+    h.get_by_value("40 lines · commits: 1 · src");
+    // Another period reads again.
+    h.get_by_label("30 days").click();
+    h.run();
+    settle(&mut h);
+    assert_eq!(h.state().hotspots.days, 30);
+    // A click opens the file.
+    h.get_by_label("busy.rs").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().hotspots.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("busy.rs"));
+}
+
+#[test]
+fn project_graph_links_the_files_and_finds_the_cycles() {
+    let dir = temp("graph");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    for (file, text) in [
+        (
+            "src/app.js",
+            "import { a } from './a.js';\nimport { b } from './b.js';\n",
+        ),
+        (
+            "src/a.js",
+            "import { b } from './b.js';\nexport const a = 1;\n",
+        ),
+        (
+            "src/b.js",
+            "import { a } from './a.js';\nexport const b = 2;\n",
+        ),
+        ("src/lone.js", "export const c = 3;\n"),
+    ] {
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::P);
+    h.run();
+    settle(&mut h);
+    h.run();
+    let layout = h.state().project_graph.layout.as_ref().expect("read");
+    assert_eq!(layout.graph.nodes.len(), 4);
+    assert_eq!(layout.graph.edges.len(), 4);
+    h.get_by_value("4 files · 4 links");
+    // a.js and b.js use each other.
+    h.get_by_value("Cycles (1)");
+    h.get_by_label("a.js");
+    // The search picks a file: what it uses, what uses it.
+    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.run();
+    h.event(Event::Text("app".into()));
+    h.run();
+    h.run();
+    h.get_by_value("src/app.js");
+    h.get_by_value("Uses (2)");
+    h.get_by_value("Used by (0)");
+    // By folder: one folder, no link.
+    h.get_by_label("Folders").click();
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state()
+            .project_graph
+            .layout
+            .as_ref()
+            .unwrap()
+            .graph
+            .nodes
+            .len(),
+        1
+    );
+    h.get_by_label("Files").click();
+    h.run();
+    h.run();
+    // Another search; Open opens the file.
+    h.state_mut().project_graph.search.clear();
+    h.get_by_role(egui::accesskit::Role::TextInput).focus();
+    h.event(Event::Text("lone".into()));
+    h.run();
+    h.run();
+    h.get_by_label("Open").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().project_graph.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("lone.js"));
+}
+
+#[test]
+fn project_memory_keeps_notes_pinned_to_lines_that_move() {
+    let dir = temp("memory");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {\n    start();\n}\n").unwrap();
+    // Written by someone else: the line moved since.
+    std::fs::write(
+        dir.join(".vyron/memory.json"),
+        r#"{"version":1,"entries":[
+            {"id":1,"kind":"decision","title":"Start before the window","body":"The window needs the engine.","pin":{"file":"src/main.rs","line":1,"code":"start();"},"author":"Ada","time":1700000000},
+            {"id":2,"kind":"warning","title":"Never block the interface"}
+        ]}"#,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    h.run();
+    // The entry is found at its line, shown at its end.
+    let pins = &h.state().active_document().unwrap().pins.marks;
+    assert_eq!(pins.len(), 1);
+    assert_eq!(pins[0].line, 1);
+    h.get_by_label("Start before the window");
+    // The assistant is told about it, the warnings first.
+    let brief = h.state().memory.memory.brief(6000);
+    assert!(
+        brief.find("Warning: Never block").unwrap()
+            < brief.find("Decision: Start before the window").unwrap()
+    );
+
+    // A new note, pinned to the line of the caret.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .set_caret(0, false);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::K);
+    h.run();
+    h.run();
+    assert!(h.state().memory.open);
+    h.get_by_value("Pinned to src/main.rs:1");
+    h.event(Event::Text("Keep main small".into()));
+    h.run();
+    h.get_by_label("Save").click();
+    h.run();
+    h.run();
+    let text = std::fs::read_to_string(dir.join(".vyron/memory.json")).unwrap();
+    assert!(text.contains("\"title\": \"Keep main small\""), "{text}");
+    assert!(text.contains("\"code\": \"fn main() {\""), "{text}");
+    // The search keeps what matches.
+    h.get_by_value("3 entries · in .vyron/memory.json");
+    h.state_mut().memory.search = "engine".into();
+    h.run();
+    // In the window and at the end of its line; the other one only at
+    // the end of its line.
+    assert_eq!(h.get_all_by_label("Start before the window").count(), 2);
+    assert_eq!(h.get_all_by_label("Keep main small").count(), 1);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().memory.open);
+
+    // Lines come above: the pins follow, and are written where they are
+    // once the file is saved.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.set_caret(0, false);
+        doc.buffer.insert("// The program.\n\n");
+    }
+    h.run();
+    let lines: Vec<usize> = h
+        .state()
+        .active_document()
+        .unwrap()
+        .pins
+        .marks
+        .iter()
+        .map(|m| m.line)
+        .collect();
+    assert_eq!(lines, [2, 3]);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    h.run();
+    let m = vyron_insight::memory::Memory::load(&dir).unwrap();
+    let line_of = |id: u64| m.get(id).unwrap().pin.as_ref().unwrap().line;
+    assert_eq!(line_of(1), 4);
+    let note = m
+        .entries
+        .iter()
+        .find(|e| e.title == "Keep main small")
+        .unwrap();
+    assert_eq!(line_of(note.id), 3);
+
+    // Changed elsewhere (a pull): read again.
+    std::fs::write(
+        dir.join(".vyron/memory.json"),
+        r#"{"entries":[{"id":9,"title":"Only this one"}]}"#,
+    )
+    .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(2100));
+    h.run();
+    assert_eq!(h.state().memory.memory.entries.len(), 1);
+    assert!(h.state().active_document().unwrap().pins.marks.is_empty());
+}
+
+#[test]
+fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
+    let dir = temp("pipeline");
+    std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    std::fs::write(
+        dir.join(".github/workflows/ci.yml"),
+        "name: CI\non: [push]\njobs:\n  test:\n    name: Tests\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - name: Unit tests\n        run: cargo test\n  build:\n    needs: test\n    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-latest]\n    steps:\n      - run: cargo build\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join(".gitlab-ci.yml"), "deploy:\n  script: [./go]\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowPipeline);
+    h.run();
+    h.run();
+    h.get_by_value("2 workflows · 3 jobs");
+    h.get_by_value("push");
+    // A job: its steps, what it waits for, where it runs.
+    h.get_by_label("build").click();
+    h.run();
+    h.run();
+    h.get_by_value("2 runs (matrix)");
+    h.get_by_value("‹matrix.os›");
+    h.get_by_value("Steps (1)");
+    h.get_by_value("Tests").click();
+    h.run();
+    h.run();
+    h.get_by_value("Unit tests");
+    h.get_by_value("actions/checkout@v4");
+    // The other workflow.
+    h.get_by_label("\u{EC6F} GitLab CI").click();
+    h.run();
+    h.get_by_label("deploy");
+    // Open in the file: at the line of the job.
+    h.get_by_label("deploy").click();
+    h.run();
+    h.get_by_label("Open in the file").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().pipeline.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with(".gitlab-ci.yml"));
+}
+
+#[test]
+fn visual_pipeline_shows_how_the_last_run_went() {
+    use vyron_insight::runs::{Run, RunJob, State};
+    let dir = temp("pipeline-run");
+    std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
+    std::fs::write(
+        dir.join(".github/workflows/ci.yml"),
+        "jobs:\n  test:\n    name: Tests\n    steps: []\n  build:\n    name: Build ${{ matrix.os }}\n    needs: test\n    steps: []\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowPipeline);
+    h.run();
+    // As if read on GitHub.
+    let job = |name: &str, state, seconds| RunJob {
+        name: name.into(),
+        state,
+        url: String::new(),
+        seconds,
+    };
+    let run = Run {
+        id: 1,
+        number: 7,
+        state: State::Failure,
+        url: String::new(),
+        branch: "main".into(),
+        sha: "0123456789".into(),
+        event: "push".into(),
+        started: 0,
+        jobs: vec![
+            job("Tests", State::Success, Some(150)),
+            job("Build ubuntu", State::Success, Some(60)),
+            job("Build macos", State::Failure, Some(90)),
+        ],
+    };
+    {
+        let p = &mut h.state_mut().pipeline;
+        p.github = Some(("acme".into(), "app".into()));
+        p.runs.insert(
+            std::path::PathBuf::from(".github/workflows/ci.yml"),
+            (
+                vyron_ui::pipeline::Last::Found(run),
+                std::time::Instant::now(),
+            ),
+        );
+    }
+    h.run();
+    h.run();
+    h.get_by_value("failed");
+    h.get_by_value("0123456");
+    // The build of the matrix: the failed run counts.
+    h.get_by_label("Build ${{ matrix.os }}").click();
+    h.run();
+    h.run();
+    h.get_by_value("Last run");
+    h.get_by_value("Build macos");
+    h.get_by_value("1m 30s");
+}
+
+#[test]
+fn regex_lab_tries_explains_and_hands_a_pattern_to_the_search() {
+    let dir = temp("regex-lab");
+    std::fs::write(
+        dir.join("dates.txt"),
+        "Released 2024-01-15.\nFixed 2026-12-06.\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("dates.txt")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowRegexLab);
+    h.run();
+    h.run();
+    // The open file is the text to try; the field of the pattern has the
+    // keyboard.
+    assert!(h.state().regex_lab.open);
+    assert!(h.state().regex_lab.text.starts_with("Released 2024"));
+    h.event(Event::Text(r"(?P<year>\d{4})-(\d\d)-(\d\d)".into()));
+    h.run();
+    h.run();
+    assert_eq!(
+        h.state().regex_lab.pattern,
+        r"(?P<year>\d{4})-(\d\d)-(\d\d)"
+    );
+    h.get_by_value("2 matches");
+    h.get_by_value("2026-12-06");
+    assert_eq!(h.get_all_by_value("Group 1 «year»").count(), 2);
+    h.get_by_value("line 2, column 7");
+    // The replacement, as it would be.
+    h.state_mut().regex_lab.replace = "$3/$2/${year}".into();
+    h.run();
+    h.get_by_value("After replacement");
+    h.get_by_value("Released 15/01/2024.\nFixed 06/12/2026.\n");
+    // Piece by piece.
+    h.get_by_label("Explanation").click();
+    h.run();
+    h.get_by_value("capture group 1 “year”:");
+    h.get_by_value("exactly 4 times:");
+    assert_eq!(h.get_all_by_value("a digit").count(), 5);
+    // In code.
+    h.get_by_label("Code").click();
+    h.run();
+    h.get_by_value(r#"re.compile(r"(?P<year>\d{4})-(\d\d)-(\d\d)")"#);
+    // Not a pattern: why.
+    h.state_mut().regex_lab.pattern = "(unclosed".into();
+    h.run();
+    assert!(matches!(h.state().regex_lab.trial(), Some(Err(_))));
+    // To the search of the file, with its flags.
+    h.state_mut().regex_lab.pattern = r"^fixed \d+".into();
+    h.state_mut().regex_lab.flags.multi_line = true;
+    h.state_mut().regex_lab.flags.ignore_case = true;
+    h.run();
+    h.get_by_value("1 match");
+    h.get_by_label("\u{EA6D}  Find in the File").click();
+    h.run();
+    assert!(!h.state().regex_lab.open);
+    let find = h.state().find_bar().expect("the search bar is open");
+    assert_eq!(find.query, r"(?m)^fixed \d+");
+    assert!(find.regex && !find.case_sensitive);
+}
+
+#[test]
+fn http_client_sends_the_request_it_depends_on_first() {
+    let (port, seen) = http_server(2, |head, body| {
+        if head.starts_with("POST /login") {
+            assert_eq!(body, "{\"user\": \"ada\"}");
+            r#"{"token":"abc"}"#.into()
+        } else {
+            let auth = head
+                .lines()
+                .find(|l| l.to_ascii_lowercase().starts_with("authorization"))
+                .unwrap_or("")
+                .to_owned();
+            format!(r#"{{"name":"Ada","seen":"{}"}}"#, auth.trim())
+        }
+    });
+    let dir = temp("http-client");
+    std::fs::write(
+        dir.join("http-client.env.json"),
+        format!(r#"{{"local": {{"host": "127.0.0.1:{port}"}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("api.http"),
+        "### Log in\n# @name login\nPOST http://{{host}}/login\nContent-Type: application/json\n\n{\"user\": \"ada\"}\n\n### Me\nGET http://{{host}}/me\nAuthorization: Bearer {{login.response.body.$.token}}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("api.http")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run();
+    // A pill to send each request.
+    assert_eq!(h.get_all_by_label("Send").count(), 2);
+    // The second one, at the caret: it needs the token of the first.
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        assert_eq!(doc.language, vyron_core::Language::Http);
+        let at = doc.buffer.rope().line_to_char(9);
+        doc.buffer.set_caret(at, false);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        let http = &h.state().http;
+        if http.history.len() == 2 && !http.sending() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    let seen = seen.join().unwrap();
+    assert!(seen[0].starts_with("POST /login"), "{seen:?}");
+    assert!(seen[1].starts_with("GET /me"), "{seen:?}");
+    let http = &h.state().http;
+    assert_eq!(http.env.as_deref(), Some("local"));
+    assert_eq!(http.history[0].name.as_deref(), Some("login"));
+    let me = http.history[1].result.as_ref().unwrap().as_ref().unwrap();
+    let auth = me.json().unwrap()["seen"]
+        .as_str()
+        .unwrap()
+        .to_ascii_lowercase();
+    assert_eq!(auth, "authorization: bearer abc");
+    // The response, in the bottom panel.
+    h.get_by_value("200 OK");
+    h.get_by_label("Headers (3)");
+    h.get_by_label("Open in a Tab").click();
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.language, vyron_core::Language::Json);
+    assert!(doc.buffer.text().starts_with("{\n  \"name\": \"Ada\""));
+}
+
+#[test]
+fn code_tours_walk_through_the_code_and_record_new_steps() {
+    let dir = temp("code-tours");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join(".tours")).unwrap();
+    std::fs::write(
+        dir.join(".tours/intro.tour"),
+        r#"{"title": "Intro", "steps": [
+            {"file": "src/main.rs", "line": 2, "title": "The engine", "description": "The **engine** starts.", "pattern": "^\\s*start\\(\\);"},
+            {"directory": "src", "title": "All the code", "description": "Here."},
+            {"file": "src/main.rs", "line": 2, "title": "The loop", "description": "Then it runs."}
+        ]}"#,
+    )
+    .unwrap();
+    // A line came above the first step since the tour was written.
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "// The program.\nfn main() {\n    start();\n    run();\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowTours);
+    h.run();
+    h.get_by_value("1 tour · in .tours/");
+    h.get_by_value("3 steps");
+    h.get_by_label("\u{EB2C}  Start").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    let selected = |h: &Harness<'static, Workbench>| {
+        h.state()
+            .active_document()
+            .map(|d| d.buffer.selected_text())
+            .unwrap_or_default()
+    };
+    // Found again by its text.
+    assert_eq!(selected(&h), "    start();");
+    h.get_by_value("The engine");
+    h.get_by_value("1 / 3");
+    h.get_by_label("Next  →").click();
+    h.run();
+    h.get_by_value("All the code");
+    h.get_by_label("Next  →").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_value("3 / 3");
+    // No pattern: where it was.
+    assert_eq!(selected(&h), "fn main() {");
+    h.get_by_label("Finish").click();
+    h.run();
+    assert!(h.state().tours.playing.is_none());
+
+    // A new tour, recorded from the editor.
+    h.state_mut().run(CommandId::ShowTours);
+    h.run();
+    h.state_mut().tours.new_title = "Getting started".into();
+    h.run();
+    h.get_by_label("\u{EA60}  Create and Record").click();
+    h.run();
+    assert!(dir.join(".tours/getting-started.tour").is_file());
+    h.get_by_value("Recording “Getting started” · 0 steps");
+    {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.rope().line_to_char(3);
+        doc.buffer.set_caret(at + 4, false);
+    }
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::J);
+    h.run();
+    h.run();
+    h.get_by_value("Getting started · src/main.rs:4");
+    h.event(Event::Text("The loop".into()));
+    h.run();
+    h.get_by_label("Save Step").click();
+    h.run();
+    let text = std::fs::read_to_string(dir.join(".tours/getting-started.tour")).unwrap();
+    assert!(text.contains("\"title\": \"The loop\""), "{text}");
+    assert!(text.contains("\"file\": \"src/main.rs\""), "{text}");
+    assert!(text.contains("\"line\": 4"), "{text}");
+    assert!(text.contains(r#""pattern": "^\\s*run\\(\\);""#), "{text}");
+    h.get_by_value("Recording “Getting started” · 1 step");
+}
+
+#[test]
+fn the_observatory_measures_a_command_and_compares_its_runs() {
+    let dir = temp("observatory");
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        "[[task]]\nname = \"greet\"\ncommand = \"echo observed\"\ngroup = \"build\"\n\n\
+         [[task]]\nname = \"fail\"\ncommand = \"echo broken && exit 4\"\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    h.run();
+    // The build task of the project is the command to observe.
+    assert!(h.state().observatory.open);
+    assert_eq!(h.state().observatory.command, "echo observed");
+    h.get_by_value("Project tasks");
+    h.get_by_value("greet");
+    let wait = |h: &mut Harness<'static, Workbench>, runs: usize| {
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(15) {
+            h.run();
+            let o = &h.state().observatory;
+            if o.runs.len() == runs && !o.running() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        h.run();
+    };
+    h.get_by_label_contains("Observe").click();
+    wait(&mut h, 1);
+    {
+        let o = &h.state().observatory;
+        let run = &o.runs[0];
+        assert!(run.summary.ok(), "{:?}", run.summary);
+        assert_eq!(
+            run.output.iter().map(|l| l.trim()).collect::<Vec<_>>(),
+            ["observed"]
+        );
+    }
+    h.get_by_value("echo observed · succeeded");
+    h.get_by_value("The costliest operations");
+    h.get_by_value("Duration");
+    h.get_by_value("Memory, peak");
+    h.get_by_value("observed");
+    // The other task: it fails, and the runs of the session are listed.
+    h.get_by_value("fail").click();
+    h.run();
+    assert_eq!(h.state().observatory.command, "echo broken && exit 4");
+    h.get_by_label_contains("Observe").click();
+    wait(&mut h, 2);
+    assert_eq!(h.state().observatory.runs[1].summary.code, Some(4));
+    h.get_by_value("echo broken && exit 4 · failed (code 4)");
+    h.get_by_value("Runs");
+    // Back to the first run.
+    h.get_by_label_contains("#1 echo observed").click();
+    h.run();
+    h.get_by_value("echo observed · succeeded");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().observatory.open);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn build_flow_draws_the_build_and_its_critical_path() {
+    // Not a Rust project: it says so.
+    let plain = temp("build-flow-plain");
+    let mut h = harness(Options::default(), vec![Some(plain.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::U);
+    h.run();
+    h.get_by_value("Build Flow reads the builds of Cargo: this folder has no Cargo.toml.");
+
+    // A Rust project, built before: its last report opens.
+    let dir = temp("build-flow");
+    std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
+    let timings = dir.join("target/cargo-timings");
+    std::fs::create_dir_all(&timings).unwrap();
+    std::fs::write(
+        timings.join("cargo-timing-20261206T120000Z.html"),
+        r#"<table><tr><td>Profile:</td><td>dev</td></tr>
+<tr><td>Max concurrency:</td><td>3 (jobs=4 ncpu=4)</td></tr>
+<tr><td>rustc:</td><td>rustc 1.97.0</td></tr></table>
+<script>
+DURATION = 6;
+const UNIT_DATA = [
+  {"i": 0, "name": "app", "version": "0.1.0", "mode": "todo", "target": " app \"bin\"", "features": [], "start": 5.0, "duration": 1.0, "unblocked_units": [], "unblocked_rmeta_units": [], "sections": null},
+  {"i": 1, "name": "geometry", "version": "0.1.0", "mode": "todo", "target": "", "features": [], "start": 0.1, "duration": 2.0, "unblocked_units": [], "unblocked_rmeta_units": [3], "sections": [["frontend", {"start": 0.0, "end": 0.5}], ["codegen", {"start": 0.5, "end": 2.0}]]},
+  {"i": 2, "name": "parser", "version": "0.1.0", "mode": "todo", "target": "", "features": [], "start": 0.1, "duration": 1.0, "unblocked_units": [0], "unblocked_rmeta_units": [], "sections": null},
+  {"i": 3, "name": "render", "version": "0.1.0", "mode": "todo", "target": "", "features": ["simd"], "start": 0.6, "duration": 4.4, "unblocked_units": [0], "unblocked_rmeta_units": [], "sections": [["frontend", {"start": 0.0, "end": 1.0}], ["codegen", {"start": 1.0, "end": 4.4}]]},
+  {"i": 4, "name": "serde", "version": "1.0.0", "mode": "todo", "target": "", "features": [], "start": 0.0, "duration": 0.0, "unblocked_units": [], "unblocked_rmeta_units": [], "sections": null}
+];
+const CONCURRENCY_DATA = [{"t": 0.1, "active": 3, "waiting": 0, "inactive": 1}, {"t": 5.0, "active": 1, "waiting": 0, "inactive": 0}];
+const CPU_USAGE = [];
+</script>"#,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowBuildFlow);
+    h.run();
+    let flow = &h.state().build_flow;
+    assert!(flow.open);
+    let report = flow.report.as_ref().expect("the last report");
+    assert_eq!(report.critical_path(), [1, 3, 0]);
+    h.get_by_value("dev · rustc 1.97.0");
+    h.get_by_value("Critical path");
+    h.get_by_value("3 crates");
+    // render is most of the build, on the critical path: split it.
+    h.get_by_value(
+        "render takes 73 % of the build, on the critical path (units depending on it: 1): splitting it into several crates would let its parts compile in parallel.",
+    );
+    // The slowest, and what one waited for.
+    h.get_by_label("render").click();
+    h.run();
+    assert_eq!(h.state().build_flow.selected, Some(3));
+    h.get_by_value("Features: simd");
+    h.get_by_value("The chain that leads to it (1):");
+    h.get_by_label("↳ geometry").click();
+    h.run();
+    assert_eq!(h.state().build_flow.selected, Some(1));
+    // The up-to-date crates are hidden, unless asked for.
+    assert!(!h.state().build_flow.show_fresh);
+    h.get_by_label("Up-to-date units").click();
+    h.run();
+    assert!(h.state().build_flow.show_fresh);
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().build_flow.open);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::remove_dir_all(&plain).ok();
+}
+
+#[test]
+fn the_knowledge_map_tells_who_knows_what() {
+    let dir = temp("knowledge");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let commit = |who: &str, date: &str, message: &str| {
+        let out = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["-c", &format!("user.name={who}")])
+            .args([
+                "-c",
+                &format!("user.email={}@example.com", who.to_lowercase()),
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(["commit", "-qm", message])
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+    };
+    let add = || {
+        let out = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(["add", "-A"])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+    };
+    let init = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args(["init", "-q", "-b", "main"])
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    // Bob wrote old.rs long ago, and left.
+    std::fs::write(dir.join("src/old.rs"), "fn old() {}\n".repeat(40)).unwrap();
+    add();
+    commit("Bob", "2020-01-01T10:00:00", "Old");
+    // Ada writes the rest, today.
+    std::fs::write(dir.join("src/core.rs"), "fn core() {}\n".repeat(60)).unwrap();
+    std::fs::write(dir.join("src/ui.rs"), "fn ui() {}\n".repeat(20)).unwrap();
+    add();
+    let now = chrono_now();
+    commit("Ada", &now, "Core");
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    h.state_mut().open_path(root.join("src/core.rs"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::H);
+    h.run();
+    let start = std::time::Instant::now();
+    while h.state().knowledge.reading() && start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    assert!(h.state().knowledge.open);
+    let data = h.state().knowledge.data.clone().unwrap();
+    assert!(data.in_git);
+    let names: Vec<&str> = data.people.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["Ada", "Bob"]);
+    // Ada alone knows the most: if she leaves, nobody knows anything.
+    assert_eq!(data.bus_factor().0, 1);
+    h.get_by_label("Who knows core.rs");
+    h.get_by_label("People: 2 · files: 3");
+    // Bob is gone, and with him what he knew of old.rs.
+    assert!(h.get_all_by_label("gone").next().is_some());
+    assert_eq!(h.get_all_by_label("Knowledge gone").count(), 2);
+    assert_eq!(data.gone().len(), 1);
+    assert_eq!(data.islands().len(), 2);
+    assert!(
+        h.get_all_by_label("Known by one person alone")
+            .next()
+            .is_some()
+    );
+    // Lighting up what Bob knows.
+    h.get_all_by_label("Bob").next().unwrap().click();
+    h.run();
+    assert_eq!(h.state().knowledge.selected, Some(1));
+    // The lost file opens from the list.
+    h.get_all_by_label("old.rs").last().unwrap().click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().knowledge.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("src/old.rs").as_path())
+    );
+}
+
+#[test]
+fn log_lens_reads_groups_and_follows_a_log() {
+    let dir = temp("log-lens");
+    std::fs::create_dir_all(dir.join("logs")).unwrap();
+    let log = dir.join("logs/app.log");
+    std::fs::write(
+        &log,
+        "2024-05-01 12:00:00 INFO server started on port 8080\n\
+         2024-05-01 12:00:01 ERROR Timeout after 30s on job 1\n\
+         java.lang.RuntimeException: timeout\n\
+         \tat app.Jobs.run(Jobs.java:12)\n\
+         2024-05-01 12:00:02 WARN Timeout after 31s on job 2\n\
+         2024-05-01 12:00:03 ERROR Timeout after 9s on job 3\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::L);
+    h.run();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        while (h.state().log_lens.reading() || h.state().log_lens.log.is_none())
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    wait(&mut h);
+    assert!(h.state().log_lens.open);
+    // Four entries: the stack trace stays with its error.
+    h.get_by_label("Entries: 4 · lines: 6");
+    h.get_by_label("ERROR 2");
+    h.get_by_label("+2");
+    // Only the errors.
+    h.get_by_label("INFO 1").click();
+    h.get_by_label("WARN 1").click();
+    h.run();
+    assert_eq!(h.state_mut().log_lens.shown(), [1, 3]);
+    // Similar messages: the three timeouts are one.
+    h.get_by_label("WARN 1").click();
+    h.get_by_label("Similar messages").click();
+    h.run();
+    h.get_by_label("Timeout after <n>s on job <n>").click();
+    h.run();
+    assert_eq!(
+        h.state().log_lens.pattern.as_deref(),
+        Some("Timeout after <n>s on job <n>")
+    );
+    assert_eq!(h.state_mut().log_lens.shown(), [1, 2, 3]);
+    // An entry, whole, then in the editor at its line.
+    h.state_mut().log_lens.selected = Some(1);
+    h.run();
+    h.get_by_label("Open at line 2").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().log_lens.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("logs/app.log"));
+    // Followed: what the file gains comes in.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::L);
+    h.run();
+    wait(&mut h);
+    h.state_mut().log_lens.follow = true;
+    use std::io::Write;
+    let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+    f.write_all(b"2024-05-01 12:00:04 FATAL out of memory\n")
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(600));
+    h.run();
+    h.run();
+    let entries = h.state().log_lens.log.as_ref().unwrap().entries.len();
+    assert_eq!(entries, 5);
+}
+
+#[test]
+fn the_data_viewer_shows_a_csv_as_a_table_and_json_as_a_tree() {
+    let dir = temp("data-viewer");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("sales.csv"),
+        "city;amount;date\nLyon;1 200,50;2024-05-01\nParis;980;2024-05-02\nNantes;;2024-05-03\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("settings.json"),
+        r#"{"server": {"port": 8080, "hosts": ["a", "b"]}, "debug": true}"#,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    h.state_mut().open_path(root.join("sales.csv"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::D);
+    h.run();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        while h.state().data_viewer.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    wait(&mut h);
+    assert!(h.state().data_viewer.open);
+    h.get_by_label("Rows: 3 · columns: 3");
+    h.get_by_label("Separator: ;");
+    h.get_by_label("Rows shown: 3 of 3");
+    h.get_by_label("Click the name of a column to sort it and see what it holds.");
+    // The amounts, sorted as numbers: the empty one last.
+    h.state_mut().data_viewer.click_column(1);
+    h.run();
+    assert_eq!(h.state_mut().data_viewer.rows(), [1, 0, 2]);
+    h.get_by_label("numbers");
+    h.get_by_label("Cells filled: 67 %");
+    h.get_by_label("From 980 to 1200.5");
+    // Filtered.
+    h.state_mut().data_viewer.filter = "paris".into();
+    h.run();
+    h.get_by_label("Rows shown: 1 of 3");
+    // JSON that is not a table: a tree.
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().open_path(root.join("settings.json"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::D);
+    h.run();
+    wait(&mut h);
+    h.get_by_label_contains("server  {2}");
+    h.get_by_label_contains("hosts  [2]");
+    h.get_by_label("true");
+}
+
+#[test]
+fn the_env_inspector_compares_env_files_with_the_code() {
+    let dir = temp("env-inspector");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(&dir)
+        .args(["init", "-q"])
+        .output();
+    if !out.is_ok_and(|o| o.status.success()) {
+        return;
+    }
+    std::fs::write(
+        dir.join(".env"),
+        "API_KEY=s3cr3t\nDB_URL=postgres://${DB_HOST}/app\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join(".env.example"),
+        "API_KEY=\nDB_URL=\nLOG_LEVEL=info\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\n    let key = std::env::var(\"API_KEY\");\n    let level = std::env::var(\"LOG_LEVEL\");\n    let x = std::env::var(\"MISSING_ONE\");\n}\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().env_inspector.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::V);
+    wait(&mut h);
+    assert!(h.state().env_inspector.open);
+    h.get_by_label("Files: 2 · variables: 4");
+    h.get_by_label(".env is not ignored by Git: its secrets would leave with the next commit.");
+    h.get_by_label(".env lacks these keys of the example: LOG_LEVEL");
+    h.get_by_label("Read by the code, defined in no file: MISSING_ONE");
+    h.get_by_label(".env: DB_URL refers to DB_HOST, defined nowhere.");
+    h.get_by_label("Defined, but read by no code: DB_URL");
+    // The secret is masked, until asked.
+    assert!(h.query_by_label("s3cr3t").is_none());
+    h.get_all_by_label("••••••").next().unwrap();
+    h.state_mut().env_inspector.reveal = true;
+    h.run();
+    h.get_by_label("s3cr3t");
+    // Where the code reads a key.
+    h.get_by_label("API_KEY").click();
+    h.run();
+    h.get_by_label("src/main.rs:2");
+    // Fixed from the window.
+    h.get_by_label("Add it to .gitignore").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join(".gitignore")).unwrap(),
+        "/.env\n"
+    );
+    assert!(
+        h.query_by_label(
+            ".env is not ignored by Git: its secrets would leave with the next commit."
+        )
+        .is_none()
+    );
+    h.get_by_label("Add them").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert!(
+        std::fs::read_to_string(root.join(".env"))
+            .unwrap()
+            .contains("LOG_LEVEL=info")
+    );
+    assert!(h.query_by_label_contains("lacks these keys").is_none());
+}
+
+#[test]
+fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
+    let dir = temp("work-journal");
+    let app = dir.join("app");
+    std::fs::create_dir_all(app.join("src")).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&app)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        return;
+    }
+    git(&["config", "user.name", "Dev"]);
+    git(&["config", "user.email", "dev@example.com"]);
+    // Plain text: no language server starts, whose notices (a server that
+    // stops and starts again) would take the place of the messages read here.
+    std::fs::write(app.join("src/app.txt"), "The first notes\n").unwrap();
+    git(&["add", "."]);
+    assert!(git(&["commit", "-qm", "Start the app"]));
+    let config = dir.join("config");
+    let paths = Paths::under(&config, &config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(app.clone())],
+    );
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&app).unwrap();
+    h.state_mut().open_path(root.join("src/app.txt"));
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("// more".into()));
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::S);
+    settle(&mut h);
+    let journal = config.join("journal");
+    let written: String = std::fs::read_dir(&journal)
+        .unwrap()
+        .map(|f| std::fs::read_to_string(f.unwrap().path()).unwrap())
+        .collect();
+    assert!(written.contains(r#""kind":"edit""#), "{written}");
+    assert!(written.contains(r#""kind":"save""#), "{written}");
+    assert!(written.contains(r#""file":"src/app.txt""#), "{written}");
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().work_journal.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::A);
+    wait(&mut h);
+    assert!(h.state().work_journal.open);
+    h.get_by_label("Files changed");
+    h.get_by_label("src/app.txt");
+    h.get_by_label("Start the app");
+    h.get_by_label("Stand-up");
+    h.get_by_label_contains("**Today**\n- Start the app\n- Worked on: app.txt (1 min)");
+    // A note for today, in the day and in the stand-up.
+    h.state_mut().work_journal.note = "Ask about the API".into();
+    h.get_by_label("Add the note").click();
+    wait(&mut h);
+    wait(&mut h);
+    h.get_by_label("Ask about the API");
+    h.get_by_label_contains("- Ask about the API\n");
+    // Paused: nothing more is written down.
+    h.get_by_label("Record my activity (it stays on this computer)")
+        .click();
+    h.run();
+    assert!(h.state().remembered().journal_paused);
+    h.get_by_label("Activity is no longer recorded; commits still show.");
+    // Forgotten, after a second click.
+    h.get_by_label("Forget everything").click();
+    h.run();
+    assert!(journal.exists());
+    h.get_by_label("Click again to erase it all").click();
+    h.run();
+    // Said at once: the message goes away after 8 s, and reading the
+    // journal again can take that many frames on a slow machine.
+    assert!(!journal.exists());
+    h.get_by_label("The journal is erased.");
+    wait(&mut h);
+    wait(&mut h);
+    // The commits still show: they come from Git.
+    h.get_by_label("Start the app");
+    assert!(h.query_by_label("src/app.txt").is_none());
+}
+
+#[test]
+fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
+    let shell = vyron_insight::playground::runner(vyron_core::Language::Shell).unwrap();
+    if vyron_insight::playground::available(shell).is_none() {
+        return;
+    }
+    let dir = temp("playground");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("hello.sh"),
+        "echo \"hello $(cat)\"\necho oops >&2\nexit 2\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    h.state_mut().open_path(root.join("hello.sh"));
+    settle(&mut h);
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().playground.running() && start.elapsed() < std::time::Duration::from_secs(20)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    // Nothing selected: the language of the file, and its example.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
+    h.run();
+    assert!(h.state().playground.open);
+    assert_eq!(h.state().playground.language, vyron_core::Language::Shell);
+    assert_eq!(h.state().playground.code, shell.example);
+    h.get_by_label("Ctrl+Enter runs the code.");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
+    wait(&mut h);
+    h.get_by_label("rope 4\ncaret 5\ncursor 6");
+    h.get_by_label_contains("Exit code 0 · ");
+    // Closed, then opened again with the whole file selected.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
+    h.run();
+    assert!(!h.state().playground.open);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
+    h.run();
+    assert!(
+        h.state()
+            .playground
+            .code
+            .starts_with("echo \"hello $(cat)\"")
+    );
+    h.get_by_label("Taken from the selection in hello.sh.");
+    h.state_mut().playground.input = "Ada".into();
+    h.get_by_label("Run").click();
+    wait(&mut h);
+    h.get_by_label("hello Ada");
+    h.get_by_label("oops");
+    h.get_all_by_label_contains("Exit code 2 · ")
+        .next()
+        .unwrap();
+    h.get_by_label("Last runs");
+    // Opened in a tab, in its language.
+    h.get_by_label("Open in a tab").click();
+    h.run();
+    assert!(!h.state().playground.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.buffer.text().starts_with("echo \"hello $(cat)\""));
+    assert_eq!(doc.language, vyron_core::Language::Shell);
+}
+
+#[test]
+fn unicode_guard_finds_and_fixes_odd_characters() {
+    let dir = temp("unicode-guard");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/a.js"),
+        "/* \u{202E} } if (isAdmin) { */\nlet ok = 1;\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/b.py"), "pаssword = 1\nx\u{200B} = 2\n").unwrap();
+    std::fs::write(dir.join("notes.md"), "a\u{00A0}b\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().unicode_guard.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::I);
+    wait(&mut h);
+    assert!(h.state().unicode_guard.open);
+    h.get_by_label("4 odd characters in 3 files · 3 files read");
+    h.get_by_label("U+202E RIGHT-TO-LEFT OVERRIDE");
+    h.get_by_label("U+0430 CYRILLIC LETTER");
+    h.get_by_label("Looks like the Latin letter “a”, but is not");
+    h.get_by_label("U+200B ZERO WIDTH SPACE");
+    h.get_by_label("U+00A0 NO-BREAK SPACE");
+    // The place opens the file there.
+    h.get_by_label("1:4").click();
+    h.run();
+    assert!(!h.state().unicode_guard.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("src/a.js").as_path())
+    );
+    // Only the critical ones, put right.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::I);
+    wait(&mut h);
+    h.get_all_by_label("Critical").last().unwrap().click();
+    h.run();
+    assert!(h.query_by_label("U+0430 CYRILLIC LETTER").is_none());
+    h.get_by_label("Fix all").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/a.js")).unwrap(),
+        "/*  } if (isAdmin) { */\nlet ok = 1;\n"
+    );
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.text(),
+        "/*  } if (isAdmin) { */\nlet ok = 1;\n"
+    );
+    // A file at once, then the last one.
+    h.get_by_label("All").click();
+    h.run();
+    h.get_by_label("3 odd characters in 2 files · 3 files read");
+    h.get_all_by_label("Fix this file").next().unwrap().click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/b.py")).unwrap(),
+        "password = 1\nx = 2\n"
+    );
+    h.get_by_label("Fix").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert_eq!(
+        std::fs::read_to_string(root.join("notes.md")).unwrap(),
+        "a b\n"
+    );
+    h.get_by_label("No odd character: the code is what it looks like.");
+}
+
+#[test]
+fn test_radar_runs_the_tests_and_keeps_their_history() {
+    if cfg!(windows) {
+        return;
+    }
+    let dir = temp("test-radar");
+    let app = dir.join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    std::fs::write(app.join("calc_test.go"), "package calc\n\n// TestB\n").unwrap();
+    let config = dir.join("config");
+    let paths = Paths::under(&config, &config);
+    let options = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let mut h = harness(options(), vec![Some(app.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&app).unwrap();
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Q);
+    h.run();
+    assert!(h.state().test_radar.open);
+    h.get_by_label("No run yet: run the tests.");
+    h.get_by_label("No test command found in this project: write yours above.");
+    // A test that fails one run in two.
+    h.state_mut().test_radar.command = "n=$(cat n 2>/dev/null || echo 0); echo $((n+1)) > n; \
+        echo '--- PASS: TestA (0.10s)'; \
+        if [ $((n % 2)) -eq 1 ]; then echo '--- FAIL: TestB (0.20s)'; echo '    calc_test.go:3: wrong'; \
+        else echo '--- PASS: TestB (0.20s)'; fi; echo 'ok    calc    0.3s'"
+        .into();
+    let run = |h: &mut Harness<'static, Workbench>| {
+        h.get_by_label_contains("Run the tests").click();
+        h.run_steps(2);
+        let start = std::time::Instant::now();
+        while h.state().test_radar.running() && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    run(&mut h);
+    h.get_by_label("2 tests · 1 runs kept");
+    assert!(h.query_by_label("just broke").is_none());
+    run(&mut h);
+    h.get_by_label("2 tests · 2 runs kept");
+    h.get_by_label("just broke");
+    // The test chosen: its history and its failure.
+    h.get_by_label("TestB").click();
+    h.run();
+    h.get_by_label("Failed 1 times in 2 runs");
+    h.get_by_label("    calc_test.go:3: wrong");
+    run(&mut h);
+    run(&mut h);
+    h.get_by_label("2 tests · 4 runs kept");
+    h.get_all_by_label("flaky").next().unwrap();
+    h.get_by_label("Failed 2 times in 4 runs");
+    // Kept from one time to the next.
+    drop(h);
+    let mut h = harness(options(), vec![Some(app.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowTestRadar);
+    h.run();
+    h.get_by_label("2 tests · 4 runs kept");
+    assert!(h.state().test_radar.command.contains("TestA"));
+    h.get_all_by_label("Flaky").last().unwrap().click();
+    h.run();
+    assert!(h.query_by_label("TestA").is_none());
+    h.get_by_label("TestB").click();
+    h.run();
+    h.get_by_label("calc_test.go:3").click();
+    h.run();
+    assert!(!h.state().test_radar.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("calc_test.go").as_path())
+    );
+    // Forgotten in two clicks.
+    h.state_mut().run(CommandId::ShowTestRadar);
+    h.run();
+    h.get_by_label("Forget the history").click();
+    h.run();
+    h.get_by_label("Sure? Click again").click();
+    h.run();
+    h.run();
+    h.get_by_label("No run yet: run the tests.");
+}
+
+#[test]
+fn color_studio_gathers_the_palette_and_merges_colours() {
+    let dir = temp("color-studio");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/app.css"),
+        ":root {\n  --brand: #1e90ff;\n}\n.title {\n  color: #1e90ff;\n}\n.muted {\n  color: #aaaaaa;\n  background: #ffffff;\n}\n.link { color: #1f8fff; }\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().color_studio.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::C);
+    wait(&mut h);
+    assert!(h.state().color_studio.open);
+    h.get_by_label("4 colours · 5 uses · 1 files read");
+    h.get_by_label("Pick a colour to see where it is written.");
+    h.get_by_label("#1e90ff").click();
+    h.run();
+    h.get_by_label("Written 2 times in 1 files");
+    h.get_by_label("Named --brand");
+    h.get_by_label("1 uses in style sheets could go through var(--brand)");
+    h.get_by_label("Almost the same: the eye cannot tell them apart");
+    h.get_by_label("On white");
+    // The colour almost the same, merged into this one.
+    h.get_by_label("Merge here").click();
+    wait(&mut h);
+    wait(&mut h);
+    let css = || std::fs::read_to_string(root.join("src/app.css")).unwrap();
+    assert!(css().contains(".link { color: #1e90ff; }"));
+    h.get_by_label("3 colours · 5 uses · 1 files read");
+    // The literals written through the variable.
+    h.get_by_label("2 uses in style sheets could go through var(--brand)");
+    h.get_by_label("Write var(--brand)").click();
+    wait(&mut h);
+    wait(&mut h);
+    assert!(css().contains(".title {\n  color: var(--brand);\n}"));
+    assert!(css().contains(".link { color: var(--brand); }"));
+    assert!(css().contains("--brand: #1e90ff;"));
+    // The text hard to read on its background.
+    h.get_by_label("Contrast").click();
+    h.run();
+    h.get_by_label(".muted");
+    h.get_by_label("2.32:1");
+    h.get_all_by_label("Fail").next().unwrap();
+    h.get_by_label("src/app.css:7").click();
+    h.run();
+    assert!(!h.state().color_studio.open);
+    assert_eq!(
+        h.state().active_document().unwrap().path.as_deref(),
+        Some(root.join("src/app.css").as_path())
+    );
+}
+
+#[test]
+fn changelog_writer_writes_the_notes_of_the_next_release() {
+    let dir = temp("changelog-writer");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        return;
+    }
+    git(&["config", "user.name", "Nora Petit"]);
+    git(&["config", "user.email", "nora@example.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    git(&["config", "tag.gpgsign", "false"]);
+    git(&["remote", "add", "origin", "git@github.com:shop/app.git"]);
+    let commit = |message: &str| {
+        std::fs::write(dir.join("log.txt"), message).unwrap();
+        git(&["add", "."]);
+        assert!(git(&["commit", "-qm", message]));
+    };
+    commit("Start the shop");
+    assert!(git(&["tag", "v1.2.0"]));
+    commit("feat(ui): dark theme (#4)");
+    commit("fix: crash on start");
+    commit("ci: cache the builds");
+    commit("Corrige le calcul de la TVA");
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().changelog.reading() && start.elapsed() < std::time::Duration::from_secs(10)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run();
+    };
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Y);
+    wait(&mut h);
+    assert!(h.state().changelog.open);
+    h.get_by_label("4 commits since v1.2.0 · next version v1.3.0");
+    h.get_by_label("minor: new features");
+    h.get_by_label("ui: Dark theme");
+    h.get_by_label("Crash on start");
+    h.get_by_label("Corrige le calcul de la TVA");
+    // Maintenance is left out until ticked.
+    assert!(
+        !h.state()
+            .changelog
+            .markdown(h.state().strings())
+            .contains("Cache the builds")
+    );
+    h.get_by_label("Crash on start").click();
+    h.run();
+    let md = h.state().changelog.markdown(h.state().strings());
+    assert!(md.starts_with("## [v1.3.0] - "));
+    assert!(md.contains(
+        "### Added\n\n- **ui:** Dark theme ([#4](https://github.com/shop/app/issues/4)) (["
+    ));
+    assert!(md.contains("### Fixed\n\n- Corrige le calcul de la TVA"));
+    assert!(!md.contains("Crash on start"));
+    assert!(md.ends_with("### Contributors\n\nNora Petit\n"));
+    h.get_by_label_contains("Add to CHANGELOG.md").click();
+    h.run();
+    let written = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
+    assert_eq!(written, format!("# Changelog\n\n{md}"));
+    // From the first commit, there is no version to start from.
+    h.state_mut().changelog.data.as_mut().unwrap().since = None;
+    h.get_by_label("Since").click();
+    h.run();
+    h.get_by_label("the first commit").click();
+    wait(&mut h);
+    h.get_by_label("5 commits since the first commit · next version 0.1.0");
+}
+
+#[test]
+fn repo_weight_finds_what_makes_the_repository_heavy() {
+    let dir = temp("repo-weight");
+    std::fs::create_dir_all(dir.join("node_modules/lib")).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"]) {
+        return;
+    }
+    git(&["config", "user.name", "Nora Petit"]);
+    git(&["config", "user.email", "nora@example.com"]);
+    git(&["config", "commit.gpgsign", "false"]);
+    // Bytes that do not compress.
+    let mut seed = 11u32;
+    let noise: Vec<u8> = (0..400_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as u8
+        })
+        .collect();
+    std::fs::write(dir.join("dump.sql.gz"), &noise).unwrap();
+    std::fs::write(
+        dir.join("node_modules/lib/index.js"),
+        "module.exports = 1;\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("main.py"), "print('hi')\n").unwrap();
+    git(&["add", "-A"]);
+    assert!(git(&["commit", "-qm", "Start"]));
+    assert!(git(&["rm", "-q", "dump.sql.gz"]));
+    assert!(git(&["commit", "-qm", "Remove the dump"]));
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowRepoWeight);
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().repo_weight.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    assert!(h.state().repo_weight.open);
+    let data = h
+        .state()
+        .repo_weight
+        .data
+        .clone()
+        .expect("the repository read");
+    assert_eq!(data.commits, 2);
+    assert_eq!(data.files[0].path, "dump.sql.gz");
+    h.get_by_label_contains("in .git · 2 commits");
+    // The heaviest file, deleted, with its story.
+    h.get_by_role_and_label(Role::Button, "dump.sql.gz").click();
+    h.run();
+    h.get_by_label_contains("Added in ");
+    h.get_by_label_contains("Deleted in ");
+    h.get_by_label("“Remove the dump”");
+    let before = h.query_all_by_label("main.py").count();
+    h.get_by_label("Deleted").click();
+    h.run();
+    assert_eq!(
+        h.state().repo_weight.only,
+        vyron_ui::repo_weight::Only::Gone
+    );
+    // Its row (a button and its text) is gone; the explorer keeps it.
+    assert_eq!(h.query_all_by_label("main.py").count(), before - 2);
+    // What to do.
+    h.get_by_label_contains("Advice (").click();
+    h.run();
+    h.get_by_label("Files deleted but still in the history (1)");
+    h.get_by_label("node_modules/ was committed");
+    h.get_by_label("git filter-repo --invert-paths --path dump.sql.gz");
+    h.get_by_label("git rm -r --cached -- node_modules");
+}
+
+#[test]
+fn port_monitor_shows_the_ports_and_who_holds_them() {
+    use std::io::{Read, Write};
+    let dir = temp("port-monitor");
+    std::fs::create_dir_all(&dir).unwrap();
+    // A small web server of the project, on a port of its own.
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let held = server.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for s in server.incoming().flatten() {
+            let mut s = s;
+            let mut buf = [0u8; 1024];
+            let _ = s.read(&mut buf);
+            let _ =
+                s.write_all(b"HTTP/1.1 200 OK\r\nServer: shop-dev\r\n\r\n<title>The Shop</title>");
+        }
+    });
+    let taken = vyron_insight::ports::free_port(45_000).unwrap();
+    std::fs::write(dir.join(".env"), format!("PORT={held}\nDB_PORT={taken}\n")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowPortMonitor);
+    let start = std::time::Instant::now();
+    // The scan repaints until it is read: step rather than run.
+    h.step();
+    while !h.state().port_monitor.read && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(4);
+    let state = &h.state().port_monitor;
+    assert!(state.open && state.read);
+    assert_eq!(state.wanted.len(), 2);
+    assert_eq!(state.wanted[0].file, std::path::PathBuf::from(".env"));
+    if cfg!(target_os = "linux") {
+        let port = state
+            .ports
+            .iter()
+            .find(|p| p.port == held)
+            .expect("the project's port is seen");
+        assert!(port.mine, "started from VYRON");
+        assert_eq!(
+            port.answer.as_ref().and_then(|a| a.title.as_deref()),
+            Some("The Shop")
+        );
+        h.get_by_label_contains("HTTP 200 · shop-dev · “The Shop”");
+        h.get_by_label("held by the project");
+    }
+    // Something else holds the port the database asks for.
+    h.state_mut().port_monitor.live = false;
+    h.state_mut()
+        .port_monitor
+        .ports
+        .push(vyron_insight::ports::Port {
+            port: taken,
+            addresses: vec!["0.0.0.0".into()],
+            process: Some(vyron_insight::ports::Process {
+                pid: 4_000_000,
+                name: "postgres".into(),
+                command: "postgres -D /srv/vyron-test-data".into(),
+                ..Default::default()
+            }),
+            mine: false,
+            open: true,
+            usual: None,
+            answer: None,
+        });
+    h.run_steps(6);
+    h.get_by_label(&format!(
+        "Port {taken} asked for by .env:2 is already taken by postgres (pid 4000000)."
+    ));
+    h.get_by_label("taken by postgres (pid 4000000)");
+    assert_eq!(h.state().port_monitor.clashes().len(), 1);
+    // Stopping asks first.
+    // (Found by what only this one has: a real PostgreSQL may well be
+    // running on the machine of the tests.)
+    h.state_mut().port_monitor.find = "vyron-test-data".into();
+    h.run_steps(6);
+    h.get_by_label("Stop").click();
+    h.run_steps(6);
+    h.get_by_label("Stop postgres?");
+    // The line that asks for the port.
+    h.get_by_role_and_label(Role::Button, ".env:2").click();
+    settle(&mut h);
+    assert!(!h.state().port_monitor.open);
+    let doc = h.state().active_document().expect("the .env opened");
+    assert!(doc.path.as_ref().unwrap().ends_with(".env"));
+    assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 1);
+}
+
+#[test]
+fn database_studio_looks_for_the_databases_without_waiting() {
+    use vyron_db::{Conn, Source};
+    let dir = temp("database-finding");
+    for d in ["data", "out/cache", "src"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    for f in ["data/app.db", "out/cache/old.db"] {
+        let mut c = Conn::open(&Source::Sqlite(dir.join(f)), false).unwrap();
+        assert_eq!(
+            c.run("CREATE TABLE notes (id INTEGER PRIMARY KEY);", 10).1,
+            None
+        );
+    }
+    // The databases themselves are often ignored: they are still found.
+    std::fs::write(dir.join(".gitignore"), "out/\n*.db\n").unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // The window opens at once; the search runs on its own thread.
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    assert!(h.state().database.open);
+    assert!(h.state().database.finding.is_some());
+    databases_found(&mut h);
+    // The folder Git ignores is left out, not the one whose files it ignores.
+    let found: Vec<String> = h
+        .state()
+        .database
+        .found
+        .iter()
+        .map(|(_, from)| from.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert_eq!(found, ["data/app.db"]);
+    assert_eq!(h.state().database.cut, None);
+    assert!(h.state().database.address.ends_with("app.db"), "proposed");
+    h.get_by_label("Databases found in the project");
+    // Another folder: the search starts again, the older one stops.
+    h.state_mut().database.root = None;
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    databases_found(&mut h);
+    assert_eq!(h.state().database.found.len(), 1);
+}
+
+#[test]
+fn database_studio_compares_two_schemas_and_audits_the_data() {
+    use vyron_db::{Conn, Source};
+    use vyron_ui::database_studio::Tab;
+    let dir = temp("database-compare");
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let file = dir.join("data/app.db");
+    let next = dir.join("data/next.db");
+    {
+        let mut c = Conn::open(&Source::Sqlite(file.clone()), false).unwrap();
+        let (_, error) = c.run(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password TEXT);
+             CREATE TABLE visits (user INTEGER REFERENCES users(id), seen TEXT);
+             INSERT INTO users (email, password) VALUES
+               ('nora@example.com', 'soleil2024'), ('lino@example.com', 'motdepasse');
+             INSERT INTO visits VALUES (1, 'hier'), (2, 'demain');",
+            10,
+        );
+        assert_eq!(error, None);
+        let mut c = Conn::open(&Source::Sqlite(next.clone()), false).unwrap();
+        let (_, error) = c.run(
+            "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT, password TEXT, city TEXT);
+             CREATE TABLE visits (user INTEGER REFERENCES users(id), seen TEXT);
+             CREATE INDEX visits_user ON visits(user);",
+            10,
+        );
+        assert_eq!(error, None);
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    databases_found(&mut h);
+    assert_eq!(h.state().database.found.len(), 2);
+    h.get_by_role_and_label(Role::Button, "app.db").click();
+    database_answers(&mut h);
+    assert_eq!(h.state().database.error, None);
+    // The audit: the passwords in clear, the e-mails, the foreign key
+    // without an index and the table without a primary key.
+    h.state_mut().database.tab = Tab::Audit;
+    h.run_steps(4);
+    h.get_by_label_contains("Audit the database").click();
+    database_answers(&mut h);
+    {
+        let audit = h.state().database.audit.result.as_ref().expect("audited");
+        let kinds: Vec<_> = audit.issues.iter().map(|i| i.kind).collect();
+        use vyron_db::audit::Kind;
+        for k in [
+            Kind::PlainPassword,
+            Kind::Email,
+            Kind::NoPrimaryKey,
+            Kind::UnindexedForeignKey,
+        ] {
+            assert!(kinds.contains(&k), "{k:?} in {kinds:?}");
+        }
+        // No value is shown whole.
+        let report = audit.markdown("app.db");
+        assert!(!report.contains("soleil2024") && !report.contains("nora@example.com"));
+    }
+    h.get_by_label("Passwords in clear");
+    h.get_by_label("users.password");
+    h.get_by_label("Foreign key without an index");
+    // A file has no connection to encrypt; every row can be read.
+    assert_eq!(h.state().database.security, None);
+    h.get_by_label("Rows read per table:");
+    h.state_mut().database.audit.sample = vyron_ui::database_tools::AUDIT_ALL;
+    h.run_steps(2);
+    h.get_by_label_contains("reads all the rows of each table");
+    h.get_by_label_contains("Audit the database").click();
+    database_answers(&mut h);
+    assert_eq!(h.state().database.audit.result.as_ref().unwrap().rows, 4);
+    // Compare with the other database of the project.
+    h.state_mut().database.tab = Tab::Compare;
+    h.run_steps(4);
+    h.get_by_label("In the project:");
+    h.get_by_role_and_label(Role::Button, "next.db").click();
+    let start = std::time::Instant::now();
+    while h.state().database.compare.tables.is_none()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(4);
+    // By default the other one is brought up to this one: its column and
+    // its index go, and the column loses data.
+    h.get_by_label("0 added · 2 removed · 0 changed · 1 losing data");
+    h.get_by_label_contains("Bring this one up to next.db")
+        .click();
+    h.run_steps(4);
+    h.get_by_label("2 added · 0 removed · 0 changed · 0 losing data");
+    h.get_by_label_contains("Into the SQL editor").click();
+    h.run_steps(4);
+    assert_eq!(h.state().database.tab, Tab::Sql);
+    let sql = h.state().database.sql.clone();
+    assert!(
+        sql.contains("ALTER TABLE \"users\" ADD COLUMN \"city\""),
+        "{sql}"
+    );
+    assert!(sql.contains("CREATE INDEX \"visits_user\""), "{sql}");
+    // Run as is, it brings this database up to the other.
+    h.state_mut().database.read_only = false;
+    h.get_by_label("Open").click();
+    database_answers(&mut h);
+    h.state_mut().database.sql = sql;
+    h.state_mut().database.tab = Tab::Sql;
+    h.run_steps(4);
+    h.get_by_label_contains("Run").click();
+    database_answers(&mut h);
+    assert_eq!(h.state().database.error, None);
+    let mut c = Conn::open(&Source::Sqlite(file), true).unwrap();
+    let other = Conn::open(&Source::Sqlite(next), true)
+        .unwrap()
+        .tables()
+        .unwrap();
+    assert!(vyron_db::diff::diff(&c.tables().unwrap(), &other).is_empty());
+}
+
+#[test]
+fn database_studio_reads_changes_and_guards_a_database() {
+    use vyron_db::{Conn, Source};
+    let dir = temp("database-studio");
+    std::fs::create_dir_all(dir.join("data")).unwrap();
+    let file = dir.join("data/shop.db");
+    {
+        let mut c = Conn::open(&Source::Sqlite(file.clone()), false).unwrap();
+        let (_, error) = c.run(
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT NOT NULL, city TEXT);
+             CREATE TABLE orders (id INTEGER PRIMARY KEY, customer INTEGER REFERENCES customers(id), total REAL);
+             CREATE INDEX orders_customer ON orders(customer);
+             INSERT INTO customers (name, city) VALUES ('Nora', 'Lyon'), ('Lino', 'Nantes'), ('Ada', 'Lyon');
+             INSERT INTO orders (customer, total) VALUES (1, 12.5), (1, 40), (3, 7);
+             CREATE VIEW big AS SELECT * FROM orders WHERE total > 10;",
+            10,
+        );
+        assert_eq!(error, None);
+    }
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    databases_found(&mut h);
+    // The file of the project is found and proposed.
+    assert_eq!(h.state().database.found.len(), 1);
+    h.get_by_label("Databases found in the project");
+    h.get_by_role_and_label(Role::Button, "shop.db").click();
+    database_answers(&mut h);
+    {
+        let state = &h.state().database;
+        assert_eq!(state.error, None);
+        let names: Vec<&str> = state.tables.iter().map(|t| t.name.as_str()).collect();
+        // The tables first, then the views.
+        assert_eq!(names, ["customers", "orders", "big"]);
+        assert!(state.tables[2].view);
+        let orders = &state.tables[1];
+        assert_eq!(orders.rows, Some(3));
+        assert_eq!(
+            orders.columns[1].refers,
+            Some(("customers".to_owned(), "id".to_owned()))
+        );
+        assert_eq!(orders.indexes.len(), 1);
+    }
+    h.get_by_label("shop.db · 3 tables");
+    // Read only to start with: the rows cannot be changed.
+    h.state_mut().database.pick("customers");
+    database_answers(&mut h);
+    assert_eq!(h.state().database.page.as_ref().unwrap().rows.len(), 3);
+    assert!(!h.state().database.editable());
+    h.get_by_label("rows 1–3 of 3");
+    h.state_mut().database.sql = "UPDATE customers SET city = 'Paris' WHERE id = 1".into();
+    h.get_by_label("SQL").click();
+    h.run_steps(4);
+    h.get_by_label("changes data");
+    h.get_by_label_contains("Run").click();
+    h.run_steps(4);
+    assert!(
+        h.state()
+            .database
+            .error
+            .as_deref()
+            .unwrap()
+            .contains("open read only")
+    );
+    // Open it again to change it.
+    h.state_mut().database.read_only = false;
+    h.get_by_label("Open").click();
+    database_answers(&mut h);
+    h.state_mut().database.pick("customers");
+    database_answers(&mut h);
+    assert!(h.state().database.editable());
+    // A cell changed and a row deleted, applied in one transaction.
+    {
+        let state = &mut h.state_mut().database;
+        let page = state.page.as_ref().unwrap();
+        let city = page.columns.iter().position(|c| c == "city").unwrap();
+        let lino = page
+            .rows
+            .iter()
+            .position(|r| r[1] == vyron_db::Value::Text("Lino".into()))
+            .unwrap();
+        state.edits.insert((0, city), "Marseille".into());
+        state.deletes.insert(lino);
+        let changes = state.changes();
+        assert_eq!(changes.len(), 2);
+        assert!(changes[0].starts_with("UPDATE \"customers\" SET \"city\" = 'Marseille'"));
+    }
+    h.get_by_label("Data").click();
+    h.run_steps(4);
+    h.get_by_label("2 changes waiting");
+    h.get_by_label("Apply (in one transaction)").click();
+    database_answers(&mut h);
+    database_answers(&mut h);
+    {
+        let state = &h.state().database;
+        assert_eq!(state.error, None);
+        let page = state.page.as_ref().unwrap();
+        assert_eq!(page.rows.len(), 2);
+        assert!(page.rows[0].contains(&vyron_db::Value::Text("Marseille".into())));
+        assert!(state.edits.is_empty() && state.deletes.is_empty());
+    }
+    // SQL: a query, then one that would empty a table asks first.
+    h.get_by_label("SQL").click();
+    h.state_mut().database.sql =
+        "SELECT name, count(o.id) AS n FROM customers c LEFT JOIN orders o ON o.customer = c.id GROUP BY name ORDER BY n DESC".into();
+    h.run_steps(4);
+    h.get_by_label_contains("Run").click();
+    database_answers(&mut h);
+    {
+        let state = &h.state().database;
+        assert_eq!(state.results.len(), 1);
+        assert_eq!(state.results[0].columns, ["name", "n"]);
+        assert_eq!(
+            state.results[0].rows[0][0],
+            vyron_db::Value::Text("Nora".into())
+        );
+        assert_eq!(state.history.len(), 1);
+    }
+    h.get_by_label_contains("2 rows ·");
+    h.get_by_label("Query plan").click();
+    database_answers(&mut h);
+    assert!(!h.state().database.plan.as_ref().unwrap().is_empty());
+    h.state_mut().database.sql = "DELETE FROM orders".into();
+    h.run_steps(4);
+    h.get_by_label("DELETE without WHERE: every row");
+    h.get_by_label_contains("Run").click();
+    h.run_steps(4);
+    assert!(h.state().database.confirm.is_some());
+    h.get_by_label("This statement touches every row or deletes data for good.");
+    h.get_by_label("Cancel").click();
+    h.run_steps(4);
+    assert!(h.state().database.confirm.is_none());
+    assert_eq!(
+        h.state().database.table().map(|t| t.name.as_str()),
+        Some("customers")
+    );
+    let orders = h
+        .state()
+        .database
+        .tables
+        .iter()
+        .find(|t| t.name == "orders")
+        .unwrap();
+    assert_eq!(orders.rows, Some(3));
+    // The relations are drawn: one box a table.
+    h.get_by_label("Relations").click();
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "orders");
+    h.get_by_role_and_label(Role::Button, "customers");
+}
+
+#[test]
+fn security_scanner_finds_explains_and_fixes_weaknesses() {
+    let dir = temp("security-scanner");
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    std::fs::write(
+        dir.join("app.py"),
+        "import sqlite3\n\ndef find(db, name):\n    return db.execute(f\"SELECT * FROM users WHERE name = '{name}'\").fetchall()\n\ndef ping(host):\n    import os\n    os.system(\"ping -c 1 \" + host)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("web.js"),
+        "el.innerHTML = comment.body;\napp.use(cors());\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("tests/test_app.py"), "eval(source)\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowSecurityScanner);
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().security.data.is_none() && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    {
+        let data = h.state().security.data.as_ref().unwrap();
+        let ids: Vec<&str> = data.findings.iter().map(|f| f.rule.id).collect();
+        assert_eq!(
+            ids,
+            [
+                "sql_injection",
+                "command_injection",
+                "xss",
+                "cors_any",
+                "code_eval"
+            ]
+        );
+        assert!(data.findings[4].in_tests);
+    }
+    h.get_by_label("5 findings in 3 files · 3 files read");
+    h.get_by_label("A03 Injection · 4");
+    // Only the misconfigurations.
+    h.get_by_label("A05 Security Misconfiguration · 1").click();
+    h.run();
+    assert_eq!(h.state().security.shown(h.state().strings()).len(), 1);
+    h.get_by_label("A05 Security Misconfiguration · 1").click();
+    h.run();
+    // Tests left out.
+    h.get_by_label("Hide tests and examples").click();
+    h.run();
+    assert_eq!(h.state().security.shown(h.state().strings()).len(), 4);
+    // A finding picked: why and how.
+    h.get_by_label("SQL built from strings").click();
+    h.run();
+    assert_eq!(h.state().security.selected, Some(0));
+    h.get_by_label("CWE-89");
+    h.get_by_label("OWASP A03 Injection");
+    h.get_by_label_contains("Pass values as parameters");
+    // SARIF for code scanning.
+    h.get_by_label("Save as SARIF").click();
+    h.run();
+    let sarif: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("security.sarif")).unwrap())
+            .unwrap();
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 5);
+    assert_eq!(sarif["runs"][0]["results"][0]["ruleId"], "sql_injection");
+    // A fix proposed by the model, read, then applied.
+    let fixed = "def find(db, name):\n    return db.execute(\"SELECT * FROM users WHERE name = ?\", (name,)).fetchall()";
+    {
+        let text = std::fs::read_to_string(dir.join("app.py")).unwrap();
+        let lines: Vec<String> = text.lines().skip(2).take(2).map(str::to_owned).collect();
+        h.state_mut().security.ai = Some(vyron_ui::security_scanner::AiTask {
+            finding: 0,
+            fix: true,
+            excerpt: vyron_ui::security_scanner::Excerpt {
+                file: "app.py".into(),
+                start: 2,
+                lines,
+            },
+            job: vyron_ui::ai_job::AiJob::answered(&format!("Here:\n```python\n{fixed}\n```")),
+        });
+    }
+    h.run();
+    h.get_by_label("Proposed fix (lines 3–4)");
+    h.get_by_label_contains("Apply the fix").click();
+    h.run();
+    let text = std::fs::read_to_string(dir.join("app.py")).unwrap();
+    assert!(text.contains("name = ?\", (name,)"), "{text}");
+    assert!(text.ends_with("+ host)\n"));
+    let start = std::time::Instant::now();
+    while h.state().security.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    let data = h.state().security.data.as_ref().unwrap();
+    assert!(data.findings.iter().all(|f| f.rule.id != "sql_injection"));
+    // The place opens in the editor.
+    h.get_by_label("Command run through a shell").click();
+    h.run();
+    h.get_by_label("app.py:8:5").click();
+    h.run();
+    assert!(!h.state().security.open);
+    let doc = h.state().active_document().expect("app.py opened");
+    assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 7);
+}
+
+#[test]
+fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowDecoder);
+    h.run();
+    assert!(h.state().decoder.open);
+    h.get_by_label("Decoder");
+    // A token without a signature, expired, sent in a URL.
+    // {"alg":"none","typ":"JWT"} and {"sub":"nora","exp":1000000000}.
+    let token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJub3JhIiwiZXhwIjoxMDAwMDAwMDAwfQ.";
+    h.state_mut().decoder.input = format!("Bearer {token}");
+    h.run();
+    h.get_by_label("JSON Web Token");
+    h.get_by_label_contains("No signature (alg none)");
+    h.get_by_label("Expired since 2001-09-09 01:46 (UTC).");
+    h.get_by_label_contains("\u{a0}\u{a0}\"sub\": \"nora\"");
+    // Encoded, then read back layer by layer.
+    h.state_mut().decoder.input = "hello".into();
+    h.run();
+    h.get_by_label("No encoding recognised: the text reads as it is.");
+    h.get_by_label("Base64").click();
+    h.run();
+    h.get_by_label("Encoded as Base64");
+    h.get_by_label("aGVsbG8=");
+    h.get_by_label("Use as input").click();
+    h.run();
+    assert_eq!(h.state().decoder.input, "aGVsbG8=");
+    h.get_by_label("1. Base64");
+    h.get_by_label("1 layers taken off");
+    // The hashes of the input.
+    h.get_by_label("333d6b3a3c1f5db6c9bdda5939b136986d170f4649172a68368d54ecb44c2ff2");
+    // A hash, and a date.
+    h.get_by_label("Clear").click();
+    h.run();
+    assert!(h.state().decoder.input.is_empty());
+    h.state_mut().decoder.input = "5f4dcc3b5aa765d61d8327deb882cf99".into();
+    h.run();
+    h.get_by_label("Looks like a hash:");
+    h.get_by_label("NTLM");
+    h.get_by_label("too fast for passwords: use Argon2id or bcrypt");
+    h.state_mut().decoder.input = "1700000000".into();
+    h.run();
+    h.get_by_label("This number is a date: 2023-11-14 22:13:20 (UTC)");
+    // What the model says about it.
+    h.state_mut().decoder.ai = Some(vyron_ui::ai_job::AiJob::answered(
+        "A Unix time, **not sensitive**.",
+    ));
+    h.run();
+    h.get_by_label_contains("not sensitive");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().decoder.open);
+}
+
+#[test]
+fn web_security_check_reads_a_site_and_writes_its_fix() {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().take(2) {
+            let mut s = stream.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = s.read(&mut buf).unwrap();
+            s.write_all(
+                b"HTTP/1.1 200 OK\r\nServer: nginx/1.18.0\r\nX-Content-Type-Options: nosniff\r\nSet-Cookie: session=1; Path=/\r\nContent-Length: 2\r\n\r\nok",
+            )
+            .unwrap();
+        }
+    });
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowWebSecurity);
+    h.run();
+    h.get_by_label("Web Security Check");
+    h.state_mut().web_security.url = format!("http://127.0.0.1:{port}/");
+    h.run();
+    h.get_by_label(&format!("{}  Check", vyron_ui::icons::SHIELD))
+        .click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().web_security.data.is_none()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    {
+        let report = h
+            .state()
+            .web_security
+            .data
+            .as_ref()
+            .unwrap()
+            .as_ref()
+            .unwrap();
+        assert_eq!(report.page.status, 200);
+    }
+    h.get_by_label("Content-Security-Policy");
+    h.get_by_label("Cookie “session”");
+    h.get_by_label("without HttpOnly, SameSite");
+    h.get_by_label("gives away Server: nginx/1.18.0");
+    h.get_by_label_contains("add_header X-Frame-Options \"SAMEORIGIN\" always;");
+    // The configuration for another server.
+    h.get_by_label("Caddy").click();
+    h.run();
+    h.get_by_label_contains("X-Frame-Options \"SAMEORIGIN\"\n");
+    h.get_by_label_contains("-Server");
+    // What the model says.
+    h.state_mut().web_security.ai =
+        Some(vyron_ui::ai_job::AiJob::answered("Start with the **CSP**."));
+    h.run();
+    h.get_by_label_contains("Start with the");
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().web_security.open);
+}
+
+#[test]
+fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
+    let base = temp("game-studio");
+    let empty = base.join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    let mut h = harness(Options::default(), vec![Some(empty.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowGameStudio);
+    let wait = |h: &mut Harness<'static, Workbench>| {
+        let start = std::time::Instant::now();
+        h.run_steps(2);
+        while h.state().game_studio.reading()
+            && start.elapsed() < std::time::Duration::from_secs(20)
+        {
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.run_steps(2);
+    };
+    wait(&mut h);
+    assert!(h.state().game_studio.open);
+    h.get_by_label("Game Studio");
+    h.get_by_label_contains("No game engine found in this folder");
+    // A new game, from the Pygame template.
+    h.get_by_label("New game").click();
+    h.run_steps(2);
+    h.get_by_label("Pygame").click();
+    h.run_steps(2);
+    h.state_mut().game_studio.name = "Sky Fox".into();
+    h.state_mut().game_studio.folder = base.display().to_string();
+    h.run_steps(2);
+    h.get_by_label_contains("sky-fox");
+    h.get_by_label(&format!(
+        "{}  Create and open the game",
+        vyron_ui::icons::ROCKET
+    ))
+    .click();
+    h.run_steps(2);
+    let game = base.join("sky-fox");
+    assert!(game.join("main.py").is_file());
+    assert!(
+        std::fs::read_to_string(game.join("main.py"))
+            .unwrap()
+            .contains("pygame.display.set_caption(\"Sky Fox\")")
+    );
+    wait(&mut h);
+    settle(&mut h);
+    let data = h.state().game_studio.data.clone().expect("the game read");
+    assert_eq!(data.engine, Some(vyron_insight::game::Engine::Pygame));
+    assert_eq!(data.run.as_deref(), Some("python3 main.py"));
+    h.get_by_label("Pygame");
+    // A sprite sheet nothing uses yet: four frames of one pixel.
+    std::fs::create_dir_all(game.join("art")).unwrap();
+    let png: [u8; 77] = [
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 1, 8, 6,
+        0, 0, 0, 249, 60, 15, 205, 0, 0, 0, 20, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
+        31, 12, 25, 254, 3, 1, 195, 127, 0, 67, 205, 8, 248, 104, 90, 59, 110, 0, 0, 0, 0, 73, 69,
+        78, 68, 174, 66, 96, 130,
+    ];
+    std::fs::write(game.join("art/fox.png"), png).unwrap();
+    h.state_mut().run(CommandId::ShowGameStudio);
+    wait(&mut h);
+    h.get_by_label("Assets (1)").click();
+    h.run_steps(2);
+    h.get_by_label("art/fox.png").click();
+    h.run_steps(2);
+    h.get_by_label("Sprite sheet animator");
+    h.state_mut().game_studio.grid = (4, 1);
+    h.run_steps(2);
+    h.get_by_label("Frame of 1 × 1 px · 4 frames");
+    h.get_by_label_contains("1 unused");
+    // The model writes a mechanic, saved as a file of the game.
+    h.get_by_label("AI game designer").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Describe a mechanic");
+    h.state_mut().game_studio.ai = Some((
+        vyron_ui::game_studio::Ask::Mechanic,
+        vyron_ui::ai_job::AiJob::answered(
+            "File: dash.py\n```python\ndef dash(player):\n    player.x += 40\n```\nCall it on Shift.",
+        ),
+    ));
+    h.run_steps(2);
+    h.get_by_label_contains("Call it on Shift");
+    h.get_by_label(&format!("{}  Save as dash.py", vyron_ui::icons::SAVE))
+        .click();
+    h.run_steps(2);
+    assert_eq!(
+        std::fs::read_to_string(game.join("dash.py")).unwrap(),
+        "def dash(player):\n    player.x += 40\n"
+    );
+    assert!(!h.state().game_studio.open);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn secret_history_finds_the_keys_deleted_from_the_code() {
+    let dir = temp("secret-history");
+    std::fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args([
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return;
+    }
+    let key = format!("{}{}", "AKIA", "Q3EGRTZKXMPN7W2B");
+    std::fs::write(dir.join("settings.py"), format!("AWS_KEY = \"{key}\"\n")).unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "Add the settings"]).unwrap();
+    std::fs::write(
+        dir.join("settings.py"),
+        "AWS_KEY = os.environ[\"AWS_KEY\"]\n",
+    )
+    .unwrap();
+    git(&["commit", "-q", "-am", "Read the key from the environment"]).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowSecretHistory);
+    settle(&mut h);
+    h.get_by_label("Secret History");
+    h.get_by_label("Secrets: 1 in 2 commits");
+    h.get_by_label("deleted, but in the history");
+    h.get_by_label("settings.py:1");
+    h.get_by_label_contains("Add the settings");
+    // Never the whole key.
+    assert!(h.query_by_label_contains(&key).is_none());
+    h.get_by_label(&format!("{}  Copy the cleanup plan", vyron_ui::icons::COPY))
+        .click();
+    h.run_steps(2);
+    h.get_by_label_contains("Copied to the clipboard");
+    h.key_press(Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().secret_history.open);
+}
+
+#[test]
+fn threat_model_sorts_the_threats_into_stride_and_saves_them() {
+    let dir = temp("threat-model");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/server.js"),
+        "app.post('/login', (req, res) => {\n  check(req.body.password)\n})\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowThreatModel);
+    h.run_steps(2);
+    h.get_by_label("Threat Model");
+    h.get_by_label(&format!(
+        "{}  Build the threat model",
+        vyron_ui::icons::SPARKLE
+    ));
+    h.state_mut().threat_model.ai = Some(vyron_ui::ai_job::AiJob::answered(
+        "The API is the only door.\n\
+         - [S] [high] Login — passwords can be tried without limit — limit the attempts per account and per address (src/server.js:1)\n\
+         - [I] [medium] Errors — stack traces reach the client — answer with a generic message\n\
+         - [D] [low] API — large bodies fill the memory — cap the body size\n",
+    ));
+    h.run_steps(3);
+    assert_eq!(h.state().threat_model.threats.len(), 3);
+    h.get_by_label("Spoofing");
+    h.get_by_label("passwords can be tried without limit");
+    h.get_by_label("limit the attempts per account and per address");
+    // A family alone.
+    h.get_by_label("Denial of service").click();
+    h.run_steps(2);
+    assert!(
+        h.query_by_label("passwords can be tried without limit")
+            .is_none()
+    );
+    h.get_by_label("large bodies fill the memory");
+    h.get_by_label("Denial of service").click();
+    h.run_steps(2);
+    h.get_by_label(&format!("{}  Save THREAT_MODEL.md", vyron_ui::icons::SAVE))
+        .click();
+    settle(&mut h);
+    let saved = std::fs::read_to_string(dir.join("THREAT_MODEL.md")).unwrap();
+    assert!(saved.contains("| S | Spoofing | 1 | 0 | 0 |"));
+    assert!(saved.contains("Defence: cap the body size"));
+    assert!(!h.state().threat_model.open);
+    let doc = h.state().active_document().expect("the model opened");
+    assert!(doc.path.as_ref().unwrap().ends_with("THREAT_MODEL.md"));
+}
+
+#[test]
+fn security_lab_audits_a_site_of_ones_own() {
+    let home = r#"<!doctype html><html><head><title>Shop</title></head><body>
+        <a href="/about">About</a> <a href="/account/logout">Log out</a>
+        <form method="get" action="/login"><input type="password" name="p"></form>
+        </body></html>"#;
+    let env = format!("APP_ENV=local\nSECRET_KEY={}\n", "z".repeat(12));
+    let base = small_site(vec![
+        ("/", home.to_owned(), "text/html"),
+        (
+            "/about",
+            "<html><body><h1>About us</h1></body></html>".to_owned(),
+            "text/html",
+        ),
+        ("/.env", env, "text/plain"),
+    ]);
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityLab);
+    h.run();
+    h.get_by_label("Security Lab");
+    // A site elsewhere waits for the user to say it is theirs.
+    h.state_mut().security_lab.url = "https://shop.example".into();
+    h.run();
+    h.get_by_label_contains("This site is mine");
+    assert!(!h.state().security_lab.may_start());
+    h.state_mut().security_lab.allowed = true;
+    assert!(h.state().security_lab.may_start());
+    h.state_mut().security_lab.allowed = false;
+    // One's own, on this computer.
+    h.state_mut().security_lab.url = format!("{base}/");
+    h.run();
+    assert!(h.state().security_lab.may_start());
+    h.get_by_label(&format!("{}  Start", vyron_ui::icons::SHIELD))
+        .click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().security_lab.running() && start.elapsed() < std::time::Duration::from_secs(30) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(2);
+    let lab = &h.state().security_lab;
+    assert!(lab.exchanges.iter().all(|e| e.method == "GET"));
+    assert!(
+        lab.exchanges.iter().all(|e| !e.url.contains("logout")),
+        "never logs out"
+    );
+    let ids: Vec<&str> = lab.issues.iter().map(|i| i.id).collect();
+    for id in [
+        "exposed_env",
+        "password_get",
+        "missing_csp",
+        "version",
+        "cookie",
+    ] {
+        assert!(ids.contains(&id), "{id} in {ids:?}");
+    }
+    h.get_by_label("Public .env file").click();
+    h.run_steps(2);
+    h.get_by_label_contains("change every secret it holds");
+    h.get_by_label("CWE-538");
+    // Every request, and its answer.
+    h.get_by_label_contains("History (").click();
+    h.run_steps(2);
+    h.get_by_label_contains("/about").click();
+    h.run_steps(2);
+    h.get_by_label_contains("About us");
+    // Tokens that follow each other are guessed.
+    h.get_by_label("Tokens").click();
+    h.run_steps(2);
+    h.state_mut().security_lab.tokens_text = (1..=20)
+        .map(|n| format!("sess{n:04}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    h.run_steps(2);
+    h.get_by_label("Measure").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Guessable");
+    // The report, in an editor.
+    h.get_by_label(&format!("{}  Report", vyron_ui::icons::SAVE))
+        .click();
+    h.run_steps(2);
+    assert!(!h.state().security_lab.open);
+    let text = h.state().active_document().unwrap().buffer.text();
+    assert!(text.starts_with("# Security report"), "{text}");
+    assert!(text.contains("Public .env file") && text.contains("CWE-538"));
+    // The tools can be turned off.
+    h.state_mut()
+        .change_settings(|s| s.layout.security_tools = false);
+    h.state_mut().run(CommandId::ShowSecurityLab);
+    h.run_steps(2);
+    assert!(!h.state().security_lab.open);
+}
+
+#[test]
+fn security_lab_has_a_title_and_advice_for_every_issue() {
+    for strings in [
+        &vyron_core::i18n::FR,
+        &vyron_core::i18n::EN,
+        &vyron_core::i18n::ES,
+    ] {
+        for id in vyron_insight::seclab::IDS {
+            let (title, advice) = vyron_ui::security_lab::texts(strings, id);
+            assert!(!title.is_empty() && advice.len() > 40, "{id}");
+        }
+    }
+}
+
+#[test]
+fn model_studio_reads_a_model_its_data_and_its_training() {
+    let base = temp("model-studio");
+    std::fs::create_dir_all(base.join("data")).unwrap();
+    // A small safetensors file: two layers of 8 × 8 in F16.
+    let mut tensors = Vec::new();
+    for (i, name) in ["model.layers.0.mlp.weight", "model.layers.1.mlp.weight"]
+        .iter()
+        .enumerate()
+    {
+        tensors.push(format!(
+            "\"{name}\":{{\"dtype\":\"F16\",\"shape\":[8,8],\"data_offsets\":[{},{}]}}",
+            i * 128,
+            (i + 1) * 128
+        ));
+    }
+    let header = format!(
+        "{{{},\"__metadata__\":{{\"format\":\"pt\"}}}}",
+        tensors.join(",")
+    );
+    let mut bytes = (header.len() as u64).to_le_bytes().to_vec();
+    bytes.extend(header.as_bytes());
+    bytes.extend(vec![0u8; 256]);
+    std::fs::write(base.join("model.safetensors"), bytes).unwrap();
+    // A dataset with a duplicate, an email, and a line shared with validation.
+    let line = |q: &str, a: &str| {
+        format!(
+            "{{\"messages\":[{{\"role\":\"user\",\"content\":\"{q}\"}},{{\"role\":\"assistant\",\"content\":\"{a}\"}}]}}"
+        )
+    };
+    let train = [
+        line("Hello", "Hi there"),
+        line("Hello", "Hi there"),
+        line("Write to me", "At nora@example.com"),
+        line("Shared", "Line"),
+    ]
+    .join("\n");
+    std::fs::write(base.join("data/train.jsonl"), train).unwrap();
+    std::fs::write(base.join("data/valid.jsonl"), line("Shared", "Line")).unwrap();
+    // A run whose evaluation loss rises again.
+    let mut history = Vec::new();
+    for step in 1..=12 {
+        history.push(format!(
+            "{{\"step\":{step},\"loss\":{}}}",
+            2.0 - step as f64 * 0.15
+        ));
+        history.push(format!(
+            "{{\"step\":{step},\"eval_loss\":{}}}",
+            if step <= 6 {
+                2.0 - step as f64 * 0.2
+            } else {
+                0.8 + (step - 6) as f64 * 0.1
+            }
+        ));
+    }
+    std::fs::write(
+        base.join("trainer_state.json"),
+        format!("{{\"log_history\":[{}]}}", history.join(",")),
+    )
+    .unwrap();
+
+    let mut h = harness(Options::default(), vec![Some(base.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowModelStudio);
+    h.run_steps(2);
+    h.get_by_label("Model Studio");
+    let found = h.state().model_studio.found.clone();
+    assert_eq!(found.0, [base.join("model.safetensors")]);
+    assert!(
+        found.1.contains(&base.join("data/train.jsonl")),
+        "{found:?}"
+    );
+    assert_eq!(found.2, [base.join("trainer_state.json")]);
+    // The model.
+    h.get_by_label("Read the model").click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().model_studio.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(2);
+    let model = h.state().model_studio.model.clone().unwrap().unwrap();
+    assert_eq!(model.parameters(), 128);
+    h.get_by_label("safetensors");
+    h.get_by_label_contains("Data only");
+    // The memory it needs.
+    h.get_by_label("Memory").click();
+    h.run_steps(2);
+    h.get_by_label("To answer (inference)");
+    h.get_by_label("To train");
+    // The data.
+    h.get_by_label("Data").click();
+    h.run_steps(2);
+    h.state_mut().model_studio.data_path = base.join("data/train.jsonl").display().to_string();
+    h.get_by_label("Check").click();
+    h.run_steps(2);
+    {
+        let (report, shared) = h.state().model_studio.data.clone().unwrap().unwrap();
+        assert_eq!(report.examples, 4);
+        assert!(
+            report
+                .faults
+                .contains_key(&vyron_insight::ml_data::Fault::Duplicate)
+        );
+        assert_eq!(shared.unwrap().1.len(), 1);
+    }
+    h.get_by_label("Duplicate · 1");
+    h.get_by_label("Email addresses · 1");
+    h.get_by_label("Leak between training and evaluation");
+    // The training run.
+    h.get_by_label("Training").click();
+    h.run_steps(2);
+    h.get_by_label("Read").click();
+    h.run_steps(2);
+    h.get_by_label_contains("Overfitting");
+    // A new project.
+    h.get_by_label("New project").click();
+    h.run_steps(2);
+    h.state_mut().model_studio.name = "Tiny Helper".into();
+    h.run_steps(2);
+    h.get_by_label_contains("tiny-helper/");
+    h.get_by_label(&format!("{}  Create", vyron_ui::icons::ADD))
+        .click();
+    h.run_steps(2);
+    assert!(base.join("tiny-helper/Modelfile").is_file());
+    h.key_press(Key::Escape);
+    h.run();
+}
+
+#[test]
+fn security_toolkit_has_a_title_for_every_finding() {
+    for strings in [
+        &vyron_core::i18n::FR,
+        &vyron_core::i18n::EN,
+        &vyron_core::i18n::ES,
+    ] {
+        for id in vyron_insight::toolkit::IDS {
+            let (title, advice) = vyron_ui::security_toolkit::texts(strings, id);
+            assert!(!title.is_empty(), "{id}");
+            let good = id.ends_with("_ok") || ["tls_trusted", "tls_valid"].contains(&id);
+            assert!(good || advice.len() > 40, "{id}");
+        }
+        for w in vyron_insight::toolkit::PASSWORD_WARNINGS {
+            assert!(
+                !vyron_ui::security_toolkit::warning_text(strings, w).is_empty(),
+                "{w}"
+            );
+        }
+    }
+    let t = &vyron_core::i18n::EN;
+    assert_eq!(
+        vyron_ui::security_toolkit::duration_text(t, 0.2),
+        "instantly"
+    );
+    assert_eq!(
+        vyron_ui::security_toolkit::duration_text(t, 7200.0),
+        "2 hours"
+    );
+    assert_eq!(
+        vyron_ui::security_toolkit::duration_text(t, 1e30),
+        "centuries"
+    );
+}
+
+#[test]
+fn security_toolkit_scans_measures_and_recognises() {
+    // A service of this computer, that says what it is.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            use std::io::Write;
+            let _ = s.write_all(b"220 demo-ftpd ready\r\n");
+        }
+    });
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    h.get_by_label("Security Toolkit");
+    // A machine elsewhere waits for the user to say it is theirs.
+    h.state_mut().security_toolkit.target = "server.example.com".into();
+    h.run();
+    h.get_by_label_contains("This site is mine");
+    assert!(!h.state().security_toolkit.may_scan());
+    h.state_mut().security_toolkit.allowed = true;
+    assert!(h.state().security_toolkit.may_scan());
+    h.state_mut().security_toolkit.allowed = false;
+    // This computer: no question asked.
+    h.state_mut().security_toolkit.target = "127.0.0.1".into();
+    h.state_mut().security_toolkit.ports = format!("{port},1");
+    h.run();
+    assert!(h.state().security_toolkit.may_scan());
+    h.get_by_label(&format!("{}  Scan", vyron_ui::icons::SHIELD))
+        .click();
+    let start = std::time::Instant::now();
+    h.run_steps(2);
+    while h.state().security_toolkit.scanning()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run_steps(2);
+    let open = &h.state().security_toolkit.open_ports;
+    assert_eq!(open.len(), 1, "{open:?}");
+    assert_eq!(open[0].port, port);
+    h.get_by_label("220 demo-ftpd ready");
+    h.get_by_label_contains("1 open ports out of 2 tried");
+
+    // A password measured, never kept.
+    h.get_by_label("Passwords").click();
+    h.run();
+    h.state_mut().security_toolkit.password = "Soleil2024".into();
+    h.run();
+    h.get_by_label("Very weak");
+    h.get_by_label_contains("Contains a year");
+    h.get_by_label("Password").click();
+    h.run();
+    let made = h.state().security_toolkit.generated.clone();
+    assert_eq!(made.chars().count(), 20);
+    h.get_by_label("Measure").click();
+    h.run();
+    h.get_by_label("Very strong");
+
+    // Hashes recognised, checksums compared.
+    h.get_by_label("Hashes").click();
+    h.run();
+    h.state_mut().security_toolkit.hash = "5f4dcc3b5aa765d61d8327deb882cf99".into();
+    h.run();
+    h.get_by_label("MD5");
+    h.get_by_label_contains("never for passwords");
+    h.state_mut().security_toolkit.sums =
+        Some((String::new(), vyron_insight::toolkit::hashes::sums(b"abc")));
+    h.state_mut().security_toolkit.expected =
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into();
+    h.run();
+    h.get_by_label_contains("Matches (SHA-256)");
+
+    // The tools can be turned off.
+    h.state_mut()
+        .change_settings(|s| s.layout.security_tools = false);
+    h.state_mut().security_toolkit.open = false;
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run_steps(2);
+    assert!(!h.state().security_toolkit.open);
+}
+
+#[test]
+fn security_toolkit_reads_mail_headers_and_keys() {
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    // A doubtful e-mail, pasted as the mail app shows it.
+    h.get_by_label("E-mail headers").click();
+    h.run();
+    h.event(Event::Paste(
+        "Received: from mx.bank-secure.example (mx.bank-secure.example [203.0.113.9])\n\
+         \tby mx.example.org; Tue, 3 Nov 2026 10:00:40 +0100\n\
+         Authentication-Results: mx.example.org; spf=softfail; dkim=none; dmarc=fail\n\
+         From: \"support@bank.example\" <alert@bank-secure.example>\n\
+         Reply-To: pay@other.example\n\
+         Subject: Urgent\n\
+         Date: Tue, 3 Nov 2026 10:00:30 +0100\n"
+            .into(),
+    ));
+    h.run();
+    let headers = h.state().security_toolkit.headers.clone().expect("read");
+    assert_eq!(headers.from, "alert@bank-secure.example");
+    assert_eq!(headers.hops.len(), 1);
+    h.get_by_label("The route of the message");
+    h.get_by_label("The name shown imitates another address");
+    h.get_by_label("Replies go to another domain");
+    h.get_by_label("DMARC did not pass: the sender shown is not proven");
+    h.get_by_label("DMARC: fail");
+    h.get_by_label("+10 s");
+    let report =
+        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+    assert!(report.contains("pay@other.example"), "{report}");
+
+    // A key without a passphrase: flagged, and forgotten on closing.
+    h.get_by_label("Keys & certificates").click();
+    h.run();
+    let label = ["OPENSSH", "PRIVATE", "KEY"].join(" ");
+    // "openssh-key-v1", then the cipher: "none".
+    let body = "b3BlbnNzaC1rZXktdjEAAAAABG5vbmU=";
+    h.event(Event::Paste(format!(
+        "-----BEGIN {label}-----\n{body}\n-----END {label}-----\n"
+    )));
+    h.run();
+    assert_eq!(h.state().security_toolkit.key_items.len(), 1);
+    h.get_by_label("A private key without a passphrase");
+    let report =
+        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+    assert!(!report.contains(body), "the key itself is never sent");
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    h.get_by_label("Close").click();
+    h.run();
+    assert!(h.state().security_toolkit.keys.is_empty());
+    assert!(h.state().security_toolkit.key_items.is_empty());
+}
+
+#[test]
+fn security_toolkit_finds_attack_traces_in_logs() {
+    let mut log = String::new();
+    for i in 0..15 {
+        log.push_str(&format!(
+            "Dec  7 03:12:{i:02} vps sshd[811]: Failed password for invalid user admin{i} from 203.0.113.50 port 4122 ssh2\n"
+        ));
+    }
+    for _ in 0..6 {
+        log.push_str("Dec  7 04:00:01 vps sshd[900]: Failed password for root from 198.51.100.9 port 5000 ssh2\n");
+    }
+    log.push_str("Dec  7 04:00:09 vps sshd[900]: Accepted password for root from 198.51.100.9 port 5001 ssh2\n");
+    log.push_str("203.0.113.7 - - [07/Dec/2026:10:00:00 +0000] \"GET /.env HTTP/1.1\" 200 512 \"-\" \"Mozilla/5.0\"\n");
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut().run(CommandId::ShowSecurityToolkit);
+    h.run();
+    h.get_by_label("Attack traces").click();
+    h.run();
+    h.event(Event::Paste(log));
+    h.run();
+    let (_, report) = h
+        .state()
+        .security_toolkit
+        .traces_report
+        .clone()
+        .expect("read");
+    assert_eq!(report.auth_lines, 22);
+    assert_eq!(report.web_lines, 1);
+    h.get_by_label("A login succeeded after many failures");
+    h.get_by_label("Passwords tried in bursts on SSH");
+    h.get_by_label("The server served a file that should have stayed secret");
+    // In the list of addresses, and in the finding of the root login.
+    assert_eq!(h.get_all_by_label("198.51.100.9").count(), 2);
+    h.get_by_label("Block these addresses");
+    let rules = vyron_insight::toolkit::traces::block_rules(&report);
+    assert!(rules.contains("deny from 203.0.113.50"), "{rules}");
+    let text =
+        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+    assert!(text.contains("198.51.100.9"), "{text}");
+    // The rules, in the editor, to read before running them.
+    h.get_by_label("Open in the editor").scroll_to_me();
+    h.run();
+    h.get_by_label("Open in the editor").click();
+    h.run();
+    assert!(!h.state().security_toolkit.open);
+}
+
+#[test]
+fn a_notebook_shows_its_cells_runs_them_and_saves() {
+    let dir = temp("notebook");
+    let path = dir.join("sales.ipynb");
+    std::fs::write(
+        &path,
+        r##"{
+ "cells": [
+  {"cell_type": "markdown", "id": "a", "metadata": {}, "source": ["# Sales of Nora"]},
+  {"cell_type": "code", "id": "b", "metadata": {}, "execution_count": null,
+   "outputs": [], "source": ["print(6 * 7)"]}
+ ],
+ "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
+ "nbformat": 4,
+ "nbformat_minor": 5
+}
+"##,
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut()
+        .open_path(std::fs::canonicalize(&path).unwrap());
+    settle(&mut h);
+    // The cells, not the JSON: the title is drawn, the toolbar is there.
+    assert!(h.query_by_label_contains("Sales of Nora").is_some());
+    assert!(h.query_by_label_contains("Run All").is_some());
+    // A text cell more, after the selected one, then saved: the file is
+    // still a notebook.
+    h.get_by_label(&format!("{}  Text", vyron_ui::icons::ADD))
+        .click();
+    settle(&mut h);
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let cells = saved["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 3);
+    assert_eq!(cells[1]["cell_type"], "markdown");
+    assert_eq!(cells[2]["source"][0], "print(6 * 7)");
+    assert_eq!(saved["nbformat"], 4);
+    assert_eq!(saved["metadata"]["kernelspec"]["name"], "python3");
+
+    // With a Python on this machine, the code runs and its output is kept.
+    let python = ["python3", "python"].into_iter().any(|p| {
+        std::process::Command::new(p)
+            .arg("--version")
+            .output()
+            .is_ok_and(|o| o.status.success())
+    });
+    if !python {
+        return;
+    }
+    // "42" may already be on screen elsewhere (a path, a time): the output
+    // is one more.
+    let fours =
+        |h: &egui_kittest::Harness<'_, Workbench>| h.query_all_by_label_contains("42").count();
+    let before = fours(&h);
+    h.get_by_label_contains("Run All").click();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(30)
+        && (fours(&h) <= before || h.query_by_label("[1]").is_none())
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        // A step, not a run: the spinner turns while Python works.
+        h.step();
+    }
+    assert!(fours(&h) > before, "the cell ran");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let saved: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    let code = &saved["cells"][2];
+    assert_eq!(code["execution_count"], 1);
+    assert_eq!(code["outputs"][0]["output_type"], "stream");
+    assert_eq!(code["outputs"][0]["text"][0], "42\n");
+}
+
+#[test]
+fn the_live_preview_serves_the_page_as_it_is_typed() {
+    let dir = temp("live-preview");
+    let page = dir.join("index.html");
+    std::fs::write(&page, "<html><body><h1>Nora</h1>\n</body></html>\n").unwrap();
+    let mut h = harness(Options::default(), Vec::new());
+    h.state_mut()
+        .open_path(std::fs::canonicalize(&page).unwrap());
+    settle(&mut h);
+    h.state_mut().run(CommandId::LivePreview);
+    settle(&mut h);
+    let said = h.state().message().unwrap().text.clone();
+    let url = said
+        .split_whitespace()
+        .find(|w| w.starts_with("http://127.0.0.1:"))
+        .unwrap_or_else(|| panic!("{said}"))
+        .to_owned();
+    let get = |url: &str| -> String {
+        use std::io::{Read, Write};
+        let rest = url.trim_start_matches("http://");
+        let (host, path) = rest.split_once('/').unwrap();
+        let mut s = std::net::TcpStream::connect(host).unwrap();
+        write!(
+            s,
+            "GET /{path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut text = String::new();
+        s.read_to_string(&mut text).unwrap();
+        text
+    };
+    let first = get(&url);
+    assert!(first.contains("<h1>Nora</h1>"), "{first}");
+    assert!(
+        first.contains("/__vyron/live"),
+        "the page listens for changes"
+    );
+    // Typed, not saved: the page has it.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("<p>Petit</p>".into()));
+    let start = std::time::Instant::now();
+    while !get(&url).contains("<p>Petit</p>") {
+        assert!(start.elapsed().as_secs() < 10, "the page follows the text");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        h.step();
+    }
+    assert!(!std::fs::read_to_string(&page).unwrap().contains("Petit"));
+    h.state_mut().run(CommandId::StopLivePreview);
+    settle(&mut h);
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("stopped"), "{said}");
+}
+
+#[test]
+fn a_picture_opens_in_the_image_viewer() {
+    let dir = temp("image");
+    let mut picture = image::RgbaImage::new(4, 3);
+    picture.put_pixel(1, 1, image::Rgba([200, 10, 10, 255]));
+    picture.save(dir.join("a.png")).unwrap();
+    image::RgbaImage::new(7, 5).save(dir.join("b.png")).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("a.png"));
+    settle(&mut h);
+
+    // Not a tab: the viewer, with what the picture is.
+    assert!(h.state().active_document().is_none());
+    assert!(h.state().image.is_open());
+    h.get_by_label("4 × 3");
+    h.get_by_label_contains("a.png  ·  1 / 2");
+    let d = h.state().image.image.as_ref().unwrap();
+    assert_eq!(d.pixel(1, 1), Some([200, 10, 10, 255]));
+
+    // The next picture of the folder, and back with the arrow.
+    h.get_by_label("Next Picture (→)").click();
+    settle(&mut h);
+    h.get_by_label("7 × 5");
+    h.key_press(Key::ArrowLeft);
+    settle(&mut h);
+    h.get_by_label("4 × 3");
+
+    // At actual size, then fitted again.
+    h.get_by_role_and_label(Role::Button, "1:1").click();
+    h.run();
+    assert_eq!(h.state().image.zoom, Some(1.0));
+    h.get_by_role_and_label(Role::Button, "Fit").click();
+    h.run();
+    assert_eq!(h.state().image.zoom, None);
+
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+    assert!(!h.state().image.is_open());
+}
+
+#[test]
+fn a_binary_file_is_shown_byte_by_byte() {
+    let dir = temp("hex");
+    let mut data = vec![0u8; 4096];
+    data[..4].copy_from_slice(b"\x7fELF");
+    data[0x1F0..0x1F4].copy_from_slice(&[0xDE, 0xAD, 0xBE, 0xEF]);
+    data[0x300..0x305].copy_from_slice(b"hello");
+    std::fs::write(dir.join("program.bin"), &data).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("program.bin"));
+    settle(&mut h);
+    assert!(h.state().hex.is_open());
+    h.get_by_label_contains("4096 bytes");
+    h.get_by_label_contains("00000000  7F 45 4C 46");
+    h.get_by_label_contains("Click a byte");
+
+    // To an offset typed in hex.
+    h.state_mut().hex.goto = "0x1F0".into();
+    h.get_all_by_role(Role::TextInput).next().unwrap().click();
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().hex.selected, Some(0x1F0));
+    h.get_by_label("0x1F0  (496)");
+    h.get_by_label("3735928559");
+
+    // Bytes then text are found after the byte chosen.
+    h.state_mut().hex.selected = Some(0);
+    h.state_mut().hex.query = "DE AD BE EF".into();
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    settle(&mut h);
+    assert_eq!(h.state().hex.selected, Some(0x1F0));
+    h.get_by_label("Found at 0x1F0");
+    h.state_mut().hex.query = "hello".into();
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    settle(&mut h);
+    assert_eq!(h.state().hex.selected, Some(0x300));
+    h.state_mut().hex.query = "nowhere".into();
+    h.get_by_role_and_label(Role::Button, "Next").click();
+    settle(&mut h);
+    h.get_by_label("Not found in the file.");
+    // The arrows move the byte chosen.
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(h.state().hex.selected, Some(0x310));
+
+    // A text file can be opened in it too.
+    std::fs::write(dir.join("notes.txt"), "abc").unwrap();
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run();
+    h.state_mut().open_path(dir.join("notes.txt"));
+    settle(&mut h);
+    h.state_mut().run(CommandId::OpenInHexViewer);
+    h.run();
+    h.get_by_label_contains("3 bytes");
+}
+
+#[test]
+fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
+    let config = temp("extension-log");
+    let paths = Paths::under(&config, &config);
+    let folder = logging_extension(&config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(folder)],
+    );
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Allow and install").click();
+    h.run();
+    h.get_by_label("INSTALLED · 1");
+    assert!(h.query_by_label_contains("Log · ").is_none());
+
+    // It fails: what it logged before is kept, in its card.
+    palette_run(&mut h, "log and fail");
+    wait_for_extension(&mut h, |wb| {
+        wb.message().is_some_and(|m| m.text.starts_with("“Logger”"))
+    });
+    h.get_by_label("Log · 1 lines").click();
+    h.run();
+    h.get_by_label("Nora Petit was here");
+
+    // It answers: one more line.
+    palette_run(&mut h, "log and answer");
+    wait_for_extension(&mut h, |wb| {
+        wb.message().is_some_and(|m| m.text == "Logger · Done")
+    });
+    h.get_by_label("Log · 2 lines");
+    assert_eq!(h.get_all_by_label("Nora Petit was here").count(), 2);
+
+    // Cleared, it is gone.
+    h.get_by_label("Clear the log").click();
+    h.run();
+    assert!(h.query_by_label_contains("Log · ").is_none());
+}

@@ -1,0 +1,284 @@
+//! The terminal and the tasks of the project.
+
+use crate::common::*;
+use egui::{Event, Key, Modifiers};
+use egui_kittest::kittest::Queryable;
+use vyron_core::CommandId;
+use vyron_settings::Paths;
+use vyron_ui::Options;
+
+#[test]
+fn tasks_run_in_a_terminal_of_their_own() {
+    // Without a folder, it says what to do.
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::RunBuildTask);
+    h.run();
+    let text = &h.state().message().expect("a message").text;
+    assert!(text.contains("Open a folder"), "{text}");
+    assert!(h.state().terminals().0.is_empty());
+
+    // Harmless tasks of the user, before those of Cargo.
+    let dir = project();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        "[[task]]\nname = \"hello\"\ncommand = \"echo hello\"\ngroup = \"build\"\n\n\
+         [[task]]\nname = \"bye\"\ncommand = \"echo bye\"\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run();
+    assert_eq!(h.state().terminals(), (vec!["hello".to_owned()], 0));
+
+    // The list: the tasks of the user, then those of Cargo.
+    h.state_mut().run(CommandId::RunTask);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.get_by_label("bye");
+    h.get_by_label("clippy");
+    h.event(Event::Text("bye".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    assert!(!h.state().palette_is_open());
+    assert_eq!(
+        h.state().terminals(),
+        (vec!["hello".to_owned(), "bye".to_owned()], 1)
+    );
+
+    // Running a task again replaces its terminal.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::B);
+    h.run();
+    assert_eq!(
+        h.state().terminals(),
+        (vec!["hello".to_owned(), "bye".to_owned()], 0)
+    );
+    h.state_mut().run(CommandId::RerunLastTask);
+    h.run();
+    assert_eq!(h.state().terminals().1, 0, "the last one was hello");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_terminal_search_shows_what_the_shell_writes_after_it() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    h.run();
+    // The text comes a second after the search is typed.
+    h.event(Event::Text("sleep 1; seq 1 60".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run();
+    h.event(Event::Text("17".into()));
+    h.run();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(15)
+        && h.query_by_label("1 of 1").is_none()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.run();
+    }
+    h.get_by_label("1 of 1");
+}
+
+#[cfg(unix)]
+#[test]
+fn the_terminal_finds_text_in_its_output() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (true, false));
+    h.event(Event::Text("seq 1 60".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    // Ctrl+F in the terminal: its own search, not the editor's.
+    h.key_press_modifiers(Modifiers::COMMAND, Key::F);
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (false, true));
+    h.event(Event::Text("zz".into()));
+    h.run();
+    h.get_by_label_contains("No results");
+    h.key_press(Key::Backspace);
+    h.key_press(Key::Backspace);
+    h.event(Event::Text("17".into()));
+    // Once the shell has written it: the search follows the text.
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(15)
+        && h.query_by_label("1 of 1").is_none()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.run();
+    }
+    h.get_by_label("1 of 1");
+    // Enter goes from one place to the next, the field keeping the keyboard.
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (false, true));
+    // Escape: closed, the keyboard back to the shell.
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().terminal_focus(), (true, false));
+}
+
+#[test]
+#[cfg(unix)]
+fn terminals_get_a_name_and_change_places() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.run();
+    let (names, shown) = h.state().terminals();
+    assert_eq!((names.len(), shown), (3, 2));
+    // The one shown is named in its place; Enter keeps the name.
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("serveur".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    assert_eq!(h.state().terminals().0[2], "serveur");
+    // In the head of the panel, cut to the room there is.
+    h.get_by_label_contains("serv");
+    // Escape leaves the name as it was.
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("autre".into()));
+    h.key_press(Key::Escape);
+    h.run();
+    assert_eq!(h.state().terminals().0[2], "serveur");
+    // Moved to the front, it stays the one shown.
+    h.state_mut().terminal_move(2, 0);
+    let (names, shown) = h.state().terminals();
+    assert_eq!((names[0].as_str(), shown), ("serveur", 0));
+    // An empty name gives back the shell's.
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.key_press(Key::Backspace);
+    h.key_press(Key::Enter);
+    h.run();
+    assert_ne!(h.state().terminals().0[0], "serveur");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_terminal_splits_in_two() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    // Split: a second shell beside the first, with the keyboard.
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    h.run();
+    assert_eq!(h.state().terminals().0.len(), 2);
+    assert_eq!(h.state().terminals().1, 1);
+    assert_eq!(h.state().terminal_beside(), Some(0));
+    // Moved, the two sides follow their tabs.
+    h.state_mut().terminal_move(1, 0);
+    assert_eq!(h.state().terminals().1, 0);
+    assert_eq!(h.state().terminal_beside(), Some(1));
+    // Closing a side ends the split.
+    h.state_mut().run(CommandId::KillTerminal);
+    h.run();
+    assert_eq!(h.state().terminals().0.len(), 1);
+    assert_eq!(h.state().terminal_beside(), None);
+    // Split again, then again: joined back into tabs.
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    assert_eq!(h.state().terminal_beside(), Some(0));
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    assert_eq!(h.state().terminal_beside(), None);
+    assert_eq!(h.state().terminals().0.len(), 2);
+}
+
+#[test]
+#[cfg(unix)]
+fn new_terminals_start_the_shell_chosen() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.terminal.shell = "/bin/sh".into());
+    h.state_mut().run(CommandId::NewTerminal);
+    assert_eq!(h.state().terminals().0, ["sh"]);
+    // Split, the other side runs the same shell.
+    h.state_mut().run(CommandId::SplitTerminal);
+    assert_eq!(h.state().terminals().0, ["sh", "sh"]);
+    // Back to the system's.
+    h.state_mut().change_settings(|s| s.terminal.shell.clear());
+    h.state_mut().run(CommandId::NewTerminal);
+    h.run();
+    assert_eq!(h.state().terminals().0.len(), 3);
+}
+
+#[test]
+#[cfg(unix)]
+fn the_terminals_come_back_at_the_next_launch() {
+    let config = temp("terminals");
+    let paths = Paths::under(&config, &config);
+    let with_paths = || Options {
+        paths: Some(paths.clone()),
+        ..Options::default()
+    };
+    let dir = project();
+    let mut h = harness(with_paths(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::NewTerminal);
+    h.state_mut().run(CommandId::RenameTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("serveur".into()));
+    h.key_press(Key::Enter);
+    h.run();
+    h.state_mut().run(CommandId::SplitTerminal);
+    h.run();
+    let (names, shown) = h.state().terminals();
+    assert_eq!((names[0].as_str(), shown), ("serveur", 1));
+    h.state_mut().quit();
+    h.run();
+    drop(h);
+
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    let (names, shown) = h.state().terminals();
+    assert_eq!(names.len(), 2, "both terminals");
+    assert_eq!((names[0].as_str(), shown), ("serveur", 1));
+    assert_eq!(h.state().terminal_beside(), Some(0), "still split");
+}
+
+#[test]
+#[cfg(unix)]
+fn the_output_of_the_terminal_opens_in_the_editor() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ToggleTerminal);
+    h.run();
+    h.run();
+    h.event(Event::Text("echo bonjour-$((6*7))".into()));
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    let mut text = String::new();
+    while start.elapsed() < std::time::Duration::from_secs(15) && !text.contains("bonjour-42") {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        h.run();
+        h.state_mut().run(CommandId::TerminalOutputToEditor);
+        h.run();
+        text = h
+            .state()
+            .active_document()
+            .map(|d| d.buffer.text())
+            .unwrap_or_default();
+    }
+    assert!(text.contains("bonjour-42"), "{text}");
+    assert!(
+        text.ends_with('\n') && !text.ends_with("\n\n"),
+        "no empty lines at the end"
+    );
+}

@@ -1,0 +1,586 @@
+//! What the tests of the workbench share: a workbench in a harness with prepared answers, folders of their own, and waiting for the work in the background.
+
+use egui::{Event, Key, Modifiers, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use vyron_core::Locale;
+use vyron_settings::Paths;
+use vyron_ui::{Dialogs, Options, Workbench};
+
+/// Dialogs that give prepared answers.
+#[derive(Default)]
+pub(crate) struct Scripted(VecDeque<Option<PathBuf>>);
+
+impl Dialogs for Scripted {
+    fn open_file(&mut self, _: Option<&Path>) -> Option<PathBuf> {
+        self.0.pop_front().flatten()
+    }
+    fn open_folder(&mut self, _: Option<&Path>) -> Option<PathBuf> {
+        self.0.pop_front().flatten()
+    }
+    fn save_file(&mut self, _: Option<&Path>, _: &str) -> Option<PathBuf> {
+        self.0.pop_front().flatten()
+    }
+}
+
+pub(crate) fn temp(name: &str) -> PathBuf {
+    // A folder of its own for each call: the tests run side by side.
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("vyron-ui-{name}-{}-{n}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+pub(crate) fn harness(
+    mut options: Options,
+    answers: Vec<Option<PathBuf>>,
+) -> Harness<'static, Workbench> {
+    options.dialogs = Box::new(Scripted(answers.into()));
+    let mut wb = Workbench::new(options);
+    wb.change_settings(|s| {
+        s.appearance.locale = Some(Locale::En);
+        s.editor.cursor_blink = false;
+    });
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    h.run();
+    h
+}
+
+/// Lets the files thread (and git) finish, then draws until the window is still.
+pub(crate) fn settle(h: &mut Harness<'static, Workbench>) {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.state_mut().wait_until_idle();
+        h.run_steps(2);
+        if !h.state().is_busy() {
+            h.run();
+            break;
+        }
+        // Git runs in processes of its own: give it a moment.
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+pub(crate) fn project() -> PathBuf {
+    let dir = temp("project");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("target/debug")).unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"demo\"\n").unwrap();
+    std::fs::write(
+        dir.join("src/main.rs"),
+        "fn main() {\r\n    println!(\"hi\");\r\n}\r\n",
+    )
+    .unwrap();
+    dir
+}
+
+/// The height of the palette window (the area in front, 64 points from the
+/// top of the window).
+pub(crate) fn palette_height(h: &Harness<'static, Workbench>) -> f32 {
+    h.ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|l| l.order == egui::Order::Foreground)
+            .filter_map(|l| m.area_rect(l.id))
+            .filter(|r| (r.top() - 64.0).abs() < 1.0)
+            .map(|r| r.height())
+            .fold(0.0, f32::max)
+    })
+}
+
+/// A model server on this machine that answers every conversation the
+/// same way, and keeps the requests it received.
+pub(crate) fn model_server(
+    answer: &'static str,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = socket.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            let l = l.to_ascii_lowercase();
+                            l.strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            let (kind, body) = if text.starts_with("GET /v1/models") {
+                (
+                    "application/json",
+                    r#"{"data":[{"id":"tiny"},{"id":"zeta"}]}"#.to_owned(),
+                )
+            } else {
+                let mut events = String::from(
+                    "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"The user wants a greeting.\"}}]}\n\n",
+                );
+                for piece in answer.split_inclusive(' ') {
+                    let piece = format!(
+                        "\"{}\"",
+                        piece
+                            .replace('\\', "\\\\")
+                            .replace('"', "\\\"")
+                            .replace('\n', "\\n")
+                    );
+                    events.push_str(&format!(
+                        "data: {{\"choices\":[{{\"delta\":{{\"content\":{piece}}}}}]}}\n\n"
+                    ));
+                }
+                events.push_str("data: [DONE]\n\n");
+                ("text/event-stream", events)
+            };
+            log.lock().unwrap().push(text);
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (endpoint, seen)
+}
+
+/// The suggestion after the caret, once it is there.
+pub(crate) fn wait_for_ghost(h: &mut egui_kittest::Harness<'_, Workbench>) -> (usize, String) {
+    let start = std::time::Instant::now();
+    loop {
+        if let Some(ghost) = h.state().active_document().unwrap().view.ghost.clone() {
+            return ghost;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "no suggestion came"
+        );
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// An Ollama on this machine: two models, one more downloaded on demand,
+/// and the requests it received.
+pub(crate) fn ollama_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        let mut models = vec!["small:1b".to_owned(), "big:70b".to_owned()];
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = socket.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            let body = if text.starts_with("GET /api/tags") {
+                let list: Vec<String> = models
+                    .iter()
+                    .map(|m| format!("{{\"name\":\"{m}\",\"size\":1000000}}"))
+                    .collect();
+                format!("{{\"models\":[{}]}}", list.join(","))
+            } else if text.starts_with("POST /api/pull") {
+                models.push("qwen3:8b".into());
+                [
+                    r#"{"status":"pulling manifest"}"#,
+                    r#"{"status":"pulling 1234","total":100,"completed":40}"#,
+                    r#"{"status":"pulling 1234","total":100,"completed":100}"#,
+                    r#"{"status":"success"}"#,
+                ]
+                .join("\n")
+                    + "\n"
+            } else if text.starts_with("DELETE /api/delete") {
+                models.retain(|m| !text.contains(&format!("\"{m}\"")));
+                String::new()
+            } else {
+                "{}".to_owned()
+            };
+            log.lock().unwrap().push(text);
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (endpoint, seen)
+}
+
+/// Draws frames until a label shows, for ten seconds at most.
+pub(crate) fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str) {
+    let start = std::time::Instant::now();
+    while h
+        .query(egui_kittest::kittest::by().label_contains(label))
+        .is_none()
+    {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{label} never showed"
+        );
+        // A spinner repaints without end: one frame at a time.
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A model that gives each reply in turn, and lists one model.
+pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut replies = replies.into_iter();
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = socket.read(&mut buf) {
+                request.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&request).to_string();
+                if let Some(end) = text.find("\r\n\r\n") {
+                    let length = text[..end]
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                        })
+                        .unwrap_or(0);
+                    if request.len() >= end + 4 + length {
+                        break;
+                    }
+                }
+                if n == 0 {
+                    break;
+                }
+            }
+            let text = String::from_utf8_lossy(&request).to_string();
+            let (kind, body) = if text.starts_with("GET") {
+                ("application/json", r#"{"data":[{"id":"tiny"}]}"#.to_owned())
+            } else {
+                let reply = replies.next().unwrap_or("Nothing more.");
+                let content = format!(
+                    "\"{}\"",
+                    reply
+                        .replace('\\', "\\\\")
+                        .replace('"', "\\\"")
+                        .replace('\n', "\\n")
+                );
+                (
+                    "text/event-stream",
+                    format!(
+                        "data: {{\"choices\":[{{\"delta\":{{\"content\":{content}}}}}]}}\n\ndata: [DONE]\n\n"
+                    ),
+                )
+            };
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    endpoint
+}
+
+/// Draws until the command of an extension has answered.
+pub(crate) fn wait_for_extension(
+    h: &mut egui_kittest::Harness<'_, Workbench>,
+    what: impl Fn(&Workbench) -> bool,
+) {
+    let start = std::time::Instant::now();
+    while !what(h.state()) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(30),
+            "the extension did not answer"
+        );
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+}
+
+/// Types in the palette and runs what comes first.
+pub(crate) fn palette_run(h: &mut egui_kittest::Harness<'_, Workbench>, query: &str) {
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.event(Event::Text(query.into()));
+    h.run();
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+pub(crate) fn vyron_extensions_state(paths: &Paths) -> String {
+    std::fs::read_to_string(paths.extensions.join("state.toml")).unwrap_or_default()
+}
+
+/// Draws until `ok`, five seconds at most: Neovim answers from another process.
+pub(crate) fn until(
+    h: &mut Harness<'static, Workbench>,
+    what: &str,
+    ok: impl Fn(&Workbench) -> bool,
+) {
+    let start = std::time::Instant::now();
+    while !ok(h.state()) {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "{what}: {:?}",
+            h.state().neovim_screen()
+        );
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+/// A small server that answers like crates.io, PyPI and OSV.
+pub(crate) fn registries() -> String {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            reader.read_line(&mut first).unwrap();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let answer = match first.split_whitespace().nth(1).unwrap_or_default() {
+                "/crates/serde" => r#"{"crate":{"max_stable_version":"1.0.228"}}"#,
+                "/crates/rand" => r#"{"crate":{"max_stable_version":"0.9.2"}}"#,
+                "/pypi/requests/json" => r#"{"info":{"version":"2.32.3"}}"#,
+                // rand, serde, requests: only requests is vulnerable.
+                "/osv/querybatch" => {
+                    r#"{"results":[{},{},{"vulns":[{"id":"GHSA-9wx4-h78v-vm56"}]}]}"#
+                }
+                "/osv/vulns/GHSA-9wx4-h78v-vm56" => {
+                    r#"{"id":"GHSA-9wx4-h78v-vm56","summary":"Requests leaks a header","database_specific":{"severity":"MODERATE"},"affected":[{"package":{"name":"requests","ecosystem":"PyPI"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2.32.0"}]}]}]}"#
+                }
+                _ => "{}",
+            };
+            let mut stream = stream;
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{answer}",
+                answer.len()
+            );
+        }
+    });
+    address
+}
+
+/// A server for one request after the other: each answer is made from
+/// what was asked (its head, its body); what it was asked is given back.
+pub(crate) fn http_server(
+    answers: usize,
+    answer: impl Fn(&str, &str) -> String + Send + 'static,
+) -> (u16, std::thread::JoinHandle<Vec<String>>) {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = server.local_addr().unwrap().port();
+    let seen = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for _ in 0..answers {
+            let (stream, _) = server.accept().unwrap();
+            let mut reader = BufReader::new(stream);
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                if let Some(v) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = v.trim().parse().unwrap();
+                }
+                if line == "\r\n" || line.is_empty() {
+                    break;
+                }
+                head.push_str(&line);
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).unwrap();
+            let body = String::from_utf8(body).unwrap();
+            let reply = answer(&head, &body);
+            write!(
+                reader.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            )
+            .unwrap();
+            seen.push(head);
+        }
+        seen
+    });
+    (port, seen)
+}
+
+/// Now, as Git reads dates.
+pub(crate) fn chrono_now() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    format!("@{secs} +0000")
+}
+
+/// Steps until the database has answered everything asked.
+pub(crate) fn database_answers(h: &mut Harness<'static, Workbench>) {
+    let start = std::time::Instant::now();
+    h.step();
+    while h.state().database.busy > 0 && start.elapsed() < std::time::Duration::from_secs(20) {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(4);
+}
+
+/// Waits for Database Studio to have looked for the project's databases.
+pub(crate) fn databases_found(h: &mut Harness<'static, Workbench>) {
+    let start = std::time::Instant::now();
+    h.step();
+    while h.state().database.finding.is_some()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(4);
+}
+
+/// A small site of one's own, on this computer: path, body, content type.
+pub(crate) fn small_site(pages: Vec<(&'static str, String, &'static str)>) -> String {
+    use std::io::{BufRead, BufReader, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        let mut counter = 0u64;
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut first = String::new();
+            if reader.read_line(&mut first).is_err() {
+                continue;
+            }
+            loop {
+                let mut l = String::new();
+                if reader.read_line(&mut l).is_err() || l == "\r\n" || l.is_empty() {
+                    break;
+                }
+            }
+            counter += 1;
+            let path = first.split_whitespace().nth(1).unwrap_or("/").to_owned();
+            let (status, body, kind) = match pages.iter().find(|(p, ..)| *p == path) {
+                Some((_, b, k)) => (200, b.clone(), *k),
+                None => (404, "not found".to_owned(), "text/plain"),
+            };
+            let mut s = stream;
+            let _ = s.write_all(
+                format!(
+                    "HTTP/1.1 {status} X\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\nServer: nginx/1.18.0\r\nSet-Cookie: sid={counter}; Path=/\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    format!("http://{addr}")
+}
+
+/// The bytes of the triangles of the last frame: what goes to the graphics
+/// card in one buffer, which has a limit (256 MB on many cards).
+pub(crate) fn frame_bytes(h: &Harness<'static, Workbench>) -> usize {
+    let out = h.output();
+    let shapes = out.shapes.clone();
+    h.ctx
+        .tessellate(shapes, out.pixels_per_point)
+        .iter()
+        .map(|p| match &p.primitive {
+            egui::epaint::Primitive::Mesh(m) => {
+                m.vertices.len() * std::mem::size_of::<egui::epaint::Vertex>() + m.indices.len() * 4
+            }
+            _ => 0,
+        })
+        .sum()
+}
+
+/// An extension in a folder that logs a line, then fails or answers.
+pub(crate) fn logging_extension(dir: &Path) -> PathBuf {
+    let folder = dir.join("logger");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(
+        folder.join("extension.toml"),
+        "id = \"test.logger\"\nname = \"Logger\"\nversion = \"1.0.0\"\nauthor = \"Nora Petit\"\nvyron = \">=0.1\"\ndescription = \"Logs.\"\npermissions = [\"notify\"]\n\n[[commands]]\nid = \"fail\"\ntitle = \"Log and fail\"\n\n[[commands]]\nid = \"ok\"\ntitle = \"Log and answer\"\n",
+    )
+    .unwrap();
+    // The command id starts at byte 12 of the request: "f" fails.
+    let wat = r#"(module
+  (import "vyron" "log" (func $log (param i32 i32)))
+  (memory (export "memory") 2)
+  (func (export "vyron_alloc") (param i32) (result i32) (i32.const 4096))
+  (data (i32.const 16) "Nora Petit was here")
+  (data (i32.const 64) "{\"notify\":\"Done\"}")
+  (func (export "vyron_run") (param $p i32) (param i32) (result i64)
+    (call $log (i32.const 16) (i32.const 19))
+    (if (i32.eq (i32.load8_u (i32.add (local.get $p) (i32.const 12))) (i32.const 102))
+      (then unreachable))
+    (i64.or (i64.shl (i64.const 64) (i64.const 32)) (i64.const 17))))"#;
+    std::fs::write(folder.join("extension.wasm"), wat::parse_str(wat).unwrap()).unwrap();
+    folder
+}

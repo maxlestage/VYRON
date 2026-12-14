@@ -1,0 +1,425 @@
+//! The interface: welcome screen, palette, panels, settings, languages, themes and help.
+
+use crate::common::*;
+use egui::{Event, Key, Modifiers, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use vyron_core::{CommandId, Locale};
+use vyron_settings::Paths;
+use vyron_ui::{Answer, Confirm, Options, Workbench};
+
+#[test]
+fn starts_on_the_welcome_screen() {
+    let h = harness(Options::default(), vec![]);
+    h.get_by_label("Code without limits.");
+    h.get_by_label("New File");
+    assert!(h.state().documents().is_empty());
+    assert_eq!(h.state().title(), "VYRON");
+}
+
+#[test]
+fn asks_before_closing_a_changed_document() {
+    let dir = temp("close");
+    let mut h = harness(Options::default(), vec![None, Some(dir.join("notes.txt"))]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("draft".into()));
+    h.key_press_modifiers(Modifiers::COMMAND, Key::W);
+    h.run();
+    let id = h.state().documents()[0].id;
+    assert_eq!(h.state().confirm(), Some(Confirm::Close(id)));
+    h.get_by_label("Untitled-1 has changes that are not saved.");
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().confirm(), None);
+    assert_eq!(h.state().documents().len(), 1);
+
+    // Save, but the dialog is cancelled: nothing closes.
+    h.state_mut().run(CommandId::CloseTab);
+    h.run();
+    h.get_by_label("Save").click();
+    settle(&mut h);
+    assert_eq!(h.state().documents().len(), 1);
+
+    // Save again, with a place this time: written, then closed.
+    h.state_mut().run(CommandId::CloseTab);
+    h.run();
+    h.get_by_label("Save").click();
+    settle(&mut h);
+    assert!(h.state().documents().is_empty());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("notes.txt")).unwrap(),
+        "draft"
+    );
+}
+
+#[test]
+fn quitting_asks_about_changes() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::Quit);
+    h.run();
+    assert!(h.state().is_closing(), "nothing to lose: it closes");
+
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("x".into()));
+    h.run();
+    h.state_mut().run(CommandId::Quit);
+    h.run();
+    assert_eq!(h.state().confirm(), Some(Confirm::Quit));
+    h.state_mut().answer(Answer::DontSave);
+    h.run();
+    assert!(h.state().is_closing());
+}
+
+#[test]
+fn going_to_a_file_shows_a_long_list_once_the_files_are_listed() {
+    let dir = temp("many-files");
+    for d in 0..30 {
+        std::fs::create_dir_all(dir.join(format!("d{d}"))).unwrap();
+        for f in 0..10 {
+            std::fs::write(dir.join(format!("d{d}/f{f}.rs")), "fn nora() {}\n").unwrap();
+        }
+    }
+    let mut h = harness(
+        Options {
+            folder: Some(dir.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    settle(&mut h);
+    // The files are listed again at each opening: the first frames show
+    // that they are being listed, in a short window.
+    h.state_mut().run(CommandId::GoToFile);
+    h.run();
+    settle(&mut h);
+    h.event(Event::Text("f1.rs".into()));
+    settle(&mut h);
+    // 30 files: the list takes its full height, not that of the first
+    // frames (two lines, then scrolled).
+    let height = palette_height(&h);
+    assert!(height > 300.0, "the palette is {height} points high");
+    // Nothing found: said for files, not for commands.
+    h.event(Event::Text("zzzz".into()));
+    settle(&mut h);
+    h.get_by_label("No file matches.");
+    assert!(h.query_by_label("No command matches.").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_palette_finds_and_runs_commands() {
+    let mut h = harness(Options::default(), vec![]);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.event(Event::Text("new fi".into()));
+    h.run();
+    assert!(
+        h.get_all_by_label_contains("New File").count() >= 2,
+        "on the welcome screen and in the palette"
+    );
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(h.state().documents().len(), 1, "New file ran");
+    assert!(!h.state().palette_is_open());
+    // Escape closes it too.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    assert!(h.state().palette_is_open());
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().palette_is_open());
+}
+
+#[test]
+fn the_palette_puts_the_commands_used_lately_first() {
+    let config = temp("used-commands");
+    let paths = Paths::under(&config, &config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    palette_run(&mut h, "new fi");
+    h.run();
+    palette_run(&mut h, "light / dark");
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Light");
+    assert_eq!(
+        h.state().used_commands(),
+        vec![CommandId::ToggleTheme, CommandId::NewFile]
+    );
+    // Nothing typed: the last one comes first and Enter runs it; the one
+    // before comes next.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Dark");
+    assert_eq!(h.state().documents().len(), 1);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.key_press(Key::ArrowDown);
+    h.run();
+    h.key_press(Key::Enter);
+    h.run();
+    h.run();
+    assert_eq!(h.state().documents().len(), 2, "New File ran again");
+    assert_eq!(
+        h.state().used_commands(),
+        vec![CommandId::NewFile, CommandId::ToggleTheme]
+    );
+    // Kept for the next launch.
+    let saved = std::fs::read_to_string(&paths.state).unwrap();
+    assert!(saved.contains("view.toggle_theme"), "{saved}");
+}
+
+#[test]
+fn panels_toggle_and_are_remembered() {
+    let config = temp("config");
+    let paths = Paths::under(&config, &config);
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    assert!(!h.state().settings().layout.right_sidebar);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::B);
+    h.run();
+    assert!(h.state().settings().layout.right_sidebar);
+    h.get_by_label("Inspector").click();
+    h.run();
+    h.get_by_label("No active document.");
+    h.state_mut().run(CommandId::ToggleTheme);
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Light");
+
+    let saved = std::fs::read_to_string(&paths.settings).unwrap();
+    assert!(saved.contains("right_sidebar = true"), "{saved}");
+    let again = Workbench::new(Options {
+        paths: Some(paths),
+        ..Options::default()
+    });
+    assert!(again.settings().layout.right_sidebar);
+    assert_eq!(again.theme().name, "VYRON Light");
+}
+
+#[test]
+fn shows_problems_of_the_settings() {
+    let config = temp("broken");
+    let paths = Paths::under(&config, &config);
+    std::fs::create_dir_all(paths.settings.parent().unwrap()).unwrap();
+    std::fs::write(&paths.settings, "[appearance]\nui_scale = \"big\"\n").unwrap();
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    assert_eq!(h.state().problems().len(), 1);
+    h.get_by_label("Errors: 0, warnings: 1").click();
+    h.run();
+    h.get_by_label("Problems (1)");
+    // The broken file is never overwritten by a change.
+    h.state_mut().run(CommandId::ToggleBottomPanel);
+    h.run();
+    assert!(
+        std::fs::read_to_string(&paths.settings)
+            .unwrap()
+            .contains("\"big\"")
+    );
+}
+
+#[test]
+fn speaks_french_and_spanish() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
+    h.run();
+    h.get_by_label("Nouveau fichier");
+    h.get_by_label("Fichier");
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Es));
+    h.run();
+    h.get_by_label("Archivo");
+}
+
+#[test]
+fn focus_mode_shows_only_the_code() {
+    let dir = project();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    settle(&mut h);
+    h.get_by_label("Cargo.toml");
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Z);
+    h.run();
+    assert!(h.state().focus);
+    assert!(
+        h.query_by_label("Cargo.toml").is_none(),
+        "no explorer in focus mode"
+    );
+    h.get_by_role_and_label(Role::MultilineTextInput, "main.rs");
+    h.get_by_label("Leave focus mode  (Ctrl+Alt+Z)").click();
+    h.run();
+    assert!(!h.state().focus);
+    h.get_by_label("Cargo.toml");
+}
+
+#[test]
+fn breaks_are_suggested_then_taken() {
+    let mut h = harness(Options::default(), vec![]);
+    assert!(h.query_all_by_label("Take a Break").count() >= 2);
+    // Fifty minutes of work have gone by.
+    h.state_mut().comfort.since = Some(-50.0 * 60.0);
+    h.run();
+    assert!(h.state().comfort.ask);
+    h.get_by_label("Time for a break");
+    h.get_by_label("In 10 minutes").click();
+    h.run();
+    assert!(!h.state().comfort.ask, "asked again later");
+    h.state_mut().comfort.snooze = 0.0;
+    h.run();
+    h.get_by_label("Take a break").click();
+    h.run_steps(4);
+    assert!(h.state().comfort.pause_until.is_some());
+    h.get_by_label("Resume").click();
+    h.run_steps(2);
+    assert!(h.state().comfort.pause_until.is_none());
+    assert_eq!(
+        h.state().comfort.minutes(h.state().comfort.since.unwrap()),
+        0
+    );
+    h.get_by_label("The break is over. Welcome back!");
+}
+
+#[test]
+fn the_welcome_screen_chooses_a_theme() {
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("VYRON Ember").click();
+    h.run();
+    assert_eq!(h.state().theme().name, "VYRON Ember");
+}
+
+#[test]
+fn the_guide_explains_each_topic_and_every_shortcut() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::ShowGuide);
+    h.run();
+    h.get_by_label("VYRON guide");
+    h.get_by_label_contains("Understanding the code").click();
+    h.run();
+    h.get_by_label("Rename Symbol");
+    h.get_by_label("F2");
+    // The list of the topics is long: down to its last one.
+    h.get_by_label_contains("Every shortcut").scroll_to_me();
+    h.run();
+    h.get_by_label_contains("Every shortcut").click();
+    h.run();
+    h.get_by_label("Open Guide").scroll_to_me();
+    h.run();
+    h.get_by_label("Open Guide");
+    // F1 again closes it.
+    h.state_mut().run(CommandId::ShowGuide);
+    h.run();
+    assert!(h.query_by_label("VYRON guide").is_none());
+}
+
+#[test]
+fn the_text_of_the_editor_zooms_alone() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("one\ntwo\nthree\n".into()));
+    h.run();
+    let size = |h: &Harness<'static, Workbench>| h.state().settings().appearance.editor_font_size;
+    let scale = h.state().settings().appearance.ui_scale;
+    assert_eq!(size(&h), 14.0);
+
+    // The commands: one point at a time, then back.
+    h.state_mut().run(CommandId::EditorZoomIn);
+    h.state_mut().run(CommandId::EditorZoomIn);
+    h.run();
+    assert_eq!(size(&h), 16.0);
+    assert!(h.state().message().unwrap().text.contains("16 pt"));
+    h.state_mut().run(CommandId::EditorZoomOut);
+    h.run();
+    assert_eq!(size(&h), 15.0);
+    h.state_mut().run(CommandId::EditorZoomReset);
+    h.run();
+    assert_eq!(size(&h), 14.0);
+
+    // Control+wheel over the editor, up then down; the window keeps its size.
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    let wheel = |h: &mut Harness<'static, Workbench>, at: egui::Pos2, y: f32| {
+        h.event(Event::PointerMoved(at));
+        h.event(Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Line,
+            delta: egui::vec2(0.0, y),
+            phase: egui::TouchPhase::Move,
+            source: egui::MouseWheelSource::Unknown,
+            modifiers: Modifiers::COMMAND,
+        });
+        h.run_steps(30);
+    };
+    wheel(&mut h, editor.center(), 1.0);
+    assert_eq!(size(&h), 15.0, "one notch, one point");
+    wheel(&mut h, editor.center(), -1.0);
+    wheel(&mut h, editor.center(), -1.0);
+    assert_eq!(size(&h), 13.0);
+    // Away from the editor: nothing.
+    wheel(&mut h, egui::pos2(20.0, 200.0), 1.0);
+    assert_eq!(size(&h), 13.0);
+    assert_eq!(h.state().settings().appearance.ui_scale, scale);
+
+    // Off: the wheel changes nothing.
+    h.state_mut().run(CommandId::EditorZoomReset);
+    h.state_mut()
+        .change_settings(|s| s.editor.mouse_wheel_zoom = false);
+    h.run();
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    wheel(&mut h, editor.center(), 2.0);
+    assert_eq!(size(&h), 14.0);
+}
+
+#[test]
+fn the_time_of_the_frames_is_shown_once_asked_for() {
+    let mut h = harness(Options::default(), vec![]);
+    settle(&mut h);
+    // Frames of 3 ms, over more than a second: nothing shown by default.
+    let frames = |h: &mut Harness<'static, Workbench>| {
+        for _ in 0..120 {
+            h.state_mut().frame_took(Some(0.003));
+            h.step();
+        }
+        h.run();
+    };
+    frames(&mut h);
+    assert!(h.query_by_label_contains(" fps · p50 ").is_none());
+    // Asked for: the frames of the last second, and their time.
+    h.state_mut()
+        .change_settings(|s| s.layout.frame_times = true);
+    frames(&mut h);
+    // A second of frames: at least one, and the 3 ms of each.
+    let shown = (1..=200).find(|n| {
+        h.query_by_label(&format!("{n} fps · p50 3.0 ms · p95 3.0 ms"))
+            .is_some()
+    });
+    assert!(shown.is_some(), "no second of frames shown");
+    // Turned off: gone.
+    h.state_mut()
+        .change_settings(|s| s.layout.frame_times = false);
+    frames(&mut h);
+    assert!(h.query_by_label_contains(" fps · p50 ").is_none());
+}

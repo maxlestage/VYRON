@@ -1,0 +1,14 @@
+//! The workbench, driven as a person would: clicks, keys, text.
+//! One file per domain, one test binary: linking the workbench once.
+
+mod ai;
+mod common;
+mod editing;
+mod files;
+mod git;
+mod interface;
+mod markdown;
+mod search;
+mod tabs;
+mod terminal;
+mod tools;
