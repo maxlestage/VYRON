@@ -158,8 +158,9 @@ impl Default for PaletteState {
     }
 }
 
-/// The most files the palette shows.
-pub const MAX_SHOWN_FILES: usize = 200;
+/// The most files the palette shows: all 500 `f1.rs` of a large project are
+/// among them.
+pub const MAX_SHOWN_FILES: usize = 1000;
 
 /// How well a query matches a path: its file name counts most.
 pub fn score_path(query: &str, path: &str) -> Option<i32> {
@@ -251,6 +252,24 @@ mod tests {
         assert_eq!(best[0], 0, "main.rs, its name, comes first");
         assert!(best.contains(&1));
         assert!(best_files("zz", &paths).is_empty());
+    }
+
+    #[test]
+    fn every_file_with_the_name_is_found_among_fifty_thousand() {
+        let mut paths = Vec::new();
+        for d in 0..500 {
+            for f in 0..100 {
+                paths.push(format!("d{d}/f{f}.rs"));
+            }
+        }
+        let started = std::time::Instant::now();
+        let best = best_files("f1.rs", &paths);
+        let took = started.elapsed();
+        // The 500 files named f1.rs come first, before f10.rs and the others.
+        assert!(best.len() >= 500);
+        assert!(best[..500].iter().all(|&i| paths[i].ends_with("/f1.rs")));
+        // Ranked at each key typed: well under a second, even unoptimized.
+        assert!(took.as_secs_f32() < 1.5, "ranked in {took:?}");
     }
 
     #[test]

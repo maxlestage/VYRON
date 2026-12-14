@@ -1442,6 +1442,8 @@ pub struct Strings {
     // Command palette.
     pub palette_hint: &'static str,
     pub no_results: &'static str,
+    /// No file of the project matches what was typed.
+    pub files_no_match: &'static str,
 
     // About.
     pub about_text: &'static str,
@@ -7041,6 +7043,7 @@ Alt+Maj+glisser : sélection en colonne
     tools_text: "Les outils du projet (tâches, tests, Build Flow) apparaîtront ici.",
     palette_hint: "Tapez le nom d'une commande…",
     no_results: "Aucune commande ne correspond.",
+    files_no_match: "Aucun fichier ne correspond.",
     about_text: "L'environnement de développement de nouvelle génération, écrit exclusivement en Rust. Rapide, stable, extensible, et utilisable hors ligne.",
     clear: "Effacer",
     no_problems: "Aucun problème.",
@@ -10439,6 +10442,7 @@ Escape: back to one caret",
     tools_text: "The tools of the project (tasks, tests, Build Flow) will appear here.",
     palette_hint: "Type the name of a command…",
     no_results: "No command matches.",
+    files_no_match: "No file matches.",
     about_text: "The next-generation development environment, written exclusively in Rust. Fast, stable, extensible, and usable offline.",
     clear: "Clear",
     no_problems: "No problems.",
@@ -13837,6 +13841,7 @@ Esc: volver a un solo cursor",
     tools_text: "Aquí aparecerán las herramientas del proyecto (tareas, pruebas, Build Flow).",
     palette_hint: "Escribe el nombre de un comando…",
     no_results: "Ningún comando coincide.",
+    files_no_match: "Ningún archivo coincide.",
     about_text: "El entorno de desarrollo de nueva generación, escrito exclusivamente en Rust. Rápido, estable, extensible y utilizable sin conexión.",
     clear: "Borrar",
     no_problems: "Ningún problema.",

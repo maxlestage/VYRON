@@ -5240,17 +5240,26 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                         });
                         ui.add_space(6.0);
                     } else if found.is_empty() {
+                        let none = match state.mode {
+                            Mode::Files | Mode::CompareWith => t.files_no_match,
+                            _ => t.no_results,
+                        };
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
                             ui.add_space(14.0);
-                            ui.label(RichText::new(t.no_results).color(colors.text_muted));
+                            ui.label(RichText::new(none).color(colors.text_muted));
                         });
                         ui.add_space(6.0);
                     }
                     // A list of its own for each opening: the size of the
-                    // last one (two lines) is not kept for the next.
+                    // last one (two lines) is not kept for the next. Its
+                    // height follows the lines found: a list sized while the
+                    // files were being listed would otherwise stay two lines
+                    // high and scroll.
+                    let tall = (found.len() as f32 * 33.0).min(380.0);
                     let list = ScrollArea::vertical()
                         .max_height(380.0)
+                        .min_scrolled_height(tall)
                         .id_salt(("vyron-palette-list", state.opening));
                     list.show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
@@ -5263,6 +5272,14 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                             r.widget_info(|| {
                                 WidgetInfo::selected(Role::Button, true, selected, &item.name)
                             });
+                            if selected && (up || down) {
+                                r.scroll_to_me(None);
+                            }
+                            // Up to a thousand files: only the lines in view
+                            // are drawn.
+                            if !ui.is_rect_visible(rect) {
+                                continue;
+                            }
                             let painter = ui.painter();
                             if selected {
                                 painter.rect_filled(
@@ -5355,9 +5372,6 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
                                 for cap in chrome::split_caps(label).into_iter().rev() {
                                     chrome::keycap(&mut child, &cap, colors);
                                 }
-                            }
-                            if selected && (up || down) {
-                                r.scroll_to_me(None);
                             }
                             if r.clicked() {
                                 chosen = Some(item.choice.clone());

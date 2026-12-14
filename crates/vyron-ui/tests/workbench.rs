@@ -225,6 +225,55 @@ fn quitting_asks_about_changes() {
     assert!(h.state().is_closing());
 }
 
+/// The height of the palette window (the area in front, 64 points from the
+/// top of the window).
+fn palette_height(h: &Harness<'static, Workbench>) -> f32 {
+    h.ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|l| l.order == egui::Order::Foreground)
+            .filter_map(|l| m.area_rect(l.id))
+            .filter(|r| (r.top() - 64.0).abs() < 1.0)
+            .map(|r| r.height())
+            .fold(0.0, f32::max)
+    })
+}
+
+#[test]
+fn going_to_a_file_shows_a_long_list_once_the_files_are_listed() {
+    let dir = temp("many-files");
+    for d in 0..30 {
+        std::fs::create_dir_all(dir.join(format!("d{d}"))).unwrap();
+        for f in 0..10 {
+            std::fs::write(dir.join(format!("d{d}/f{f}.rs")), "fn nora() {}\n").unwrap();
+        }
+    }
+    let mut h = harness(
+        Options {
+            folder: Some(dir.clone()),
+            ..Options::default()
+        },
+        vec![],
+    );
+    settle(&mut h);
+    // The files are listed again at each opening: the first frames show
+    // that they are being listed, in a short window.
+    h.state_mut().run(CommandId::GoToFile);
+    h.run();
+    settle(&mut h);
+    h.event(Event::Text("f1.rs".into()));
+    settle(&mut h);
+    // 30 files: the list takes its full height, not that of the first
+    // frames (two lines, then scrolled).
+    let height = palette_height(&h);
+    assert!(height > 300.0, "the palette is {height} points high");
+    // Nothing found: said for files, not for commands.
+    h.event(Event::Text("zzzz".into()));
+    settle(&mut h);
+    h.get_by_label("No file matches.");
+    assert!(h.query_by_label("No command matches.").is_none());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_palette_finds_and_runs_commands() {
     let mut h = harness(Options::default(), vec![]);
