@@ -228,6 +228,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.guardian, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.radar, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.hotspots, &ctx, t, &colors);
+    crate::health::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.project_graph, &ctx, t, &colors);
     crate::memory::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.pipeline, &ctx, t, &colors);
@@ -666,6 +667,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         });
         ui.separator();
         for c in [
+            CommandId::ShowProjectHealth,
             CommandId::ShowRadar,
             CommandId::ShowHotspots,
             CommandId::ShowGraph,
@@ -3867,6 +3869,10 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     ui.set_max_width(width);
                     start_tiles(wb, ui, t, colors, width);
                     ui.add_space(14.0);
+                    if wb.tree.is_some() {
+                        crate::health::welcome_card(wb, ui, t, colors);
+                        ui.add_space(14.0);
+                    }
                     if width > 620.0 {
                         ui.columns(2, |cols| {
                             closed_card(wb, &mut cols[0], t, colors);

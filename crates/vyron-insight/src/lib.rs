@@ -75,6 +75,7 @@ pub mod decoder;
 pub mod env;
 pub mod game;
 pub mod graph;
+pub mod health;
 pub mod hotspots;
 pub mod http;
 pub mod journal;

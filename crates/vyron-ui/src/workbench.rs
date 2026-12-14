@@ -257,6 +257,8 @@ pub struct Workbench {
     pub radar: crate::radar::RadarState,
     /// Hotspots.
     pub hotspots: crate::hotspots::HotspotsState,
+    /// Project health: what the tools found, in order.
+    pub health: crate::health::HealthState,
     /// Project Graph.
     pub project_graph: crate::project_graph::GraphState,
     /// Project Memory.
@@ -523,6 +525,7 @@ impl Workbench {
             guardian: Default::default(),
             radar: Default::default(),
             hotspots: Default::default(),
+            health: Default::default(),
             project_graph: Default::default(),
             memory: Default::default(),
             pipeline: Default::default(),
@@ -778,6 +781,7 @@ impl Workbench {
             || self.guardian.checking()
             || self.radar.scanning()
             || self.hotspots.reading()
+            || self.health.reading()
             || self.project_graph.reading()
             || self.secret_history.reading()
             || self.threat_model.reading()
@@ -2464,6 +2468,7 @@ impl Workbench {
             }
             CommandId::ShowRadar => self.show_tool(|w| &mut w.radar),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.hotspots),
+            CommandId::ShowProjectHealth => self.show_health(),
             CommandId::ShowGraph => self.show_tool(|w| &mut w.project_graph),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
@@ -3124,6 +3129,7 @@ impl Workbench {
         self.poll_tool(|w| &mut w.guardian);
         self.poll_tool(|w| &mut w.radar);
         self.poll_tool(|w| &mut w.hotspots);
+        self.health_poll();
         self.poll_tool(|w| &mut w.project_graph);
         self.memory_poll();
         self.poll_tool(|w| &mut w.pipeline);

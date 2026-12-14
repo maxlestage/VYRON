@@ -397,6 +397,60 @@ fn hotspots_draws_the_code_and_ranks_what_changes_most() {
 }
 
 #[test]
+fn the_health_of_the_project_says_what_to_do_first() {
+    let dir = temp("health");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    // Built here, so that this file holds no real-looking token.
+    let token = format!("ghp_{}", "Zq8Xw2Lm4N".repeat(4));
+    std::fs::write(dir.join("config.toml"), format!("token = \"{token}\"\n")).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // The welcome screen of the project reads it, and says what comes first.
+    h.run();
+    settle(&mut h);
+    h.run();
+    assert!(
+        h.state().health.data.is_some(),
+        "read on the welcome screen"
+    );
+    assert!(h.query_all_by_label_contains("Health of").count() >= 1);
+    h.get_by_label("Secrets in the code: 1");
+    // The whole of it: the grade, then the steps in order.
+    h.get_by_label("See all").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    assert!(h.state().health.open);
+    let health = h.state().health.data.as_ref().unwrap();
+    // A secret (high) and tests never run (low).
+    assert_eq!((health.score, health.grade()), (72, 'C'));
+    h.get_by_label("72 / 100");
+    // In the window, and on the welcome card behind it.
+    assert_eq!(h.query_all_by_label("Do this first").count(), 2);
+    h.get_by_label("Then");
+    h.get_by_label("Tests never run in Test Radar");
+    h.get_by_label("ghp_Zq8X…");
+    assert!(h.query_by_label(&token).is_none());
+    assert_eq!(h.query_all_by_label_contains("Open Code Radar").count(), 1);
+    // A click opens the line of the secret.
+    h.get_by_label("config.toml:1").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().health.open);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("config.toml"));
+    // From the palette, the tool of a step.
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    h.run();
+    h.get_by_label_contains("Open Test Radar").click();
+    h.run();
+    settle(&mut h);
+    assert!(!h.state().health.open);
+}
+
+#[test]
 fn project_graph_links_the_files_and_finds_the_cycles() {
     let dir = temp("graph");
     std::fs::create_dir_all(dir.join("src")).unwrap();

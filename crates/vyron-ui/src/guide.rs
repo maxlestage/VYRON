@@ -275,6 +275,12 @@ const TOPICS: &[Topic] = &[
         commands: &[C::ShowDependencies, C::ExportSbom],
     },
     Topic {
+        icon: icons::PULSE,
+        title: |t| t.ph_title,
+        intro: |t| t.gi_health,
+        commands: &[C::ShowProjectHealth],
+    },
+    Topic {
         icon: icons::RADAR,
         title: |t| t.rd_title,
         intro: |t| t.gi_radar,

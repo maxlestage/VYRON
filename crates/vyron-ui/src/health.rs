@@ -1,0 +1,411 @@
+//! Project health: what Code Radar, Hotspots, Knowledge Map, the
+//! Dependency Guardian and Test Radar found, in the order to deal with it
+//! (`vyron_insight::health`), in a window and on the welcome screen.
+
+use crate::look::{Palette, mix};
+use crate::modal::{self, chip};
+use crate::workbench::Workbench;
+use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use vyron_core::Strings;
+use vyron_core::command::CommandId;
+use vyron_core::i18n::fill;
+use vyron_insight::health::{Health, Item, Kind, Step, Tool};
+
+/// The health of the project, and its reading.
+#[derive(Default)]
+pub struct HealthState {
+    /// Whether its window is open.
+    pub open: bool,
+    /// The project read.
+    pub root: Option<PathBuf>,
+    /// What was found.
+    pub data: Option<Health>,
+    job: Option<(Receiver<Health>, Arc<AtomicBool>)>,
+}
+
+impl HealthState {
+    /// Whether the project is being read.
+    pub fn reading(&self) -> bool {
+        self.job.is_some()
+    }
+}
+
+impl Workbench {
+    /// Opens the health of the project, read if it was not yet.
+    pub(crate) fn show_health(&mut self) {
+        self.health.open = true;
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root != self.health.root || (self.health.data.is_none() && !self.health.reading()) {
+            self.read_health();
+        }
+    }
+
+    /// Reads the project again, aside.
+    pub(crate) fn read_health(&mut self) {
+        if let Some((_, cancel)) = self.health.job.take() {
+            cancel.store(true, Ordering::Relaxed);
+        }
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        if root != self.health.root {
+            self.health.data = None;
+        }
+        self.health.root = root.clone();
+        let Some(root) = root else {
+            return;
+        };
+        let exclude = self.exclude.clone();
+        let findings = self.guardian.findings.clone();
+        let history = self.paths.as_ref().map(|p| {
+            vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
+        });
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        std::thread::Builder::new()
+            .name("vyron-health".into())
+            .spawn(move || {
+                let runs = history.map(|h| h.read()).unwrap_or_default();
+                let health = vyron_insight::health::scan(&root, &exclude, findings, runs, &stop);
+                let _ = tx.send(health);
+                if let Some(ctx) = repaint.get() {
+                    ctx.request_repaint();
+                }
+            })
+            .ok();
+        self.health.job = Some((rx, cancel));
+    }
+
+    /// Takes what the reading found.
+    pub(crate) fn health_poll(&mut self) {
+        if let Some((rx, _)) = &self.health.job
+            && let Ok(data) = rx.try_recv()
+        {
+            self.health.job = None;
+            self.health.data = Some(data);
+        }
+    }
+}
+
+/// The command of the tool that shows a step whole, and its name.
+fn tool(tool: Tool, t: &'static Strings) -> (CommandId, &'static str) {
+    match tool {
+        Tool::CodeRadar => (CommandId::ShowRadar, t.rd_title),
+        Tool::Guardian => (CommandId::ShowDependencies, t.dg_title),
+        Tool::TestRadar => (CommandId::ShowTestRadar, t.tr_title),
+        Tool::Knowledge => (CommandId::ShowKnowledgeMap, t.km_title),
+        Tool::Hotspots => (CommandId::ShowHotspots, t.hs_title),
+    }
+}
+
+/// The title of a step, and what to do.
+fn words(step: &Step, t: &'static Strings) -> (String, &'static str) {
+    let n = step.count.to_string();
+    let (title, advice) = match step.kind {
+        Kind::Secrets => (t.ph_secrets, t.ph_secrets_do),
+        Kind::Vulnerable => (t.ph_vulnerable, t.ph_vulnerable_do),
+        Kind::Failing => (t.ph_failing, t.ph_failing_do),
+        Kind::Lost => (t.ph_lost, t.ph_lost_do),
+        Kind::Flaky => (t.ph_flaky, t.ph_flaky_do),
+        Kind::MaybeSecrets => (t.ph_maybe, t.ph_maybe_do),
+        Kind::Islands => (t.ph_islands, t.ph_islands_do),
+        Kind::Hot => (t.ph_hot, t.ph_hot_do),
+        Kind::Behind => (t.ph_behind, t.ph_behind_do),
+        Kind::Unchecked => (t.ph_unchecked, t.ph_unchecked_do),
+        Kind::Untested => (t.ph_untested, t.ph_untested_do),
+    };
+    (fill(title, &[&n]), advice)
+}
+
+/// What is known of an item, in a sentence.
+fn detail(kind: Kind, item: &Item, t: &Strings) -> String {
+    let v = |i: usize| item.values.get(i).map_or("", String::as_str);
+    match kind {
+        Kind::Secrets | Kind::MaybeSecrets | Kind::Failing => v(0).to_owned(),
+        Kind::Vulnerable if !v(1).is_empty() => fill(t.ph_vulnerable_fix, &[&v(0), &v(1)]),
+        Kind::Vulnerable => v(0).to_owned(),
+        Kind::Lost => fill(t.ph_lost_item, &[&v(0), &v(1)]),
+        Kind::Flaky => fill(t.ph_flaky_item, &[&v(0), &v(1)]),
+        Kind::Islands => fill(t.ph_islands_item, &[&v(0)]),
+        Kind::Hot => fill(t.ph_hot_item, &[&v(0), &v(1)]),
+        Kind::Behind | Kind::Unchecked | Kind::Untested => String::new(),
+    }
+}
+
+/// What the window asks the workbench to do.
+#[derive(Default)]
+struct Asked {
+    open: Option<(PathBuf, usize)>,
+    command: Option<CommandId>,
+}
+
+/// One step: its title, what to do, its first items, its tool.
+fn step_card(
+    ui: &mut Ui,
+    step: &Step,
+    first: bool,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let colour = vyron_tools::severity_colour(step.kind.severity(), colors);
+    let (title, advice) = words(step, t);
+    Frame::new()
+        .fill(mix(colors.surface, colour, if first { 0.10 } else { 0.04 }))
+        .stroke(Stroke::new(
+            if first { 1.5 } else { 1.0 },
+            mix(colors.border, colour, if first { 0.7 } else { 0.3 }),
+        ))
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::icons::DOT).color(colour));
+                ui.label(
+                    RichText::new(title)
+                        .strong()
+                        .size(if first { 15.0 } else { 13.0 }),
+                );
+            });
+            ui.label(RichText::new(advice).size(12.0).color(colors.text_muted));
+            for item in &step.items {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let label = RichText::new(&item.label).monospace().size(12.0);
+                    match &item.file {
+                        Some(file) => {
+                            if ui.link(label).clicked() {
+                                asked.open = Some((file.clone(), item.line));
+                            }
+                        }
+                        None => {
+                            ui.label(label);
+                        }
+                    }
+                    let more = detail(step.kind, item, t);
+                    if !more.is_empty() {
+                        ui.label(RichText::new(more).size(12.0).color(colors.text_muted));
+                    }
+                });
+            }
+            if step.count > step.items.len() && !step.items.is_empty() {
+                ui.label(
+                    RichText::new(fill(t.ph_more, &[&(step.count - step.items.len())]))
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+            }
+            let (command, name) = tool(step.kind.tool(), t);
+            if ui
+                .button(format!(
+                    "{}  {}",
+                    crate::icons::ARROW_RIGHT,
+                    fill(t.ph_open_tool, &[&name])
+                ))
+                .clicked()
+            {
+                asked.command = Some(command);
+            }
+        });
+}
+
+/// The grade, the score and what was read.
+fn summary(ui: &mut Ui, h: &Health, t: &'static Strings, colors: &Palette) {
+    ui.horizontal(|ui| {
+        let grade = h.grade();
+        ui.label(
+            RichText::new(grade.to_string())
+                .size(34.0)
+                .strong()
+                .color(vyron_tools::grade_colour(grade, colors)),
+        );
+        ui.vertical(|ui| {
+            ui.label(
+                RichText::new(fill(t.ph_score, &[&h.score]))
+                    .strong()
+                    .size(14.0),
+            );
+            let mut facts = fill(t.ph_facts, &[&h.files, &h.dependencies, &h.runs]);
+            if !h.in_git {
+                facts = format!("{facts} · {}", t.ph_not_git);
+            }
+            ui.label(RichText::new(facts).size(12.0).color(colors.text_muted));
+        });
+    });
+}
+
+/// The window.
+pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
+    if !wb.health.open {
+        return;
+    }
+    let mut asked = Asked::default();
+    let name = wb
+        .health
+        .root
+        .as_ref()
+        .and_then(|r| r.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let reading = wb.health.reading();
+    let has_root = wb.health.root.is_some();
+    let data = wb.health.data.as_ref();
+    let header = modal::show(
+        ctx,
+        "vyron-project-health",
+        t,
+        colors,
+        (crate::icons::PULSE, t.ph_title, &name),
+        (900.0, 740.0),
+        has_root.then_some(t.ph_refresh),
+        |ui| {
+            ui.label(
+                RichText::new(t.ph_intro)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            ui.add_space(8.0);
+            if !has_root {
+                ui.label(t.ph_no_project);
+                return;
+            }
+            if reading {
+                ui.horizontal(|ui| {
+                    // Still: the end of the reading repaints, nothing turns meanwhile.
+                    ui.label(RichText::new(crate::icons::LOADING).color(colors.text_muted));
+                    ui.label(RichText::new(t.ph_reading).color(colors.text_muted));
+                });
+            }
+            let Some(h) = data else {
+                return;
+            };
+            summary(ui, h, t, colors);
+            ui.add_space(8.0);
+            if h.steps.is_empty() {
+                ui.label(RichText::new(t.ph_all_good).color(colors.success));
+                return;
+            }
+            ScrollArea::vertical()
+                .id_salt("vyron-health-steps")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.label(RichText::new(t.ph_first).strong().color(colors.accent));
+                    step_card(ui, &h.steps[0], true, t, colors, &mut asked);
+                    if h.steps.len() > 1 {
+                        ui.add_space(10.0);
+                        ui.label(RichText::new(t.ph_then).strong().color(colors.text_muted));
+                        for s in &h.steps[1..] {
+                            step_card(ui, s, false, t, colors, &mut asked);
+                            ui.add_space(4.0);
+                        }
+                    }
+                });
+        },
+    );
+    if header.refresh {
+        wb.read_health();
+    }
+    if let Some((file, line)) = asked.open {
+        if let Some(root) = wb.health.root.clone() {
+            wb.health.open = false;
+            wb.open_at(root.join(file), line, 0);
+        }
+    } else if let Some(command) = asked.command {
+        wb.health.open = false;
+        wb.queue.push(command);
+    } else if header.close {
+        wb.health.open = false;
+        wb.focus_editor = true;
+    }
+}
+
+/// The card of the welcome screen: the grade and what to do first. The
+/// project is read the first time the card shows.
+pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+        return;
+    };
+    let loading = wb.tree.as_ref().is_some_and(|t| t.is_loading());
+    if !loading && !wb.health.reading() && wb.health.root.as_ref() != Some(&root) {
+        wb.read_health();
+    }
+    let name = root
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut open = false;
+    Frame::new()
+        .fill(mix(colors.surface, colors.accent, 0.04))
+        .stroke(Stroke::new(1.0, colors.border))
+        .corner_radius(10)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::icons::PULSE).color(colors.accent));
+                ui.label(RichText::new(fill(t.ph_welcome, &[&name])).strong());
+                if let Some(h) = &wb.health.data
+                    && !wb.health.reading()
+                {
+                    let grade = h.grade();
+                    chip(
+                        ui,
+                        &format!("{grade} · {}", fill(t.ph_score, &[&h.score])),
+                        vyron_tools::grade_colour(grade, colors),
+                        colors,
+                    );
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button(t.ph_welcome_open).clicked() {
+                        open = true;
+                    }
+                });
+            });
+            match (&wb.health.data, wb.health.reading()) {
+                (_, true) | (None, _) => {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(crate::icons::LOADING)
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        );
+                        ui.label(
+                            RichText::new(t.ph_reading)
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        );
+                    });
+                }
+                (Some(h), false) => match h.steps.first() {
+                    None => {
+                        ui.label(
+                            RichText::new(t.ph_all_good)
+                                .size(12.0)
+                                .color(colors.success),
+                        );
+                    }
+                    Some(step) => {
+                        let (title, advice) = words(step, t);
+                        let colour = vyron_tools::severity_colour(step.kind.severity(), colors);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new(t.ph_first)
+                                    .size(12.0)
+                                    .color(colors.text_muted),
+                            );
+                            ui.label(RichText::new(title).size(13.0).strong().color(colour));
+                        });
+                        ui.label(RichText::new(advice).size(12.0).color(colors.text_muted));
+                    }
+                },
+            }
+        });
+    if open {
+        wb.queue.push(CommandId::ShowProjectHealth);
+    }
+}

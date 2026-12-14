@@ -90,7 +90,7 @@ pub struct Strings {
     pub menu_help: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 381],
+    pub commands: [&'static str; 382],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5867,6 +5867,92 @@ pub struct Strings {
     pub mc_use: &'static str,
     /// Compare models: the model the assistant now uses.
     pub mc_using: &'static str,
+    /// Project health: its title.
+    pub ph_title: &'static str,
+    /// Project health: what it is.
+    pub ph_intro: &'static str,
+    /// Project health: the project is being read.
+    pub ph_reading: &'static str,
+    /// Project health: read the project again.
+    pub ph_refresh: &'static str,
+    /// Project health: no folder is open.
+    pub ph_no_project: &'static str,
+    /// Project health: the score, out of 100.
+    pub ph_score: &'static str,
+    /// Project health: what was read (files, dependencies, runs of the tests).
+    pub ph_facts: &'static str,
+    /// Project health: the project is not in Git.
+    pub ph_not_git: &'static str,
+    /// Project health: the step to take first.
+    pub ph_first: &'static str,
+    /// Project health: the other steps.
+    pub ph_then: &'static str,
+    /// Project health: nothing urgent.
+    pub ph_all_good: &'static str,
+    /// Project health: open the tool that shows a step whole.
+    pub ph_open_tool: &'static str,
+    /// Project health: how many more items a step has.
+    pub ph_more: &'static str,
+    /// Project health: secrets in the code.
+    pub ph_secrets: &'static str,
+    /// Project health: what to do of the secrets.
+    pub ph_secrets_do: &'static str,
+    /// Project health: dependencies with a known flaw.
+    pub ph_vulnerable: &'static str,
+    /// Project health: what to do of the dependencies with a flaw.
+    pub ph_vulnerable_do: &'static str,
+    /// Project health: the flaws of a dependency and the version that fixes them.
+    pub ph_vulnerable_fix: &'static str,
+    /// Project health: tests failing in the last run.
+    pub ph_failing: &'static str,
+    /// Project health: what to do of the failing tests.
+    pub ph_failing_do: &'static str,
+    /// Project health: files nobody still around knows.
+    pub ph_lost: &'static str,
+    /// Project health: what to do of the files nobody knows.
+    pub ph_lost_do: &'static str,
+    /// Project health: the lines of a file and who knew it.
+    pub ph_lost_item: &'static str,
+    /// Project health: unstable tests.
+    pub ph_flaky: &'static str,
+    /// Project health: what to do of the unstable tests.
+    pub ph_flaky_do: &'static str,
+    /// Project health: the failures of a test, out of its runs.
+    pub ph_flaky_item: &'static str,
+    /// Project health: passwords that may be in clear.
+    pub ph_maybe: &'static str,
+    /// Project health: what to do of the passwords in clear.
+    pub ph_maybe_do: &'static str,
+    /// Project health: files that change often and only one person knows.
+    pub ph_islands: &'static str,
+    /// Project health: what to do of the files one person knows.
+    pub ph_islands_do: &'static str,
+    /// Project health: who knows a file.
+    pub ph_islands_item: &'static str,
+    /// Project health: big files changed often.
+    pub ph_hot: &'static str,
+    /// Project health: what to do of the hot spots.
+    pub ph_hot_do: &'static str,
+    /// Project health: the commits and the lines of a file.
+    pub ph_hot_item: &'static str,
+    /// Project health: dependencies with a newer version.
+    pub ph_behind: &'static str,
+    /// Project health: what to do of the dependencies behind.
+    pub ph_behind_do: &'static str,
+    /// Project health: dependencies never checked.
+    pub ph_unchecked: &'static str,
+    /// Project health: what to do of the dependencies never checked.
+    pub ph_unchecked_do: &'static str,
+    /// Project health: the tests were never run.
+    pub ph_untested: &'static str,
+    /// Project health: what to do when the tests were never run.
+    pub ph_untested_do: &'static str,
+    /// Welcome: the card of the health of the project.
+    pub ph_welcome: &'static str,
+    /// Welcome: open the health of the project.
+    pub ph_welcome_open: &'static str,
+    /// Guide: Project health.
+    pub gi_health: &'static str,
     /// The tests run, with their command.
     pub agent_test: &'static str,
     /// The proof of the work by the tests.
