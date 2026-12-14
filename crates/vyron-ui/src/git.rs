@@ -180,8 +180,10 @@ impl GitState {
         self.job.is_some() || self.action.is_some()
     }
 
-    /// The repository and its state, if known.
+    /// The repository and its state, if known: nothing for a folder that
+    /// is in no repository (its status is empty, not that of a `HEAD`).
     pub fn branch_label(&self) -> Option<String> {
+        self.repo.as_ref()?;
         let s = self.status.as_ref()?;
         let mut label = s
             .branch

@@ -99,7 +99,10 @@ fn diagnostic(uri: &Value) -> Value {
 ///   symbol (the first two characters of the first line), finds the symbol
 ///   `Basket` of the project only the third time it is asked (it is still
 ///   reading the project before), and offers after half a second an action
-///   that adds `// fixed` above the first line.
+///   that adds `// fixed` above the first line;
+/// - `rename`: renames a name everywhere in the `.rs` files of the folder
+///   it runs in, those open as the editor has them (whole texts), the
+///   others as they are on the disk.
 pub fn serve(scenario: &str) {
     let mut input = BufReader::new(std::io::stdin());
     let mut out = std::io::stdout();
@@ -143,6 +146,9 @@ pub fn serve(scenario: &str) {
                 capabilities["workspaceSymbolProvider"] = json!(true);
                 capabilities["codeActionProvider"] = json!(true);
             }
+            if scenario == "rename" {
+                capabilities["renameProvider"] = json!(true);
+            }
             if scenario != "hang-init" {
                 answer(&mut out, json!({ "capabilities": capabilities }));
             }
@@ -182,6 +188,41 @@ pub fn serve(scenario: &str) {
                         json!([{ "title": "Mark as fixed", "kind": "quickfix",
                         "edit": { "changes": changes } }]),
                     );
+                }
+                _ => answer(&mut out, Value::Null),
+            }
+            continue;
+        }
+        if scenario == "rename" {
+            let params = &message["params"];
+            let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+            match method.as_str() {
+                "textDocument/didOpen" => {
+                    let text = params["textDocument"]["text"].as_str().unwrap_or_default();
+                    documents.insert(uri.to_owned(), text.to_owned());
+                }
+                "textDocument/didChange" => {
+                    if let Some(text) = params["contentChanges"]
+                        .as_array()
+                        .and_then(|c| c.last())
+                        .and_then(|c| c["text"].as_str())
+                    {
+                        documents.insert(uri.to_owned(), text.to_owned());
+                    }
+                }
+                "textDocument/rename" => {
+                    let text = documents.get(uri).cloned().unwrap_or_default();
+                    let at = byte_at(
+                        &text,
+                        params["position"]["line"].as_u64().unwrap_or(0),
+                        params["position"]["character"].as_u64().unwrap_or(0),
+                    );
+                    let word = |c: char| c.is_alphanumeric() || c == '_';
+                    let start = text[..at].rfind(|c| !word(c)).map_or(0, |i| i + 1);
+                    let end = text[at..].find(|c| !word(c)).map_or(text.len(), |i| at + i);
+                    let name = &text[start..end];
+                    let new = params["newName"].as_str().unwrap_or_default();
+                    answer(&mut out, rename_everywhere(&documents, name, new));
                 }
                 _ => answer(&mut out, Value::Null),
             }
@@ -263,6 +304,60 @@ pub fn serve(scenario: &str) {
             _ => {}
         }
     }
+}
+
+/// The edits that rename `name` to `new` in every `.rs` file under the
+/// folder the server runs in.
+fn rename_everywhere(
+    documents: &std::collections::HashMap<String, String>,
+    name: &str,
+    new: &str,
+) -> Value {
+    let mut changes = serde_json::Map::new();
+    if name.is_empty() {
+        return Value::Null;
+    }
+    let mut folders = vec![std::env::current_dir().unwrap()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            if path.extension().is_none_or(|e| e != "rs") {
+                continue;
+            }
+            let uri = vyron_lsp::proto::uri(&path);
+            let text = match documents.get(&uri) {
+                Some(t) => t.clone(),
+                None => std::fs::read_to_string(&path).unwrap_or_default(),
+            };
+            let mut edits = Vec::new();
+            for (line, row) in text.lines().enumerate() {
+                let mut from = 0;
+                while let Some(i) = row[from..].find(name) {
+                    let (s, e) = (from + i, from + i + name.len());
+                    let alone =
+                        |c: Option<char>| !c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+                    if alone(row[..s].chars().next_back()) && alone(row[e..].chars().next()) {
+                        let at = |c: usize| json!({ "line": line, "character": row[..c].encode_utf16().count() });
+                        edits.push(
+                            json!({ "range": { "start": at(s), "end": at(e) }, "newText": new }),
+                        );
+                    }
+                    from = e;
+                }
+            }
+            if !edits.is_empty() {
+                changes.insert(uri, json!(edits));
+            }
+        }
+    }
+    json!({ "changes": changes })
 }
 
 /// The byte of a line and a column of UTF-16 units in a text.

@@ -462,6 +462,8 @@ pub(crate) struct LspState {
     pub ready: u64,
     /// The server installed for a language, once looked for.
     found: HashMap<Language, Option<(&'static Spec, PathBuf)>>,
+    /// The languages whose server the tests chose: never looked for again.
+    chosen: std::collections::HashSet<Language>,
     /// The server of each file.
     by_path: HashMap<PathBuf, usize>,
     pending: HashMap<(usize, i64), Pending>,
@@ -968,7 +970,10 @@ impl Workbench {
         // Back in the window: a server may have been installed outside.
         let focused = ctx.input(|i| i.focused);
         if focused && !self.lsp.was_focused {
-            self.lsp.found.retain(|_, s| s.is_some());
+            let chosen = &self.lsp.chosen;
+            self.lsp
+                .found
+                .retain(|language, s| s.is_some() || chosen.contains(language));
             self.lsp.offers.clear();
             self.lsp.told.clear();
         }
@@ -1294,6 +1299,7 @@ impl Workbench {
     pub fn use_language_server(&mut self, language: Language, program: PathBuf) {
         let spec = servers::for_language(language).first();
         self.lsp.found.insert(language, spec.map(|s| (s, program)));
+        self.lsp.chosen.insert(language);
     }
 
     /// Uses no language server for `language`, whatever is installed, for
@@ -1302,6 +1308,7 @@ impl Workbench {
     #[doc(hidden)]
     pub fn use_no_language_server(&mut self, language: Language) {
         self.lsp.found.insert(language, None);
+        self.lsp.chosen.insert(language);
     }
 
     fn lsp_answer(&mut self, s: usize, pending: Pending, v: Value, ctx: &egui::Context) {
@@ -3297,7 +3304,10 @@ impl Workbench {
         self.lsp.servers.clear();
         self.lsp.by_path.clear();
         self.lsp.pending.clear();
-        self.lsp.found.clear();
+        let chosen = &self.lsp.chosen;
+        self.lsp
+            .found
+            .retain(|language, _| chosen.contains(language));
         self.lsp.told.clear();
         self.lsp.diagnostics.clear();
         self.lsp.changed.clear();

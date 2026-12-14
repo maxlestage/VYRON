@@ -49,3 +49,7 @@ harness = false
 [[test]]
 name = "fake_debugger"
 harness = false
+
+[[test]]
+name = "journeys"
+harness = false

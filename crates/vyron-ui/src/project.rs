@@ -488,6 +488,14 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 let folded = wb.search.folded.contains(&file.path);
                 let (rect, r) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+                // Painted: a screen reader hears the path and the count.
+                r.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::Role::Button,
+                        true,
+                        format!("{} ({})", file.path.display(), file.lines.len()),
+                    )
+                });
                 let painter = ui.painter();
                 if r.hovered() {
                     painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.05));
@@ -580,6 +588,13 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                     let (rect, r) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 22.0), Sense::click());
                     let r = r.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    r.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::Role::Button,
+                            true,
+                            format!("{}: {}", m.line + 1, m.text.trim()),
+                        )
+                    });
                     if r.clicked() {
                         open = Some((root.join(&file.path), m.line, m.column));
                     }

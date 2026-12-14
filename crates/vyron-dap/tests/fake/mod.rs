@@ -11,7 +11,9 @@
 //! - `hang-stack`: stops at once, but never answers `stackTrace`;
 //! - `stale`: stops at once; the call stack of the first stop is answered
 //!   only after that of the second, which comes with `next`;
-//! - `running`: the program runs; `pause` needs its thread, 7.
+//! - `running`: the program runs; `pause` needs its thread, 7;
+//! - `breakpoints`: stops at each breakpoint set, in the order of the
+//!   lines, then the program ends.
 
 #![allow(dead_code)]
 
@@ -115,6 +117,9 @@ fn serve(scenario: &str) {
     let mut out = Out { seq: 0 };
     let mut stops = 0;
     let mut held: Option<Value> = None;
+    // The breakpoints set (file, line), and the one stopped at.
+    let mut placed_at: Vec<(Value, i64)> = Vec::new();
+    let mut at: Option<(Value, i64)> = None;
     while let Some(request) = read(&mut input) {
         let command = request["command"].as_str().unwrap_or_default().to_owned();
         match scenario {
@@ -144,7 +149,40 @@ fn serve(scenario: &str) {
                             .collect()
                     })
                     .unwrap_or_default();
+                let file = request["arguments"]["source"]["path"].clone();
+                placed_at.retain(|(f, _)| *f != file);
+                for b in &placed {
+                    placed_at.push((file.clone(), b["line"].as_i64().unwrap_or(0)));
+                }
+                placed_at.sort_by_key(|(_, line)| *line);
                 out.answer(&request, json!({ "breakpoints": placed }));
+            }
+            "configurationDone" | "continue" if scenario == "breakpoints" => {
+                let body = if command == "continue" {
+                    json!({ "allThreadsContinued": true })
+                } else {
+                    json!({})
+                };
+                out.answer(&request, body);
+                let after = at.as_ref().map_or(0, |(_, line)| *line);
+                at = placed_at.iter().find(|(_, line)| *line > after).cloned();
+                if at.is_some() {
+                    stops += 1;
+                    out.stopped("breakpoint");
+                } else {
+                    out.event("exited", json!({ "exitCode": 0 }));
+                    out.event("terminated", json!({}));
+                }
+            }
+            "stackTrace" if scenario == "breakpoints" => {
+                let (file, line) = at.clone().unwrap_or((Value::Null, 1));
+                out.answer(
+                    &request,
+                    json!({ "stackFrames": [{
+                        "id": stops, "name": "main", "line": line, "column": 1,
+                        "source": { "path": file },
+                    }], "totalFrames": 1 }),
+                );
             }
             "configurationDone" => {
                 out.answer(&request, json!({}));
