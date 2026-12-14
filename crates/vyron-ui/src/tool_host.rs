@@ -232,6 +232,17 @@ impl Workbench {
         *pick(self) = state;
     }
 
+    /// Asks a tool to do something, the window as its host.
+    pub(crate) fn with_tool<T: Default>(
+        &mut self,
+        pick: fn(&mut Workbench) -> &mut T,
+        act: impl FnOnce(&mut T, &mut dyn Host),
+    ) {
+        let mut state = std::mem::take(pick(self));
+        act(&mut state, self);
+        *pick(self) = state;
+    }
+
     /// Takes what the work of a tool found.
     pub(crate) fn poll_tool<T: Tool>(&mut self, pick: fn(&mut Workbench) -> &mut T) {
         let mut state = std::mem::take(pick(self));

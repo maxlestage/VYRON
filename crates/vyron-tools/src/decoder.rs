@@ -4,15 +4,16 @@
 //! (`vyron-insight`). The model, on request, explains what it holds and how
 //! to protect it.
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_insight::decoder::{self, Jwt, JwtWarning, Layer, Step};
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// How much of the input is read (the rest is left out).
 const LIMIT: usize = 64 * 1024;
@@ -137,48 +138,80 @@ struct Asked {
     ai: bool,
 }
 
-impl Workbench {
+impl DecoderState {
     /// Opens the Decoder.
-    pub(crate) fn show_decoder(&mut self) {
-        self.decoder.open = true;
-        self.decoder.focus = true;
+    fn show_decoder(&mut self, _host: &mut dyn Host) {
+        self.open = true;
+        self.focus = true;
     }
 
     /// Takes what the model answers.
-    pub(crate) fn decoder_poll(&mut self) {
-        if let Some(job) = &mut self.decoder.ai {
+    fn decoder_poll(&mut self, _host: &mut dyn Host) {
+        if let Some(job) = &mut self.ai {
             job.poll();
         }
     }
 
     /// Asks the model what the input holds and how to protect it.
-    fn ask_decoder_ai(&mut self) {
-        let t = self.strings();
-        let q = question(self.decoder.analysis(), t);
-        let job = self.ask_ai(t.dc_ai_system, q);
-        self.decoder.ai = Some(job);
+    fn ask_decoder_ai(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let q = question(self.analysis(), t);
+        let job = host.ask_ai(t.dc_ai_system, q);
+        self.ai = Some(job);
+    }
+}
+
+impl Tool for DecoderState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_decoder(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.decoder_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
 /// The window of the Decoder.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.decoder.open {
-        return;
+fn window(
+    me: &mut DecoderState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
+    let answer = host.answer_view();
     let mut asked = Asked::default();
-    let count = wb.decoder.analysis().layers.len();
+    let count = me.analysis().layers.len();
     let subtitle = if count > 0 {
         fill(t.dc_layers_count, &[&count])
     } else {
         String::new()
     };
-    let state = &mut wb.decoder;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-decoder",
         t,
         colors,
-        (crate::icons::KEY, t.dc_title, &subtitle),
+        (vyron_panel::icons::KEY, t.dc_title, &subtitle),
         (1100.0, 800.0),
         None,
         |ui| {
@@ -220,7 +253,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             !busy && !state.input.trim().is_empty(),
                             egui::Button::new(format!(
                                 "{}  {}",
-                                crate::icons::SPARKLE,
+                                vyron_panel::icons::SPARKLE,
                                 t.sc_explain_ai
                             )),
                         )
@@ -291,27 +324,28 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if let Some(step) = asked.encode {
-        let text = decoder::encode(step, &wb.decoder.input);
-        wb.decoder.encoded = Some((step, text));
+        let text = decoder::encode(step, &me.input);
+        me.encoded = Some((step, text));
     }
     if let Some(input) = asked.input {
-        wb.decoder.input = input;
-        wb.decoder.encoded = None;
+        me.input = input;
+        me.encoded = None;
     }
     if asked.ai {
-        wb.ask_decoder_ai();
+        me.ask_decoder_ai(host);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(Level::Info, t.dc_copied.to_owned());
+        host.say(Level::Info, t.dc_copied.to_owned());
     }
     if header.close {
-        wb.decoder.open = false;
-        if let Some(job) = &mut wb.decoder.ai {
+        me.open = false;
+        if let Some(job) = &mut me.ai {
             job.stop();
         }
-        wb.focus_editor = true;
+        closed = true;
     }
+    closed
 }
 
 fn section(ui: &mut Ui, title: &str, colors: &Palette) {
@@ -474,28 +508,4 @@ fn line(ui: &mut Ui, color: Color32, text: &str, colors: &Palette) {
             .circle_filled(egui::pos2(r.center().x, r.top() + 8.0), 3.5, color);
         ui.add(egui::Label::new(RichText::new(text).color(colors.text)).wrap());
     });
-}
-
-/// What the model answered.
-fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
-    if let Some(e) = &job.error {
-        ui.label(RichText::new(e).color(colors.error));
-        return;
-    }
-    if job.answer.is_empty() {
-        ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
-            ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
-        });
-        return;
-    }
-    Frame::new()
-        .fill(mix(colors.background, colors.accent, 0.06))
-        .corner_radius(6)
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let blocks = crate::markdown::parse(&job.answer);
-            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
-        });
 }

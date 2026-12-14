@@ -5730,7 +5730,9 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "jiff",
+ "serde_json",
  "vyron-core",
+ "vyron-deps",
  "vyron-filesystem",
  "vyron-git",
  "vyron-insight",

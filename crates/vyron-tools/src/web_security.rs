@@ -4,17 +4,18 @@
 //! is missing (`vyron-insight`). The model explains what each problem
 //! exposes and in which order to fix them.
 
-use crate::ai_job::AiJob;
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::security_scanner::grade_colour;
-use crate::workbench::Workbench;
+use crate::grade_colour;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level as LogLevel;
 use vyron_insight::websec::{self, Check, Level, Note, Report, Server};
+use vyron_panel::ai_job::AiJob;
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The Web Security Check window.
 #[derive(Default)]
@@ -126,21 +127,21 @@ struct Asked {
     ai: bool,
 }
 
-impl Workbench {
+impl WebSecurityState {
     /// Opens the Web Security Check.
-    pub(crate) fn show_web_security(&mut self) {
-        self.web_security.open = true;
-        self.web_security.focus = true;
+    fn show_web_security(&mut self, _host: &mut dyn Host) {
+        self.open = true;
+        self.focus = true;
     }
 
     /// Loads the page in the background.
-    fn check_web_security(&mut self) {
-        let url = self.web_security.url.trim().to_owned();
+    fn check_web_security(&mut self, host: &mut dyn Host) {
+        let url = self.url.trim().to_owned();
         if url.is_empty() {
             return;
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-web-security".into())
             .spawn(move || {
@@ -150,42 +151,74 @@ impl Workbench {
                 }
             })
             .ok();
-        self.web_security.job = Some(rx);
-        self.web_security.ai = None;
+        self.job = Some(rx);
+        self.ai = None;
     }
 
     /// Takes what the check found, and what the model answers.
-    pub(crate) fn web_security_poll(&mut self) {
-        if let Some(rx) = &self.web_security.job
+    fn web_security_poll(&mut self, _host: &mut dyn Host) {
+        if let Some(rx) = &self.job
             && let Ok(data) = rx.try_recv()
         {
-            self.web_security.job = None;
-            self.web_security.data = Some(data);
+            self.job = None;
+            self.data = Some(data);
         }
-        if let Some(job) = &mut self.web_security.ai {
+        if let Some(job) = &mut self.ai {
             job.poll();
         }
     }
 
-    fn ask_web_security_ai(&mut self) {
-        let t = self.strings();
-        let server = self.web_security.server();
-        let Some(Ok(report)) = &self.web_security.data else {
+    fn ask_web_security_ai(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let server = self.server();
+        let Some(Ok(report)) = &self.data else {
             return;
         };
         let q = question(report, server, t);
-        let job = self.ask_ai(t.ws_ai_system, q);
-        self.web_security.ai = Some(job);
+        let job = host.ask_ai(t.ws_ai_system, q);
+        self.ai = Some(job);
+    }
+}
+
+impl Tool for WebSecurityState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_web_security(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.web_security_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
 /// The window of the Web Security Check.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.web_security.open {
-        return;
+fn window(
+    me: &mut WebSecurityState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
+    let mut closed = false;
+    let answer = host.answer_view();
     let mut asked = Asked::default();
-    let subtitle = match &wb.web_security.data {
+    let subtitle = match &me.data {
         Some(Ok(r)) => {
             let count = |l: Level| r.checks.iter().filter(|c| c.level == l).count();
             fill(
@@ -195,14 +228,14 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         }
         _ => String::new(),
     };
-    let server = wb.web_security.server();
-    let state = &mut wb.web_security;
+    let server = me.server();
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-web-security",
         t,
         colors,
-        (crate::icons::GLOBE, t.ws_title, &subtitle),
+        (vyron_panel::icons::GLOBE, t.ws_title, &subtitle),
         (1180.0, 820.0),
         None,
         |ui| {
@@ -226,13 +259,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let button = ui.add_enabled(
                     !checking && !state.url.trim().is_empty(),
-                    egui::Button::new(format!("{}  {}", crate::icons::SHIELD, t.ws_check)),
+                    egui::Button::new(format!("{}  {}", vyron_panel::icons::SHIELD, t.ws_check)),
                 );
                 if (button.clicked() || enter) && !checking {
                     asked.check = true;
                 }
                 if checking {
-                    crate::spinner::spinner(ui);
+                    vyron_panel::spinner::spinner(ui);
                     ui.label(RichText::new(t.ws_checking).color(colors.text_muted));
                 }
             });
@@ -279,7 +312,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                                     !busy && report.failed().next().is_some(),
                                     egui::Button::new(format!(
                                         "{}  {}",
-                                        crate::icons::SPARKLE,
+                                        vyron_panel::icons::SPARKLE,
                                         t.ws_ai
                                     )),
                                 )
@@ -297,22 +330,23 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if asked.check {
-        wb.check_web_security();
+        me.check_web_security(host);
     }
     if asked.ai {
-        wb.ask_web_security_ai();
+        me.ask_web_security_ai(host);
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        wb.say(LogLevel::Info, t.ws_copied.to_owned());
+        host.say(LogLevel::Info, t.ws_copied.to_owned());
     }
     if header.close {
-        wb.web_security.open = false;
-        if let Some(job) = &mut wb.web_security.ai {
+        me.open = false;
+        if let Some(job) = &mut me.ai {
             job.stop();
         }
-        wb.focus_editor = true;
+        closed = true;
     }
+    closed
 }
 
 /// The grade, the address reached and the way there.
@@ -378,9 +412,9 @@ fn row(ui: &mut Ui, c: &Check, t: &Strings, colors: &Palette) {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
                 let mark = match c.level {
-                    Level::Good => crate::icons::CHECK,
-                    Level::Warn => crate::icons::WARNING,
-                    Level::Bad => crate::icons::ERROR,
+                    Level::Good => vyron_panel::icons::CHECK,
+                    Level::Warn => vyron_panel::icons::WARNING,
+                    Level::Bad => vyron_panel::icons::ERROR,
                 };
                 ui.label(RichText::new(mark).color(color));
                 ui.label(RichText::new(title(t, c)).strong().color(colors.text));
@@ -460,34 +494,11 @@ fn fix(
         });
     ui.add_space(4.0);
     if ui
-        .button(format!("{}  {}", crate::icons::COPY, t.ws_copy))
+        .button(format!("{}  {}", vyron_panel::icons::COPY, t.ws_copy))
         .clicked()
     {
         asked.copy = Some(text);
     }
-}
-
-fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
-    if let Some(e) = &job.error {
-        ui.label(RichText::new(e).color(colors.error));
-        return;
-    }
-    if job.answer.is_empty() {
-        ui.horizontal(|ui| {
-            crate::spinner::spinner(ui);
-            ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
-        });
-        return;
-    }
-    Frame::new()
-        .fill(mix(colors.background, colors.accent, 0.06))
-        .corner_radius(6)
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            let blocks = crate::markdown::parse(&job.answer);
-            crate::markdown::inline(ui, &blocks, colors, t, &mut |_, _, _| {});
-        });
 }
 
 #[cfg(test)]

@@ -3,9 +3,6 @@
 //! and wrote, the processes that cost the most — and each run compared
 //! with the one before it (`vyron_insight::observatory`).
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
     Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -17,6 +14,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_filesystem::tasks::{self, Task};
 use vyron_insight::observatory::{self, Event, Run, Sample, Summary, bytes, change, duration};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The lines of output kept.
 const OUTPUT: usize = 400;
@@ -85,11 +86,11 @@ impl ObservatoryState {
     }
 }
 
-impl Workbench {
+impl ObservatoryState {
     /// Opens the Performance Observatory, with the tasks of the project.
-    pub(crate) fn show_observatory(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let state = &mut self.observatory;
+    fn show_observatory(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        let state = &mut *self;
         state.open = true;
         state.focus = true;
         state.error = None;
@@ -108,9 +109,9 @@ impl Workbench {
     }
 
     /// Runs the command under watch.
-    pub(crate) fn observe(&mut self) {
-        let t = self.strings();
-        let state = &mut self.observatory;
+    pub(crate) fn observe(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let state = &mut *self;
         let command = state.command.trim().to_owned();
         if command.is_empty() || state.running() {
             return;
@@ -135,8 +136,8 @@ impl Workbench {
     }
 
     /// Takes what the run going on sent.
-    pub(crate) fn observatory_poll(&mut self) {
-        let state = &mut self.observatory;
+    fn observatory_poll(&mut self, _host: &mut dyn Host) {
+        let state = &mut *self;
         let Some(live) = &mut state.live else {
             return;
         };
@@ -178,6 +179,30 @@ impl Workbench {
     }
 }
 
+impl Tool for ObservatoryState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_observatory(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.observatory_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
+    }
+}
+
 /// The color of the processor, of the memory.
 fn cpu_color(colors: &Palette) -> Color32 {
     colors.accent
@@ -202,14 +227,20 @@ fn status(summary: &Summary, t: &Strings, colors: &Palette) -> (String, Color32)
 }
 
 /// Shows the window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.observatory.open {
-        return;
+fn window(
+    me: &mut ObservatoryState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    if wb.observatory.running() {
+    if me.running() {
         ctx.request_repaint_after(Duration::from_millis(100));
     }
-    let state = &mut wb.observatory;
+    let state = &mut *me;
     let subtitle = match (&state.live, state.shown()) {
         (Some(live), _) => fill(
             t.po_running,
@@ -231,23 +262,24 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         "vyron-observatory",
         t,
         colors,
-        (crate::icons::PULSE, t.po_title, &subtitle),
+        (vyron_panel::icons::PULSE, t.po_title, &subtitle),
         (1080.0, 720.0),
         None,
         |ui| action = contents(ui, state, t, colors),
     );
     match action {
-        Some(Action::Observe) => wb.observe(),
+        Some(Action::Observe) => me.observe(host),
         Some(Action::Stop) => {
-            if let Some(live) = &wb.observatory.live {
+            if let Some(live) = &me.live {
                 live.run.stop();
             }
         }
         None => {}
     }
     if header.close {
-        wb.observatory.open = false;
+        me.open = false;
     }
+    false
 }
 
 enum Action {
@@ -279,9 +311,9 @@ fn contents(
         }
         let entered = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let (icon, label, color) = if running {
-            (crate::icons::STOP, t.po_stop, colors.error)
+            (vyron_panel::icons::STOP, t.po_stop, colors.error)
         } else {
-            (crate::icons::PLAY, t.po_observe, colors.accent)
+            (vyron_panel::icons::PLAY, t.po_observe, colors.accent)
         };
         let button = egui::Button::new(
             RichText::new(format!("{icon}  {label}"))
@@ -403,11 +435,11 @@ fn contents(
 fn intro(ui: &mut Ui, t: &Strings, colors: &Palette) {
     ui.add_space(40.0);
     ui.vertical_centered(|ui| {
-        ui.label(RichText::new(crate::icons::PULSE).size(42.0).color(mix(
-            colors.surface,
-            colors.accent,
-            0.6,
-        )));
+        ui.label(
+            RichText::new(vyron_panel::icons::PULSE)
+                .size(42.0)
+                .color(mix(colors.surface, colors.accent, 0.6)),
+        );
         ui.add_space(8.0);
         ui.set_max_width(560.0);
         ui.label(

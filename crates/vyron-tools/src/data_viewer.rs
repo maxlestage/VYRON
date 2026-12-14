@@ -2,9 +2,6 @@
 //! (`vyron-insight`): sorted by a column, filtered, each column described;
 //! JSON that is not a table as a tree.
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{
     Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense,
     TextEdit, Ui, pos2, vec2,
@@ -14,6 +11,10 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::data::{Column, Data, Kind, Table};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The height of a row.
 const ROW: f32 = 22.0;
@@ -124,30 +125,30 @@ fn widths(table: &Table) -> Vec<f32> {
         .collect()
 }
 
-impl Workbench {
+impl DataViewerState {
     /// Opens the Data Viewer: on the file in the editor when it is data,
     /// else on the one read before, else on the first of the project.
-    pub(crate) fn show_data_viewer(&mut self) {
-        self.data_viewer.open = true;
-        let active = self.active_document().and_then(|d| d.path.clone());
+    fn show_data_viewer(&mut self, host: &mut dyn Host) {
+        self.open = true;
+        let active = host.active_path();
         if let Some(path) = active.filter(|p| vyron_insight::data::is_data(p)) {
-            if self.data_viewer.path.as_ref() != Some(&path) || self.data_viewer.data.is_none() {
-                self.load_data(path);
+            if self.path.as_ref() != Some(&path) || self.data.is_none() {
+                self.load_data(host, path);
             }
-        } else if let Some(path) = self.data_viewer.path.clone() {
-            self.load_data(path);
+        } else if let Some(path) = self.path.clone() {
+            self.load_data(host, path);
         }
-        self.scan_data_files();
+        self.scan_data_files(host);
     }
 
     /// Looks for the data files of the project, in the background.
-    fn scan_data_files(&mut self) {
-        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+    fn scan_data_files(&mut self, host: &mut dyn Host) {
+        let Some(root) = host.root() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-data-files".into())
             .spawn(move || {
@@ -176,12 +177,12 @@ impl Workbench {
                 }
             })
             .ok();
-        self.data_viewer.scan = Some(rx);
+        self.scan = Some(rx);
     }
 
     /// Reads a data file, in the background.
-    pub(crate) fn load_data(&mut self, path: PathBuf) {
-        let state = &mut self.data_viewer;
+    pub(crate) fn load_data(&mut self, host: &mut dyn Host, path: PathBuf) {
+        let state = &mut *self;
         state.path = Some(path.clone());
         state.error = None;
         state.filter.clear();
@@ -191,7 +192,7 @@ impl Workbench {
         state.rows = None;
         state.stats = None;
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-data-viewer".into())
             .spawn(move || {
@@ -206,8 +207,8 @@ impl Workbench {
     }
 
     /// Takes what was read.
-    pub(crate) fn data_viewer_poll(&mut self) {
-        let state = &mut self.data_viewer;
+    fn data_viewer_poll(&mut self, host: &mut dyn Host) {
+        let state = &mut *self;
         if let Some(rx) = &state.scan
             && let Ok(found) = rx.try_recv()
         {
@@ -217,11 +218,11 @@ impl Workbench {
                 && state.job.is_none()
                 && let Some(first) = state.candidates.first().cloned()
             {
-                self.load_data(first);
+                self.load_data(host, first);
                 return;
             }
         }
-        let state = &mut self.data_viewer;
+        let state = &mut *self;
         if let Some(rx) = &state.job
             && let Ok((path, read)) = rx.try_recv()
         {
@@ -242,6 +243,30 @@ impl Workbench {
                 }
             }
         }
+    }
+}
+
+impl Tool for DataViewerState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_data_viewer(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.data_viewer_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -297,23 +322,30 @@ struct Asked {
 }
 
 /// The window of the Data Viewer.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.data_viewer.open {
-        return;
+fn window(
+    me: &mut DataViewerState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    let active = wb.active_document().and_then(|d| d.path.clone());
+    let mut closed = false;
+    let active = host.active_path();
     let mut asked = Asked::default();
-    let subtitle = match &wb.data_viewer.data {
+    let subtitle = match &me.data {
         Some(Data::Table(table)) => fill(t.dv_summary, &[&table.rows.len(), &table.columns.len()]),
-        _ => wb.data_viewer.path.as_deref().map(name).unwrap_or_default(),
+        _ => me.path.as_deref().map(name).unwrap_or_default(),
     };
-    let state = &mut wb.data_viewer;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-data-viewer",
         t,
         colors,
-        (crate::icons::TABLE, t.dv_title, &subtitle),
+        (vyron_panel::icons::TABLE, t.dv_title, &subtitle),
         (1200.0, 760.0),
         Some(t.pw_refresh),
         |ui| {
@@ -331,7 +363,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 None => {
                     if state.reading() {
                         ui.horizontal(|ui| {
-                            crate::spinner::spinner(ui);
+                            vyron_panel::spinner::spinner(ui);
                             ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                         });
                     } else if state.path.is_none() {
@@ -366,23 +398,23 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh
-        && let Some(path) = wb.data_viewer.path.clone()
+        && let Some(path) = me.path.clone()
     {
-        wb.load_data(path);
+        me.load_data(host, path);
     }
     if let Some(path) = asked.load {
-        wb.load_data(path);
+        me.load_data(host, path);
     }
-    if asked.pick {
-        let folder = wb.tree.as_ref().map(|t| t.root().to_path_buf());
-        if let Some(path) = wb.dialogs.open_file(folder.as_deref()) {
-            wb.load_data(path);
-        }
+    if asked.pick
+        && let Some(path) = host.pick_file()
+    {
+        me.load_data(host, path);
     }
     if header.close {
-        wb.data_viewer.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
+    closed
 }
 
 /// The file, the filter, how many rows.
@@ -427,7 +459,7 @@ fn toolbar(
             .response
             .on_hover_text(t.dv_file);
         if state.reading() {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         }
         let Some(Data::Table(table)) = &state.data else {
             return;

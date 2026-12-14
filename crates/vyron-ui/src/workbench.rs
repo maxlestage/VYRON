@@ -1757,12 +1757,12 @@ impl Workbench {
         self.debug_poll();
         self.extensions_poll();
         self.http_poll();
-        self.observatory_poll();
-        self.build_flow_poll();
+        self.poll_tool(|w| &mut w.observatory);
+        self.poll_tool(|w| &mut w.build_flow);
         self.workspaces_poll();
         self.poll_tool(|w| &mut w.knowledge);
-        self.log_lens_poll();
-        self.data_viewer_poll();
+        self.poll_tool(|w| &mut w.log_lens);
+        self.poll_tool(|w| &mut w.data_viewer);
         self.poll_tool(|w| &mut w.env_inspector);
         self.work_journal_poll();
         self.journal_tick();
@@ -1778,8 +1778,8 @@ impl Workbench {
         database.poll(self);
         self.database = database;
         self.security_poll();
-        self.decoder_poll();
-        self.web_security_poll();
+        self.poll_tool(|w| &mut w.decoder);
+        self.poll_tool(|w| &mut w.web_security);
         self.security_lab_poll();
         self.security_toolkit_poll();
         self.spell_sync();
@@ -2453,23 +2453,25 @@ impl Workbench {
                 }
             }
             CommandId::ShowTimeline => self.show_timeline(),
-            CommandId::ShowDependencies => self.show_dependencies(),
-            CommandId::ExportSbom => self.export_sbom(),
+            CommandId::ShowDependencies => self.show_tool(|w| &mut w.guardian),
+            CommandId::ExportSbom => {
+                self.with_tool(|w| &mut w.guardian, |g, host| g.export_sbom(host))
+            }
             CommandId::ShowRadar => self.show_radar(),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.hotspots),
             CommandId::ShowGraph => self.show_graph(),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
-            CommandId::ShowPipeline => self.show_pipeline(),
+            CommandId::ShowPipeline => self.show_tool(|w| &mut w.pipeline),
             CommandId::ShowRegexLab => self.show_regex_lab(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::ShowTours => self.show_tours(),
-            CommandId::ShowObservatory => self.show_observatory(),
-            CommandId::ShowBuildFlow => self.show_build_flow(),
+            CommandId::ShowObservatory => self.show_tool(|w| &mut w.observatory),
+            CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.build_flow),
             CommandId::ShowWorkspaces => self.show_workspaces(),
             CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.knowledge),
-            CommandId::ShowLogLens => self.show_log_lens(),
-            CommandId::ShowDataViewer => self.show_data_viewer(),
+            CommandId::ShowLogLens => self.show_tool(|w| &mut w.log_lens),
+            CommandId::ShowDataViewer => self.show_tool(|w| &mut w.data_viewer),
             CommandId::ShowEnvInspector => self.show_tool(|w| &mut w.env_inspector),
             CommandId::ShowWorkJournal => self.show_work_journal(),
             CommandId::ShowCodePlayground => self.show_code_playground(),
@@ -2481,8 +2483,8 @@ impl Workbench {
             CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
             CommandId::ShowDatabaseStudio => self.show_database_studio(),
             CommandId::ShowSecurityScanner => self.show_security_scanner(),
-            CommandId::ShowDecoder => self.show_decoder(),
-            CommandId::ShowWebSecurity => self.show_web_security(),
+            CommandId::ShowDecoder => self.show_tool(|w| &mut w.decoder),
+            CommandId::ShowWebSecurity => self.show_tool(|w| &mut w.web_security),
             CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.secret_history),
             CommandId::ShowThreatModel => self.show_tool(|w| &mut w.threat_model),
             CommandId::ShowGameStudio => self.show_game_studio(),
@@ -3106,12 +3108,12 @@ impl Workbench {
         self.poll();
         self.nvim_poll();
         self.timeline_poll();
-        self.guardian_poll();
+        self.poll_tool(|w| &mut w.guardian);
         self.radar_poll();
         self.poll_tool(|w| &mut w.hotspots);
         self.graph_poll();
         self.memory_poll();
-        self.pipeline_poll();
+        self.poll_tool(|w| &mut w.pipeline);
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.notebook_tick(&ctx);

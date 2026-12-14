@@ -2,9 +2,6 @@
 //! waited and when it compiled, what it let start — with its critical path
 //! lit up and what could make it shorter (`vyron_insight::build_flow`).
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -16,6 +13,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::build_flow::{self, Hint, Kind, Report, Unit};
 use vyron_insight::observatory::{self, Event, Run, duration};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The height of a line of the chart.
 const ROW: f32 = 18.0;
@@ -95,11 +96,11 @@ impl BuildFlowState {
     }
 }
 
-impl Workbench {
+impl BuildFlowState {
     /// Opens Build Flow, with the last report of the project.
-    pub(crate) fn show_build_flow(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let state = &mut self.build_flow;
+    fn show_build_flow(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        let state = &mut *self;
         state.open = true;
         if state.root != root {
             state.root = root;
@@ -107,14 +108,14 @@ impl Workbench {
             state.selected = None;
         }
         if state.report.is_none() && !state.building() {
-            self.build_flow_latest();
+            self.build_flow_latest(host);
         }
     }
 
     /// Reads the last report written for the project.
-    pub(crate) fn build_flow_latest(&mut self) {
-        let t = self.strings();
-        let state = &mut self.build_flow;
+    pub(crate) fn build_flow_latest(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let state = &mut *self;
         let Some(root) = state.root.clone() else {
             state.error = Some(t.bf_no_folder.to_owned());
             return;
@@ -134,9 +135,9 @@ impl Workbench {
     }
 
     /// Builds the project, and measures it.
-    pub(crate) fn build_flow_build(&mut self) {
-        let t = self.strings();
-        let state = &mut self.build_flow;
+    pub(crate) fn build_flow_build(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let state = &mut *self;
         if state.building() {
             return;
         }
@@ -160,9 +161,9 @@ impl Workbench {
     }
 
     /// Takes what the build going on said.
-    pub(crate) fn build_flow_poll(&mut self) {
-        let t = self.strings();
-        let state = &mut self.build_flow;
+    fn build_flow_poll(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let state = &mut *self;
         let Some(live) = &mut state.live else {
             return;
         };
@@ -228,6 +229,30 @@ impl Workbench {
     }
 }
 
+impl Tool for BuildFlowState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_build_flow(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.build_flow_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
+    }
+}
+
 /// The color of a unit.
 fn color(unit: &Unit, colors: &Palette) -> Color32 {
     match unit.kind {
@@ -238,14 +263,20 @@ fn color(unit: &Unit, colors: &Palette) -> Color32 {
 }
 
 /// Shows the window.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.build_flow.open {
-        return;
+fn window(
+    me: &mut BuildFlowState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    if wb.build_flow.building() {
+    if me.building() {
         ctx.request_repaint_after(Duration::from_millis(150));
     }
-    let state = &mut wb.build_flow;
+    let state = &mut *me;
     let subtitle = match (&state.live, &state.report) {
         (Some(live), _) => fill(
             t.bf_building,
@@ -269,24 +300,25 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         "vyron-build-flow",
         t,
         colors,
-        (crate::icons::BUILD_FLOW, t.bf_title, &subtitle),
+        (vyron_panel::icons::BUILD_FLOW, t.bf_title, &subtitle),
         (1180.0, 740.0),
         None,
         |ui| action = contents(ui, state, t, colors),
     );
     match action {
-        Some(Action::Build) => wb.build_flow_build(),
+        Some(Action::Build) => me.build_flow_build(host),
         Some(Action::Stop) => {
-            if let Some(live) = &wb.build_flow.live {
+            if let Some(live) = &me.live {
                 live.run.stop();
             }
         }
-        Some(Action::Latest) => wb.build_flow_latest(),
+        Some(Action::Latest) => me.build_flow_latest(host),
         None => {}
     }
     if header.close {
-        wb.build_flow.open = false;
+        me.open = false;
     }
+    false
 }
 
 enum Action {
@@ -321,9 +353,9 @@ fn contents(
         }
         ui.add_space(6.0);
         let (icon, label, fill_color) = if building {
-            (crate::icons::STOP, t.bf_stop, colors.error)
+            (vyron_panel::icons::STOP, t.bf_stop, colors.error)
         } else {
-            (crate::icons::PLAY, t.bf_build, colors.accent)
+            (vyron_panel::icons::PLAY, t.bf_build, colors.accent)
         };
         let button = egui::Button::new(
             RichText::new(format!("{icon}  {label}"))
@@ -400,7 +432,7 @@ fn intro(ui: &mut Ui, t: &Strings, colors: &Palette) {
     ui.add_space(50.0);
     ui.vertical_centered(|ui| {
         ui.label(
-            RichText::new(crate::icons::BUILD_FLOW)
+            RichText::new(vyron_panel::icons::BUILD_FLOW)
                 .size(42.0)
                 .color(mix(colors.surface, colors.accent, 0.6)),
         );
@@ -417,7 +449,7 @@ fn intro(ui: &mut Ui, t: &Strings, colors: &Palette) {
 /// While it builds: how far it is, and what it says.
 fn progress(ui: &mut Ui, live: &Live, t: &Strings, colors: &Palette) {
     ui.horizontal(|ui| {
-        crate::spinner::spinner(ui);
+        vyron_panel::spinner::spinner(ui);
         ui.label(
             RichText::new(fill(
                 t.bf_building,
@@ -940,7 +972,9 @@ fn side(ui: &mut Ui, state: &mut BuildFlowState, report: &Report, t: &Strings, c
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal_top(|ui| {
-                            ui.label(RichText::new(crate::icons::LIGHTBULB).color(colors.warning));
+                            ui.label(
+                                RichText::new(vyron_panel::icons::LIGHTBULB).color(colors.warning),
+                            );
                             ui.add(egui::Label::new(RichText::new(text).size(12.0)).wrap());
                         });
                     });

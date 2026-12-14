@@ -9,16 +9,24 @@ use vyron_insight::assist::Severity;
 use vyron_insight::secrets::Secret;
 use vyron_panel::look::Palette;
 
+pub mod build_flow;
 pub mod changelog_writer;
 pub mod color_studio;
+pub mod data_viewer;
+pub mod decoder;
 pub mod env_inspector;
+pub mod guardian;
 pub mod hotspots;
 pub mod knowledge;
+pub mod log_lens;
+pub mod observatory;
+pub mod pipeline;
 pub mod port_monitor;
 pub mod repo_weight;
 pub mod secret_history;
 pub mod threat_model;
 pub mod unicode_guard;
+pub mod web_security;
 
 /// The colour of a severity.
 pub fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
@@ -40,5 +48,16 @@ pub fn secret_name(s: &Secret, t: &Strings) -> String {
         What::PasswordInUrl => t.rd_password_url.to_owned(),
         What::PasswordInClear => t.rd_password_clear.to_owned(),
         What::Jwt => t.rd_jwt.to_owned(),
+    }
+}
+
+/// The colour of a grade.
+pub fn grade_colour(grade: char, colors: &Palette) -> Color32 {
+    match grade {
+        'A' => colors.success,
+        'B' => vyron_panel::look::mix(colors.success, colors.warning, 0.5),
+        'C' => colors.warning,
+        'D' => vyron_panel::look::mix(colors.warning, colors.error, 0.5),
+        _ => colors.error,
     }
 }

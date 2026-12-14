@@ -188,16 +188,7 @@ fn severity_name(severity: Severity, t: &Strings) -> &'static str {
     }
 }
 
-/// The colour of a grade.
-pub(crate) fn grade_colour(grade: char, colors: &Palette) -> Color32 {
-    match grade {
-        'A' => colors.success,
-        'B' => mix(colors.success, colors.warning, 0.5),
-        'C' => colors.warning,
-        'D' => mix(colors.warning, colors.error, 0.5),
-        _ => colors.error,
-    }
-}
+pub(crate) use vyron_tools::grade_colour;
 
 /// The report in Markdown.
 pub fn markdown(data: &Report, t: &Strings) -> String {

@@ -1,9 +1,6 @@
 //! Visual Pipeline: the continuous integration of the project, drawn as a
 //! graph of its jobs (`vyron-insight`).
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::epaint::CubicBezierShape;
 use egui::{
     Align2, Color32, FontId, Frame, Margin, Rect, RichText, Role, ScrollArea, Sense, Stroke, Ui,
@@ -17,6 +14,10 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::pipeline::{Job, Provider, Workflow};
 use vyron_insight::runs::{Run, RunJob, State};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// The width of a card.
 const CARD_W: f32 = 210.0;
@@ -86,11 +87,11 @@ fn on_github(w: &Workflow) -> bool {
     w.provider == Provider::Actions && w.file.starts_with(".github") && w.error.is_none()
 }
 
-impl Workbench {
+impl PipelineState {
     /// Opens Visual Pipeline and reads the files of the CI again.
-    pub(crate) fn show_pipeline(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let state = &mut self.pipeline;
+    fn show_pipeline(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        let state = &mut *self;
         let before = state.workflows.get(state.chosen).map(|w| w.file.clone());
         state.open = true;
         state.workflows = root
@@ -120,13 +121,13 @@ impl Workbench {
             state.runs.clear();
         }
         state.root = root;
-        self.pipeline_fetch(true);
+        self.pipeline_fetch(host, true);
     }
 
     /// Reads the last run of the workflow shown, on GitHub, unless it was
     /// read a moment ago or is being read.
-    fn pipeline_fetch(&mut self, force: bool) {
-        let state = &mut self.pipeline;
+    fn pipeline_fetch(&mut self, host: &mut dyn Host, force: bool) {
+        let state = &mut *self;
         let (Some(w), Some((owner, repo))) = (state.workflows.get(state.chosen), &state.github)
         else {
             return;
@@ -144,7 +145,7 @@ impl Workbench {
             .unwrap_or_default();
         let (owner, repo, branch) = (owner.clone(), repo.clone(), state.branch.clone());
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         let spawned = std::thread::Builder::new()
             .name("vyron-pipeline-runs".into())
             .spawn(move || {
@@ -170,8 +171,8 @@ impl Workbench {
     }
 
     /// Takes the run read; reads it again while it is going.
-    pub(crate) fn pipeline_poll(&mut self) {
-        if let Some((file, rx)) = &self.pipeline.fetch
+    fn pipeline_poll(&mut self, host: &mut dyn Host) {
+        if let Some((file, rx)) = &self.fetch
             && let Ok(found) = rx.try_recv()
         {
             let last = match found {
@@ -180,13 +181,13 @@ impl Workbench {
                 Err(e) => Last::Failed(e),
             };
             let file = file.clone();
-            self.pipeline.fetch = None;
-            self.pipeline.runs.insert(file, (last, Instant::now()));
+            self.fetch = None;
+            self.runs.insert(file, (last, Instant::now()));
         }
-        if !self.pipeline.open {
+        if !self.open {
             return;
         }
-        let state = &self.pipeline;
+        let state = &*self;
         let again =
             state
                 .workflows
@@ -200,8 +201,32 @@ impl Workbench {
                     _ => false,
                 });
         if again {
-            self.pipeline_fetch(true);
+            self.pipeline_fetch(host, true);
         }
+    }
+}
+
+impl Tool for PipelineState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_pipeline(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.pipeline_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -212,17 +237,25 @@ fn look_of(
     colors: &Palette,
 ) -> (&'static str, Color32, &'static str) {
     match state {
-        State::Success => (crate::icons::PASS_FILLED, colors.success, t.vp_success),
-        State::Failure => (crate::icons::ERROR, colors.error, t.vp_failure),
-        State::Running => (crate::icons::LOADING, colors.accent, t.vp_running),
-        State::Queued => (crate::icons::CLOCKFACE, colors.warning, t.vp_queued),
+        State::Success => (
+            vyron_panel::icons::PASS_FILLED,
+            colors.success,
+            t.vp_success,
+        ),
+        State::Failure => (vyron_panel::icons::ERROR, colors.error, t.vp_failure),
+        State::Running => (vyron_panel::icons::LOADING, colors.accent, t.vp_running),
+        State::Queued => (vyron_panel::icons::CLOCKFACE, colors.warning, t.vp_queued),
         State::Cancelled => (
-            crate::icons::CIRCLE_SLASH,
+            vyron_panel::icons::CIRCLE_SLASH,
             colors.text_muted,
             t.vp_cancelled,
         ),
-        State::Skipped => (crate::icons::CIRCLE_SLASH, colors.text_muted, t.vp_skipped),
-        State::Neutral => (crate::icons::PASS, colors.text_muted, t.vp_neutral),
+        State::Skipped => (
+            vyron_panel::icons::CIRCLE_SLASH,
+            colors.text_muted,
+            t.vp_skipped,
+        ),
+        State::Neutral => (vyron_panel::icons::PASS, colors.text_muted, t.vp_neutral),
     }
 }
 
@@ -299,24 +332,31 @@ enum Ask {
 }
 
 /// The window of Visual Pipeline.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.pipeline.open {
-        return;
+fn window(
+    me: &mut PipelineState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    let jobs: usize = wb.pipeline.workflows.iter().map(|w| w.jobs.len()).sum();
-    let subtitle = match wb.pipeline.workflows.len() {
+    let mut closed = false;
+    let jobs: usize = me.workflows.iter().map(|w| w.jobs.len()).sum();
+    let subtitle = match me.workflows.len() {
         0 => String::new(),
         1 => fill(t.vp_jobs, &[&jobs]),
         n => fill(t.vp_summary, &[&n, &jobs]),
     };
     let mut ask = None;
-    let state = &mut wb.pipeline;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-pipeline",
         t,
         colors,
-        (crate::icons::PIPELINE, t.vp_title, &subtitle),
+        (vyron_panel::icons::PIPELINE, t.vp_title, &subtitle),
         (1100.0, 680.0),
         Some(t.dg_reload),
         |ui| {
@@ -339,8 +379,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         colors.text_muted
                     };
                     let icon = match w.provider {
-                        Provider::Actions => crate::icons::PIPELINE,
-                        Provider::GitLab => crate::icons::BRANCH,
+                        Provider::Actions => vyron_panel::icons::PIPELINE,
+                        Provider::GitLab => vyron_panel::icons::BRANCH,
                     };
                     let r = ui.selectable_label(
                         i == state.chosen,
@@ -420,16 +460,17 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh {
-        wb.show_pipeline();
+        me.show_pipeline(host);
     }
     if let Some(Ask::Open(file, line)) = ask {
-        let root = wb.pipeline.root.clone().unwrap_or_default();
-        wb.pipeline.open = false;
-        wb.open_at(root.join(file), line.saturating_sub(1), 0);
+        let root = me.root.clone().unwrap_or_default();
+        me.open = false;
+        host.open_file(root.join(file), line.saturating_sub(1), 0);
     } else if header.close {
-        wb.pipeline.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
+    closed
 }
 
 /// The line of the last run: how it went, when, a link to it.
@@ -477,7 +518,7 @@ fn run_line(
                 let now = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_secs() as i64);
-                let ago = crate::git::ago(t, (now - run.started).max(0));
+                let ago = vyron_panel::ago(t, (now - run.started).max(0));
                 ui.label(
                     RichText::new(fill(t.vp_run, &[&run.number, &run.branch, &ago])).size(12.0),
                 );
@@ -497,7 +538,7 @@ fn run_line(
             }
         }
         if fetching {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         }
     });
 }

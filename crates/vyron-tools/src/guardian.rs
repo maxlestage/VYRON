@@ -2,10 +2,6 @@
 //! manifest, read on the spot; and, when asked, their latest versions and
 //! the known vulnerabilities of the versions used (`vyron-deps`).
 
-use crate::chrome::icon_button;
-use crate::icons;
-use crate::look::{Palette, mix};
-use crate::workbench::Workbench;
 use egui::{Align2, Color32, Frame, Id, Margin, RichText, ScrollArea, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,6 +10,11 @@ use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_deps::{Behind, Dependency, Findings, Sources};
+use vyron_panel::chrome::icon_button;
+use vyron_panel::host::Host;
+use vyron_panel::icons;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::tool::Tool;
 
 /// Which dependencies are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -90,29 +91,29 @@ fn now_secs() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-impl Workbench {
+impl GuardianState {
     /// Opens Dependency Guardian, reading the manifests of the project.
-    pub(crate) fn show_dependencies(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.guardian.root {
-            self.guardian.findings = None;
+    fn show_dependencies(&mut self, host: &mut dyn Host) {
+        let root = host.root();
+        if root != self.root {
+            self.findings = None;
         }
-        self.guardian.deps = root.as_deref().map(vyron_deps::scan).unwrap_or_default();
-        self.guardian.root = root;
-        self.guardian.open = true;
+        self.deps = root.as_deref().map(vyron_deps::scan).unwrap_or_default();
+        self.root = root;
+        self.open = true;
     }
 
     /// Checks the dependencies online, on a thread.
-    pub fn check_dependencies(&mut self) {
-        if self.guardian.checking() || self.guardian.deps.is_empty() {
+    pub fn check_dependencies(&mut self, host: &mut dyn Host) {
+        if self.checking() || self.deps.is_empty() {
             return;
         }
-        let deps = self.guardian.deps.clone();
-        let sources = self.guardian.sources.clone().unwrap_or_default();
+        let deps = self.deps.clone();
+        let sources = self.sources.clone().unwrap_or_default();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-guardian".into())
             .spawn(move || {
@@ -123,25 +124,25 @@ impl Workbench {
                 }
             })
             .ok();
-        self.guardian.checking = Some((rx, cancel));
+        self.checking = Some((rx, cancel));
     }
 
     /// Writes the software bill of materials of the project
     /// (`sbom.cdx.json`, CycloneDX), with the vulnerabilities of the last
     /// check.
-    pub(crate) fn export_sbom(&mut self) {
-        let t = self.strings();
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+    pub fn export_sbom(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let root = host.root();
         let Some(root) = root else {
-            self.say(vyron_core::log::Level::Warn, t.dg_no_project.to_owned());
+            host.say(vyron_core::log::Level::Warn, t.dg_no_project.to_owned());
             return;
         };
-        if self.guardian.root.as_ref() != Some(&root) {
-            self.guardian.findings = None;
-            self.guardian.deps = vyron_deps::scan(&root);
-            self.guardian.root = Some(root.clone());
+        if self.root.as_ref() != Some(&root) {
+            self.findings = None;
+            self.deps = vyron_deps::scan(&root);
+            self.root = Some(root.clone());
         }
-        let g = &self.guardian;
+        let g = &*self;
         let project = root.file_name().map_or_else(
             || "project".to_owned(),
             |n| n.to_string_lossy().into_owned(),
@@ -172,22 +173,46 @@ impl Workbench {
                 } else {
                     fill(t.dg_sbom_unchecked, &[&file, &components.0])
                 };
-                self.say(vyron_core::log::Level::Info, message);
-                self.refresh_explorer();
+                host.say(vyron_core::log::Level::Info, message);
+                host.refresh_explorer();
             }
-            Err(e) => self.say(vyron_core::log::Level::Error, format!("{file}: {e}")),
+            Err(e) => host.say(vyron_core::log::Level::Error, format!("{file}: {e}")),
         }
     }
 
     /// Takes the findings of the check.
-    pub(crate) fn guardian_poll(&mut self) {
-        if let Some((rx, _)) = &self.guardian.checking
+    fn guardian_poll(&mut self, _host: &mut dyn Host) {
+        if let Some((rx, _)) = &self.checking
             && let Ok(findings) = rx.try_recv()
         {
-            self.guardian.checking = None;
-            self.guardian.findings = Some(findings);
-            self.guardian.checked_at = now_secs();
+            self.checking = None;
+            self.findings = Some(findings);
+            self.checked_at = now_secs();
         }
+    }
+}
+
+impl Tool for GuardianState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_dependencies(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.guardian_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -211,9 +236,15 @@ fn severity_color(severity: Option<&str>, colors: &Palette) -> Color32 {
 }
 
 /// The window of Dependency Guardian.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.guardian.open {
-        return;
+fn window(
+    me: &mut GuardianState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
     let mut close = false;
     let mut check = false;
@@ -250,7 +281,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     ui.set_max_width(size.x);
                     ui.set_height(size.y);
                     ui.set_max_height(size.y);
-                    let g = &mut wb.guardian;
+                    let g = &mut *me;
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(icons::SHIELD).size(16.0).color(colors.accent));
                         ui.label(RichText::new(t.dg_title).size(15.0).strong());
@@ -291,7 +322,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     // Checking, and what it found.
                     ui.horizontal(|ui| {
                         if g.checking() {
-                            crate::spinner::spinner(ui);
+                            vyron_panel::spinner::spinner(ui);
                             ui.label(t.dg_checking);
                             if ui.button(t.dg_stop).clicked() {
                                 stop = true;
@@ -327,7 +358,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                                         colors.text
                                     }),
                             );
-                            let ago = crate::git::ago(t, (now_secs() - g.checked_at).max(0));
+                            let ago = vyron_panel::ago(t, (now_secs() - g.checked_at).max(0));
                             ui.label(
                                 RichText::new(fill(t.dg_checked, &[&ago]))
                                     .size(11.5)
@@ -405,26 +436,27 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         close = true;
     }
     if reload {
-        wb.show_dependencies();
+        me.show_dependencies(host);
     }
     if check {
-        wb.check_dependencies();
+        me.check_dependencies(host);
     }
     if sbom {
-        wb.export_sbom();
+        me.export_sbom(host);
     }
-    if stop && let Some((_, cancel)) = &wb.guardian.checking {
+    if stop && let Some((_, cancel)) = &me.checking {
         cancel.store(true, Ordering::Relaxed);
     }
     if let Some(u) = url {
         ctx.open_url(egui::OpenUrl::new_tab(u));
     }
     if let Some((path, line)) = goto {
-        wb.guardian.open = false;
-        wb.open_at(path, line, 0);
+        me.open = false;
+        host.open_file(path, line, 0);
     } else if close {
-        wb.guardian.open = false;
+        me.open = false;
     }
+    false
 }
 
 /// A dependency: its name, its versions, its state, and its

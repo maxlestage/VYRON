@@ -2,9 +2,6 @@
 //! their level, time and message; filtered by level, text, kind of message
 //! or period; similar messages grouped; the file followed as it grows.
 
-use crate::look::{Palette, mix};
-use crate::modal::{self, chip};
-use crate::workbench::Workbench;
 use egui::{
     Align, Color32, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, pos2,
     vec2,
@@ -15,6 +12,10 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::logs::{Entry, Level, Log, Tail};
+use vyron_panel::host::Host;
+use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal::{self, chip};
+use vyron_panel::tool::Tool;
 
 /// How often a followed file is read again.
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
@@ -138,28 +139,28 @@ fn keeps(e: &Entry, search: &str, levels: &[bool; 7]) -> bool {
         && (search.is_empty() || e.text.to_lowercase().contains(search))
 }
 
-impl Workbench {
+impl LogLensState {
     /// Opens Log Lens: on the file in the editor when it is a log, else
     /// on the one read before, else on the first log of the project.
-    pub(crate) fn show_log_lens(&mut self) {
-        self.log_lens.open = true;
-        let active = self.active_document().and_then(|d| d.path.clone());
+    fn show_log_lens(&mut self, host: &mut dyn Host) {
+        self.open = true;
+        let active = host.active_path();
         if let Some(path) = active.filter(|p| vyron_insight::logs::is_log(p)) {
-            self.load_log(path);
-        } else if let Some(path) = self.log_lens.path.clone() {
-            self.load_log(path);
+            self.load_log(host, path);
+        } else if let Some(path) = self.path.clone() {
+            self.load_log(host, path);
         }
-        self.scan_logs();
+        self.scan_logs(host);
     }
 
     /// Looks for the log files of the project, in the background.
-    fn scan_logs(&mut self) {
-        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+    fn scan_logs(&mut self, host: &mut dyn Host) {
+        let Some(root) = host.root() else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = host.exclude();
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-log-files".into())
             .spawn(move || {
@@ -178,20 +179,20 @@ impl Workbench {
                 }
             })
             .ok();
-        self.log_lens.scan = Some(rx);
+        self.scan = Some(rx);
     }
 
     /// Reads a log file, in the background.
-    pub(crate) fn load_log(&mut self, path: PathBuf) {
-        if self.log_lens.path.as_ref() != Some(&path) {
-            self.log_lens.selected = None;
-            self.log_lens.pattern = None;
-            self.log_lens.range = None;
+    pub(crate) fn load_log(&mut self, host: &mut dyn Host, path: PathBuf) {
+        if self.path.as_ref() != Some(&path) {
+            self.selected = None;
+            self.pattern = None;
+            self.range = None;
         }
-        self.log_lens.path = Some(path.clone());
-        self.log_lens.error = None;
+        self.path = Some(path.clone());
+        self.error = None;
         let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
+        let repaint = host.repaint();
         std::thread::Builder::new()
             .name("vyron-log-lens".into())
             .spawn(move || {
@@ -207,12 +208,12 @@ impl Workbench {
                 }
             })
             .ok();
-        self.log_lens.job = Some(rx);
+        self.job = Some(rx);
     }
 
     /// Takes what was read; reads what the followed file gained.
-    pub(crate) fn log_lens_poll(&mut self) {
-        let state = &mut self.log_lens;
+    fn log_lens_poll(&mut self, host: &mut dyn Host) {
+        let state = &mut *self;
         if let Some(rx) = &state.scan
             && let Ok(found) = rx.try_recv()
         {
@@ -222,11 +223,11 @@ impl Workbench {
                 && state.job.is_none()
                 && let Some(first) = state.candidates.first().cloned()
             {
-                self.load_log(first);
+                self.load_log(host, first);
                 return;
             }
         }
-        let state = &mut self.log_lens;
+        let state = &mut *self;
         if let Some(rx) = &state.job
             && let Ok((path, read)) = rx.try_recv()
         {
@@ -247,7 +248,7 @@ impl Workbench {
                 }
             }
         }
-        let state = &mut self.log_lens;
+        let state = &mut *self;
         if !(state.open && state.follow) || state.job.is_some() {
             return;
         }
@@ -266,12 +267,36 @@ impl Workbench {
             }
             Ok(None) => {
                 let path = tail.path.clone();
-                let t = self.strings();
-                self.say(vyron_core::log::Level::Info, t.ll_reloaded.to_owned());
-                self.load_log(path);
+                let t = host.strings();
+                host.say(vyron_core::log::Level::Info, t.ll_reloaded.to_owned());
+                self.load_log(host, path);
             }
             Err(e) => state.error = Some(e.to_string()),
         }
+    }
+}
+
+impl Tool for LogLensState {
+    fn is_open(&self) -> bool {
+        self.open
+    }
+
+    fn show(&mut self, host: &mut dyn Host) {
+        self.show_log_lens(host);
+    }
+
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.log_lens_poll(host);
+    }
+
+    fn window(
+        &mut self,
+        host: &mut dyn Host,
+        ctx: &egui::Context,
+        t: &'static Strings,
+        colors: &Palette,
+    ) -> bool {
+        window(self, host, ctx, t, colors)
     }
 }
 
@@ -331,32 +356,36 @@ struct Asked {
 }
 
 /// The window of Log Lens.
-pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.log_lens.open {
-        return;
+fn window(
+    me: &mut LogLensState,
+    host: &mut dyn Host,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    if !me.open {
+        return false;
     }
-    if wb.log_lens.follow {
+    let mut closed = false;
+    if me.follow {
         ctx.request_repaint_after(FOLLOW_EVERY);
     }
-    let active = wb.active_document().and_then(|d| d.path.clone());
+    let active = host.active_path();
     let mut asked = Asked::default();
-    let subtitle = match &wb.log_lens.log {
+    let subtitle = match &me.log {
         Some(log) => fill(
             t.ll_summary,
-            &[
-                &log.entries.len(),
-                &wb.log_lens.tail.as_ref().map_or(0, |t| t.line),
-            ],
+            &[&log.entries.len(), &me.tail.as_ref().map_or(0, |t| t.line)],
         ),
         None => String::new(),
     };
-    let state = &mut wb.log_lens;
+    let state = &mut *me;
     let header = modal::show(
         ctx,
         "vyron-log-lens",
         t,
         colors,
-        (crate::icons::LOGS, t.ll_title, &subtitle),
+        (vyron_panel::icons::LOGS, t.ll_title, &subtitle),
         (1200.0, 760.0),
         Some(t.pw_refresh),
         |ui| {
@@ -373,7 +402,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             if state.log.is_none() {
                 if state.reading() {
                     ui.horizontal(|ui| {
-                        crate::spinner::spinner(ui);
+                        vyron_panel::spinner::spinner(ui);
                         ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                     });
                 } else if state.path.is_none() {
@@ -401,28 +430,28 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if header.refresh
-        && let Some(path) = wb.log_lens.path.clone()
+        && let Some(path) = me.path.clone()
     {
-        wb.load_log(path);
+        me.load_log(host, path);
     }
     if let Some(path) = asked.load {
-        wb.load_log(path);
+        me.load_log(host, path);
     }
-    if asked.pick {
-        let folder = wb.tree.as_ref().map(|t| t.root().to_path_buf());
-        if let Some(path) = wb.dialogs.open_file(folder.as_deref()) {
-            wb.load_log(path);
-        }
+    if asked.pick
+        && let Some(path) = host.pick_file()
+    {
+        me.load_log(host, path);
     }
     if let Some(line) = asked.goto
-        && let Some(path) = wb.log_lens.path.clone()
+        && let Some(path) = me.path.clone()
     {
-        wb.log_lens.open = false;
-        wb.open_at(path, line, 0);
+        me.open = false;
+        host.open_file(path, line, 0);
     } else if header.close {
-        wb.log_lens.open = false;
-        wb.focus_editor = true;
+        me.open = false;
+        closed = true;
     }
+    closed
 }
 
 /// The file, following it, the filter.
@@ -469,7 +498,7 @@ fn toolbar(
         ui.checkbox(&mut state.follow, t.ll_follow)
             .on_hover_text(t.ll_follow_help);
         if state.reading() {
-            crate::spinner::spinner(ui);
+            vyron_panel::spinner::spinner(ui);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add(
