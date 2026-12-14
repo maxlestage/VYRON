@@ -88,6 +88,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         steps: 10,
         budget: 40_000,
         exclude: Vec::new(),
+        lookup: None,
     }
 }
 

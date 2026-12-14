@@ -71,6 +71,8 @@ pub struct Run {
     pub files: Vec<FileChange>,
     /// The folder of the project it works in.
     pub root: PathBuf,
+    /// What it asks the language servers, waiting for them.
+    pub lookups: Option<vyron_agent::lookup::Asks>,
 }
 
 /// The most characters of Project Memory told to the model.

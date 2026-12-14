@@ -434,6 +434,10 @@ pub struct Workbench {
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
+    /// The questions of the agent sent to a language server, by server
+    /// and request: where the answer goes, and whether they are symbols
+    /// (rather than uses).
+    pub(crate) agent_asks: HashMap<(usize, i64), (vyron_agent::lookup::Reply, bool)>,
     /// JSON checked and formatted without a server.
     pub(crate) json: crate::json_tools::JsonState,
     /// The links of Markdown checked without a server.
@@ -623,6 +627,7 @@ impl Workbench {
             file_jobs: Vec::new(),
             tasks: Default::default(),
             lsp: Default::default(),
+            agent_asks: HashMap::new(),
             json: Default::default(),
             md_links: Default::default(),
             guide: None,

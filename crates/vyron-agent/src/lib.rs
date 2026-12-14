@@ -8,6 +8,7 @@
 //! It speaks every protocol of [`vyron_ai`], so it works with any provider,
 //! the free ones included: no provider has to know about tools.
 
+pub mod lookup;
 pub mod protocol;
 pub mod symbols;
 pub mod tools;
@@ -60,6 +61,8 @@ pub struct Task {
     pub budget: usize,
     /// The names never looked into.
     pub exclude: Vec<String>,
+    /// The language servers of the editor, asked before the index.
+    pub lookup: Option<lookup::Lookup>,
 }
 
 /// An action, for the person.
@@ -263,6 +266,9 @@ pub fn run(
     mut send: impl FnMut(Update),
 ) {
     let mut ws = Workspace::new(&task.root, &task.exclude);
+    if let Some(l) = task.lookup.clone() {
+        ws.set_lookup(l);
+    }
     let mut history = vec![
         Message::new(Role::System, system(&task)),
         Message::new(Role::User, brief(&task, &ws)),

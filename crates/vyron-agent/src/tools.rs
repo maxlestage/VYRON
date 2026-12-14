@@ -13,6 +13,7 @@ use vyron_core::search::Query;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
 
+use crate::lookup::{self, Ask, Lookup, Place};
 use crate::symbols::{self, Symbol};
 
 /// The largest file read, in bytes.
@@ -79,6 +80,8 @@ pub struct Workspace {
     /// The definitions of the project, read at the first question about
     /// them, then kept up to date with the changes of the agent.
     symbols: Option<Vec<Symbol>>,
+    /// The language servers of the editor, when it runs some.
+    lookup: Option<Lookup>,
 }
 
 impl Workspace {
@@ -95,7 +98,49 @@ impl Workspace {
             exclude: Exclude::new(&names),
             originals: BTreeMap::new(),
             symbols: None,
+            lookup: None,
         }
+    }
+
+    /// Asks the language servers of the editor first, the index after.
+    pub fn set_lookup(&mut self, lookup: Lookup) {
+        self.lookup = Some(lookup);
+    }
+
+    /// A place a server gave, as a symbol of the project: None out of it.
+    fn place_symbol(&self, place: &Place) -> Option<Symbol> {
+        let full = place
+            .path
+            .canonicalize()
+            .unwrap_or_else(|_| place.path.clone());
+        let rel = full
+            .strip_prefix(&self.root)
+            .ok()?
+            .to_string_lossy()
+            .replace('\\', "/");
+        if rel.is_empty() || rel.split('/').any(|c| self.exclude.matches(c)) {
+            return None;
+        }
+        let text = Self::text_of(&full)
+            .and_then(|t| t.lines().nth(place.line).map(|l| shorten(l.trim(), 160)))
+            .unwrap_or_default();
+        Some(Symbol {
+            name: place.name.clone(),
+            kind: lookup::kind_name(place.kind).to_owned(),
+            path: rel,
+            line: place.line + 1,
+            text,
+        })
+    }
+
+    /// The symbols the servers know whose name holds `query`; None when
+    /// no server answers.
+    fn served(&self, query: &str, cancel: &AtomicBool) -> Option<Vec<Symbol>> {
+        let places = self
+            .lookup
+            .as_ref()?
+            .ask(Ask::Symbols(query.to_owned()), cancel)?;
+        Some(places.iter().filter_map(|p| self.place_symbol(p)).collect())
     }
 
     /// The root of the project.
@@ -286,7 +331,7 @@ impl Workspace {
     /// The lines of the project where a name is used, as a whole word and
     /// with its case.
     pub fn references(
-        &self,
+        &mut self,
         name: &str,
         path: &str,
         cancel: &AtomicBool,
@@ -295,10 +340,68 @@ impl Workspace {
         if name.is_empty() {
             return Err("the name is empty".into());
         }
+        if let Some(found) = self.served_references(name, path, cancel) {
+            return Ok(found);
+        }
         let mut q = Query::new(name);
         q.whole_word = true;
         q.case_sensitive = true;
         self.find(&q, path, cancel)
+    }
+
+    /// The uses of a name the servers know, under `path`: None when no
+    /// server knows the name, or none answers.
+    fn served_references(&mut self, name: &str, path: &str, cancel: &AtomicBool) -> Option<String> {
+        self.lookup.as_ref()?;
+        let name = name.rsplit([':', '.']).next().unwrap_or(name);
+        // Where it is defined: the place to ask about.
+        let defined = match self
+            .served(name, cancel)
+            .unwrap_or_default()
+            .into_iter()
+            .find(|s| s.name == name)
+        {
+            Some(s) => s,
+            None => self.index(cancel).iter().find(|s| s.name == name)?.clone(),
+        };
+        let full = self.root.join(&defined.path);
+        let text = Self::text_of(&full)?;
+        let line_text = text.lines().nth(defined.line.checked_sub(1)?)?;
+        let column = line_text
+            .find(name)
+            .map(|b| line_text[..b].encode_utf16().count())?;
+        let ask = Ask::References {
+            path: full,
+            line: defined.line - 1,
+            character: column,
+        };
+        let places = self.lookup.as_ref()?.ask(ask, cancel)?;
+        let (_, rel) = self
+            .resolve(if path.trim().is_empty() { "." } else { path })
+            .ok()?;
+        let under =
+            |p: &str| rel == "." || rel.is_empty() || p == rel || p.starts_with(&format!("{rel}/"));
+        let mut lines: Vec<(String, usize, String)> = places
+            .iter()
+            .filter_map(|p| self.place_symbol(p))
+            .filter(|s| under(&s.path))
+            .map(|s| (s.path, s.line, s.text))
+            .collect();
+        if lines.is_empty() {
+            return None;
+        }
+        lines.sort();
+        lines.dedup();
+        let count = lines.len();
+        let mut out: Vec<String> = lines
+            .into_iter()
+            .take(SEARCH_HITS)
+            .map(|(p, l, t)| format!("{p}:{l}: {t}"))
+            .collect();
+        if count > SEARCH_HITS {
+            out.push(format!("… ({count} uses in all)"));
+        }
+        Some(out.join("\n"))
     }
 
     /// The lines that answer a query, in every file under `path`.
@@ -423,6 +526,26 @@ impl Workspace {
         }
         let under =
             |p: &str| rel == "." || rel.is_empty() || p == rel || p.starts_with(&format!("{rel}/"));
+        if !query.is_empty() {
+            let served: Vec<Symbol> = self
+                .served(query, cancel)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|s| under(&s.path))
+                .collect();
+            if !served.is_empty() {
+                let mut found: Vec<(u8, &Symbol)> = served
+                    .iter()
+                    .map(|s| (symbols::rank(&s.name, query).unwrap_or(4), s))
+                    .collect();
+                found.sort_by(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then(a.1.path.cmp(&b.1.path))
+                        .then(a.1.line.cmp(&b.1.line))
+                });
+                return Ok(Self::show_symbols(&found));
+            }
+        }
         let mut found: Vec<(u8, &Symbol)> = self
             .index(cancel)
             .iter()
@@ -441,6 +564,11 @@ impl Workspace {
                     .then(a.1.line.cmp(&b.1.line))
             });
         }
+        Ok(Self::show_symbols(&found))
+    }
+
+    /// Symbols, one a line.
+    fn show_symbols(found: &[(u8, &Symbol)]) -> String {
         let count = found.len();
         let mut text: Vec<String> = found
             .iter()
@@ -450,7 +578,7 @@ impl Workspace {
         if count > SYMBOL_HITS {
             text.push(format!("… ({count} symbols in all: ask more narrowly)"));
         }
-        Ok(text.join("\n"))
+        text.join("\n")
     }
 
     /// Where a name is defined, with the first lines of each definition.
@@ -461,6 +589,24 @@ impl Workspace {
         }
         // `Parser::parse` or `cart.total`: the last part is the name.
         let name = name.rsplit([':', '.']).next().unwrap_or(name);
+        // The servers know the code best; the index, every language.
+        let served: Vec<Symbol> = self
+            .served(name, cancel)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| symbols::rank(&s.name, name).is_some_and(|r| r <= 1))
+            .collect();
+        if !served.is_empty() {
+            let best = served
+                .iter()
+                .filter_map(|s| symbols::rank(&s.name, name))
+                .min();
+            let defs: Vec<Symbol> = served
+                .into_iter()
+                .filter(|s| symbols::rank(&s.name, name) == best)
+                .collect();
+            return Ok(self.show_definitions(&defs));
+        }
         let index = self.index(cancel);
         let best = index
             .iter()
@@ -491,6 +637,11 @@ impl Workspace {
                 });
             }
         };
+        Ok(self.show_definitions(&defs))
+    }
+
+    /// Definitions, with their first lines.
+    fn show_definitions(&self, defs: &[Symbol]) -> String {
         let mut out = Vec::new();
         for s in defs.iter().take(DEFINITIONS_SHOWN) {
             let lines = Self::text_of(&self.root.join(&s.path))
@@ -515,7 +666,7 @@ impl Workspace {
                 defs.len()
             ));
         }
-        Ok(out.join("\n\n"))
+        out.join("\n\n")
     }
 
     /// Keeps a file as it is, before its first change.
@@ -1064,7 +1215,7 @@ mod tests {
 
     #[test]
     fn references_are_whole_words_with_their_case() {
-        let (dir, ws) = shop();
+        let (dir, mut ws) = shop();
         let cancel = AtomicBool::new(false);
         let found = ws.references("Cart", "src", &cancel).unwrap();
         // Not "cart", "carts" nor "cart.rs".
@@ -1130,6 +1281,77 @@ mod tests {
                 .unwrap()
                 .starts_with("src/more.rs:1")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_language_servers_are_asked_first_and_the_index_after() {
+        use crate::lookup::{Ask, Lookup, Place};
+        let (dir, mut ws) = shop();
+        let root = dir.canonicalize().unwrap();
+        let (lookup, asks) = Lookup::new(Duration::from_secs(5));
+        ws.set_lookup(lookup);
+        let cancel = AtomicBool::new(false);
+        let place = |name: &str, kind: u64, file: &str, line: usize, character: usize| Place {
+            name: name.into(),
+            kind,
+            path: root.join(file),
+            line,
+            character,
+        };
+        let (r, c) = (root.clone(), place("Cart", 23, "src/cart.rs", 1, 11));
+        let server = std::thread::spawn(move || {
+            let p = |name: &str, kind: u64, file: &str, line: usize| Place {
+                name: name.into(),
+                kind,
+                path: r.join(file),
+                line,
+                character: 0,
+            };
+            for (ask, reply) in asks {
+                let answer = match ask {
+                    // The server knows `total` only in TypeScript; it knows
+                    // nothing of `zzz`.
+                    Ask::Symbols(q) if q == "total" || q == "tot" => {
+                        Some(vec![p("total", 12, "web.ts", 0)])
+                    }
+                    Ask::Symbols(q) if q == "Cart" => Some(vec![c.clone()]),
+                    Ask::Symbols(_) => None,
+                    Ask::References {
+                        path,
+                        line,
+                        character,
+                    } => {
+                        assert_eq!((path, line, character), (c.path.clone(), 1, 11));
+                        // The comment that says "Cart" is not a use.
+                        Some(vec![p("", 0, "src/cart.rs", 1), p("", 0, "src/shop.rs", 3)])
+                    }
+                };
+                let _ = reply.send(answer);
+            }
+        });
+        // The definition the server gives, not the two of the index.
+        let found = ws.definition("total", &cancel).unwrap();
+        assert!(found.starts_with("web.ts:1 (function total)"), "{found}");
+        assert!(!found.contains("cart.rs"), "{found}");
+        let found = ws.symbols("tot", "", &cancel).unwrap();
+        assert_eq!(
+            found,
+            "web.ts:1: export function total(items: number[]): number {"
+        );
+        // The uses the server gives: not the comment.
+        let found = ws.references("Cart", "", &cancel).unwrap();
+        assert_eq!(
+            found,
+            "src/cart.rs:2: pub struct Cart {\nsrc/shop.rs:4: fn pay(cart: &Cart) -> u32 {"
+        );
+        // No server knows it: the index answers.
+        let found = ws.definition("Cart::total", &cancel).unwrap();
+        assert!(found.contains("web.ts:1 (function total)"), "{found}");
+        let found = ws.symbols("Car", "", &cancel).unwrap();
+        assert!(found.starts_with("src/cart.rs:2:"), "{found}");
+        drop(ws);
+        server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 }

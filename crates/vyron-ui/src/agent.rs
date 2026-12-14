@@ -11,6 +11,9 @@ use vyron_ai::Role;
 use vyron_core::i18n::fill;
 pub use vyron_panels::agent::*;
 
+/// How long the agent waits for a language server.
+const LOOKUP_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
+
 impl Workbench {
     /// Gives the agent a task: the question being written.
     pub(crate) fn start_agent(
@@ -76,6 +79,9 @@ impl Workbench {
         let level = provider.level;
         let most = vyron_agent::steps_for(level);
         let (answer, answers) = mpsc::channel();
+        // The language servers answer the agent through the editor.
+        let (lookup, asks) = vyron_agent::lookup::Lookup::new(LOOKUP_WITHIN);
+        self.agent_asks.clear();
         let (sender, updates) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
@@ -94,6 +100,7 @@ impl Workbench {
             outcome: None,
             files: Vec::new(),
             root: root.clone(),
+            lookups: Some(asks),
         }));
         self.assistant.turns.push(turn);
         let task_root = root;
@@ -135,6 +142,7 @@ impl Workbench {
                     steps: most,
                     budget,
                     exclude,
+                    lookup: Some(lookup),
                 };
                 vyron_agent::run(task, &stop, &answers, send);
             });
@@ -149,6 +157,11 @@ impl Workbench {
             return;
         };
         let mut changed = Vec::new();
+        let asks: Vec<_> = run
+            .lookups
+            .as_ref()
+            .map(|a| a.try_iter().collect())
+            .unwrap_or_default();
         while let Ok(update) = run.updates.try_recv() {
             match update {
                 Update::Step(n) => {
@@ -186,6 +199,9 @@ impl Workbench {
         }
         if !changed.is_empty() {
             self.follow_disk(&changed);
+        }
+        for (ask, reply) in asks {
+            self.lsp_agent_ask(ask, reply);
         }
     }
 

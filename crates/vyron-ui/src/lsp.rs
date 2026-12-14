@@ -356,6 +356,10 @@ impl Workbench {
                     return;
                 }
                 if let Some(p) = self.lsp.pending.remove(&(s, id)) {
+                    if matches!(p, Pending::Agent) {
+                        self.lsp_agent_answered(s, id, result.ok());
+                        return;
+                    }
                     if matches!(p, Pending::Completion { .. })
                         && self.lsp.last_completion != Some((s, id))
                     {
@@ -844,6 +848,8 @@ impl Workbench {
                 let edits = proto::workspace_edit(&v);
                 self.lsp_will_rename_answered(Some((enc, edits)));
             }
+            // Answered before: it goes back to the agent.
+            Pending::Agent => {}
             Pending::Rename => {
                 let edits = proto::workspace_edit(&v);
                 if edits.is_empty() {
@@ -1325,8 +1331,15 @@ impl Workbench {
         }
     }
 
-    fn lsp_request(&mut self, s: usize, method: &str, params: Value, pending: Pending) {
+    fn lsp_request(
+        &mut self,
+        s: usize,
+        method: &str,
+        params: Value,
+        pending: Pending,
+    ) -> Option<i64> {
         self.lsp_flush(s);
+        let mut asked = None;
         if let Some(c) = &mut self.lsp.servers[s].client {
             let id = c.request(method, params);
             if matches!(pending, Pending::Completion { .. }) {
@@ -1339,7 +1352,102 @@ impl Workbench {
                 self.lsp.last_completion = Some((s, id));
             }
             self.lsp.pending.insert((s, id), pending);
+            asked = Some(id);
         }
+        asked
+    }
+
+    /// Asks a language server what the agent wants to know; tells it at
+    /// once when no server can answer.
+    pub(crate) fn lsp_agent_ask(
+        &mut self,
+        ask: vyron_agent::lookup::Ask,
+        reply: vyron_agent::lookup::Reply,
+    ) {
+        use vyron_agent::lookup::Ask;
+        let path = match &ask {
+            Ask::Symbols(_) => None,
+            Ask::References { path, .. } => Some(path.as_path()),
+        };
+        let language = path.map(Language::from_path);
+        let symbols = path.is_none();
+        let found = self.lsp.servers.iter().position(|server| {
+            server.client.is_some()
+                && server.state == ServerState::Ready
+                && if symbols {
+                    server.caps.workspace_symbols
+                } else {
+                    server.caps.references
+                }
+                && language.is_none_or(|l| {
+                    servers::for_language(l)
+                        .iter()
+                        .any(|spec| spec.name == server.spec.name)
+                })
+                && path.is_none_or(|p| p.starts_with(&server.root))
+        });
+        let Some(s) = found else {
+            let _ = reply.send(None);
+            return;
+        };
+        let asked = match ask {
+            Ask::Symbols(query) => self.lsp_request(
+                s,
+                "workspace/symbol",
+                json!({ "query": query }),
+                Pending::Agent,
+            ),
+            Ask::References {
+                path,
+                line,
+                character,
+            } => {
+                let params = proto::references(&path, Position { line, character });
+                self.lsp_request(s, "textDocument/references", params, Pending::Agent)
+            }
+        };
+        match asked {
+            Some(id) => {
+                self.agent_asks.insert((s, id), (reply, symbols));
+            }
+            None => {
+                let _ = reply.send(None);
+            }
+        }
+    }
+
+    /// Gives the agent the answer of a server: None if it failed.
+    fn lsp_agent_answered(&mut self, s: usize, id: i64, answer: Option<Value>) {
+        use vyron_agent::lookup::Place;
+        let Some((reply, symbols)) = self.agent_asks.remove(&(s, id)) else {
+            return;
+        };
+        let places = answer.map(|v| {
+            if symbols {
+                proto::project_symbols(&v)
+                    .into_iter()
+                    .map(|p| Place {
+                        name: p.name,
+                        kind: p.kind,
+                        path: p.path,
+                        line: p.at.line,
+                        character: p.at.character,
+                    })
+                    .collect()
+            } else {
+                proto::locations(&v)
+                    .into_iter()
+                    .map(|l| Place {
+                        name: String::new(),
+                        kind: 0,
+                        path: l.path,
+                        line: l.range.start.line,
+                        character: l.range.start.character,
+                    })
+                    .collect()
+            }
+        });
+        let _ = reply.send(places);
     }
 
     /// Asks for completion at the caret.

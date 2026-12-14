@@ -245,6 +245,8 @@ pub enum Pending {
         /// What was typed.
         query: String,
     },
+    /// A question of the agent: its answer goes back to it.
+    Agent,
     /// The places that use a symbol.
     References {
         /// The name of the symbol.
