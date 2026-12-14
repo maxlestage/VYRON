@@ -4336,6 +4336,10 @@ pub struct Strings {
     pub db_none_found: &'static str,
     /// Database Studio: the databases found.
     pub db_found: &'static str,
+    /// Database Studio is looking for the project's databases: files looked at.
+    pub db_looking: &'static str,
+    /// The search for databases stopped at its limit: files looked at.
+    pub db_cut: &'static str,
     /// Database Studio: hint of the table filter.
     pub db_find_table: &'static str,
     /// Database Studio: the database has no table.
@@ -8478,6 +8482,8 @@ Alt+Maj+glisser : sélection en colonne
     db_intro: "Ouvrez un fichier SQLite ou un serveur PostgreSQL, MySQL ou MariaDB : tables et vues, lignes modifiables par page, structure (clés, index), éditeur SQL avec historique, plan d'exécution expliqué, schéma des relations, comparaison avec une autre base et migration écrite, audit des données personnelles et des failles, et l'IA qui écrit le SQL à partir d'une phrase. La lecture seule est cochée par défaut.",
     db_none_found: "Aucune base trouvée dans le projet : saisissez un fichier ou une adresse ci-dessus.",
     db_found: "Bases trouvées dans le projet",
+    db_looking: "Recherche des bases du projet… {} fichiers examinés",
+    db_cut: "Recherche arrêtée après {} fichiers : saisissez ci-dessus le chemin d'une autre base.",
     db_find_table: "Filtrer les tables",
     db_no_tables: "Aucune table.",
     db_data: "Données",
@@ -11853,6 +11859,8 @@ Escape: back to one caret",
     db_intro: "Open a SQLite file or a PostgreSQL, MySQL or MariaDB server: tables and views, rows edited a page at a time, structure (keys, indexes), a SQL editor with history, the plan of a query explained, the relations drawn, a comparison with another database and its migration written, an audit of personal data and weaknesses, and AI writing the SQL from a sentence. Read only is ticked to start with.",
     db_none_found: "No database found in the project: type a file or an address above.",
     db_found: "Databases found in the project",
+    db_looking: "Looking for the project's databases… {} files looked at",
+    db_cut: "Search stopped after {} files: type the path of another database above.",
     db_find_table: "Filter the tables",
     db_no_tables: "No table.",
     db_data: "Data",
@@ -15228,6 +15236,8 @@ Esc: volver a un solo cursor",
     db_intro: "Abre un archivo SQLite o un servidor PostgreSQL, MySQL o MariaDB: tablas y vistas, filas editables por página, estructura (claves, índices), editor SQL con historial, plan de ejecución explicado, relaciones dibujadas, comparación con otra base y su migración escrita, auditoría de datos personales y fallos, y la IA que escribe el SQL a partir de una frase. Solo lectura está marcada al empezar.",
     db_none_found: "No se encontró ninguna base en el proyecto: escribe un archivo o una dirección arriba.",
     db_found: "Bases encontradas en el proyecto",
+    db_looking: "Buscando las bases del proyecto… {} archivos revisados",
+    db_cut: "Búsqueda detenida tras {} archivos: escribe arriba la ruta de otra base.",
     db_find_table: "Filtrar las tablas",
     db_no_tables: "Ninguna tabla.",
     db_data: "Datos",

@@ -5495,6 +5495,68 @@ fn database_answers(h: &mut Harness<'static, Workbench>) {
     h.run_steps(4);
 }
 
+/// Waits for Database Studio to have looked for the project's databases.
+fn databases_found(h: &mut Harness<'static, Workbench>) {
+    let start = std::time::Instant::now();
+    h.step();
+    while h.state().database.finding.is_some()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    h.run_steps(4);
+}
+
+#[test]
+fn database_studio_looks_for_the_databases_without_waiting() {
+    use vyron_db::{Conn, Source};
+    let dir = temp("database-finding");
+    for d in ["data", "out/cache", "src"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    for f in ["data/app.db", "out/cache/old.db"] {
+        let mut c = Conn::open(&Source::Sqlite(dir.join(f)), false).unwrap();
+        assert_eq!(
+            c.run("CREATE TABLE notes (id INTEGER PRIMARY KEY);", 10).1,
+            None
+        );
+    }
+    // The databases themselves are often ignored: they are still found.
+    std::fs::write(dir.join(".gitignore"), "out/\n*.db\n").unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+    std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // The window opens at once; the search runs on its own thread.
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    assert!(h.state().database.open);
+    assert!(h.state().database.finding.is_some());
+    databases_found(&mut h);
+    // The folder Git ignores is left out, not the one whose files it ignores.
+    let found: Vec<String> = h
+        .state()
+        .database
+        .found
+        .iter()
+        .map(|(_, from)| from.to_string_lossy().replace('\\', "/"))
+        .collect();
+    assert_eq!(found, ["data/app.db"]);
+    assert_eq!(h.state().database.cut, None);
+    assert!(h.state().database.address.ends_with("app.db"), "proposed");
+    h.get_by_label("Databases found in the project");
+    // Another folder: the search starts again, the older one stops.
+    h.state_mut().database.root = None;
+    h.state_mut().run(CommandId::ShowDatabaseStudio);
+    databases_found(&mut h);
+    assert_eq!(h.state().database.found.len(), 1);
+}
+
 #[test]
 fn database_studio_compares_two_schemas_and_audits_the_data() {
     use vyron_db::{Conn, Source};
@@ -5527,7 +5589,7 @@ fn database_studio_compares_two_schemas_and_audits_the_data() {
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
     h.state_mut().run(CommandId::ShowDatabaseStudio);
-    h.run_steps(4);
+    databases_found(&mut h);
     assert_eq!(h.state().database.found.len(), 2);
     h.get_by_role_and_label(Role::Button, "app.db").click();
     database_answers(&mut h);
@@ -5636,7 +5698,7 @@ fn database_studio_reads_changes_and_guards_a_database() {
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
     h.state_mut().run(CommandId::ShowDatabaseStudio);
-    h.run_steps(4);
+    databases_found(&mut h);
     // The file of the project is found and proposed.
     assert_eq!(h.state().database.found.len(), 1);
     h.get_by_label("Databases found in the project");

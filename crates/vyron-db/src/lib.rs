@@ -9,6 +9,7 @@ pub mod diff;
 pub mod tls;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 /// A value of a cell.
@@ -1273,30 +1274,72 @@ pub fn index_columns(def: &str) -> Vec<String> {
         .collect()
 }
 
+/// The most files looked at when looking for the databases of a project.
+pub const MAX_LOOKED: usize = 20_000;
+
+/// A search for the databases of a project, seen from another thread.
+#[derive(Debug, Default)]
+pub struct Search {
+    /// The files looked at so far.
+    pub looked: AtomicUsize,
+    /// Set to stop the search.
+    pub cancel: AtomicBool,
+}
+
+/// What a search for databases found.
+#[derive(Debug, Default)]
+pub struct Found {
+    /// The databases, and the file each was found in, relative to the root.
+    pub databases: Vec<(Source, PathBuf)>,
+    /// Whether the search stopped at the limit before the end.
+    pub cut: bool,
+}
+
 /// The databases of a project: its SQLite files and the PostgreSQL
 /// addresses of its `.env` files.
 pub fn find(root: &Path) -> Vec<(Source, PathBuf)> {
-    let mut out = Vec::new();
-    let mut todo = vec![(root.to_path_buf(), 0)];
-    while let Some((dir, depth)) = todo.pop() {
+    find_in(root, &[], &Search::default(), MAX_LOOKED).databases
+}
+
+/// The databases of a project, the folders nearest the root first, without
+/// the folders of `skip` (those Git ignores), looking at `limit` files at
+/// most. `search` tells how far it is, and stops it.
+pub fn find_in(root: &Path, skip: &[PathBuf], search: &Search, limit: usize) -> Found {
+    let mut found = Found::default();
+    let out = &mut found.databases;
+    let mut todo = std::collections::VecDeque::from([(root.to_path_buf(), 0)]);
+    let mut looked = 0;
+    while let Some((dir, depth)) = todo.pop_front() {
+        if search.cancel.load(Ordering::Relaxed) {
+            break;
+        }
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
-        for e in entries.flatten() {
+        let mut entries: Vec<_> = entries.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
             let name = e.file_name().to_string_lossy().into_owned();
             let path = e.path();
             let Ok(kind) = e.file_type() else { continue };
             if kind.is_dir() {
-                let skip = name.starts_with('.')
+                let skipped = name.starts_with('.')
                     || matches!(
                         name.as_str(),
                         "node_modules" | "target" | "dist" | "build" | "vendor" | "venv"
-                    );
-                if !skip && depth < 4 {
-                    todo.push((path, depth + 1));
+                    )
+                    || skip.contains(&path);
+                if !skipped && depth < 4 {
+                    todo.push_back((path, depth + 1));
                 }
                 continue;
             }
+            if looked >= limit {
+                found.cut = true;
+                break;
+            }
+            looked += 1;
+            search.looked.store(looked, Ordering::Relaxed);
             let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
             if name == ".env" || name.starts_with(".env.") {
                 if let Ok(text) = std::fs::read_to_string(&path) {
@@ -1310,9 +1353,12 @@ pub fn find(root: &Path) -> Vec<(Source, PathBuf)> {
                 out.push((Source::Sqlite(path), rel));
             }
         }
+        if found.cut {
+            break;
+        }
     }
-    out.sort_by(|a, b| a.1.cmp(&b.1));
-    out
+    found.databases.sort_by(|a, b| a.1.cmp(&b.1));
+    found
 }
 
 /// The PostgreSQL addresses written in a `.env` file.
@@ -1807,6 +1853,51 @@ mod tests {
                 .iter()
                 .any(|(s, f)| s.engine() == Engine::Postgres && f == Path::new(".env"))
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_search_leaves_out_what_it_is_told_and_stops_at_its_limit() {
+        let dir = std::env::temp_dir().join(format!("vyron-db-find-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["a/b/c", "ignored", "src"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        let db = |p: &str| {
+            let mut c = Conn::open(&Source::Sqlite(dir.join(p)), false).unwrap();
+            assert_eq!(c.run("CREATE TABLE t (id INTEGER);", 10).1, None);
+        };
+        db("top.db");
+        db("a/b/c/deep.db");
+        db("ignored/old.db");
+        for i in 0..30 {
+            std::fs::write(dir.join(format!("src/f{i:02}.rs")), "fn f() {}\n").unwrap();
+        }
+        let names = |found: &Found| -> Vec<String> {
+            found
+                .databases
+                .iter()
+                .map(|(_, f)| f.to_string_lossy().replace('\\', "/"))
+                .collect()
+        };
+        // Everything, but the folder left out.
+        let search = Search::default();
+        let all = find_in(&dir, &[dir.join("ignored")], &search, MAX_LOOKED);
+        assert_eq!(names(&all), ["a/b/c/deep.db", "top.db"]);
+        assert!(!all.cut);
+        assert_eq!(search.looked.load(Ordering::Relaxed), 32);
+        // At the limit: what is near the root is looked at first.
+        let search = Search::default();
+        let few = find_in(&dir, &[dir.join("ignored")], &search, 3);
+        assert_eq!(names(&few), ["top.db"]);
+        assert!(few.cut);
+        assert_eq!(search.looked.load(Ordering::Relaxed), 3);
+        // Stopped: nothing more is looked at.
+        let search = Search::default();
+        search.cancel.store(true, Ordering::Relaxed);
+        let none = find_in(&dir, &[], &search, MAX_LOOKED);
+        assert!(none.databases.is_empty());
+        assert_eq!(search.looked.load(Ordering::Relaxed), 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

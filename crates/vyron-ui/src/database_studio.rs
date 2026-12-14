@@ -12,11 +12,14 @@ use egui::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_db::{Conn, Engine, Risk, Rows, Source, Step, Table, Value};
+use vyron_filesystem::project::Job as Thread;
 
 /// How many rows a page of a table has.
 pub const PAGE: usize = 200;
@@ -83,6 +86,26 @@ struct Worker {
     replies: Receiver<Reply>,
 }
 
+/// The search for the databases of the project, on a thread of its own:
+/// it stops when this is dropped.
+pub struct Finding {
+    thread: Thread<vyron_db::Found>,
+    search: Arc<vyron_db::Search>,
+}
+
+impl Finding {
+    /// The files looked at so far.
+    pub fn looked(&self) -> usize {
+        self.search.looked.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Finding {
+    fn drop(&mut self) {
+        self.search.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
 /// The Database Studio window.
 pub struct DatabaseStudioState {
     /// Whether it is open.
@@ -91,6 +114,10 @@ pub struct DatabaseStudioState {
     pub root: Option<PathBuf>,
     /// The databases found in the project, and the file each was found in.
     pub found: Vec<(Source, PathBuf)>,
+    /// The search for them, while it runs.
+    pub finding: Option<Finding>,
+    /// The files looked at, when the search stopped at its limit.
+    pub cut: Option<usize>,
     /// A file or an address typed.
     pub address: String,
     /// Whether nothing may be changed.
@@ -152,6 +179,8 @@ impl Default for DatabaseStudioState {
             open: false,
             root: None,
             found: Vec::new(),
+            finding: None,
+            cut: None,
             address: String::new(),
             read_only: true,
             source: None,
@@ -276,22 +305,56 @@ impl DatabaseStudioState {
     }
 }
 
+impl DatabaseStudioState {
+    /// Takes what the search for databases found, once it is over; the
+    /// first one is proposed.
+    pub fn take_found(&mut self) {
+        if let Some(finding) = &self.finding
+            && let Some(found) = finding.thread.answer()
+        {
+            self.cut = found.cut.then(|| finding.looked());
+            self.found = found.databases;
+            self.finding = None;
+        }
+        if self.finding.is_none()
+            && self.source.is_none()
+            && self.address.is_empty()
+            && let Some((first, _)) = self.found.first()
+        {
+            self.address = first.text();
+        }
+    }
+}
+
 impl Workbench {
     /// Opens Database Studio and looks for the project's databases.
     pub(crate) fn show_database_studio(&mut self) {
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let wake = self.waker();
         let state = &mut self.database;
         if root != state.root {
-            state.found = root.as_deref().map(vyron_db::find).unwrap_or_default();
+            // Looked for on a thread: a big project never makes the
+            // interface wait. Folders Git ignores are left out.
+            state.found.clear();
+            state.cut = None;
+            state.finding = root.clone().map(|root| {
+                let search = Arc::new(vyron_db::Search::default());
+                let seen = search.clone();
+                let thread = Thread::start(
+                    move |_| {
+                        let skip = vyron_git::Repo::discover(&root)
+                            .map(|r| r.ignored_folders(&root))
+                            .unwrap_or_default();
+                        vyron_db::find_in(&root, &skip, &seen, vyron_db::MAX_LOOKED)
+                    },
+                    wake,
+                );
+                Finding { thread, search }
+            });
             state.root = root;
         }
         state.open = true;
-        if state.source.is_none()
-            && state.address.is_empty()
-            && let Some((first, _)) = state.found.first()
-        {
-            state.address = first.text();
-        }
+        state.take_found();
     }
 
     /// Opens a database: a file of the project or a server.
@@ -557,6 +620,11 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         return;
     }
     let mut asked = Asked::default();
+    wb.database.take_found();
+    if wb.database.finding.is_some() {
+        // The number of files looked at moves.
+        ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    }
     // Mod+Enter runs the SQL, from anywhere in the window.
     if wb.database.tab == Tab::Sql
         && wb.database.worker.is_some()
@@ -730,8 +798,23 @@ fn found(
             .color(colors.text_muted),
     );
     ui.add_space(8.0);
+    if let Some(finding) = &state.finding {
+        ui.horizontal(|ui| {
+            ui.spinner();
+            ui.label(
+                RichText::new(fill(t.db_looking, &[&finding.looked()])).color(colors.text_muted),
+            );
+        });
+        return;
+    }
+    if let Some(looked) = state.cut {
+        ui.label(RichText::new(fill(t.db_cut, &[&looked])).color(colors.warning));
+        ui.add_space(4.0);
+    }
     if state.found.is_empty() {
-        ui.label(RichText::new(t.db_none_found).color(colors.text_muted));
+        if state.cut.is_none() {
+            ui.label(RichText::new(t.db_none_found).color(colors.text_muted));
+        }
         return;
     }
     ui.label(RichText::new(t.db_found).strong());
@@ -1690,6 +1773,57 @@ fn relations_tab(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_databases_come_when_the_search_is_over() {
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let search = Arc::new(vyron_db::Search::default());
+        let seen = search.clone();
+        let thread = Thread::start(
+            move |_| {
+                seen.looked.store(12, Ordering::Relaxed);
+                let _ = wait.recv();
+                vyron_db::Found {
+                    databases: vec![(
+                        Source::Sqlite(PathBuf::from("/p/app.db")),
+                        PathBuf::from("app.db"),
+                    )],
+                    cut: true,
+                }
+            },
+            || {},
+        );
+        let mut state = DatabaseStudioState {
+            finding: Some(Finding {
+                thread,
+                search: search.clone(),
+            }),
+            ..Default::default()
+        };
+        // While it runs: nothing found yet, nothing proposed.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        state.take_found();
+        assert!(state.found.is_empty());
+        assert_eq!(state.finding.as_ref().map(Finding::looked), Some(12));
+        assert!(state.address.is_empty());
+        // Over: what it found, the first proposed, and the limit said.
+        go.send(()).unwrap();
+        let start = std::time::Instant::now();
+        while state.finding.is_some() && start.elapsed().as_secs() < 10 {
+            state.take_found();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(state.found.len(), 1);
+        assert_eq!(state.cut, Some(12));
+        assert_eq!(state.address, "/p/app.db");
+        // A search nobody waits for any more is stopped.
+        let search = Arc::new(vyron_db::Search::default());
+        drop(Finding {
+            thread: Thread::start(|_| vyron_db::Found::default(), || {}),
+            search: search.clone(),
+        });
+        assert!(search.cancel.load(Ordering::Relaxed));
+    }
 
     #[test]
     fn writes_the_changes_waiting() {

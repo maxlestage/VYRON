@@ -519,6 +519,48 @@ impl Repo {
         map
     }
 
+    /// The folders under `dir` that Git ignores as folders (`out/`,
+    /// `node_modules/` in `.gitignore`…), whole, as `dir` joined with their
+    /// path; not the folders inside them, nor a folder whose files are each
+    /// ignored (`*.db`): what is in it may still be wanted.
+    pub fn ignored_folders(&self, dir: &Path) -> Vec<PathBuf> {
+        // Run from `dir`: Git gives the paths from there.
+        let mut c = git(dir);
+        c.args([
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ]);
+        let Ok(out) = run(c) else {
+            return Vec::new();
+        };
+        let listed = String::from_utf8_lossy(&out.stdout).into_owned();
+        let folders: Vec<&str> = listed
+            .split('\0')
+            // `./` when `dir` itself is ignored: it is still looked in.
+            .filter(|p| p.ends_with('/') && *p != "./")
+            .collect();
+        if folders.is_empty() {
+            return Vec::new();
+        }
+        // Git lists a folder whose files are all ignored too: keep only
+        // those a rule ignores as a folder.
+        let mut c = git(dir);
+        c.args(["check-ignore", "--stdin", "-z"]);
+        let Ok(out) = run_with_input(c, folders.join("\0").as_bytes()) else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&out.stdout)
+            .split('\0')
+            .filter_map(|p| p.strip_suffix('/'))
+            .filter(|p| !p.is_empty())
+            .map(|p| dir.join(p))
+            .collect()
+    }
+
     /// Whether Git ignores `path` (by `.gitignore` or the like).
     pub fn is_ignored(&self, path: &Path) -> bool {
         let rel = self.relative(path).unwrap_or_else(|| path.to_path_buf());
@@ -1144,6 +1186,37 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         assert_eq!(get("notes.txt").change(), Some(Change::Untracked));
         assert_eq!(s.staged().count(), 2);
         assert_eq!(s.unstaged().count(), 3);
+    }
+
+    #[test]
+    fn lists_the_folders_git_ignores_whole() {
+        if !available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-git-ignored-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for d in ["out/deep/er", "src", "logs"] {
+            std::fs::create_dir_all(dir.join(d)).unwrap();
+        }
+        init(&dir).unwrap();
+        std::fs::write(dir.join(".gitignore"), "out/\n*.log\n").unwrap();
+        std::fs::write(dir.join("out/deep/er/x.js"), "x").unwrap();
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}").unwrap();
+        std::fs::write(dir.join("logs/a.log"), "a").unwrap();
+        let repo = Repo::discover(&dir).unwrap();
+        // The folder, not what is inside; `logs/` holds only ignored files,
+        // but no rule ignores the folder itself: it is not given.
+        assert_eq!(repo.ignored_folders(&dir), [dir.join("out")]);
+        // From a folder inside: only what is under it, from there.
+        assert_eq!(
+            repo.ignored_folders(&dir.join("out")),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            repo.ignored_folders(&dir.join("src")),
+            Vec::<PathBuf>::new()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
