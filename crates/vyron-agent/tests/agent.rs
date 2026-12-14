@@ -270,3 +270,81 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
     assert!(root.join("src/old.rs").exists());
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[cfg(unix)]
+#[test]
+fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
+    use vyron_insight::test_radar::{History, Outcome as Ended, Run as TestRun, TestResult};
+    let root = project("proof");
+    // The tests of the project: `add` passes once the code adds.
+    std::fs::write(
+        root.join("check.sh"),
+        "if grep -q 'a + b' src/lib.rs; then echo 'test tests::add ... ok'; else echo 'test tests::add ... FAILED'; fi\necho 'test tests::zero ... ok'\n",
+    )
+    .unwrap();
+    let (endpoint, server) = model(vec![
+        "I see it fail first.\n```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```",
+        "It subtracts: I fix it.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```",
+        "And now.\n```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Before: add failed. After: it passes.\"}\n```",
+    ]);
+    // Test Radar saw `zero` pass and fail on the same code.
+    let kept = std::env::temp_dir().join(format!("vyron-agent-radar-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&kept);
+    let history = History::of(&kept, &root);
+    let earlier = |outcome| TestRun {
+        command: "sh check.sh".into(),
+        state: Some("same".into()),
+        results: vec![TestResult {
+            suite: String::new(),
+            name: "tests::zero".into(),
+            outcome,
+            ms: Some(3),
+            message: String::new(),
+        }],
+        ..TestRun::default()
+    };
+    let past = vec![earlier(Ended::Passed), earlier(Ended::Failed)];
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    let mut asked = task(&endpoint, &root, "add is wrong");
+    asked.sources.runs = past;
+    asked.sources.history = Some(history.clone());
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        if matches!(u, Update::Approve(_)) {
+            answer.send(Approval::Once).unwrap();
+        }
+        updates.push(u);
+    });
+    let seen = server.join().unwrap();
+
+    // The model is asked to prove its fix.
+    assert!(seen[0].contains("run_tests before you change anything"));
+    // Before: add fails, and Test Radar warns about zero.
+    assert!(updates.contains(&Update::Act(Act::Test("sh check.sh".into()))));
+    assert!(seen[1].contains("1 passed, 1 failed"), "{}", seen[1]);
+    assert!(seen[1].contains("Unstable in Test Radar"), "{}", seen[1]);
+    assert!(seen[1].contains("tests::zero"), "{}", seen[1]);
+    // After: compared with before.
+    assert!(seen[3].contains("2 passed, 0 failed"), "{}", seen[3]);
+    assert!(
+        seen[3].contains(
+            "Before (your first run of these tests in this task): 1 failed. Now: 0 failed."
+        ),
+        "{}",
+        seen[3]
+    );
+    assert!(seen[3].contains("Fixed: tests::add."), "{}", seen[3]);
+    // The panel has both runs; Test Radar keeps them.
+    let tested: Vec<usize> = updates
+        .iter()
+        .filter_map(|u| match u {
+            Update::Tested(r) => Some(r.count(Ended::Failed)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tested, [1, 0]);
+    assert_eq!(history.read().len(), 2);
+    let _ = std::fs::remove_dir_all(kept);
+    let _ = std::fs::remove_dir_all(root);
+}

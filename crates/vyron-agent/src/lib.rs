@@ -9,6 +9,7 @@
 //! the free ones included: no provider has to know about tools.
 
 pub mod lookup;
+pub mod proof;
 pub mod protocol;
 pub mod review;
 pub mod semantic;
@@ -105,6 +106,8 @@ pub enum Act {
     Delete(String),
     /// Runs a command.
     Run(String),
+    /// Runs the tests: the command.
+    Test(String),
 }
 
 /// The answer of the person to a command.
@@ -148,6 +151,8 @@ pub enum Update {
     Approve(String),
     /// A file changed on the disk.
     Changed(PathBuf),
+    /// The tests ran: what came of them.
+    Tested(Box<vyron_insight::test_radar::Run>),
     /// Tokens sent and received by a step.
     Usage(u64, u64),
     /// The end, with the files changed.
@@ -196,14 +201,14 @@ Rules:
             String::new()
         } else {
             format!(
-                "- {{\"tool\":\"run\",\"command\":\"cargo test\"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).\n",
+                "- {{\"tool\":\"run_tests\",\"path\":\"src/cart.rs\"}}: runs the tests about a file (all of them without path) with the runner of the project, once the person allows it; with \"command\" instead, the command the project runs its tests with, when it has its own. Says what passed and failed, what changed since your first run of the same tests, and what Test Radar knows of them: unstable, slow.\n- {{\"tool\":\"run\",\"command\":\"cargo test\"}}: runs a command with {shell} at the root, on {os}, for {limit} s at most, once the person allows it. To build, test, format, check. Never something that waits for input or never ends (a server, a watcher).\n",
                 limit = COMMAND_LIMIT.as_secs()
             )
         },
         after = if review {
             "- The person reviews your changes before they are written: they are proposed, not on the disk yet. read_file shows them; search, symbols and the tools of the project see the files as they are on the disk. No command runs: finish once the changes are proposed.\n"
         } else {
-            "- After changes, build or test with run when the project has a way to, and fix what fails.\n"
+            "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
         },
     )
 }
@@ -523,17 +528,7 @@ fn act(
             if ws.reviewing() {
                 return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
             }
-            if !*always {
-                send(Update::Approve(command.clone()));
-                match approval(answers, cancel) {
-                    Some(Approval::Once) => {}
-                    Some(Approval::Always) => *always = true,
-                    Some(Approval::Refused) => {
-                        return Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into());
-                    }
-                    None => return Err("Stopped.".into()),
-                }
-            }
+            allowed(&command, answers, cancel, always, send)?;
             let out = ws.run(&command, COMMAND_LIMIT, cancel);
             // The command may have changed any file.
             ws.forget_symbols();
@@ -543,7 +538,47 @@ fn act(
                 Err(out)
             }
         }
+        "run_tests" => {
+            let command = match call.text("command").map(str::trim) {
+                Some(c) if !c.is_empty() => c.to_owned(),
+                _ => ws.test_command(&path)?,
+            };
+            send(Update::Act(Act::Test(command.clone())));
+            if ws.reviewing() {
+                return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
+            }
+            allowed(&command, answers, cancel, always, send)?;
+            let (run, text) = ws.run_tests(&command, cancel);
+            ws.forget_symbols();
+            let passed = !run.results.is_empty()
+                && run.count(vyron_insight::test_radar::Outcome::Failed) == 0;
+            send(Update::Tested(Box::new(run)));
+            if passed { Ok(text) } else { Err(text) }
+        }
         other => Err(format!("{other} is not a tool")),
+    }
+}
+
+/// Asks the person whether a command runs, unless they allowed them all.
+fn allowed(
+    command: &str,
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    always: &mut bool,
+    send: &mut impl FnMut(Update),
+) -> Result<(), String> {
+    if *always {
+        return Ok(());
+    }
+    send(Update::Approve(command.to_owned()));
+    match approval(answers, cancel) {
+        Some(Approval::Once) => Ok(()),
+        Some(Approval::Always) => {
+            *always = true;
+            Ok(())
+        }
+        Some(Approval::Refused) => Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into()),
+        None => Err("Stopped.".into()),
     }
 }
 

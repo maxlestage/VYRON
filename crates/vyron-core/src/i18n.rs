@@ -5831,6 +5831,20 @@ pub struct Strings {
     pub agent_piece: &'static str,
     /// A change refused: nothing written.
     pub agent_refused: &'static str,
+    /// The tests run, with their command.
+    pub agent_test: &'static str,
+    /// The proof of the work by the tests.
+    pub agent_proof: &'static str,
+    /// The failures before and after, of how many tests.
+    pub agent_proof_before_after: &'static str,
+    /// One run of the tests: passed, failing.
+    pub agent_proof_once: &'static str,
+    /// A test that failed and passes now.
+    pub agent_proof_fixed: &'static str,
+    /// A test that fails still.
+    pub agent_proof_still: &'static str,
+    /// A test that fails since the changes.
+    pub agent_proof_broke: &'static str,
     /// Undoes the change of a file.
     pub agent_revert: &'static str,
     /// A change undone.

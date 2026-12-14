@@ -112,6 +112,17 @@ const NAMES: &[(&str, &[&str])] = &[
     ),
     ("delete_file", &["delete", "remove", "rm", "remove_file"]),
     (
+        "run_tests",
+        &[
+            "test",
+            "tests_run",
+            "run_test",
+            "test_file",
+            "prove",
+            "check_tests",
+        ],
+    ),
+    (
         "run",
         &[
             "run_command",
@@ -306,7 +317,7 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
                 &["new_text", "new_string", "replace", "replacement", "to"],
             ),
         ],
-        "run" => &[("command", &["cmd", "script"])],
+        "run" | "run_tests" => &[("command", &["cmd", "script"])],
         "search" => &[("query", &["pattern", "text", "q", "regex_pattern"])],
         "symbols" => &[("query", &["name", "symbol", "pattern", "q", "text"])],
         "semantic_search" => &[("query", &["question", "text", "q", "search"])],

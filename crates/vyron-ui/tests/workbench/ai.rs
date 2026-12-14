@@ -591,6 +591,59 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[cfg(unix)]
+#[test]
+fn the_agent_shows_the_proof_of_its_fix_before_and_after() {
+    let dir = temp("agent-proof");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/lib.rs"),
+        "pub fn add(a: i32, b: i32) -> i32 {\n    a - b\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("check.sh"),
+        "if grep -q 'a + b' src/lib.rs; then echo 'test tests::add ... ok'; else echo 'test tests::add ... FAILED'; fi\necho 'test tests::zero ... ok'\n",
+    )
+    .unwrap();
+    let endpoint = script_server(vec![
+        "I see it fail.\n```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```",
+        "It subtracts.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"a - b\",\"new\":\"a + b\"}\n```",
+        "Now.\n```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Fixed add, proved by its test.\"}\n```",
+    ]);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("add is wrong".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "The agent wants to run this command");
+    h.get_by_label("sh check.sh");
+    h.get(egui_kittest::kittest::by().label_contains("Always, for this task"))
+        .click();
+    wait_for(&mut h, "proved by its test");
+    // The proof: what failed before passes after.
+    wait_for(&mut h, "Proof by the tests");
+    h.get_by_label("Before: 1 failing of 2  →  After: 0 failing of 2");
+    h.get_by_label("tests::add · fixed");
+    // Both runs are among the steps.
+    assert_eq!(
+        h.query_all(egui_kittest::kittest::by().label_contains("Runs the tests: sh check.sh"))
+            .count(),
+        2
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
     let dir = temp("agent-review");

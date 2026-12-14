@@ -103,6 +103,7 @@ impl Workbench {
             files: Vec::new(),
             root: root.clone(),
             lookups: Some(asks),
+            tests: Vec::new(),
         }));
         self.assistant.turns.push(turn);
         let task_root = root;
@@ -199,6 +200,7 @@ impl Workbench {
                 }
                 Update::Approve(command) => run.pending = Some(command),
                 Update::Changed(path) => changed.push(path),
+                Update::Tested(tests) => run.tests.push(*tests),
                 Update::Usage(i, o) => {
                     let (a, b, _) = turn.usage.unwrap_or_default();
                     turn.usage = Some((a + i, b + o, false));

@@ -113,6 +113,9 @@ pub struct Workspace {
     /// The files whose entries of the memory were told, with their first
     /// reading.
     told: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// The first run of each command of the tests, to compare the others
+    /// with.
+    tested: BTreeMap<String, vyron_insight::test_radar::Run>,
 }
 
 impl Workspace {
@@ -135,6 +138,7 @@ impl Workspace {
             staged: None,
             memory: None,
             told: Default::default(),
+            tested: BTreeMap::new(),
         }
     }
 
@@ -142,6 +146,46 @@ impl Workspace {
     /// file come with its first reading.
     pub fn set_memory(&mut self, memory: vyron_insight::memory::Memory) {
         self.memory = Some(memory);
+    }
+
+    /// The command that runs the tests about a file, or every test when
+    /// `path` is empty.
+    pub fn test_command(&self, path: &str) -> Result<String, String> {
+        let rel = if path.trim().is_empty() || path.trim() == "." {
+            None
+        } else {
+            let (full, rel) = self.resolve(path)?;
+            if !full.exists() {
+                return Err(format!("{rel} does not exist"));
+            }
+            Some(rel)
+        };
+        crate::proof::command(&self.root, rel.as_deref()).ok_or_else(|| {
+            "No way to run the tests was found in this project (Cargo, pytest, Go, Jest, Vitest): use run with the command it uses.".to_owned()
+        })
+    }
+
+    /// Runs the tests: the run, and what the model is told of it, compared
+    /// with the first run of the same command and with what Test Radar
+    /// knows. The run joins the history of Test Radar.
+    pub fn run_tests(
+        &mut self,
+        command: &str,
+        cancel: &AtomicBool,
+    ) -> (vyron_insight::test_radar::Run, String) {
+        let (run, late) = crate::proof::run(&self.root, command, cancel, crate::proof::LIMIT);
+        let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
+        if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
+            if let Some(h) = &self.sources.history {
+                // Test Radar loses one run: the work goes on without it.
+                let _ = h.add(&run);
+            }
+            self.sources.runs.push(run.clone());
+            self.tested
+                .entry(command.to_owned())
+                .or_insert_with(|| run.clone());
+        }
+        (run, text)
     }
 
     /// The changes wait for the person: nothing is written before they
@@ -1796,6 +1840,7 @@ mod tests {
         ws.set_sources(vyron_insight::brief::Sources {
             runs: vec![run],
             findings: None,
+            history: None,
         });
         let found = ws
             .project_fact(Fact::Tests, "src/main.rs", &cancel)

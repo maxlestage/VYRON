@@ -475,6 +475,8 @@ pub struct Sources {
     pub runs: Vec<Run>,
     /// What the Dependency Guardian found, when it ran.
     pub findings: Option<Findings>,
+    /// Where Test Radar keeps its runs: those of the agent go there too.
+    pub history: Option<crate::test_radar::History>,
 }
 
 /// Runs the tool of a fact on the project at `root` and sums it up, about

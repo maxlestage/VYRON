@@ -9,6 +9,7 @@ use vyron_agent::review::{Piece, Written};
 use vyron_agent::{Act, Approval, Change, Outcome, Proposed, Update};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_insight::test_radar::{Outcome as TestOutcome, Run as TestRun};
 use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
@@ -120,6 +121,8 @@ pub struct Run {
     pub root: PathBuf,
     /// What it asks the language servers, waiting for them.
     pub lookups: Option<vyron_agent::lookup::Asks>,
+    /// The runs of the tests, in their order: the proof of the work.
+    pub tests: Vec<vyron_insight::test_radar::Run>,
 }
 
 /// The most characters of Project Memory told to the model.
@@ -267,6 +270,7 @@ pub fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
         Act::Write(p, false) => (icons::EDIT, fill(t.agent_write, &[p])),
         Act::Delete(p) => (icons::TRASH, fill(t.agent_delete, &[p])),
         Act::Run(c) => (icons::TERMINAL, fill(t.agent_run, &[c])),
+        Act::Test(c) => (icons::BEAKER, fill(t.agent_test, &[c])),
     }
 }
 
@@ -396,6 +400,126 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
     }
 }
 
+/// What the tests said, for each command: before and after the work.
+pub fn proof(ui: &mut Ui, tests: &[TestRun], t: &Strings, colors: &Palette) {
+    let mut commands: Vec<&str> = Vec::new();
+    for r in tests {
+        if !r.results.is_empty() && !commands.contains(&r.command.as_str()) {
+            commands.push(&r.command);
+        }
+    }
+    if commands.is_empty() {
+        return;
+    }
+    Frame::new()
+        .fill(colors.surface_alt)
+        .corner_radius(8.0)
+        .inner_margin(Margin::same(8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.label(
+                RichText::new(format!("{}  {}", icons::BEAKER, t.agent_proof))
+                    .strong()
+                    .size(12.5),
+            );
+            for command in commands {
+                let runs: Vec<&TestRun> = tests
+                    .iter()
+                    .filter(|r| r.command == command && !r.results.is_empty())
+                    .collect();
+                let (Some(first), Some(last)) = (runs.first(), runs.last()) else {
+                    continue;
+                };
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(command)
+                            .monospace()
+                            .size(11.0)
+                            .color(colors.text_muted),
+                    )
+                    .truncate(),
+                );
+                let failed = |r: &TestRun| r.count(TestOutcome::Failed);
+                let color = if failed(last) == 0 {
+                    colors.success
+                } else {
+                    colors.error
+                };
+                let text = if runs.len() > 1 {
+                    fill(
+                        t.agent_proof_before_after,
+                        &[
+                            &failed(first),
+                            &first.results.len(),
+                            &failed(last),
+                            &last.results.len(),
+                        ],
+                    )
+                } else {
+                    fill(
+                        t.agent_proof_once,
+                        &[&last.count(TestOutcome::Passed), &failed(last)],
+                    )
+                };
+                ui.label(RichText::new(text).color(color).size(12.5));
+                let mut lines: Vec<(&str, String, egui::Color32)> = Vec::new();
+                if runs.len() > 1 {
+                    let c = vyron_agent::proof::compare(first, last);
+                    for n in c.fixed {
+                        lines.push((
+                            icons::CHECK,
+                            format!("{n} · {}", t.agent_proof_fixed),
+                            colors.success,
+                        ));
+                    }
+                    for n in c.broke {
+                        lines.push((
+                            icons::ERROR,
+                            format!("{n} · {}", t.agent_proof_broke),
+                            colors.error,
+                        ));
+                    }
+                    for n in c.still {
+                        lines.push((
+                            icons::CLOSE,
+                            format!("{n} · {}", t.agent_proof_still),
+                            colors.warning,
+                        ));
+                    }
+                } else {
+                    for r in last
+                        .results
+                        .iter()
+                        .filter(|r| r.outcome == TestOutcome::Failed)
+                    {
+                        lines.push((icons::CLOSE, r.name.clone(), colors.error));
+                    }
+                }
+                let more = lines.len().saturating_sub(PROOF_LINES);
+                for (icon, text, color) in lines.into_iter().take(PROOF_LINES) {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        ui.label(RichText::new(icon).size(11.5).color(color));
+                        ui.add(
+                            egui::Label::new(RichText::new(text).size(11.5).color(colors.text))
+                                .truncate(),
+                        );
+                    });
+                }
+                if more > 0 {
+                    ui.label(
+                        RichText::new(format!("+{more}"))
+                            .size(11.5)
+                            .color(colors.text_muted),
+                    );
+                }
+            }
+        });
+}
+
+/// The most tests named in the proof, for each command.
+const PROOF_LINES: usize = 8;
+
 /// How a task ended, and the files it changed: to keep or undo.
 pub fn review(
     ui: &mut Ui,
@@ -421,6 +545,7 @@ pub fn review(
             );
         }
     }
+    proof(ui, &run.tests, t, colors);
     if run.files.is_empty() {
         return None;
     }

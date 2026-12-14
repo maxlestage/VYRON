@@ -122,17 +122,13 @@ impl Workbench {
     /// What the tools of the project read besides it: the runs of the
     /// tests kept by Test Radar, what the Dependency Guardian found.
     pub(crate) fn fact_sources(&self, root: &std::path::Path) -> vyron_insight::brief::Sources {
-        let runs = self
-            .paths
-            .as_ref()
-            .map(|p| {
-                vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
-                    .read()
-            })
-            .unwrap_or_default();
+        let history = self.paths.as_ref().map(|p| {
+            vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
+        });
         vyron_insight::brief::Sources {
-            runs,
+            runs: history.as_ref().map(|h| h.read()).unwrap_or_default(),
             findings: self.guardian.findings.clone(),
+            history,
         }
     }
 
