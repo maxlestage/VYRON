@@ -5577,7 +5577,9 @@ dependencies = [
 name = "vyron-editor-view"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "egui",
+ "jiff",
  "serde_json",
  "vyron-core",
  "vyron-editor",

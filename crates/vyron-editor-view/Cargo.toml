@@ -20,9 +20,10 @@ vyron-lsp.workspace = true
 vyron-git.workspace = true
 vyron-filesystem.workspace = true
 egui.workspace = true
-
-[dev-dependencies]
+arboard.workspace = true
+jiff.workspace = true
 serde_json.workspace = true
+
 
 [lints]
 workspace = true
