@@ -1008,6 +1008,16 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 }
                 crate::lsp::status_item(wb, ui, t, colors);
                 crate::live::status_item(wb, ui, t, colors);
+                if wb.settings.layout.frame_times
+                    && let Some(s) = wb.frames.last
+                {
+                    let ms = |v: f32| crate::ai::decimal(f64::from(v), 1, t);
+                    ui.label(small(
+                        fill(t.frame_times, &[&s.frames, &ms(s.p50), &ms(s.p95)]),
+                        colors.text_muted,
+                    ))
+                    .on_hover_text(t.frame_times_help);
+                }
                 if wb.macros.is_recording() {
                     let r = ui
                         .add(
@@ -1483,7 +1493,7 @@ enum TreeAction {
 fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     if wb.md_links.following() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             let text = fill(t.md_links_following, &[&wb.md_links.looked()]);
             ui.label(RichText::new(text).color(colors.text_muted));
         });
@@ -1493,7 +1503,7 @@ fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette)
     }
     for job in &wb.file_jobs {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             let name = |p: &Path| {
                 p.file_name()
                     .map(|n| n.to_string_lossy().into_owned())
@@ -6931,7 +6941,7 @@ fn settings_rows(
                     key.save = true;
                 }
                 if key.testing() {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.ai_key_testing).color(colors.text_muted));
                 } else {
                     match &key.result {
@@ -6997,6 +7007,14 @@ fn settings_rows(
         t.d_security_tools,
         "layout.security_tools",
         |ui| toggle(ui, &mut d.layout.security_tools, colors, t.l_security_tools),
+    );
+    rows.row(
+        ui,
+        C::Layout,
+        t.l_frame_times,
+        t.d_frame_times,
+        "layout.frame_times",
+        |ui| toggle(ui, &mut d.layout.frame_times, colors, t.l_frame_times),
     );
     // Shortcuts.
     for (i, command) in CommandId::ALL.into_iter().enumerate() {

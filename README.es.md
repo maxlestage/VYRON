@@ -449,6 +449,7 @@ Las *Preferencias* (`Ctrl+,`) tienen partes (apariencia, editor, archivos, explo
 
 - **Anidación de archivos** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` bajo `Cargo.toml`, `main.js` bajo `main.ts`, los README y licencias bajo `README.md`. Las reglas se editan en las preferencias (`explorer.file_nesting.patterns`).
 - **Carpetas compactas**: una carpeta que solo contiene una carpeta comparte su fila — `src / main / java` — y un clic las abre o las cierra todas; `explorer.compact_folders` lo desactiva.
+- **Tiempo de los fotogramas**: `layout.frame_times` muestra en la barra de estado los fotogramas dibujados en el último segundo y lo que tardaron (`61 img/s · p50 2,4 ms · p95 4,0 ms`), y lo escribe en el registro. `scripts/mesures.sh ruta/a/vyron` abre archivos de prueba (pequeño, 5 MB, 50 MB, minificado, una sola línea de 58 millones de caracteres, 50 000 archivos), escribe en cada uno y crea una tabla del procesador, la memoria y el tiempo de los fotogramas: las mismas medidas, para todos, con un comando (Linux, X11).
 
 En cada envío, la CI comprueba el formato, ejecuta Clippy y las pruebas (incluidas pruebas que manejan la ventana: clics, teclas, escritura) y compila VYRON para **Linux (x86_64 y ARM), Windows y macOS (Apple silicon e Intel)**. Los programas se adjuntan a la ejecución, en *Actions → CI → Artifacts*; la versión Linux necesita glibc 2.39 o más reciente (Ubuntu 24.04, Debian 13, Fedora 40 y posteriores).
 

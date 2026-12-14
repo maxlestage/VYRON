@@ -363,6 +363,10 @@ pub struct Workbench {
     /// When each tab was last shown, by its document: the tab used the
     /// longest ago closes first past the limit of tabs.
     tab_use: HashMap<u64, u64>,
+    /// The time of the frames, with `layout.frame_times`.
+    pub(crate) frames: crate::frames::FrameTimes,
+    /// The processor time of the frame before, as the window told it.
+    frame_cpu: Option<f32>,
     /// The clock of `tab_use`.
     use_clock: u64,
     /// The number of the last closing: the tabs closed together share it.
@@ -579,6 +583,8 @@ impl Workbench {
             close_queue: Default::default(),
             closed: Vec::new(),
             tab_use: HashMap::new(),
+            frames: crate::frames::FrameTimes::default(),
+            frame_cpu: None,
             use_clock: 0,
             close_group: 0,
             many_group: None,
@@ -3061,10 +3067,40 @@ impl Workbench {
 
     // ── The frame ───────────────────────────────────────────────────────
 
+    /// The processor time of the frame before, drawing included, as the
+    /// window tells it: counted with `layout.frame_times`.
+    pub fn frame_took(&mut self, seconds: Option<f32>) {
+        self.frame_cpu = seconds;
+    }
+
+    /// Counts the frame before (`layout.frame_times`), and writes each
+    /// second that had frames in the log.
+    fn count_frame(&mut self, ctx: &egui::Context) {
+        let Some(cpu) = self.frame_cpu.take() else {
+            return;
+        };
+        if !self.settings.layout.frame_times {
+            self.frames = crate::frames::FrameTimes::default();
+            return;
+        }
+        let now = ctx.input(|i| i.time);
+        if let Some(s) = self.frames.note(now, cpu) {
+            tracing::debug!(
+                target: "vyron::frames",
+                "frames {} p50 {:.1} ms p95 {:.1} ms max {:.1} ms",
+                s.frames,
+                s.p50,
+                s.p95,
+                s.max
+            );
+        }
+    }
+
     /// Draws the window, and handles what happened.
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         let _ = self.repaint.set(ctx.clone());
+        self.count_frame(&ctx);
         self.poll();
         self.nvim_poll();
         self.timeline_poll();

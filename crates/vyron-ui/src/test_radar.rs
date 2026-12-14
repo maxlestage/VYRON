@@ -308,7 +308,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if let Some(g) = &state.going {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     let (p, f, s, _) = &g.progress;
                     ui.label(
                         RichText::new(fill(t.tr_running, &[p, f, s])).color(if *f > 0 {

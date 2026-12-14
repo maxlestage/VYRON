@@ -331,7 +331,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 None => {
                     if state.reading() {
                         ui.horizontal(|ui| {
-                            ui.spinner();
+                            crate::spinner::spinner(ui);
                             ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                         });
                     } else if state.path.is_none() {
@@ -427,7 +427,7 @@ fn toolbar(
             .response
             .on_hover_text(t.dv_file);
         if state.reading() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
         let Some(Data::Table(table)) = &state.data else {
             return;

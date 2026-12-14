@@ -209,7 +209,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(4.0);
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -224,7 +224,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.horizontal(|ui| {
                 ui.checkbox(&mut state.reveal, t.ei_show_values);
                 if state.reading() {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 }
             });
             let avail = ui.available_size();

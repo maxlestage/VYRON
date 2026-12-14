@@ -497,7 +497,7 @@ fn run_line(
             }
         }
         if fetching {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
     });
 }

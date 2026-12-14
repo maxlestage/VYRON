@@ -266,7 +266,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if !state.read {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -451,7 +451,7 @@ fn toolbar(
         );
         ui.checkbox(&mut state.live, t.pt_live);
         if state.reading() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(t.pt_free).clicked() {

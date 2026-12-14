@@ -1178,7 +1178,7 @@ fn ports_tab(
             .labelled_by(l.id)
             .on_hover_text(t.tk_ports_hint);
         if s.scanning() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(
                 RichText::new(fill(t.tk_scanning, &[&s.tried.0, &s.tried.1]))
                     .color(colors.text_muted),
@@ -1273,7 +1273,7 @@ fn tls_tab(
     let running = s.tls_job.is_some();
     let go = target_row(ui, s, t, colors, t.tk_server_hint, |ui, s| {
         if running {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             false
         } else {
             ui.add_enabled(
@@ -1388,7 +1388,7 @@ fn dns_tab(
     let running = s.dns_job.is_some();
     let go = target_row(ui, s, t, colors, t.tk_domain_hint, |ui, s| {
         if running {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             false
         } else {
             ui.add_enabled(
@@ -1467,7 +1467,7 @@ fn names_tab(
     let running = s.names_job.is_some();
     let go = target_row(ui, s, t, colors, t.tk_domain_hint, |ui, s| {
         if running {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.tk_searching).color(colors.text_muted));
             false
         } else {
@@ -1550,7 +1550,7 @@ fn passwords_tab(
         ui.checkbox(&mut s.reveal, t.tk_show);
         let running = s.pwned_job.is_some();
         if running {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         } else if ui
             .add_enabled(
                 !s.password.is_empty(),
@@ -1973,7 +1973,7 @@ fn traces_tab(
             asked.traces_file = true;
         }
         if reading {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.tk_traces_reading).color(colors.text_muted));
         }
     });

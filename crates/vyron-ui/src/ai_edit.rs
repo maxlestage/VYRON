@@ -599,7 +599,7 @@ pub(crate) fn bar(
                     t.ai_writing
                 };
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(what).color(colors.text_muted));
                 });
             }

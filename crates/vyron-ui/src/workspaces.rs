@@ -451,7 +451,7 @@ fn contents(
     // Git writing or deleting the files: the rest waits for it.
     if let Some(w) = &state.working {
         banner(ui, colors.accent, colors, |ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             let seconds = w.since.elapsed().as_secs();
             let text = match &w.work {
                 Work::Create { branch, .. } => fill(t.pw_creating, &[branch, &seconds]),

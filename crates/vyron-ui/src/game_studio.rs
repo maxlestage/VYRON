@@ -491,7 +491,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     );
                 }
                 if state.reading() {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 }
             });
             ui.separator();
@@ -573,7 +573,7 @@ fn waiting(ui: &mut Ui, state: &GameStudioState, t: &Strings, colors: &Palette) 
     }
     if state.data.is_none() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.gm_reading).color(colors.text_muted));
         });
         return false;
@@ -1313,7 +1313,7 @@ fn designer_tab(
     }
     if job.answer.is_empty() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
         });
         return;

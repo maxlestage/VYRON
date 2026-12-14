@@ -1165,7 +1165,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     let Some(status) = wb.git.status.clone() else {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             explain(ui, t.git_reading);
         });
         return;
@@ -1284,7 +1284,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             wb.git_commit();
         }
         if busy || wb.ai_tools.commit.is_some() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         } else if crate::chrome::icon_button(
             ui,
             icons::SPARKLE,
@@ -2114,7 +2114,7 @@ fn operation_banner(
                     wb.git_operation(OpStep::Abort);
                 }
                 if busy {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 }
             });
         });

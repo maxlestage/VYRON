@@ -291,7 +291,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     // Checking, and what it found.
                     ui.horizontal(|ui| {
                         if g.checking() {
-                            ui.spinner();
+                            crate::spinner::spinner(ui);
                             ui.label(t.dg_checking);
                             if ui.button(t.dg_stop).clicked() {
                                 stop = true;

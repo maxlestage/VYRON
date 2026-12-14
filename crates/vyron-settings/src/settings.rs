@@ -333,6 +333,9 @@ pub struct LayoutSettings {
     /// Security Scanner, Web Security Check, Decoder, secret history,
     /// threat model.
     pub security_tools: bool,
+    /// The time of the frames: in the status bar, and each second with
+    /// frames in the log (to measure, not for every day).
+    pub frame_times: bool,
 }
 
 impl Default for LayoutSettings {
@@ -342,6 +345,7 @@ impl Default for LayoutSettings {
             right_sidebar: false,
             bottom_panel: false,
             security_tools: true,
+            frame_times: false,
         }
     }
 }

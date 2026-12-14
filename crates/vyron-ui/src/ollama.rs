@@ -275,7 +275,7 @@ pub(crate) fn status(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     if work.removing {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                         ui.label(RichText::new(&work.model).size(12.0));
                     } else {
                         let text = fill(t.ai_pulling, &[&work.model]);

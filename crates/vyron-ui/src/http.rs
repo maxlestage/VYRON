@@ -313,7 +313,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         );
         match &exchange.result {
             None => {
-                ui.spinner();
+                crate::spinner::spinner(ui);
                 ui.label(RichText::new(t.hc_sending).color(colors.text_muted));
             }
             Some(Ok(r)) => {

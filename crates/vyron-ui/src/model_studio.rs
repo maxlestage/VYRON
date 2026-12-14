@@ -832,7 +832,7 @@ fn ai_block(
     }
     if job.answer.is_empty() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
         });
         return;
@@ -883,7 +883,7 @@ fn model_tab(
     }
     if s.reading() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(t.ms_reading);
         });
         return;

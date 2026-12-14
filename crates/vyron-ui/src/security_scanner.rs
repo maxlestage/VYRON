@@ -473,7 +473,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let reading = state.reading();
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                 });
                 return;
@@ -506,7 +506,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     );
                 }
                 if reading {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t.sc_copy_md).clicked() {
@@ -920,7 +920,7 @@ fn detail(
             }
             if task.job.answer.is_empty() {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
                 });
                 return;

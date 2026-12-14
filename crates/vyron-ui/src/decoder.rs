@@ -484,7 +484,7 @@ fn answer(ui: &mut Ui, job: &AiJob, t: &'static Strings, colors: &Palette) {
     }
     if job.answer.is_empty() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
         });
         return;

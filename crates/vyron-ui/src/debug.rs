@@ -1367,7 +1367,7 @@ fn toolbar(
             phase,
             Some(Phase::Saving | Phase::Building | Phase::Starting)
         ) {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
         ui.label(RichText::new(text).color(color).size(12.5));
     });

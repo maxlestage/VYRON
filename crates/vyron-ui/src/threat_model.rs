@@ -214,7 +214,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     asked.build = true;
                 }
                 if m.reading() {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.tm_reading).color(colors.text_muted));
                 }
                 if !m.threats.is_empty()

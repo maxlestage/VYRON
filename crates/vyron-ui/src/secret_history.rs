@@ -182,7 +182,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             ui.add_space(6.0);
             if state.reading() {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.sh_reading).color(colors.text_muted));
                 });
                 return;

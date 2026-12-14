@@ -412,7 +412,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     ui.add_space(6.0);
                     if wb.timeline.loading() {
                         ui.horizontal(|ui| {
-                            ui.spinner();
+                            crate::spinner::spinner(ui);
                             ui.label(RichText::new(t.tl_loading).color(colors.text_muted));
                         });
                         return;

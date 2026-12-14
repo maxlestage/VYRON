@@ -417,7 +417,7 @@ fn intro(ui: &mut Ui, t: &Strings, colors: &Palette) {
 /// While it builds: how far it is, and what it says.
 fn progress(ui: &mut Ui, live: &Live, t: &Strings, colors: &Palette) {
     ui.horizontal(|ui| {
-        ui.spinner();
+        crate::spinner::spinner(ui);
         ui.label(
             RichText::new(fill(
                 t.bf_building,

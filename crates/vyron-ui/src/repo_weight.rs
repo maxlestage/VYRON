@@ -234,7 +234,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             }
             let Some(data) = &state.data else {
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(RichText::new(t.rw_reading).color(colors.text_muted));
                 });
                 return;
@@ -257,7 +257,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if reading {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 }
             });
             ui.separator();

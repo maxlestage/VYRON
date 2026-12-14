@@ -398,7 +398,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     {
                         asked.stop = true;
                     }
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 } else if ui
                     .add_enabled(can_run, egui::Button::new(RichText::new(t.cp_run).strong()))
                     .on_hover_text(run_keys)

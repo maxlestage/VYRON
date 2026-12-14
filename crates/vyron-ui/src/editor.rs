@@ -987,10 +987,11 @@ pub fn show(
             .max_rect(editor_rect),
     );
 
-    if doc.view.highlight.version != doc.buffer.version() {
-        doc.view.highlight.forget_from(0);
-        doc.view.highlight.version = doc.buffer.version();
-    }
+    // Changed elsewhere (completion, formatting, another split...): the
+    // colours are read again from the first line changed, not from the top.
+    doc.view
+        .highlight
+        .follow(doc.buffer.version(), doc.buffer.rope());
 
     let mut area = ScrollArea::both()
         .id_salt(("vyron-editor-scroll", doc.id, options.pane))
@@ -1480,7 +1481,6 @@ pub fn show(
             let events = ui.input(|i| i.events.clone());
             let before = doc.buffer.version();
             let caret_before = doc.buffer.selection();
-            let first_line = doc.buffer.rope().char_to_line(caret_before.range().start);
             doc.buffer.indent_paste = options.indent_on_paste;
             for event in events {
                 if let Event::Text(t) = &event {
@@ -1511,12 +1511,9 @@ pub fn show(
             }
             if output.changed {
                 // Only the lines from the change on are colored again.
-                let now = doc
-                    .buffer
-                    .rope()
-                    .char_to_line(doc.buffer.selection().range().start);
-                doc.view.highlight.forget_from(first_line.min(now));
-                doc.view.highlight.version = doc.buffer.version();
+                doc.view
+                    .highlight
+                    .follow(doc.buffer.version(), doc.buffer.rope());
             }
             if output.changed || doc.buffer.selection() != caret_before {
                 doc.view.scroll_to_caret = true;

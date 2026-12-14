@@ -373,7 +373,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             if state.log.is_none() {
                 if state.reading() {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                         ui.label(RichText::new(t.pw_reading).color(colors.text_muted));
                     });
                 } else if state.path.is_none() {
@@ -469,7 +469,7 @@ fn toolbar(
         ui.checkbox(&mut state.follow, t.ll_follow)
             .on_hover_text(t.ll_follow_help);
         if state.reading() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add(

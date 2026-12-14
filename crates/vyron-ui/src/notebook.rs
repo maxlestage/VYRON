@@ -360,7 +360,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                         shown.on_hover_text(full);
                     }
                     if view.busy() {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                     }
                 });
             });

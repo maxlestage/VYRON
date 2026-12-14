@@ -467,6 +467,7 @@ On the right, a **minimap** shows the whole file with the names of its sections 
 
 - **File nesting** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`): `Cargo.lock` under `Cargo.toml`, `main.js` under `main.ts`, the READMEs and licences under `README.md`. The rules can be edited in the preferences (`explorer.file_nesting.patterns`).
 - **Compact folders**: a folder that holds only a folder shares its row — `src / main / java` — and one click opens or closes them all; `explorer.compact_folders` turns it off.
+- **Time of the frames**: `layout.frame_times` shows in the status bar the frames drawn in the last second and how long they took (`61 fps · p50 2.4 ms · p95 4.0 ms`), and writes it in the log. `scripts/mesures.sh path/to/vyron` opens test files (small, 5 MB, 50 MB, minified, a single line of 58 million characters, 50,000 files), types in each, and writes a table of the processor, memory and frame times: the same measures, for everyone, in one command (Linux, X11).
 
 Every push checks the formatting, runs Clippy and the tests (including tests that drive the window: clicks, keys, typing), then builds VYRON for **Linux (x86_64 and ARM), Windows and macOS (Apple silicon and Intel)**. The programs are attached to the run, in *Actions → CI → Artifacts*; the Linux build needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and later).
 

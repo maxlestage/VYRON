@@ -541,7 +541,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     asked.reread = true;
                 }
                 if h.reading() {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(
                         RichText::new(t.gh_reading)
                             .size(12.0)

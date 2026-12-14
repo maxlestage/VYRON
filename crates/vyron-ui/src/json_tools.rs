@@ -282,7 +282,7 @@ impl Workbench {
         let crammed = match self.json.crammed.get(&id) {
             Some(&(v, c)) if v == version => c,
             _ => {
-                let c = len > 400 && json::crammed(&doc.buffer.rope().text());
+                let c = len > 400 && crammed_in(doc.buffer.rope());
                 self.json.crammed.insert(id, (version, c));
                 c
             }
@@ -364,6 +364,23 @@ fn diagnostic(doc: &Document, t: &Strings, p: &Problem) -> Diagnostic {
 
 /// The banner over a JSON file crammed on one line: format it, open it as
 /// a table, or close the banner.
+/// [`json::crammed`], read in the rope without copying the text: at each
+/// change of a file of tens of megabytes. Its lines are counted at no cost;
+/// their lengths are read only when there are few of them.
+fn crammed_in(rope: &vyron_editor::Rope) -> bool {
+    let len = rope.len_chars();
+    let ends_with_break = len > 0 && rope.char_at(len - 1) == Some('\n');
+    let lines = rope.len_lines() - usize::from(ends_with_break);
+    if lines >= rope.len_bytes() / 120 + 2 {
+        return false;
+    }
+    let first = rope
+        .chunks()
+        .flat_map(str::chars)
+        .find(|c| !c.is_whitespace());
+    matches!(first, Some('{' | '[')) && (0..lines).any(|line| rope.line_len(line) > 400)
+}
+
 pub(crate) fn crammed_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let Some(len) = wb.json_crammed() else {
         return;
@@ -411,5 +428,43 @@ pub(crate) fn crammed_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, color
     if dismiss && let Some(doc) = wb.active_document() {
         let id = doc.id;
         wb.json.dismissed.insert(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crammed_json_is_seen_in_the_rope_as_in_the_text() {
+        let long: String = std::iter::once("[".to_owned())
+            .chain((0..200).map(|i| format!("{{\"id\":{i},\"name\":\"Nora Petit\"}},")))
+            .chain(std::iter::once("{}]".to_owned()))
+            .collect();
+        let formatted = json::format(&long, "  ", false).unwrap();
+        let mut cases = vec![
+            long.clone(),
+            format!("{long}\n"),
+            format!("  \n{long}\r\n"),
+            format!("{long}\n{long}\n"),
+            formatted.clone(),
+            format!("{formatted}\n"),
+            "{\"a\": 1}".to_owned(),
+            "x".repeat(2000),
+            String::new(),
+            "\n".repeat(500),
+        ];
+        // Many short lines, and a long one.
+        cases.push(format!("[\n{}{long}\n]", "1,\n".repeat(3000)));
+        for text in cases {
+            let rope = vyron_editor::Rope::from(text.as_str());
+            assert_eq!(
+                crammed_in(&rope),
+                json::crammed(&text),
+                "{:?}",
+                &text[..text.len().min(60)]
+            );
+        }
+        assert!(crammed_in(&vyron_editor::Rope::from(long.as_str())));
     }
 }

@@ -777,7 +777,7 @@ fn connection(
         ui.checkbox(&mut state.read_only, t.db_read_only)
             .on_hover_text(t.db_read_only_why);
         if state.busy > 0 {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
         crate::database_tools::link_chip(ui, state, t, colors);
     });
@@ -800,7 +800,7 @@ fn found(
     ui.add_space(8.0);
     if let Some(finding) = &state.finding {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(
                 RichText::new(fill(t.db_looking, &[&finding.looked()])).color(colors.text_muted),
             );
@@ -1023,7 +1023,7 @@ fn data_tab(
         });
     }
     let Some(page) = state.page.clone() else {
-        ui.spinner();
+        crate::spinner::spinner(ui);
         return;
     };
     let editable = state.editable();
@@ -1491,7 +1491,7 @@ fn sql_tab(
                             ui.label(RichText::new(e).color(colors.error));
                         } else if job.answer.is_empty() {
                             ui.horizontal(|ui| {
-                                ui.spinner();
+                                crate::spinner::spinner(ui);
                                 ui.label(RichText::new(t.db_thinking).color(colors.text_muted));
                             });
                         } else {

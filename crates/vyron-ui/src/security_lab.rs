@@ -532,7 +532,7 @@ fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, ask
         ui.checkbox(&mut s.probes, t.sl_probes)
             .on_hover_text(t.sl_probes_hint);
         if s.running() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(
                 RichText::new(fill(t.sl_running, &[&s.exchanges.len()])).color(colors.text_muted),
             );
@@ -716,7 +716,7 @@ fn issues_tab(
                     ui.label(RichText::new(e).color(colors.error));
                 } else if job.answer.is_empty() {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                         ui.label(RichText::new(t.sc_thinking).color(colors.text_muted));
                     });
                 } else {
@@ -1060,7 +1060,7 @@ fn tokens_tab(
         ui.add(egui::DragValue::new(&mut s.samples).range(10..=500))
             .labelled_by(l.id);
         if s.collecting() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         } else if ui
             .add_enabled(
                 !s.cookie.trim().is_empty() && s.may_start(),

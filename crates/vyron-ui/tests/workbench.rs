@@ -12277,3 +12277,34 @@ fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
     h.run();
     assert!(h.query_by_label_contains("Log · ").is_none());
 }
+
+#[test]
+fn the_time_of_the_frames_is_shown_once_asked_for() {
+    let mut h = harness(Options::default(), vec![]);
+    settle(&mut h);
+    // Frames of 3 ms, over more than a second: nothing shown by default.
+    let frames = |h: &mut Harness<'static, Workbench>| {
+        for _ in 0..120 {
+            h.state_mut().frame_took(Some(0.003));
+            h.step();
+        }
+        h.run();
+    };
+    frames(&mut h);
+    assert!(h.query_by_label_contains(" fps · p50 ").is_none());
+    // Asked for: the frames of the last second, and their time.
+    h.state_mut()
+        .change_settings(|s| s.layout.frame_times = true);
+    frames(&mut h);
+    // A second of frames: at least one, and the 3 ms of each.
+    let shown = (1..=200).find(|n| {
+        h.query_by_label(&format!("{n} fps · p50 3.0 ms · p95 3.0 ms"))
+            .is_some()
+    });
+    assert!(shown.is_some(), "no second of frames shown");
+    // Turned off: gone.
+    h.state_mut()
+        .change_settings(|s| s.layout.frame_times = false);
+    frames(&mut h);
+    assert!(h.query_by_label_contains(" fps · p50 ").is_none());
+}

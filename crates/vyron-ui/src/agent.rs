@@ -396,7 +396,7 @@ pub(crate) fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, color
                 let text = format!("{icon}  {text}");
                 let Some((ok, out)) = result else {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                         ui.add(
                             egui::Label::new(
                                 RichText::new(text).size(12.0).color(colors.text_muted),
@@ -475,7 +475,7 @@ pub(crate) fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, color
         }
     } else if run.running() {
         ui.horizontal(|ui| {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             let mut text = fill(t.agent_step, &[&run.step.max(1), &run.most]);
             if !run.thinking.is_empty() {
                 text = format!("{text} · {}", t.ai_thinking);

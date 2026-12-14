@@ -239,7 +239,22 @@ pub struct Cache {
     pub language: Option<Language>,
     /// `starts[i]` is the state at the start of line `i`.
     starts: Vec<State>,
+    /// The text they were read in.
+    text: Option<vyron_editor::Rope>,
+    /// Far below the lines read from the top: the states from a line
+    /// [`LOOK_BACK`] lines above the one wanted, taken as starting in the
+    /// normal state. A comment opened before it is not seen there, but a
+    /// jump to the end of a large file costs a few milliseconds, not the
+    /// reading of the whole file.
+    far: Option<(usize, Vec<State>)>,
 }
+
+/// Further than this from the lines read from the top, a line is read from
+/// [`LOOK_BACK`] lines above it.
+pub const FAR: usize = 10_000;
+
+/// See [`FAR`].
+pub const LOOK_BACK: usize = 2_000;
 
 impl Cache {
     /// Keeps the state at the start of a line, read while painting.
@@ -252,6 +267,24 @@ impl Cache {
     /// Forgets the lines from `line` on: they changed.
     pub fn forget_from(&mut self, line: usize) {
         self.starts.truncate(line + 1);
+        if let Some((base, states)) = &mut self.far {
+            states.truncate((line + 1).saturating_sub(*base).max(1));
+        }
+    }
+
+    /// Follows the text to `version`: the states are forgotten from the
+    /// first line that changed since the text they were read in.
+    pub fn follow(&mut self, version: u64, text: &vyron_editor::Rope) {
+        if self.version == version && self.text.is_some() {
+            return;
+        }
+        let line = match &self.text {
+            Some(old) => text.char_to_line(old.common_prefix(text).min(text.len_chars())),
+            None => 0,
+        };
+        self.forget_from(line);
+        self.version = version;
+        self.text = Some(text.clone());
     }
 
     /// The state at the start of a line, reading the lines before it if
@@ -266,20 +299,48 @@ impl Cache {
         if self.language != Some(language) {
             self.language = Some(language);
             self.starts.clear();
+            self.far = None;
         }
         if self.starts.is_empty() {
             self.starts.push(State::NORMAL);
         }
-        while self.starts.len() <= line {
-            let i = self.starts.len() - 1;
-            let state = self.starts[i];
-            let next = match text(i) {
-                Some(text) => spans(&text, language, state).1,
-                None => state,
-            };
-            self.starts.push(next);
+        if line >= self.starts.len() + FAR {
+            // Far below: from the states read near it, or from a little
+            // above it.
+            let near = self
+                .far
+                .as_ref()
+                .is_some_and(|(base, states)| line >= *base && line < base + states.len() + FAR);
+            if !near {
+                self.far = Some((line - LOOK_BACK, vec![State::NORMAL]));
+            }
+            if let Some((base, states)) = &mut self.far {
+                read_to(states, *base, line, language, &text);
+                return states[line - *base];
+            }
         }
+        read_to(&mut self.starts, 0, line, language, &text);
         self.starts[line]
+    }
+}
+
+/// Reads lines until `states` (those of the lines from `base` on) reaches
+/// `line`.
+fn read_to(
+    states: &mut Vec<State>,
+    base: usize,
+    line: usize,
+    language: Language,
+    text: &impl Fn(usize) -> Option<String>,
+) {
+    while base + states.len() <= line {
+        let i = base + states.len() - 1;
+        let state = states[states.len() - 1];
+        let next = match text(i) {
+            Some(text) => spans(&text, language, state).1,
+            None => state,
+        };
+        states.push(next);
     }
 }
 
@@ -4770,6 +4831,88 @@ mod tests {
     fn every_kind_has_a_key() {
         let keys: std::collections::HashSet<_> = Kind::ALL.iter().map(|k| k.key()).collect();
         assert_eq!(keys.len(), Kind::ALL.len());
+    }
+
+    #[test]
+    fn a_change_made_elsewhere_colours_again_from_its_line_not_from_the_top() {
+        use std::cell::Cell;
+        use vyron_editor::Rope;
+        let text: String = (0..1000).map(|i| format!("let v{i} = {i};\n")).collect();
+        let mut rope = Rope::from(text.as_str());
+        let mut cache = Cache::default();
+        let read = Cell::new(0);
+        let lines = |rope: &Rope| {
+            let rope = rope.clone();
+            let read = &read;
+            move |i: usize| {
+                read.set(read.get() + 1);
+                Some(rope.line(i).to_string())
+            }
+        };
+        cache.follow(1, &rope);
+        cache.start_of(999, Language::Rust, lines(&rope));
+        assert_eq!(read.get(), 999);
+        // Line 900 changes, as a completion or a formatting would do it.
+        let at = rope.line_to_char(900);
+        rope.insert(at, "/* ");
+        read.set(0);
+        cache.follow(2, &rope);
+        cache.start_of(999, Language::Rust, lines(&rope));
+        assert_eq!(read.get(), 99);
+        // The comment opened there colours the lines below it.
+        assert_eq!(
+            cache.start_of(999, Language::Rust, lines(&rope)).mode,
+            Mode::Comment("*/", false)
+        );
+        // The same version again: nothing forgotten.
+        read.set(0);
+        cache.follow(2, &rope);
+        cache.start_of(999, Language::Rust, lines(&rope));
+        assert_eq!(read.get(), 0);
+    }
+
+    #[test]
+    fn a_line_far_below_is_read_from_a_little_above_it_not_from_the_top() {
+        use std::cell::Cell;
+        // A comment opened on the first line, never closed, over 30 000
+        // lines.
+        let read = Cell::new(0);
+        let text = |i: usize| {
+            read.set(read.get() + 1);
+            Some(if i == 0 {
+                "/* a".to_owned()
+            } else {
+                "b".to_owned()
+            })
+        };
+        let mut cache = Cache::default();
+        // Near the top: read from the top, exactly.
+        assert_eq!(
+            cache.start_of(100, Language::Rust, text).mode,
+            Mode::Comment("*/", false)
+        );
+        assert_eq!(read.take(), 100);
+        // At the end: only the lines a little above are read, from the
+        // normal state.
+        assert_eq!(cache.start_of(29_999, Language::Rust, text), State::NORMAL);
+        assert_eq!(read.take(), LOOK_BACK);
+        // Near it, up or down: what was read is kept.
+        cache.start_of(29_500, Language::Rust, text);
+        cache.start_of(29_999, Language::Rust, text);
+        assert_eq!(read.take(), 0);
+        cache.start_of(30_100, Language::Rust, text);
+        assert_eq!(read.take(), 101);
+        // A change down there: read again from it only.
+        cache.forget_from(29_900);
+        cache.start_of(30_000, Language::Rust, text);
+        assert_eq!(read.take(), 100);
+        // Up from where the lines from the top stop, but not that far: read
+        // from the top, exactly.
+        assert_eq!(
+            cache.start_of(FAR, Language::Rust, text).mode,
+            Mode::Comment("*/", false)
+        );
+        assert_eq!(read.take(), FAR - 100);
     }
 
     #[test]

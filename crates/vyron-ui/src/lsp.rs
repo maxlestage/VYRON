@@ -2135,9 +2135,7 @@ impl Workbench {
             return none(self);
         }
         let caret = s.head;
-        let rope = doc.buffer.rope();
-        let line_start = rope.line_to_char(rope.char_to_line(caret));
-        let before = rope.slice(line_start, caret).to_string();
+        let before = line_before(doc.buffer.rope(), caret);
         // In a Markdown link, after `#`: the titles it may lead to.
         if doc.language == vyron_core::Language::Markdown
             && let Some((file, typed)) = crate::markdown_links::typed_anchor(&before)
@@ -3960,7 +3958,7 @@ fn hover_card(
                     show_blocks(ui, blocks, colors, font_size);
                 } else if card.loading {
                     ui.horizontal(|ui| {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                         ui.label(
                             RichText::new(t.lsp_loading)
                                 .size(12.0)
@@ -4057,7 +4055,7 @@ fn image_in_card(ui: &mut Ui, image: &CardImage, t: &Strings, colors: &Palette) 
             );
         }
         _ => {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
     }
 }
@@ -4459,7 +4457,7 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
                         }
                         Some((_, ServerState::Starting, _, _)) => {
                             ui.horizontal(|ui| {
-                                ui.spinner();
+                                crate::spinner::spinner(ui);
                                 ui.label(RichText::new(t.lsp_loading).color(colors.text_muted));
                             });
                         }
@@ -4606,7 +4604,7 @@ pub(crate) fn install_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, color
             ui.set_width(ui.available_width());
             if let Some(name) = installing {
                 ui.horizontal_wrapped(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     ui.label(
                         RichText::new(fill(t.lsp_installing, &[&name]))
                             .size(12.5)
@@ -4926,8 +4924,29 @@ fn lines_range(rope: &Rope, lines: Range<usize>, enc: Encoding) -> proto::Range 
     proto::Range { start, end }
 }
 
+/// The text of the line before the caret, at most [`LONG_LINE`] characters
+/// of it: on a line of millions (a minified file), what is typed is near.
+///
+/// [`LONG_LINE`]: crate::highlight::LONG_LINE
+pub(crate) fn line_before(rope: &vyron_editor::Rope, caret: usize) -> String {
+    let line_start = rope.line_to_char(rope.char_to_line(caret));
+    let from = line_start.max(caret.saturating_sub(crate::highlight::LONG_LINE));
+    rope.slice(from, caret).to_string()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_the_end_of_a_very_long_line_is_read_before_the_caret() {
+        let short = vyron_editor::Rope::from("a\nlet p = \"./src/ma");
+        assert_eq!(line_before(&short, short.len_chars()), "let p = \"./src/ma");
+        let long: String = "x".repeat(200_000) + " \"./src/ma";
+        let rope = vyron_editor::Rope::from(long.as_str());
+        let before = line_before(&rope, rope.len_chars());
+        assert_eq!(before.chars().count(), crate::highlight::LONG_LINE);
+        assert_eq!(vyron_core::paths::typed(&before), Some("./src/ma"));
+    }
+
     use super::*;
 
     #[test]

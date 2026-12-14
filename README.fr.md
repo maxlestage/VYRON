@@ -449,6 +449,7 @@ Les *Préférences* (`Ctrl+,`) ont des parties (apparence, éditeur, fichiers, e
 
 - **Imbrication des fichiers** (`${capture}`, `${basename}`, `${extname}`, `${dirname}`) : `Cargo.lock` sous `Cargo.toml`, `main.js` sous `main.ts`, les README et licences sous `README.md`. Les règles se modifient dans les préférences (`explorer.file_nesting.patterns`).
 - **Dossiers compacts** : un dossier qui ne contient qu'un dossier partage sa ligne — `src / main / java` — et un clic les ouvre ou les ferme tous ; `explorer.compact_folders` le désactive.
+- **Temps des images** : `layout.frame_times` affiche dans la barre d'état les images dessinées dans la dernière seconde et leur durée (`61 img/s · p50 2,4 ms · p95 4,0 ms`), et l'écrit dans le journal. `scripts/mesures.sh chemin/vers/vyron` ouvre des fichiers de test (petit, 5 Mo, 50 Mo, minifié, une seule ligne de 58 millions de caractères, 50 000 fichiers), tape dans chacun et écrit un tableau du processeur, de la mémoire et du temps des images : les mêmes mesures, pour tout le monde, en une commande (Linux, X11).
 
 À chaque envoi, la CI vérifie la mise en forme, lance Clippy et les tests (dont des tests qui pilotent la fenêtre : clics, touches, frappe), puis compile VYRON pour **Linux (x86_64 et ARM), Windows et macOS (Apple silicon et Intel)**. Les programmes sont joints à l'exécution, dans *Actions → CI → Artifacts* ; la version Linux demande la glibc 2.39 ou plus récente (Ubuntu 24.04, Debian 13, Fedora 40 et après).
 

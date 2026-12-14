@@ -2449,6 +2449,14 @@ pub struct Strings {
     pub l_security_tools: &'static str,
     /// Description of the security tools setting.
     pub d_security_tools: &'static str,
+    /// Setting: the time of the frames shown.
+    pub l_frame_times: &'static str,
+    /// Description of the frame times setting.
+    pub d_frame_times: &'static str,
+    /// Status bar: frames in the last second, and their time (p50, p95).
+    pub frame_times: &'static str,
+    /// Hover of the frame times in the status bar.
+    pub frame_times_help: &'static str,
     /// JSON: the text ends before the value does.
     pub json_f_end: &'static str,
     /// JSON: a character that cannot be there; {} is it.
@@ -7541,6 +7549,10 @@ Alt+Maj+glisser : sélection en colonne
     sl_a_security_txt: "Rien ne dit où signaler une faille. Publiez /.well-known/security.txt avec Contact: et Expires: (RFC 9116).",
     l_security_tools: "Outils de sécurité",
     d_security_tools: "Affiche Security Lab, Security Scanner, Web Security Check, Decoder, l'historique des secrets et le modèle de menaces dans les menus et la palette. Désactivez-le si vous n'en avez pas l'usage.",
+    l_frame_times: "Temps des images",
+    d_frame_times: "Affiche dans la barre d'état le nombre d'images de la dernière seconde et leur temps de calcul (médiane et 95e centile), et les écrit chaque seconde dans le journal. Pour mesurer ; inutile au quotidien.",
+    frame_times: "{} img/s · p50 {} ms · p95 {} ms",
+    frame_times_help: "Images dessinées dans la dernière seconde où il y en a eu, et temps de processeur de chacune, dessin compris : la moitié prend moins que p50, 95 sur 100 moins que p95. Chaque seconde est aussi écrite dans le journal (vyron.log).",
     json_f_end: "Le texte s'arrête avant la fin de la valeur.",
     json_f_unexpected: "Caractère inattendu : {}",
     json_f_unclosed_string: "Chaîne non fermée : il manque le guillemet de fin.",
@@ -10935,6 +10947,10 @@ Escape: back to one caret",
     sl_a_security_txt: "Nothing says where to report a flaw. Publish /.well-known/security.txt with Contact: and Expires: (RFC 9116).",
     l_security_tools: "Security tools",
     d_security_tools: "Shows Security Lab, Security Scanner, Web Security Check, Decoder, secret history and the threat model in the menus and the palette. Turn it off if you have no use for them.",
+    l_frame_times: "Frame times",
+    d_frame_times: "Shows in the status bar the number of frames of the last second and the time they took (median and 95th percentile), and writes them to the log each second. To measure; of no use every day.",
+    frame_times: "{} fps · p50 {} ms · p95 {} ms",
+    frame_times_help: "Frames drawn in the last second that had some, and the processor time of each, drawing included: half take less than p50, 95 in 100 less than p95. Each second is also written to the log (vyron.log).",
     json_f_end: "The text ends before the value does.",
     json_f_unexpected: "Unexpected character: {}",
     json_f_unclosed_string: "Unclosed string: the closing quote is missing.",
@@ -14329,6 +14345,10 @@ Esc: volver a un solo cursor",
     sl_a_security_txt: "Nada indica dónde informar de un fallo. Publica /.well-known/security.txt con Contact: y Expires: (RFC 9116).",
     l_security_tools: "Herramientas de seguridad",
     d_security_tools: "Muestra Security Lab, Security Scanner, Web Security Check, Decoder, el historial de secretos y el modelo de amenazas en los menús y la paleta. Desactívalo si no los usas.",
+    l_frame_times: "Tiempo de las imágenes",
+    d_frame_times: "Muestra en la barra de estado el número de imágenes del último segundo y su tiempo de cálculo (mediana y percentil 95), y los escribe cada segundo en el registro. Para medir; no sirve a diario.",
+    frame_times: "{} img/s · p50 {} ms · p95 {} ms",
+    frame_times_help: "Imágenes dibujadas en el último segundo en que las hubo, y tiempo de procesador de cada una, dibujo incluido: la mitad tarda menos que p50, 95 de cada 100 menos que p95. Cada segundo también se escribe en el registro (vyron.log).",
     json_f_end: "El texto termina antes del final del valor.",
     json_f_unexpected: "Carácter inesperado: {}",
     json_f_unclosed_string: "Cadena sin cerrar: falta la comilla final.",

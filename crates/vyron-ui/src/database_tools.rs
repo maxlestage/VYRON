@@ -217,7 +217,7 @@ pub fn compare_tab(
             asked.compare = Some(s);
         }
         if state.compare.reading() {
-            ui.spinner();
+            crate::spinner::spinner(ui);
         }
     });
     // The other databases of the project, one click away.
@@ -417,7 +417,7 @@ pub fn audit_tab(
                 }
             });
         if state.audit.running {
-            ui.spinner();
+            crate::spinner::spinner(ui);
             ui.label(RichText::new(t.db_audit_running).color(colors.text_muted));
         }
     });

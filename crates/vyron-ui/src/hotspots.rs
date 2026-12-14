@@ -213,7 +213,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     }
                 }
                 if state.reading() {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                 }
                 ui.label(RichText::new(t.hs_help).size(11.5).color(colors.text_muted));
             });

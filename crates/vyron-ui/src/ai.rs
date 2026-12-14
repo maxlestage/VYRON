@@ -869,7 +869,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                 }
                 if list.is_empty() {
                     if matches!(wb.assistant.models, Models::Asking(..)) {
-                        ui.spinner();
+                        crate::spinner::spinner(ui);
                     } else {
                         ui.label(fill(t.ai_no_model, &[&provider_name(provider.entry, t)]));
                     }
@@ -1026,7 +1026,7 @@ fn conversation(
             {
                 let thinking = a.turns.last().is_some_and(|t| !t.thinking.is_empty());
                 ui.horizontal(|ui| {
-                    ui.spinner();
+                    crate::spinner::spinner(ui);
                     let what = if thinking {
                         t.ai_thinking
                     } else {
@@ -1289,7 +1289,7 @@ fn price_of(provider: &str, models: &Models, model: &str) -> Option<Price> {
 }
 
 /// A number with the decimal mark of the language.
-fn decimal(value: f64, places: usize, t: &Strings) -> String {
+pub(crate) fn decimal(value: f64, places: usize, t: &Strings) -> String {
     format!("{value:.places$}").replace('.', t.ai_decimal)
 }
 
