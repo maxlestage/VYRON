@@ -13,6 +13,7 @@ repository.workspace = true
 vyron-ai.workspace = true
 vyron-core.workspace = true
 vyron-filesystem.workspace = true
+vyron-insight.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

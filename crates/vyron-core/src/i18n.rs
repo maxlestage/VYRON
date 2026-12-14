@@ -2708,6 +2708,33 @@ pub struct Strings {
     pub ai_at_no_selection: &'static str,
     /// Said to the model when @terminal is used with no terminal.
     pub ai_at_no_terminal: &'static str,
+    /// The word of the hot spots of the project.
+    pub ai_at_hotspots: &'static str,
+    /// The word of who knows the code.
+    pub ai_at_experts: &'static str,
+    /// The word of what uses what.
+    pub ai_at_graph: &'static str,
+    /// The word of the tests.
+    pub ai_at_tests: &'static str,
+    /// The word of the dependencies.
+    pub ai_at_dependencies: &'static str,
+    /// The word of the history.
+    pub ai_at_history: &'static str,
+    /// What `@` + the word of hotspots brings.
+    pub ai_at_hotspots_doc: &'static str,
+    /// What `@` + the word of experts brings.
+    pub ai_at_experts_doc: &'static str,
+    /// What `@` + the word of graph brings.
+    pub ai_at_graph_doc: &'static str,
+    /// What `@` + the word of tests brings.
+    pub ai_at_tests_doc: &'static str,
+    /// What `@` + the word of dependencies brings.
+    pub ai_at_dependencies_doc: &'static str,
+    /// What `@` + the word of history brings.
+    pub ai_at_history_doc: &'static str,
+    /// The tools of the project are asked, before the question goes: the
+    /// mentions.
+    pub ai_gathering: &'static str,
     /// Under the question: the files of rules of the project that go with each question. {} is their list.
     pub ai_rules: &'static str,
     /// Hover of the rules line.
@@ -5760,6 +5787,10 @@ pub struct Strings {
     pub agent_references: &'static str,
     /// Code looked for by its meaning: the question.
     pub agent_semantic: &'static str,
+    /// A tool of the project asked about a file: the tool, the file.
+    pub agent_project: &'static str,
+    /// A tool of the project asked about the project: the tool.
+    pub agent_project_all: &'static str,
     /// A file edited: the file.
     pub agent_edit: &'static str,
     /// A file made: the file.

@@ -66,6 +66,9 @@ pub struct Task {
     pub lookup: Option<lookup::Lookup>,
     /// The semantic search, when a model of embeddings is chosen.
     pub semantic: Option<semantic::Semantic>,
+    /// The runs of the tests and the findings on the dependencies, for the
+    /// tools of the project.
+    pub sources: vyron_insight::brief::Sources,
 }
 
 /// An action, for the person.
@@ -85,6 +88,8 @@ pub enum Act {
     References(String),
     /// Looks for the code that answers a question, by its meaning.
     Semantic(String),
+    /// Asks a tool of the project (its name), about a file or the project.
+    Project(String, String),
     /// Edits a file.
     Edit(String),
     /// Writes a file; whether it is new.
@@ -160,6 +165,7 @@ Tools:
 - {{"tool":"symbols","query":"parse","path":"src"}}: the functions, types and constants whose name holds query, with their file and line; with the path of a file and no query, every symbol of the file.
 - {{"tool":"definition","symbol":"Parser"}}: where a name is defined, with its first lines. Faster and surer than search to find a function or a type.
 - {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
+- {{"tool":"hotspots","path":"src/cart.rs"}}, {{"tool":"experts","path":"src/cart.rs"}}, {{"tool":"graph","path":"src/cart.rs"}}, {{"tool":"tests","path":"src/cart.rs"}}, {{"tool":"history","path":"src/cart.rs"}}, {{"tool":"dependencies"}}: what the tools of the project know of a file, or of the project without path: how often it changes, who knows it, what uses it and what it uses, its failing or unstable tests, its last commits, the dependencies and their known flaws. Ask them before changing a file others rely on, and be careful where they warn.
 {semantic}- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
 - {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
 - {{"tool":"delete_file","path":"old.txt"}}
@@ -280,6 +286,7 @@ pub fn run(
         ws.set_lookup(l);
     }
     let mut task = task;
+    ws.set_sources(std::mem::take(&mut task.sources));
     let semantic = task.semantic.take();
     let searches = semantic.is_some();
     if let Some(s) = semantic {
@@ -427,6 +434,19 @@ fn act(
             let name = need("symbol")?;
             send(Update::Act(Act::Definition(name.clone())));
             ws.definition(&name, cancel)
+        }
+        "hotspots" | "experts" | "graph" | "tests" | "dependencies" | "history" => {
+            use vyron_insight::brief::Fact;
+            let fact = match call.tool.as_str() {
+                "hotspots" => Fact::Hotspots,
+                "experts" => Fact::Experts,
+                "graph" => Fact::Graph,
+                "tests" => Fact::Tests,
+                "dependencies" => Fact::Dependencies,
+                _ => Fact::History,
+            };
+            send(Update::Act(Act::Project(call.tool.clone(), path.clone())));
+            ws.project_fact(fact, &path, cancel)
         }
         "semantic_search" => {
             let q = need("query")?;

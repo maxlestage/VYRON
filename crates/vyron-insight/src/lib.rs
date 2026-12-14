@@ -66,6 +66,7 @@
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
 pub mod assist;
+pub mod brief;
 pub mod build_flow;
 pub mod changelog;
 pub mod colors;

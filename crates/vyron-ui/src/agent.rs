@@ -119,6 +119,7 @@ impl Workbench {
                 });
                 vyron_agent::semantic::Semantic::new(model, file)
             });
+        let sources = self.fact_sources(&task_root);
         let no_model = fill(
             t.ai_no_model,
             &[&crate::ai::provider_name(provider.entry, t)],
@@ -156,6 +157,7 @@ impl Workbench {
                     exclude,
                     lookup: Some(lookup),
                     semantic,
+                    sources,
                 };
                 vyron_agent::run(task, &stop, &answers, send);
             });

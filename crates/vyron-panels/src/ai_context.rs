@@ -7,11 +7,14 @@
 //!   conventions of the project without being told again.
 //! - What the question names with `@`: a file of the project, the
 //!   selection, the problems found, the changes not committed, the end of
-//!   the terminal. Typing `@` proposes them.
+//!   the terminal, and what the tools of the project know: the hot spots,
+//!   who knows the code, what uses what, the tests, the dependencies, the
+//!   history. Typing `@` proposes them.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
+pub use vyron_insight::brief::Fact;
 
 /// The files of rules, in the order they are read.
 pub const RULE_FILES: &[&str] = &[
@@ -122,6 +125,9 @@ pub enum Mention {
     Diff,
     /// The end of the terminal.
     Terminal,
+    /// What a tool of the project knows, about the file in view or the
+    /// whole project.
+    Fact(Fact),
 }
 
 /// The words of the mentions that are not files, in every language.
@@ -139,7 +145,35 @@ pub const WORDS: &[(&str, Mention)] = &[
     ("changements", Mention::Diff),
     ("cambios", Mention::Diff),
     ("terminal", Mention::Terminal),
+    ("hotspots", Mention::Fact(Fact::Hotspots)),
+    ("pointschauds", Mention::Fact(Fact::Hotspots)),
+    ("experts", Mention::Fact(Fact::Experts)),
+    ("expertos", Mention::Fact(Fact::Experts)),
+    ("graph", Mention::Fact(Fact::Graph)),
+    ("graphe", Mention::Fact(Fact::Graph)),
+    ("grafo", Mention::Fact(Fact::Graph)),
+    ("tests", Mention::Fact(Fact::Tests)),
+    ("pruebas", Mention::Fact(Fact::Tests)),
+    ("dependencies", Mention::Fact(Fact::Dependencies)),
+    ("dependances", Mention::Fact(Fact::Dependencies)),
+    ("dépendances", Mention::Fact(Fact::Dependencies)),
+    ("dependencias", Mention::Fact(Fact::Dependencies)),
+    ("history", Mention::Fact(Fact::History)),
+    ("historique", Mention::Fact(Fact::History)),
+    ("historial", Mention::Fact(Fact::History)),
 ];
+
+/// The word of a fact, as the person's language writes it.
+pub fn fact_word(fact: Fact, t: &Strings) -> &'static str {
+    match fact {
+        Fact::Hotspots => t.ai_at_hotspots,
+        Fact::Experts => t.ai_at_experts,
+        Fact::Graph => t.ai_at_graph,
+        Fact::Tests => t.ai_at_tests,
+        Fact::Dependencies => t.ai_at_dependencies,
+        Fact::History => t.ai_at_history,
+    }
+}
 
 /// The file of the project a name is: the path itself, else the only file
 /// with that name.
@@ -209,6 +243,12 @@ pub fn proposals(name: &str, files: &[String], t: &Strings, most: usize) -> Vec<
         (t.ai_at_problems, t.ai_at_problems_doc),
         (t.ai_at_diff, t.ai_at_diff_doc),
         (t.ai_at_terminal, t.ai_at_terminal_doc),
+        (t.ai_at_hotspots, t.ai_at_hotspots_doc),
+        (t.ai_at_experts, t.ai_at_experts_doc),
+        (t.ai_at_graph, t.ai_at_graph_doc),
+        (t.ai_at_tests, t.ai_at_tests_doc),
+        (t.ai_at_dependencies, t.ai_at_dependencies_doc),
+        (t.ai_at_history, t.ai_at_history_doc),
     ]
     .iter()
     .filter(|(w, _)| w.starts_with(&lower))
@@ -326,7 +366,7 @@ mod tests {
         let t = vyron_core::Locale::En.strings();
         let p = proposals("", &files(), t, 20);
         assert_eq!(p[0].insert, "selection");
-        assert_eq!(p.len(), 4 + files().len());
+        assert_eq!(p.len(), 10 + files().len());
         let p = proposals("ma", &files(), t, 8);
         assert_eq!(p[0].insert, "src/main.rs");
         let p = proposals("pro", &files(), t, 8);
@@ -359,5 +399,27 @@ mod tests {
         assert!(r.text.len() < RULES_LIMIT + 200);
         assert_eq!(r.files, vec!["AGENTS.md"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_tools_of_the_project_are_named_in_every_language() {
+        let q = "Safe? @hotspots, @experts @graphe @pruebas @dependencias @historique @history.";
+        assert_eq!(
+            mentions(q, &files()),
+            vec![
+                Mention::Fact(Fact::Hotspots),
+                Mention::Fact(Fact::Experts),
+                Mention::Fact(Fact::Graph),
+                Mention::Fact(Fact::Tests),
+                Mention::Fact(Fact::Dependencies),
+                Mention::Fact(Fact::History),
+            ]
+        );
+        let t = vyron_core::Locale::Fr.strings();
+        let p = proposals("hi", &files(), t, 7);
+        assert_eq!(p[0].insert, "historique");
+        let p = proposals("dep", &files(), t, 7);
+        assert_eq!(p[0].insert, "dependances");
+        assert_eq!(fact_word(Fact::Graph, t), "graphe");
     }
 }

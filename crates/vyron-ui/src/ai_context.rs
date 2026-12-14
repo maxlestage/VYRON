@@ -16,6 +16,16 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 pub use vyron_panels::ai_context::*;
 
+/// The tools of the project at work for a question.
+pub(crate) struct Asked {
+    /// Each summary when it is made, with its place among the mentions.
+    pub done: std::sync::mpsc::Receiver<(usize, String)>,
+    /// How many are awaited.
+    pub left: usize,
+    /// Set to stop them.
+    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
 impl Workbench {
     /// The rules of the project open, if it has some.
     pub(crate) fn project_rules(&mut self) -> Option<Rules> {
@@ -37,6 +47,93 @@ impl Workbench {
         self.project_file_names()
             .map(|f| f.as_ref().clone())
             .unwrap_or_default()
+    }
+
+    /// Runs aside the tools the question names (`@hotspots`…), about the
+    /// file it names or the file in view, and their summaries come in the
+    /// places of `mentions`. None when it names none.
+    pub(crate) fn gather_facts(&self, list: &[Mention], mentions: &mut [Context]) -> Option<Asked> {
+        let facts: Vec<(usize, Fact)> = list
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| match m {
+                Mention::Fact(f) => Some((i, *f)),
+                _ => None,
+            })
+            .collect();
+        if facts.is_empty() {
+            return None;
+        }
+        let root = self.tree.as_ref().map(|t| t.root().to_path_buf())?;
+        // The file the question is about: the one it names, else the one
+        // in view.
+        let focus: Option<std::path::PathBuf> = list
+            .iter()
+            .find_map(|m| match m {
+                Mention::File(p) => Some(std::path::PathBuf::from(p)),
+                _ => None,
+            })
+            .or_else(|| {
+                let doc = self.active.and_then(|i| self.docs.get(i))?;
+                doc.path
+                    .as_ref()?
+                    .strip_prefix(&root)
+                    .ok()
+                    .map(|p| p.to_path_buf())
+            });
+        if let Some(f) = &focus {
+            for (i, _) in &facts {
+                if let Some(m) = mentions.get_mut(*i) {
+                    m.label = format!("{} · {}", m.label, f.to_string_lossy().replace('\\', "/"));
+                }
+            }
+        }
+        let sources = self.fact_sources(&root);
+        let exclude = vyron_filesystem::Exclude::new(&self.settings.files.exclude);
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop = cancel.clone();
+        let (sender, done) = std::sync::mpsc::channel();
+        let repaint = self.repaint.clone();
+        let left = facts.len();
+        let _ = std::thread::Builder::new()
+            .name("vyron-ai-facts".into())
+            .spawn(move || {
+                for (i, fact) in facts {
+                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                        return;
+                    }
+                    let text = vyron_insight::brief::gather(
+                        fact,
+                        &root,
+                        &exclude,
+                        focus.as_deref(),
+                        &sources,
+                        &stop,
+                    );
+                    let _ = sender.send((i, text));
+                    if let Some(ctx) = repaint.get() {
+                        ctx.request_repaint();
+                    }
+                }
+            });
+        Some(Asked { done, left, cancel })
+    }
+
+    /// What the tools of the project read besides it: the runs of the
+    /// tests kept by Test Radar, what the Dependency Guardian found.
+    pub(crate) fn fact_sources(&self, root: &std::path::Path) -> vyron_insight::brief::Sources {
+        let runs = self
+            .paths
+            .as_ref()
+            .map(|p| {
+                vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
+                    .read()
+            })
+            .unwrap_or_default();
+        vyron_insight::brief::Sources {
+            runs,
+            findings: self.guardian.findings.clone(),
+        }
     }
 
     /// What the mentions of a question bring.
@@ -122,6 +219,13 @@ impl Workbench {
                     None => nothing(label, t.ax_no_repo),
                 }
             }
+            // Filled aside by the tool (`gather_facts`).
+            Mention::Fact(fact) => Context {
+                label: format!("@{}", fact_word(*fact, t)),
+                language: String::new(),
+                text: String::new(),
+                caret: None,
+            },
             Mention::Terminal => {
                 let label = format!("@{}", t.ai_at_terminal);
                 match self.terminal_tail() {

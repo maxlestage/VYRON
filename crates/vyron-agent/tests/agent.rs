@@ -90,6 +90,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         exclude: Vec::new(),
         lookup: None,
         semantic: None,
+        sources: Default::default(),
     }
 }
 

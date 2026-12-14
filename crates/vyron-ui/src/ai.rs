@@ -191,8 +191,36 @@ impl Workbench {
         };
         self.assistant.input.clear();
         let files = self.mention_files();
-        let mentions = self.mention_contexts(&crate::ai_context::mentions(&question, &files));
-        if self.assistant.agent {
+        let named = crate::ai_context::mentions(&question, &files);
+        let mut mentions = self.mention_contexts(&named);
+        // The tools of the project run aside; the question waits for them.
+        if let Some(crate::ai_context::Asked { done, left, cancel }) =
+            self.gather_facts(&named, &mut mentions)
+        {
+            self.assistant.gathering = Some(Gathering {
+                question,
+                context,
+                mentions,
+                done,
+                left,
+                cancel,
+                agent: self.assistant.agent,
+            });
+            return;
+        }
+        self.ask_with(question, context, mentions, self.assistant.agent);
+    }
+
+    /// Asks the model, or gives the agent its task, with what goes with
+    /// the question.
+    fn ask_with(
+        &mut self,
+        question: String,
+        context: Option<Context>,
+        mentions: Vec<Context>,
+        agent: bool,
+    ) {
+        if agent {
             self.start_agent(question, context, mentions);
             return;
         }
@@ -200,6 +228,36 @@ impl Workbench {
         turn.mentions = mentions;
         self.assistant.turns.push(turn);
         self.ask_model();
+    }
+
+    /// Takes the summaries of the tools of the project as they come; the
+    /// question goes when they are all there.
+    fn gathering_poll(&mut self) {
+        let Some(g) = self.assistant.gathering.as_mut() else {
+            return;
+        };
+        loop {
+            match g.done.try_recv() {
+                Ok((i, text)) => {
+                    if let Some(m) = g.mentions.get_mut(i) {
+                        m.text = text;
+                    }
+                    g.left = g.left.saturating_sub(1);
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                // The tools are gone: what came goes.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    g.left = 0;
+                    break;
+                }
+            }
+        }
+        if g.left > 0 {
+            return;
+        }
+        if let Some(g) = self.assistant.gathering.take() {
+            self.ask_with(g.question, g.context, g.mentions, g.agent);
+        }
     }
 
     /// The provider, ready to be asked: its key there, its model known if
@@ -337,6 +395,7 @@ impl Workbench {
     /// Takes what came of the answer being written.
     pub(crate) fn assistant_poll(&mut self) {
         self.ollama_poll();
+        self.gathering_poll();
         self.agent_poll();
         self.inline_poll();
         let a = &mut self.assistant;
@@ -750,6 +809,21 @@ fn conversation(
                         .size(11.0)
                         .color(colors.text_muted),
                 );
+            }
+            if let Some(g) = &a.gathering {
+                let names: Vec<&str> = g
+                    .mentions
+                    .iter()
+                    .filter(|m| m.text.is_empty())
+                    .map(|m| m.label.as_str())
+                    .collect();
+                ui.horizontal_wrapped(|ui| {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(fill(t.ai_gathering, &[&names.join(", ")]))
+                            .color(colors.text_muted),
+                    );
+                });
             }
             if let Some(error) = &a.error {
                 Frame::new()

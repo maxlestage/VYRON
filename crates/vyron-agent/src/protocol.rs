@@ -75,6 +75,24 @@ const NAMES: &[(&str, &[&str])] = &[
         "references",
         &["find_references", "get_references", "find_usages", "usages"],
     ),
+    ("hotspots", &["hot_spots", "get_hotspots", "churn"]),
+    (
+        "experts",
+        &["who_knows", "owners", "code_owners", "knowledge", "authors"],
+    ),
+    (
+        "graph",
+        &["imports", "import_graph", "project_graph", "dependents"],
+    ),
+    ("tests", &["test_results", "flaky_tests", "test_radar"]),
+    (
+        "dependencies",
+        &["deps", "packages", "list_dependencies", "vulnerabilities"],
+    ),
+    (
+        "history",
+        &["git_log", "commits", "file_history", "blame_log"],
+    ),
     (
         "semantic_search",
         &[
@@ -512,5 +530,14 @@ mod tests {
         let call = parse(reply).unwrap();
         assert_eq!(call.text("old"), Some("old line"));
         assert_eq!(call.text("new"), Some("new line"));
+    }
+
+    #[test]
+    fn the_tools_of_the_project_have_their_usual_names() {
+        let call = parse("```json\n{\"tool\":\"who_knows\",\"file\":\"src/a.rs\"}\n```").unwrap();
+        assert_eq!(call.tool, "experts");
+        assert_eq!(call.text("path"), Some("src/a.rs"));
+        let call = parse("```json\n{\"tool\":\"git_log\"}\n```").unwrap();
+        assert_eq!(call.tool, "history");
     }
 }

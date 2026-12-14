@@ -89,6 +89,9 @@ pub struct Workspace {
     lookup: Option<Lookup>,
     /// The semantic search, when a model of embeddings is chosen.
     semantic: Option<Semantic>,
+    /// What the tools of the project read besides it: the runs of the
+    /// tests, the findings of the Dependency Guardian.
+    sources: vyron_insight::brief::Sources,
 }
 
 impl Workspace {
@@ -107,7 +110,42 @@ impl Workspace {
             symbols: None,
             lookup: None,
             semantic: None,
+            sources: Default::default(),
         }
+    }
+
+    /// The runs of the tests and the findings on the dependencies, for
+    /// [`Workspace::project_fact`].
+    pub fn set_sources(&mut self, sources: vyron_insight::brief::Sources) {
+        self.sources = sources;
+    }
+
+    /// What a tool of the project knows (hot spots, experts, imports,
+    /// tests, dependencies, history), about the file `path` or, when empty,
+    /// the whole project.
+    pub fn project_fact(
+        &self,
+        fact: vyron_insight::brief::Fact,
+        path: &str,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        let focus = if path.trim().is_empty() || path.trim() == "." {
+            None
+        } else {
+            let (full, rel) = self.resolve(path)?;
+            if !full.is_file() {
+                return Err(format!("{rel} is not a file"));
+            }
+            Some(PathBuf::from(rel))
+        };
+        Ok(vyron_insight::brief::gather(
+            fact,
+            &self.root,
+            &self.exclude,
+            focus.as_deref(),
+            &self.sources,
+            cancel,
+        ))
     }
 
     /// Searches by meaning too, with this model of embeddings.
@@ -1553,6 +1591,80 @@ mod tests {
         assert!(ws.semantic_search("  ", "", &cancel).is_err());
         done.store(true, Ordering::Relaxed);
         server.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_tools_of_the_project_answer_about_a_file() {
+        let (dir, mut ws) = project();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .args(args)
+                .current_dir(&dir)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_AUTHOR_NAME", "Nora Petit")
+                .env("GIT_AUTHOR_EMAIL", "nora@example.com")
+                .env("GIT_COMMITTER_NAME", "Nora Petit")
+                .env("GIT_COMMITTER_EMAIL", "nora@example.com")
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        git(&["add", "src", "README.md"]);
+        git(&[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "Le début",
+        ]);
+        let cancel = AtomicBool::new(false);
+        use vyron_insight::brief::Fact;
+        let found = ws
+            .project_fact(Fact::Experts, "src/main.rs", &cancel)
+            .unwrap();
+        assert!(
+            found.starts_with("Who knows src/main.rs:\n- Nora Petit"),
+            "{found}"
+        );
+        let found = ws.project_fact(Fact::History, "", &cancel).unwrap();
+        assert!(
+            found.starts_with("The last commits of the project"),
+            "{found}"
+        );
+        assert!(found.contains("Nora Petit — Le début"), "{found}");
+        let found = ws.project_fact(Fact::Tests, "", &cancel).unwrap();
+        assert!(found.contains("never run"), "{found}");
+        // The runs the editor kept are read.
+        let mut run = vyron_insight::test_radar::Run {
+            command: "cargo test".into(),
+            ..Default::default()
+        };
+        run.results.push(vyron_insight::test_radar::TestResult {
+            suite: "src/main.rs".into(),
+            name: "main::works".into(),
+            outcome: vyron_insight::test_radar::Outcome::Failed,
+            ms: None,
+            message: "boom".into(),
+        });
+        ws.set_sources(vyron_insight::brief::Sources {
+            runs: vec![run],
+            findings: None,
+        });
+        let found = ws
+            .project_fact(Fact::Tests, "src/main.rs", &cancel)
+            .unwrap();
+        assert!(
+            found.contains("Failing:\n- main::works (src/main.rs) boom"),
+            "{found}"
+        );
+        // Not outside the project, not a folder.
+        assert!(ws.project_fact(Fact::Experts, "../x.rs", &cancel).is_err());
+        assert!(ws.project_fact(Fact::Graph, "src", &cancel).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

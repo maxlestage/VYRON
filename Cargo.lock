@@ -5493,6 +5493,7 @@ dependencies = [
  "vyron-ai",
  "vyron-core",
  "vyron-filesystem",
+ "vyron-insight",
 ]
 
 [[package]]
@@ -5673,6 +5674,7 @@ dependencies = [
  "sysinfo",
  "ureq",
  "vyron-core",
+ "vyron-deps",
  "vyron-filesystem",
  "vyron-git",
  "x509-parser",

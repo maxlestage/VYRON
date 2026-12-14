@@ -631,3 +631,91 @@ fn the_language_and_the_model_are_chosen_at_first_sight() {
     h.run();
     assert_eq!(h.state().settings().locale(), Locale::Es);
 }
+
+#[test]
+fn the_tools_of_the_project_tell_the_assistant_about_the_file_in_view() {
+    let (endpoint, seen) = model_server("Noted.");
+    let dir = temp("at-facts");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let cart = dir.join("src/cart.rs");
+    let git = |args: &[&str]| {
+        let ok = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Nora Petit")
+            .env("GIT_AUTHOR_EMAIL", "nora@example.com")
+            .env("GIT_COMMITTER_NAME", "Nora Petit")
+            .env("GIT_COMMITTER_EMAIL", "nora@example.com")
+            .output()
+            .unwrap()
+            .status
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    for (text, message) in [
+        ("pub fn total() -> u32 { 3 }\n", "Le panier"),
+        (
+            "pub fn total() -> u32 { 4 }\n",
+            "Le total compte les remises",
+        ),
+    ] {
+        std::fs::write(&cart, text).unwrap();
+        git(&["add", "."]);
+        git(&["-c", "commit.gpgsign=false", "commit", "-q", "-m", message]);
+    }
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(cart);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.event(Event::Text(
+        "Is it safe to change? @hotspots @experts @historique".into(),
+    ));
+    h.run();
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(20) {
+        h.run();
+        if h.query(egui_kittest::kittest::by().label_contains("Noted."))
+            .is_some()
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let chat = seen
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.starts_with("POST /v1/chat/completions"))
+        .cloned()
+        .expect("a conversation was sent");
+    // Each tool, about the file in view.
+    assert!(chat.contains("@hotspots · src/cart.rs"), "{chat}");
+    assert!(
+        chat.contains("src/cart.rs is hot spot 1 of 1: 2 commits"),
+        "{chat}"
+    );
+    assert!(chat.contains("Who knows src/cart.rs:"), "{chat}");
+    assert!(chat.contains("- Nora Petit (last commit"), "{chat}");
+    assert!(chat.contains("Mostly one person knows it"), "{chat}");
+    assert!(chat.contains("The last commits of src/cart.rs"), "{chat}");
+    assert!(
+        chat.contains("Nora Petit — Le total compte les remises"),
+        "{chat}"
+    );
+    // What was named is shown with the question.
+    assert!(
+        h.query(egui_kittest::kittest::by().label_contains("@experts · src/cart.rs"))
+            .is_some()
+    );
+}

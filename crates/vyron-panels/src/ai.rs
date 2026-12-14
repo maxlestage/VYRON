@@ -175,6 +175,27 @@ pub struct Assistant {
     pub answering: Option<Answering>,
     /// The models of the provider chosen, asked or known.
     pub models: Models,
+    /// The tools of the project asked before the question goes.
+    pub gathering: Option<Gathering>,
+}
+
+/// A question that waits for what the tools of the project know (`@hotspots`,
+/// `@experts`…): Git can take seconds, so they run aside.
+pub struct Gathering {
+    /// The question.
+    pub question: String,
+    /// What goes with it: the selection, or the file.
+    pub context: Option<Context>,
+    /// What its mentions bring, those of the tools still empty.
+    pub mentions: Vec<Context>,
+    /// Each summary of a tool when it is made: its place in `mentions`.
+    pub done: mpsc::Receiver<(usize, String)>,
+    /// The summaries still awaited.
+    pub left: usize,
+    /// Set to stop the tools.
+    pub cancel: Arc<AtomicBool>,
+    /// The question is a task for the agent.
+    pub agent: bool,
 }
 
 impl Default for Assistant {
@@ -194,6 +215,7 @@ impl Default for Assistant {
             rules: Default::default(),
             answering: None,
             models: Models::Unknown,
+            gathering: None,
         }
     }
 }
@@ -201,7 +223,7 @@ impl Default for Assistant {
 impl Assistant {
     /// An answer is being written.
     pub fn is_answering(&self) -> bool {
-        self.answering.is_some() || self.agent_running()
+        self.answering.is_some() || self.gathering.is_some() || self.agent_running()
     }
 
     /// The agent is at a task.
@@ -214,6 +236,12 @@ impl Assistant {
 
     /// Stops the answer being written; what came stays.
     pub fn stop(&mut self) {
+        // The question waited for the tools: it is given back, unsent.
+        if let Some(g) = self.gathering.take() {
+            g.cancel.store(true, Ordering::Relaxed);
+            self.input = g.question;
+            return;
+        }
         if let Some(a) = self.answering.take() {
             a.cancel.store(true, Ordering::Relaxed);
         }
