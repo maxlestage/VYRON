@@ -5521,6 +5521,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "serde",
+ "toml",
 ]
 
 [[package]]
