@@ -21,9 +21,10 @@ cargo run -p vyron-app --release
 cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace
+cargo deny check
 ```
 
-Chaque envoi vérifie la mise en forme, passe Clippy et les tests (certains pilotent la fenêtre : clics, touches, frappe), puis construit VYRON et ses installateurs pour Linux, Windows et macOS. `scripts/mesures.sh chemin/vers/vyron` mesure le processeur, la mémoire et le temps des images sur des fichiers de test.
+Chaque envoi vérifie la mise en forme, les dépendances (`cargo deny` : aucune faille connue, aucune version retirée, les licences et les sources de `deny.toml`), passe Clippy et les tests (certains pilotent la fenêtre : clics, touches, frappe), puis construit VYRON et ses installateurs pour Linux, Windows et macOS. `scripts/mesures.sh chemin/vers/vyron` mesure le processeur, la mémoire et le temps des images sur des fichiers de test.
 
 ## Publier une version
 

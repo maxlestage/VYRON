@@ -13,7 +13,7 @@ repository.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
-wasmtime = { version = "51.0.1", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "51.0.2", default-features = false, features = ["cranelift", "runtime", "std"] }
 semver = "1.0.28"
 sha2 = "0.11.3"
 ureq.workspace = true
@@ -23,7 +23,7 @@ vyron-update.workspace = true
 vyron-extension-sdk = { path = "../vyron-extension-sdk" }
 semver = "1.0.28"
 wat = "1.264.0"
-wasmtime = { version = "51.0.1", default-features = false }
+wasmtime = { version = "51.0.2", default-features = false }
 
 [lints]
 workspace = true
