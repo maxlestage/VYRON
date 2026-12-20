@@ -36,6 +36,6 @@ group = "run"   # build, test, run ou other
 ## Essayer, prévisualiser, mesurer
 
 - *Outils › Code Playground* (`Ctrl+Alt+X`) exécute un bout de code dans une quinzaine de langages, sans projet.
-- *Affichage › Aperçu web en direct* sert une page HTML qui suit ce que vous tapez.
+- *Affichage › Aperçu web en direct* sert une page HTML qui suit ce que vous tapez. Les fichiers cachés (`.env`, `.git`) ne sont jamais servis.
 - Un notebook (`.ipynb`) exécute ses cellules avec le Python du projet : `Maj+Entrée`.
 - *Outils › Performance Observatory* (`Ctrl+Alt+E`) mesure une commande ; *Outils › Build Flow* (`Ctrl+Alt+U`) dessine une compilation Rust.

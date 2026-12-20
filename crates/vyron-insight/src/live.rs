@@ -339,6 +339,18 @@ fn answer(stream: TcpStream, root: &Path, port: u16, shared: &Shared) -> io::Res
             head,
         );
     };
+    // `.env`, `.git/config`: what is hidden is never served, as if it were
+    // not there; any program of this computer can read this address.
+    if hidden(&rel) {
+        let page = inject(&not_found(path));
+        return reply(
+            &mut out,
+            404,
+            "text/html; charset=utf-8",
+            page.as_bytes(),
+            head,
+        );
+    }
     let mut file = root.join(&rel);
     if file.is_dir() {
         if !path.ends_with('/') {
@@ -499,6 +511,15 @@ fn safe(path: &str) -> Option<PathBuf> {
         out.push(part);
     }
     Some(out)
+}
+
+/// Whether a part of the path is hidden: its name starts with a dot.
+/// `.well-known`, made to be served, is not.
+fn hidden(rel: &Path) -> bool {
+    rel.components().any(|c| {
+        let name = c.as_os_str().to_string_lossy();
+        name.starts_with('.') && name != ".well-known"
+    })
 }
 
 /// A name for an address.
@@ -677,6 +698,23 @@ mod tests {
         assert_eq!(get(port, "/css", &host).0, 301);
         assert_eq!(get(port, "/missing.html", &host).0, 404);
         assert_eq!(get(port, "/../etc/passwd", &host).0, 400);
+        // What is hidden is not served, nor listed.
+        std::fs::write(dir.join(".env"), "TOKEN=Tq4mWz8r\n").unwrap();
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git/config"), "[core]\n").unwrap();
+        std::fs::create_dir_all(dir.join(".well-known")).unwrap();
+        std::fs::write(
+            dir.join(".well-known/security.txt"),
+            "Contact: nora@example.com\n",
+        )
+        .unwrap();
+        for hidden in ["/.env", "/.git/config", "/%2Eenv", "/css/../.env", "/.git/"] {
+            let (code, body) = get(port, hidden, &host);
+            assert!(code == 404 || code == 400, "{hidden}: {code}");
+            assert!(!body.contains("Tq4mWz8r"), "{hidden}");
+        }
+        assert!(!get(port, "/", &host).1.contains(".env"));
+        assert_eq!(get(port, "/.well-known/security.txt", &host).0, 200);
         // Another name for this computer is refused.
         assert_eq!(get(port, "/", &format!("evil.example:{port}")).0, 403);
         // The text being typed, before it is saved.

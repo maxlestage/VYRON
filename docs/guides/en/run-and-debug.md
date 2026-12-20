@@ -36,6 +36,6 @@ group = "run"   # build, test, run or other
 ## Try, preview, measure
 
 - *Tools › Code Playground* (`Ctrl+Alt+X`) runs a piece of code in some fifteen languages, without a project.
-- *View › Live Preview* serves an HTML page that follows what you type.
+- *View › Live Preview* serves an HTML page that follows what you type. Hidden files (`.env`, `.git`) are never served.
 - A notebook (`.ipynb`) runs its cells with the Python of the project: `Shift+Enter`.
 - *Tools › Performance Observatory* (`Ctrl+Alt+E`) measures a command; *Tools › Build Flow* (`Ctrl+Alt+U`) draws a Rust build.

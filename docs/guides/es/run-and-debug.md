@@ -36,6 +36,6 @@ group = "run"   # build, test, run u other
 ## Probar, previsualizar, medir
 
 - *Herramientas › Code Playground* (`Ctrl+Alt+X`) ejecuta un trozo de código en unos quince lenguajes, sin proyecto.
-- *Ver › Vista previa web en vivo* sirve una página HTML que sigue lo que escribes.
+- *Ver › Vista previa web en vivo* sirve una página HTML que sigue lo que escribes. Los archivos ocultos (`.env`, `.git`) nunca se sirven.
 - Un notebook (`.ipynb`) ejecuta sus celdas con el Python del proyecto: `Mayús+Intro`.
 - *Herramientas › Performance Observatory* (`Ctrl+Alt+E`) mide un comando; *Herramientas › Build Flow* (`Ctrl+Alt+U`) dibuja una compilación de Rust.
