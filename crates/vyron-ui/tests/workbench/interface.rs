@@ -741,10 +741,14 @@ fn the_caret_glides_when_moved_not_as_one_types() {
     for c in ["z", "q", "x"] {
         h.event(egui::Event::Text(c.into()));
         h.step();
-        assert!(!editor_asks(&mut h), "{:?}", h.ctx.repaint_causes());
+        // Nor in the frames just after, while the line is laid out again.
+        for _ in 0..3 {
+            assert!(!editor_asks(&mut h), "{:?}", h.ctx.repaint_causes());
+        }
         h.run();
     }
-    // Moved with the keyboard, it still glides.
+    // Moved with the keyboard once the typing stopped, it still glides.
+    h.run_steps(12);
     h.key_press(egui::Key::End);
     h.step();
     assert!(editor_asks(&mut h), "{:?}", h.ctx.repaint_causes());

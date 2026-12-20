@@ -30,10 +30,10 @@ pub struct View {
     pub scroll_to_caret: bool,
     /// When the caret last moved, for its blinking.
     pub last_activity: f64,
-    /// The version of the text the caret was last drawn at: when the text
-    /// changed since, the caret moved because of what was typed, and does
-    /// not glide.
-    pub caret_version: u64,
+    /// The version of the text the caret was last drawn at, and when the
+    /// text was last seen to change: shortly after a change, the caret
+    /// moves because of what was typed, and does not glide.
+    pub caret_version: (u64, f64),
     /// The colors of the code, as far as they were read.
     pub highlight: vyron_highlight::Cache,
     /// Scroll to this height at the next frame (the minimap asked).

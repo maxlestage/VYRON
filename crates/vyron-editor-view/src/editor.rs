@@ -159,6 +159,8 @@ pub const MENU: [vyron_core::CommandId; 19] = {
 /// drawn: in one piece, a line of millions of characters would need more
 /// triangles than the graphics card takes in one frame.
 const PIECE: usize = 1024;
+/// How long after a change of the text the caret moves because of it.
+const TYPED_FOR: f64 = 0.15;
 
 thread_local! {
     /// The part of the lines in view, from the left of the text, while an
@@ -2535,10 +2537,15 @@ pub fn show(
             }
             let target = caret.min - origin;
             // It glides when it is moved, not when it moves on as one types:
-            // a glide of one character is not seen, and costs five frames
-            // at each key.
+            // a glide of one character is not seen, and costs frames at each
+            // key. The text laid out again can still move it a frame or two
+            // after the change: that is part of the typing too.
             let version = doc.buffer.version();
-            let typed = std::mem::replace(&mut doc.view.caret_version, version) != version;
+            let now = ui.input(|i| i.time);
+            if doc.view.caret_version.0 != version {
+                doc.view.caret_version = (version, now);
+            }
+            let typed = now - doc.view.caret_version.1 < TYPED_FOR;
             let at = if options.smooth_caret {
                 let ctx = ui.ctx();
                 let time = if typed { 0.0 } else { 0.075 };
@@ -2556,7 +2563,6 @@ pub fn show(
                 vyron_settings::CursorStyle::Block => colors.caret.gamma_multiply(0.55),
                 _ => colors.caret,
             };
-            let now = ui.input(|i| i.time);
             let since = now - doc.view.last_activity;
             let on = !options.cursor_blink || since < 0.6 || (since * 1.6).fract() < 0.55;
             if focused && on {
