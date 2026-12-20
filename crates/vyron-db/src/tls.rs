@@ -45,7 +45,14 @@ pub struct Options {
     pub mode: Mode,
     /// The certificate authority to trust (`sslrootcert`), a PEM file.
     pub root: Option<PathBuf>,
+    /// The address asked nothing and the server is another computer: its
+    /// certificate is checked, and an error says how to do without.
+    pub by_default: bool,
 }
+
+/// Said when the certificate of another computer could not be checked and
+/// the address asked nothing.
+pub const UNCHECKED_HINT: &str = "the certificate of this server, on another computer, could not be checked: add sslrootcert=<authority.pem> to the address to check it with your authority, or sslmode=require to connect encrypted without checking it";
 
 fn decoded(text: &str) -> String {
     let bytes = text.as_bytes();
@@ -73,6 +80,12 @@ fn decoded(text: &str) -> String {
 /// rest of the address is given back for the driver.
 pub fn options(url: &str) -> (String, Options) {
     let mut options = Options::default();
+    // Another computer: someone on the way could pose as the server, so
+    // its certificate is checked unless the address says otherwise.
+    if !local(url) {
+        options.mode = Mode::Verify;
+        options.by_default = true;
+    }
     let Some((base, query)) = url.split_once('?') else {
         return (url.to_owned(), options);
     };
@@ -88,6 +101,7 @@ pub fn options(url: &str) -> (String, Options) {
         match name.as_str() {
             "sslmode" => {
                 asked = true;
+                options.by_default = false;
                 options.mode = match value.to_ascii_lowercase().replace('_', "-").as_str() {
                     "disable" | "disabled" => Mode::Disable,
                     "require" | "required" => Mode::Require,
@@ -99,6 +113,7 @@ pub fn options(url: &str) -> (String, Options) {
                 let path = decoded(value);
                 if !path.is_empty() {
                     options.root = Some(PathBuf::from(path));
+                    options.by_default = false;
                 }
             }
             _ => kept.push(pair),
@@ -256,9 +271,18 @@ mod tests {
 
     #[test]
     fn reads_what_an_address_asks() {
+        // Another computer: its certificate is checked, unless asked.
         let (url, o) = options("postgres://nora:pw@db.example.com/shop");
         assert_eq!(url, "postgres://nora:pw@db.example.com/shop");
+        assert_eq!(o.mode, Mode::Verify);
+        assert!(o.by_default);
+        let (_, o) = options("postgres://nora:pw@db.example.com/shop?sslmode=prefer");
+        assert_eq!((o.mode, o.by_default), (Mode::Prefer, false));
+        // This machine: encrypted when the server can, as before.
+        let (_, o) = options("postgres://nora:pw@localhost/shop");
         assert_eq!(o, Options::default());
+        assert_eq!(o.mode, Mode::Prefer);
+        let (_, o) = options("mysql://root@127.0.0.1:3306/shop?connect_timeout=3");
         assert_eq!(o.mode, Mode::Prefer);
         let (url, o) =
             options("postgres://nora@db.example.com/shop?sslmode=require&connect_timeout=3");

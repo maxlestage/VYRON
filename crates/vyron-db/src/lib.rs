@@ -1032,6 +1032,9 @@ fn postgres_open(url: &str) -> Result<(postgres::Client, tls::Security), String>
                     .connect(MakeRustlsConnect::new(tls::unverified()?))
                     .map_err(|e| pg_error(&e))?
             }
+            Err(e) if options.by_default && e.to_string().to_lowercase().contains("tls") => {
+                return Err(format!("{} ({})", pg_error(&e), tls::UNCHECKED_HINT));
+            }
             Err(e) => return Err(pg_error(&e)),
         }
     };
@@ -1118,6 +1121,9 @@ fn mysql_open(url: &str) -> Result<(mysql::Conn, tls::Security), String> {
             Ok(c) => {
                 checked = true;
                 c
+            }
+            Err(e) if options.by_default && mysql_retry(&e) => {
+                return Err(format!("{} ({})", mysql_error(&e), tls::UNCHECKED_HINT));
             }
             Err(e) if options.mode == Mode::Verify || !mysql_retry(&e) => {
                 return Err(mysql_error(&e));

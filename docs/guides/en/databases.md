@@ -16,7 +16,7 @@
 - **Read only** is ticked to start with.
 - `UPDATE` or `DELETE` without `WHERE`, `DROP` and `TRUNCATE` ask for confirmation.
 - Passwords are hidden wherever an address is shown.
-- The connection is encrypted whenever the server can; its real state shows beside the address. `?sslmode=require` or `?sslmode=verify-full` refuse less.
+- The connection is encrypted whenever the server can; its real state shows beside the address. To another computer, the certificate of the server is checked by default: `?sslrootcert=authority.pem` checks it with your authority, `?sslmode=require` encrypts without checking it. `?sslmode=verify-full` demands it on your machine too.
 
 ## Compare and audit
 

@@ -16,7 +16,7 @@
 - **Lecture seule** est cochée au départ.
 - `UPDATE` ou `DELETE` sans `WHERE`, `DROP` et `TRUNCATE` demandent confirmation.
 - Les mots de passe sont masqués partout où une adresse s'affiche.
-- La connexion est chiffrée dès que le serveur le peut ; son état réel s'affiche à côté de l'adresse. `?sslmode=require` ou `?sslmode=verify-full` en refusent davantage.
+- La connexion est chiffrée dès que le serveur le peut ; son état réel s'affiche à côté de l'adresse. Vers un autre ordinateur, le certificat du serveur est vérifié par défaut : `?sslrootcert=autorite.pem` le vérifie avec votre autorité, `?sslmode=require` chiffre sans le vérifier. `?sslmode=verify-full` l'exige aussi sur votre machine.
 
 ## Comparer et auditer
 

@@ -16,7 +16,7 @@
 - **Solo lectura** está marcada al empezar.
 - `UPDATE` o `DELETE` sin `WHERE`, `DROP` y `TRUNCATE` piden confirmación.
 - Las contraseñas se ocultan dondequiera que se muestre una dirección.
-- La conexión se cifra siempre que el servidor puede; su estado real aparece junto a la dirección. `?sslmode=require` o `?sslmode=verify-full` rechazan más.
+- La conexión se cifra siempre que el servidor puede; su estado real aparece junto a la dirección. Hacia otro ordenador, el certificado del servidor se comprueba por defecto: `?sslrootcert=autoridad.pem` lo comprueba con tu autoridad, `?sslmode=require` cifra sin comprobarlo. `?sslmode=verify-full` lo exige también en tu máquina.
 
 ## Comparar y auditar
 
