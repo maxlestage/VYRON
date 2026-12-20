@@ -5874,6 +5874,8 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "vyron-core",
+ "vyron-filesystem",
+ "vyron-git",
  "vyron-insight",
  "vyron-panel",
 ]

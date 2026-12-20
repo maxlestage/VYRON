@@ -393,16 +393,21 @@ impl ModelStudioState {
         let root = app.root();
         let name = models::model_name(&self.name);
         let Some(root) = root else { return };
-        let dir = root.join(&name);
-        let file = if dir.join("Modelfile").is_file() {
-            dir.join("Modelfile")
+        if name.is_empty() {
+            return;
+        }
+        // The terminal opens at the root of the project: the file is named
+        // from there, by the name of the model (letters, digits, `-`, `_`).
+        // The path of the project is never typed in the shell: a folder
+        // named `a"; rm …` would run what follows the quote.
+        let file = if root.join(&name).join("Modelfile").is_file() {
+            format!("{name}/Modelfile")
         } else {
-            root.join("Modelfile")
+            "Modelfile".to_owned()
         };
-        let quote = |p: &Path| format!("\"{}\"", p.display());
         app.run_in_terminal(
             format!("ollama create {name}"),
-            format!("ollama create {name} -f {}", quote(&file)),
+            format!("ollama create {name} -f {file}"),
         );
     }
 
@@ -1622,3 +1627,6 @@ fn new_tab(
         muted(ui, &fill(t.ms_new_where, &[&name]), colors);
     }
 }
+
+#[cfg(test)]
+mod tests;

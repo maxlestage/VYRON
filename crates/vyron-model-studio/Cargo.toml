@@ -15,5 +15,9 @@ vyron-insight.workspace = true
 vyron-panel.workspace = true
 egui.workspace = true
 
+[dev-dependencies]
+vyron-filesystem.workspace = true
+vyron-git.workspace = true
+
 [lints]
 workspace = true

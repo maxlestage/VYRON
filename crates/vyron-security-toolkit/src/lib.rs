@@ -2117,3 +2117,6 @@ fn traces_tab(
             ai_row(ui, s, true, t, colors, asked);
         });
 }
+
+#[cfg(test)]
+mod tests;
