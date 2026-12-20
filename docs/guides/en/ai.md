@@ -12,7 +12,7 @@ The AI item of the status bar (or the welcome screen) picks the provider:
 - **on your computer**: Ollama or LM Studio, nothing leaves it; Ollama models are downloaded from the same menu;
 - **some twenty providers** (OpenRouter, Groq, Gemini, Mistral, Anthropic, OpenAI, DeepSeek…) or any OpenAI-compatible server.
 
-A key pasted in the settings is kept in the keychain of the system, never in the settings file. *Save and test* checks it.
+A key pasted in the settings is kept in the keychain of the system, never in the settings file. *Save and test* checks it. It never travels in clear (`http://`) to another computer: only over `https`, or to a model on your machine.
 
 ## Ask
 

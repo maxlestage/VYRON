@@ -12,7 +12,7 @@ El elemento IA de la barra de estado (o la pantalla de bienvenida) elige el prov
 - **en tu ordenador**: Ollama o LM Studio, nada sale de él; los modelos de Ollama se descargan desde el mismo menú;
 - **una veintena de proveedores** (OpenRouter, Groq, Gemini, Mistral, Anthropic, OpenAI, DeepSeek…) o cualquier servidor compatible con OpenAI.
 
-Una clave pegada en los ajustes se guarda en el llavero del sistema, nunca en el archivo de ajustes. *Guardar y probar* la comprueba.
+Una clave pegada en los ajustes se guarda en el llavero del sistema, nunca en el archivo de ajustes. *Guardar y probar* la comprueba. Nunca viaja en claro (`http://`) hacia otro ordenador: solo por `https`, o hacia un modelo de tu máquina.
 
 ## Preguntar
 

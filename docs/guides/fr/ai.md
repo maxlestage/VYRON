@@ -12,7 +12,7 @@ L'élément IA de la barre d'état (ou l'écran d'accueil) choisit le fournisseu
 - **sur votre ordinateur** : Ollama ou LM Studio, rien n'en sort ; les modèles Ollama se téléchargent depuis le même menu ;
 - **une vingtaine de fournisseurs** (OpenRouter, Groq, Gemini, Mistral, Anthropic, OpenAI, DeepSeek…) ou tout serveur compatible OpenAI.
 
-Une clé collée dans les réglages est gardée dans le trousseau du système, jamais dans le fichier de réglages. *Enregistrer et tester* la vérifie.
+Une clé collée dans les réglages est gardée dans le trousseau du système, jamais dans le fichier de réglages. *Enregistrer et tester* la vérifie. Elle ne part jamais en clair (`http://`) vers un autre ordinateur : seulement en `https`, ou vers un modèle de votre machine.
 
 ## Demander
 

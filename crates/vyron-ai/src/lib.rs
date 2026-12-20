@@ -294,8 +294,20 @@ fn agent(endpoint: &str, response: Duration, body: Option<Duration>) -> ureq::Ag
         .into()
 }
 
-/// The headers of a request to the provider.
-fn headers(provider: &Provider) -> Vec<(&'static str, String)> {
+/// Whether a key may go to `endpoint`: anywhere but over plain http to
+/// another computer, where anyone on the way reads it.
+fn key_may_go_to(endpoint: &str) -> bool {
+    let endpoint = endpoint.trim();
+    let scheme = endpoint
+        .split_once("://")
+        .map_or("", |(scheme, _)| scheme)
+        .to_ascii_lowercase();
+    scheme != "http" || is_local(endpoint)
+}
+
+/// The headers of a request to the provider; an error when its key would
+/// go in clear to another computer.
+fn headers(provider: &Provider) -> Result<Vec<(&'static str, String)>, String> {
     let mut out: Vec<(&'static str, String)> = provider
         .entry
         .headers
@@ -303,6 +315,12 @@ fn headers(provider: &Provider) -> Vec<(&'static str, String)> {
         .map(|(k, v)| (*k, (*v).to_owned()))
         .collect();
     let key = provider.key.as_deref().filter(|k| !k.is_empty());
+    if key.is_some() && !key_may_go_to(&provider.endpoint) {
+        return Err(format!(
+            "{}: the key is never sent in clear (http) to another computer; use an https address",
+            provider.endpoint.trim()
+        ));
+    }
     if provider.entry.kind == Kind::Anthropic {
         out.push(("anthropic-version", "2023-06-01".to_owned()));
         if let Some(key) = key {
@@ -311,7 +329,7 @@ fn headers(provider: &Provider) -> Vec<(&'static str, String)> {
     } else if let Some(key) = key {
         out.push(("Authorization", format!("Bearer {key}")));
     }
-    out
+    Ok(out)
 }
 
 /// Why a request could not be sent, in a sentence.
@@ -362,13 +380,20 @@ pub fn stream(
     } else {
         120
     };
+    let headers = match headers(provider) {
+        Ok(headers) => headers,
+        Err(e) => {
+            on_event(Event::Error(e));
+            return;
+        }
+    };
     let agent = agent(&provider.endpoint, Duration::from_secs(wait_for), None);
     let send = |think: bool| {
         let mut request = agent
             .post(chat_url(provider))
             .header("Content-Type", "application/json");
-        for (name, value) in headers(provider) {
-            request = request.header(name, value);
+        for (name, value) in &headers {
+            request = request.header(*name, value);
         }
         request.send(request_body(provider, messages, think).to_string())
     };
@@ -525,7 +550,7 @@ pub fn embed(provider: &Provider, texts: &[String]) -> Result<Vec<Vec<f32>>, Str
     let mut request = agent(&address, time, Some(time))
         .post(&address)
         .header("Content-Type", "application/json");
-    for (name, value) in headers(provider) {
+    for (name, value) in headers(provider)? {
         request = request.header(name, value);
     }
     let body = json!({ "model": provider.model, "input": texts });
@@ -592,7 +617,7 @@ pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
     let time = Duration::from_secs(15);
     let mut request = agent(&address, time, Some(time)).get(&address);
     if entry.listing != Listing::Pollinations {
-        for (name, value) in headers(provider) {
+        for (name, value) in headers(provider)? {
             request = request.header(name, value);
         }
     }
@@ -688,7 +713,7 @@ pub fn ollama_pull(
 ) -> Result<(), String> {
     let address = url(&provider.endpoint, "api/pull");
     let mut request = agent(&address, Duration::from_secs(60), None).post(&address);
-    for (name, value) in headers(provider) {
+    for (name, value) in headers(provider)? {
         request = request.header(name, value);
     }
     let mut response = request
@@ -733,7 +758,7 @@ pub fn ollama_delete(provider: &Provider, model: &str) -> Result<(), String> {
     let address = url(&provider.endpoint, "api/delete");
     let time = Duration::from_secs(30);
     let mut request = agent(&address, time, Some(time)).delete(&address);
-    for (name, value) in headers(provider) {
+    for (name, value) in headers(provider)? {
         request = request.header(name, value);
     }
     let mut response = request
@@ -821,14 +846,40 @@ mod tests {
     fn keys_go_where_each_protocol_wants_them() {
         let mut p = provider("anthropic", "", "m");
         p.key = Some("k".into());
-        let h = headers(&p);
+        let h = headers(&p).unwrap();
         assert!(h.contains(&("x-api-key", "k".to_owned())));
         assert!(h.iter().any(|(n, _)| *n == "anthropic-version"));
         let mut p = provider("openrouter", "", "m");
         p.key = Some("k".into());
-        let h = headers(&p);
+        let h = headers(&p).unwrap();
         assert!(h.contains(&("Authorization", "Bearer k".to_owned())));
         assert!(h.iter().any(|(n, _)| *n == "X-Title"));
+    }
+
+    #[test]
+    fn a_key_never_goes_in_clear_to_another_computer() {
+        let mut p = provider("openai", "http://models.example.com/v1", "m");
+        p.key = Some("sk-Tq4mWz8r".into());
+        let error = headers(&p).unwrap_err();
+        assert!(error.contains("https"), "{error}");
+        // Nor is anything sent.
+        let mut events = Vec::new();
+        stream(&p, &[], &AtomicBool::new(false), |e| events.push(e));
+        assert!(matches!(events.as_slice(), [Event::Error(_)]));
+        // https, this machine, or no key at all: as before.
+        p.endpoint = "HTTPS://models.example.com/v1".into();
+        assert!(headers(&p).is_ok());
+        for local in [
+            "http://localhost:11434",
+            "http://127.0.0.1:8080/v1",
+            "http://[::1]:1234",
+        ] {
+            p.endpoint = local.into();
+            assert!(headers(&p).is_ok(), "{local}");
+        }
+        p.endpoint = "http://models.example.com/v1".into();
+        p.key = None;
+        assert!(headers(&p).is_ok());
     }
 
     /// A server that answers each request with the next of `responses`,
