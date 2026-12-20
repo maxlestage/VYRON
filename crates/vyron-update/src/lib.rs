@@ -452,9 +452,11 @@ pub fn apply(
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let fresh = folder.join(format!(".{name}.new"));
-            std::fs::write(&fresh, bytes).map_err(fail)?;
-            executable(&fresh).map_err(fail)?;
+            let fresh = write_fresh(folder, &name, bytes).map_err(fail)?;
+            if let Err(e) = executable(&fresh) {
+                let _ = std::fs::remove_file(&fresh);
+                return Err(fail(e));
+            }
             if cfg!(windows) {
                 // A program that runs cannot be replaced on Windows, but it
                 // can be renamed: the old one goes when VYRON starts again.
@@ -474,10 +476,43 @@ pub fn apply(
             }
             std::fs::create_dir_all(downloads).map_err(fail)?;
             let path = downloads.join(&file.name);
-            std::fs::write(&path, bytes).map_err(fail)?;
+            let fresh = write_fresh(downloads, &file.name, bytes).map_err(fail)?;
+            if let Err(e) = std::fs::rename(&fresh, &path) {
+                let _ = std::fs::remove_file(&fresh);
+                return Err(fail(e));
+            }
             Ok(Applied::Installer(path))
         }
     }
+}
+
+/// Writes `bytes` in a new file of `folder`, of a name no one can guess,
+/// made by this call alone (never a file or a link already there), and on
+/// the disk before it is renamed: only the owner can touch it meanwhile.
+fn write_fresh(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
+    use ring::rand::SecureRandom;
+    use std::io::Write;
+    let mut random = [0u8; 12];
+    ring::rand::SystemRandom::new()
+        .fill(&mut random)
+        .map_err(|_| std::io::Error::other("no randomness"))?;
+    let tag: String = random.iter().map(|b| format!("{b:02x}")).collect();
+    let fresh = folder.join(format!(".{name}.{tag}.new"));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut out = options.open(&fresh)?;
+    let written = out.write_all(bytes).and_then(|()| out.sync_all());
+    if let Err(e) = written {
+        drop(out);
+        let _ = std::fs::remove_file(&fresh);
+        return Err(e);
+    }
+    Ok(fresh)
 }
 
 /// Where the program replaced on Windows waits to be removed.

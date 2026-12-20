@@ -421,6 +421,35 @@ fn a_program_is_replaced_and_an_installer_is_saved() {
     let saved = dir.join("downloads").join("vyron_0.2.0_amd64.deb");
     assert_eq!(applied, Applied::Installer(saved.clone()));
     assert_eq!(std::fs::read(&saved).unwrap(), b"deb");
+    // A file or a link of that name, put there beforehand, is never
+    // written through: it is replaced, and what it pointed to kept.
+    #[cfg(unix)]
+    {
+        let elsewhere = dir.join("elsewhere");
+        std::fs::write(&elsewhere, "kept").unwrap();
+        let _ = std::fs::remove_file(&saved);
+        std::os::unix::fs::symlink(&elsewhere, &saved).unwrap();
+        apply(
+            &Install::Installer(Kind::Deb),
+            &file("vyron_0.2.0_amd64.deb"),
+            b"deb",
+            &dir.join("downloads"),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&elsewhere).unwrap(), b"kept");
+        assert!(!std::fs::symlink_metadata(&saved).unwrap().is_symlink());
+        assert_eq!(std::fs::read(&saved).unwrap(), b"deb");
+    }
+    // Two names of temporary files are never the same.
+    let a = write_fresh(&dir, "x", b"1").unwrap();
+    let b = write_fresh(&dir, "x", b"2").unwrap();
+    assert_ne!(a, b);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&a).unwrap().permissions().mode();
+        assert_eq!(mode & 0o077, 0, "only its owner may touch it");
+    }
     // A name that would leave the folder is refused.
     assert!(
         apply(
