@@ -47,6 +47,7 @@ fn release(version: &str, key: &str) -> Made {
         format: FORMAT,
         version: version.to_owned(),
         files: BTreeMap::new(),
+        expires: now() + VALID_FOR,
     };
     for (name, bytes) in &files {
         if let Some((platform, kind)) = classify(name, version) {
@@ -221,6 +222,37 @@ fn an_old_signed_manifest_on_a_newer_release_is_refused() {
     assert_eq!(
         find_in(&web, "0.1.0", Channel::Stable, &public),
         Err(UpdateError::WrongVersion("v0.9.0".into()))
+    );
+}
+
+#[test]
+fn an_expired_manifest_is_not_believed() {
+    let (private, public) = new_key().unwrap();
+    // An old manifest, rightly signed, served for ever to freeze VYRON on
+    // a version with a known flaw: its date says it is no longer true.
+    let mut made = release("0.2.0", &private);
+    let mut manifest: Manifest = serde_json::from_slice(made.manifest.as_ref().unwrap()).unwrap();
+    manifest.expires = now() - 1;
+    let manifest = serde_json::to_vec_pretty(&manifest).unwrap();
+    made.signature = Some(sign(&manifest, &private).unwrap());
+    made.manifest = Some(manifest);
+    let web = web(&[made]);
+    assert_eq!(
+        find_in(&web, "0.1.0", Channel::Stable, &public),
+        Err(UpdateError::Expired("v0.2.0".into()))
+    );
+    // A manifest without a date is not believed either.
+    let mut made = release("0.2.0", &private);
+    let manifest = String::from_utf8(made.manifest.take().unwrap()).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+    value.as_object_mut().unwrap().remove("expires");
+    let manifest = serde_json::to_vec_pretty(&value).unwrap();
+    made.signature = Some(sign(&manifest, &private).unwrap());
+    made.manifest = Some(manifest);
+    let web = self::web(&[made]);
+    assert_eq!(
+        find_in(&web, "0.1.0", Channel::Stable, &public),
+        Err(UpdateError::Expired("v0.2.0".into()))
     );
 }
 
@@ -544,6 +576,9 @@ fn the_manifest_of_a_folder_lists_its_files_with_their_fingerprints() {
     std::fs::write(dir.join("SHA256SUMS"), "sums").unwrap();
     let manifest = manifest_of(&dir, "0.2.0").unwrap();
     assert_eq!(manifest.version, "0.2.0");
+    // Believed a year from now, no more.
+    let left = manifest.expires - now();
+    assert!(left > VALID_FOR - 60 && left <= VALID_FOR, "{left}");
     assert_eq!(manifest.files.len(), 2);
     assert_eq!(
         manifest.files["linux-x86_64"][&Kind::Exe],
@@ -559,7 +594,9 @@ fn the_manifest_of_a_folder_lists_its_files_with_their_fingerprints() {
 
 #[test]
 fn vyron_trusts_one_key_at_least_and_each_is_a_key() {
-    assert!(!TRUSTED_KEYS.is_empty());
+    // That of the CI, and one of rescue kept off line.
+    assert_eq!(TRUSTED_KEYS.len(), 2);
+    assert_ne!(TRUSTED_KEYS[0], TRUSTED_KEYS[1]);
     for key in TRUSTED_KEYS {
         let bytes = BASE64.decode(key).expect("base64");
         assert_eq!(bytes.len(), 32, "{key}");

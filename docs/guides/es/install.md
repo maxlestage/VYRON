@@ -31,6 +31,8 @@ VYRON busca por sí mismo una versión nueva al arrancar y luego una vez al día
 
 La lista de archivos de una versión está firmada con la clave de VYRON y cada archivo se comprueba (SHA-256) antes de instalarse: una versión firmada con otra clave no se ofrece. El programa de un archivo comprimido o una AppImage se sustituye y VYRON se reinicia; para un `.dmg`, un `.msi`, un `.deb` o un `.rpm`, el nuevo instalador se descarga en Descargas y se abre.
 
+Esta lista caduca un año después de firmarse: una versión cuya lista ha caducado no se ofrece; descarga entonces VYRON desde su web.
+
 Un paquete más reciente también puede instalarse a mano, igual que el primero. `vyron --version` dice cuál tienes. Para quitarlo: `sudo apt remove vyron`, `sudo dnf remove vyron`, Configuración › Aplicaciones en Windows, o la papelera en macOS.
 
 Tus ajustes se quedan en su carpeta (`~/.config/vyron` en Linux, `~/Library/Application Support/dev.vyron.VYRON` en macOS).

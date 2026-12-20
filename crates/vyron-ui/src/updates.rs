@@ -294,7 +294,9 @@ impl Workbench {
                 self.updates.status = if self.updates.asked
                     || matches!(
                         e,
-                        UpdateError::BadSignature(_) | UpdateError::WrongVersion(_)
+                        UpdateError::BadSignature(_)
+                            | UpdateError::WrongVersion(_)
+                            | UpdateError::Expired(_)
                     ) {
                     Status::Failed(describe(&e, t))
                 } else {
@@ -331,6 +333,7 @@ fn describe(e: &UpdateError, t: &Strings) -> String {
             fill(t.up_bad_signature, &[&tag.trim_start_matches('v')])
         }
         UpdateError::NoFile => t.up_no_file.to_owned(),
+        UpdateError::Expired(tag) => fill(t.up_expired, &[&tag.trim_start_matches('v')]),
         other => fill(t.up_failed, &[&other.to_string()]),
     }
 }

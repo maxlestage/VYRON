@@ -6192,6 +6192,8 @@ pub struct Strings {
     pub up_bad_signature: &'static str,
     /// Updates: no file for this system.
     pub up_no_file: &'static str,
+    /// The manifest of the newest version is too old to be believed.
+    pub up_expired: &'static str,
     /// Updates: not possible here (a system VYRON is not built for).
     pub up_unavailable: &'static str,
     /// Updates: the item of the status bar, with the version.

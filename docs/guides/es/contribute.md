@@ -39,6 +39,8 @@ El script fija la versión y escribe las notas al principio de `CHANGELOG.md`. P
 
 También adjunta `vyron-update.json`, la lista de los archivos que actualizan VYRON, firmada con la clave del secreto `VYRON_UPDATE_KEY`, guardado en el entorno `release` del repositorio (Settings › Environments › release, con una revisión obligatoria): solo el job de release, lanzado por una etiqueta, lo recibe (`cargo run -p vyron-update --example update_key -- ARCHIVO` crea una; su clave pública va en `TRUSTED_KEYS`). Sin ese secreto, la release falla.
 
+El manifiesto caduca un año después de firmarse: un manifiesto antiguo servido en lugar del nuevo ya no se cree. `TRUSTED_KEYS` también contiene una clave de rescate, guardada fuera de línea, que solo firma si la primera se pierde o la roban.
+
 ## El sitio
 
 El sitio está escrito en [Rythme](https://github.com/maxlestage/Rythme) con [Facile](https://github.com/maxlestage/Facile), en francés, inglés y español.

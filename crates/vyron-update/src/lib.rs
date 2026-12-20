@@ -37,9 +37,17 @@ pub const SIGNATURE: &str = "vyron-update.json.sig";
 pub const FORMAT: u32 = 1;
 
 /// The public keys whose signatures VYRON trusts, in base64: the key the
-/// CI signs with. A new key is added here, in a release signed with the
-/// old one, before it signs anything.
-pub const TRUSTED_KEYS: &[&str] = &["R9YS2tZTAqRxVyZWyANGMtE6PkJRe8oQhbf+w9vP6XY="];
+/// CI signs with, then a key of rescue, kept off line, that signs only if
+/// the first is lost or stolen. A new key is added here, in a release
+/// signed with one of these, before it signs anything.
+pub const TRUSTED_KEYS: &[&str] = &[
+    "R9YS2tZTAqRxVyZWyANGMtE6PkJRe8oQhbf+w9vP6XY=",
+    "WY9gwFhiZin+kxsB3M327WwydHcSxj4EUwLD+sM3ce8=",
+];
+
+/// How long a manifest is believed, from when it was signed: a year. An
+/// old manifest served in place of the new one stops being believed.
+pub const VALID_FOR: u64 = 365 * 24 * 60 * 60;
 
 /// The most the list of releases may weigh.
 pub const MOST_RELEASES: usize = 8 << 20;
@@ -100,6 +108,10 @@ pub struct Manifest {
     pub version: String,
     /// For each system (`linux-x86_64`, `macos-arm64`…), its files.
     pub files: BTreeMap<String, BTreeMap<Kind, File>>,
+    /// Until when it is believed, in seconds since 1970: signed with the
+    /// rest, so that no one can serve an old one for ever.
+    #[serde(default)]
+    pub expires: u64,
 }
 
 /// A release, as GitHub lists it: what VYRON reads of it.
@@ -169,6 +181,9 @@ pub enum UpdateError {
     Tampered(String),
     /// The update could not be put in place: why.
     Install(String),
+    /// The manifest of the newest release is too old to be believed:
+    /// which release.
+    Expired(String),
 }
 
 impl fmt::Display for UpdateError {
@@ -185,6 +200,7 @@ impl fmt::Display for UpdateError {
             UpdateError::TooBig(name) => write!(f, "{name}: too big"),
             UpdateError::Tampered(name) => write!(f, "{name}: not the file of the manifest"),
             UpdateError::Install(why) => write!(f, "install: {why}"),
+            UpdateError::Expired(tag) => write!(f, "{tag}: its manifest expired"),
         }
     }
 }
@@ -304,6 +320,9 @@ pub fn find(
         }
         if semver::Version::parse(&read.version).ok() != Some(version.clone()) {
             return Err(UpdateError::WrongVersion(release.tag_name));
+        }
+        if read.expires <= now() {
+            return Err(UpdateError::Expired(release.tag_name));
         }
         let files = read
             .files
@@ -663,7 +682,15 @@ pub fn manifest_of(folder: &Path, version: &str) -> Result<Manifest, String> {
         format: FORMAT,
         version: version.to_owned(),
         files,
+        expires: now() + VALID_FOR,
     })
+}
+
+/// The time, in seconds since 1970.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// Downloads a file, at most `most` bytes: what VYRON reads the releases

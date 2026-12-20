@@ -3597,6 +3597,7 @@ up_installer = "The installer is saved in {} and was opened: finish installing, 
 up_failed = "The update could not be made: {}"
 up_bad_signature = "Version {} on GitHub is not signed with the key of VYRON: it is not offered."
 up_no_file = "This version has no file for your system."
+up_expired = "The version {} published on GitHub has an expired manifest: it is no longer believed, nothing is offered. Download VYRON from its website."
 up_unavailable = "Updates are not available on this system."
 up_status = "VYRON {} available"
 up_found = "VYRON {} is available: click it in the status bar to install it."

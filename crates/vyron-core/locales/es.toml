@@ -3597,6 +3597,7 @@ up_installer = "El instalador está guardado en {} y se acaba de abrir: termina 
 up_failed = "No se pudo actualizar: {}"
 up_bad_signature = "La versión {} publicada en GitHub no está firmada con la clave de VYRON: no se ofrece."
 up_no_file = "Esta versión no tiene archivo para tu sistema."
+up_expired = "La versión {} publicada en GitHub tiene un manifiesto caducado: ya no se cree, no se ofrece nada. Descarga VYRON desde su web."
 up_unavailable = "Las actualizaciones no están disponibles en este sistema."
 up_status = "VYRON {} disponible"
 up_found = "VYRON {} está disponible: haz clic en él en la barra de estado para instalarlo."
