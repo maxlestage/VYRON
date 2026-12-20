@@ -123,7 +123,12 @@ EOF
     ln -s vyron.png "$app/.DirIcon"
     ln -s usr/bin/vyron "$app/AppRun"
     local tool=${APPIMAGETOOL:-appimagetool}
-    ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "$app" \
+    # The runtime put at the head of the AppImage: the one given
+    # (APPIMAGE_RUNTIME, checked by whoever gives it), else appimagetool
+    # downloads its own.
+    local runtime=()
+    if [ -n "${APPIMAGE_RUNTIME:-}" ]; then runtime=(--runtime-file "$APPIMAGE_RUNTIME"); fi
+    ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "${runtime[@]}" "$app" \
         "$out/VYRON-${VERSION}-${arch}.AppImage" >/dev/null 2>"$work/appimagetool.log" \
         || { cat "$work/appimagetool.log" >&2; exit 1; }
 }
