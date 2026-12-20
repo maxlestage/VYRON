@@ -3356,6 +3356,10 @@ pub struct Strings {
     pub hc_cut: &'static str,
     /// A body that is not text.
     pub hc_binary: &'static str,
+    /// A request reads variables of the system: which, and where it goes.
+    pub hc_system_ask: &'static str,
+    /// Sends it with them.
+    pub hc_system_send: &'static str,
     /// The title of Code Tours.
     pub ct_title: &'static str,
     /// How many tours.

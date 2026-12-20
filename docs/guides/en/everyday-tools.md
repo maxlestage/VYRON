@@ -17,7 +17,7 @@ All of them are in the *Tools* menu and the palette.
 
 ## HTTP requests
 
-A `.http` or `.rest` file has a **Send** pill on each request (or `Ctrl+Alt+Enter`). The response shows in the *HTTP* tab of the bottom panel. Variables (`{{host}}`), environments (`http-client.env.json`) and the response of another request (`{{login.response.body.$.token}}`) are filled in.
+A `.http` or `.rest` file has a **Send** pill on each request (or `Ctrl+Alt+Enter`). The response shows in the *HTTP* tab of the bottom panel. Variables (`{{host}}`), environments (`http-client.env.json`) and the response of another request (`{{login.response.body.$.token}}`) are filled in. A variable of your system (`{{$processEnv TOKEN}}`) is only sent once you agree: the request is shown to you first, with where it goes.
 
 ## Games and models
 

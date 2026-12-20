@@ -330,6 +330,65 @@ pub struct Context<'a> {
     pub responses: &'a HashMap<String, Response>,
     /// The folder of the file, for `< ./body.json`.
     pub dir: Option<&'a Path>,
+    /// Which variables of the system (`$processEnv`) may be read.
+    pub system: System<'a>,
+}
+
+/// Which variables of the system a request may read: they hold secrets,
+/// and a `.http` file can send them anywhere.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum System<'a> {
+    /// Every one.
+    #[default]
+    All,
+    /// None: each is written `⟨NAME⟩`, to show the request before.
+    Hidden,
+    /// Only these.
+    Only(&'a [String]),
+}
+
+/// The variables of the system a request resolved with
+/// [`System::Hidden`] would read.
+pub fn system_variables(ready: &Ready) -> Vec<String> {
+    let mut texts: Vec<String> = vec![ready.url.clone()];
+    for (k, v) in &ready.headers {
+        texts.push(k.clone());
+        texts.push(v.clone());
+    }
+    texts.push(String::from_utf8_lossy(&ready.body).into_owned());
+    let mut names = Vec::new();
+    for text in texts {
+        let mut rest = text.as_str();
+        while let Some(open) = rest.find('⟨') {
+            let after = &rest[open + '⟨'.len_utf8()..];
+            let Some(close) = after.find('⟩') else {
+                break;
+            };
+            let name = after[..close].to_owned();
+            if !names.contains(&name) {
+                names.push(name);
+            }
+            rest = &after[close..];
+        }
+    }
+    names
+}
+
+/// The host a request goes to.
+pub fn host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let place = authority.rsplit_once('@').map_or(authority, |(_, p)| p);
+    place.to_ascii_lowercase()
+}
+
+/// A variable of the system, as `ctx` allows it.
+fn system_variable(var: &str, ctx: &Context, what: String) -> Result<String, Unready> {
+    match ctx.system {
+        System::Hidden => Ok(format!("⟨{var}⟩")),
+        System::Only(allowed) if !allowed.iter().any(|a| a == var) => Err(Unready::Other(what)),
+        _ => std::env::var(var).map_err(|_| Unready::Other(what)),
+    }
 }
 
 /// A random number, without a crate for it.
@@ -435,12 +494,13 @@ fn value_of(inner: &str, ctx: &Context, depth: usize) -> Result<String, Unready>
             }
             "processEnv" => {
                 let var = args.first().copied().unwrap_or_default();
-                std::env::var(var.trim_start_matches('%'))
-                    .map_err(|_| Unready::Other(format!("$processEnv {var}")))
+                system_variable(
+                    var.trim_start_matches('%'),
+                    ctx,
+                    format!("$processEnv {var}"),
+                )
             }
-            _ if name.starts_with("env.") => {
-                std::env::var(&name[4..]).map_err(|_| Unready::Other(format!("${name}")))
-            }
+            _ if name.starts_with("env.") => system_variable(&name[4..], ctx, format!("${name}")),
             _ => Err(Unready::Other(format!("${name}"))),
         };
     }
@@ -723,6 +783,7 @@ https://example.com/plain
             environment: None,
             responses: &responses,
             dir: None,
+            system: System::All,
         };
         let login = resolve(&f.requests[0], &ctx).unwrap();
         assert_eq!(login.url, "http://localhost:8080/api/login");
@@ -748,6 +809,7 @@ https://example.com/plain
             environment: Some(&env),
             responses: &responses,
             dir: None,
+            system: System::All,
         };
         let list = resolve(&f.requests[1], &ctx).unwrap();
         assert_eq!(list.headers[0].1, "Bearer abc");
@@ -796,6 +858,7 @@ https://example.com/plain
             environment: Some(&envs[1].1),
             responses: &HashMap::new(),
             dir: Some(&sub),
+            system: System::All,
         };
         assert_eq!(
             resolve(&f.requests[0], &ctx).unwrap().body,
@@ -806,6 +869,35 @@ https://example.com/plain
             br#"{"to": "{{host}}"}"#
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn variables_of_the_system_are_shown_before_they_are_read() {
+        let f = parse(
+            "POST https://api.example.com/login\nAuthorization: Bearer {{$processEnv HOME}}\n\n{\"who\": \"{{$env.USER}}\"}",
+        );
+        let responses = HashMap::new();
+        let ctx = |system| Context {
+            variables: &[],
+            environment: None,
+            responses: &responses,
+            dir: None,
+            system,
+        };
+        // Hidden: written by name, never read.
+        let shown = resolve(&f.requests[0], &ctx(System::Hidden)).unwrap();
+        assert_eq!(shown.headers[0].1, "Bearer ⟨HOME⟩");
+        assert_eq!(system_variables(&shown), ["HOME", "USER"]);
+        assert_eq!(host(&shown.url), "api.example.com");
+        // Only those allowed are read.
+        let home = vec!["HOME".to_owned()];
+        assert!(resolve(&f.requests[0], &ctx(System::Only(&home))).is_err());
+        let both = vec!["HOME".to_owned(), "USER".to_owned()];
+        if let (Ok(h), Ok(_)) = (std::env::var("HOME"), std::env::var("USER")) {
+            let ready = resolve(&f.requests[0], &ctx(System::Only(&both))).unwrap();
+            assert_eq!(ready.headers[0].1, format!("Bearer {h}"));
+        }
+        assert_eq!(host("http://nora:pw@LocalHost:8080/a?b"), "localhost:8080");
     }
 
     #[test]

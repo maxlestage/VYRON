@@ -881,6 +881,54 @@ fn http_client_sends_the_request_it_depends_on_first() {
 }
 
 #[test]
+fn a_variable_of_the_system_is_shown_before_it_is_sent() {
+    let Ok(home) = std::env::var("HOME") else {
+        return;
+    };
+    let (port, seen) = http_server(1, |_, _| r#"{"ok":true}"#.to_owned());
+    let dir = temp("http-system");
+    std::fs::write(
+        dir.join("api.http"),
+        format!("GET http://127.0.0.1:{port}/me\nX-Home: {{{{$processEnv HOME}}}}\n"),
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("api.http")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+    h.run();
+    // Nothing went: the request is shown, the variable by its name.
+    assert!(h.state().http.history.is_empty());
+    let asking = h.state().http.asking.clone().unwrap();
+    assert_eq!(asking.names, ["HOME"]);
+    assert_eq!(asking.host, format!("127.0.0.1:{port}"));
+    h.get_by_label_contains("variables of your system (HOME)");
+    h.get_by_label("X-Home: ⟨HOME⟩");
+    h.get_by_label("Send with these variables").click();
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(10) {
+        h.run();
+        let http = &h.state().http;
+        if http.history.len() == 1 && !http.sending() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let seen = seen.join().unwrap();
+    assert!(
+        seen[0]
+            .to_ascii_lowercase()
+            .contains(&format!("x-home: {}", home.to_ascii_lowercase())),
+        "{seen:?}"
+    );
+    // Allowed for that host until VYRON closes: nothing left to ask.
+    assert!(h.state().http.asking.is_none());
+}
+
+#[test]
 fn code_tours_walk_through_the_code_and_record_new_steps() {
     let dir = temp("code-tours");
     std::fs::create_dir_all(dir.join("src")).unwrap();

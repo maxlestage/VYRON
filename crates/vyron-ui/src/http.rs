@@ -9,13 +9,13 @@ use crate::look::{Palette, mix};
 use crate::modal::chip;
 use crate::workbench::{BottomView, Workbench};
 use egui::{Color32, ComboBox, FontId, Frame, Margin, RichText, ScrollArea, Ui};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
-use vyron_insight::http::{self, Context, Ready, Response, Unready};
+use vyron_insight::http::{self, Context, Ready, Response, System, Unready};
 
 /// The most exchanges kept.
 const KEPT: usize = 30;
@@ -66,7 +66,25 @@ pub struct HttpState {
     pub note: Option<(String, bool)>,
     /// Requests that wait for the response of another: document, line.
     waiting: Vec<(u64, usize)>,
+    /// A request that reads variables of the system, shown before it goes.
+    pub asking: Option<Asking>,
+    /// The variables of the system allowed, each with the host it may go
+    /// to, until VYRON is closed.
+    allowed: HashSet<(String, String)>,
     pending: Option<Receiver<Result<Response, String>>>,
+}
+
+/// A request that would put variables of the system in what it sends.
+#[derive(Debug, Clone)]
+pub struct Asking {
+    doc: u64,
+    line: usize,
+    /// The request, each variable written by its name.
+    pub shown: Ready,
+    /// Those not allowed yet for its host.
+    pub names: Vec<String>,
+    /// Where it goes.
+    pub host: String,
 }
 
 impl HttpState {
@@ -98,6 +116,7 @@ impl Workbench {
         let file = http::parse(&d.buffer.text());
         let path = d.path.clone();
         self.http.note = None;
+        self.http.asking = None;
         self.bottom = BottomView::Http;
         if !self.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
@@ -128,11 +147,45 @@ impl Workbench {
             .map(|(_, v)| v);
         let no_responses = HashMap::new();
         let responses = state.named.get(&path).unwrap_or(&no_responses);
+        // The variables of the system it reads are shown first, with where
+        // they go: a file can send a secret anywhere.
+        let hidden = Context {
+            variables: &file.variables,
+            environment,
+            responses,
+            dir,
+            system: System::Hidden,
+        };
+        let names = match http::resolve(&request, &hidden) {
+            Ok(shown) => {
+                let names = http::system_variables(&shown);
+                let host = http::host(&shown.url);
+                let missing: Vec<String> = names
+                    .iter()
+                    .filter(|n| !state.allowed.contains(&((*n).clone(), host.clone())))
+                    .cloned()
+                    .collect();
+                if !missing.is_empty() {
+                    state.waiting.clear();
+                    state.asking = Some(Asking {
+                        doc,
+                        line,
+                        shown,
+                        names: missing,
+                        host,
+                    });
+                    return;
+                }
+                names
+            }
+            Err(_) => Vec::new(),
+        };
         let ctx = Context {
             variables: &file.variables,
             environment,
             responses,
             dir,
+            system: System::Only(&names),
         };
         match http::resolve(&request, &ctx) {
             Ok(ready) => {
@@ -175,6 +228,18 @@ impl Workbench {
                 state.note = Some((fill(t.hc_unknown, &[&what]), true));
             }
         }
+    }
+
+    /// Sends the request shown, with the variables of the system it reads,
+    /// now allowed for its host.
+    pub(crate) fn http_allow_system(&mut self) {
+        let Some(asking) = self.http.asking.take() else {
+            return;
+        };
+        for name in asking.names {
+            self.http.allowed.insert((name, asking.host.clone()));
+        }
+        self.send_http(asking.doc, asking.line);
     }
 
     /// Takes the response, when it came; sends what waited for it.
@@ -265,6 +330,53 @@ fn mono(ui: &mut Ui, text: &str) {
 
 /// The tab of the HTTP client, in the bottom panel.
 pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    if let Some(asking) = wb.http.asking.clone() {
+        let mut allow = false;
+        let mut cancel = false;
+        Frame::new()
+            .fill(mix(colors.surface, colors.warning, 0.10))
+            .stroke(egui::Stroke::new(
+                1.0,
+                mix(colors.border, colors.warning, 0.5),
+            ))
+            .corner_radius(8.0)
+            .inner_margin(Margin::same(10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                let names = asking.names.join(", ");
+                ui.label(
+                    RichText::new(fill(t.hc_system_ask, &[&names, &asking.host]))
+                        .color(colors.warning),
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    chip(ui, &asking.shown.method, colors.accent, colors);
+                    mono(ui, &asking.shown.url);
+                });
+                for (k, v) in &asking.shown.headers {
+                    mono(ui, &format!("{k}: {v}"));
+                }
+                let body = String::from_utf8_lossy(&asking.shown.body);
+                if !body.trim().is_empty() {
+                    mono(ui, body.trim());
+                }
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(t.hc_system_send).clicked() {
+                        allow = true;
+                    }
+                    if ui.button(t.cancel).clicked() {
+                        cancel = true;
+                    }
+                });
+            });
+        if allow {
+            wb.http_allow_system();
+        } else if cancel {
+            wb.http.asking = None;
+        }
+        return;
+    }
     let mut open_body = false;
     let mut resend = false;
     let state = &mut wb.http;

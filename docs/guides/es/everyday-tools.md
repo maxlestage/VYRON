@@ -17,7 +17,7 @@ Todas están en el menú *Herramientas* y en la paleta.
 
 ## Las peticiones HTTP
 
-Un archivo `.http` o `.rest` tiene una píldora **Enviar** en cada petición (o `Ctrl+Alt+Intro`). La respuesta aparece en la pestaña *HTTP* del panel inferior. Se rellenan las variables (`{{host}}`), los entornos (`http-client.env.json`) y la respuesta de otra petición (`{{login.response.body.$.token}}`).
+Un archivo `.http` o `.rest` tiene una píldora **Enviar** en cada petición (o `Ctrl+Alt+Intro`). La respuesta aparece en la pestaña *HTTP* del panel inferior. Se rellenan las variables (`{{host}}`), los entornos (`http-client.env.json`) y la respuesta de otra petición (`{{login.response.body.$.token}}`). Una variable de tu sistema (`{{$processEnv TOKEN}}`) solo se envía con tu acuerdo: primero ves la petición y adónde va.
 
 ## Juegos y modelos
 

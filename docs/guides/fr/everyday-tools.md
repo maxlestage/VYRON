@@ -17,7 +17,7 @@ Ils sont tous dans le menu *Outils* et la palette.
 
 ## Les requêtes HTTP
 
-Un fichier `.http` ou `.rest` a une pastille **Envoyer** sur chaque requête (ou `Ctrl+Alt+Entrée`). La réponse s'affiche dans l'onglet *HTTP* du panneau du bas. Les variables (`{{host}}`), les environnements (`http-client.env.json`) et la réponse d'une autre requête (`{{login.response.body.$.token}}`) sont remplis.
+Un fichier `.http` ou `.rest` a une pastille **Envoyer** sur chaque requête (ou `Ctrl+Alt+Entrée`). La réponse s'affiche dans l'onglet *HTTP* du panneau du bas. Les variables (`{{host}}`), les environnements (`http-client.env.json`) et la réponse d'une autre requête (`{{login.response.body.$.token}}`) sont remplis. Une variable de votre système (`{{$processEnv TOKEN}}`) n'est envoyée qu'après votre accord : la requête vous est d'abord montrée, avec sa destination.
 
 ## Jeux et modèles
 
