@@ -215,7 +215,10 @@ fn opening_the_window_reads_what_the_project_holds() {
     // The memory tab counts with what the file holds, not the 8 billion
     // parameters it starts with.
     assert_eq!(s.shape.parameters, 64.0);
-    assert_eq!(s.params, models::count(64.0).replace(' ', "").to_ascii_lowercase());
+    assert_eq!(
+        s.params,
+        models::count(64.0).replace(' ', "").to_ascii_lowercase()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
