@@ -688,3 +688,33 @@ fn the_status_bar_does_not_overlap_in_a_small_window() {
         }
     }
 }
+
+/// When the next frame is asked for, as the window would be told.
+fn next_wake(h: &Harness<'static, Workbench>) -> std::time::Duration {
+    h.output()
+        .viewport_output
+        .get(&egui::ViewportId::ROOT)
+        .map_or(std::time::Duration::MAX, |v| v.repaint_delay)
+}
+
+#[test]
+fn a_file_no_server_reads_leaves_vyron_asleep() {
+    // A minified script of no language server here: VYRON woke up every
+    // two seconds to ask a server that would never come, and drew a whole
+    // frame of a long line each time.
+    let dir = temp("asleep");
+    std::fs::write(dir.join("notes.txt"), "Nora Petit\n".repeat(50)).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("notes.txt")).unwrap());
+    settle(&mut h);
+    for _ in 0..3 {
+        std::thread::sleep(std::time::Duration::from_millis(900));
+        h.run();
+    }
+    let wake = next_wake(&h);
+    assert!(
+        wake > std::time::Duration::from_secs(30),
+        "woken up in {wake:?}"
+    );
+}

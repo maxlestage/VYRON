@@ -29,8 +29,13 @@ impl Workbench {
             if o.version == version && !o.unavailable || o.pending && since < PATIENCE {
                 return;
             }
+            let unavailable = o.unavailable;
             if since < wait {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait - since + 0.05));
+                if !unavailable || self.lsp_server_starting(index) {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                        wait - since + 0.05,
+                    ));
+                }
                 return;
             }
         }

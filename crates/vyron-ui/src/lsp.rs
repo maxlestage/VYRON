@@ -1312,6 +1312,14 @@ impl Workbench {
     /// [`Self::lsp_request`], before a request: asked about after each key
     /// (completion, outline), a server that has nothing to say would get
     /// the whole text each time.
+    /// Whether a server of the document is starting: what it could not
+    /// answer is worth asking again soon. With no server on its way, VYRON
+    /// is not woken up for it: the next frame that comes asks again.
+    pub(crate) fn lsp_server_starting(&mut self, index: usize) -> bool {
+        self.lsp_server_for(index)
+            .is_some_and(|s| self.lsp.servers[s].state == ServerState::Starting)
+    }
+
     fn lsp_active(&mut self, tell: bool) -> Option<(usize, usize)> {
         let index = self.active?;
         let Some(s) = self.lsp_server_for(index) else {

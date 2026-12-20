@@ -31,9 +31,14 @@ impl Workbench {
             if lenses.waiting && asked == version && since < PATIENCE {
                 return;
             }
-            let wait = if lenses.failed { RETRY } else { PAUSE };
+            let failed = lenses.failed;
+            let wait = if failed { RETRY } else { PAUSE };
             if since < wait {
-                ctx.request_repaint_after(std::time::Duration::from_secs_f64(wait - since + 0.05));
+                if !failed || self.lsp_server_starting(index) {
+                    ctx.request_repaint_after(std::time::Duration::from_secs_f64(
+                        wait - since + 0.05,
+                    ));
+                }
                 return;
             }
         }
@@ -43,7 +48,7 @@ impl Workbench {
         lenses.refresh = false;
         lenses.waiting = asked;
         lenses.failed = !asked;
-        if !asked {
+        if !asked && self.lsp_server_starting(index) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(RETRY + 0.05));
         }
     }
