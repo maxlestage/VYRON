@@ -102,20 +102,6 @@ jobs:
         run: cargo run -q --locked -p vyron-insight --example release_notes -- v0.0.0 --date 2026-01-01
       # A tag vX.Y.Z makes a release (the release job): its number must be
       # the version of the workspace, which the programs and installers carry.
-      # The secret that signs the updates must be the key VYRON trusts:
-      # said at every push, not only when a release is made.
-      - name: The key of the updates is one VYRON trusts
-        env:
-          VYRON_UPDATE_KEY: ${{ secrets.VYRON_UPDATE_KEY }}
-        run: |
-          if [ -n "$VYRON_UPDATE_KEY" ]; then
-            cargo run -q --locked -p vyron-update --example update_manifest -- --check
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "::error::the secret VYRON_UPDATE_KEY is not set: the release could not be signed"
-            exit 1
-          else
-            echo "::warning::the secret VYRON_UPDATE_KEY is not set: a release could not be signed"
-          fi
       - name: The tag is the version of the workspace
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -324,6 +310,10 @@ jobs:
     needs: [test, rust, build, msi, msi-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    # The key that signs the updates lives in this environment: its
+    # protection rules (Settings › Environments › release) say who may
+    # release.
+    environment: release
     permissions:
       contents: write
     steps:
@@ -355,11 +345,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2.9.3
       # What VYRON reads to update itself: the files of each system with
       # their SHA-256, signed with the key of the secret VYRON_UPDATE_KEY.
+      # The program that signs is built first, without the key: only that
+      # program, from a tag, in this job and its protected environment,
+      # ever has it; no build script and no branch does.
+      - name: The program that signs, built without the key
+        run: cargo build -q --locked -p vyron-update --example update_manifest
       - name: The manifest of the update, signed
         env:
           VYRON_UPDATE_KEY: ${{ secrets.VYRON_UPDATE_KEY }}
         run: |
-          cargo run -q --locked -p vyron-update --example update_manifest -- release "${GITHUB_REF_NAME#v}"
+          if [ -z "$VYRON_UPDATE_KEY" ]; then
+            echo "::error::the secret VYRON_UPDATE_KEY is not set: the release could not be signed"
+            exit 1
+          fi
+          target/debug/examples/update_manifest release "${GITHUB_REF_NAME#v}"
           test "$(find release -type f | wc -l)" = 21 || { ls -l release; echo "::error::21 files expected"; exit 1; }
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release

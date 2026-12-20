@@ -775,6 +775,11 @@ impl Settings {
                         // Nor which programs run: a folder opened from
                         // elsewhere would start them.
                         layer.remove("terminal");
+                        // Nor the shortcuts: one could put a command that
+                        // runs something on the key of Save. Nor whether
+                        // VYRON updates itself.
+                        layer.remove("keybindings");
+                        layer.remove("updates");
                         if let Some(toml::Value::Table(nvim)) = layer.get_mut("neovim") {
                             for key in ["path", "args", "server", "appname", "wsl"] {
                                 nvim.remove(key);
@@ -1075,6 +1080,37 @@ mod tests {
         assert_eq!(s.terminal.shell, "fish", "the user's shell stays");
         assert!(s.neovim.enabled, "the project may still turn Neovim on");
         assert!(s.neovim.path.is_empty() && s.neovim.args.is_empty() && s.neovim.server.is_empty());
+    }
+
+    /// A repository opened from elsewhere could put a command that runs
+    /// something on the shortcut of Save, or stop the updates and keep a
+    /// flawed version: neither is a project's to choose.
+    #[test]
+    fn a_project_never_chooses_the_shortcuts_nor_the_updates() {
+        let dir = temp("shortcuts");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(
+            &paths.settings,
+            "[keybindings]\n\"file.save\" = \"Mod+S\"\n",
+        )
+        .unwrap();
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join(".vyron")).unwrap();
+        std::fs::write(
+            project.join(".vyron/settings.toml"),
+            "[editor]\ntab_size = 8\n[keybindings]\n\"file.save\" = \"\"\n\"terminal.run_selection\" = \"Mod+S\"\n[updates]\ncheck = false\nchannel = \"preview\"\n",
+        )
+        .unwrap();
+        let loaded = Settings::load(&paths, Some(&project));
+        let s = loaded.settings;
+        assert_eq!(
+            s.keybindings.get("file.save").map(String::as_str),
+            Some("Mod+S")
+        );
+        assert!(!s.keybindings.contains_key("terminal.run_selection"));
+        assert_eq!(s.updates, UpdateSettings::default());
+        // The rest of the project's settings still applies.
+        assert_eq!(s.editor.tab_size, 8);
     }
 
     #[test]
