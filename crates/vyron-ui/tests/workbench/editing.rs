@@ -2337,3 +2337,36 @@ fn on_a_very_long_line_a_click_lands_in_the_part_in_view() {
     let start = doc.buffer.rope().line_to_char(4);
     assert_eq!(doc.buffer.rope().char_at(start + last), Some('7'));
 }
+
+#[test]
+fn a_word_no_file_completes_is_not_read_again_at_each_letter() {
+    // With no language server, each letter of a word nothing completes
+    // read the open files again: a million characters on a big file.
+    let dir = temp("no-words");
+    std::fs::write(dir.join("notes.txt"), "Nora Petit\n".repeat(2000)).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("notes.txt")).unwrap());
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    let typed = |h: &mut Harness<'static, Workbench>, text: &str| {
+        for c in text.chars() {
+            h.event(Event::Text(c.to_string()));
+            h.run();
+        }
+    };
+    typed(&mut h, "\nzquvwxy");
+    // Read once, at the second letter; the next ones find nothing either.
+    assert_eq!(h.state().words_read(), 1);
+    assert!(h.query_by_label("Petit").is_none());
+    // A letter erased, another typed: the word is not the same, it is
+    // read again.
+    h.key_press(Key::Backspace);
+    h.run();
+    typed(&mut h, "q");
+    assert_eq!(h.state().words_read(), 2);
+    // A new word is read, and what the files hold is still offered.
+    typed(&mut h, " Pe");
+    assert_eq!(h.state().words_read(), 3);
+    h.get_by_label("Petit");
+}

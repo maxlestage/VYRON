@@ -34,6 +34,34 @@ fn locale(wb: &Workbench) -> &'static str {
     }
 }
 
+/// A word being typed that no open file completes.
+#[derive(Debug, Clone)]
+pub(crate) struct NoWords {
+    doc: u64,
+    start: usize,
+    typed: String,
+    len: usize,
+    version: u64,
+}
+
+impl NoWords {
+    /// Whether `now` is this word with letters added, and nothing else
+    /// changed: the same document and start, the text longer by these
+    /// letters, and one change of the text at most for each.
+    fn still(&self, now: &NoWords) -> bool {
+        let Some(added) = now.typed.strip_prefix(self.typed.as_str()) else {
+            return false;
+        };
+        let added = added.chars().count();
+        now.doc == self.doc
+            && now.start == self.start
+            && added > 0
+            && now.len == self.len + added
+            && now.version > self.version
+            && now.version - self.version <= added as u64
+    }
+}
+
 impl Workbench {
     /// The server installed for a language, looked for once.
     fn lsp_find(&mut self, language: Language) -> Option<(&'static Spec, PathBuf)> {
@@ -1515,6 +1543,24 @@ impl Workbench {
         if typed.chars().count() < if asked { 1 } else { 2 } {
             return false;
         }
+        // Letters added to a word no file completes find nothing either:
+        // the files are not read again at each key, which costs a million
+        // characters on a big file. Only when the text changed by these
+        // letters alone.
+        let now = NoWords {
+            doc: doc.id,
+            start,
+            typed: typed.clone(),
+            len: doc.buffer.rope().len_chars(),
+            version: doc.buffer.version(),
+        };
+        if !asked && self.words_none.as_ref().is_some_and(|n| n.still(&now)) {
+            self.words_none = Some(now);
+            self.lsp.menu = None;
+            return false;
+        }
+        self.words_none = None;
+        self.words_read += 1;
         let (current, at) = crate::words::around(doc.buffer.rope(), caret);
         let others: Vec<(String, String)> = self
             .docs
@@ -1531,6 +1577,7 @@ impl Workbench {
             others.iter().map(|(n, t)| (n.as_str(), t.as_str())),
         );
         if words.is_empty() {
+            self.words_none = Some(now);
             self.lsp.menu = None;
             return false;
         }

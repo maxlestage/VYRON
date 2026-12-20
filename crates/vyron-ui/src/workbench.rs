@@ -474,6 +474,11 @@ pub struct Workbench {
     pub(crate) guide: Option<crate::guide::GuideState>,
     /// The first tip shown on the welcome screen.
     pub(crate) tip: usize,
+    /// The word being typed that no open file completes, as it was at
+    /// the last key: letters added to it find nothing either.
+    pub(crate) words_none: Option<crate::lsp::NoWords>,
+    /// How many times the open files were read for words.
+    pub(crate) words_read: usize,
     /// Below the caret, on the screen, at the last frame.
     pub(crate) lsp_caret_anchor: egui::Pos2,
     /// The top of the caret, on the screen, at the last frame.
@@ -676,6 +681,8 @@ impl Workbench {
             md_links: Default::default(),
             guide: None,
             tip: 0,
+            words_none: None,
+            words_read: 0,
             lsp_caret_anchor: egui::Pos2::ZERO,
             lsp_caret_top: egui::Pos2::ZERO,
         };
@@ -1770,6 +1777,11 @@ impl Workbench {
 
     pub(crate) fn index_of(&self, id: u64) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
+    }
+
+    /// How many times the open files were read for word completion.
+    pub fn words_read(&self) -> usize {
+        self.words_read
     }
 
     /// The number of documents with changes.
