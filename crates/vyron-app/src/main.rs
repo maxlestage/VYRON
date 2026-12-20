@@ -86,6 +86,9 @@ fn main() -> ExitCode {
                 catalog: None,
                 // The releases of VYRON on GitHub, or VYRON_UPDATES.
                 updates: Some(vyron_ui::updates::Updates::here()),
+                // A folder opened the first time runs nothing until it is
+                // trusted.
+                trust_folders: true,
             });
             Ok(Box::new(App { workbench }))
         }),

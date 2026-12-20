@@ -10,7 +10,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The commits read at most, the most recent first.
@@ -206,8 +206,8 @@ pub fn parse(log: impl BufRead, root: &Path, cancel: &AtomicBool) -> (Vec<Leak>,
 
 /// Reads the whole history of the repository at `root`. Blocks.
 pub fn scan(root: &Path, cancel: &AtomicBool) -> Result<Report, String> {
-    let mut child = Command::new("git")
-        .current_dir(root)
+    let mut child = vyron_git::command(root)
+        .ok_or("git")?
         .args([
             "-c",
             "core.quotepath=false",
@@ -272,6 +272,7 @@ pub fn cleanup(report: &Report) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::Command;
 
     fn key() -> String {
         format!("{}{}", "AKIA", "Q3EGRTZKXMPN7W2B")

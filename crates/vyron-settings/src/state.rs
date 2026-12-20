@@ -37,6 +37,11 @@ pub struct State {
     /// The commands chosen lately in the palette, the most recent first.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub used_commands: Vec<String>,
+    /// The folders the person trusts: there, and in what they hold, git
+    /// runs and the language servers start. None until this version of
+    /// VYRON first ran: the folders opened before are then trusted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trusted_folders: Option<Vec<PathBuf>>,
 }
 
 /// The tabs of a folder, as they were left.
@@ -187,6 +192,38 @@ impl State {
         self.used_commands.truncate(USED_COMMANDS);
     }
 
+    /// Whether `folder` is trusted: it, or a folder holding it, was.
+    pub fn trusts(&self, folder: &Path) -> bool {
+        self.trusted_folders
+            .as_ref()
+            .is_some_and(|list| list.iter().any(|f| folder.starts_with(f)))
+    }
+
+    /// Trusts `folder`, and what it holds.
+    pub fn trust(&mut self, folder: &Path) {
+        let list = self.trusted_folders.get_or_insert_with(Vec::new);
+        if !list.iter().any(|f| f == folder) {
+            list.push(folder.to_path_buf());
+        }
+    }
+
+    /// The first time this version runs, the folders opened before are
+    /// trusted, as they were. Says whether it did.
+    pub fn trust_known_folders(&mut self) -> bool {
+        if self.trusted_folders.is_some() {
+            return false;
+        }
+        let mut known = self.recent_folders.clone();
+        known.extend(self.reopen.clone());
+        known.extend(self.sessions.iter().filter_map(|s| s.folder.clone()));
+        known.dedup();
+        self.trusted_folders = Some(Vec::new());
+        for folder in known {
+            self.trust(&folder);
+        }
+        true
+    }
+
     /// Forgets the folders and the files that no longer exist.
     pub fn forget_missing(&mut self) {
         self.recent_folders.retain(|f| f.is_dir());
@@ -214,6 +251,30 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folders_opened_before_stay_trusted_once() {
+        let mut s = State {
+            recent_folders: vec![PathBuf::from("/p/a"), PathBuf::from("/p/b")],
+            ..State::default()
+        };
+        assert!(!s.trusts(Path::new("/p/a")));
+        assert!(s.trust_known_folders());
+        assert!(s.trusts(Path::new("/p/a")));
+        assert!(s.trusts(Path::new("/p/a/src")));
+        assert!(!s.trusts(Path::new("/p/c")));
+        // Not again: a folder opened later is not trusted for that.
+        s.remember_folder(Path::new("/p/c"));
+        assert!(!s.trust_known_folders());
+        assert!(!s.trusts(Path::new("/p/c")));
+        s.trust(Path::new("/p/c"));
+        s.trust(Path::new("/p/c"));
+        assert_eq!(s.trusted_folders.as_ref().unwrap().len(), 3);
+        // Kept between two launches.
+        let text = toml::to_string_pretty(&s).unwrap();
+        let back: State = toml::from_str(&text).unwrap();
+        assert!(back.trusts(Path::new("/p/c")));
+    }
 
     #[test]
     fn used_commands_are_unique_and_limited() {

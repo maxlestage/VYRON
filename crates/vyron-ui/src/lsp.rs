@@ -109,6 +109,11 @@ impl Workbench {
 
     /// The server of a document, started if needed.
     fn lsp_server_for(&mut self, index: usize) -> Option<usize> {
+        // A folder not trusted starts no server: one can run its code
+        // (build scripts, macros, plugins of the project).
+        if self.restricted {
+            return None;
+        }
         let doc = &self.docs[index];
         let path = doc.path.clone()?;
         if let Some(&s) = self.lsp.by_path.get(&path) {

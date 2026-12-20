@@ -64,6 +64,10 @@ pub struct Options {
     /// Where and how VYRON updates itself: the app gives its own; none in
     /// the tests, which then never ask anything of GitHub.
     pub updates: Option<crate::updates::Updates>,
+    /// Whether a folder must be trusted before git runs in it and its
+    /// language servers start: the app asks it; the tests, which open
+    /// folders of their own, do not.
+    pub trust_folders: bool,
 }
 
 impl Default for Options {
@@ -77,6 +81,7 @@ impl Default for Options {
             vault: None,
             catalog: None,
             updates: None,
+            trust_folders: false,
         }
     }
 }
@@ -212,6 +217,11 @@ pub struct Workbench {
     pub(crate) problems: Vec<String>,
     pub(crate) themes: ThemeSet,
     pub(crate) state: State,
+    /// Whether a folder must be trusted before git and its language
+    /// servers run.
+    pub(crate) trust_folders: bool,
+    /// The folder open is not trusted: nothing it holds runs.
+    pub(crate) restricted: bool,
     pub(crate) keymap: Keymap,
     keymap_mac: Option<bool>,
     worker: Worker,
@@ -485,7 +495,7 @@ impl Workbench {
             Some(paths) => ThemeSet::load(&paths.themes),
             None => (ThemeSet::built_in(), Vec::new()),
         };
-        let state = options
+        let mut state = options
             .paths
             .as_ref()
             .map(|p| {
@@ -494,6 +504,7 @@ impl Workbench {
                 s
             })
             .unwrap_or_default();
+        let migrated = options.trust_folders && state.trust_known_folders();
         let keys = options
             .paths
             .as_ref()
@@ -522,6 +533,8 @@ impl Workbench {
             problems: Vec::new(),
             themes,
             state,
+            trust_folders: options.trust_folders,
+            restricted: false,
             keymap: Keymap::default(),
             keymap_mac: None,
             worker,
@@ -666,6 +679,9 @@ impl Workbench {
             lsp_caret_anchor: egui::Pos2::ZERO,
             lsp_caret_top: egui::Pos2::ZERO,
         };
+        if migrated {
+            wb.save_state();
+        }
         wb.load_settings(theme_problems);
         if moved > 0 {
             let t = wb.strings();
@@ -967,6 +983,15 @@ impl Workbench {
             return;
         }
         tracing::info!("opening the folder {}", folder.display());
+        // Before anything reads the folder: git must not run in it, nor
+        // its language servers start, until the person trusts it.
+        self.restricted = self.trust_folders && !self.state.trusts(&folder);
+        if self.restricted {
+            tracing::info!("{} is not trusted: restricted mode", folder.display());
+            vyron_git::trust::distrust(&folder);
+        } else {
+            vyron_git::trust::trust(&folder);
+        }
         self.nvim_cd(&folder);
         if self.tree.is_some() {
             self.remember_session();
@@ -990,9 +1015,35 @@ impl Workbench {
             self.remember_session();
         }
         self.tree = None;
+        self.restricted = false;
         self.state.reopen = None;
         self.save_state();
         self.load_settings(Vec::new());
+    }
+
+    /// Trusts the folder open: git runs in it, its language servers
+    /// start, and it stays trusted.
+    pub fn trust_folder(&mut self) {
+        let Some(folder) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+            return;
+        };
+        self.state.trust(&folder);
+        self.save_state();
+        vyron_git::trust::trust(&folder);
+        self.restricted = false;
+        self.git_refresh();
+        let t = self.strings();
+        self.say(Level::Info, t.trust_done.to_owned());
+    }
+
+    /// Whether the folder open is not trusted yet.
+    pub fn is_restricted(&self) -> bool {
+        self.restricted
+    }
+
+    /// The branch of the repository of the folder, once git read it.
+    pub fn git_branch(&self) -> Option<String> {
+        self.git.status.as_ref()?.branch.clone()
     }
 
     pub(crate) fn save_state(&mut self) {
@@ -2153,6 +2204,7 @@ impl Workbench {
             CommandId::ForgetClosedTabs => self.forget_closed(),
             CommandId::ReopenClosedTabFrom => self.open_palette(crate::palette::Mode::Closed),
             CommandId::CloseFolder => self.close_folder(),
+            CommandId::TrustFolder => self.trust_folder(),
             CommandId::Quit => self.quit(),
             CommandId::DeleteToLineStart | CommandId::DeleteToLineEnd => {
                 if let Some(d) = self.active_document_mut() {

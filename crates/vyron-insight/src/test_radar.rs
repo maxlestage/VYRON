@@ -449,11 +449,8 @@ pub fn fnv(bytes: &[u8]) -> u64 {
 /// The state of the code: its commit, and a hash of its changes.
 pub fn code_state(root: &Path) -> Option<String> {
     let git = |args: &[&str]| {
-        Command::new("git")
-            .arg("-C")
-            .arg(root)
+        vyron_git::command(root)?
             .args(args)
-            .stdin(Stdio::null())
             .stderr(Stdio::null())
             .output()
             .ok()

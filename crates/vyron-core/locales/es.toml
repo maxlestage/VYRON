@@ -47,6 +47,7 @@ commands = [
     "Reabrir todas las pestañas cerradas",
     "Olvidar las pestañas cerradas",
     "Cerrar carpeta",
+    "Confiar en esta carpeta",
     "Salir",
     "Deshacer",
     "Rehacer",
@@ -3397,6 +3398,12 @@ agent_approve_file = "El agente quiere modificar un archivo que ejecuta código 
 agent_approve_read = "El agente quiere leer un archivo privado (claves, contraseñas); lo que lee se envía al modelo:"
 agent_allow_file_all = "Siempre para este archivo"
 agent_touched = "Archivos que el agente ha modificado hasta ahora y que el comando puede ejecutar: {}"
+trust_title = "Modo restringido"
+trust_banner = "Esta carpeta nunca se ha abierto en VYRON. Por prudencia, nada de lo que contiene se ejecuta: ni Git, ni los servidores de lenguaje, ni sus tareas, ni el depurador. Puedes leer y editar sus archivos con normalidad."
+trust_help = "VYRON ejecutará Git y los servidores de lenguaje en esta carpeta, y lo recordará. Hazlo solo si sabes de dónde viene."
+trust_status = "Modo restringido"
+trust_done = "Carpeta aprobada: Git y los servidores de lenguaje se están iniciando."
+trust_first = "Esta carpeta aún no está aprobada: confía en ella (aviso del explorador) para ejecutar sus tareas o depurarla."
 agent_allow = "Permitir"
 agent_allow_all = "Siempre para este comando"
 agent_refuse = "Rechazar"

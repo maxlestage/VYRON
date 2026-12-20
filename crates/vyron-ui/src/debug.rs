@@ -130,6 +130,11 @@ impl Workbench {
 
     /// Debugs a file: saves, builds, starts.
     fn start_debugging_file(&mut self, file: PathBuf) {
+        if self.restricted {
+            let t = self.strings();
+            self.say(vyron_core::log::Level::Warn, t.trust_first.to_owned());
+            return;
+        }
         self.show_debugger();
         self.debug.console.clear();
         self.debug.location = None;

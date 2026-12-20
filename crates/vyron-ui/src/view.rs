@@ -416,6 +416,9 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ] {
             item(ui, wb, t, c);
         }
+        if wb.restricted {
+            item(ui, wb, t, CommandId::TrustFolder);
+        }
         ui.separator();
         for c in [
             CommandId::OpenSettings,
@@ -1067,6 +1070,20 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         .truncate(),
                     )
                 });
+                if wb.restricted {
+                    let r = ui
+                        .add(
+                            Button::new(small(
+                                format!("{}  {}", icons::SHIELD, t.trust_status),
+                                colors.warning,
+                            ))
+                            .frame(false),
+                        )
+                        .on_hover_text(t.trust_banner);
+                    if r.clicked() {
+                        wb.queue.push(CommandId::ShowExplorer);
+                    }
+                }
                 if let Some(view) = &wb.nvim.view {
                     // The mode of Neovim, and its version.
                     let mode = view.nvim.screen().current_mode().name;
@@ -1630,6 +1647,40 @@ enum TreeAction {
 }
 
 /// The copies and trashings running, with a way to stop a copy.
+/// The folder open is not trusted: what does not run, and the button to
+/// trust it.
+fn restricted_banner(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    Frame::new()
+        .fill(mix(colors.surface, colors.warning, 0.12))
+        .stroke(Stroke::new(1.0, mix(colors.border, colors.warning, 0.5)))
+        .corner_radius(8.0)
+        .inner_margin(Margin::same(10))
+        .outer_margin(Margin::symmetric(0, 6))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(
+                RichText::new(format!("{}  {}", icons::SHIELD, t.trust_title))
+                    .strong()
+                    .color(colors.warning),
+            );
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new(t.trust_banner).color(colors.text)).wrap());
+            ui.add_space(8.0);
+            let trust = t.command(CommandId::TrustFolder);
+            if ui
+                .add(
+                    Button::new(RichText::new(trust).color(colors.accent_text))
+                        .fill(colors.accent)
+                        .corner_radius(6.0),
+                )
+                .on_hover_text(t.trust_help)
+                .clicked()
+            {
+                wb.queue.push(CommandId::TrustFolder);
+            }
+        });
+}
+
 fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     if wb.md_links.following() {
         ui.horizontal(|ui| {
@@ -1691,6 +1742,9 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     });
     if collapse && let Some(tree) = &mut wb.tree {
         tree.collapse_all();
+    }
+    if wb.restricted {
+        restricted_banner(wb, ui, t, colors);
     }
     file_jobs(wb, ui, t, colors);
     if !wb.docs.is_empty() {

@@ -158,6 +158,11 @@ impl Workbench {
             .find(|w| same(&w.path, &path))
             .map(Worktree::name)
             .unwrap_or_else(|| path.display().to_string());
+        // A worktree of a repository trusted is trusted too.
+        if !self.restricted {
+            let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
+            self.state.trust(&canonical);
+        }
         self.open_folder(path);
         self.say(Level::Info, fill(t.pw_switched, &[&name]));
         self.workspaces_refresh();

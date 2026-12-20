@@ -87,6 +87,9 @@ pub enum CommandId {
     ForgetClosedTabs,
     /// Close the project folder.
     CloseFolder,
+    /// Trusts the folder open: its language servers start, and git runs
+    /// in it.
+    TrustFolder,
     /// Leave VYRON.
     Quit,
     /// Undo the last change.
@@ -845,7 +848,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 384] = [
+    pub const ALL: [CommandId; 385] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -884,6 +887,7 @@ impl CommandId {
         CommandId::ReopenAllClosedTabs,
         CommandId::ForgetClosedTabs,
         CommandId::CloseFolder,
+        CommandId::TrustFolder,
         CommandId::Quit,
         CommandId::Undo,
         CommandId::Redo,
@@ -1288,6 +1292,7 @@ impl CommandId {
             CommandId::ReopenAllClosedTabs => "file.reopen_all_closed_tabs",
             CommandId::ForgetClosedTabs => "file.forget_closed_tabs",
             CommandId::CloseFolder => "file.close_folder",
+            CommandId::TrustFolder => "file.trust_folder",
             CommandId::Quit => "app.quit",
             CommandId::Undo => "edit.undo",
             CommandId::Redo => "edit.redo",

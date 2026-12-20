@@ -8,6 +8,8 @@ The welcome screen opens a folder, a file or a new file, and lists the recent fo
 
 The next launch picks up where you left off: the folder, its tabs, each caret, the split editor and the terminals. *Pick up where you left off*, in the preferences, turns it off.
 
+A folder never opened in VYRON opens in **restricted mode**: you read and edit its files, but nothing it holds runs (not Git, not the language servers, not its tasks, not the debugger), since a booby-trapped repository can start a program as soon as its status is read. The banner of the explorer says so; *Trust This Folder* starts everything and remembers it, for the folder and what it holds. The folders opened before this version stay trusted.
+
 ## Three keys to remember
 
 - `Ctrl+Shift+P`: the command palette. Every command is there, the last 8 used first.

@@ -47,6 +47,7 @@ commands = [
     "Reopen All Closed Tabs",
     "Forget Closed Tabs",
     "Close Folder",
+    "Trust This Folder",
     "Quit",
     "Undo",
     "Redo",
@@ -3397,6 +3398,12 @@ agent_approve_file = "The agent wants to change a file that runs code (when buil
 agent_approve_read = "The agent wants to read a private file (keys, passwords); what it reads is sent to the model:"
 agent_allow_file_all = "Always for this file"
 agent_touched = "Files the agent changed so far, which the command may run: {}"
+trust_title = "Restricted mode"
+trust_banner = "This folder has never been opened in VYRON before. To be safe, nothing it holds runs: not Git, not the language servers, not its tasks, not the debugger. You can read and edit its files as usual."
+trust_help = "VYRON will run Git and the language servers in this folder, and remember it. Only do this if you know where it comes from."
+trust_status = "Restricted mode"
+trust_done = "Folder trusted: Git and the language servers are starting."
+trust_first = "This folder is not trusted yet: trust it (banner of the explorer) to run its tasks or debug it."
 agent_allow = "Allow"
 agent_allow_all = "Always for this command"
 agent_refuse = "Refuse"

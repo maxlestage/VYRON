@@ -11,6 +11,7 @@ pub mod conflict;
 pub mod diff;
 pub mod history;
 pub mod sequence;
+pub mod trust;
 pub mod worktree;
 
 pub use blame::{Blame, Commit};
@@ -143,8 +144,18 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+/// A git command for `dir`, as VYRON runs them: never the file system
+/// monitor of the repository, never a prompt. `None` while `dir` is in a
+/// folder not trusted yet: there, nothing runs git.
+pub fn command(dir: &Path) -> Option<Command> {
+    trust::allowed(dir).then(|| git(dir))
+}
+
 fn git(dir: &Path) -> Command {
     let mut c = Command::new("git");
+    // VYRON never needs the file system monitor of a repository, which
+    // its configuration can point to any program.
+    c.args(["-c", "core.fsmonitor=false"]);
     c.current_dir(dir)
         // Never wait for a password nobody can type.
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -159,7 +170,19 @@ fn git(dir: &Path) -> Command {
     c
 }
 
+/// Refuses a command that would run in a folder not trusted yet.
+fn trusted(command: &Command) -> Result<(), GitError> {
+    match command.get_current_dir() {
+        Some(dir) if !trust::allowed(dir) => Err(GitError::Failed(format!(
+            "{} is not trusted yet",
+            dir.display()
+        ))),
+        _ => Ok(()),
+    }
+}
+
 fn run(mut command: Command) -> Result<Output, GitError> {
+    trusted(&command)?;
     let out = command
         .output()
         .map_err(|e| GitError::Missing(e.to_string()))?;
@@ -178,6 +201,7 @@ fn run(mut command: Command) -> Result<Output, GitError> {
 fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
     use std::io::Write;
     use std::process::Stdio;
+    trusted(&command)?;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -295,6 +319,10 @@ fn slash(path: &Path) -> String {
 impl Repo {
     /// The repository `dir` is in, if any.
     pub fn discover(dir: &Path) -> Option<Repo> {
+        // A folder not trusted yet: git is not even asked.
+        if !trust::allowed(dir) {
+            return None;
+        }
         let mut c = git(dir);
         c.args(["rev-parse", "--show-toplevel"]);
         let out = run(c).ok()?;

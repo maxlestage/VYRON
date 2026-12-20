@@ -8,6 +8,8 @@ L'écran d'accueil ouvre un dossier, un fichier ou un nouveau fichier, et liste 
 
 Au lancement suivant, vous reprenez là où vous en étiez : le dossier, ses onglets, chaque curseur, l'éditeur divisé et les terminaux. *Reprendre là où vous en étiez*, dans les préférences, le désactive.
 
+Un dossier jamais ouvert dans VYRON s'ouvre en **mode restreint** : vous lisez et modifiez ses fichiers, mais rien de ce qu'il contient ne s'exécute (ni Git, ni les serveurs de langage, ni ses tâches, ni le débogueur), car un dépôt piégé peut lancer un programme dès qu'on regarde son état. Le bandeau de l'explorateur l'explique ; *Faire confiance à ce dossier* démarre tout et s'en souvient, pour lui et ce qu'il contient. Les dossiers ouverts avant cette version restent approuvés.
+
 ## Trois touches à retenir
 
 - `Ctrl+Maj+P` : la palette de commandes. Toutes les commandes y sont, les 8 dernières utilisées en tête.

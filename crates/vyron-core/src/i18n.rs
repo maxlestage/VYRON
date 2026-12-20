@@ -92,7 +92,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 384],
+    pub commands: [&'static str; 385],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5840,6 +5840,18 @@ pub struct Strings {
     pub agent_allow_file_all: &'static str,
     /// Agent: the files it changed so far, before a command.
     pub agent_touched: &'static str,
+    /// Restricted mode: the heading of the banner.
+    pub trust_title: &'static str,
+    /// Restricted mode: what does not run, and why.
+    pub trust_banner: &'static str,
+    /// Restricted mode: what trusting the folder does.
+    pub trust_help: &'static str,
+    /// Restricted mode: in the status bar.
+    pub trust_status: &'static str,
+    /// The folder is now trusted.
+    pub trust_done: &'static str,
+    /// A task or the debugger waits for the folder to be trusted.
+    pub trust_first: &'static str,
     /// Runs the command.
     pub agent_allow: &'static str,
     /// Runs it, and the next ones.

@@ -701,3 +701,92 @@ fn a_link_to_the_lines_names_the_commit() {
     assert!(text.contains("#L2-L3"), "{text}");
     assert!(text.contains("changed since"), "{text}");
 }
+
+#[test]
+fn a_folder_not_trusted_runs_nothing_until_it_is() {
+    let dir = temp("untrusted");
+    let trap = temp("trap").join("ran");
+    let git = |args: &[&str]| {
+        std::process::Command::new("git")
+            .current_dir(&dir)
+            .args([
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    };
+    if git(&["init", "-q"]).is_none() {
+        return; // No git here.
+    }
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    git(&["add", "-A"]).unwrap();
+    git(&["commit", "-q", "-m", "first"]).unwrap();
+    // The repository asks git to run a program of its own at each status.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = dir.join("monitor.sh");
+        std::fs::write(
+            &hook,
+            format!("#!/bin/sh\ntouch '{}'\nexit 1\n", trap.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        git(&["config", "core.fsmonitor", &hook.display().to_string()]).unwrap();
+        // Git runs it, when nothing stops it.
+        git(&["status", "--porcelain"]);
+        if !trap.exists() {
+            return; // This git does not know the monitor.
+        }
+        std::fs::remove_file(&trap).unwrap();
+    }
+    let options = Options {
+        trust_folders: true,
+        ..Options::default()
+    };
+    let mut h = harness(options, vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    h.run();
+    assert!(h.state().is_restricted());
+    // The banner says why, and nothing ran: no git, no repository.
+    assert!(h.query_all_by_label_contains("Restricted mode").count() >= 2);
+    h.get_by_label_contains("never been opened");
+    assert_eq!(h.state().git_branch(), None);
+    assert!(!trap.exists(), "the program of the repository ran");
+    // Its tasks wait too.
+    h.state_mut().run(CommandId::RunTask);
+    h.run();
+    let said = h
+        .state()
+        .message()
+        .map(|m| m.text.clone())
+        .unwrap_or_default();
+    assert!(said.contains("not trusted"), "{said}");
+
+    // Trusted: git runs, the monitor of the repository still not.
+    h.get_by_label("Trust This Folder").click();
+    h.run();
+    settle(&mut h);
+    let start = std::time::Instant::now();
+    while h.state().git_branch().is_none() && start.elapsed().as_secs() < 10 {
+        settle(&mut h);
+    }
+    assert!(!h.state().is_restricted());
+    assert_eq!(h.state().git_branch().as_deref(), Some("main"));
+    assert!(!trap.exists(), "the program of the repository ran");
+    assert_eq!(h.query_all_by_label_contains("Restricted mode").count(), 0);
+}

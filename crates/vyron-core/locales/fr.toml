@@ -47,6 +47,7 @@ commands = [
     "Rouvrir tous les onglets fermés",
     "Oublier les onglets fermés",
     "Fermer le dossier",
+    "Faire confiance à ce dossier",
     "Quitter",
     "Annuler",
     "Rétablir",
@@ -3397,6 +3398,12 @@ agent_approve_file = "L'agent veut modifier un fichier qui exécute du code (à 
 agent_approve_read = "L'agent veut lire un fichier privé (clés, mots de passe) ; ce qu'il lit est envoyé au modèle :"
 agent_allow_file_all = "Toujours pour ce fichier"
 agent_touched = "Fichiers modifiés par l'agent jusqu'ici, que la commande peut exécuter : {}"
+trust_title = "Mode restreint"
+trust_banner = "Ce dossier n'a encore jamais été ouvert dans VYRON. Par prudence, rien de ce qu'il contient ne s'exécute : ni Git, ni les serveurs de langage, ni ses tâches, ni le débogueur. Vous pouvez lire et modifier ses fichiers normalement."
+trust_help = "VYRON lancera Git et les serveurs de langage dans ce dossier, et s'en souviendra. Faites-le seulement si vous connaissez sa provenance."
+trust_status = "Mode restreint"
+trust_done = "Dossier approuvé : Git et les serveurs de langage démarrent."
+trust_first = "Ce dossier n'est pas encore approuvé : faites-lui confiance (bandeau de l'explorateur) pour lancer ses tâches ou le déboguer."
 agent_allow = "Autoriser"
 agent_allow_all = "Toujours pour cette commande"
 agent_refuse = "Refuser"
