@@ -4010,8 +4010,25 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
     if text.chars().count() > 60 {
         text = text.chars().take(59).collect::<String>() + "…";
     }
+    // It stops before the right of the bar (as wide as at the last frame),
+    // with an ellipsis; the icon alone when there is no more room.
+    let right = ui
+        .data(|d| d.get_temp::<f32>(crate::view::status_right_id()))
+        .unwrap_or(420.0);
+    let room = ui.available_width() - right - 24.0;
+    if room < 60.0 {
+        text = text.split("  ").next().unwrap_or_default().to_owned();
+    }
     let r = ui
-        .add(egui::Button::new(small(text, color)).frame(false))
+        .allocate_ui(egui::vec2(room.max(16.0), ui.available_height()), |ui| {
+            ui.add(
+                egui::Label::new(small(text, color))
+                    .truncate()
+                    .sense(egui::Sense::click()),
+            )
+        })
+        .inner
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(hint);
     if r.clicked() && (served || language != Language::Json) {
         wb.lsp.help = Some(language);

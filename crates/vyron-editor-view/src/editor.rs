@@ -764,6 +764,8 @@ const STICKY: usize = 5;
 
 /// The width of the minimap.
 pub const MINIMAP: f32 = 92.0;
+/// The narrowest editor that shows the minimap.
+pub const MINIMAP_FROM: f32 = 560.0;
 
 /// The number of a line in the gutter, from 1; with relative numbers,
 /// how far it is from the line of the caret, which keeps its own.
@@ -973,7 +975,9 @@ pub fn show(
 
     let full = ui.available_rect_before_wrap();
     ui.painter().rect_filled(full, 0.0, colors.background);
-    let minimap_width = if options.minimap && full.width() > 420.0 {
+    // In a narrow editor (a small screen, a split, the panels open), the
+    // text keeps the room of the minimap.
+    let minimap_width = if options.minimap && full.width() >= MINIMAP_FROM {
         MINIMAP
     } else {
         0.0

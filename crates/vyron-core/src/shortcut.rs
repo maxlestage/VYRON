@@ -48,6 +48,11 @@ impl fmt::Display for ShortcutError {
 
 impl std::error::Error for ShortcutError {}
 
+/// The symbols of the labels of macOS: its modifiers (⌃ ⌥ ⇧ ⌘) and the keys
+/// it draws (the arrows, return, delete…). The fonts of the interface have
+/// a glyph for each one.
+pub const MAC_KEY_GLYPHS: &str = "⌃⌥⇧⌘↑↓←→↩⌫⌦⎋⇥⇞⇟↖↘";
+
 /// The keys a shortcut can use, besides letters, digits and F1 to F24.
 pub const NAMED_KEYS: &[&str] = &[
     "Tab",
@@ -177,6 +182,25 @@ impl Shortcut {
             "Period" => ".",
             "Equals" => "=",
             "Slash" => "/",
+            "Backslash" => "\\",
+            "Semicolon" => ";",
+            "Backtick" => "`",
+            "OpenBracket" => "[",
+            "CloseBracket" => "]",
+            // The keys of a Mac, as its menus draw them.
+            "Up" if mac => "↑",
+            "Down" if mac => "↓",
+            "Left" if mac => "←",
+            "Right" if mac => "→",
+            "Enter" if mac => "↩",
+            "Backspace" if mac => "⌫",
+            "Delete" if mac => "⌦",
+            "Escape" if mac => "⎋",
+            "Tab" if mac => "⇥",
+            "PageUp" if mac => "⇞",
+            "PageDown" if mac => "⇟",
+            "Home" if mac => "↖",
+            "End" if mac => "↘",
             other => other,
         };
         if mac {
@@ -284,5 +308,30 @@ mod tests {
         assert_eq!(parse("Mod+Shift+P").label(true), "⇧⌘P");
         assert_eq!(parse("Mod+Shift+P").label(false), "Ctrl+Shift+P");
         assert_eq!(parse("Mod+Plus").label(false), "Ctrl++");
+    }
+
+    /// On a Mac the keys are drawn as its menus draw them, not written in
+    /// English: ⌥↑ and not ⌥Up, ⌘↩ and not ⌘Enter.
+    #[test]
+    fn a_mac_draws_its_keys() {
+        assert_eq!(parse("Alt+Up").label(true), "⌥↑");
+        assert_eq!(parse("Alt+Shift+Down").label(true), "⌥⇧↓");
+        assert_eq!(parse("Mod+Enter").label(true), "⌘↩");
+        assert_eq!(parse("Mod+Shift+Enter").label(true), "⇧⌘↩");
+        assert_eq!(parse("Ctrl+G").label(true), "⌃G");
+        assert_eq!(parse("Mod+Backspace").label(true), "⌘⌫");
+        // Elsewhere the names stay.
+        assert_eq!(parse("Alt+Up").label(false), "Alt+Up");
+        assert_eq!(parse("Mod+Enter").label(false), "Ctrl+Enter");
+        // A key that is a sign is written as the sign.
+        assert_eq!(parse("Mod+Backslash").label(false), "Ctrl+\\");
+        assert_eq!(parse("Mod+OpenBracket").label(true), "⌘[");
+        // Every symbol a Mac label can hold is in the list the fonts cover.
+        for key in NAMED_KEYS {
+            let label = parse(&format!("Ctrl+Alt+Shift+Mod+{key}")).label(true);
+            for c in label.chars().filter(|c| !c.is_ascii()) {
+                assert!(MAC_KEY_GLYPHS.contains(c), "{c} in {label}");
+            }
+        }
     }
 }

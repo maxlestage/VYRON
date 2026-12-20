@@ -1,11 +1,17 @@
 //! The icon of VYRON, for the window: the logo (a V in a hexagon), drawn by
 //! the program.
 
-/// The icon, for the window.
+/// The icon, for the window. On macOS it is also that of the Dock while
+/// VYRON runs: there it follows the grid of Apple, as `vyron.icns` does.
 pub fn icon() -> eframe::egui::IconData {
     let size = 256;
+    let rgba = if cfg!(target_os = "macos") {
+        vyron_ui::logo::mac_rgba(size)
+    } else {
+        vyron_ui::logo::rgba(size)
+    };
     eframe::egui::IconData {
-        rgba: vyron_ui::logo::rgba(size),
+        rgba,
         width: size,
         height: size,
     }
@@ -42,15 +48,23 @@ mod tests {
 
     /// The logo at `size` pixels, as a PNG.
     fn png(size: u32) -> Vec<u8> {
+        encode(size, &vyron_ui::logo::rgba(size))
+    }
+
+    /// The logo of macOS (on the grid of Apple) at `size` pixels, as a PNG.
+    fn mac_png(size: u32) -> Vec<u8> {
+        encode(size, &vyron_ui::logo::mac_rgba(size))
+    }
+
+    /// Pixels in RGBA as a PNG.
+    fn encode(size: u32, rgba: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         let mut encoder = png::Encoder::new(&mut out, size, size);
         encoder.set_color(png::ColorType::Rgba);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_compression(png::Compression::High);
         let mut writer = encoder.write_header().unwrap();
-        writer
-            .write_image_data(&vyron_ui::logo::rgba(size))
-            .unwrap();
+        writer.write_image_data(rgba).unwrap();
         writer.finish().unwrap();
         out
     }
@@ -81,7 +95,7 @@ mod tests {
     fn icns() -> Vec<u8> {
         let mut body = Vec::new();
         for (kind, size) in ICNS {
-            let data = png(size);
+            let data = mac_png(size);
             body.extend(kind);
             body.extend((data.len() as u32 + 8).to_be_bytes());
             body.extend(data);

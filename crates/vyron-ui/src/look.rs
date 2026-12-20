@@ -81,11 +81,11 @@ pub(crate) fn fonts_with(
         .unwrap_or_default();
     let mut ui_family = vec!["inter".to_owned()];
     let mut strong_family = vec!["inter-semibold".to_owned()];
-    for f in fallbacks
-        .iter()
-        .cloned()
-        .chain(["nerd-symbols".to_owned(), "Hack".to_owned()])
-    {
+    for f in fallbacks.iter().cloned().chain([
+        "nerd-symbols".to_owned(),
+        "mono".to_owned(),
+        "Hack".to_owned(),
+    ]) {
         if !ui_family.contains(&f) {
             ui_family.push(f.clone());
             strong_family.push(f);
@@ -176,5 +176,29 @@ mod tests {
         assert_eq!(italic[0], "editor");
         let plain = fonts_with(Vec::new(), None);
         assert_eq!(plain.families[&egui::FontFamily::Monospace][0], "mono");
+    }
+
+    /// The keys of macOS in the menus and the tips (⌃ ⌥ ⇧ ⌘, the arrows,
+    /// return…) each have a glyph in the fonts of the interface: no empty
+    /// box in place of Control or Option.
+    #[test]
+    fn the_keys_of_macos_have_a_glyph() {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(fonts());
+        // One frame, so that the fonts are loaded.
+        let mut frame = ctx.run_ui(Default::default(), |_| {});
+        frame.textures_delta.clear();
+        for family in [
+            egui::FontFamily::Proportional,
+            egui::FontFamily::Name(STRONG.into()),
+        ] {
+            let font = egui::FontId::new(13.0, family);
+            for key in vyron_core::shortcut::MAC_KEY_GLYPHS.chars() {
+                assert!(
+                    ctx.fonts_mut(|f| f.has_glyph(&font, key)),
+                    "no glyph for {key} in {font:?}"
+                );
+            }
+        }
     }
 }

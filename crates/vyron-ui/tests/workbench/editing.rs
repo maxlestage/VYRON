@@ -294,6 +294,9 @@ fn lines_are_sorted_joined_and_cleaned() {
     // From the menu: Edit, Transform, Sort Lines Ascending.
     h.get_by_label("Edit").click();
     h.run();
+    // The menu scrolls in a window lower than it: down to the item.
+    h.get_by_label("Transform").scroll_to_me();
+    h.run();
     h.get_by_label("Transform").click();
     h.run();
     h.get_by_label("Sort Lines Ascending").click();
@@ -334,6 +337,9 @@ fn blocks_fold_and_the_caret_steps_over_them() {
 
     // From the menu: Edit, Folding, Fold All.
     h.get_by_label("Edit").click();
+    h.run();
+    // The menu scrolls in a window lower than it: down to the item.
+    h.get_by_label("Folding").scroll_to_me();
     h.run();
     h.get_by_label("Folding").click();
     h.run();

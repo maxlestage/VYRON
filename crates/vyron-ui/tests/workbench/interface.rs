@@ -3,7 +3,7 @@
 use crate::common::*;
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use vyron_core::{CommandId, Locale};
 use vyron_settings::Paths;
 use vyron_ui::{Answer, Confirm, Options, Workbench};
@@ -510,4 +510,181 @@ fn a_bug_report_shows_what_it_sends_and_opens_github() {
     assert!(!h.state().bug_report.open);
     let said = &h.state().message().expect("a message").text;
     assert!(said.contains("open in your browser"), "{said}");
+}
+
+/// The titles of the menus of the title bar, in French.
+const MENUS_FR: [&str; 7] = [
+    "Fichier",
+    "Édition",
+    "Sélection",
+    "Affichage",
+    "Outils",
+    "Débogage",
+    "Aide",
+];
+
+/// The search of the title bar (the command center), when it is shown.
+fn command_center(h: &Harness<'static, Workbench>, name: &str) -> Option<egui::Rect> {
+    h.query_all_by_label(name)
+        .map(|n| n.rect())
+        .find(|r| r.top() < 44.0)
+}
+
+/// A window as large as that of a laptop, or smaller: every menu can be
+/// seen and opened, none hidden under the search of the title bar, none
+/// cut by the edge of the window. When they do not all fit, they are
+/// gathered in one menu.
+#[test]
+fn every_menu_shows_whatever_the_width_of_the_window() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
+    for width in [1440.0, 1220.0, 1000.0, 860.0, 700.0] {
+        h.set_size(egui::vec2(width, 760.0));
+        h.run();
+        let center = command_center(&h, "Palette de commandes");
+        let titles: Vec<egui::Rect> = MENUS_FR
+            .iter()
+            .filter_map(|t| {
+                h.query_all_by_label(t)
+                    .map(|n| n.rect())
+                    .find(|r| r.top() < 44.0)
+            })
+            .collect();
+        if titles.len() == MENUS_FR.len() {
+            for (title, r) in MENUS_FR.iter().zip(&titles) {
+                assert!(r.right() <= width, "{title} cut at {width}: {r:?}");
+                if let Some(c) = center {
+                    assert!(
+                        r.right() <= c.left(),
+                        "{title} under the search at {width}: {r:?} {c:?}"
+                    );
+                }
+            }
+        } else {
+            assert!(titles.is_empty(), "some menus missing at {width}");
+            h.get_by_label("Menu").click();
+            h.run();
+            for title in MENUS_FR {
+                h.get_by_label(title);
+            }
+            h.key_press(egui::Key::Escape);
+            h.run();
+        }
+        match center {
+            Some(c) => assert!(
+                c.right() <= width - 120.0,
+                "the search over the buttons at {width}"
+            ),
+            None => assert!(width < 1000.0, "no search in the title bar at {width}"),
+        }
+    }
+}
+
+/// A menu taller than the window opens below the title bar and scrolls:
+/// its last items can be reached, the bar stays in sight.
+#[test]
+fn a_long_menu_fits_the_window() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
+    h.set_size(egui::vec2(1220.0, 620.0));
+    h.run();
+    h.query_all_by_label("Édition")
+        .find(|n| n.rect().top() < 44.0)
+        .unwrap()
+        .click();
+    h.run();
+    let menu = h.ctx.memory(|m| {
+        m.layer_ids()
+            .filter(|l| l.order == egui::Order::Foreground)
+            .filter_map(|l| m.area_rect(l.id))
+            .fold(egui::Rect::NOTHING, |a, b| a.union(b))
+    });
+    assert!(menu.is_positive(), "the menu is open");
+    assert!(
+        menu.top() >= 40.0,
+        "the menu covers the title bar: {menu:?}"
+    );
+    assert!(
+        menu.bottom() <= 620.0,
+        "the menu goes past the window: {menu:?}"
+    );
+    // It takes the height there is, not a part of it.
+    assert!(menu.height() >= 480.0, "the menu is too short: {menu:?}");
+    // Its last item is there, once scrolled to.
+    let last_item = Locale::Fr.strings().command(CommandId::ClearBookmarks);
+    h.get_by_label(last_item).scroll_to_me();
+    h.run();
+    let r = h.get_by_label(last_item).rect();
+    assert!(r.bottom() <= 620.0 && r.top() >= 40.0, "{r:?}");
+}
+
+/// On a small screen, both side panels open, the editor keeps the most of
+/// the window: each panel takes a quarter of it at most, even after it was
+/// made wider on a large screen.
+#[test]
+fn the_side_panels_leave_the_editor_room_on_a_small_screen() {
+    let dir = project();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    h.state_mut().change_settings(|s| {
+        s.layout.left_sidebar = true;
+        s.layout.right_sidebar = true;
+    });
+    h.set_size(egui::vec2(1000.0, 680.0));
+    h.run();
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    // Both panels show, and each keeps to a quarter of the window (the
+    // activity bar and the gaps besides).
+    assert!(
+        editor.left() > 150.0 && editor.right() < 900.0,
+        "{editor:?}"
+    );
+    assert!(
+        editor.left() <= 330.0 && editor.right() >= 720.0,
+        "the editor is squeezed to {editor:?} in 1000"
+    );
+    // On a large screen, they keep their usual width.
+    h.set_size(egui::vec2(1600.0, 900.0));
+    h.run();
+    let editor = h.get_by_role(Role::MultilineTextInput).rect();
+    assert!(editor.right() <= 1320.0, "{editor:?}");
+}
+
+/// A long state of a language server in the status bar stops before the
+/// position of the cursor, which stays readable.
+#[test]
+fn the_status_bar_does_not_overlap_in_a_small_window() {
+    let dir = project();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().open_path(dir.join("src/main.rs"));
+    h.set_size(egui::vec2(760.0, 600.0));
+    h.run();
+    let bar: Vec<(String, egui::Rect)> = h
+        .query_all_by_role(Role::Label)
+        .chain(h.query_all_by_role(Role::Button))
+        .map(|n| {
+            (
+                format!(
+                    "{:?}",
+                    n.accesskit_node().label().or(n.accesskit_node().value())
+                ),
+                n.rect(),
+            )
+        })
+        .filter(|(_, r)| r.top() > 560.0 && r.width() > 0.0)
+        .collect();
+    for (i, (a_name, a)) in bar.iter().enumerate() {
+        for (b_name, b) in &bar[i + 1..] {
+            assert!(
+                !a.shrink(1.0).intersects(b.shrink(1.0)),
+                "two items of the status bar overlap: {a_name} {a:?} {b_name} {b:?}"
+            );
+        }
+    }
 }

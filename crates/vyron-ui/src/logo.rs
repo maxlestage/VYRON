@@ -266,8 +266,80 @@ fn sample(x: f32, y: f32) -> Option<[f32; 3]> {
 /// The logo as pixels, RGBA, `size` × `size`, smoothed with 4 × 4 samples
 /// per pixel.
 pub fn rgba(size: u32) -> Vec<u8> {
+    scaled(size, 1.0)
+}
+
+/// The share of an icon of macOS its tile takes: Apple's grid draws every
+/// icon on a tile of 824 pixels in a square of 1024, with room around it
+/// for its shadow. Ours is 120 units in 128.
+pub const MAC_TILE: f32 = 824.0 / 1024.0;
+
+/// The logo for the Dock and the Finder of macOS: the tile as large as
+/// that of the other icons, centered, with a soft shadow under it.
+pub fn mac_rgba(size: u32) -> Vec<u8> {
+    let scale = MAC_TILE / (120.0 / 128.0);
+    let logo = scaled(size, scale);
+    let n = size as usize;
+    // The shadow: the shape of the tile, blurred and moved down a little.
+    let alpha: Vec<f32> = logo.chunks(4).map(|p| f32::from(p[3]) / 255.0).collect();
+    let radius = ((size as f32) * 0.014).round().max(1.0) as usize;
+    let mut blurred = alpha;
+    for _ in 0..3 {
+        blurred = box_blur(&blurred, n, radius, true);
+        blurred = box_blur(&blurred, n, radius, false);
+    }
+    let drop = ((size as f32) * 0.012).round() as usize;
+    let mut out = Vec::with_capacity(logo.len());
+    for (i, p) in logo.chunks(4).enumerate() {
+        let (x, y) = (i % n, i / n);
+        let shadow = if y >= drop {
+            blurred[(y - drop) * n + x] * 0.35
+        } else {
+            0.0
+        };
+        let a = f32::from(p[3]) / 255.0;
+        // The logo over the shadow, which is black.
+        let total = a + shadow * (1.0 - a);
+        if total <= 0.0 {
+            out.extend([0, 0, 0, 0]);
+            continue;
+        }
+        let k = a / total;
+        out.extend([
+            (f32::from(p[0]) * k).round() as u8,
+            (f32::from(p[1]) * k).round() as u8,
+            (f32::from(p[2]) * k).round() as u8,
+            (total * 255.0).round() as u8,
+        ]);
+    }
+    out
+}
+
+/// A box blur of a square of `n` × `n` values, along the rows or the
+/// columns.
+fn box_blur(values: &[f32], n: usize, radius: usize, rows: bool) -> Vec<f32> {
+    let mut out = vec![0.0; values.len()];
+    let width = (2 * radius + 1) as f32;
+    for line in 0..n {
+        let at = |k: usize| {
+            if rows { line * n + k } else { k * n + line }
+        };
+        for k in 0..n {
+            let from = k.saturating_sub(radius);
+            let to = (k + radius).min(n - 1);
+            let sum: f32 = (from..=to).map(|j| values[at(j)]).sum();
+            out[at(k)] = sum / width;
+        }
+    }
+    out
+}
+
+/// The logo as pixels, its drawing scaled by `scale` around the center of
+/// the square.
+fn scaled(size: u32, scale: f32) -> Vec<u8> {
     const N: u32 = 4;
-    let unit = 128.0 / size as f32;
+    let unit = 128.0 / size as f32 / scale;
+    let offset = 64.0 - 64.0 / scale;
     let mut out = Vec::with_capacity((size * size * 4) as usize);
     for py in 0..size {
         for px in 0..size {
@@ -275,8 +347,8 @@ pub fn rgba(size: u32) -> Vec<u8> {
             let mut hits = 0u32;
             for sy in 0..N {
                 for sx in 0..N {
-                    let x = (px as f32 + (sx as f32 + 0.5) / N as f32) * unit;
-                    let y = (py as f32 + (sy as f32 + 0.5) / N as f32) * unit;
+                    let x = offset + (px as f32 + (sx as f32 + 0.5) / N as f32) * unit;
+                    let y = offset + (py as f32 + (sy as f32 + 0.5) / N as f32) * unit;
                     if let Some(c) = sample(x, y) {
                         for i in 0..3 {
                             sum[i] += c[i];
@@ -327,5 +399,35 @@ mod tests {
         assert!(v[2] > 200, "the V is there: {v:?}");
         let middle = at(64, 50);
         assert!(middle[0] < 90, "the night is between the arms: {middle:?}");
+    }
+
+    /// The icon of macOS keeps the margin of Apple's grid: its tile is as
+    /// large as that of the other icons of the Dock, a shadow under it.
+    #[test]
+    fn the_icon_of_macos_follows_the_grid_of_apple() {
+        let size = 1024;
+        let px = mac_rgba(size);
+        assert_eq!(px.len(), (size * size * 4) as usize);
+        let alpha = |x: u32, y: u32| px[((y * size + x) * 4 + 3) as usize];
+        // The edge of the tile, on the middle row: 100 pixels in, ± 1.
+        let left = (0..size).find(|&x| alpha(x, 512) > 128).unwrap();
+        assert!((99..=102).contains(&left), "the tile starts at {left}");
+        let right = (0..size).rev().find(|&x| alpha(x, 512) > 128).unwrap();
+        assert!((921..=924).contains(&right), "the tile ends at {right}");
+        // Around it, transparent; under it, a shadow.
+        assert_eq!(alpha(20, 512), 0);
+        assert_eq!(alpha(512, 4), 0);
+        let under = alpha(512, 930);
+        assert!(
+            under > 0 && under < 128,
+            "the shadow under the tile: {under}"
+        );
+        // The same logo at its center as the logo of the window.
+        let center = &px[((512 * size + 512) * 4) as usize..][..3];
+        let plain = rgba(size);
+        let plain_center = &plain[((512 * size + 512) * 4) as usize..][..3];
+        for (a, b) in center.iter().zip(plain_center) {
+            assert!(a.abs_diff(*b) < 24, "{center:?} {plain_center:?}");
+        }
     }
 }

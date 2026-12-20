@@ -98,6 +98,8 @@ pub const CODE: &str = "\u{EAC4}";
 pub const ROCKET: &str = "\u{EB44}";
 pub const LAYERS: &str = "\u{EBD2}";
 pub const LIST_TREE: &str = "\u{EB86}";
+/// Three lines: all the menus, gathered when the window is narrow.
+pub const MENU: &str = "\u{EB94}";
 pub const LINK: &str = "\u{EB14}";
 pub const CLEAR: &str = "\u{EABF}";
 pub const PASS: &str = "\u{EBA4}";

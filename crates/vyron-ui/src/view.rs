@@ -320,8 +320,48 @@ fn item(ui: &mut Ui, wb: &mut Workbench, t: &Strings, command: CommandId) {
 
 // ── Title bar ──────────────────────────────────────────────────────────
 
+/// The room a menu leaves under it, and above it for the title bar.
+const MENU_ROOM: f32 = 72.0;
+
+/// A menu of the title bar, or one of its submenus. Its items scroll when
+/// they are taller than the window: it opens under the title bar and all
+/// of it can be reached.
+fn menu(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
+    ui.menu_button(title, |ui| {
+        let max = (ui.ctx().content_rect().height() - MENU_ROOM).max(160.0);
+        // The room of the menu is the window, not the size it had the
+        // frame before: else it would never grow back.
+        let room = Rect::from_min_size(ui.cursor().min, vec2(ui.available_width(), max));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+            ScrollArea::vertical()
+                .id_salt(("vyron-menu", title))
+                .max_height(max)
+                .show(ui, add);
+        });
+    });
+}
+
+/// The titles of the menus of the title bar, in their order.
+fn menu_titles(t: &Strings) -> [&str; 7] {
+    [
+        t.menu_file,
+        t.menu_edit,
+        t.menu_selection,
+        t.menu_view,
+        t.tools,
+        t.debug,
+        t.menu_help,
+    ]
+}
+
+/// The width of the buttons on the right of the title bar (the panels and
+/// the focus mode), with their margin.
+const TITLE_BUTTONS: f32 = 150.0;
+/// The narrowest search of the title bar worth showing.
+const MIN_COMMAND_CENTER: f32 = 160.0;
+
 fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
-    ui.menu_button(t.menu_file, |ui| {
+    menu(ui, t.menu_file, |ui| {
         for c in [
             CommandId::NewFile,
             CommandId::NewFileFromSelection,
@@ -333,7 +373,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
         let recent = wb.recent_folders().to_vec();
-        ui.menu_button(t.recent_menu, |ui| {
+        menu(ui, t.recent_menu, |ui| {
             if recent.is_empty() {
                 ui.weak(t.welcome_no_recent);
             }
@@ -381,7 +421,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ui.separator();
         item(ui, wb, t, CommandId::Quit);
     });
-    ui.menu_button(t.menu_edit, |ui| {
+    menu(ui, t.menu_edit, |ui| {
         for c in [CommandId::Undo, CommandId::Redo] {
             item(ui, wb, t, c);
         }
@@ -418,7 +458,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ] {
             item(ui, wb, t, c);
         }
-        ui.menu_button(t.menu_transform, |ui| {
+        menu(ui, t.menu_transform, |ui| {
             for c in [
                 CommandId::SortLinesAscending,
                 CommandId::SortLinesDescending,
@@ -488,7 +528,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, CommandId::ToMarkdownTable);
             item(ui, wb, t, CommandId::MarkdownTableToCsv);
         });
-        ui.menu_button(t.folding, |ui| {
+        menu(ui, t.folding, |ui| {
             for c in [
                 CommandId::Fold,
                 CommandId::Unfold,
@@ -537,7 +577,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
     });
-    ui.menu_button(t.menu_selection, |ui| {
+    menu(ui, t.menu_selection, |ui| {
         item(ui, wb, t, CommandId::SelectAll);
         ui.separator();
         for c in [
@@ -583,7 +623,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
                 .color(ui.visuals().weak_text_color()),
         );
     });
-    ui.menu_button(t.menu_view, |ui| {
+    menu(ui, t.menu_view, |ui| {
         item(ui, wb, t, CommandId::CommandPalette);
         ui.separator();
         for c in [
@@ -632,8 +672,8 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         }
     });
     // The exclusive features, apart: the View menu stays short.
-    ui.menu_button(t.tools, |ui| {
-        ui.menu_button(t.menu_ai, |ui| {
+    menu(ui, t.tools, |ui| {
+        menu(ui, t.menu_ai, |ui| {
             for c in [
                 CommandId::AskAssistant,
                 CommandId::EditWithAssistant,
@@ -719,7 +759,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
     });
-    ui.menu_button(t.debug, |ui| {
+    menu(ui, t.debug, |ui| {
         for c in [
             CommandId::StartDebugging,
             CommandId::PauseDebugging,
@@ -741,7 +781,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
             item(ui, wb, t, c);
         }
     });
-    ui.menu_button(t.menu_help, |ui| {
+    menu(ui, t.menu_help, |ui| {
         item(ui, wb, t, CommandId::ShowGuide);
         item(ui, wb, t, CommandId::ShowShortcuts);
         item(ui, wb, t, CommandId::CommandPalette);
@@ -752,6 +792,15 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         item(ui, wb, t, CommandId::About);
     });
 }
+
+/// The widest a side panel can be: a share of the window, so that the
+/// editor keeps the most of a small screen, both panels open.
+fn side_panel_max(ui: &Ui, min: f32) -> f32 {
+    (ui.ctx().content_rect().width() * SIDE_PANEL_SHARE).max(min)
+}
+
+/// The share of the window a side panel can take.
+const SIDE_PANEL_SHARE: f32 = 0.25;
 
 fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     egui::Panel::top("vyron-title")
@@ -774,15 +823,60 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                     wb.queue.push(CommandId::About);
                 }
                 ui.add_space(4.0);
+                // The menus, side by side when they fit with the search;
+                // else gathered in one.
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let pad = 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+                let titles: f32 = menu_titles(t)
+                    .iter()
+                    .map(|title| {
+                        ui.painter()
+                            .layout_no_wrap((*title).to_owned(), font.clone(), colors.text)
+                            .size()
+                            .x
+                            + pad
+                    })
+                    .sum();
+                let compact = full.width()
+                    < (r.right() - full.left())
+                        + titles
+                        + 16.0
+                        + MIN_COMMAND_CENTER
+                        + TITLE_BUTTONS;
+                let mut menus_right = full.left();
                 ui.scope(|ui| {
                     ui.visuals_mut().override_text_color = Some(colors.text_muted);
-                    egui::MenuBar::new().ui(ui, |ui| menus(wb, ui, t));
+                    egui::MenuBar::new().ui(ui, |ui| {
+                        // The titles in a row of their own, to know where
+                        // they end (the bar itself takes the whole width).
+                        let row = ui.horizontal(|ui| {
+                            if compact {
+                                let all = ui
+                                    .menu_button(RichText::new(icons::MENU).size(16.0), |ui| {
+                                        menus(wb, ui, t)
+                                    });
+                                all.response.widget_info(|| {
+                                    WidgetInfo::labeled(Role::Button, true, t.menu_all)
+                                });
+                                all.response.on_hover_text(t.menu_all);
+                            } else {
+                                menus(wb, ui, t);
+                            }
+                        });
+                        menus_right = row.response.rect.right();
+                    });
                 });
 
-                // The command center: the project, and everything else by typing.
-                let width = (full.width() * 0.36).clamp(200.0, 520.0);
-                let center = Rect::from_center_size(full.center(), vec2(width, 30.0));
-                if center.left() > full.left() + 250.0 {
+                // The command center: the project, and everything else by
+                // typing. Centered in the window, between the menus and the
+                // buttons on the right.
+                let low = menus_right + 16.0;
+                let high = full.right() - TITLE_BUTTONS;
+                let width = (full.width() * 0.36).clamp(200.0, 520.0).min(high - low);
+                let left = (full.center().x - width / 2.0).clamp(low, (high - width).max(low));
+                let center =
+                    Rect::from_min_size(pos2(left, full.center().y - 15.0), vec2(width, 30.0));
+                if width >= MIN_COMMAND_CENTER {
                     let r = ui.interact(center, Id::unique("vyron-command-center"), Sense::click());
                     let what = wb
                         .tree
@@ -796,7 +890,8 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                             t.command(CommandId::CommandPalette),
                         )
                     });
-                    let painter = ui.painter();
+                    // Nothing goes past its edges, however narrow it is.
+                    let painter = ui.painter_at(center.expand(1.0));
                     let fill = if r.hovered() {
                         mix(colors.surface_alt, colors.text, 0.05)
                     } else {
@@ -830,7 +925,9 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                         strong(12.5),
                         mix(colors.text_muted, colors.text, 0.45),
                     );
-                    if let Some(label) = wb.keymap.label(CommandId::CommandPalette) {
+                    if let Some(label) = wb.keymap.label(CommandId::CommandPalette)
+                        && width >= 300.0
+                    {
                         let mut child = ui.new_child(
                             egui::UiBuilder::new()
                                 .max_rect(center.shrink2(vec2(7.0, 5.0)))
@@ -917,7 +1014,7 @@ fn work_ring(ui: &mut Ui, done: f32, colors: &Palette) -> egui::Response {
 }
 
 /// Where the width of the right of the status bar is kept between frames.
-fn status_right_id() -> egui::Id {
+pub(crate) fn status_right_id() -> egui::Id {
     egui::Id::unique("vyron-status-right")
 }
 
@@ -942,14 +1039,27 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 ui.spacing_mut().item_spacing.x = 16.0;
                 let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
                 let folder = wb.tree.as_ref().map(FileTree::name);
-                ui.label(small(
-                    format!(
-                        "{}  {}",
-                        icons::FOLDER,
-                        folder.as_deref().unwrap_or(vyron_core::NAME)
-                    ),
-                    mix(colors.text_muted, colors.text, 0.35),
-                ));
+                // The left keeps out of the right of the bar (as wide as at
+                // the last frame): long names stop with an ellipsis, and the
+                // least useful items give way in a small window.
+                let right = ui
+                    .data(|d| d.get_temp::<f32>(status_right_id()))
+                    .unwrap_or(420.0);
+                let room = |ui: &Ui| ui.available_width() - right - 24.0;
+                let height = ui.available_height();
+                ui.allocate_ui(egui::vec2((room(ui) * 0.45).max(24.0), height), |ui| {
+                    ui.add(
+                        egui::Label::new(small(
+                            format!(
+                                "{}  {}",
+                                icons::FOLDER,
+                                folder.as_deref().unwrap_or(vyron_core::NAME)
+                            ),
+                            mix(colors.text_muted, colors.text, 0.35),
+                        ))
+                        .truncate(),
+                    )
+                });
                 if let Some(view) = &wb.nvim.view {
                     // The mode of Neovim, and its version.
                     let mode = view.nvim.screen().current_mode().name;
@@ -973,20 +1083,36 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         } else {
                             format!("{}  {branch}", icons::BRANCH)
                         };
-                        let r = ui
-                            .add(Button::new(small(text, colors.text_muted)).frame(false))
-                            .on_hover_text(t.git_status_help);
-                        if r.clicked() {
-                            wb.queue.push(CommandId::GitSwitchBranch);
+                        if room(ui) > 40.0 {
+                            let r = ui
+                                .allocate_ui(egui::vec2(room(ui) * 0.6, height), |ui| {
+                                    ui.add(
+                                        Button::new(small(text, colors.text_muted))
+                                            .frame(false)
+                                            .truncate(),
+                                    )
+                                })
+                                .inner
+                                .on_hover_text(t.git_status_help);
+                            if r.clicked() {
+                                wb.queue.push(CommandId::GitSwitchBranch);
+                            }
                         }
                     }
-                    None => {
-                        ui.label(small(
-                            format!("{}  {}", icons::BRANCH, t.no_branch),
-                            colors.text_muted,
-                        ))
+                    None if room(ui) > 40.0 => {
+                        ui.allocate_ui(egui::vec2(room(ui) * 0.6, height), |ui| {
+                            ui.add(
+                                egui::Label::new(small(
+                                    format!("{}  {}", icons::BRANCH, t.no_branch),
+                                    colors.text_muted,
+                                ))
+                                .truncate(),
+                            )
+                        })
+                        .inner
                         .on_hover_text(t.git_not_repo_help);
                     }
+                    None => {}
                 }
                 let (errors, warnings) = wb.lsp.counts();
                 let warnings = warnings + wb.problems.len();
@@ -997,19 +1123,25 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 } else {
                     colors.text_muted
                 };
-                let r = ui
-                    .add(
-                        Button::new(small(
-                            format!("{}  {errors}  {}  {warnings}", icons::ERROR, icons::WARNING),
-                            color,
-                        ))
-                        .frame(false),
-                    )
-                    .on_hover_text(t.lsp_counts_help);
-                let label = fill(t.lsp_counts, &[&errors, &warnings]);
-                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-                if r.clicked() {
-                    crate::lsp::show_problems(wb);
+                if room(ui) > 70.0 {
+                    let r = ui
+                        .add(
+                            Button::new(small(
+                                format!(
+                                    "{}  {errors}  {}  {warnings}",
+                                    icons::ERROR,
+                                    icons::WARNING
+                                ),
+                                color,
+                            ))
+                            .frame(false),
+                        )
+                        .on_hover_text(t.lsp_counts_help);
+                    let label = fill(t.lsp_counts, &[&errors, &warnings]);
+                    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
+                    if r.clicked() {
+                        crate::lsp::show_problems(wb);
+                    }
                 }
                 crate::lsp::status_item(wb, ui, t, colors);
                 crate::live::status_item(wb, ui, t, colors);
@@ -1059,12 +1191,8 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                             Some(_) => format!("{first} …"),
                             None => first.to_owned(),
                         };
-                        let right = ui
-                            .data(|d| d.get_temp::<f32>(status_right_id()))
-                            .unwrap_or(420.0);
-                        let room = (ui.available_width() - right - 24.0).max(40.0);
                         let r = ui
-                            .allocate_ui(egui::vec2(room, ui.available_height()), |ui| {
+                            .allocate_ui(egui::vec2(room(ui).max(40.0), height), |ui| {
                                 ui.add(egui::Label::new(small(text, color)).truncate())
                             })
                             .inner;
@@ -1073,12 +1201,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         }
                     }
                     None => {
-                        // Left out when the right of the bar (as wide as at
-                        // the last frame) needs the room.
-                        let right = ui
-                            .data(|d| d.get_temp::<f32>(status_right_id()))
-                            .unwrap_or(420.0);
-                        let room = |ui: &Ui| ui.available_width() - right - 24.0;
+                        // Left out when the right of the bar needs the room.
                         if room(ui) > 60.0 {
                             ui.label(small(t.ready.to_owned(), colors.text_muted));
                         }
@@ -1406,6 +1529,7 @@ fn left_sidebar(
         .resizable(true)
         .default_size(276.0)
         .min_size(190.0)
+        .max_size(side_panel_max(ui, 190.0))
         .frame(island(colors.surface, colors, Margin::symmetric(8, 8)))
         .show_collapsible(ui, open, |ui| match wb.left {
             LeftView::Explorer => explorer(wb, ui, t, colors),
@@ -2494,6 +2618,7 @@ fn right_sidebar(
         .resizable(true)
         .default_size(300.0)
         .min_size(220.0)
+        .max_size(side_panel_max(ui, 220.0))
         .frame(island(colors.surface, colors, Margin::symmetric(10, 8)))
         .show_collapsible(ui, open, |ui| {
             // The panel keeps its width whichever view it shows.
@@ -3823,8 +3948,10 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
     ScrollArea::vertical()
         .id_salt("vyron-welcome")
         .show(ui, |ui| {
-            let width = ui.available_width().min(880.0);
-            let margin = ((ui.available_width() - width) / 2.0).max(18.0);
+            // The cards keep a margin on each side, whatever the room.
+            let room = ui.available_width();
+            let width = (room - 36.0).clamp(0.0, 880.0);
+            let margin = ((room - width) / 2.0).max(0.0);
             ui.add_space((ui.available_height() * 0.07).clamp(18.0, 64.0));
             ui.vertical_centered(|ui| {
                 let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
@@ -3893,7 +4020,7 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     }
                     ui.add_space(14.0);
                     ui.vertical_centered(|ui| {
-                        let text = format!("v{}  ·  {}", vyron_core::VERSION, t.welcome_phase);
+                        let text = format!("{} {}", vyron_core::NAME, vyron_core::VERSION);
                         ui.label(RichText::new(text).size(11.0).color(colors.text_muted));
                     });
                 });

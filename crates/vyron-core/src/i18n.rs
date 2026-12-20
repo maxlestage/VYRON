@@ -88,6 +88,8 @@ pub struct Strings {
     pub menu_edit: &'static str,
     pub menu_view: &'static str,
     pub menu_help: &'static str,
+    /// All the menus in one, when the window is too narrow for them side by side.
+    pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
     pub commands: [&'static str; 383],
@@ -119,7 +121,6 @@ pub struct Strings {
     pub welcome_recent: &'static str,
     pub welcome_no_recent: &'static str,
     pub welcome_shortcuts: &'static str,
-    pub welcome_phase: &'static str,
 
     // Explorer.
     pub no_folder: &'static str,
