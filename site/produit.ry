@@ -405,7 +405,7 @@ end
 ## A page of VYRON, in a language.
 fn page_produit(lang chemin) = do
   pg = contenu.page_info(lang chemin)
-  titre = "{pg.nom} · VYRON — Code without limits."
+  titre = "{pg.nom} · VYRON — The IDE that understands your code."
   mise_en_page.document(lang chemin mise_en_page.reglages({title: Some(titre) description: Some(pg.lead) teinte: pg.teinte json_ld: _donnees(lang chemin pg) image: "/static/og/{slice(chemin 1)}-{lang}.jpg"}) [
     heros_page(lang pg)
     div({id: "suite"} _sujet(lang chemin))

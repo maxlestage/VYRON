@@ -33,7 +33,7 @@ pub use shortcut::Shortcut;
 pub const NAME: &str = "VYRON";
 
 /// The motto of the application.
-pub const TAGLINE: &str = "Code without limits.";
+pub const TAGLINE: &str = "The IDE that understands your code.";
 
 /// The version of the application, from `Cargo.toml`.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

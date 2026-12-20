@@ -56,7 +56,7 @@ app("VYRON")
   |> on_get("/health" sante)
   |> not_found(introuvable)
   |> pwa({
-    name: "VYRON — Code without limits."
+    name: "VYRON — The IDE that understands your code."
     short_name: "VYRON"
     description: textes.fr.description
     theme_color: "#05060b"

@@ -16,7 +16,7 @@ pub enum Action {
 
 /// The help of the command line.
 pub const HELP: &str = "\
-VYRON — Code without limits.
+VYRON — The IDE that understands your code.
 
 Usage: vyron [PATH]...
 

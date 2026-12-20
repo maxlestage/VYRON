@@ -11,7 +11,7 @@ use vyron_ui::{Answer, Confirm, Options, Workbench};
 #[test]
 fn starts_on_the_welcome_screen() {
     let h = harness(Options::default(), vec![]);
-    h.get_by_label("Code without limits.");
+    h.get_by_label("The IDE that understands your code.");
     h.get_by_label("New File");
     assert!(h.state().documents().is_empty());
     assert_eq!(h.state().title(), "VYRON");

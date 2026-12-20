@@ -73,7 +73,7 @@ fn pied(lang actuel) = do
     div({class: "wrap"}, [
       div({class: "footer-cta reveal"}, [
         div([
-          p({class: "eyebrow"}, ["VYRON · Code without limits."])
+          p({class: "eyebrow"}, ["VYRON · The IDE that understands your code."])
           p({class: "footer-cta-text"}, [t.final_texte])
         ])
         a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.suivre icones.fleche])

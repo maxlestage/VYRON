@@ -1,4 +1,4 @@
-# VYRON — Code without limits.
+# VYRON — The IDE that understands your code.
 
 **English** · [Français](README.fr.md) · [Español](README.es.md)
 

@@ -19,7 +19,7 @@ fr = {
   lang: "fr"
   locale: "fr_FR"
   nom_langue: "Français"
-  titre: "VYRON — Code without limits. L'IDE de nouvelle génération, 100 % Rust"
+  titre: "VYRON — The IDE that understands your code. 100 % Rust"
   description: "VYRON est un environnement de développement professionnel écrit exclusivement en Rust : son propre moteur d'édition, ses extensions WebAssembly, son terminal, Git, un débogueur et une IA intégrée, jamais obligatoire. Pour macOS, Windows et Linux."
   aller_au_contenu: "Aller au contenu"
   menu: "Menu"
@@ -489,7 +489,7 @@ fr = {
     ["Distribution" [["Open source" ""] ["Propriétaire" "tous droits réservés"] ["Double licence" "communautaire et pro"]] 1]
   ]
   conseil: "Le cap : un véritable moteur d'édition indépendant, une architecture modulaire et un fonctionnement local prioritaire. Le code de la phase 1 le suit déjà."
-  final_titre: "Code without limits."
+  final_titre: "The IDE that understands your code."
   final_texte: "Un environnement de développement. Un moteur indépendant. Un écosystème complet. Suivez la construction de VYRON, phase après phase."
   ambitions: ["La puissance d'un IDE professionnel" "La flexibilité d'un éditeur extensible" "La rapidité de Rust" "L'IA intégrée" "Un écosystème indépendant" "Une expérience desktop cohérente"]
   suivre: "Suivre le projet"
@@ -531,7 +531,7 @@ en = {
   lang: "en"
   locale: "en_US"
   nom_langue: "English"
-  titre: "VYRON — Code without limits. The next-generation IDE, 100% Rust"
+  titre: "VYRON — The IDE that understands your code. 100% Rust"
   description: "VYRON is a professional development environment written exclusively in Rust: its own editing engine, WebAssembly extensions, a terminal, Git, a debugger and built-in AI that is never mandatory. For macOS, Windows and Linux."
   aller_au_contenu: "Skip to content"
   menu: "Menu"
@@ -1001,7 +1001,7 @@ en = {
     ["Distribution" [["Open source" ""] ["Proprietary" "all rights reserved"] ["Dual license" "community and pro"]] 1]
   ]
   conseil: "The course: a truly independent editing engine, a modular architecture and local-first operation. The code of phase 1 already follows it."
-  final_titre: "Code without limits."
+  final_titre: "The IDE that understands your code."
   final_texte: "One development environment. One independent engine. One complete ecosystem. Follow VYRON being built, phase after phase."
   ambitions: ["The power of a professional IDE" "The flexibility of an extensible editor" "The speed of Rust" "Built-in AI" "An independent ecosystem" "A consistent desktop experience"]
   suivre: "Follow the project"
@@ -1043,7 +1043,7 @@ es = {
   lang: "es"
   locale: "es_ES"
   nom_langue: "Español"
-  titre: "VYRON — Code without limits. El IDE de nueva generación, 100 % Rust"
+  titre: "VYRON — The IDE that understands your code. 100 % Rust"
   description: "VYRON es un entorno de desarrollo profesional escrito exclusivamente en Rust: su propio motor de edición, extensiones WebAssembly, un terminal, Git, un depurador y una IA integrada que nunca es obligatoria. Para macOS, Windows y Linux."
   aller_au_contenu: "Ir al contenido"
   menu: "Menú"
@@ -1513,7 +1513,7 @@ es = {
     ["Distribución" [["Código abierto" ""] ["Propietaria" "todos los derechos reservados"] ["Doble licencia" "comunitaria y profesional"]] 1]
   ]
   conseil: "El rumbo: un verdadero motor de edición independiente, una arquitectura modular y un funcionamiento local prioritario. El código de la fase 1 ya lo sigue."
-  final_titre: "Code without limits."
+  final_titre: "The IDE that understands your code."
   final_texte: "Un entorno de desarrollo. Un motor independiente. Un ecosistema completo. Sigue la construcción de VYRON, fase tras fase."
   ambitions: ["La potencia de un IDE profesional" "La flexibilidad de un editor extensible" "La rapidez de Rust" "La IA integrada" "Un ecosistema independiente" "Una experiencia de escritorio coherente"]
   suivre: "Seguir el proyecto"
