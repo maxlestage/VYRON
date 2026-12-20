@@ -27,7 +27,11 @@ The installers are not signed yet:
 
 ## Update and remove
 
-A newer package replaces the older one: install it the same way. `vyron --version` says which one you have. To remove it: `sudo apt remove vyron`, `sudo dnf remove vyron`, Settings › Apps on Windows, or the bin on macOS.
+VYRON looks for a new version by itself when it starts, then once a day (Preferences › Updates to stop it or to get previews too), and offers it in the status bar; Help › Check for Updates… does it at once. Nothing is downloaded or installed without your consent.
+
+The list of files of a version is signed with the key of VYRON and each file is checked (SHA-256) before it is installed: a version signed with another key is not offered. The program of an archive or an AppImage is replaced, then VYRON starts again; for a `.dmg`, an `.msi`, a `.deb` or an `.rpm`, the new installer is downloaded to Downloads and opens.
+
+A newer package can also be installed by hand, the same way as the first. `vyron --version` says which one you have. To remove it: `sudo apt remove vyron`, `sudo dnf remove vyron`, Settings › Apps on Windows, or the bin on macOS.
 
 Your settings stay in your settings folder (`~/.config/vyron` on Linux, `~/Library/Application Support/dev.vyron.VYRON` on macOS).
 

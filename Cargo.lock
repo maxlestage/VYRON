@@ -6020,7 +6020,21 @@ dependencies = [
  "vyron-settings",
  "vyron-terminal",
  "vyron-tools",
+ "vyron-update",
  "wat",
+]
+
+[[package]]
+name = "vyron-update"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "ureq",
 ]
 
 [[package]]

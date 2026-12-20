@@ -27,7 +27,11 @@ Les installateurs ne sont pas encore signés :
 
 ## Mettre à jour et désinstaller
 
-Un paquet plus récent remplace l'ancien : installez-le de la même façon. `vyron --version` indique celui que vous avez. Pour le retirer : `sudo apt remove vyron`, `sudo dnf remove vyron`, Paramètres › Applications sous Windows, ou la corbeille sous macOS.
+VYRON cherche lui-même une nouvelle version au démarrage, puis une fois par jour (Préférences › Mises à jour pour l'arrêter ou recevoir aussi les préversions), et la propose dans la barre d'état ; Aide › Rechercher une mise à jour… le fait tout de suite. Rien n'est téléchargé ni installé sans votre accord.
+
+La liste des fichiers d'une version est signée par la clé de VYRON et chaque fichier est contrôlé (SHA-256) avant d'être installé : une version signée par une autre clé n'est pas proposée. Le programme d'une archive ou une AppImage est remplacé, puis VYRON redémarre ; pour un `.dmg`, un `.msi`, un `.deb` ou un `.rpm`, le nouvel installateur est téléchargé dans Téléchargements et s'ouvre.
+
+Un paquet plus récent peut aussi s'installer à la main, de la même façon que le premier. `vyron --version` indique celui que vous avez. Pour le retirer : `sudo apt remove vyron`, `sudo dnf remove vyron`, Paramètres › Applications sous Windows, ou la corbeille sous macOS.
 
 Vos réglages restent dans leur dossier (`~/.config/vyron` sous Linux, `~/Library/Application Support/dev.vyron.VYRON` sous macOS).
 

@@ -43,10 +43,12 @@ pub enum Category {
     Layout,
     /// Shortcuts.
     Shortcuts,
+    /// The updates of VYRON.
+    Updates,
 }
 
 impl Category {
-    const ALL: [Category; 11] = [
+    const ALL: [Category; 12] = [
         Category::Common,
         Category::Appearance,
         Category::Editor,
@@ -58,6 +60,7 @@ impl Category {
         Category::Neovim,
         Category::Layout,
         Category::Shortcuts,
+        Category::Updates,
     ];
 
     fn icon(self) -> &'static str {
@@ -73,6 +76,7 @@ impl Category {
             Category::Neovim => icons::TERMINAL,
             Category::Layout => icons::SIDEBAR_LEFT,
             Category::Shortcuts => icons::KEYWORD,
+            Category::Updates => icons::SYNC,
         }
     }
 
@@ -89,6 +93,7 @@ impl Category {
             Category::Neovim => t.nvim_section,
             Category::Layout => t.layout_section,
             Category::Shortcuts => t.welcome_shortcuts,
+            Category::Updates => t.up_section,
         }
     }
 }
@@ -230,6 +235,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.hotspots, &ctx, t, &colors);
     crate::health::window(wb, &ctx, t, &colors);
     crate::bug_report::window(wb, &ctx, t, &colors);
+    crate::updates::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.project_graph, &ctx, t, &colors);
     crate::memory::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.pipeline, &ctx, t, &colors);
@@ -789,6 +795,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         item(ui, wb, t, CommandId::LanguageServerInfo);
         item(ui, wb, t, CommandId::ReportBug);
         ui.separator();
+        item(ui, wb, t, CommandId::CheckForUpdates);
         item(ui, wb, t, CommandId::About);
     });
 }
@@ -1142,6 +1149,10 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     if r.clicked() {
                         crate::lsp::show_problems(wb);
                     }
+                }
+                // A newer version first: it is what matters most here.
+                if room(ui) > 120.0 {
+                    crate::updates::status_item(wb, ui, t, colors);
                 }
                 crate::lsp::status_item(wb, ui, t, colors);
                 crate::live::status_item(wb, ui, t, colors);
@@ -6880,6 +6891,37 @@ fn settings_rows(
         t.d_eye_rest,
         "comfort.eye_rest",
         |ui| toggle(ui, &mut d.comfort.eye_rest, colors, t.l_eye_rest),
+    );
+    // Updates: looked for by default, nothing installed without a click.
+    rows.row(
+        ui,
+        C::Updates,
+        t.l_up_check,
+        t.d_up_check,
+        "updates.check",
+        |ui| toggle(ui, &mut d.updates.check, colors, t.l_up_check),
+    );
+    rows.row(
+        ui,
+        C::Updates,
+        t.l_up_channel,
+        t.d_up_channel,
+        "updates.channel",
+        |ui| {
+            use vyron_settings::UpdateChannel as U;
+            let name = |c: U| t.up_channels[usize::from(c == U::Preview)];
+            named(
+                egui::ComboBox::from_id_salt("vyron-update-channel")
+                    .selected_text(name(d.updates.channel))
+                    .show_ui(ui, |ui| {
+                        for c in [U::Stable, U::Preview] {
+                            ui.selectable_value(&mut d.updates.channel, c, name(c));
+                        }
+                    })
+                    .response,
+                t.l_up_channel,
+            );
+        },
     );
     // Neovim: off unless asked.
     rows.row(

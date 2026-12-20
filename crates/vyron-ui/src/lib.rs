@@ -131,6 +131,7 @@ pub use vyron_tools::timeline;
 mod toggle_value;
 pub mod tours;
 pub use vyron_tools::unicode_guard;
+pub mod updates;
 pub mod view;
 pub use vyron_tools::web_security;
 pub(crate) mod word_count;

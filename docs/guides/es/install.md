@@ -27,7 +27,11 @@ Los instaladores aún no están firmados:
 
 ## Actualizar y desinstalar
 
-Un paquete más reciente sustituye al anterior: instálalo de la misma manera. `vyron --version` dice cuál tienes. Para quitarlo: `sudo apt remove vyron`, `sudo dnf remove vyron`, Configuración › Aplicaciones en Windows, o la papelera en macOS.
+VYRON busca por sí mismo una versión nueva al arrancar y luego una vez al día (Preferencias › Actualizaciones para detenerlo o recibir también las versiones preliminares), y la ofrece en la barra de estado; Ayuda › Buscar actualizaciones… lo hace en el acto. No se descarga ni se instala nada sin tu permiso.
+
+La lista de archivos de una versión está firmada con la clave de VYRON y cada archivo se comprueba (SHA-256) antes de instalarse: una versión firmada con otra clave no se ofrece. El programa de un archivo comprimido o una AppImage se sustituye y VYRON se reinicia; para un `.dmg`, un `.msi`, un `.deb` o un `.rpm`, el nuevo instalador se descarga en Descargas y se abre.
+
+Un paquete más reciente también puede instalarse a mano, igual que el primero. `vyron --version` dice cuál tienes. Para quitarlo: `sudo apt remove vyron`, `sudo dnf remove vyron`, Configuración › Aplicaciones en Windows, o la papelera en macOS.
 
 Tus ajustes se quedan en su carpeta (`~/.config/vyron` en Linux, `~/Library/Application Support/dev.vyron.VYRON` en macOS).
 

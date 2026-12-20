@@ -391,6 +391,7 @@ commands = [
     "Ouvrir le guide",
     "Tous les raccourcis clavier",
     "Signaler un bug…",
+    "Rechercher une mise à jour…",
     "À propos de VYRON",
 ]
 explorer = "Explorateur"
@@ -3563,3 +3564,31 @@ br_open = "Ouvrir sur GitHub"
 br_copy = "Copier"
 br_opened = "Le rapport est ouvert dans votre navigateur : relisez-le, puis envoyez-le depuis GitHub."
 br_copied = "Rapport copié."
+up_title = "Mise à jour de VYRON"
+up_checking = "Recherche d'une nouvelle version…"
+up_current = "Vous avez la dernière version : VYRON {}."
+up_available = "VYRON {} est disponible. Vous avez la version {}."
+up_preview = "Préversion"
+up_notes = "Nouveautés"
+up_page = "Voir sur GitHub"
+up_checked = "Vérifiée : la liste des fichiers est signée par la clé de VYRON, et chaque fichier est contrôlé (SHA-256) avant d'être installé."
+up_install = "Installer et redémarrer"
+up_download = "Télécharger l'installateur"
+up_later = "Plus tard"
+up_downloading = "Téléchargement et vérification de {}…"
+up_installed = "VYRON {} est installé. Il prend effet au redémarrage."
+up_restart = "Redémarrer maintenant"
+up_installer = "L'installateur est enregistré dans {} et vient de s'ouvrir : terminez l'installation, puis relancez VYRON."
+up_failed = "La mise à jour n'a pas pu se faire : {}"
+up_bad_signature = "La version {} publiée sur GitHub n'est pas signée par la clé de VYRON : elle n'est pas proposée."
+up_no_file = "Cette version n'a pas de fichier pour votre système."
+up_unavailable = "Les mises à jour ne sont pas disponibles sur ce système."
+up_status = "VYRON {} disponible"
+up_found = "VYRON {} est disponible : cliquez dessus dans la barre d'état pour l'installer."
+up_how = "VYRON cherche une nouvelle version au démarrage, puis une fois par jour, et n'installe rien sans votre accord. Préférences › Mises à jour."
+up_section = "Mises à jour"
+l_up_check = "Rechercher les mises à jour"
+d_up_check = "Au démarrage, puis une fois par jour, VYRON demande à GitHub s'il existe une nouvelle version. Rien n'est téléchargé ni installé sans votre accord."
+l_up_channel = "Canal"
+d_up_channel = "Stable : les versions publiées. Préversions : les nouveautés plus tôt, moins éprouvées."
+up_channels = ["Stable", "Préversions"]

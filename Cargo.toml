@@ -39,6 +39,7 @@ vyron-panels = { path = "crates/vyron-panels" }
 vyron-markdown = { path = "crates/vyron-markdown" }
 vyron-tools = { path = "crates/vyron-tools" }
 vyron-security-toolkit = { path = "crates/vyron-security-toolkit" }
+vyron-update = { path = "crates/vyron-update" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"

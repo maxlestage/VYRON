@@ -391,6 +391,7 @@ commands = [
     "Abrir la guía",
     "Todos los atajos de teclado",
     "Informar de un error…",
+    "Buscar actualizaciones…",
     "Acerca de VYRON",
 ]
 explorer = "Explorador"
@@ -3563,3 +3564,31 @@ br_open = "Abrir en GitHub"
 br_copy = "Copiar"
 br_opened = "El informe está abierto en tu navegador: reléelo y envíalo desde GitHub."
 br_copied = "Informe copiado."
+up_title = "Actualización de VYRON"
+up_checking = "Buscando una versión nueva…"
+up_current = "Tienes la última versión: VYRON {}."
+up_available = "VYRON {} está disponible. Tienes la versión {}."
+up_preview = "Versión preliminar"
+up_notes = "Novedades"
+up_page = "Ver en GitHub"
+up_checked = "Verificada: la lista de archivos está firmada con la clave de VYRON, y cada archivo se comprueba (SHA-256) antes de instalarse."
+up_install = "Instalar y reiniciar"
+up_download = "Descargar el instalador"
+up_later = "Más tarde"
+up_downloading = "Descargando y verificando {}…"
+up_installed = "VYRON {} está instalado. Se aplica al reiniciar."
+up_restart = "Reiniciar ahora"
+up_installer = "El instalador está guardado en {} y se acaba de abrir: termina la instalación y vuelve a abrir VYRON."
+up_failed = "No se pudo actualizar: {}"
+up_bad_signature = "La versión {} publicada en GitHub no está firmada con la clave de VYRON: no se ofrece."
+up_no_file = "Esta versión no tiene archivo para tu sistema."
+up_unavailable = "Las actualizaciones no están disponibles en este sistema."
+up_status = "VYRON {} disponible"
+up_found = "VYRON {} está disponible: haz clic en él en la barra de estado para instalarlo."
+up_how = "VYRON busca una versión nueva al arrancar y luego una vez al día, y no instala nada sin tu permiso. Preferencias › Actualizaciones."
+up_section = "Actualizaciones"
+l_up_check = "Buscar actualizaciones"
+d_up_check = "Al arrancar y luego una vez al día, VYRON pregunta a GitHub si hay una versión nueva. No se descarga ni se instala nada sin tu permiso."
+l_up_channel = "Canal"
+d_up_channel = "Estable: las versiones publicadas. Preliminares: las novedades antes, menos probadas."
+up_channels = ["Estable", "Preliminares"]

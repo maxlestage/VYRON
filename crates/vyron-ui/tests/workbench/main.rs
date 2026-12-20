@@ -12,3 +12,4 @@ mod search;
 mod tabs;
 mod terminal;
 mod tools;
+mod updates;

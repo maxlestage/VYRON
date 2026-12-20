@@ -92,7 +92,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 383],
+    pub commands: [&'static str; 384],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -6128,6 +6128,62 @@ pub struct Strings {
     pub br_opened: &'static str,
     /// Bug report: said once the report is copied.
     pub br_copied: &'static str,
+    /// Updates: the title of the window.
+    pub up_title: &'static str,
+    /// Updates: looking for a newer version.
+    pub up_checking: &'static str,
+    /// Updates: up to date, with the version.
+    pub up_current: &'static str,
+    /// Updates: a newer version, with it and the version that runs.
+    pub up_available: &'static str,
+    /// Updates: the mark of a preview.
+    pub up_preview: &'static str,
+    /// Updates: the heading of the notes of the version.
+    pub up_notes: &'static str,
+    /// Updates: the link to the page of the release.
+    pub up_page: &'static str,
+    /// Updates: what was checked.
+    pub up_checked: &'static str,
+    /// Updates: the button that replaces the program.
+    pub up_install: &'static str,
+    /// Updates: the button that downloads the installer.
+    pub up_download: &'static str,
+    /// Updates: the button that closes the window.
+    pub up_later: &'static str,
+    /// Updates: downloading and checking a file, with its name.
+    pub up_downloading: &'static str,
+    /// Updates: installed, with the version.
+    pub up_installed: &'static str,
+    /// Updates: the button that starts VYRON again.
+    pub up_restart: &'static str,
+    /// Updates: the installer is saved and open, with its path.
+    pub up_installer: &'static str,
+    /// Updates: something failed, with why.
+    pub up_failed: &'static str,
+    /// Updates: a release not signed with the key of VYRON, with its tag.
+    pub up_bad_signature: &'static str,
+    /// Updates: no file for this system.
+    pub up_no_file: &'static str,
+    /// Updates: not possible here (a system VYRON is not built for).
+    pub up_unavailable: &'static str,
+    /// Updates: the item of the status bar, with the version.
+    pub up_status: &'static str,
+    /// Updates: said once, when a version is found without being asked for.
+    pub up_found: &'static str,
+    /// Updates: how VYRON looks for versions, and where to change it.
+    pub up_how: &'static str,
+    /// Settings: the section of the updates.
+    pub up_section: &'static str,
+    /// Settings: look for updates.
+    pub l_up_check: &'static str,
+    /// Settings: what looking for updates does.
+    pub d_up_check: &'static str,
+    /// Settings: the channel of the updates.
+    pub l_up_channel: &'static str,
+    /// Settings: what the channels are.
+    pub d_up_channel: &'static str,
+    /// Settings: the names of the channels: stable, previews.
+    pub up_channels: [&'static str; 2],
 }
 
 impl Strings {

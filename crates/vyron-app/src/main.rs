@@ -46,6 +46,8 @@ fn main() -> ExitCode {
     }
     let log = LogBuffer::default();
     logging::init(&log, settings.as_ref());
+    // What an update left behind: the old program, on Windows.
+    vyron_ui::updates::clean_after_update();
     tracing::info!(
         "{} {} — {}",
         vyron_core::NAME,
@@ -82,6 +84,8 @@ fn main() -> ExitCode {
                 vault: Some(std::sync::Arc::new(vyron_settings::SystemVault)),
                 // That of VYRON, or VYRON_CATALOG.
                 catalog: None,
+                // The releases of VYRON on GitHub, or VYRON_UPDATES.
+                updates: Some(vyron_ui::updates::Updates::here()),
             });
             Ok(Box::new(App { workbench }))
         }),

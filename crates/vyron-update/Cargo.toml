@@ -1,0 +1,22 @@
+[package]
+name = "vyron-update"
+description = "The updates of VYRON: the releases on GitHub, the manifest each one carries and its Ed25519 signature, checked against the keys VYRON trusts before anything is downloaded; the file of this system downloaded and checked against its SHA-256; the program replaced, or the installer opened."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+ring = "0.17.14"
+semver = "1.0.28"
+
+[lints]
+workspace = true

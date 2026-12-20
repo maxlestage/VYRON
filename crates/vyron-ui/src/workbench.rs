@@ -61,6 +61,9 @@ pub struct Options {
     /// Where the catalog online of extensions is read: that of VYRON, or
     /// `VYRON_CATALOG`, when none.
     pub catalog: Option<String>,
+    /// Where and how VYRON updates itself: the app gives its own; none in
+    /// the tests, which then never ask anything of GitHub.
+    pub updates: Option<crate::updates::Updates>,
 }
 
 impl Default for Options {
@@ -73,6 +76,7 @@ impl Default for Options {
             files: Vec::new(),
             vault: None,
             catalog: None,
+            updates: None,
         }
     }
 }
@@ -269,6 +273,8 @@ pub struct Workbench {
     pub health: crate::health::HealthState,
     /// A bug report for VYRON being written.
     pub bug_report: crate::bug_report::BugReportState,
+    /// The updates of VYRON.
+    pub updates: crate::updates::UpdatesState,
     /// Project Graph.
     pub project_graph: crate::project_graph::GraphState,
     /// Project Memory.
@@ -547,6 +553,7 @@ impl Workbench {
             hotspots: Default::default(),
             health: Default::default(),
             bug_report: Default::default(),
+            updates: crate::updates::UpdatesState::new(options.updates.clone()),
             project_graph: Default::default(),
             memory: Default::default(),
             pipeline: Default::default(),
@@ -2999,6 +3006,7 @@ impl Workbench {
                 }
             }
             CommandId::ReportBug => self.show_bug_report(),
+            CommandId::CheckForUpdates => self.check_for_updates(),
             CommandId::ShowShortcuts => {
                 self.guide = Some(crate::guide::GuideState {
                     topic: crate::guide::ALL,
@@ -3150,6 +3158,7 @@ impl Workbench {
         let _ = self.repaint.set(ctx.clone());
         self.count_frame(&ctx);
         self.poll();
+        self.updates_poll();
         self.nvim_poll();
         self.poll_tool(|w| &mut w.timeline);
         self.poll_tool(|w| &mut w.guardian);
@@ -3218,6 +3227,12 @@ impl Workbench {
             self.close_sent = true;
             if self.paths.is_some() {
                 self.remember_session();
+            }
+            // After an update: the new program, which reopens the session.
+            if let Some(program) = self.updates.restart.take()
+                && let Err(e) = std::process::Command::new(&program).spawn()
+            {
+                tracing::warn!(target: "updates", "{}: {e}", program.display());
             }
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }

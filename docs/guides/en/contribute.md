@@ -35,7 +35,7 @@ git tag v0.2.0
 git push origin HEAD v0.2.0
 ```
 
-The script sets the version and writes the notes on top of `CHANGELOG.md`. For the tag, CI checks the version, builds and tests everything, then publishes the GitHub release with the programs, the installers and their `SHA256SUMS`.
+The script sets the version and writes the notes on top of `CHANGELOG.md`. For the tag, CI checks the version, builds and tests everything, then publishes the GitHub release with the programs, the installers and their `SHA256SUMS`, plus `vyron-update.json`, the list of the files that update VYRON, signed with the key of the secret `VYRON_UPDATE_KEY` of the repository (`cargo run -p vyron-update --example update_key -- FILE` makes one; its public key goes in `TRUSTED_KEYS`). Without that secret, the release fails.
 
 ## The site
 

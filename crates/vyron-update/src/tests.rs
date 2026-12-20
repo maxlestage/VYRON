@@ -1,0 +1,556 @@
+use super::*;
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+const RELEASES: &str = "https://api.test/releases";
+const HERE: &str = "linux-x86_64";
+
+/// A GitHub of files: addresses to bytes, and the addresses asked for.
+struct Web {
+    files: HashMap<String, Vec<u8>>,
+    asked: RefCell<Vec<String>>,
+}
+
+impl Web {
+    fn get(&self, url: &str, most: usize) -> Result<Vec<u8>, String> {
+        self.asked.borrow_mut().push(url.to_owned());
+        let bytes = self.files.get(url).ok_or(format!("{url}: HTTP 404"))?;
+        Ok(bytes[..bytes.len().min(most + 1)].to_vec())
+    }
+}
+
+/// A release of `version`, its files and its manifest signed by `key`.
+struct Made {
+    tag: String,
+    prerelease: bool,
+    files: Vec<(String, Vec<u8>)>,
+    manifest: Option<Vec<u8>>,
+    signature: Option<String>,
+}
+
+fn url(tag: &str, name: &str) -> String {
+    format!("https://dl.test/{tag}/{name}")
+}
+
+fn release(version: &str, key: &str) -> Made {
+    let program = format!("the program {version}").into_bytes();
+    let image = format!("the AppImage {version}").into_bytes();
+    let files = vec![
+        (format!("vyron-{version}-{HERE}"), program),
+        (format!("VYRON-{version}-x86_64.AppImage"), image),
+        (
+            format!("vyron-{version}-linux-x86_64.tar.gz"),
+            b"archive".to_vec(),
+        ),
+    ];
+    let mut manifest = Manifest {
+        format: FORMAT,
+        version: version.to_owned(),
+        files: BTreeMap::new(),
+    };
+    for (name, bytes) in &files {
+        if let Some((platform, kind)) = classify(name, version) {
+            manifest
+                .files
+                .entry(platform.to_owned())
+                .or_default()
+                .insert(
+                    kind,
+                    File {
+                        name: name.clone(),
+                        sha256: sha256(bytes),
+                        size: bytes.len() as u64,
+                    },
+                );
+        }
+    }
+    let manifest = serde_json::to_vec_pretty(&manifest).unwrap();
+    Made {
+        tag: format!("v{version}"),
+        prerelease: version.contains('-'),
+        signature: Some(sign(&manifest, key).unwrap()),
+        manifest: Some(manifest),
+        files,
+    }
+}
+
+fn web(releases: &[Made]) -> Web {
+    let mut files = HashMap::new();
+    let mut list = Vec::new();
+    for r in releases {
+        let mut assets = Vec::new();
+        let mut add = |name: &str, bytes: Vec<u8>| {
+            assets.push(serde_json::json!({
+                "name": name,
+                "browser_download_url": url(&r.tag, name),
+                "size": bytes.len(),
+            }));
+            files.insert(url(&r.tag, name), bytes);
+        };
+        for (name, bytes) in &r.files {
+            add(name, bytes.clone());
+        }
+        if let Some(m) = &r.manifest {
+            add(MANIFEST, m.clone());
+        }
+        if let Some(s) = &r.signature {
+            add(SIGNATURE, s.clone().into_bytes());
+        }
+        list.push(serde_json::json!({
+            "tag_name": r.tag,
+            "draft": false,
+            "prerelease": r.prerelease,
+            "html_url": format!("https://github.test/releases/{}", r.tag),
+            "body": format!("What {} brings.", r.tag),
+            "published_at": "2026-12-20T10:00:00Z",
+            "assets": assets,
+        }));
+    }
+    files.insert(RELEASES.to_owned(), serde_json::to_vec(&list).unwrap());
+    Web {
+        files,
+        asked: RefCell::new(Vec::new()),
+    }
+}
+
+fn find_in(
+    web: &Web,
+    current: &str,
+    channel: Channel,
+    key: &str,
+) -> Result<Option<Update>, UpdateError> {
+    find(
+        current,
+        channel,
+        HERE,
+        RELEASES,
+        &|u, m| web.get(u, m),
+        &[key],
+    )
+}
+
+#[test]
+fn a_signature_is_checked_with_the_public_key() {
+    let (private, public) = new_key().unwrap();
+    let (_, other) = new_key().unwrap();
+    let signature = sign(b"the manifest", &private).unwrap();
+    assert_eq!(public_key(&private).unwrap(), public);
+    assert!(verify(b"the manifest", &signature, &[&public]));
+    assert!(verify(b"the manifest", &signature, &[&other, &public]));
+    assert!(!verify(b"the manifest", &signature, &[&other]));
+    assert!(!verify(b"the manifesT", &signature, &[&public]));
+    assert!(!verify(b"the manifest", "not base64 !", &[&public]));
+    assert!(!verify(b"the manifest", &signature, &["not a key"]));
+}
+
+#[test]
+fn the_newest_signed_release_of_the_channel_is_offered() {
+    let (private, public) = new_key().unwrap();
+    let web = web(&[
+        release("0.3.0-beta.1", &private),
+        release("0.2.1", &private),
+        release("0.2.0", &private),
+        release("0.1.0", &private),
+    ]);
+    let update = find_in(&web, "0.1.0", Channel::Stable, &public)
+        .unwrap()
+        .unwrap();
+    assert_eq!(update.version.to_string(), "0.2.1");
+    assert!(!update.preview);
+    assert_eq!(update.notes, "What v0.2.1 brings.");
+    assert_eq!(update.page, "https://github.test/releases/v0.2.1");
+    // The files of this system, each with its address.
+    let kinds: Vec<Kind> = update.files.keys().copied().collect();
+    assert_eq!(kinds, [Kind::Exe, Kind::Appimage]);
+    assert_eq!(
+        update.files[&Kind::Exe].1,
+        url("v0.2.1", "vyron-0.2.1-linux-x86_64")
+    );
+    // Previews when asked for.
+    let preview = find_in(&web, "0.1.0", Channel::Preview, &public)
+        .unwrap()
+        .unwrap();
+    assert_eq!(preview.version.to_string(), "0.3.0-beta.1");
+    assert!(preview.preview);
+    // Up to date: nothing, and no manifest downloaded.
+    web.asked.borrow_mut().clear();
+    assert_eq!(find_in(&web, "0.2.1", Channel::Stable, &public), Ok(None));
+    assert_eq!(*web.asked.borrow(), [RELEASES]);
+    // A preview of a version already out is older than it.
+    assert_eq!(find_in(&web, "0.3.0", Channel::Preview, &public), Ok(None));
+}
+
+#[test]
+fn a_manifest_signed_by_another_key_is_refused() {
+    let (private, _) = new_key().unwrap();
+    let (_, trusted) = new_key().unwrap();
+    let web = web(&[release("0.2.0", &private)]);
+    assert_eq!(
+        find_in(&web, "0.1.0", Channel::Stable, &trusted),
+        Err(UpdateError::BadSignature("v0.2.0".into()))
+    );
+}
+
+#[test]
+fn a_manifest_changed_after_it_was_signed_is_refused() {
+    let (private, public) = new_key().unwrap();
+    let mut made = release("0.2.0", &private);
+    // A file of the manifest pointed elsewhere, the signature kept.
+    let changed = String::from_utf8(made.manifest.take().unwrap())
+        .unwrap()
+        .replace(&sha256(b"the program 0.2.0"), &sha256(b"something else"));
+    made.manifest = Some(changed.into_bytes());
+    let web = web(&[made]);
+    assert_eq!(
+        find_in(&web, "0.1.0", Channel::Stable, &public),
+        Err(UpdateError::BadSignature("v0.2.0".into()))
+    );
+}
+
+#[test]
+fn an_old_signed_manifest_on_a_newer_release_is_refused() {
+    let (private, public) = new_key().unwrap();
+    // The signed manifest of 0.1.5 put on a release named 0.9.0: what
+    // someone who can publish releases but has not the key could do to
+    // send an old version with a known flaw.
+    let old = release("0.1.5", &private);
+    let mut made = release("0.9.0", &private);
+    made.manifest = old.manifest;
+    made.signature = old.signature;
+    let web = web(&[made]);
+    assert_eq!(
+        find_in(&web, "0.1.0", Channel::Stable, &public),
+        Err(UpdateError::WrongVersion("v0.9.0".into()))
+    );
+}
+
+#[test]
+fn a_release_without_a_manifest_is_passed_over() {
+    let (private, public) = new_key().unwrap();
+    let mut unsigned = release("0.3.0", &private);
+    unsigned.manifest = None;
+    unsigned.signature = None;
+    let mut signature_alone = release("0.2.5", &private);
+    signature_alone.manifest = None;
+    let web = web(&[unsigned, signature_alone, release("0.2.0", &private)]);
+    let update = find_in(&web, "0.1.0", Channel::Stable, &public)
+        .unwrap()
+        .unwrap();
+    assert_eq!(update.version.to_string(), "0.2.0");
+}
+
+#[test]
+fn a_manifest_of_another_format_is_said_so() {
+    let (private, public) = new_key().unwrap();
+    let mut made = release("0.2.0", &private);
+    let manifest = String::from_utf8(made.manifest.take().unwrap())
+        .unwrap()
+        .replace(&format!("\"format\": {FORMAT}"), "\"format\": 9");
+    made.signature = Some(sign(manifest.as_bytes(), &private).unwrap());
+    made.manifest = Some(manifest.into_bytes());
+    let web = web(&[made]);
+    assert_eq!(
+        find_in(&web, "0.1.0", Channel::Stable, &public),
+        Err(UpdateError::Format(9))
+    );
+}
+
+#[test]
+fn what_is_downloaded_is_kept_only_if_it_is_the_file_of_the_manifest() {
+    let (private, public) = new_key().unwrap();
+    let mut web = web(&[release("0.2.0", &private)]);
+    let update = find_in(&web, "0.1.0", Channel::Stable, &public)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        download(&update, Kind::Exe, &|u, m| web.get(u, m)).unwrap(),
+        b"the program 0.2.0"
+    );
+    assert_eq!(
+        download(&update, Kind::Deb, &|u, m| web.get(u, m)),
+        Err(UpdateError::NoFile)
+    );
+    // The file changed on the server: same size, other bytes.
+    let program = url("v0.2.0", "vyron-0.2.0-linux-x86_64");
+    web.files
+        .insert(program.clone(), b"the PROGRAM 0.2.0".to_vec());
+    assert_eq!(
+        download(&update, Kind::Exe, &|u, m| web.get(u, m)),
+        Err(UpdateError::Tampered("vyron-0.2.0-linux-x86_64".into()))
+    );
+    // Larger than the manifest says: not read further.
+    web.files
+        .insert(program, b"the program 0.2.0 and more".to_vec());
+    assert_eq!(
+        download(&update, Kind::Exe, &|u, m| web.get(u, m)),
+        Err(UpdateError::TooBig("vyron-0.2.0-linux-x86_64".into()))
+    );
+}
+
+#[test]
+fn the_way_vyron_was_installed_says_how_it_is_updated() {
+    let none: Option<PathBuf> = None;
+    let programs = [PathBuf::from(r"C:\Program Files")];
+    let of = |exe: &str, os: &str, image: Option<PathBuf>, debian: bool| {
+        Install::of(Path::new(exe), os, image, &programs, debian)
+    };
+    assert_eq!(
+        of(
+            "/home/nora/vyron-linux-x86_64/vyron",
+            "linux",
+            none.clone(),
+            true
+        ),
+        Install::Program(PathBuf::from("/home/nora/vyron-linux-x86_64/vyron"))
+    );
+    assert_eq!(
+        of(
+            "/tmp/.mount_VYRON/usr/bin/vyron",
+            "linux",
+            Some(PathBuf::from("/home/nora/VYRON.AppImage")),
+            true
+        ),
+        Install::AppImage(PathBuf::from("/home/nora/VYRON.AppImage"))
+    );
+    assert_eq!(
+        of("/usr/bin/vyron", "linux", none.clone(), true).kind(),
+        Kind::Deb
+    );
+    assert_eq!(
+        of("/usr/bin/vyron", "linux", none.clone(), false).kind(),
+        Kind::Rpm
+    );
+    assert_eq!(
+        of(
+            "/Applications/VYRON.app/Contents/MacOS/vyron",
+            "macos",
+            none.clone(),
+            false
+        )
+        .kind(),
+        Kind::Dmg
+    );
+    assert_eq!(
+        of(
+            "/Users/nora/vyron-macos-arm64/vyron",
+            "macos",
+            none.clone(),
+            false
+        )
+        .kind(),
+        Kind::Exe
+    );
+    assert_eq!(
+        of(
+            r"C:\Program Files\VYRON\vyron.exe",
+            "windows",
+            none.clone(),
+            false
+        )
+        .kind(),
+        Kind::Msi
+    );
+    assert_eq!(
+        of(
+            r"c:/program files/VYRON/vyron.exe",
+            "windows",
+            none.clone(),
+            false
+        )
+        .kind(),
+        Kind::Msi
+    );
+    assert_eq!(
+        of(
+            r"C:\Program Files Extra\vyron.exe",
+            "windows",
+            none.clone(),
+            false
+        )
+        .kind(),
+        Kind::Exe
+    );
+    assert_eq!(
+        of(r"C:\Users\nora\vyron\vyron.exe", "windows", none, false).kind(),
+        Kind::Exe
+    );
+}
+
+#[test]
+fn a_program_is_replaced_and_an_installer_is_saved() {
+    let dir = std::env::temp_dir().join(format!("vyron-update-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("vyron");
+    std::fs::write(&program, "old").unwrap();
+    let file = |name: &str| File {
+        name: name.into(),
+        sha256: String::new(),
+        size: 3,
+    };
+    let applied = apply(
+        &Install::Program(program.clone()),
+        &file("vyron-0.2.0-linux-x86_64"),
+        b"new",
+        &dir.join("downloads"),
+    )
+    .unwrap();
+    assert_eq!(applied, Applied::Restart(program.clone()));
+    assert_eq!(std::fs::read(&program).unwrap(), b"new");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&program).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o755);
+    }
+    // Nothing left beside it.
+    let mut names: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["vyron"]);
+
+    let applied = apply(
+        &Install::Installer(Kind::Deb),
+        &file("vyron_0.2.0_amd64.deb"),
+        b"deb",
+        &dir.join("downloads"),
+    )
+    .unwrap();
+    let saved = dir.join("downloads").join("vyron_0.2.0_amd64.deb");
+    assert_eq!(applied, Applied::Installer(saved.clone()));
+    assert_eq!(std::fs::read(&saved).unwrap(), b"deb");
+    // A name that would leave the folder is refused.
+    assert!(
+        apply(
+            &Install::Installer(Kind::Deb),
+            &file("../vyron.deb"),
+            b"deb",
+            &dir.join("downloads"),
+        )
+        .is_err()
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_files_of_a_release_are_named_as_the_ci_makes_them() {
+    let v = "0.3.0-beta.1";
+    let cases = [
+        (
+            "vyron-0.3.0-beta.1-linux-x86_64",
+            Some(("linux-x86_64", Kind::Exe)),
+        ),
+        (
+            "vyron-0.3.0-beta.1-linux-arm64",
+            Some(("linux-arm64", Kind::Exe)),
+        ),
+        (
+            "vyron-0.3.0-beta.1-macos-arm64",
+            Some(("macos-arm64", Kind::Exe)),
+        ),
+        (
+            "vyron-0.3.0-beta.1-macos-x86_64",
+            Some(("macos-x86_64", Kind::Exe)),
+        ),
+        (
+            "vyron-0.3.0-beta.1-windows-x86_64.exe",
+            Some(("windows-x86_64", Kind::Exe)),
+        ),
+        (
+            "VYRON-0.3.0-beta.1-x86_64.AppImage",
+            Some(("linux-x86_64", Kind::Appimage)),
+        ),
+        (
+            "VYRON-0.3.0-beta.1-aarch64.AppImage",
+            Some(("linux-arm64", Kind::Appimage)),
+        ),
+        (
+            "vyron_0.3.0-beta.1_amd64.deb",
+            Some(("linux-x86_64", Kind::Deb)),
+        ),
+        (
+            "vyron_0.3.0-beta.1_arm64.deb",
+            Some(("linux-arm64", Kind::Deb)),
+        ),
+        (
+            "vyron-0.3.0-beta.1-1.x86_64.rpm",
+            Some(("linux-x86_64", Kind::Rpm)),
+        ),
+        (
+            "vyron-0.3.0-beta.1-1.aarch64.rpm",
+            Some(("linux-arm64", Kind::Rpm)),
+        ),
+        (
+            "VYRON-0.3.0-beta.1-arm64.dmg",
+            Some(("macos-arm64", Kind::Dmg)),
+        ),
+        (
+            "VYRON-0.3.0-beta.1-x86_64.dmg",
+            Some(("macos-x86_64", Kind::Dmg)),
+        ),
+        (
+            "VYRON-0.3.0-beta.1-x86_64.msi",
+            Some(("windows-x86_64", Kind::Msi)),
+        ),
+        ("vyron-0.3.0-beta.1-linux-x86_64.tar.gz", None),
+        ("vyron-0.3.0-beta.1-windows-x86_64.zip", None),
+        ("SHA256SUMS", None),
+        (MANIFEST, None),
+        ("vyron-0.2.0-linux-x86_64", None),
+    ];
+    for (name, expected) in cases {
+        assert_eq!(classify(name, v), expected, "{name}");
+    }
+}
+
+#[test]
+fn the_manifest_of_a_folder_lists_its_files_with_their_fingerprints() {
+    let dir = std::env::temp_dir().join(format!("vyron-manifest-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("vyron-0.2.0-linux-x86_64"), "program").unwrap();
+    std::fs::write(dir.join("VYRON-0.2.0-x86_64.msi"), "msi").unwrap();
+    std::fs::write(dir.join("SHA256SUMS"), "sums").unwrap();
+    let manifest = manifest_of(&dir, "0.2.0").unwrap();
+    assert_eq!(manifest.version, "0.2.0");
+    assert_eq!(manifest.files.len(), 2);
+    assert_eq!(
+        manifest.files["linux-x86_64"][&Kind::Exe],
+        File {
+            name: "vyron-0.2.0-linux-x86_64".into(),
+            sha256: sha256(b"program"),
+            size: 7,
+        }
+    );
+    assert_eq!(manifest.files["windows-x86_64"][&Kind::Msi].size, 3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn vyron_trusts_one_key_at_least_and_each_is_a_key() {
+    assert!(!TRUSTED_KEYS.is_empty());
+    for key in TRUSTED_KEYS {
+        let bytes = BASE64.decode(key).expect("base64");
+        assert_eq!(bytes.len(), 32, "{key}");
+    }
+}
+
+#[test]
+fn this_system_has_a_name_in_the_manifests() {
+    // The five systems the CI builds for: the others have none.
+    if cfg!(any(
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(
+            target_os = "macos",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        ),
+        all(target_os = "windows", target_arch = "x86_64"),
+    )) {
+        assert!(platform().is_some());
+    }
+}

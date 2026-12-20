@@ -102,6 +102,20 @@ jobs:
         run: cargo run -q --locked -p vyron-insight --example release_notes -- v0.0.0 --date 2026-01-01
       # A tag vX.Y.Z makes a release (the release job): its number must be
       # the version of the workspace, which the programs and installers carry.
+      # The secret that signs the updates must be the key VYRON trusts:
+      # said at every push, not only when a release is made.
+      - name: The key of the updates is one VYRON trusts
+        env:
+          VYRON_UPDATE_KEY: ${{ secrets.VYRON_UPDATE_KEY }}
+        run: |
+          if [ -n "$VYRON_UPDATE_KEY" ]; then
+            cargo run -q --locked -p vyron-update --example update_manifest -- --check
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::the secret VYRON_UPDATE_KEY is not set: the release could not be signed"
+            exit 1
+          else
+            echo "::warning::the secret VYRON_UPDATE_KEY is not set: a release could not be signed"
+          fi
       - name: The tag is the version of the workspace
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -326,17 +340,29 @@ jobs:
           for name in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64; do
             chmod +x "artifacts/vyron-$name/vyron"
             tar -C artifacts -czf "release/vyron-$version-$name.tar.gz" "vyron-$name"
+            # The program alone: what a VYRON unpacked from the archive
+            # updates itself with (crates/vyron-update).
+            cp "artifacts/vyron-$name/vyron" "release/vyron-$version-$name"
           done
           (cd artifacts && zip -qr "../release/vyron-$version-windows-x86_64.zip" vyron-windows-x86_64)
+          cp artifacts/vyron-windows-x86_64/vyron.exe "release/vyron-$version-windows-x86_64.exe"
           find artifacts -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' \) \
             -exec cp {} release/ \;
           chmod +x release/*.AppImage
-          test "$(find release -type f | wc -l)" = 14 || { ls -l release; echo "::error::14 files expected"; exit 1; }
-          (cd release && sha256sum -- * > SHA256SUMS)
-          ls -l release
+          test "$(find release -type f | wc -l)" = 19 || { ls -l release; echo "::error::19 files expected"; exit 1; }
       - name: Rust
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2.9.3
+      # What VYRON reads to update itself: the files of each system with
+      # their SHA-256, signed with the key of the secret VYRON_UPDATE_KEY.
+      - name: The manifest of the update, signed
+        env:
+          VYRON_UPDATE_KEY: ${{ secrets.VYRON_UPDATE_KEY }}
+        run: |
+          cargo run -q --locked -p vyron-update --example update_manifest -- release "${GITHUB_REF_NAME#v}"
+          test "$(find release -type f | wc -l)" = 21 || { ls -l release; echo "::error::21 files expected"; exit 1; }
+          (cd release && sha256sum -- * > SHA256SUMS)
+          ls -l release
       - name: The notes, from the commits
         run: cargo run -q --locked -p vyron-insight --example release_notes -- "$GITHUB_REF_NAME" > notes.md && cat notes.md
       - name: The release

@@ -601,6 +601,37 @@ pub struct TerminalSettings {
     pub clipboard_write: ClipboardWrite,
 }
 
+/// Which versions VYRON updates itself to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UpdateChannel {
+    /// The stable versions.
+    #[default]
+    Stable,
+    /// The previews too (`0.3.0-beta.1`): new things sooner, less tried.
+    Preview,
+}
+
+/// The updates of VYRON.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Whether VYRON asks GitHub for a newer version, when it starts and
+    /// then once a day. Nothing is downloaded or installed without a click.
+    pub check: bool,
+    /// Which versions are offered.
+    pub channel: UpdateChannel,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        UpdateSettings {
+            check: true,
+            channel: UpdateChannel::Stable,
+        }
+    }
+}
+
 /// Every setting of VYRON.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -623,6 +654,8 @@ pub struct Settings {
     pub ai: AiSettings,
     /// Neovim as the editor, with the plugins shared with Neovide.
     pub neovim: NeovimSettings,
+    /// The updates of VYRON.
+    pub updates: UpdateSettings,
     /// Shortcuts that replace the default ones: `"file.save" = "Mod+S"`;
     /// an empty text removes the shortcut of the command.
     pub keybindings: BTreeMap<String, String>,

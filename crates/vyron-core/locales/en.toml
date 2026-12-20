@@ -391,6 +391,7 @@ commands = [
     "Open Guide",
     "Every Keyboard Shortcut",
     "Report a Bug…",
+    "Check for Updates…",
     "About VYRON",
 ]
 explorer = "Explorer"
@@ -3563,3 +3564,31 @@ br_open = "Open on GitHub"
 br_copy = "Copy"
 br_opened = "The report is open in your browser: read it, then send it from GitHub."
 br_copied = "Report copied."
+up_title = "VYRON update"
+up_checking = "Looking for a new version…"
+up_current = "You have the latest version: VYRON {}."
+up_available = "VYRON {} is available. You have version {}."
+up_preview = "Preview"
+up_notes = "What's new"
+up_page = "See on GitHub"
+up_checked = "Checked: the list of files is signed with the key of VYRON, and each file is checked (SHA-256) before it is installed."
+up_install = "Install and restart"
+up_download = "Download the installer"
+up_later = "Later"
+up_downloading = "Downloading and checking {}…"
+up_installed = "VYRON {} is installed. It takes effect when VYRON starts again."
+up_restart = "Restart now"
+up_installer = "The installer is saved in {} and was opened: finish installing, then start VYRON again."
+up_failed = "The update could not be made: {}"
+up_bad_signature = "Version {} on GitHub is not signed with the key of VYRON: it is not offered."
+up_no_file = "This version has no file for your system."
+up_unavailable = "Updates are not available on this system."
+up_status = "VYRON {} available"
+up_found = "VYRON {} is available: click it in the status bar to install it."
+up_how = "VYRON looks for a new version when it starts, then once a day, and installs nothing without your consent. Preferences › Updates."
+up_section = "Updates"
+l_up_check = "Check for updates"
+d_up_check = "When it starts, then once a day, VYRON asks GitHub whether there is a new version. Nothing is downloaded or installed without your consent."
+l_up_channel = "Channel"
+d_up_channel = "Stable: the released versions. Previews: new things sooner, less tried."
+up_channels = ["Stable", "Previews"]
