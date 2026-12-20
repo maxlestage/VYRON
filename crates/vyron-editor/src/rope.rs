@@ -102,6 +102,28 @@ fn byte_of(text: &str, char_idx: usize) -> usize {
         .map_or(text.len(), |(b, _)| b)
 }
 
+/// [`byte_of`] in a leaf: at once when each of its characters is one byte,
+/// as in most code.
+fn byte_in(text: &str, info: &Info, char_idx: usize) -> usize {
+    if info.bytes == info.chars {
+        char_idx.min(text.len())
+    } else {
+        byte_of(text, char_idx)
+    }
+}
+
+/// The characters of a leaf before one of its bytes.
+fn chars_before(text: &str, info: &Info, byte: usize) -> usize {
+    if info.bytes == info.chars {
+        byte
+    } else {
+        text.as_bytes()[..byte]
+            .iter()
+            .filter(|b| (**b & 0xC0) != 0x80)
+            .count()
+    }
+}
+
 /// Cuts a text into leaves of at most `MAX_LEAF` bytes, on character boundaries.
 fn leaves_of(text: &str) -> Vec<Arc<Node>> {
     let mut leaves = Vec::with_capacity(text.len() / MAX_LEAF + 1);
@@ -210,8 +232,8 @@ fn balance(l: Arc<Node>, r: Arc<Node>) -> Arc<Node> {
 
 fn insert(node: &Arc<Node>, at: usize, text: &str) -> Arc<Node> {
     match &**node {
-        Node::Leaf { text: own, .. } => {
-            let b = byte_of(own, at);
+        Node::Leaf { text: own, info } => {
+            let b = byte_in(own, info, at);
             if own.len() + text.len() <= MAX_LEAF {
                 let mut s = String::with_capacity(own.len() + text.len());
                 s.push_str(&own[..b]);
@@ -241,8 +263,8 @@ fn remove(node: &Arc<Node>, start: usize, end: usize) -> Arc<Node> {
         return node.clone();
     }
     match &**node {
-        Node::Leaf { text, .. } => {
-            let (bs, be) = (byte_of(text, start), byte_of(text, end));
+        Node::Leaf { text, info } => {
+            let (bs, be) = (byte_in(text, info, start), byte_in(text, info, end));
             let mut s = String::with_capacity(text.len() - (be - bs));
             s.push_str(&text[..bs]);
             s.push_str(&text[be..]);
@@ -381,7 +403,7 @@ impl Rope {
         let mut at = at;
         loop {
             match &**node {
-                Node::Leaf { text, .. } => return text.chars().nth(at),
+                Node::Leaf { text, info } => return text[byte_in(text, info, at)..].chars().next(),
                 Node::Branch { left, right, .. } => {
                     if at < left.chars() {
                         node = left;
@@ -403,8 +425,8 @@ impl Rope {
         }
         fn walk(node: &Node, start: usize, end: usize, out: &mut String) {
             match node {
-                Node::Leaf { text, .. } => {
-                    out.push_str(&text[byte_of(text, start)..byte_of(text, end)]);
+                Node::Leaf { text, info } => {
+                    out.push_str(&text[byte_in(text, info, start)..byte_in(text, info, end)]);
                 }
                 Node::Branch { left, right, .. } => {
                     let lc = left.chars();
@@ -433,17 +455,19 @@ impl Rope {
         let mut before = 0;
         loop {
             match &**node {
-                Node::Leaf { text, .. } => {
+                Node::Leaf { text, info } => {
+                    // A line break is one byte, never part of another
+                    // character: found among the bytes, not the characters.
                     let mut seen = 0;
-                    for (i, c) in text.chars().enumerate() {
-                        if c == '\n' {
+                    for (b, byte) in text.bytes().enumerate() {
+                        if byte == b'\n' {
                             seen += 1;
                             if seen == wanted {
-                                return before + i + 1;
+                                return before + chars_before(text, info, b + 1);
                             }
                         }
                     }
-                    return before + text.chars().count();
+                    return before + info.chars;
                 }
                 Node::Branch { left, right, .. } => {
                     let ln = left.info().newlines;
@@ -466,8 +490,9 @@ impl Rope {
         let mut lines = 0;
         loop {
             match &**node {
-                Node::Leaf { text, .. } => {
-                    return lines + text.chars().take(at).filter(|c| *c == '\n').count();
+                Node::Leaf { text, info } => {
+                    let b = byte_in(text, info, at);
+                    return lines + text.as_bytes()[..b].iter().filter(|c| **c == b'\n').count();
                 }
                 Node::Branch { left, right, .. } => {
                     if at < left.chars() {
@@ -496,7 +521,12 @@ impl Rope {
     /// The text of a line, without its line break.
     pub fn line(&self, line: usize) -> String {
         let start = self.line_to_char(line);
-        self.slice(start, start + self.line_len(line))
+        let end = if line + 1 < self.len_lines() {
+            self.line_to_char(line + 1) - 1
+        } else {
+            self.len_chars()
+        };
+        self.slice(start, end)
     }
 
     /// The depth of the tree: stays close to `log2` of the number of leaves.
@@ -822,6 +852,45 @@ mod tests {
             prop_assert!(pieces.iter().all(|p| !p.is_empty()));
             pieces.reverse();
             prop_assert_eq!(pieces.concat(), rope.slice(0, end.min(rope.len_chars())));
+        }
+
+        #[test]
+        fn behaves_like_a_string_in_ascii(start in "[a-z \n]{0,3000}", ops in prop::collection::vec(op(), 1..80)) {
+            // Leaves of one byte a character: what most code is.
+            let mut rope = Rope::from(start.as_str());
+            let mut model: Vec<char> = start.chars().collect();
+            for op in ops {
+                match op {
+                    Op::Insert(at, s) => {
+                        let at = at % (model.len() + 1);
+                        let s: String = s.chars().filter(char::is_ascii).collect();
+                        rope.insert(at, &s);
+                        model.splice(at..at, s.chars());
+                    }
+                    Op::Remove(at, n) => {
+                        let at = at % (model.len() + 1);
+                        let end = (at + n).min(model.len());
+                        rope.remove(at, end);
+                        model.drain(at..end);
+                    }
+                }
+            }
+            let model: String = model.into_iter().collect();
+            prop_assert_eq!(rope.to_string(), model.clone());
+            let lines: Vec<&str> = model.split('\n').collect();
+            prop_assert_eq!(rope.len_lines(), lines.len());
+            let mut pos = 0;
+            for (i, line) in lines.iter().enumerate() {
+                prop_assert_eq!(rope.line_to_char(i), pos);
+                prop_assert_eq!(rope.line(i), (*line).to_owned());
+                prop_assert_eq!(rope.char_to_line(pos), i);
+                if !line.is_empty() {
+                    prop_assert_eq!(rope.char_at(pos), line.chars().next());
+                }
+                pos += line.chars().count() + 1;
+            }
+            let n = model.chars().count();
+            prop_assert_eq!(rope.slice(n / 3, n / 2), char_slice(&model, n / 3, n / 2));
         }
 
         #[test]
