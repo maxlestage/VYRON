@@ -16,6 +16,10 @@ pub const RETRY: f64 = 2.0;
 /// How long an answer is awaited before asking again.
 pub const PATIENCE: f64 = 10.0;
 
+/// How many times a version of the text is asked again after a lens
+/// could not be resolved.
+pub const MOST_RESOLVE_RETRIES: u32 = 10;
+
 /// The commands of lenses not shown: VYRON runs them another way.
 pub const HIDDEN: [&str; 1] = ["rust-analyzer.debugSingle"];
 
@@ -34,6 +38,8 @@ pub struct Lenses {
     pub refresh: bool,
     /// No server could answer the last time.
     pub failed: bool,
+    /// The lenses that could not be resolved, for a version of the text.
+    pub resolve_failures: (Option<u64>, u32),
 }
 
 impl Lenses {
@@ -78,6 +84,21 @@ impl Lenses {
         self.version = Some(version);
         self.waiting = false;
         unresolved
+    }
+
+    /// A lens could not be resolved: the server was busy reading the
+    /// project (`content modified`) or failed. Without this, the lens
+    /// would stay without a title until the text changes: they are asked
+    /// again a little later, a few times at most.
+    pub fn resolve_failed(&mut self) {
+        if self.resolve_failures.0 != self.version {
+            self.resolve_failures = (self.version, 0);
+        }
+        if self.resolve_failures.1 < MOST_RESOLVE_RETRIES {
+            self.resolve_failures.1 += 1;
+            self.refresh = true;
+            self.failed = true;
+        }
     }
 
     /// A lens resolved, for a version of the text.
@@ -184,6 +205,25 @@ mod tests {
             "3 implementations",
             "too late"
         );
+    }
+
+    #[test]
+    fn a_lens_not_resolved_is_asked_again_a_few_times() {
+        let mut lenses = Lenses::default();
+        lenses.answered(3, vec![lens(1, None, "")]);
+        assert!(!lenses.refresh);
+        lenses.resolve_failed();
+        assert!(lenses.refresh && lenses.failed);
+        for _ in 0..MOST_RESOLVE_RETRIES + 5 {
+            lenses.refresh = false;
+            lenses.resolve_failed();
+        }
+        // Not for ever, for the same text.
+        assert!(!lenses.refresh);
+        // A new text: again.
+        lenses.answered(4, vec![lens(1, None, "")]);
+        lenses.resolve_failed();
+        assert!(lenses.refresh);
     }
 
     #[test]

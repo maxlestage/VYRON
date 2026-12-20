@@ -400,6 +400,15 @@ impl Workbench {
                                         d.view.lens.waiting = false;
                                     }
                                 }
+                                // Asked again a little later, not left
+                                // without a title.
+                                Pending::LensResolve { doc, version, .. } => {
+                                    if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc)
+                                        && d.view.lens.version == Some(version)
+                                    {
+                                        d.view.lens.resolve_failed();
+                                    }
+                                }
                                 // The words spelled the same stay shown.
                                 Pending::Marks { doc, .. } => {
                                     if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {

@@ -100,6 +100,9 @@ fn diagnostic(uri: &Value) -> Value {
 ///   `Basket` of the project only the third time it is asked (it is still
 ///   reading the project before), and offers after half a second an action
 ///   that adds `// fixed` above the first line;
+/// - `lens`: offers one code lens on the first line, resolved only the
+///   second time it is asked: the first time it answers `content
+///   modified`, as a server still reading the project does;
 /// - `rename`: renames a name everywhere in the `.rs` files of the folder
 ///   it runs in, those open as the editor has them (whole texts), the
 ///   others as they are on the disk.
@@ -149,6 +152,9 @@ pub fn serve(scenario: &str) {
             if scenario == "rename" {
                 capabilities["renameProvider"] = json!(true);
             }
+            if scenario == "lens" {
+                capabilities["codeLensProvider"] = json!({ "resolveProvider": true });
+            }
             if scenario != "hang-init" {
                 answer(&mut out, json!({ "capabilities": capabilities }));
             }
@@ -188,6 +194,35 @@ pub fn serve(scenario: &str) {
                         json!([{ "title": "Mark as fixed", "kind": "quickfix",
                         "edit": { "changes": changes } }]),
                     );
+                }
+                _ => answer(&mut out, Value::Null),
+            }
+            continue;
+        }
+        if scenario == "lens" {
+            let start = json!({ "line": 0, "character": 0 });
+            let range = json!({ "start": start, "end": start });
+            match method.as_str() {
+                "textDocument/codeLens" => {
+                    answer(&mut out, json!([{ "range": range, "data": 1 }]));
+                }
+                "codeLens/resolve" => {
+                    symbol_asks += 1;
+                    if symbol_asks == 1 {
+                        if let Some(id) = &id {
+                            send(
+                                &mut out,
+                                &json!({ "jsonrpc": "2.0", "id": id, "error":
+                                    { "code": -32801, "message": "content modified" } }),
+                            );
+                        }
+                    } else {
+                        answer(
+                            &mut out,
+                            json!({ "range": range, "command":
+                                { "title": "3 references", "command": "fake.references" } }),
+                        );
+                    }
                 }
                 _ => answer(&mut out, Value::Null),
             }

@@ -451,9 +451,27 @@ fn a_slow_server_is_awaited() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A lens the server could not resolve yet (it was reading the project):
+/// asked again, it comes with its title, not left without one.
+fn a_lens_not_resolved_yet_is_asked_again() {
+    let (dir, mut h) = mirrored_with("lens", "lens", 3);
+    until(&mut h, "the lens resolved", |wb| {
+        wb.active_document().is_some_and(|d| {
+            d.view.lens.list.iter().any(|l| {
+                l.command
+                    .as_ref()
+                    .is_some_and(|c| c.title == "3 references")
+            })
+        })
+    });
+    h.run();
+    h.get_by_label("3 references");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 7] = [
+    let tests: [(&str, fn()); 8] = [
         ("a_slow_server_is_awaited", a_slow_server_is_awaited),
         (
             "a_server_that_keeps_stopping_is_started_again_three_times_then_left",
@@ -478,6 +496,10 @@ fn main() {
         (
             "a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests",
             a_word_with_nothing_to_say_is_asked_about_once_while_the_pointer_rests,
+        ),
+        (
+            "a_lens_not_resolved_yet_is_asked_again",
+            a_lens_not_resolved_yet_is_asked_again,
         ),
     ];
     // A name given on the command line runs only the tests that contain it.
