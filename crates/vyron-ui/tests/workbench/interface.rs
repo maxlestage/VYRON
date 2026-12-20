@@ -718,3 +718,37 @@ fn a_file_no_server_reads_leaves_vyron_asleep() {
         "woken up in {wake:?}"
     );
 }
+
+#[test]
+fn the_caret_glides_when_moved_not_as_one_types() {
+    // The caret glided after each key typed: five frames drawn for a move
+    // of one character no one sees.
+    let dir = temp("glide");
+    std::fs::write(dir.join("notes.txt"), "Nora Petit\n".repeat(50)).unwrap();
+    // Frames as on a screen: a glide lasts a few of them.
+    let mut h = harness_stepped(Options::default(), vec![], 1.0 / 60.0);
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("notes.txt")).unwrap());
+    settle(&mut h);
+    // Whether the editor asked for the frame drawn after the key's.
+    let editor_asks = |h: &mut Harness<'static, Workbench>| {
+        h.step();
+        h.ctx
+            .repaint_causes()
+            .iter()
+            .any(|c| c.file.ends_with("vyron-editor-view/src/editor.rs"))
+    };
+    for c in ["z", "q", "x"] {
+        h.event(egui::Event::Text(c.into()));
+        h.step();
+        assert!(!editor_asks(&mut h), "{:?}", h.ctx.repaint_causes());
+        h.run();
+    }
+    // Moved with the keyboard, it still glides.
+    h.key_press(egui::Key::End);
+    h.step();
+    assert!(editor_asks(&mut h), "{:?}", h.ctx.repaint_causes());
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.selection().head, "zqxNora Petit".len());
+}

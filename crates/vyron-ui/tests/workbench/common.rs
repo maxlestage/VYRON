@@ -36,8 +36,18 @@ pub(crate) fn temp(name: &str) -> PathBuf {
 }
 
 pub(crate) fn harness(
+    options: Options,
+    answers: Vec<Option<PathBuf>>,
+) -> Harness<'static, Workbench> {
+    harness_stepped(options, answers, 1.0 / 4.0)
+}
+
+/// A harness whose frames are `step` seconds apart: short enough to see
+/// an animation of a few frames.
+pub(crate) fn harness_stepped(
     mut options: Options,
     answers: Vec<Option<PathBuf>>,
+    step: f32,
 ) -> Harness<'static, Workbench> {
     options.dialogs = Box::new(Scripted(answers.into()));
     let mut wb = Workbench::new(options);
@@ -47,6 +57,7 @@ pub(crate) fn harness(
     });
     let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
+        .with_step_dt(step)
         .with_max_steps(32)
         .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
     h.run();

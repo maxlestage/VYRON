@@ -2534,11 +2534,17 @@ pub fn show(
                 output.caret = Some(caret);
             }
             let target = caret.min - origin;
+            // It glides when it is moved, not when it moves on as one types:
+            // a glide of one character is not seen, and costs five frames
+            // at each key.
+            let version = doc.buffer.version();
+            let typed = std::mem::replace(&mut doc.view.caret_version, version) != version;
             let at = if options.smooth_caret {
                 let ctx = ui.ctx();
+                let time = if typed { 0.0 } else { 0.075 };
                 vec2(
-                    ctx.animate_value_with_time(id.with("caret-x"), target.x, 0.075),
-                    ctx.animate_value_with_time(id.with("caret-y"), target.y, 0.075),
+                    ctx.animate_value_with_time(id.with("caret-x"), target.x, time),
+                    ctx.animate_value_with_time(id.with("caret-y"), target.y, time),
                 )
             } else {
                 target
