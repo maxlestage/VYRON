@@ -246,20 +246,37 @@ fn enclosing_at(rope: &Rope, line: usize, mut own: usize, tab: usize) -> Vec<usi
 
 /// The blocks `enclosing` found, kept while the line asked about and those
 /// above it stay the same: typing under the sticky lines does not make them
-/// look for the head of their block again, all the way up.
+/// look for the head of their block again, all the way up. Kept for spans
+/// of lines of the same block: scrolling through a block of a million lines
+/// reads the few lines between the span and the line asked about, not the
+/// block back to its head.
 #[derive(Debug, Clone, Default)]
 pub struct Enclosing {
     /// The text they were found in, and its tab size.
     rope: Option<(Rope, usize)>,
-    /// For a line and the indentation of its block: the blocks.
-    found: Vec<(usize, usize, Vec<usize>)>,
+    /// The spans of lines found, most recent last.
+    found: Vec<Span>,
     /// How many times the blocks were looked for.
     pub looked: usize,
 }
 
+/// Lines `from..=to` whose block is indented by `own`, with no line less
+/// indented between them: they are in the same blocks, `chain`. A line that
+/// closes a bracket has blocks of its own: kept alone, never grown.
+#[derive(Debug, Clone)]
+struct Span {
+    from: usize,
+    to: usize,
+    own: usize,
+    alone: bool,
+    chain: Vec<usize>,
+}
+
 impl Enclosing {
-    /// How many lines are remembered.
+    /// How many spans are remembered.
     const KEPT: usize = 16;
+    /// How many lines are read to grow a span, at most.
+    const REACH: usize = 4096;
 
     /// What `enclosing(rope, line, tab)` gives.
     pub fn of(&mut self, rope: &Rope, line: usize, tab: usize) -> Vec<usize> {
@@ -268,9 +285,12 @@ impl Enclosing {
                 let same = old.common_prefix(rope);
                 if same < old.len_chars().max(rope.len_chars()) {
                     // The lines before the one the change starts in are the
-                    // same, with their breaks.
+                    // same, with their breaks: their blocks too.
                     let changed = rope.char_to_line(same);
-                    self.found.retain(|&(l, _, _)| l < changed);
+                    self.found.retain_mut(|s| {
+                        s.to = s.to.min(changed.saturating_sub(1));
+                        s.from < changed && s.from <= s.to
+                    });
                 }
             }
             _ => self.found.clear(),
@@ -280,15 +300,43 @@ impl Enclosing {
         let Some(own) = own_indent(rope, line, tab) else {
             return Vec::new();
         };
-        if let Some((_, _, chain)) = self.found.iter().find(|f| f.0 == line && f.1 == own) {
-            return chain.clone();
+        let alone = closes(&rope.line(line));
+        let inside = |l: usize| indentation(&rope.line(l), tab).is_none_or(|c| c >= own);
+        for s in &mut self.found {
+            if s.own != own || s.alone != alone {
+                continue;
+            }
+            if (s.from..=s.to).contains(&line) {
+                return s.chain.clone();
+            }
+            if alone {
+                continue;
+            }
+            // The lines between the span and this one: none less indented,
+            // the same blocks.
+            let (lo, hi) = if line > s.to {
+                (s.to + 1, line)
+            } else {
+                (line, s.from - 1)
+            };
+            if hi - lo < Self::REACH && (lo..=hi).all(inside) {
+                s.from = s.from.min(line);
+                s.to = s.to.max(line);
+                return s.chain.clone();
+            }
         }
         self.looked += 1;
         let chain = enclosing_at(rope, line, own, tab);
         if self.found.len() >= Self::KEPT {
             self.found.remove(0);
         }
-        self.found.push((line, own, chain.clone()));
+        self.found.push(Span {
+            from: line,
+            to: line,
+            own,
+            alone,
+            chain: chain.clone(),
+        });
         chain
     }
 }
@@ -680,30 +728,94 @@ fn other() {
             assert_eq!(kept.of(&r, 300, 4), enclosing(&r, 300, 4));
             assert_eq!(kept.looked, 1, "a change at line {line}");
         }
-        // Under a blank line, a change of the indentation of its block:
-        // looked for again.
+        // A blank line below, in the same block: the two lines between are
+        // read, not the block up to its head.
         let blank = r.line_to_char(302);
         r.insert(blank, "\n");
         assert_eq!(kept.of(&r, 302, 4), [0, 1]);
-        assert_eq!(kept.looked, 2);
+        assert_eq!(kept.of(&r, 302, 4), enclosing(&r, 302, 4));
+        assert_eq!(kept.looked, 1, "the same block");
+        // Under the blank line, a change of the indentation of its block:
+        // looked for again.
         let next = r.line_to_char(303);
         r.remove(next, next + 4);
         assert_eq!(kept.of(&r, 302, 4), enclosing(&r, 302, 4));
         assert_eq!(kept.of(&r, 302, 4), [0]);
-        assert_eq!(kept.looked, 3);
+        assert_eq!(kept.looked, 2);
         // The line itself, or one above: looked for again, and right.
         let on = r.line_to_char(301) - 1;
         r.insert(on, "y");
         assert_eq!(kept.of(&r, 300, 4), enclosing(&r, 300, 4));
-        assert_eq!(kept.looked, 4, "a change on the line");
+        assert_eq!(kept.looked, 3, "a change on the line");
         let above = r.line_to_char(1);
         r.remove(above, r.line_to_char(2));
         assert_eq!(kept.of(&r, 300, 4), enclosing(&r, 300, 4));
         assert_eq!(kept.of(&r, 300, 4), [0]);
-        assert_eq!(kept.looked, 5, "a change above");
+        assert_eq!(kept.looked, 4, "a change above");
         // Another tab size: looked for again.
         kept.of(&r, 300, 8);
-        assert_eq!(kept.looked, 6);
+        assert_eq!(kept.looked, 5);
+    }
+
+    #[test]
+    fn scrolling_through_a_long_block_reads_only_the_lines_scrolled() {
+        // The sticky lines of a block of 200 000 lines: its head was looked
+        // for back up the whole block at each new line at the top.
+        let mut text = String::from("fn main() {\n    if a {\n");
+        for i in 0..200_000 {
+            text.push_str(if i % 7 == 3 { "\n" } else { "        b();\n" });
+        }
+        text.push_str("    }\n}\n");
+        let r = Rope::from(text.as_str());
+        let mut kept = Enclosing::default();
+        for line in (150_000..150_400).chain((149_000..150_000).rev()) {
+            assert_eq!(kept.of(&r, line, 4), [0, 1], "line {line}");
+        }
+        assert_eq!(kept.looked, 1);
+        // Out of the block, past its end: its own blocks.
+        let end = r.len_lines() - 3;
+        assert_eq!(kept.of(&r, end, 4), enclosing(&r, end, 4));
+        assert_eq!(kept.of(&r, end + 1, 4), enclosing(&r, end + 1, 4));
+    }
+
+    #[test]
+    fn the_blocks_kept_are_those_found_afresh_in_any_order() {
+        // Blocks in blocks, braces, blank lines and heads on several lines,
+        // asked about in a shuffled order.
+        let parts = [
+            "fn a() {",
+            "    if b {",
+            "        c();",
+            "",
+            "        d();",
+            "    }",
+            "    e(",
+            "        f,",
+            "    ) {",
+            "        g();",
+            "    }",
+            "}",
+            "h:",
+            "    i",
+            "        j",
+            "    k",
+        ];
+        let mut text = String::new();
+        for i in 0..2_000 {
+            text.push_str(parts[(i * 5 + i / 17) % parts.len()]);
+            text.push('\n');
+        }
+        let r = Rope::from(text.as_str());
+        let lines = r.len_lines();
+        let mut kept = Enclosing::default();
+        let mut line = 7;
+        for _ in 0..3_000 {
+            line = (line * 31 + 17) % lines;
+            let near = (line + lines - 2) % lines;
+            for l in [line, near, (near + 3) % lines] {
+                assert_eq!(kept.of(&r, l, 4), enclosing(&r, l, 4), "line {l}");
+            }
+        }
     }
 
     #[test]
