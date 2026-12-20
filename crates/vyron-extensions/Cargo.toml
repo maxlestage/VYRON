@@ -17,6 +17,7 @@ wasmtime = { version = "51.0.1", default-features = false, features = ["cranelif
 semver = "1.0.28"
 sha2 = "0.11.3"
 ureq.workspace = true
+vyron-update.workspace = true
 
 [dev-dependencies]
 vyron-extension-sdk = { path = "../vyron-extension-sdk" }

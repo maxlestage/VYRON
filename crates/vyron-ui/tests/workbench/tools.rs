@@ -3646,7 +3646,10 @@ fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed()
     h.get_by_label("Look online").click();
     h.step();
     wait_for_extension(&mut h, |wb| !wb.is_busy());
-    assert_eq!(*asked.lock().unwrap(), ["/catalog/index.json"]);
+    assert_eq!(
+        *asked.lock().unwrap(),
+        ["/catalog/index.json", "/catalog/index.json.sig"]
+    );
     // What comes with VYRON is offered in its catalog, not twice: what is
     // only online is offered here.
     h.get_by_label("Lorem ipsum");
@@ -3679,6 +3682,7 @@ fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed()
         *asked.lock().unwrap(),
         [
             "/catalog/index.json",
+            "/catalog/index.json.sig",
             "/catalog/vyron.lorem/1.0.0/extension.toml",
             "/catalog/vyron.lorem/1.0.0/extension.wasm",
         ]

@@ -4,6 +4,13 @@
 //!     cargo run -p vyron-extensions --example online-catalog -- site/public/catalog
 //!
 //! A test checks that what is in `site/public/catalog` is what this writes.
+//!
+//! The index is signed (`index.json.sig`) with the key of the updates, in
+//! the variable `VYRON_UPDATE_KEY`. Without it, the signature already
+//! there is kept if the index did not change; else nothing is written.
+
+use vyron_extensions::online::{SIGNATURE_SUFFIX, signed};
+use vyron_update::{TRUSTED_KEYS, sign, verify};
 
 use std::path::{Path, PathBuf};
 use vyron_extensions::{Index, Package, Sandbox};
@@ -29,6 +36,24 @@ fn main() {
         })
         .collect();
     let index = Index::of(&packages);
+    let json = index.to_json();
+    let signature_name = format!("index.json{SIGNATURE_SUFFIX}");
+    let key = std::env::var("VYRON_UPDATE_KEY").unwrap_or_default();
+    let signature = if key.trim().is_empty() {
+        let kept = std::fs::read_to_string(out.join(&signature_name)).unwrap_or_default();
+        if !verify(&signed(json.as_bytes()), &kept, TRUSTED_KEYS) {
+            eprintln!("the index changed: run this again with VYRON_UPDATE_KEY to sign it");
+            std::process::exit(1);
+        }
+        kept
+    } else {
+        let signature = sign(&signed(json.as_bytes()), &key).expect("a key");
+        if !verify(&signed(json.as_bytes()), &signature, TRUSTED_KEYS) {
+            eprintln!("VYRON_UPDATE_KEY is not a key VYRON trusts");
+            std::process::exit(1);
+        }
+        signature
+    };
     if out.exists() {
         std::fs::remove_dir_all(&out).expect("the old catalog removed");
     }
@@ -46,7 +71,8 @@ fn main() {
             std::fs::write(&to, bytes).expect("written");
         }
     }
-    std::fs::write(out.join("index.json"), index.to_json()).expect("the index written");
+    std::fs::write(out.join("index.json"), &json).expect("the index written");
+    std::fs::write(out.join(&signature_name), signature.trim()).expect("its signature written");
     println!("{}: {} extensions", out.display(), index.extensions.len());
 }
 

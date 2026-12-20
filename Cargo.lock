@@ -5775,6 +5775,7 @@ dependencies = [
  "toml",
  "ureq",
  "vyron-extension-sdk",
+ "vyron-update",
  "wasmtime",
  "wat",
 ]

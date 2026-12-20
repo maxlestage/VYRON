@@ -6,7 +6,7 @@
 
 La pièce de puzzle (ou *Outils › Extensions*) liste les extensions installées, avec leurs permissions, un interrupteur et un bouton pour les retirer, puis le catalogue livré avec VYRON, installé en un clic. *Installer depuis un dossier…* prend un `extension.toml` et son `.wasm`.
 
-Sous *En ligne*, *Chercher en ligne* lit le catalogue publié avec le site de VYRON, seulement quand vous cliquez : rien n'est envoyé que les demandes de ses fichiers. Il propose ce qui n'est pas encore là ; chaque fichier est comparé au SHA-256 donné par le catalogue avant toute installation, et une extension faite pour une autre API dit de mettre à jour VYRON ou l'extension. Un catalogue à vous : lancez VYRON avec `VYRON_CATALOG=https://…/index.json`.
+Sous *En ligne*, *Chercher en ligne* lit le catalogue publié avec le site de VYRON, seulement quand vous cliquez : rien n'est envoyé que les demandes de ses fichiers. Il propose ce qui n'est pas encore là ; le catalogue est signé par VYRON, et chaque fichier est comparé au SHA-256 qu'il donne avant toute installation, et une extension faite pour une autre API dit de mettre à jour VYRON ou l'extension. Un catalogue à vous : lancez VYRON avec `VYRON_CATALOG=https://…/index.json` (sa signature est vérifiée s'il en a une).
 
 Leurs commandes sont dans la palette ; elles agissent sur la sélection ou le mot du curseur.
 
@@ -53,7 +53,7 @@ cargo build --release --target wasm32-unknown-unknown
 
 Copiez le `.wasm` à côté du manifeste sous le nom `extension.wasm`, puis *Installer depuis un dossier…* dans VYRON. Ce que l'extension journalise s'affiche dans sa carte et dans le panneau *Sortie*.
 
-Les extensions de `extensions/` sont publiées dans le catalogue en ligne par `cargo run -p vyron-extensions --example online-catalog -- site/public/catalog`.
+Les extensions de `extensions/` sont publiées dans le catalogue en ligne par `cargo run -p vyron-extensions --example online-catalog -- site/public/catalog`, avec la clé des mises à jour dans `VYRON_UPDATE_KEY` pour signer l'index.
 
 ## L'interface, API 1.0
 

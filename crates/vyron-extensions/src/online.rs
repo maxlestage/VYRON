@@ -8,6 +8,10 @@
 //! installed only if it is what the index says, and then checked as an
 //! extension of a folder is: its manifest, the version of its interface,
 //! its module. Nothing is sent but the requests for these files.
+//!
+//! The index is signed (`index.json.sig`) with a key VYRON trusts, that
+//! of its updates: a site that serves another index, with other
+//! fingerprints, is refused before anything is downloaded from it.
 
 use crate::api::{API, Api};
 use crate::library::{InstallError, Package, fingerprint};
@@ -20,6 +24,18 @@ use std::time::Duration;
 
 /// Where the catalog of VYRON is, with its website.
 pub const CATALOG_URL: &str = "https://maxlestage.github.io/VYRON/static/catalog/index.json";
+
+/// The signature of the index: beside it, its name and this.
+pub const SIGNATURE_SUFFIX: &str = ".sig";
+
+/// What is signed: these bytes, then those of the index, so that the
+/// signature of an index is never that of anything else.
+pub const SIGNED_AS: &[u8] = b"VYRON catalog\n";
+
+/// The bytes signed for an index.
+pub fn signed(index: &[u8]) -> Vec<u8> {
+    [SIGNED_AS, index].concat()
+}
 
 /// The version of the format of the index this VYRON reads.
 pub const FORMAT: u32 = 1;
@@ -104,12 +120,17 @@ pub enum OnlineError {
     NotTheOne,
     /// It cannot be installed.
     Install(InstallError),
+    /// The index is not signed by a key VYRON trusts.
+    Unsigned,
 }
 
 impl fmt::Display for OnlineError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             OnlineError::Network(e) => f.write_str(e),
+            OnlineError::Unsigned => {
+                f.write_str("the index is not signed by VYRON: it may not be the catalog of VYRON")
+            }
             OnlineError::Unreadable(e) => write!(f, "the index cannot be read: {e}"),
             OnlineError::Format(v) => {
                 write!(
@@ -193,9 +214,32 @@ impl Index {
         json
     }
 
-    /// Downloads and reads the index at an address.
+    /// Downloads the index at an address and reads it. That of VYRON
+    /// ([`CATALOG_URL`]) must be signed by VYRON; another one, chosen by
+    /// the person (`VYRON_CATALOG`), is checked when it has a signature.
     pub fn fetch(url: &str, get: &Get<'_>) -> Result<Index, OnlineError> {
-        Index::parse(&get(url, MOST_FILE).map_err(OnlineError::Network)?)
+        Index::fetch_signed(url, get, vyron_update::TRUSTED_KEYS, url == CATALOG_URL)
+    }
+
+    /// [`Index::fetch`] with these keys; whether a signature is required.
+    pub fn fetch_signed(
+        url: &str,
+        get: &Get<'_>,
+        keys: &[&str],
+        required: bool,
+    ) -> Result<Index, OnlineError> {
+        let bytes = get(url, MOST_FILE).map_err(OnlineError::Network)?;
+        match get(&format!("{url}{SIGNATURE_SUFFIX}"), 4096) {
+            Ok(signature) => {
+                let signature = String::from_utf8_lossy(&signature);
+                if !vyron_update::verify(&signed(&bytes), &signature, keys) {
+                    return Err(OnlineError::Unsigned);
+                }
+            }
+            Err(_) if required => return Err(OnlineError::Unsigned),
+            Err(_) => {}
+        }
+        Index::parse(&bytes)
     }
 }
 

@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use vyron_extensions::online::{File, MOST_FILE};
+use vyron_extensions::online::{File, MOST_FILE, signed};
 use vyron_extensions::{
     API, Api, Index, InstallError, Library, OnlineError, Package, Request, Sandbox, catalog,
 };
@@ -98,8 +98,25 @@ fn the_catalog_published_is_that_of_the_extensions() {
     );
     assert_eq!(String::from_utf8(written).unwrap(), index.to_json());
 
+    // Signed by VYRON, and only as an index.
+    let signature = std::fs::read_to_string(published().join("index.json.sig")).unwrap();
+    let json = index.to_json();
+    assert!(
+        vyron_update::verify(
+            &signed(json.as_bytes()),
+            &signature,
+            vyron_update::TRUSTED_KEYS
+        ),
+        "sign it: VYRON_UPDATE_KEY=… cargo run -p vyron-extensions --example online-catalog"
+    );
+    assert!(!vyron_update::verify(
+        json.as_bytes(),
+        &signature,
+        vyron_update::TRUSTED_KEYS
+    ));
+
     // Each file is there, as the index says, and nothing else.
-    let mut listed = vec!["index.json".to_owned()];
+    let mut listed = vec!["index.json".to_owned(), "index.json.sig".to_owned()];
     for entry in &index.extensions {
         assert!(entry.runs_here(), "{}", entry.id);
         assert_eq!(entry.api, API);
@@ -151,11 +168,13 @@ fn an_extension_online_is_downloaded_checked_and_runs() {
 
     let package = lorem.download(&sandbox, URL, &get).unwrap();
     assert_eq!(package.manifest.id, "vyron.lorem");
-    // Only what the index lists was asked for: nothing is sent but that.
+    // Only the index, its signature, and what it lists were asked for:
+    // nothing is sent but that.
     assert_eq!(
         *server.asked.borrow(),
         [
             URL,
+            "https://catalog.example/vyron/index.json.sig",
             "https://catalog.example/vyron/vyron.lorem/1.0.0/extension.toml",
             "https://catalog.example/vyron/vyron.lorem/1.0.0/extension.wasm",
         ]
@@ -269,6 +288,40 @@ fn what_is_not_what_the_index_says_is_not_installed() {
         other.download(&sandbox, URL, &get).map(|p| p.manifest.id),
         Err(OnlineError::NotTheOne)
     );
+    // Another index, with other fingerprints: refused before anything.
+    let forged = Server::changing(|path, bytes| {
+        if path == "index.json" {
+            String::from_utf8(bytes)
+                .unwrap()
+                .replacen("\"sha256\": \"", "\"sha256\": \"00", 1)
+                .into_bytes()
+        } else {
+            bytes
+        }
+    });
+    let get_forged = |url: &str, most: usize| forged.get(url, most);
+    assert_eq!(Index::fetch(URL, &get_forged), Err(OnlineError::Unsigned));
+    assert_eq!(
+        forged.asked.borrow().len(),
+        2,
+        "the index and its signature only"
+    );
+    // That of VYRON is not read without its signature; a catalog of
+    // one's own may have none.
+    let unsigned = |url: &str, most: usize| {
+        if url.ends_with(".sig") {
+            Err(format!("{url}: HTTP 404"))
+        } else {
+            server.get(url, most)
+        }
+    };
+    let keys = vyron_update::TRUSTED_KEYS;
+    assert_eq!(
+        Index::fetch_signed(URL, &unsigned, keys, true),
+        Err(OnlineError::Unsigned)
+    );
+    assert!(Index::fetch(URL, &unsigned).is_ok());
+    assert!(Index::fetch_signed(URL, &get, keys, true).is_ok());
     // No catalog there.
     let nowhere =
         |url: &str, _: usize| -> Result<Vec<u8>, String> { Err(format!("{url}: no route")) };
