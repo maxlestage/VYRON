@@ -2370,3 +2370,54 @@ fn a_word_no_file_completes_is_not_read_again_at_each_letter() {
     assert_eq!(h.state().words_read(), 3);
     h.get_by_label("Petit");
 }
+
+#[test]
+fn a_name_or_a_word_already_written_is_not_corrected_as_one_types() {
+    // « Nora Petit » typed in a note became « Nora Petite »: the name taken
+    // for a typo of the English word.
+    let dir = temp("no-autocorrect");
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "Ask about the wrold map.\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let start = std::time::Instant::now();
+    while !vyron_insight::spell::is_ready(vyron_insight::spell::Lang::En) {
+        assert!(start.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    let text = |h: &Harness<'static, Workbench>| h.state().active_document().unwrap().buffer.text();
+    // A name in the middle of a sentence.
+    h.event(Event::Text("Nora Petit ".into()));
+    h.event(Event::Text("wrote".into()));
+    h.run();
+    assert!(text(&h).ends_with("\nNora Petit wrote"), "{}", text(&h));
+    // A word the text already holds.
+    h.event(Event::Text(" the wrold".into()));
+    h.event(Event::Text(" ".into()));
+    h.run();
+    assert!(text(&h).ends_with("wrote the wrold "), "{}", text(&h));
+    // A real typo is still fixed, a capital at the start of a sentence too.
+    h.event(Event::Text("I recieve".into()));
+    h.event(Event::Text(" ".into()));
+    h.run();
+    assert!(text(&h).ends_with("wrold I receive "), "{}", text(&h));
+    h.event(Event::Text(". Recieve".into()));
+    h.event(Event::Text(" ".into()));
+    h.run();
+    assert!(text(&h).ends_with(". Receive "), "{}", text(&h));
+
+    // A text in another language than the dictionaries': « vite » is
+    // not a typo of « vie ».
+    let french = dir.join("note.txt");
+    std::fs::write(&french, "Nora Petit écrit à Lyon chaque matin.\n").unwrap();
+    h.state_mut().open_path(french);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.event(Event::Text("Elle tape vite".into()));
+    h.event(Event::Text(".".into()));
+    h.run();
+    assert!(text(&h).ends_with("\nElle tape vite."), "{}", text(&h));
+}

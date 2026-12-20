@@ -119,6 +119,34 @@ impl Workbench {
         {
             return;
         }
+        // A capital in the middle of a sentence: a name (« Nora Petit »),
+        // not a mistake.
+        let sentence_start = chars[..from]
+            .iter()
+            .rev()
+            .find(|c| !c.is_whitespace() && !"([«“\"-*>#".contains(**c))
+            .is_none_or(|c| ".!?:".contains(*c));
+        if !sentence_start && word.chars().next().is_some_and(char::is_uppercase) {
+            return;
+        }
+        // Written somewhere else in the text: meant, whatever the dictionary
+        // says.
+        let (around, at) = crate::words::around(rope, caret);
+        let word_at = at.saturating_sub(column - from);
+        if written_elsewhere(&around, &word, word_at) {
+            return;
+        }
+        // Only in a text written in the languages of the dictionaries: a
+        // word of another language (« vite » among English ones) is not a
+        // typo.
+        let before: String = around
+            .chars()
+            .skip(word_at.saturating_sub(CONTEXT))
+            .take(word_at.min(CONTEXT))
+            .collect();
+        if !in_known_language(&before) {
+            return;
+        }
         let Some(fix) = checker().autocorrection(&word, &text) else {
             return;
         };
@@ -130,4 +158,33 @@ impl Workbench {
             vyron_core::i18n::fill(t.sp_corrected, &[&word, &fix]),
         );
     }
+}
+
+/// Whether `word` is written in `text` as a whole word somewhere else than
+/// at `at` (in characters).
+fn written_elsewhere(text: &str, word: &str, at: usize) -> bool {
+    let mut chars = 0;
+    let mut last = 0;
+    text.match_indices(word).any(|(i, _)| {
+        chars += text[last..i].chars().count();
+        last = i;
+        let before = text[..i].chars().next_back();
+        let after = text[i + word.len()..].chars().next();
+        let whole =
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric);
+        whole && chars != at
+    })
+}
+
+/// The characters before a word read to tell the language it is written in.
+const CONTEXT: usize = 300;
+
+/// Whether a text is written in the languages of the dictionaries: two of
+/// three of its words known at least (an empty text too: the word starts
+/// the text).
+fn in_known_language(text: &str) -> bool {
+    let found = vyron_insight::spell::words(text);
+    let mut c = checker();
+    let known = found.iter().filter(|w| c.check(&w.text)).count();
+    known * 3 >= found.len() * 2
 }
