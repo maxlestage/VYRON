@@ -96,6 +96,7 @@ impl Workbench {
             step: 0,
             most,
             pending: None,
+            touched: Vec::new(),
             answers: answer,
             updates,
             cancel,
@@ -198,8 +199,18 @@ impl Workbench {
                         *result = Some((ok, text));
                     }
                 }
-                Update::Approve(command) => run.pending = Some(command),
-                Update::Changed(path) => changed.push(path),
+                Update::Approve(command) => {
+                    run.pending = Some(vyron_panels::agent::Ask::Command(command));
+                }
+                Update::ApproveFile(path) => {
+                    run.pending = Some(vyron_panels::agent::Ask::File(path));
+                }
+                Update::Changed(path) => {
+                    if !run.touched.contains(&path) {
+                        run.touched.push(path.clone());
+                    }
+                    changed.push(path);
+                }
                 Update::Tested(tests) => run.tests.push(*tests),
                 Update::Usage(i, o) => {
                     let (a, b, _) = turn.usage.unwrap_or_default();

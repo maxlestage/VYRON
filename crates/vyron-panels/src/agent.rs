@@ -95,6 +95,15 @@ fn piece_rows(old: &[&str], new: &[&str], p: &Piece) -> Vec<Row> {
     rows
 }
 
+/// What the agent asks the person.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// To run this command.
+    Command(String),
+    /// To change this file, which runs code (its path in the project).
+    File(String),
+}
+
 /// A task of the agent: under way, or done.
 pub struct Run {
     /// The steps, as they come.
@@ -105,8 +114,11 @@ pub struct Run {
     pub step: usize,
     /// The most steps it may take.
     pub most: usize,
-    /// The command that waits for the person.
-    pub pending: Option<String>,
+    /// What waits for the person: a command, or a file that runs code.
+    pub pending: Option<Ask>,
+    /// The files the agent changed so far, in the order of their first
+    /// change: shown when it asks to run a command.
+    pub touched: Vec<PathBuf>,
     /// Where the person's yes or no to a command goes.
     pub answers: mpsc::Sender<Approval>,
     /// What the agent says as it works.
@@ -350,23 +362,46 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             }
         }
     }
-    if let Some(command) = run.pending.clone() {
+    if let Some(ask) = run.pending.clone() {
         let mut answer = None;
+        let (intro, shown, always) = match &ask {
+            Ask::Command(command) => (t.agent_approve, command.clone(), t.agent_allow_all),
+            Ask::File(path) => (t.agent_approve_file, path.clone(), t.agent_allow_file_all),
+        };
+        let touched: Vec<String> = run
+            .touched
+            .iter()
+            .map(|p| {
+                p.strip_prefix(&run.root)
+                    .unwrap_or(p)
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
+            .collect();
         Frame::new()
             .fill(mix(colors.surface, colors.warning, 0.12))
             .corner_radius(8.0)
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.label(RichText::new(t.agent_approve).color(colors.text));
+                ui.label(RichText::new(intro).color(colors.text));
                 Frame::new()
                     .fill(colors.surface_alt)
                     .corner_radius(6.0)
                     .inner_margin(Margin::same(6))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.add(egui::Label::new(RichText::new(&command).monospace()).wrap());
+                        ui.add(egui::Label::new(RichText::new(&shown).monospace()).wrap());
                     });
+                // Before a command: what the agent already changed, which
+                // the command may run.
+                if matches!(ask, Ask::Command(_)) && !touched.is_empty() {
+                    ui.label(
+                        RichText::new(fill(t.agent_touched, &[&touched.join(", ")]))
+                            .size(12.0)
+                            .color(colors.text_muted),
+                    );
+                }
                 ui.horizontal_wrapped(|ui| {
                     if ui
                         .button(
@@ -376,7 +411,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     {
                         answer = Some(Approval::Once);
                     }
-                    if ui.button(t.agent_allow_all).clicked() {
+                    if ui.button(always).clicked() {
                         answer = Some(Approval::Always);
                     }
                     if ui.button(t.agent_refuse).clicked() {

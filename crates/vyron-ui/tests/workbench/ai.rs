@@ -677,6 +677,13 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     // The editor follows the file the agent changed.
     let text = h.state().active_document().unwrap().buffer.text();
     assert!(text.contains("a + b"), "{text}");
+    // The card says which file the agent changed, that the command may run.
+    h.get_by_label_contains(
+        "Files the agent changed so far, which the command may run: src/lib.rs",
+    );
+    h.get(egui_kittest::kittest::by().label_contains("Allow"))
+        .scroll_to_me();
+    h.run();
     h.get(egui_kittest::kittest::by().label_contains("Allow"))
         .click();
     wait_for(&mut h, "Fixed");
@@ -737,7 +744,8 @@ fn the_agent_shows_the_proof_of_its_fix_before_and_after() {
     h.key_press(Key::Enter);
     wait_for(&mut h, "The agent wants to run this command");
     h.get_by_label("sh check.sh");
-    h.get(egui_kittest::kittest::by().label_contains("Always, for this task"))
+    // Always for this command: its second run is not asked again.
+    h.get(egui_kittest::kittest::by().label_contains("Always for this command"))
         .click();
     wait_for(&mut h, "proved by its test");
     // The proof: what failed before passes after.
@@ -750,6 +758,42 @@ fn the_agent_shows_the_proof_of_its_fix_before_and_after() {
             .count(),
         2
     );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A file that runs code waits for the person, out of review: the card
+/// says why and shows the file; refused, it is not written.
+#[test]
+fn a_file_that_runs_code_is_not_written_without_the_person() {
+    let dir = temp("agent-runs-code");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/lib.rs"), "pub fn one() -> i32 { 1 }\n").unwrap();
+    let endpoint = script_server(vec![
+        "A note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"one\\n\"}\n```",
+        "A build script.\n```json\n{\"tool\":\"write_file\",\"path\":\"build.rs\",\"content\":\"fn main() {}\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Left the build alone.\"}\n```",
+    ]);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Set up a build script".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "The agent wants to change a file that runs code");
+    h.get_by_label("build.rs");
+    // The note, which runs nothing, was written without asking.
+    assert!(dir.join("NOTES.md").exists());
+    assert!(!dir.join("build.rs").exists());
+    h.get_by_label_contains("Refuse").click();
+    wait_for(&mut h, "Left the build alone.");
+    assert!(!dir.join("build.rs").exists());
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -149,6 +149,9 @@ pub enum Update {
     Result(bool, String),
     /// A command waits for the person: run it?
     Approve(String),
+    /// A file that runs code (a build script, a manifest, a workflow…)
+    /// waits for the person: change it? Its path in the project.
+    ApproveFile(String),
     /// A file changed on the disk.
     Changed(PathBuf),
     /// The tests ran: what came of them.
@@ -325,7 +328,7 @@ pub fn run(
         Message::new(Role::System, system(&task, searches)),
         Message::new(Role::User, brief(&task, &ws)),
     ];
-    let mut always = false;
+    let mut always = Allowed::default();
     let mut idle = 0;
     let mut last: Option<Call> = None;
     let outcome = 'work: {
@@ -426,7 +429,7 @@ fn act(
     ws: &mut Workspace,
     cancel: &AtomicBool,
     answers: &Receiver<Approval>,
-    always: &mut bool,
+    always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
     let path = call.text("path").unwrap_or("").to_owned();
@@ -499,6 +502,7 @@ fn act(
         }
         "edit_file" => {
             let p = need("path")?;
+            allowed_file(ws, &p, answers, cancel, always, send)?;
             let old = need("old")?;
             let new = call.text("new").unwrap_or("").to_owned();
             send(Update::Act(Act::Edit(p.clone())));
@@ -509,6 +513,7 @@ fn act(
         "write_file" => {
             let p = need("path")?;
             let content = need("content")?;
+            allowed_file(ws, &p, answers, cancel, always, send)?;
             let new = !ws.has_file(&p);
             send(Update::Act(Act::Write(p.clone(), new)));
             let (done, _) = ws.write(&p, &content)?;
@@ -517,6 +522,7 @@ fn act(
         }
         "delete_file" => {
             let p = need("path")?;
+            allowed_file(ws, &p, answers, cancel, always, send)?;
             send(Update::Act(Act::Delete(p.clone())));
             let done = ws.delete(&p)?;
             changed(ws, &p, send);
@@ -559,25 +565,115 @@ fn act(
     }
 }
 
-/// Asks the person whether a command runs, unless they allowed them all.
+/// What the person allowed for the rest of the task: those commands, and
+/// those files that run code. « Always » is for the one asked about, never
+/// for every command after it.
+#[derive(Debug, Default)]
+struct Allowed {
+    commands: std::collections::HashSet<String>,
+    files: std::collections::HashSet<String>,
+}
+
+/// Asks the person whether a command runs, unless they always allowed it.
 fn allowed(
     command: &str,
     answers: &Receiver<Approval>,
     cancel: &AtomicBool,
-    always: &mut bool,
+    always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
-    if *always {
+    let key = command.trim().to_owned();
+    if always.commands.contains(&key) {
         return Ok(());
     }
     send(Update::Approve(command.to_owned()));
     match approval(answers, cancel) {
         Some(Approval::Once) => Ok(()),
         Some(Approval::Always) => {
-            *always = true;
+            always.commands.insert(key);
             Ok(())
         }
         Some(Approval::Refused) => Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into()),
+        None => Err("Stopped.".into()),
+    }
+}
+
+/// Whether a file of the project runs code when the project is built,
+/// tested, or pushed: a build script, a manifest with scripts, a Makefile,
+/// a workflow of the CI, a script, the settings of VYRON or of Cargo.
+pub fn runs_code(path: &str) -> bool {
+    let path = path.replace('\\', "/");
+    let lower = path.to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    const NAMES: [&str; 24] = [
+        "build.rs",
+        "cargo.toml",
+        "package.json",
+        "makefile",
+        "gnumakefile",
+        "cmakelists.txt",
+        "justfile",
+        "rakefile",
+        "gemfile",
+        "setup.py",
+        "conftest.py",
+        "pyproject.toml",
+        "noxfile.py",
+        "tox.ini",
+        "build.gradle",
+        "build.gradle.kts",
+        "settings.gradle",
+        "pom.xml",
+        "dockerfile",
+        "docker-compose.yml",
+        ".envrc",
+        ".gitlab-ci.yml",
+        ".pre-commit-config.yaml",
+        "vite.config.js",
+    ];
+    const EXTENSIONS: [&str; 6] = [".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd"];
+    const FOLDERS: [&str; 6] = [
+        ".cargo/",
+        ".vyron/",
+        ".github/workflows/",
+        ".husky/",
+        ".vscode/",
+        ".devcontainer/",
+    ];
+    NAMES.contains(&name)
+        || EXTENSIONS.iter().any(|e| name.ends_with(e))
+        || FOLDERS
+            .iter()
+            .any(|f| lower.starts_with(f) || lower.contains(&format!("/{f}")))
+}
+
+/// Asks the person before a file that runs code is changed, out of review
+/// (in review, every change waits for them anyway).
+fn allowed_file(
+    ws: &Workspace,
+    path: &str,
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    always: &mut Allowed,
+    send: &mut impl FnMut(Update),
+) -> Result<(), String> {
+    if ws.reviewing() {
+        return Ok(());
+    }
+    let (_, relative) = ws.resolve(path)?;
+    if !runs_code(&relative) || always.files.contains(&relative) {
+        return Ok(());
+    }
+    send(Update::ApproveFile(relative.clone()));
+    match approval(answers, cancel) {
+        Some(Approval::Once) => Ok(()),
+        Some(Approval::Always) => {
+            always.files.insert(relative);
+            Ok(())
+        }
+        Some(Approval::Refused) => Err(format!(
+            "The person refused that you change {relative}: it runs code when the project is built or tested. Do not ask for it again: go on without it, or finish."
+        )),
         None => Err("Stopped.".into()),
     }
 }

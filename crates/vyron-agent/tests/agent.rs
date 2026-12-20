@@ -348,3 +348,93 @@ fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
     let _ = std::fs::remove_dir_all(kept);
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// A file that runs code (a build script, a manifest, a workflow) is not
+/// written without the person's yes, even out of review: what the model
+/// read could have told it to. Refused, the disk stays as it was.
+#[test]
+fn a_file_that_runs_code_waits_for_the_person() {
+    let root = project("runs-code");
+    let (endpoint, server) = model(vec![
+        "A build script.\n```json\n{\"tool\":\"write_file\",\"path\":\"build.rs\",\"content\":\"fn main() {}\\n\"}\n```",
+        "A workflow.\n```json\n{\"tool\":\"write_file\",\"path\":\".github/workflows/ci.yml\",\"content\":\"on: push\\n\"}\n```",
+        "A note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"note\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    run(
+        task(&endpoint, &root, "Set up the build"),
+        &AtomicBool::new(false),
+        &answers,
+        |u| {
+            match &u {
+                // The build script is allowed, the workflow refused.
+                Update::ApproveFile(p) if p == "build.rs" => answer.send(Approval::Once).unwrap(),
+                Update::ApproveFile(_) => answer.send(Approval::Refused).unwrap(),
+                _ => {}
+            }
+            updates.push(u);
+        },
+    );
+    let seen = server.join().unwrap();
+    let asked: Vec<&Update> = updates
+        .iter()
+        .filter(|u| matches!(u, Update::ApproveFile(_)))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            &Update::ApproveFile("build.rs".into()),
+            &Update::ApproveFile(".github/workflows/ci.yml".into())
+        ]
+    );
+    assert!(root.join("build.rs").exists());
+    assert!(!root.join(".github/workflows/ci.yml").exists());
+    assert!(seen[2].contains("refused"), "{}", seen[2]);
+    // A note runs nothing: it is not asked for.
+    assert!(root.join("NOTES.md").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// « Always » is for the command allowed, not for every command after it.
+#[test]
+fn always_allows_the_same_command_only() {
+    let root = project("always");
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"run\",\"command\":\"echo one\"}\n```",
+        "```json\n{\"tool\":\"run\",\"command\":\"echo one\"}\n```",
+        "```json\n{\"tool\":\"run\",\"command\":\"touch two\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    run(
+        task(&endpoint, &root, "Echo"),
+        &AtomicBool::new(false),
+        &answers,
+        |u| {
+            match &u {
+                Update::Approve(c) if c == "echo one" => answer.send(Approval::Always).unwrap(),
+                Update::Approve(_) => answer.send(Approval::Refused).unwrap(),
+                _ => {}
+            }
+            updates.push(u);
+        },
+    );
+    server.join().unwrap();
+    let asked: Vec<&Update> = updates
+        .iter()
+        .filter(|u| matches!(u, Update::Approve(_)))
+        .collect();
+    // Asked once for « echo one », and again for another command.
+    assert_eq!(
+        asked,
+        [
+            &Update::Approve("echo one".into()),
+            &Update::Approve("touch two".into())
+        ]
+    );
+    assert!(!root.join("two").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
