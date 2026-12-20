@@ -205,6 +205,9 @@ impl Workbench {
                 Update::ApproveFile(path) => {
                     run.pending = Some(vyron_panels::agent::Ask::File(path));
                 }
+                Update::ApproveRead(path) => {
+                    run.pending = Some(vyron_panels::agent::Ask::Read(path));
+                }
                 Update::Changed(path) => {
                     if !run.touched.contains(&path) {
                         run.touched.push(path.clone());

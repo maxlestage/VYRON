@@ -438,3 +438,90 @@ fn always_allows_the_same_command_only() {
     assert!(!root.join("two").exists());
     let _ = std::fs::remove_dir_all(root);
 }
+
+/// What is private stays on the machine: a `.env` is not read without the
+/// person, and a key written in a file the agent reads reaches the model
+/// masked.
+#[test]
+fn secrets_do_not_reach_the_model() {
+    let root = project("secrets");
+    let token = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
+    std::fs::write(root.join(".env"), "DATABASE_PASSWORD=Zq8vRt2pLx91\n").unwrap();
+    std::fs::write(
+        root.join("src/config.rs"),
+        format!("pub const TOKEN: &str = \"{token}\";\n"),
+    )
+    .unwrap();
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"read_file\",\"path\":\".env\"}\n```",
+        "```json\n{\"tool\":\"read_file\",\"path\":\"src/config.rs\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Read.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    run(
+        task(&endpoint, &root, "Where is the database?"),
+        &AtomicBool::new(false),
+        &answers,
+        |u| {
+            if matches!(u, Update::ApproveRead(_)) {
+                answer.send(Approval::Refused).unwrap();
+            }
+            updates.push(u);
+        },
+    );
+    let seen = server.join().unwrap();
+    assert!(updates.contains(&Update::ApproveRead(".env".into())));
+    let all = seen.join("\n");
+    assert!(!all.contains("Zq8vRt2pLx91"), "the .env was sent");
+    assert!(!all.contains(&token), "the token was sent");
+    assert!(
+        seen[2].contains("TOKEN: &str = \\\"••••\\\""),
+        "{}",
+        seen[2]
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn private_files_and_variables_are_known() {
+    use vyron_agent::{is_private, private_variable};
+    for p in [
+        ".env",
+        "config/.env.production",
+        "certs/server.pem",
+        "deploy/id_ed25519",
+        "keys/app.key",
+        ".npmrc",
+        "http-client.private.env.json",
+    ] {
+        assert!(is_private(p), "{p}");
+    }
+    for p in [
+        ".env.example",
+        ".env.sample",
+        "src/env.rs",
+        "README.md",
+        "keyboard.rs",
+    ] {
+        assert!(!is_private(p), "{p}");
+    }
+    for v in [
+        "OPENAI_API_KEY",
+        "GITHUB_TOKEN",
+        "AWS_SECRET_ACCESS_KEY",
+        "DB_PASSWORD",
+        "STRIPE_SECRET",
+    ] {
+        assert!(private_variable(v), "{v}");
+    }
+    for v in [
+        "PATH",
+        "HOME",
+        "CARGO_HOME",
+        "KEYBOARD_LAYOUT",
+        "TOKENIZERS_PARALLELISM",
+    ] {
+        assert!(!private_variable(v), "{v}");
+    }
+}

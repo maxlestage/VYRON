@@ -152,6 +152,9 @@ pub enum Update {
     /// A file that runs code (a build script, a manifest, a workflow…)
     /// waits for the person: change it? Its path in the project.
     ApproveFile(String),
+    /// A private file (`.env`, a key…) waits for the person: read it, and
+    /// send it to the model? Its path in the project.
+    ApproveRead(String),
     /// A file changed on the disk.
     Changed(PathBuf),
     /// The tests ran: what came of them.
@@ -450,6 +453,7 @@ fn act(
         }
         "read_file" => {
             let p = need("path")?;
+            allowed_read(ws, &p, answers, cancel, always, send)?;
             let (start, end) = (call.number("start"), call.number("end"));
             let range = start
                 .or(end)
@@ -572,6 +576,7 @@ fn act(
 struct Allowed {
     commands: std::collections::HashSet<String>,
     files: std::collections::HashSet<String>,
+    reads: std::collections::HashSet<String>,
 }
 
 /// Asks the person whether a command runs, unless they always allowed it.
@@ -645,6 +650,88 @@ pub fn runs_code(path: &str) -> bool {
         || FOLDERS
             .iter()
             .any(|f| lower.starts_with(f) || lower.contains(&format!("/{f}")))
+}
+
+/// Whether a file of the project is private: what it holds is not for the
+/// model unless the person says so (`.env`, keys, certificates, the files
+/// of credentials of npm, pip, the HTTP client…). The examples of a `.env`
+/// (`.env.example`, `.env.sample`, `.env.template`) are not.
+pub fn is_private(path: &str) -> bool {
+    let lower = path.replace('\\', "/").to_ascii_lowercase();
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    if name == ".env" || name.starts_with(".env.") {
+        return ![".env.example", ".env.sample", ".env.template", ".env.dist"].contains(&name);
+    }
+    const NAMES: [&str; 6] = [
+        ".npmrc",
+        ".pypirc",
+        ".netrc",
+        "credentials",
+        ".htpasswd",
+        ".git-credentials",
+    ];
+    const ENDS: [&str; 8] = [
+        ".pem",
+        ".key",
+        ".p12",
+        ".pfx",
+        ".jks",
+        ".keystore",
+        ".private.env.json",
+        ".tfvars",
+    ];
+    NAMES.contains(&name)
+        || ENDS.iter().any(|e| name.ends_with(e))
+        || name.starts_with("id_rsa")
+        || name.starts_with("id_ed25519")
+        || name.starts_with("id_ecdsa")
+}
+
+/// Whether a variable of the environment holds a secret, and is kept from
+/// the commands of the agent (their output goes to the model).
+pub fn private_variable(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    [
+        "_KEY",
+        "_TOKEN",
+        "_SECRET",
+        "_PASSWORD",
+        "_PASSWD",
+        "_PWD",
+        "_CREDENTIALS",
+    ]
+    .iter()
+    .any(|end| upper.ends_with(end))
+        || upper.contains("API_KEY")
+        || upper.contains("SECRET_")
+        || upper.contains("ACCESS_KEY")
+}
+
+/// Asks the person before a private file is read and sent to the model.
+fn allowed_read(
+    ws: &Workspace,
+    path: &str,
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    always: &mut Allowed,
+    send: &mut impl FnMut(Update),
+) -> Result<(), String> {
+    let (_, relative) = ws.resolve(path)?;
+    if !is_private(&relative) || always.reads.contains(&relative) {
+        return Ok(());
+    }
+    send(Update::ApproveRead(relative.clone()));
+    match approval(answers, cancel) {
+        Some(Approval::Once) => Ok(()),
+        Some(Approval::Always) => {
+            always.reads.insert(relative);
+            Ok(())
+        }
+        Some(Approval::Refused) => Err(format!(
+            "The person refused that you read {relative}: it is private (keys, passwords). Do not ask for it again: go on without it, or finish."
+        )),
+        None => Err("Stopped.".into()),
+    }
 }
 
 /// Asks the person before a file that runs code is changed, out of review

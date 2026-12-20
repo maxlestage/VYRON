@@ -5834,6 +5834,8 @@ pub struct Strings {
     pub agent_approve: &'static str,
     /// Agent: it wants to change a file that runs code.
     pub agent_approve_file: &'static str,
+    /// Agent: it wants to read a private file and send it to the model.
+    pub agent_approve_read: &'static str,
     /// Agent: allow this file for the rest of the task.
     pub agent_allow_file_all: &'static str,
     /// Agent: the files it changed so far, before a command.

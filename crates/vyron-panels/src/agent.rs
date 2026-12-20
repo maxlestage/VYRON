@@ -102,6 +102,8 @@ pub enum Ask {
     Command(String),
     /// To change this file, which runs code (its path in the project).
     File(String),
+    /// To read this private file and send it to the model.
+    Read(String),
 }
 
 /// A task of the agent: under way, or done.
@@ -367,6 +369,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
         let (intro, shown, always) = match &ask {
             Ask::Command(command) => (t.agent_approve, command.clone(), t.agent_allow_all),
             Ask::File(path) => (t.agent_approve_file, path.clone(), t.agent_allow_file_all),
+            Ask::Read(path) => (t.agent_approve_read, path.clone(), t.agent_allow_file_all),
         };
         let touched: Vec<String> = run
             .touched

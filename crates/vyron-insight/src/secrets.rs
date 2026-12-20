@@ -237,6 +237,40 @@ pub fn find(line: &str) -> Vec<Secret> {
     found
 }
 
+/// A line with its secrets masked: each value found becomes `••••`, the
+/// rest of the line as it was. What the assistant is sent of a file.
+pub fn mask(line: &str) -> String {
+    if line.contains(ALLOW) {
+        return line.to_owned();
+    }
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for rule in RULES.iter() {
+        for c in rule.pattern.captures_iter(line) {
+            let value = c.get(1).unwrap_or_else(|| c.get_match());
+            if placeholder(value.as_str()) {
+                continue;
+            }
+            spans.push((value.start(), value.end()));
+        }
+    }
+    if spans.is_empty() {
+        return line.to_owned();
+    }
+    spans.sort_unstable();
+    let mut out = String::with_capacity(line.len());
+    let mut at = 0;
+    for (start, end) in spans {
+        if start < at {
+            continue; // Inside a span already masked.
+        }
+        out.push_str(&line[at..start]);
+        out.push_str("••••");
+        at = end;
+    }
+    out.push_str(&line[at..]);
+    out
+}
+
 /// The first characters of a secret: enough to find it, not to use it.
 fn preview(secret: &str) -> String {
     let shown: String = secret.chars().take(8).collect();
@@ -291,6 +325,17 @@ mod tests {
         // A real one is still found.
         let real = format!("postgres://nora:{}@db.internal/shop", "Zq8vRt2pLx");
         assert_eq!(find(&real).len(), 1);
+    }
+
+    #[test]
+    fn a_masked_line_keeps_all_but_the_secret() {
+        let token = format!("ghp_{}", "A1b2C3d4E5".repeat(4));
+        let line = format!("let t = \"{token}\"; // the token");
+        let masked = mask(&line);
+        assert_eq!(masked, "let t = \"••••\"; // the token");
+        let url = format!("postgres://nora:{}@db.internal/shop", "Zq8vRt2pLx");
+        assert_eq!(mask(&url), "postgres://nora:••••@db.internal/shop");
+        assert_eq!(mask("nothing secret here"), "nothing secret here");
     }
 
     #[test]
