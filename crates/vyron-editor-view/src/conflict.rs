@@ -17,24 +17,26 @@ pub struct Conflicts {
     pub list: Arc<Vec<Conflict>>,
 }
 
-/// Whether a text holds `<<<<<<<`, read piece by piece.
+/// Whether a text holds `<<<<<<<`, read piece by piece. Asked at each
+/// change of a document, so read fast: one searcher for all the pieces,
+/// and nothing copied; a marker cut between two pieces is seen from the
+/// `<` at the end of one and at the start of the next.
 pub fn has_marker<'a>(chunks: impl Iterator<Item = &'a str>) -> bool {
-    let mut tail = String::new();
+    const MARKER: &[u8] = b"<<<<<<<";
+    let finder = memchr::memmem::Finder::new(MARKER);
+    // The `<` at the end of the pieces read so far.
+    let mut trailing = 0;
     for chunk in chunks {
-        let mut head = chunk.len().min(8);
-        while !chunk.is_char_boundary(head) {
-            head -= 1;
-        }
-        tail.push_str(&chunk[..head]);
-        if tail.contains("<<<<<<<") || chunk.contains("<<<<<<<") {
+        let bytes = chunk.as_bytes();
+        let leading = bytes.iter().take_while(|b| **b == b'<').count();
+        if trailing + leading >= MARKER.len() || finder.find(bytes).is_some() {
             return true;
         }
-        let keep = chunk.len().saturating_sub(7);
-        let mut from = keep;
-        while !chunk.is_char_boundary(from) {
-            from += 1;
-        }
-        tail = chunk[from..].to_owned();
+        trailing = if leading == bytes.len() {
+            trailing + leading
+        } else {
+            bytes.iter().rev().take_while(|b| **b == b'<').count()
+        };
     }
     false
 }
@@ -84,5 +86,10 @@ mod tests {
         assert!(has_marker(["a\n<<<", "<<<< HEAD\n"].into_iter()));
         assert!(has_marker(["é<<<<<<", "< HEAD"].into_iter()));
         assert!(!has_marker(["a <<< b", " <<<< c"].into_iter()));
+        // Cut in three, and across a piece of nothing but `<`.
+        assert!(has_marker(["a\n<<", "<<<", "<< HEAD"].into_iter()));
+        assert!(has_marker(["<<<", "", "<<<<"].into_iter()));
+        assert!(!has_marker(["<<<", "x", "<<<<"].into_iter()));
+        assert!(!has_marker(std::iter::empty()));
     }
 }

@@ -10,6 +10,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+memchr = "2.8.4"
 vyron-core.workspace = true
 vyron-editor.workspace = true
 vyron-settings.workspace = true
