@@ -3,7 +3,7 @@
 //! only its first characters.
 
 use regex::Regex;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 /// What a secret is.
@@ -46,6 +46,40 @@ pub struct Secret {
     /// Whether it is surely a secret (a known format) or maybe one (a
     /// password in clear).
     pub sure: bool,
+    /// Whether it is in a test (a file of tests, or the tests of a Rust
+    /// file): shown, but not counted in the health of the project.
+    pub in_test: bool,
+}
+
+/// What a line says to tell that its value is an example, not a secret.
+pub const ALLOW: &str = "vyron:allow-secret";
+
+/// Whether a file is one of tests, by its path: a `tests`, `test`,
+/// `__tests__`, `spec` or `fixtures` folder, or a name such as
+/// `user_test.go`, `test_user.py`, `user.test.ts`, `user.spec.js`,
+/// `user_spec.rb`.
+pub fn is_test_path(path: &Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect();
+    let Some((name, folders)) = parts.split_last() else {
+        return false;
+    };
+    if folders.iter().any(|f| {
+        matches!(
+            f.as_str(),
+            "tests" | "test" | "__tests__" | "spec" | "specs" | "fixtures" | "testdata"
+        )
+    }) {
+        return true;
+    }
+    let stem = name.split('.').next().unwrap_or_default();
+    stem.ends_with("_test")
+        || stem.ends_with("_spec")
+        || stem.starts_with("test_")
+        || name.contains(".test.")
+        || name.contains(".spec.")
 }
 
 struct Rule {
@@ -124,7 +158,7 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
         ),
         rule(
             (What::PasswordInUrl, ""),
-            r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s:/@]{4,}@[^\s/]+",
+            r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s:/@]{4,})@[^\s/]+",
             true,
         ),
         rule(
@@ -161,12 +195,18 @@ fn placeholder(value: &str) -> bool {
     ]
     .iter()
     .any(|w| v.contains(w))
-        || value.chars().all(|c| c == '*' || c == 'x' || c == 'X')
+        // The words of an example: `user:pass@host`.
+        || ["pass", "pwd", "pw", "passwd", "secret", "user"].contains(&v.as_str())
+        // A mask, VYRON's own included: `••••`, `****`, `xxxx`.
+        || value.chars().all(|c| matches!(c, '*' | 'x' | 'X' | '•' | '.'))
 }
 
 /// The secrets on a line (`file` and `line` left empty).
 pub fn find(line: &str) -> Vec<Secret> {
     let mut found: Vec<Secret> = Vec::new();
+    if line.contains(ALLOW) {
+        return found;
+    }
     for rule in RULES.iter() {
         for c in rule.pattern.captures_iter(line) {
             let whole = c.get_match();
@@ -190,6 +230,7 @@ pub fn find(line: &str) -> Vec<Secret> {
                 preview: preview(whole.as_str()),
                 in_git: false,
                 sure: rule.sure,
+                in_test: false,
             });
         }
     }
@@ -232,6 +273,49 @@ mod tests {
         let s = find(&github);
         assert_eq!(s[0].preview, "ghp_A1b2…");
         assert!(s[0].sure);
+    }
+
+    #[test]
+    fn examples_and_masks_are_not_secrets() {
+        // Documentation, and what VYRON shows masked.
+        assert!(find("/// `postgres://user:pass@host:5432/name`").is_empty());
+        assert!(find("`mysql://user:pwd@host/db`").is_empty());
+        assert!(find("\"postgres://ana:••••@db:5432/shop\"").is_empty());
+        assert!(find("password = \"********\"").is_empty());
+        // Marked by hand.
+        let marked = format!(
+            "let url = \"mysql://app:{}@host\"; // vyron:allow-secret",
+            "Kx9fQ2wLm"
+        );
+        assert!(find(&marked).is_empty());
+        // A real one is still found.
+        let real = format!("postgres://nora:{}@db.internal/shop", "Zq8vRt2pLx");
+        assert_eq!(find(&real).len(), 1);
+    }
+
+    #[test]
+    fn the_files_of_tests_are_known() {
+        for p in [
+            "tests/login.rs",
+            "crates/db/tests/real.rs",
+            "src/__tests__/a.js",
+            "spec/user_spec.rb",
+            "app/user.test.ts",
+            "app/user.spec.js",
+            "pkg/user_test.go",
+            "test_user.py",
+            "tests/fixtures/env",
+        ] {
+            assert!(is_test_path(Path::new(p)), "{p}");
+        }
+        for p in [
+            "src/lib.rs",
+            "src/contest.rs",
+            "latest/notes.md",
+            "src/testing_tools.rs",
+        ] {
+            assert!(!is_test_path(Path::new(p)), "{p}");
+        }
     }
 
     #[test]

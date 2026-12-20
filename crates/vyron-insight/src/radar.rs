@@ -176,7 +176,14 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
         let text = String::from_utf8_lossy(&bytes);
         radar.files += 1;
         let lock = is_lock_file(rel);
+        let test_file = secrets::is_test_path(rel);
+        let rust = rel.extension().is_some_and(|e| e == "rs");
+        // The tests of a Rust file: from its `#[cfg(test)]` on.
+        let mut in_tests = false;
         for (n, line) in text.lines().enumerate() {
+            if rust && line.trim_start().starts_with("#[cfg(test)]") {
+                in_tests = true;
+            }
             if line.len() > 2_000 {
                 continue; // Minified: not written by hand.
             }
@@ -195,6 +202,7 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
                     radar.secrets.push(Secret {
                         file: rel.clone(),
                         line: n,
+                        in_test: test_file || in_tests,
                         ..found
                     });
                 }
@@ -288,6 +296,59 @@ mod tests {
         assert_eq!(m("let x = 2 * TODO;"), None);
         assert_eq!(m("/// TODO: document"), Some(("TODO", "document".into())));
         assert_eq!(m("x(); // see below — FIXME"), None);
+    }
+
+    /// What the radar found in VYRON itself (audit of 20/12/2026): only
+    /// examples and tests. A secret in a test is kept but said so, and the
+    /// health of the project does not count it.
+    #[test]
+    fn examples_and_tests_are_not_counted_as_secrets() {
+        let root = std::env::temp_dir().join(format!("vyron-radar-tests-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        let real = format!(
+            "const DB: &str = \"postgres://nora:{}@db.internal/shop\";",
+            "Zq8vRt2pLx"
+        );
+        let lib = [
+            "/// An address: `postgres://user:pass@host:5432/name`.",
+            real.as_str(),
+            "// Shown masked: postgres://nora:••••@db:5432/shop",
+            "let x = \"mysql://app:Kx9fQ2wLm@host\"; // vyron:allow-secret",
+            "#[cfg(test)]",
+            "mod tests {",
+            "    const URL: &str = \"mysql://app:Tq4mWz8r@localhost:3306/shop\";",
+            "}",
+        ]
+        .join("\n");
+        std::fs::write(root.join("src/lib.rs"), lib).unwrap();
+        std::fs::write(
+            root.join("tests/login.rs"),
+            format!("let password = \"{}\";\n", "Soleil2024!x"),
+        )
+        .unwrap();
+        let radar = scan(&root, &Exclude::default(), &AtomicBool::new(false));
+        let found: Vec<(String, usize, bool)> = radar
+            .secrets
+            .iter()
+            .map(|s| {
+                (
+                    s.file.to_string_lossy().replace('\\', "/"),
+                    s.line,
+                    s.in_test,
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("src/lib.rs".to_owned(), 1, false),
+                ("src/lib.rs".to_owned(), 6, true),
+                ("tests/login.rs".to_owned(), 0, true),
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -3002,6 +3002,10 @@ pub struct Strings {
     pub rd_in_git_help: &'static str,
     /// Code Radar: a secret in a file out of Git.
     pub rd_local: &'static str,
+    /// Code Radar: a secret in a test.
+    pub rd_in_test: &'static str,
+    /// Code Radar: what a secret in a test means, and how to mark an example.
+    pub rd_in_test_help: &'static str,
     /// Code Radar: a value that may be a secret.
     pub rd_maybe: &'static str,
     /// Code Radar: the key of a service.

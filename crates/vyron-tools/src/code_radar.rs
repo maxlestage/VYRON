@@ -379,7 +379,10 @@ fn secrets(
                         *goto = Some((s.file.clone(), s.line));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if s.in_git {
+                        if s.in_test {
+                            chip(ui, t.rd_in_test, colors.text_muted, colors)
+                                .on_hover_text(t.rd_in_test_help);
+                        } else if s.in_git {
                             chip(ui, t.rd_in_git, colors.error, colors)
                                 .on_hover_text(t.rd_in_git_help);
                         } else {

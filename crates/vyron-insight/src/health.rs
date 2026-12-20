@@ -215,7 +215,9 @@ pub fn assess(found: &Found) -> Health {
     let mut steps: Vec<Step> = Vec::new();
 
     // Secrets: sure ones first, those in Git (to revoke) before the others.
-    let mut sure: Vec<_> = found.radar.secrets.iter().filter(|s| s.sure).collect();
+    // Those of tests are shown by Code Radar, not counted here.
+    let counted = || found.radar.secrets.iter().filter(|s| !s.in_test);
+    let mut sure: Vec<_> = counted().filter(|s| s.sure).collect();
     sure.sort_by_key(|s| (!s.in_git, s.file.clone(), s.line));
     steps.extend(step(
         Kind::Secrets,
@@ -223,10 +225,7 @@ pub fn assess(found: &Found) -> Health {
             .map(|s| at(&s.file, s.line, vec![s.preview.clone()]))
             .collect(),
     ));
-    let maybe: Vec<Item> = found
-        .radar
-        .secrets
-        .iter()
+    let maybe: Vec<Item> = counted()
         .filter(|s| !s.sure)
         .map(|s| at(&s.file, s.line, vec![s.preview.clone()]))
         .collect();
@@ -443,6 +442,7 @@ mod tests {
             preview: "AKIA…".into(),
             in_git,
             sure,
+            in_test: false,
         }
     }
 
