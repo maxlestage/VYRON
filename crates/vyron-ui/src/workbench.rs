@@ -864,6 +864,12 @@ impl Workbench {
         look::Palette::of(self.theme())
     }
 
+    /// The colour the window is cleared to before each frame: the base of
+    /// the window, which is then not painted again.
+    pub fn clear_color(&self) -> [f32; 4] {
+        self.colors().base.to_normalized_gamma_f32()
+    }
+
     // ── Settings ────────────────────────────────────────────────────────
 
     fn load_settings(&mut self, mut problems: Vec<String>) {

@@ -22,6 +22,10 @@ impl eframe::App for App {
         self.workbench.frame_took(frame.info().cpu_usage);
         self.workbench.ui(ui);
     }
+
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        self.workbench.clear_color()
+    }
 }
 
 fn main() -> ExitCode {

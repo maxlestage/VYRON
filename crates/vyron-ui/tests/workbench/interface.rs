@@ -756,3 +756,110 @@ fn the_caret_glides_when_moved_not_as_one_types() {
     let doc = h.state().active_document().unwrap();
     assert_eq!(doc.buffer.selection().head, "zqxNora Petit".len());
 }
+
+/// The area painted again in the colour it already had, with nothing
+/// painted between: work for nothing, and on a computer without a
+/// graphics card, as costly as text. In screens of the window.
+fn painted_again(h: &Harness<'static, Workbench>) -> f32 {
+    fn flat(
+        shape: &egui::Shape,
+        clip: egui::Rect,
+        out: &mut Vec<(egui::Rect, Option<egui::Color32>)>,
+    ) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for s in shapes {
+                    flat(s, clip, out);
+                }
+            }
+            egui::Shape::Rect(r) => {
+                let opaque = (r.fill.a() == 255).then_some(r.fill);
+                out.push((r.rect.intersect(clip), opaque));
+            }
+            other => out.push((other.visual_bounding_rect().intersect(clip), None)),
+        }
+    }
+    let mut painted = Vec::new();
+    for c in &h.output().shapes {
+        flat(&c.shape, c.clip_rect, &mut painted);
+    }
+    let screen = h.ctx.content_rect().area();
+    let mut again = 0.0;
+    for (i, &(rect, fill)) in painted.iter().enumerate() {
+        let Some(fill) = fill else { continue };
+        if rect.area() <= 0.0 {
+            continue;
+        }
+        // The last thing painted under it.
+        let under = painted[..i]
+            .iter()
+            .rposition(|(r, _)| r.intersects(rect) && r.area() > 0.0);
+        if let Some(k) = under
+            && painted[k].1 == Some(fill)
+            && painted[k].0.contains_rect(rect)
+        {
+            again += rect.area();
+        }
+    }
+    again / screen
+}
+
+#[test]
+fn the_window_is_not_painted_again_in_the_colour_it_has() {
+    // The base of the window was painted three times under the panels, and
+    // the text area twice on its card: half of what is painted at each
+    // frame, the cost of a frame where there is no graphics card.
+    let dir = temp("painted");
+    std::fs::write(
+        dir.join("notes.rs"),
+        "fn main() {\n    let nora = 1;\n}\n".repeat(40),
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    assert!(painted_again(&h) < 0.01, "welcome: {}", painted_again(&h));
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("notes.rs")).unwrap());
+    settle(&mut h);
+    assert!(painted_again(&h) < 0.01, "a file: {}", painted_again(&h));
+    h.state_mut().run(CommandId::SplitEditor);
+    h.run();
+    assert!(painted_again(&h) < 0.01, "split: {}", painted_again(&h));
+}
+
+#[test]
+fn the_text_follows_the_caret_at_once_as_one_types() {
+    // At the end of a long file, each key scrolled the text to the caret
+    // with an animation: ten frames drawn for a few pixels.
+    let dir = temp("follow");
+    std::fs::write(dir.join("notes.txt"), "Nora Petit\n".repeat(400)).unwrap();
+    let mut h = harness_stepped(Options::default(), vec![], 1.0 / 60.0);
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("notes.txt")).unwrap());
+    settle(&mut h);
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::End);
+    h.run();
+    h.run_steps(30);
+    let scrolls = |h: &mut Harness<'static, Workbench>| {
+        h.step();
+        h.ctx
+            .repaint_causes()
+            .iter()
+            .any(|c| c.file.ends_with("scroll_area.rs"))
+    };
+    for c in ["z", "q", "x", " ", "v"] {
+        h.event(egui::Event::Text(c.into()));
+        h.step();
+        for _ in 0..3 {
+            assert!(!scrolls(&mut h), "{c:?}: {:?}", h.ctx.repaint_causes());
+        }
+        h.run();
+    }
+    assert!(
+        h.state()
+            .active_document()
+            .unwrap()
+            .buffer
+            .text()
+            .ends_with("zqx v")
+    );
+}

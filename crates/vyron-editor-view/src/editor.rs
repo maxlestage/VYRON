@@ -975,8 +975,9 @@ pub fn show(
         Some((laid, shown, lo))
     };
 
+    // Drawn on its card, of `colors.background`: the text area is not
+    // painted again in the same colour.
     let full = ui.available_rect_before_wrap();
-    ui.painter().rect_filled(full, 0.0, colors.background);
     // In a narrow editor (a small screen, a split, the panels open), the
     // text keeps the room of the minimap.
     let minimap_width = if options.minimap && full.width() >= MINIMAP_FROM {
@@ -2593,7 +2594,16 @@ pub fn show(
                 };
                 let mut wanted = caret.expand2(vec2(char_w * 4.0 + gutter, row * lines as f32));
                 wanted.min.y -= sticky.len() as f32 * row;
-                ui.scroll_to_rect(wanted, None);
+                // Not past the text: at its end, the lines kept below do not
+                // exist, and the text would be asked to scroll at each key.
+                let wanted = wanted.intersect(rect);
+                // As one types, the text follows at once, like the caret: an
+                // animation at each key draws frames for a few pixels.
+                if typed {
+                    ui.scroll_to_rect_animation(wanted, None, egui::style::ScrollAnimation::none());
+                } else {
+                    ui.scroll_to_rect(wanted, None);
+                }
                 doc.view.scroll_to_caret = false;
             }
             if focused {

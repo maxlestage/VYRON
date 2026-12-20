@@ -193,8 +193,10 @@ impl Preferences {
 pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     let t = wb.strings();
     let colors = wb.colors();
-    // The base of the window, under the gaps between the islands.
-    ui.painter().rect_filled(ui.max_rect(), 0.0, colors.base);
+    // The base of the window, under the gaps between the islands, is not
+    // painted: the window is cleared to it (`Workbench::clear_color`). Nor
+    // are the panels on it: painting the window again in the same colour
+    // costs as much as a frame of text where there is no graphics card.
     if wb.focus {
         focus_view(wb, ui, t, &colors);
     } else {
@@ -816,11 +818,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
     egui::Panel::top("vyron-title")
         .exact_size(44.0)
         .resizable(false)
-        .frame(
-            Frame::new()
-                .fill(colors.base)
-                .inner_margin(Margin::symmetric(10, 0)),
-        )
+        .frame(Frame::new().inner_margin(Margin::symmetric(10, 0)))
         .show(ui, |ui| {
             let full = ui.max_rect();
             ui.horizontal_centered(|ui| {
@@ -1038,7 +1036,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
     egui::Panel::bottom("vyron-status")
         .exact_size(28.0)
         .resizable(false)
-        .frame(Frame::new().fill(colors.base).inner_margin(Margin {
+        .frame(Frame::new().inner_margin(Margin {
             left: 14,
             right: 14,
             top: 0,
@@ -1451,11 +1449,7 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
     egui::Panel::left("vyron-activity")
         .exact_size(52.0)
         .resizable(false)
-        .frame(
-            Frame::new()
-                .fill(colors.base)
-                .inner_margin(Margin::symmetric(0, 2)),
-        )
+        .frame(Frame::new().inner_margin(Margin::symmetric(0, 2)))
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 4.0;
             let views = [
@@ -3311,7 +3305,7 @@ fn follow_link(
 
 fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let panel = egui::CentralPanel::default()
-        .frame(Frame::new().fill(colors.base))
+        .frame(Frame::new())
         .show(ui, |ui| {
             if let Some(view) = &mut wb.nvim.view {
                 // Neovim draws everything: its windows, tabs and status lines.
