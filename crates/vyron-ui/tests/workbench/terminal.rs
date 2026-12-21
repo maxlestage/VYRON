@@ -94,7 +94,10 @@ fn the_terminal_finds_text_in_its_output() {
     h.run();
     h.run();
     assert_eq!(h.state().terminal_focus(), (true, false));
-    h.event(Event::Text("seq 1 60".into()));
+    // Sixty lines, each with a mark found nowhere else: not in the line
+    // typed, nor in whatever the shell of the machine prints (its prompt
+    // may hold numbers).
+    h.event(Event::Text("printf 'vyron-%s\\n' $(seq 1 60)".into()));
     h.key_press(Key::Enter);
     h.run();
     // Ctrl+F in the terminal: its own search, not the editor's.
@@ -106,7 +109,7 @@ fn the_terminal_finds_text_in_its_output() {
     h.get_by_label_contains("No results");
     h.key_press(Key::Backspace);
     h.key_press(Key::Backspace);
-    h.event(Event::Text("17".into()));
+    h.event(Event::Text("vyron-17".into()));
     // Once the shell has written it: the search follows the text.
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(15)
