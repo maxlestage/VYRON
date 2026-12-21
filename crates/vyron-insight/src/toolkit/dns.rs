@@ -85,11 +85,7 @@ pub fn txt(data: &str) -> String {
 
 /// Asks a name, of a type.
 pub fn query(name: &str, kind: &str) -> Result<Answer, String> {
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(10)))
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    let agent = vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(10))).agent();
     let mut last = String::new();
     for base in [
         "https://cloudflare-dns.com/dns-query",

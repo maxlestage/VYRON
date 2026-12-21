@@ -607,18 +607,9 @@ pub fn resolve(request: &Request, ctx: &Context) -> Result<Ready, Unready> {
 /// Sends a request, and reads its response; why not, if it could not be
 /// sent. A status of error is a response.
 pub fn send(ready: &Ready) -> Result<Response, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .user_agent("VYRON")
-        .http_status_as_error(false)
-        .allow_non_standard_methods(true)
-        .build()
-        .into();
+    let agent = vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(60)))
+        .any_method()
+        .agent();
     let mut builder = ureq::http::Request::builder()
         .method(ready.method.as_str())
         .uri(ready.url.as_str());

@@ -327,18 +327,7 @@ fn safe_path(path: &str) -> bool {
 /// Downloads a file, at most `most` bytes: what VYRON reads the catalog
 /// with.
 pub fn http_get(url: &str, most: usize) -> Result<Vec<u8>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        // The certificates of the system: those of a company proxy too.
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .timeout_global(Some(Duration::from_secs(30)))
-        .http_status_as_error(false)
-        .user_agent(concat!("VYRON/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
+    let agent = vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(30))).agent();
     let mut response = agent.get(url).call().map_err(|e| format!("{url}: {e}"))?;
     let status = response.status().as_u16();
     if status >= 400 {

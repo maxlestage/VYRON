@@ -278,20 +278,13 @@ fn is_local(endpoint: &str) -> bool {
 /// `response`: how long to wait for the answer to begin; `body`: for all
 /// of it (none for an answer streamed, which takes the time it takes).
 fn agent(endpoint: &str, response: Duration, body: Option<Duration>) -> ureq::Agent {
-    let config = ureq::Agent::config_builder();
+    vyron_net::Client::new(vyron_net::Wait::Stream {
+        first: response,
+        whole: body,
+    })
     // A model on this machine is reached directly, whatever proxy is set.
-    let config = if is_local(endpoint) {
-        config.proxy(None)
-    } else {
-        config
-    };
-    config
-        .timeout_connect(Some(Duration::from_secs(10)))
-        .timeout_recv_response(Some(response))
-        .timeout_recv_body(body)
-        .http_status_as_error(false)
-        .build()
-        .into()
+    .direct(is_local(endpoint))
+    .agent()
 }
 
 /// Whether a key may go to `endpoint`: anywhere but over plain http to

@@ -22,7 +22,6 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 /// The releases of VYRON, newest first.
 pub const RELEASES_URL: &str = "https://api.github.com/repos/maxlestage/VYRON/releases?per_page=30";
@@ -696,20 +695,8 @@ fn now() -> u64 {
 /// Downloads a file, at most `most` bytes: what VYRON reads the releases
 /// and their files with.
 pub fn http_get(url: &str, most: usize) -> Result<Vec<u8>, String> {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        // The certificates of the system: those of a company proxy too.
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .timeout_connect(Some(Duration::from_secs(20)))
-        // A large file over a slow line: the reading has its own limit.
-        .timeout_recv_body(Some(Duration::from_secs(600)))
-        .http_status_as_error(false)
-        .user_agent(concat!("VYRON/", env!("CARGO_PKG_VERSION")))
-        .build()
-        .into();
+    // A large file over a slow line: the reading has its own limit.
+    let agent = vyron_net::Client::new(vyron_net::Wait::Download).agent();
     let mut request = agent.get(url);
     if url.starts_with("https://api.github.com/") {
         request = request.header("Accept", "application/vnd.github+json");

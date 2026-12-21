@@ -60,17 +60,12 @@ pub fn find(domain: &str) -> Result<Vec<String>, String> {
 }
 
 fn from_certspotter(d: &str) -> Result<Vec<String>, String> {
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(40)))
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    let agent = vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(40))).agent();
     let mut r = agent
         .get("https://api.certspotter.com/v1/issuances")
         .query("domain", d)
         .query("include_subdomains", "true")
         .query("expand", "dns_names")
-        .header("User-Agent", "VYRON")
         .call()
         .map_err(|e| e.to_string())?;
     if r.status() != 200 {
@@ -86,16 +81,11 @@ fn from_certspotter(d: &str) -> Result<Vec<String>, String> {
 }
 
 fn from_crtsh(d: &str) -> Result<Vec<String>, String> {
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(60)))
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
+    let agent = vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(60))).agent();
     let mut r = agent
         .get("https://crt.sh/")
         .query("q", format!("%.{d}"))
         .query("output", "json")
-        .header("User-Agent", "VYRON")
         .call()
         .map_err(|e| e.to_string())?;
     if r.status() != 200 {

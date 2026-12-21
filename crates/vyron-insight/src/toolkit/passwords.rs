@@ -230,16 +230,16 @@ pub fn range_count(body: &str, suffix: &str) -> u64 {
 pub fn pwned(pw: &str) -> Result<u64, String> {
     let hash = sha1_hex(pw);
     let (prefix, suffix) = hash.split_at(5);
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(15)))
-        .build()
-        .new_agent();
+    let agent = vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(15))).agent();
     let mut r = agent
         .get(format!("https://api.pwnedpasswords.com/range/{prefix}"))
         .header("Add-Padding", "true")
-        .header("User-Agent", "VYRON")
         .call()
         .map_err(|e| e.to_string())?;
+    // A status of error is an error here, not a list to read.
+    if r.status() != 200 {
+        return Err(format!("HTTP {}", r.status()));
+    }
     let body = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
     Ok(range_count(&body, suffix))
 }

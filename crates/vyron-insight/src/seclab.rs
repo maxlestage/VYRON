@@ -335,18 +335,10 @@ impl Default for Options {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(15)))
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .user_agent("VYRON Security Lab")
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .build()
-        .into()
+    vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(15)))
+        .named("Security Lab")
+        .no_redirects()
+        .agent()
 }
 
 /// One `GET`, without following redirects.

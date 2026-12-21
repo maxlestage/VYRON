@@ -225,17 +225,7 @@ pub fn token() -> Option<String> {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(20)))
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .user_agent("VYRON")
-        .http_status_as_error(false)
-        .build()
-        .into()
+    vyron_net::Client::new(vyron_net::Wait::Within(std::time::Duration::from_secs(20))).agent()
 }
 
 fn get(agent: &ureq::Agent, url: &str, token: Option<&str>) -> Result<Value, String> {

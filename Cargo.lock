@@ -5663,6 +5663,7 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "ureq",
+ "vyron-net",
 ]
 
 [[package]]
@@ -5730,6 +5731,7 @@ dependencies = [
  "serde_json",
  "toml",
  "ureq",
+ "vyron-net",
 ]
 
 [[package]]
@@ -5776,6 +5778,7 @@ dependencies = [
  "toml",
  "ureq",
  "vyron-extension-sdk",
+ "vyron-net",
  "vyron-update",
  "wasmtime",
  "wat",
@@ -5843,6 +5846,7 @@ dependencies = [
  "vyron-deps",
  "vyron-filesystem",
  "vyron-git",
+ "vyron-net",
  "x509-parser",
  "yaml-rust2",
 ]
@@ -5878,6 +5882,13 @@ dependencies = [
  "vyron-git",
  "vyron-insight",
  "vyron-panel",
+]
+
+[[package]]
+name = "vyron-net"
+version = "0.1.0"
+dependencies = [
+ "ureq",
 ]
 
 [[package]]
@@ -6039,6 +6050,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "ureq",
+ "vyron-net",
 ]
 
 [[package]]

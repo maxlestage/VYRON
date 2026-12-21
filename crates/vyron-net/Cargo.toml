@@ -1,0 +1,16 @@
+[package]
+name = "vyron-net"
+description = "The one HTTP client of VYRON: the certificates of the system, the same User-Agent, the same handling of statuses, and the delays each use needs, chosen in one place."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+ureq.workspace = true
+
+[lints]
+workspace = true

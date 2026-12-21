@@ -183,26 +183,13 @@ impl Findings {
     }
 }
 
-/// Who asks: registries want to know.
-const USER_AGENT: &str = concat!(
-    "VYRON/",
-    env!("CARGO_PKG_VERSION"),
-    " Dependency Guardian (https://github.com/maxlestage/VYRON)"
-);
+/// Who asks, after `VYRON/<version>`: registries want to know.
+const ASKING: &str = "Dependency Guardian (https://github.com/maxlestage/VYRON)";
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        // The certificates of the system: those of a company proxy too.
-        .tls_config(
-            ureq::tls::TlsConfig::builder()
-                .root_certs(ureq::tls::RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .timeout_global(Some(Duration::from_secs(20)))
-        .http_status_as_error(false)
-        .user_agent(USER_AGENT)
-        .build()
-        .into()
+    vyron_net::Client::new(vyron_net::Wait::Within(Duration::from_secs(20)))
+        .named(ASKING)
+        .agent()
 }
 
 fn get_json(agent: &ureq::Agent, url: &str) -> Result<serde_json::Value, String> {

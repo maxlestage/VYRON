@@ -49,9 +49,9 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-db`** · SQLite, PostgreSQL, MySQL et MariaDB · 3 659 lignes et 437 de tests, 24 tests, plus les vrais serveurs dans la CI. Va bien. Gêne : `lib.rs` fait 2 051 lignes pour trois pilotes. Cible : un module par pilote derrière ce qui leur est commun.
 
-**`vyron-ai`** · la conversation avec un modèle, en flux · 2 286 lignes, 24 tests. Va bien. Gêne : sa propre configuration HTTP. Cible : le client HTTP commun (B-02).
+**`vyron-ai`** · la conversation avec un modèle, en flux · 2 286 lignes, 24 tests. Va bien. Gênait : sa propre configuration HTTP, sans les certificats du système ; passe par `vyron-net` depuis B-02.
 
-**`vyron-update`** · mises à jour signées · 828 lignes et 622 de tests. Va bien : signature, expiration, clé de secours (A-07). Cible : inchangée, client HTTP commun (B-02).
+**`vyron-update`** · mises à jour signées · 828 lignes et 622 de tests. Va bien : signature, expiration, clé de secours (A-07). Cible : inchangée ; passe par `vyron-net` depuis B-02.
 
 **`vyron-terminal`** (1 150 lignes), **`vyron-nvim`** (2 639 et 343 de tests), **`vyron-extension-sdk`** (460) : petites, sans dépendance interne, à garder telles quelles. `vyron-terminal` n'a que 10 tests pour un émulateur : les ajouts y passent par un test.
 
@@ -67,7 +67,7 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-dap`** · le protocole des débogueurs · 1 009 lignes et 572 de tests. Gêne : dépend de `vyron-lsp` pour `which` seulement ; 7 fils écrits à la main. Cible : ne dépend plus que de `vyron-core` (B-10) ; ses fils passent aux tâches communes (B-01).
 
-**`vyron-deps`** · dépendances, versions, vulnérabilités · 1 818 lignes, 10 tests. Cible : client HTTP commun (B-02).
+**`vyron-deps`** · dépendances, versions, vulnérabilités · 1 818 lignes, 10 tests. Passe par `vyron-net` depuis B-02 ; cible : inchangée.
 
 **`vyron-extensions`** · le bac à sable WebAssembly, le catalogue · 2 031 lignes et 1 082 de tests. Va bien : c'est l'un des points forts de VYRON (permissions déclarées, index signé). Dépend de `vyron-update` pour vérifier les signatures : la vérification pourrait vivre dans une petite crate commune, mais le gain est faible, à garder ainsi.
 
@@ -77,7 +77,7 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 - **`vyron-understand`** (« comprendre ») : `health`, `hotspots`, `knowledge`, `graph`, `memory`, `radar`, `test_radar`, `brief`, `tours`, `journal`, `pipeline`, `build_flow`, `release`, `changelog`, `observatory`, `repo_weight` — ce que les vues de l'étape C utiliseront.
 - **`vyron-security`** : `security`, `secrets`, `secret_history`, `threat`, `websec`, `seclab`, `decoder`, `unicode`, et `toolkit`, qui part dans `vyron-security-toolkit`.
 - **les studios emportent leur logique** : `game` et `game_templates` dans `vyron-game-studio` ; `models`, `ml_data`, `ml_runs` et `model_templates` dans `vyron-model-studio`.
-- **le reste là où il sert** : `spell` et `colors` dans `vyron-editor-view` ; `http` et `runs` dans le client HTTP commun (B-02) ; `live`, `notebook`, `ports`, `logs`, `data`, `env`, `playground`, `assist`, `bug_report` auprès de leurs vues (`vyron-tools`, `vyron-panels`) ou de l'application.
+- **le reste là où il sert** : `spell` et `colors` dans `vyron-editor-view` ; `http` (le client des fichiers `.http`) auprès de sa vue, `runs` (la CI) dans `vyron-understand` ; `live`, `notebook`, `ports`, `logs`, `data`, `env`, `playground`, `assist`, `bug_report` auprès de leurs vues (`vyron-tools`, `vyron-panels`) ou de l'application.
 Une étape par groupe, sans rien changer pour l'utilisateur ; à la fin, `vyron-insight` n'existe plus.
 
 ### Les briques d'interface (couche 2)
@@ -117,13 +117,13 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
                 vyron-extensions · vyron-deps · vyron-filesystem · vyron-settings · vyron-highlight
                    │
 0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
-                vyron-terminal · vyron-nvim · vyron-extension-sdk · client HTTP commun (B-02)
+                vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)
 ```
 
 Trois règles qui vont avec :
 
 1. **Les couches sont vérifiées** (B-08) : un test lit les `Cargo.toml` des crates et refuse toute dépendance vers une couche au-dessus. Les écarts d'aujourd'hui (`vyron-panel` → `vyron-ai`, `vyron-editor-view` → `vyron-insight`, `vyron-dap` → `vyron-lsp`…) sont listés dans le test comme exceptions ; la liste ne peut que raccourcir, et chaque point qui en retire une le note au journal.
-2. **Une seule façon de faire les choses communes** : les tâches de fond (`vyron_panel::task`, B-01), le client HTTP (B-02), l'hôte des panneaux (`Host`) pour parler à la fenêtre.
+2. **Une seule façon de faire les choses communes** : les tâches de fond (`vyron_panel::task`, B-01), le client HTTP (`vyron-net`, B-02), l'hôte des panneaux (`Host`) pour parler à la fenêtre.
 3. **Une crate se juge à ce qu'elle sert** : comprendre le code (`vyron-understand`), le garder sûr (`vyron-security`), l'écrire (`vyron-editor`, `vyron-editor-view`, `vyron-lsp`, `vyron-agent`) ; ce qui n'en relève pas va dans un studio ou un outil, qui pourront devenir des extensions un jour sans rien changer au reste.
 
 ## Ce que cela ajoute à la feuille de route
