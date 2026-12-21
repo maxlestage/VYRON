@@ -1095,11 +1095,20 @@ impl Workspace {
         };
         let output = Arc::new(Mutex::new(Vec::new()));
         let mut readers = Vec::new();
-        if let Some(out) = child.stdout.take() {
-            readers.push(pipe(out, output.clone()));
-        }
-        if let Some(err) = child.stderr.take() {
-            readers.push(pipe(err, output.clone()));
+        let read = (|| {
+            if let Some(out) = child.stdout.take() {
+                readers.push(pipe("vyron-agent-stdout", out, output.clone())?);
+            }
+            if let Some(err) = child.stderr.take() {
+                readers.push(pipe("vyron-agent-stderr", err, output.clone())?);
+            }
+            std::io::Result::Ok(())
+        })();
+        if let Err(e) = read {
+            // A computer that cannot start a thread: the command is not
+            // left running unread.
+            stop(&mut child);
+            return format!("The command could not be read: {e}");
         }
         let start = Instant::now();
         let ended = loop {
@@ -1147,25 +1156,29 @@ impl Workspace {
     }
 }
 
-/// Reads a pipe into the output, on a thread.
+/// Reads a pipe into the output, on a thread of its own; an error when the
+/// system cannot start one.
 fn pipe(
+    name: &str,
     mut from: impl Read + Send + 'static,
     into: Arc<Mutex<Vec<u8>>>,
-) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 8192];
-        while let Ok(n) = from.read(&mut buf) {
-            if n == 0 {
-                break;
-            }
-            if let Ok(mut all) = into.lock() {
-                // A command that prints without end is not kept whole.
-                if all.len() < 4 * 1024 * 1024 {
-                    all.extend_from_slice(&buf[..n]);
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = from.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut all) = into.lock() {
+                    // A command that prints without end is not kept whole.
+                    if all.len() < 4 * 1024 * 1024 {
+                        all.extend_from_slice(&buf[..n]);
+                    }
                 }
             }
-        }
-    })
+        })
 }
 
 /// Stops a command and what it started.

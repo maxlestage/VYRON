@@ -247,20 +247,27 @@ const MOST_OUTPUT: usize = 1024 * 1024;
 /// What a pipe gave so far.
 type Kept = std::sync::Arc<std::sync::Mutex<Vec<u8>>>;
 
-/// Reads a pipe into `kept` (at most [`MOST_OUTPUT`] bytes), then drains it.
-fn drain(mut pipe: impl Read + Send + 'static, kept: Kept) -> std::thread::JoinHandle<()> {
-    std::thread::spawn(move || {
-        let mut buf = [0u8; 8192];
-        while let Ok(n) = pipe.read(&mut buf) {
-            if n == 0 {
-                break;
+/// Reads a pipe into `kept` (at most [`MOST_OUTPUT`] bytes), then drains
+/// it, on a thread of its own; an error when the system cannot start one.
+fn drain(
+    name: &str,
+    mut pipe: impl Read + Send + 'static,
+    kept: Kept,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            let mut buf = [0u8; 8192];
+            while let Ok(n) = pipe.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if let Ok(mut k) = kept.lock() {
+                    let room = MOST_OUTPUT.saturating_sub(k.len());
+                    k.extend_from_slice(&buf[..n.min(room)]);
+                }
             }
-            if let Ok(mut k) = kept.lock() {
-                let room = MOST_OUTPUT.saturating_sub(k.len());
-                k.extend_from_slice(&buf[..n.min(room)]);
-            }
-        }
-    })
+        })
 }
 
 /// The text a pipe gave.
@@ -316,19 +323,35 @@ fn run_command(
             );
         }
     };
-    if let Some(mut pipe) = child.stdin.take() {
-        let input = stdin.to_owned();
-        std::thread::spawn(move || {
-            let _ = pipe.write_all(input.as_bytes());
-        });
-    }
     let (out, err) = (Kept::default(), Kept::default());
     let mut readers = Vec::new();
-    if let Some(p) = child.stdout.take() {
-        readers.push(drain(p, out.clone()));
-    }
-    if let Some(p) = child.stderr.take() {
-        readers.push(drain(p, err.clone()));
+    // Written to and read on threads of their own: a computer that cannot
+    // start one gets the program stopped and the reason, not a crash.
+    let started = (|| {
+        if let Some(mut pipe) = child.stdin.take() {
+            let input = stdin.to_owned();
+            std::thread::Builder::new()
+                .name("vyron-playground-stdin".into())
+                .spawn(move || {
+                    let _ = pipe.write_all(input.as_bytes());
+                })?;
+        }
+        if let Some(p) = child.stdout.take() {
+            readers.push(drain("vyron-playground-stdout", p, out.clone())?);
+        }
+        if let Some(p) = child.stderr.take() {
+            readers.push(drain("vyron-playground-stderr", p, err.clone())?);
+        }
+        std::io::Result::Ok(())
+    })();
+    if let Err(e) = started {
+        kill_tree(&mut child);
+        return (
+            String::new(),
+            String::new(),
+            Ended::NotStarted(e.to_string()),
+            start.elapsed(),
+        );
     }
     let ended = loop {
         match child.try_wait() {

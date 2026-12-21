@@ -515,23 +515,41 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         }
     };
     let (tx, rx) = std::sync::mpsc::channel::<String>();
-    fn lines(pipe: impl Read + Send + 'static, tx: Sender<String>) {
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(pipe);
-            let mut buf = Vec::new();
-            while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
-                if tx.send(String::from_utf8_lossy(&buf).into_owned()).is_err() {
-                    break;
+    fn lines(
+        name: &str,
+        pipe: impl Read + Send + 'static,
+        tx: Sender<String>,
+    ) -> std::io::Result<()> {
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let mut reader = BufReader::new(pipe);
+                let mut buf = Vec::new();
+                while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
+                    if tx.send(String::from_utf8_lossy(&buf).into_owned()).is_err() {
+                        break;
+                    }
+                    buf.clear();
                 }
-                buf.clear();
-            }
-        });
+            })?;
+        Ok(())
     }
-    if let Some(p) = child.stdout.take() {
-        lines(p, tx.clone());
-    }
-    if let Some(p) = child.stderr.take() {
-        lines(p, tx);
+    let read = (|| {
+        if let Some(p) = child.stdout.take() {
+            lines("vyron-tests-stdout", p, tx.clone())?;
+        }
+        if let Some(p) = child.stderr.take() {
+            lines("vyron-tests-stderr", p, tx)?;
+        }
+        std::io::Result::Ok(())
+    })();
+    if let Err(e) = read {
+        // A computer that cannot start a thread: the tests are stopped,
+        // and the reason is what is left to read.
+        crate::playground::kill_tree(&mut child);
+        let _ = child.wait();
+        done.tail = e.to_string();
+        return done;
     }
     let mut reader = Reader::default();
     let mut last_sent = Instant::now();

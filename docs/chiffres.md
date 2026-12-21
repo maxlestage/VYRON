@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 21/12/2026 sur le commit `98b46fc` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 21/12/2026 sur le commit `5592c1b` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,14 +8,14 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 511 |
+| Commits | 512 |
 | Crates | 30 |
-| Lignes de Rust | 214 310, dont 192 373 de code et 21 937 de tests à part |
+| Lignes de Rust | 214 413, dont 192 476 de code et 21 937 de tests à part |
 | `vyron-ui` | 45 566 lignes de code, 23 % du code |
 | Fonctions de test | 1 216, dont 19 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 385 |
 | `Workbench` | 154 champs ; `Workbench::run` fait 1 030 lignes |
-| Fils lancés à la main dans le code du programme (B-01) | 32 (9 par `thread::spawn`) |
+| Fils lancés à la main dans le code du programme (B-01) | 32 |
 | Canaux `mpsc` hors tests | 21 |
 | Fichiers qui configurent un client HTTP (B-02) | 11 |
 
@@ -25,7 +25,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 
 | Crate | Code | Tests à part | Fonctions de test | Fichiers | Fils à la main | Dépend de |
 |---|---:|---:|---:|---:|---:|---|
-| `vyron-agent` | 4 869 | 527 | 42 | 8 | 1 (1 par `thread::spawn`) | ai, core, filesystem, git, insight |
+| `vyron-agent` | 4 882 | 527 | 42 | 8 | 1 | ai, core, filesystem, git, insight |
 | `vyron-ai` | 2 286 | 0 | 24 | 5 | 0 | — |
 | `vyron-app` | 504 | 15 | 5 | 5 | 0 | core, settings, ui |
 | `vyron-core` | 14 301 | 112 | 63 | 17 | 0 | — |
@@ -36,12 +36,12 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-editor-view` | 12 811 | 154 | 85 | 29 | 0 | core, editor, filesystem, git, highlight, insight, lsp, markdown, panel, settings |
 | `vyron-editor` | 7 341 | 0 | 83 | 6 | 0 | — |
 | `vyron-extension-sdk` | 460 | 0 | 3 | 2 | 0 | — |
-| `vyron-extensions` | 2 031 | 1 082 | 31 | 8 | 1 (1 par `thread::spawn`) | update |
+| `vyron-extensions` | 2 037 | 1 082 | 31 | 8 | 1 | update |
 | `vyron-filesystem` | 3 804 | 0 | 45 | 13 | 2 | core |
 | `vyron-game-studio` | 1 396 | 0 | 2 | 1 | 1 | core, filesystem, insight, panel |
 | `vyron-git` | 3 688 | 0 | 32 | 9 | 0 | — |
 | `vyron-highlight` | 4 951 | 0 | 13 | 2 | 0 | core, editor |
-| `vyron-insight` | 32 847 | 0 | 209 | 54 | 12 (7 par `thread::spawn`) | core, deps, filesystem, git |
+| `vyron-insight` | 32 931 | 0 | 209 | 54 | 12 | core, deps, filesystem, git |
 | `vyron-lsp` | 4 209 | 745 | 24 | 3 | 4 | core |
 | `vyron-markdown` | 1 611 | 0 | 4 | 2 | 0 | core, highlight, panel |
 | `vyron-model-studio` | 1 624 | 302 | 7 | 1 | 0 | core, insight, panel |
@@ -71,4 +71,4 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `crates/vyron-security-toolkit/src/lib.rs` | 2 100 |
 | `crates/vyron-db/src/lib.rs` | 2 051 |
 | `crates/vyron-core/src/command.rs` | 1 893 |
-| `crates/vyron-agent/src/tools.rs` | 1 877 |
+| `crates/vyron-agent/src/tools.rs` | 1 890 |

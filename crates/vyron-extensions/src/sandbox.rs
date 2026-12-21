@@ -274,7 +274,10 @@ impl Sandbox {
             .map_err(|e| RunError::Invalid(first_line(&e)))?;
         // The clock ticks while it runs; at each tick, it stops once its
         // time is spent.
-        let clock = Clock::start(&self.engine);
+        // Never without its clock: a command that could not be stopped is
+        // not run.
+        let clock = Clock::start(&self.engine)
+            .map_err(|e| RunError::Crashed(format!("its clock could not start: {e}")))?;
         let until = Instant::now() + TIME;
         store.set_epoch_deadline(1);
         store.epoch_deadline_callback(move |_| {
@@ -380,19 +383,22 @@ struct Clock {
 }
 
 impl Clock {
-    fn start(engine: &Engine) -> Clock {
+    /// An error when the system cannot start its thread.
+    fn start(engine: &Engine) -> std::io::Result<Clock> {
         let over = Arc::new(AtomicBool::new(false));
         let engine = engine.clone();
         let done = over.clone();
-        let thread = std::thread::spawn(move || {
-            while !done.load(Ordering::Relaxed) {
-                std::thread::park_timeout(TICK);
-                engine.increment_epoch();
-            }
-        })
-        .thread()
-        .clone();
-        Clock { over, thread }
+        let thread = std::thread::Builder::new()
+            .name("vyron-extension-clock".into())
+            .spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    std::thread::park_timeout(TICK);
+                    engine.increment_epoch();
+                }
+            })?
+            .thread()
+            .clone();
+        Ok(Clock { over, thread })
     }
 }
 

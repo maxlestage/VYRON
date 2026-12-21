@@ -151,20 +151,52 @@ pub fn observe(command: &str, dir: &Path) -> std::io::Result<Run> {
     let (tx, events) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let mut readers = Vec::new();
-    if let Some(out) = child.stdout.take() {
-        readers.push(read_lines(out, tx.clone()));
-    }
-    if let Some(err) = child.stderr.take() {
-        readers.push(read_lines(err, tx.clone()));
+    // Read, then watched, each on a thread of its own: a computer that
+    // cannot start one gets an error, and the command does not run unread.
+    let started = (|| {
+        if let Some(out) = child.stdout.take() {
+            readers.push(read_lines("vyron-observe-stdout", out, tx.clone())?);
+        }
+        if let Some(err) = child.stderr.take() {
+            readers.push(read_lines("vyron-observe-stderr", err, tx.clone())?);
+        }
+        std::io::Result::Ok(())
+    })();
+    if let Err(e) = started {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(e);
     }
     let flag = stop.clone();
-    thread::spawn(move || watch(child, flag, tx, readers));
+    // The command waits in a slot: if the watcher cannot start, it is
+    // taken back and stopped.
+    let slot = Arc::new(std::sync::Mutex::new(Some(child)));
+    let given = slot.clone();
+    let watched = thread::Builder::new()
+        .name("vyron-observe".into())
+        .spawn(move || {
+            let child = given.lock().ok().and_then(|mut c| c.take());
+            if let Some(child) = child {
+                watch(child, flag, tx, readers);
+            }
+        });
+    if let Err(e) = watched {
+        if let Some(mut child) = slot.lock().ok().and_then(|mut c| c.take()) {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        return Err(e);
+    }
     Ok(Run { events, stop })
 }
 
 /// Sends the lines of an output as they come.
-fn read_lines(from: impl Read + Send + 'static, tx: Sender<Event>) -> thread::JoinHandle<()> {
-    thread::spawn(move || {
+fn read_lines(
+    name: &str,
+    from: impl Read + Send + 'static,
+    tx: Sender<Event>,
+) -> std::io::Result<thread::JoinHandle<()>> {
+    thread::Builder::new().name(name.into()).spawn(move || {
         let mut reader = BufReader::new(from);
         let mut line = Vec::new();
         loop {

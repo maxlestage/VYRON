@@ -600,9 +600,11 @@ impl Kernel {
             let _ = tx.send(e);
             wake();
         };
-        {
-            let (tx, wake) = (tx.clone(), wake.clone());
-            std::thread::spawn(move || {
+        let (tx_out, wake_out) = (tx.clone(), wake.clone());
+        let read = std::thread::Builder::new()
+            .name("vyron-notebook-stdout".into())
+            .spawn(move || {
+                let (tx, wake) = (tx_out, wake_out);
                 let mut count = 0;
                 for line in BufReader::new(stdout).lines() {
                     let Ok(line) = line else { break };
@@ -611,19 +613,28 @@ impl Kernel {
                     }
                 }
                 send(&tx, Event::Stopped(String::new()), &wake);
+            })
+            .and_then(|_| {
+                std::thread::Builder::new()
+                    .name("vyron-notebook-stderr".into())
+                    .spawn(move || {
+                        // What escapes Python's own streams (a library in C), as errors.
+                        for line in BufReader::new(stderr).lines() {
+                            let Ok(line) = line else { break };
+                            send(
+                                &tx,
+                                Event::Output(Output::stream(true, &format!("{line}\n"))),
+                                &wake,
+                            );
+                        }
+                    })
             });
+        if let Err(e) = read {
+            // A computer that cannot start a thread: no Python left unread.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(e.to_string());
         }
-        std::thread::spawn(move || {
-            // What escapes Python's own streams (a library in C), as errors.
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
-                send(
-                    &tx,
-                    Event::Output(Output::stream(true, &format!("{line}\n"))),
-                    &wake,
-                );
-            }
-        });
         Ok(Kernel {
             child,
             stdin,
