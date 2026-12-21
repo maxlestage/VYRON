@@ -273,10 +273,6 @@ pub struct Workbench {
     pub updates: crate::updates::UpdatesState,
     /// The HTTP client.
     pub http: crate::http::HttpState,
-    /// Code Tours.
-    pub tours: crate::tours::ToursState,
-    /// The Parallel Workspaces window.
-    pub workspaces: crate::workspaces::WorkspacesState,
     /// The notebooks open, by document.
     pub(crate) notebooks: std::collections::HashMap<u64, crate::notebook::NotebookView>,
     /// The Live Preview, while it runs.
@@ -303,10 +299,9 @@ pub struct Workbench {
     pub studios: crate::domains::studios::Studios,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
-    /// The files of the project, for Go to File.
-    pub(crate) files: crate::project::ProjectFiles,
-    /// The search in the project.
-    pub(crate) search: crate::project::ProjectSearch,
+    /// The project-wide tools: Go to File, the search in the project, Code
+    /// Tours, Parallel Workspaces.
+    pub project: crate::domains::project::Project,
     /// A file to show at a line and a column, once it is open.
     pub(crate) goto: Option<(PathBuf, usize, usize)>,
     /// A web address to open in the browser at the next frame.
@@ -494,11 +489,6 @@ impl Workbench {
             bug_report: Default::default(),
             updates: crate::updates::UpdatesState::new(options.updates.clone()),
             http: Default::default(),
-            tours: Default::default(),
-            workspaces: crate::workspaces::WorkspacesState {
-                open_new: true,
-                ..Default::default()
-            },
             notebooks: Default::default(),
             live: None,
             compare: Default::default(),
@@ -517,8 +507,7 @@ impl Workbench {
             macros: crate::macros::Macros::default(),
             find: None,
             find_last: None,
-            files: Default::default(),
-            search: Default::default(),
+            project: Default::default(),
             goto: None,
             open_url: None,
             restoring: None,
@@ -731,7 +720,7 @@ impl Workbench {
             || self.git.history.reading()
             || self.image.loading()
             || self.everyday.hex.searching()
-            || self.search.is_busy()
+            || self.project.search.is_busy()
             || self.understand.timeline.loading()
             || self.understand.guardian.checking()
             || self.understand.radar.scanning()
@@ -742,7 +731,7 @@ impl Workbench {
             || self.security.threat_model.reading()
             || self.lsp.renaming_file()
             || !self.file_jobs.is_empty()
-            || self.workspaces.working()
+            || self.project.workspaces.working()
             || self.md_links.following()
             || self.extensions.compiling()
     }
@@ -1760,14 +1749,13 @@ impl Workbench {
 
     /// Takes the answers of the files thread.
     pub fn poll(&mut self) {
-        self.poll_project();
+        self.project_poll();
         self.git_poll();
         self.git_history_poll();
         self.ai_poll();
         self.debug_poll();
         self.extensions_poll();
         self.http_poll();
-        self.workspaces_poll();
         self.journal_tick();
         self.understand_poll();
         self.everyday_poll();
@@ -1946,6 +1934,7 @@ impl Workbench {
             || self.run_security(command)
             || self.run_studios(command)
             || self.run_understand(command)
+            || self.run_project(command)
             || self.run_everyday(command)
         {
             return;
@@ -2423,9 +2412,13 @@ impl Workbench {
             ),
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
-            CommandId::ShowTours => self.show_tours(),
-            CommandId::ShowWorkspaces => self.show_workspaces(),
             // Run by their domain, before this table.
+            CommandId::GoToFile
+            | CommandId::FindInProject
+            | CommandId::ReplaceInProject
+            | CommandId::ShowTours
+            | CommandId::AddTourStep
+            | CommandId::ShowWorkspaces => {}
             CommandId::ToggleTerminal
             | CommandId::NewTerminal
             | CommandId::KillTerminal
@@ -2515,7 +2508,6 @@ impl Workbench {
             | CommandId::ShowSecurityLab
             | CommandId::ShowSecurityToolkit => {}
             CommandId::ToggleSpellCheck => self.toggle_spell_check(),
-            CommandId::AddTourStep => self.tour_add_step(),
             CommandId::ToggleBookmark => self.toggle_bookmark(),
             CommandId::NextBookmark => self.go_to_bookmark(true),
             CommandId::PreviousBookmark => self.go_to_bookmark(false),
@@ -2809,16 +2801,10 @@ impl Workbench {
             CommandId::GoBack => self.navigate(true),
             CommandId::GoForward => self.navigate(false),
             CommandId::GoLastEdit => self.go_last_edit(),
-            CommandId::GoToFile => self.open_palette(crate::palette::Mode::Files),
             CommandId::GoToLine => {
                 if self.active.is_some() {
                     self.open_palette(crate::palette::Mode::Line);
                 }
-            }
-            CommandId::FindInProject => self.open_project_search(),
-            CommandId::ReplaceInProject => {
-                self.open_project_search();
-                self.search.replacing = true;
             }
             CommandId::ToggleAutoSave => self.toggle_auto_save(),
             CommandId::RevertFile => self.revert_document(),

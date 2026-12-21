@@ -69,7 +69,7 @@ impl ToursState {
 impl Workbench {
     fn tours_load(&mut self) {
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let state = &mut self.tours;
+        let state = &mut self.project.tours;
         // The same tours, by their file, if they are still there.
         let playing = state
             .playing
@@ -87,24 +87,24 @@ impl Workbench {
     /// Opens the list of the tours.
     pub(crate) fn show_tours(&mut self) {
         self.tours_load();
-        self.tours.open = true;
-        self.tours.error = None;
+        self.project.tours.open = true;
+        self.project.tours.error = None;
     }
 
     /// Takes a tour from its first step.
     pub(crate) fn tour_start(&mut self, tour: usize) {
-        self.tours.open = false;
-        self.tours.playing = Some((tour, 0));
+        self.project.tours.open = false;
+        self.project.tours.playing = Some((tour, 0));
         self.tour_go();
     }
 
     /// Goes to the step of the tour taken: opens its file, selects its line.
     pub(crate) fn tour_go(&mut self) {
-        let Some(root) = self.tours.root.clone() else {
+        let Some(root) = self.project.tours.root.clone() else {
             return;
         };
-        let Some((tour, step)) = self.tours.step() else {
-            self.tours.playing = None;
+        let Some((tour, step)) = self.project.tours.step() else {
+            self.project.tours.playing = None;
             return;
         };
         let Some(s) = tour.steps.get(step).cloned() else {
@@ -117,19 +117,19 @@ impl Workbench {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let line = tours::locate(&s, &text).unwrap_or(0);
         self.open_at(path.clone(), line, 0);
-        self.tours.select = Some((path, line));
+        self.project.tours.select = Some((path, line));
         self.tour_select();
     }
 
     /// Selects the line of the step, once its file is open.
     pub(crate) fn tour_select(&mut self) {
-        let Some((path, line)) = self.tours.select.clone() else {
+        let Some((path, line)) = self.project.tours.select.clone() else {
             return;
         };
         let Some(d) = self.docs.iter_mut().find(|d| d.is_file(&path)) else {
             return;
         };
-        self.tours.select = None;
+        self.project.tours.select = None;
         let rope = d.buffer.rope();
         let line = line.min(rope.len_lines().saturating_sub(1));
         let start = rope.line_to_char(line);
@@ -141,12 +141,12 @@ impl Workbench {
 
     /// The step before or after; the end of the tour after the last one.
     pub(crate) fn tour_step(&mut self, forward: bool) {
-        let Some((tour, step)) = self.tours.playing else {
+        let Some((tour, step)) = self.project.tours.playing else {
             return;
         };
-        let count = self.tours.tour(tour).map_or(0, |t| t.steps.len());
+        let count = self.project.tours.tour(tour).map_or(0, |t| t.steps.len());
         if forward && step + 1 >= count {
-            self.tours.playing = None;
+            self.project.tours.playing = None;
             return;
         }
         let step = if forward {
@@ -154,7 +154,7 @@ impl Workbench {
         } else {
             step.saturating_sub(1)
         };
-        self.tours.playing = Some((tour, step));
+        self.project.tours.playing = Some((tour, step));
         self.tour_go();
     }
 
@@ -162,7 +162,7 @@ impl Workbench {
     /// for the tour first when none is.
     pub(crate) fn tour_add_step(&mut self) {
         self.tours_load();
-        let root = self.tours.root.clone();
+        let root = self.project.tours.root.clone();
         let here = self.active_document().and_then(|d| {
             let path = d.path.clone()?;
             let rope = d.buffer.rope();
@@ -173,21 +173,21 @@ impl Workbench {
         let (Some(root), Some((path, line, code))) = (root, here) else {
             return;
         };
-        if self.tours.recording.is_none() {
-            self.tours.open = true;
+        if self.project.tours.recording.is_none() {
+            self.project.tours.open = true;
             return;
         }
-        self.tours.form = Some(StepForm {
+        self.project.tours.form = Some(StepForm {
             file: tours::relative(&root, &path),
             line: line + 1,
             code,
             ..StepForm::default()
         });
-        self.tours.focus = true;
+        self.project.tours.focus = true;
     }
 
     fn tour_write(&mut self, i: usize, tour: Tour) {
-        let state = &mut self.tours;
+        let state = &mut self.project.tours;
         let (Some(root), Some(found)) = (&state.root, state.tours.get_mut(i)) else {
             return;
         };
@@ -201,8 +201,8 @@ impl Workbench {
     }
 
     fn tour_create(&mut self) {
-        let title = self.tours.new_title.trim().to_owned();
-        let Some(root) = self.tours.root.clone() else {
+        let title = self.project.tours.new_title.trim().to_owned();
+        let Some(root) = self.project.tours.root.clone() else {
             return;
         };
         if title.is_empty() {
@@ -214,20 +214,25 @@ impl Workbench {
             ..Tour::default()
         };
         if let Err(e) = tours::save(&root, &path, &tour) {
-            self.tours.error = Some(e.to_string());
+            self.project.tours.error = Some(e.to_string());
             return;
         }
-        self.tours.new_title.clear();
+        self.project.tours.new_title.clear();
         self.tours_load();
-        self.tours.recording = self.tours.tours.iter().position(|f| f.path == path);
-        self.tours.open = false;
+        self.project.tours.recording = self.project.tours.tours.iter().position(|f| f.path == path);
+        self.project.tours.open = false;
     }
 
     fn tour_save_step(&mut self, form: StepForm) {
-        let Some(i) = self.tours.recording.or(self.tours.playing.map(|p| p.0)) else {
+        let Some(i) = self
+            .project
+            .tours
+            .recording
+            .or(self.project.tours.playing.map(|p| p.0))
+        else {
             return;
         };
-        let Some(mut tour) = self.tours.tour(i).cloned() else {
+        let Some(mut tour) = self.project.tours.tour(i).cloned() else {
             return;
         };
         let title = form.title.trim();
@@ -247,14 +252,14 @@ impl Workbench {
             _ => tour.steps.push(step),
         }
         self.tour_write(i, tour);
-        self.tours.form = None;
+        self.project.tours.form = None;
     }
 
     fn tour_delete_step(&mut self, n: usize) {
-        let Some((i, _)) = self.tours.playing else {
+        let Some((i, _)) = self.project.tours.playing else {
             return;
         };
-        let Some(mut tour) = self.tours.tour(i).cloned() else {
+        let Some(mut tour) = self.project.tours.tour(i).cloned() else {
             return;
         };
         if n < tour.steps.len() {
@@ -262,11 +267,11 @@ impl Workbench {
         }
         let left = tour.steps.len();
         self.tour_write(i, tour);
-        self.tours.form = None;
+        self.project.tours.form = None;
         if left == 0 {
-            self.tours.playing = None;
+            self.project.tours.playing = None;
         } else {
-            self.tours.playing = Some((i, n.min(left - 1)));
+            self.project.tours.playing = Some((i, n.min(left - 1)));
             self.tour_go();
         }
     }
@@ -292,8 +297,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         match ask {
             Ask::Start(i) => wb.tour_start(i),
             Ask::Record(i) => {
-                wb.tours.recording = Some(i);
-                wb.tours.open = false;
+                wb.project.tours.recording = Some(i);
+                wb.project.tours.open = false;
             }
             Ask::Create => wb.tour_create(),
             Ask::Save(form) => wb.tour_save_step(form),
@@ -309,17 +314,17 @@ fn list(
     colors: &Palette,
     asks: &mut Vec<Ask>,
 ) {
-    if !wb.tours.open {
+    if !wb.project.tours.open {
         return;
     }
-    let subtitle = if wb.tours.root.is_none() {
+    let subtitle = if wb.project.tours.root.is_none() {
         String::new()
-    } else if wb.tours.tours.len() == 1 {
+    } else if wb.project.tours.tours.len() == 1 {
         t.ct_summary_one.to_owned()
     } else {
-        fill(t.ct_summary, &[&wb.tours.tours.len()])
+        fill(t.ct_summary, &[&wb.project.tours.tours.len()])
     };
-    let state = &mut wb.tours;
+    let state = &mut wb.project.tours;
     let header = modal::show(
         ctx,
         "vyron-tours",
@@ -447,7 +452,7 @@ fn list(
         },
     );
     if header.close {
-        wb.tours.open = false;
+        wb.project.tours.open = false;
     }
     if header.refresh {
         wb.show_tours();
@@ -461,7 +466,7 @@ fn form(
     colors: &Palette,
     asks: &mut Vec<Ask>,
 ) {
-    let state = &mut wb.tours;
+    let state = &mut wb.project.tours;
     let Some(f) = &mut state.form else {
         return;
     };
@@ -547,7 +552,7 @@ fn form(
 /// The card of the step taken, over the editor; or, while a tour is
 /// recorded, what is recorded.
 fn card(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if wb.tours.form.is_some() || wb.tours.open {
+    if wb.project.tours.form.is_some() || wb.project.tours.open {
         return;
     }
     let mut go: Option<bool> = None;
@@ -555,7 +560,7 @@ fn card(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &P
     let mut edit = None;
     let mut stop = false;
     let mut add = false;
-    let state = &mut wb.tours;
+    let state = &mut wb.project.tours;
     let playing = state.step().map(|(tour, n)| (tour.clone(), n));
     let recording = state
         .recording
@@ -720,13 +725,13 @@ fn card(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &P
                 });
         });
     if end {
-        wb.tours.playing = None;
+        wb.project.tours.playing = None;
     }
     if let Some(forward) = go {
         wb.tour_step(forward);
     }
     if let Some((n, step)) = edit {
-        wb.tours.form = Some(StepForm {
+        wb.project.tours.form = Some(StepForm {
             file: step
                 .file
                 .clone()
@@ -738,10 +743,10 @@ fn card(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &P
             description: step.description.clone(),
             editing: Some(n),
         });
-        wb.tours.focus = true;
+        wb.project.tours.focus = true;
     }
     if stop {
-        wb.tours.recording = None;
+        wb.project.tours.recording = None;
     }
     if add {
         wb.tour_add_step();

@@ -995,12 +995,12 @@ fn code_tours_walk_through_the_code_and_record_new_steps() {
     assert_eq!(selected(&h), "fn main() {");
     h.get_by_label("Finish").click();
     h.run();
-    assert!(h.state().tours.playing.is_none());
+    assert!(h.state().project.tours.playing.is_none());
 
     // A new tour, recorded from the editor.
     h.state_mut().run(CommandId::ShowTours);
     h.run();
-    h.state_mut().tours.new_title = "Getting started".into();
+    h.state_mut().project.tours.new_title = "Getting started".into();
     h.run();
     h.get_by_label("\u{EA60}  Create and Record").click();
     h.run();

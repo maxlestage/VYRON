@@ -234,8 +234,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::git_history::window(wb, &ctx, t, &colors);
     crate::bug_report::window(wb, &ctx, t, &colors);
     crate::updates::window(wb, &ctx, t, &colors);
-    crate::tours::window(wb, &ctx, t, &colors);
-    crate::workspaces::window(wb, &ctx, t, &colors);
+    crate::domains::project::windows(wb, &ctx, t, &colors);
     crate::compare::window(wb, &ctx, t, &colors);
     crate::image_view::window(wb, &ctx, t, &colors);
     crate::domains::understand::windows(wb, &ctx, t, &colors);

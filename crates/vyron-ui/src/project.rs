@@ -120,18 +120,18 @@ impl Workbench {
     /// Lists the files of the project again, on a thread.
     pub(crate) fn list_project_files(&mut self) {
         let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
-            self.files = ProjectFiles::default();
+            self.project.files = ProjectFiles::default();
             return;
         };
-        if self.files.root != root {
-            self.files = ProjectFiles {
+        if self.project.files.root != root {
+            self.project.files = ProjectFiles {
                 root: root.clone(),
                 ..ProjectFiles::default()
             };
         }
         let exclude = self.exclude.clone();
         let wake = self.waker();
-        self.files.job = Some(Job::start(
+        self.project.files.job = Some(Job::start(
             move |stop| names_of(list_files(&root, &exclude, stop).0),
             wake,
         ));
@@ -139,15 +139,15 @@ impl Workbench {
 
     /// The files of the project, if they were listed.
     pub(crate) fn project_file_names(&self) -> Option<Arc<Vec<String>>> {
-        self.files.names.clone()
+        self.project.files.names.clone()
     }
 
     /// The files of the project, listed if they were not yet.
     pub(crate) fn want_project_files(&mut self) -> Option<Arc<Vec<String>>> {
-        if self.files.names.is_none() && self.files.job.is_none() {
+        if self.project.files.names.is_none() && self.project.files.job.is_none() {
             self.list_project_files();
         }
-        self.files.names.clone()
+        self.project.files.names.clone()
     }
 
     /// Opens the palette for commands, files or a line; again, it closes.
@@ -173,12 +173,12 @@ impl Workbench {
             .and_then(|t| dir.strip_prefix(t.root()).ok())
             .map(|p| p.to_string_lossy().replace('\\', "/"))
             .unwrap_or_default();
-        self.search.include = if rel.is_empty() {
+        self.project.search.include = if rel.is_empty() {
             String::new()
         } else {
             format!("./{rel}")
         };
-        self.search.filters |= !rel.is_empty();
+        self.project.search.filters |= !rel.is_empty();
         self.open_project_search();
     }
 
@@ -193,23 +193,29 @@ impl Workbench {
             .map(|d| d.buffer.selected_text())
             .filter(|s| !s.trim().is_empty() && !s.contains('\n'));
         if let Some(s) = selected {
-            self.search.query = s;
+            self.project.search.query = s;
         }
-        self.search.focus = true;
+        self.project.search.focus = true;
     }
 
     /// Takes the answers of the threads.
     pub(crate) fn poll_project(&mut self) {
-        if let Some(names) = self.files.job.as_ref().and_then(Job::answer) {
-            self.files.names = Some(Arc::new(names));
-            self.files.job = None;
+        if let Some(names) = self.project.files.job.as_ref().and_then(Job::answer) {
+            self.project.files.names = Some(Arc::new(names));
+            self.project.files.job = None;
         }
-        if let Some(found) = self.search.job.as_ref().and_then(Job::answer) {
-            self.search.results = Some(Arc::new(found));
-            self.search.job = None;
+        if let Some(found) = self.project.search.job.as_ref().and_then(Job::answer) {
+            self.project.search.results = Some(Arc::new(found));
+            self.project.search.job = None;
         }
-        if let Some(done) = self.search.replace_job.as_ref().and_then(Job::answer) {
-            self.search.replace_job = None;
+        if let Some(done) = self
+            .project
+            .search
+            .replace_job
+            .as_ref()
+            .and_then(Job::answer)
+        {
+            self.project.search.replace_job = None;
             self.finish_replace(done);
         }
     }
@@ -218,17 +224,18 @@ impl Workbench {
     /// in one of them. Open files change in the editor, as one step to undo;
     /// the others are written on a thread.
     pub(crate) fn replace_in_project(&mut self, only: Option<PathBuf>) {
-        let (Some(found), Some((root, mut query, _))) =
-            (self.search.results.clone(), self.search.searched.clone())
-        else {
+        let (Some(found), Some((root, mut query, _))) = (
+            self.project.search.results.clone(),
+            self.project.search.searched.clone(),
+        ) else {
             return;
         };
-        query.preserve_case = self.search.preserve_case;
-        if query.error().is_some() || self.search.replace_job.is_some() {
+        query.preserve_case = self.project.search.preserve_case;
+        if query.error().is_some() || self.project.search.replace_job.is_some() {
             return;
         }
-        self.search.confirm = false;
-        let with = self.search.replace.clone();
+        self.project.search.confirm = false;
+        let with = self.project.search.replace.clone();
         let mut closed = Vec::new();
         let (mut files, mut matches) = (0, 0);
         for f in &found.files {
@@ -249,13 +256,13 @@ impl Workbench {
                 None => closed.push(f.path.clone()),
             }
         }
-        self.search.replaced_open = (files, matches);
+        self.project.search.replaced_open = (files, matches);
         if closed.is_empty() {
             self.finish_replace(Replaced::default());
             return;
         }
         let wake = self.waker();
-        self.search.replace_job = Some(Job::start(
+        self.project.search.replace_job = Some(Job::start(
             move |stop| replace(&root, &closed, &query, &with, stop),
             wake,
         ));
@@ -263,7 +270,7 @@ impl Workbench {
 
     /// Says what the replacement did, and searches again.
     fn finish_replace(&mut self, done: Replaced) {
-        let (files, matches) = std::mem::take(&mut self.search.replaced_open);
+        let (files, matches) = std::mem::take(&mut self.project.search.replaced_open);
         let t = self.strings();
         let mut text = fill(
             t.replaced_in_files,
@@ -278,7 +285,7 @@ impl Workbench {
             None => Level::Info,
         };
         self.say(level, text);
-        self.search.searched = None;
+        self.project.search.searched = None;
     }
 
     /// Starts the search again if what is looked for changed.
@@ -287,22 +294,22 @@ impl Workbench {
             return;
         };
         let query = Query {
-            text: self.search.query.clone(),
-            case_sensitive: self.search.case_sensitive,
-            whole_word: self.search.whole_word,
-            regex: self.search.regex,
+            text: self.project.search.query.clone(),
+            case_sensitive: self.project.search.case_sensitive,
+            whole_word: self.project.search.whole_word,
+            regex: self.project.search.regex,
             preserve_case: false,
         };
-        let filter = PathFilter::new(&self.search.include, &self.search.exclude);
+        let filter = PathFilter::new(&self.project.search.include, &self.project.search.exclude);
         let wanted = Some((root.clone(), query.clone(), filter.clone()));
-        if self.search.searched == wanted {
+        if self.project.search.searched == wanted {
             return;
         }
-        self.search.searched = wanted;
-        self.search.confirm = false;
+        self.project.search.searched = wanted;
+        self.project.search.confirm = false;
         if query.text.chars().count() < 2 || query.error().is_some() {
-            self.search.job = None;
-            self.search.results = None;
+            self.project.search.job = None;
+            self.project.search.results = None;
             return;
         }
         // The files open with changes are searched as they are in the editor.
@@ -317,7 +324,7 @@ impl Workbench {
             .collect();
         let exclude = self.exclude.clone();
         let wake = self.waker();
-        self.search.job = Some(Job::start(
+        self.project.search.job = Some(Job::start(
             move |stop| {
                 let mut files = list_files(&root, &exclude, stop).0;
                 files.retain(|f| filter.allows(f));
@@ -364,77 +371,77 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let chevron = if wb.search.replacing {
+        let chevron = if wb.project.search.replacing {
             crate::icons::CHEVRON_DOWN
         } else {
             crate::icons::CHEVRON_RIGHT
         };
-        let open = wb.search.replacing;
+        let open = wb.project.search.replacing;
         if icon_button(ui, chevron, t.replace_toggle, 20.0, open, colors).clicked() {
-            wb.search.replacing ^= true;
-            wb.search.confirm = false;
+            wb.project.search.replacing ^= true;
+            wb.project.search.confirm = false;
         }
         let id = Id::unique("vyron-project-search");
         let searches = wb.state.searches.clone();
         crate::recall::keys(
             ui,
             id,
-            &mut wb.search.query,
+            &mut wb.project.search.query,
             &searches,
-            &mut wb.search.recall,
+            &mut wb.project.search.recall,
         );
         let r = ui.add(
-            TextEdit::singleline(&mut wb.search.query)
+            TextEdit::singleline(&mut wb.project.search.query)
                 .hint_text(t.project_search_hint)
                 .font(FontId::proportional(13.5))
                 .desired_width(ui.available_width() - 3.0 * 28.0)
                 .margin(Margin::symmetric(6, 5))
                 .id(id),
         );
-        if std::mem::take(&mut wb.search.focus) {
+        if std::mem::take(&mut wb.project.search.focus) {
             r.request_focus();
         }
         if r.changed() {
-            wb.search.recall.typed();
+            wb.project.search.recall.typed();
         }
         // Left, or Enter: kept for the next times.
-        if r.lost_focus() && wb.search.query.chars().count() >= 2 {
-            let query = wb.search.query.clone();
+        if r.lost_focus() && wb.project.search.query.chars().count() >= 2 {
+            let query = wb.project.search.query.clone();
             wb.remember_search(&query);
         }
-        let case = wb.search.case_sensitive;
+        let case = wb.project.search.case_sensitive;
         if icon_button(ui, CASE, t.match_case, 24.0, case, colors).clicked() {
-            wb.search.case_sensitive ^= true;
+            wb.project.search.case_sensitive ^= true;
         }
-        let word = wb.search.whole_word;
+        let word = wb.project.search.whole_word;
         if icon_button(ui, WORD, t.whole_word, 24.0, word, colors).clicked() {
-            wb.search.whole_word ^= true;
+            wb.project.search.whole_word ^= true;
         }
-        let regex = wb.search.regex;
+        let regex = wb.project.search.regex;
         if icon_button(ui, crate::find::REGEX, t.use_regex, 24.0, regex, colors).clicked() {
-            wb.search.regex ^= true;
+            wb.project.search.regex ^= true;
         }
     });
-    if wb.search.replacing {
+    if wb.project.search.replacing {
         replace_row(wb, ui, t, colors);
     }
     filter_rows(wb, ui, t, colors);
     wb.search_if_changed();
     ui.add_space(8.0);
-    let status = if wb.search.query.chars().count() < 2 {
+    let status = if wb.project.search.query.chars().count() < 2 {
         t.search_empty.to_owned()
-    } else if wb.search.job.is_some() {
+    } else if wb.project.search.job.is_some() {
         t.search_running.to_owned()
     } else {
-        match &wb.search.results {
+        match &wb.project.search.results {
             Some(found) if found.lines == 0 => t.no_matches.to_owned(),
             Some(found) => fill(t.search_results, &[&found.lines, &found.files.len()]),
             None => String::new(),
         }
     };
     let error = Query {
-        text: wb.search.query.clone(),
-        regex: wb.search.regex,
+        text: wb.project.search.query.clone(),
+        regex: wb.project.search.regex,
         ..Query::default()
     }
     .error();
@@ -447,7 +454,7 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         return;
     }
     ui.label(RichText::new(status).size(12.0).color(colors.text_muted));
-    if let Some(found) = wb.search.results.clone()
+    if let Some(found) = wb.project.search.results.clone()
         && found.truncated
     {
         let max = vyron_filesystem::project::MAX_RESULTS;
@@ -458,23 +465,24 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         );
     }
     ui.add_space(4.0);
-    let Some(found) = wb.search.results.clone() else {
+    let Some(found) = wb.project.search.results.clone() else {
         return;
     };
-    if wb.search.confirm {
+    if wb.project.search.confirm {
         confirm_card(wb, ui, &found, t, colors);
     }
-    let preview = wb.search.replacing.then(|| {
+    let preview = wb.project.search.replacing.then(|| {
         let query = wb
+            .project
             .search
             .searched
             .as_ref()
             .map(|(_, q, _)| Query {
-                preserve_case: wb.search.preserve_case,
+                preserve_case: wb.project.search.preserve_case,
                 ..q.clone()
             })
             .unwrap_or_default();
-        (query, wb.search.replace.clone())
+        (query, wb.project.search.replace.clone())
     });
     let mut replace_file = None;
     let root = wb.files_root();
@@ -485,7 +493,7 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for file in &found.files {
-                let folded = wb.search.folded.contains(&file.path);
+                let folded = wb.project.search.folded.contains(&file.path);
                 let (rect, r) =
                     ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
                 // Painted: a screen reader hears the path and the count.
@@ -576,9 +584,9 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 let r = r.on_hover_text(file.path.display().to_string());
                 if r.clicked() {
                     if folded {
-                        wb.search.folded.remove(&file.path);
+                        wb.project.search.folded.remove(&file.path);
                     } else {
-                        wb.search.folded.insert(file.path.clone());
+                        wb.project.search.folded.insert(file.path.clone());
                     }
                 }
                 if folded {
@@ -687,10 +695,11 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
 /// The field of the replacement, and the button that replaces everywhere.
 /// The fields of the files to include and to exclude, behind a button.
 fn filter_rows(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let active = !wb.search.include.trim().is_empty() || !wb.search.exclude.trim().is_empty();
+    let active = !wb.project.search.include.trim().is_empty()
+        || !wb.project.search.exclude.trim().is_empty();
     ui.horizontal(|ui| {
         ui.add_space(ui.available_width() - 24.0);
-        let on = wb.search.filters || active;
+        let on = wb.project.search.filters || active;
         if icon_button(
             ui,
             crate::icons::ELLIPSIS,
@@ -701,10 +710,10 @@ fn filter_rows(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         )
         .clicked()
         {
-            wb.search.filters ^= true;
+            wb.project.search.filters ^= true;
         }
     });
-    if !wb.search.filters {
+    if !wb.project.search.filters {
         return;
     }
     let field = |ui: &mut Ui, label: &str, hint: &str, text: &mut String, id: &str| {
@@ -723,7 +732,7 @@ fn filter_rows(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui,
         t.files_to_include,
         "src, *.rs, ./docs",
-        &mut wb.search.include,
+        &mut wb.project.search.include,
         "vyron-search-include",
     );
     ui.add_space(2.0);
@@ -731,7 +740,7 @@ fn filter_rows(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui,
         t.files_to_exclude,
         "*.test.*, generated/",
-        &mut wb.search.exclude,
+        &mut wb.project.search.exclude,
         "vyron-search-exclude",
     );
 }
@@ -747,12 +756,12 @@ fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         crate::recall::keys(
             ui,
             id,
-            &mut wb.search.replace,
+            &mut wb.project.search.replace,
             &replacements,
-            &mut wb.search.recall_replace,
+            &mut wb.project.search.recall_replace,
         );
         let r = ui.add(
-            TextEdit::singleline(&mut wb.search.replace)
+            TextEdit::singleline(&mut wb.project.search.replace)
                 .hint_text(t.replace_hint)
                 .font(FontId::proportional(13.5))
                 .desired_width(ui.available_width() - 3.0 * 28.0)
@@ -760,14 +769,14 @@ fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                 .id(id),
         );
         if r.changed() {
-            wb.search.confirm = false;
-            wb.search.recall_replace.typed();
+            wb.project.search.confirm = false;
+            wb.project.search.recall_replace.typed();
         }
         if r.lost_focus() {
-            let replace = wb.search.replace.clone();
+            let replace = wb.project.search.replace.clone();
             wb.remember_replacement(&replace);
         }
-        let keep = wb.search.preserve_case;
+        let keep = wb.project.search.preserve_case;
         if icon_button(
             ui,
             crate::find::PRESERVE_CASE,
@@ -778,12 +787,12 @@ fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         )
         .clicked()
         {
-            wb.search.preserve_case ^= true;
-            wb.search.confirm = false;
+            wb.project.search.preserve_case ^= true;
+            wb.project.search.confirm = false;
         }
-        let found = wb.search.results.clone();
-        let can = wb.search.replace_job.is_none()
-            && wb.search.job.is_none()
+        let found = wb.project.search.results.clone();
+        let can = wb.project.search.replace_job.is_none()
+            && wb.project.search.job.is_none()
             && found.as_ref().is_some_and(|f| f.lines > 0 && !f.truncated);
         let hint = if found.as_ref().is_some_and(|f| f.truncated) {
             t.replace_too_many
@@ -805,10 +814,10 @@ fn replace_row(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             .on_disabled_hover_text(hint)
             .clicked()
         {
-            wb.search.confirm = true;
+            wb.project.search.confirm = true;
         }
     });
-    if wb.search.replace_job.is_some() {
+    if wb.project.search.replace_job.is_some() {
         ui.label(
             RichText::new(t.replace_running)
                 .size(12.0)
@@ -836,7 +845,7 @@ fn confirm_card(
         ui.label(
             RichText::new(fill(
                 t.replace_confirm,
-                &[&matches, &found.files.len(), &wb.search.replace],
+                &[&matches, &found.files.len(), &wb.project.search.replace],
             ))
             .size(13.0)
             .color(colors.text),
@@ -854,7 +863,7 @@ fn confirm_card(
                 wb.replace_in_project(None);
             }
             if ui.button(t.cancel).clicked() {
-                wb.search.confirm = false;
+                wb.project.search.confirm = false;
             }
         });
     });
@@ -877,16 +886,17 @@ mod tests {
 
     /// The files found for a word, with the filters typed.
     fn found(wb: &mut Workbench, include: &str, exclude: &str) -> Vec<String> {
-        wb.search.query = "needle".into();
-        wb.search.include = include.into();
-        wb.search.exclude = exclude.into();
+        wb.project.search.query = "needle".into();
+        wb.project.search.include = include.into();
+        wb.project.search.exclude = exclude.into();
         wb.search_if_changed();
         let start = std::time::Instant::now();
-        while wb.search.job.is_some() && start.elapsed().as_secs() < 10 {
+        while wb.project.search.job.is_some() && start.elapsed().as_secs() < 10 {
             wb.poll_project();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         let mut names: Vec<String> = wb
+            .project
             .search
             .results
             .as_ref()
@@ -929,11 +939,11 @@ mod tests {
         );
         assert_eq!(found(&mut wb, "*.{md,ts}", "web/"), ["docs/guide.md"]);
         // From the explorer: the folder only, the fields shown.
-        wb.search.filters = false;
+        wb.project.search.filters = false;
         wb.search_in_folder(&dir.join("docs"));
-        assert_eq!(wb.search.include, "./docs");
-        assert!(wb.search.filters);
-        wb.search.exclude.clear();
+        assert_eq!(wb.project.search.include, "./docs");
+        assert!(wb.project.search.filters);
+        wb.project.search.exclude.clear();
         assert_eq!(found(&mut wb, "./docs", ""), ["docs/guide.md"]);
         let _ = std::fs::remove_dir_all(&dir);
     }

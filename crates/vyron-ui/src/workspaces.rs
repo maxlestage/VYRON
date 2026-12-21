@@ -24,9 +24,9 @@ impl Workbench {
 
     /// Opens Parallel Workspaces: the worktrees of the repository.
     pub(crate) fn show_workspaces(&mut self) {
-        self.workspaces.open = true;
-        self.workspaces.focus = true;
-        self.workspaces.error = None;
+        self.project.workspaces.open = true;
+        self.project.workspaces.focus = true;
+        self.project.workspaces.error = None;
         self.workspaces_refresh();
     }
 
@@ -34,7 +34,7 @@ impl Workbench {
     pub(crate) fn workspaces_refresh(&mut self) {
         let t = self.strings();
         let root = self.workspace_root();
-        let state = &mut self.workspaces;
+        let state = &mut self.project.workspaces;
         state.repo = root.as_deref().and_then(Repo::discover);
         let Some(repo) = state.repo.clone() else {
             state.list.clear();
@@ -88,24 +88,25 @@ impl Workbench {
     /// Takes the states read; goes to the workspace waiting for its
     /// changes to be written, once they are.
     pub(crate) fn workspaces_poll(&mut self) {
-        if self.workspaces.saving
-            && let Some(path) = self.workspaces.switching.clone()
+        if self.project.workspaces.saving
+            && let Some(path) = self.project.workspaces.switching.clone()
             && self.workspace_dirty() == 0
         {
-            self.workspaces.saving = false;
+            self.project.workspaces.saving = false;
             self.switch_workspace(path);
         }
         let over = self
+            .project
             .workspaces
             .working
             .as_ref()
             .and_then(|w| w.job.answer());
         if let Some(result) = over
-            && let Some(working) = self.workspaces.working.take()
+            && let Some(working) = self.project.workspaces.working.take()
         {
             self.workspace_done(working.work, result);
         }
-        let state = &mut self.workspaces;
+        let state = &mut self.project.workspaces;
         let Some(reading) = &mut state.reading else {
             return;
         };
@@ -132,10 +133,10 @@ impl Workbench {
             return;
         }
         if self.workspace_dirty() > 0 {
-            self.workspaces.switching = Some(path);
+            self.project.workspaces.switching = Some(path);
             return;
         }
-        self.workspaces.switching = None;
+        self.project.workspaces.switching = None;
         // Remembered with the folder, then closed: the other one opens its own.
         self.remember_session();
         let ids: Vec<u64> = self
@@ -148,6 +149,7 @@ impl Workbench {
         // Already remembered: not again, now that its tabs are closed.
         self.tree = None;
         let name = self
+            .project
             .workspaces
             .list
             .iter()
@@ -178,15 +180,15 @@ impl Workbench {
     /// Saves the changes; the workspace that waited for it opens once
     /// they are written.
     fn switch_after_saving(&mut self) {
-        if self.workspaces.switching.is_some() && self.save_all() {
-            self.workspaces.saving = true;
+        if self.project.workspaces.switching.is_some() && self.save_all() {
+            self.project.workspaces.saving = true;
         }
     }
 
     /// Makes a new workspace for the branch typed.
     pub(crate) fn create_workspace(&mut self) {
         let t = self.strings();
-        let state = &mut self.workspaces;
+        let state = &mut self.project.workspaces;
         let branch = state.branch.trim().to_owned();
         let Some(repo) = state.repo.clone() else {
             return;
@@ -234,7 +236,7 @@ impl Workbench {
         run: impl FnOnce(&std::sync::atomic::AtomicBool) -> Result<(), String> + Send + 'static,
     ) {
         let job = Job::start(run, self.waker());
-        self.workspaces.working = Some(Working {
+        self.project.workspaces.working = Some(Working {
             work,
             job,
             since: std::time::Instant::now(),
@@ -246,7 +248,7 @@ impl Workbench {
         let t = self.strings();
         match (work, result) {
             (Work::Create { branch, path, open }, Ok(())) => {
-                self.workspaces.branch.clear();
+                self.project.workspaces.branch.clear();
                 self.say(Level::Info, fill(t.pw_created, &[&branch, &short(&path)]));
                 if open {
                     self.switch_workspace(path);
@@ -255,17 +257,17 @@ impl Workbench {
                 }
             }
             (Work::Remove(path), Ok(())) => {
-                self.workspaces.states.remove(&path);
+                self.project.workspaces.states.remove(&path);
                 self.say(Level::Info, fill(t.pw_removed, &[&short(&path)]));
                 self.workspaces_refresh();
             }
-            (_, Err(e)) => self.workspaces.error = Some(e),
+            (_, Err(e)) => self.project.workspaces.error = Some(e),
         }
     }
 
     /// Removes a workspace: its folder, and Git forgets it.
     fn remove_workspace(&mut self, path: PathBuf, force: bool) {
-        let state = &mut self.workspaces;
+        let state = &mut self.project.workspaces;
         state.removing = None;
         let Some(repo) = state.repo.clone() else {
             return;
@@ -280,18 +282,18 @@ impl Workbench {
 
 /// Shows the window.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.workspaces.open {
+    if !wb.project.workspaces.open {
         return;
     }
-    if wb.workspaces.reading() || wb.workspaces.working() {
+    if wb.project.workspaces.reading() || wb.project.workspaces.working() {
         ctx.request_repaint_after(std::time::Duration::from_millis(100));
     }
     let root = wb.workspace_root();
     let dirty = wb.workspace_dirty();
-    if wb.workspaces.saving {
+    if wb.project.workspaces.saving {
         ctx.request_repaint_after(std::time::Duration::from_millis(50));
     }
-    let state = &mut wb.workspaces;
+    let state = &mut wb.project.workspaces;
     let subtitle = match state.list.len() {
         0 => String::new(),
         1 => t.pw_one.to_owned(),
@@ -311,13 +313,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     if header.refresh {
         action = Some(Action::Refresh);
     }
-    if wb.workspaces.working() && !matches!(action, Some(Action::Refresh)) {
+    if wb.project.workspaces.working() && !matches!(action, Some(Action::Refresh)) {
         // One thing at a time: Git holds the repository.
         action = None;
     }
     match action {
         Some(Action::Switch(path)) => wb.switch_workspace(path),
-        Some(Action::AskRemove(path, changed)) => wb.workspaces.removing = Some((path, changed)),
+        Some(Action::AskRemove(path, changed)) => {
+            wb.project.workspaces.removing = Some((path, changed))
+        }
         Some(Action::Remove(path, force)) => wb.remove_workspace(path, force),
         Some(Action::Create) => wb.create_workspace(),
         Some(Action::SaveAndSwitch) => wb.switch_after_saving(),
@@ -325,12 +329,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         None => {}
     }
     if header.close {
-        if wb.workspaces.removing.is_some() || wb.workspaces.switching.is_some() {
-            wb.workspaces.removing = None;
-            wb.workspaces.switching = None;
-            wb.workspaces.saving = false;
+        if wb.project.workspaces.removing.is_some() || wb.project.workspaces.switching.is_some() {
+            wb.project.workspaces.removing = None;
+            wb.project.workspaces.switching = None;
+            wb.project.workspaces.saving = false;
         } else {
-            wb.workspaces.open = false;
+            wb.project.workspaces.open = false;
         }
     }
 }
@@ -352,16 +356,16 @@ mod tests {
         // Git still at work: the interface goes on, and says it.
         std::thread::sleep(std::time::Duration::from_millis(20));
         wb.workspaces_poll();
-        assert!(wb.workspaces.working());
+        assert!(wb.project.workspaces.working());
         assert!(wb.is_busy());
         // Over: said once, and nothing left running.
         go.send(()).unwrap();
         let start = std::time::Instant::now();
-        while wb.workspaces.working() && start.elapsed().as_secs() < 10 {
+        while wb.project.workspaces.working() && start.elapsed().as_secs() < 10 {
             wb.workspaces_poll();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(!wb.workspaces.working());
+        assert!(!wb.project.workspaces.working());
         let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
         assert_eq!(said, format!("Workspace removed: {}", short(&gone)));
 
@@ -373,11 +377,11 @@ mod tests {
         };
         wb.workspace_job(work, |_| Err("fatal: 'fix' is already used".into()));
         let start = std::time::Instant::now();
-        while wb.workspaces.working() && start.elapsed().as_secs() < 10 {
+        while wb.project.workspaces.working() && start.elapsed().as_secs() < 10 {
             wb.workspaces_poll();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let error = wb.workspaces.error.as_deref();
+        let error = wb.project.workspaces.error.as_deref();
         assert_eq!(error, Some("fatal: 'fix' is already used"));
     }
 }

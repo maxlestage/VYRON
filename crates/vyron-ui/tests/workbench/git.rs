@@ -525,7 +525,8 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     h.run();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        while h.state().workspaces.reading() && start.elapsed() < std::time::Duration::from_secs(10)
+        while h.state().project.workspaces.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -536,7 +537,7 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     h.get_by_value("1 workspace");
     h.get_by_value("Nothing changed");
     // A new branch, in its own folder next to the project.
-    h.state_mut().workspaces.branch = "feature/login".into();
+    h.state_mut().project.workspaces.branch = "feature/login".into();
     h.run();
     let other = dir.canonicalize().unwrap().join("app-feature-login");
     h.get_by_value(&format!("New branch, checked out in {}", other.display()));
