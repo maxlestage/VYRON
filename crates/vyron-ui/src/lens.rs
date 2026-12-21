@@ -10,7 +10,7 @@ impl Workbench {
     /// Asks the lenses of the document shown when its text changed and the
     /// typing paused.
     pub(crate) fn lens_tick(&mut self, ctx: &egui::Context) {
-        if !self.settings.editor.code_lens {
+        if !self.config.settings.editor.code_lens {
             return;
         }
         let Some(index) = self.active else {

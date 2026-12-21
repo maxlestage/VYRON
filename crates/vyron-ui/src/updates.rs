@@ -172,7 +172,7 @@ impl Workbench {
         if self.updates.busy() {
             return;
         }
-        let channel = channel(self.settings.updates.channel);
+        let channel = channel(self.config.settings.updates.channel);
         self.updates.news = Some(Task::spawn("vyron-updates", &self.repaint, move |_| {
             let keys: Vec<&str> = config.keys.iter().map(String::as_str).collect();
             News::Found(vyron_update::find(
@@ -229,7 +229,7 @@ impl Workbench {
     /// Looks by itself when it is time, and takes what was found.
     pub(crate) fn updates_poll(&mut self) {
         let t = self.strings();
-        if self.settings.updates.check
+        if self.config.settings.updates.check
             && let Some(first) = self.updates.config.as_ref().map(|c| c.first_check)
             && !self.updates.busy()
             && matches!(self.updates.status, Status::Idle | Status::UpToDate)

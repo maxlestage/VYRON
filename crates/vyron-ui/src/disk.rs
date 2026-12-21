@@ -130,7 +130,7 @@ impl Workbench {
     /// even with unsaved changes (Undo brings them back). Whether its text
     /// changed; none if the file could not be read (and that is said).
     pub(crate) fn reload_document(&mut self, index: usize) -> Option<bool> {
-        let limit = self.settings.files.large_file_mb * 1024 * 1024;
+        let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
         let t = self.strings();
         let d = self.docs.get_mut(index)?;
         let path = d.path.clone()?;

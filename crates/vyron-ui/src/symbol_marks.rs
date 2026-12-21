@@ -11,7 +11,7 @@ impl Workbench {
     /// Asks the places of the symbol under the caret of the document shown
     /// once the caret rests.
     pub(crate) fn symbol_marks_tick(&mut self, ctx: &egui::Context) {
-        if !self.settings.editor.highlight_occurrences {
+        if !self.config.settings.editor.highlight_occurrences {
             return;
         }
         let Some(index) = self.active else {

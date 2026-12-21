@@ -35,7 +35,7 @@ impl Workbench {
         match command {
             CommandId::ShowExplorer => {
                 self.left = LeftView::Explorer;
-                if !self.settings.layout.left_sidebar {
+                if !self.config.settings.layout.left_sidebar {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }
                 // The keyboard goes there, on the file being edited.

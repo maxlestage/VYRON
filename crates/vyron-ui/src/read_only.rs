@@ -19,7 +19,7 @@ impl Workbench {
         if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
             return true;
         }
-        let patterns = &self.settings.files.read_only;
+        let patterns = &self.config.settings.files.read_only;
         if patterns.is_empty() {
             return false;
         }

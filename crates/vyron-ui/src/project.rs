@@ -186,7 +186,7 @@ impl Workbench {
     /// Shows the search of the project, with the selected text.
     pub(crate) fn open_project_search(&mut self) {
         self.left = LeftView::Search;
-        if !self.settings.layout.left_sidebar {
+        if !self.config.settings.layout.left_sidebar {
             self.change_settings(|s| s.layout.left_sidebar = true);
         }
         let selected = self

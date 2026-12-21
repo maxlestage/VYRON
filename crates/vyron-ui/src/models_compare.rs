@@ -18,7 +18,7 @@ impl Workbench {
         let c = &mut self.ai.tools.compare;
         c.open = true;
         if c.picks.is_empty() {
-            c.picks = first_picks(&self.settings.ai);
+            c.picks = first_picks(&self.config.settings.ai);
         }
         if c.question.trim().is_empty() {
             c.question = self.ai.assistant.input.trim().to_owned();
@@ -32,13 +32,13 @@ impl Workbench {
         let providers = picks
             .iter()
             .map(|pick| {
-                let mut ai = self.settings.ai.clone();
+                let mut ai = self.config.settings.ai.clone();
                 ai.provider = pick.provider.clone();
                 ai.models
                     .insert(pick.provider.clone(), pick.model.trim().to_owned());
                 let provider = self.provider_of(&ai);
                 let entry = provider.entry;
-                let models = if self.settings.ai.provider == pick.provider {
+                let models = if self.config.settings.ai.provider == pick.provider {
                     &self.ai.assistant.models
                 } else {
                     &vyron_panels::ai::Models::Unknown

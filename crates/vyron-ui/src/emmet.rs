@@ -9,7 +9,7 @@ pub use vyron_editor_view::emmet::*;
 /// After the editor: a name changed changes the name of its pair, as one
 /// step of the history with what was typed.
 pub(crate) fn after_editor(wb: &mut Workbench, index: usize) {
-    if !wb.settings.editor.close_tags {
+    if !wb.config.settings.editor.close_tags {
         return;
     }
     let doc = &mut wb.docs[index];
@@ -73,11 +73,11 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane:
     if ui.memory(|m| m.focused()) != Some(crate::editor::id(doc.id, pane)) {
         return;
     }
-    if wb.settings.editor.close_tags {
+    if wb.config.settings.editor.close_tags {
         close_tags(wb, ui, index);
         link(&mut wb.docs[index]);
     }
-    if !wb.settings.editor.emmet {
+    if !wb.config.settings.editor.emmet {
         return;
     }
     let doc = &wb.docs[index];

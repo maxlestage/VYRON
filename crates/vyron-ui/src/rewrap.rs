@@ -216,6 +216,7 @@ impl Workbench {
     pub(crate) fn rewrap(&mut self) {
         let t = self.strings();
         let width = self
+            .config
             .settings
             .editor
             .rulers

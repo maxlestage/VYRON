@@ -10,7 +10,7 @@ impl Workbench {
     /// Asks the colors of the document shown when its text changed and the
     /// typing paused.
     pub(crate) fn semantic_tick(&mut self, ctx: &egui::Context) {
-        if !self.settings.editor.semantic_highlighting {
+        if !self.config.settings.editor.semantic_highlighting {
             return;
         }
         let Some(index) = self.active else {

@@ -30,7 +30,7 @@ impl Workbench {
     /// Shows the debugger in the bottom panel.
     pub(crate) fn show_debugger(&mut self) {
         self.bottom = BottomView::Debug;
-        if !self.settings.layout.bottom_panel {
+        if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
     }

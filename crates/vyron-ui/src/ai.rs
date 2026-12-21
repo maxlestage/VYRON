@@ -25,7 +25,7 @@ impl Workbench {
     /// Opens the assistant, the keyboard in its question.
     pub(crate) fn ask_assistant(&mut self) {
         self.right = RightView::Ai;
-        if !self.settings.layout.right_sidebar {
+        if !self.config.settings.layout.right_sidebar {
             self.change_settings(|s| s.layout.right_sidebar = true);
         }
         self.ai.assistant.focus = true;
@@ -75,7 +75,7 @@ impl Workbench {
     /// The most text of a file that goes with a question, for the
     /// provider: some take only short conversations.
     pub(crate) fn context_limit(&self) -> usize {
-        match vyron_ai::find(&self.settings.ai.provider).prompt_limit {
+        match vyron_ai::find(&self.config.settings.ai.provider).prompt_limit {
             0 => FILE_LIMIT,
             limit => FILE_LIMIT.min(limit * 6 / 10),
         }
@@ -83,7 +83,7 @@ impl Workbench {
 
     /// Where the model is, as the settings say.
     pub(crate) fn provider(&self) -> Provider {
-        self.provider_of(&self.settings.ai)
+        self.provider_of(&self.config.settings.ai)
     }
 
     /// Where the model is, as these settings say: the key saved in VYRON,
@@ -91,7 +91,7 @@ impl Workbench {
     pub(crate) fn provider_of(&self, ai: &vyron_settings::AiSettings) -> Provider {
         let entry = vyron_ai::find(&ai.provider);
         let address = ai.address();
-        let key = self.keys.get(entry.id).or_else(|| {
+        let key = self.config.keys.get(entry.id).or_else(|| {
             (!entry.key_variable.is_empty())
                 .then(|| std::env::var(entry.key_variable).ok())
                 .flatten()
@@ -114,7 +114,7 @@ impl Workbench {
     /// `ai`, what is saved, and how the test went.
     pub(crate) fn key_entry_before(&mut self, ai: &vyron_settings::AiSettings) {
         let t = self.strings();
-        let place = self.keys.place(&ai.provider);
+        let place = self.config.keys.place(&ai.provider);
         let saved = place.is_some();
         let k = &mut self.ai.assistant.key;
         if k.provider != ai.provider {
@@ -146,9 +146,9 @@ impl Workbench {
         let input = std::mem::take(&mut k.input);
         let provider_id = ai.provider.clone();
         let written = if forget {
-            self.keys.set(&provider_id, None).map(|_| ())
+            self.config.keys.set(&provider_id, None).map(|_| ())
         } else if !input.trim().is_empty() {
-            self.keys.set(&provider_id, Some(&input)).map(|_| ())
+            self.config.keys.set(&provider_id, Some(&input)).map(|_| ())
         } else {
             Ok(())
         };
@@ -158,7 +158,7 @@ impl Workbench {
             k.result = Some(Err(e.to_string()));
             return;
         }
-        let place = self.keys.place(&provider_id);
+        let place = self.config.keys.place(&provider_id);
         k.saved = place.is_some();
         k.in_keychain = place == Some(vyron_settings::Place::Keychain);
         // The models are asked again, with the key.
@@ -927,7 +927,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let mut toggle = false;
     let mut agent = false;
     let mut review = false;
-    let current_level = Level::parse(&wb.settings.ai.level).unwrap_or_default();
+    let current_level = Level::parse(&wb.config.settings.ai.level).unwrap_or_default();
     let mut level = None;
     {
         Frame::new()
@@ -1034,7 +1034,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                             agent = true;
                         }
                         if on {
-                            let first = wb.settings.ai.agent_review;
+                            let first = wb.config.settings.ai.agent_review;
                             // An icon: the row keeps room for the button that sends.
                             let text = RichText::new(icons::EYE).size(12.0).color(if first {
                                 colors.text

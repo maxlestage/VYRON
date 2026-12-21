@@ -9,7 +9,7 @@ impl Workbench {
     /// Asks the hints of the document shown when its text changed and the
     /// typing paused.
     pub(crate) fn inlay_tick(&mut self, ctx: &egui::Context) {
-        if !self.settings.editor.inlay_hints {
+        if !self.config.settings.editor.inlay_hints {
             return;
         }
         let Some(index) = self.active else {

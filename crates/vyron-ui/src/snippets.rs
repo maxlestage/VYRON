@@ -152,7 +152,7 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize, pane:
         }
         return;
     }
-    if !tab_alone || !wb.settings.editor.snippets {
+    if !tab_alone || !wb.config.settings.editor.snippets {
         return;
     }
     let Some((range, body)) = prefix_at_caret(wb, index) else {

@@ -206,7 +206,7 @@ pub(crate) fn toolbar(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pal
     {
         return;
     }
-    if !wb.settings.editor.markdown_toolbar {
+    if !wb.config.settings.editor.markdown_toolbar {
         return;
     }
     // The tools of a table, when the caret is in one.

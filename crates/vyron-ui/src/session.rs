@@ -84,7 +84,7 @@ impl Workbench {
 
     /// At launch, with nothing asked: the folder and the files of last time.
     pub(crate) fn restore_last_session(&mut self) {
-        if !self.settings.files.restore_session {
+        if !self.config.settings.files.restore_session {
             return;
         }
         match self.state.reopen.clone().filter(|f| f.is_dir()) {
@@ -95,7 +95,7 @@ impl Workbench {
 
     /// Opens again the tabs of a folder, or of the files opened alone.
     pub(crate) fn restore_session(&mut self, folder: Option<&Path>) {
-        if !self.settings.files.restore_session {
+        if !self.config.settings.files.restore_session {
             return;
         }
         let Some(session) = self.state.session(folder).cloned() else {

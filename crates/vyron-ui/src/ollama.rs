@@ -86,7 +86,7 @@ impl Workbench {
         match result {
             Ok(()) if work.removing => {
                 let removed = tagged(&work.model);
-                let model = self.settings.ai.model();
+                let model = self.config.settings.ai.model();
                 if !model.is_empty() && tagged(model) == removed {
                     self.change_settings(|s| {
                         let provider = s.ai.provider.clone();
@@ -213,7 +213,8 @@ mod tests {
             "not « downloaded »"
         );
         assert!(
-            !wb.settings
+            !wb.config
+                .settings
                 .ai
                 .models
                 .values()

@@ -4,6 +4,7 @@
 //! of holding everything itself.
 
 pub mod ai;
+pub mod config;
 pub mod everyday;
 pub mod explorer;
 pub mod git;

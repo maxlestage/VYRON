@@ -153,7 +153,7 @@ pub(crate) fn clean(answer: &str, before: &str, after: &str) -> String {
 impl Workbench {
     /// Turns the suggestions as you type on or off.
     pub(crate) fn toggle_inline(&mut self) {
-        let on = !self.settings.ai.inline;
+        let on = !self.config.settings.ai.inline;
         self.change_settings(|s| s.ai.inline = on);
         if !on {
             self.ai.inline = None;
@@ -423,7 +423,7 @@ pub(crate) fn after_editor(wb: &mut Workbench, ui: &Ui, index: usize, out: &crat
         wb.ai.inline = None;
     }
     if wb.ai.inline.is_none()
-        && wb.settings.ai.inline
+        && wb.config.settings.ai.inline
         && out.changed
         && out.focused
         && wb.ai.edit.is_none()

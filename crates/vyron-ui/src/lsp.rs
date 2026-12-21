@@ -610,7 +610,7 @@ impl Workbench {
             .restarts
             .retain(|t| now.duration_since(*t) < RESTARTS_WITHIN);
         let shown = if why.is_empty() { "—" } else { why.as_str() };
-        let t = self.settings.locale().strings();
+        let t = self.config.settings.locale().strings();
         if server.restarts.len() >= RESTARTS {
             let text = fill(t.lsp_stopped_given_up, &[&name, &shown, &RESTARTS]);
             server.state = ServerState::Failed(why);
@@ -1530,7 +1530,7 @@ impl Workbench {
     /// caret (two letters typed at least, one when asked); whether there
     /// were some.
     fn words_complete(&mut self, asked: bool) -> bool {
-        if !self.settings.editor.word_suggestions {
+        if !self.config.settings.editor.word_suggestions {
             return false;
         }
         let Some(index) = self.active else {

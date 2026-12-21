@@ -19,7 +19,7 @@ impl Workbench {
     /// shrinks, one point for each frame a wheel turns (some systems send
     /// a notch twice), or for each stretch a trackpad scrolls.
     pub(crate) fn editor_wheel_zoom(&mut self, ui: &Ui, area: Rect) {
-        if !self.settings.editor.mouse_wheel_zoom {
+        if !self.config.settings.editor.mouse_wheel_zoom {
             return;
         }
         let (lines, points, over) = ui.input(|i| {
@@ -68,7 +68,7 @@ impl Workbench {
         let first = vyron_settings::Settings::default()
             .appearance
             .editor_font_size;
-        let now = self.settings.appearance.editor_font_size;
+        let now = self.config.settings.appearance.editor_font_size;
         let size = if step == 0.0 {
             first
         } else {

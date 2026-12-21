@@ -119,7 +119,7 @@ impl Host for Workbench {
     fn history_dir(&self) -> Option<PathBuf> {
         self.paths
             .as_ref()
-            .filter(|_| self.settings.files.local_history)
+            .filter(|_| self.config.settings.files.local_history)
             .map(|p| p.history.clone())
     }
 
@@ -137,7 +137,7 @@ impl Host for Workbench {
     }
 
     fn excluded(&self) -> Vec<String> {
-        self.settings.files.exclude.clone()
+        self.config.settings.files.exclude.clone()
     }
 
     fn exclude(&self) -> Arc<Exclude> {

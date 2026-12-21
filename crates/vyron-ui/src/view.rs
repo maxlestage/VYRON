@@ -114,7 +114,7 @@ const COMMON: [&str; 10] = [
 
 /// Opens the settings at those of the assistant.
 pub(crate) fn open_assistant_settings(wb: &mut Workbench) {
-    wb.preferences = Some(Preferences::new(&wb.user).on(Category::Assistant));
+    wb.config.preferences = Some(Preferences::new(&wb.config.user).on(Category::Assistant));
 }
 
 /// The state of the settings window while it is open.
@@ -204,7 +204,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
         status_bar(wb, ui, t, &colors);
         activity_bar(wb, ui, t, &colors);
         // The panels slide in and out; dragging one closed hides it.
-        let layout = wb.settings.layout.clone();
+        let layout = wb.config.settings.layout.clone();
         let mut open = layout.left_sidebar;
         left_sidebar(wb, ui, t, &colors, &mut open);
         if open != layout.left_sidebar {
@@ -282,11 +282,11 @@ fn border_line(ui: &Ui, from: egui::Pos2, to: egui::Pos2, colors: &Palette) {
 
 /// A menu item for a command.
 fn item(ui: &mut Ui, wb: &mut Workbench, t: &Strings, command: CommandId) {
-    if command.is_security() && !wb.settings.layout.security_tools {
+    if command.is_security() && !wb.config.settings.layout.security_tools {
         return;
     }
     let mut button = Button::new(t.command(command));
-    if let Some(label) = wb.keymap.label(command) {
+    if let Some(label) = wb.config.keymap.label(command) {
         button = button.shortcut_text(label.to_owned());
     }
     if ui.add(button).clicked() {
@@ -903,7 +903,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                         strong(12.5),
                         mix(colors.text_muted, colors.text, 0.45),
                     );
-                    if let Some(label) = wb.keymap.label(CommandId::CommandPalette)
+                    if let Some(label) = wb.config.keymap.label(CommandId::CommandPalette)
                         && width >= 300.0
                     {
                         let mut child = ui.new_child(
@@ -923,7 +923,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
 
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.spacing_mut().item_spacing.x = 2.0;
-                    let layout = &wb.settings.layout;
+                    let layout = &wb.config.settings.layout;
                     for (command, icon, on) in [
                         (CommandId::ToggleFocus, icons::SCREEN_FULL, false),
                         (
@@ -942,7 +942,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                             layout.left_sidebar,
                         ),
                     ] {
-                        let label = match wb.keymap.label(command) {
+                        let label = match wb.config.keymap.label(command) {
                             Some(keys) => format!("{}  ({keys})", t.command(command)),
                             None => t.command(command).to_owned(),
                         };
@@ -1107,7 +1107,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     None => {}
                 }
                 let (errors, warnings) = wb.lsp.counts();
-                let warnings = warnings + wb.problems.len();
+                let warnings = warnings + wb.config.problems.len();
                 let color = if errors > 0 {
                     colors.error
                 } else if warnings > 0 {
@@ -1141,7 +1141,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 }
                 crate::lsp::status_item(wb, ui, t, colors);
                 crate::live::status_item(wb, ui, t, colors);
-                if wb.settings.layout.frame_times
+                if wb.config.settings.layout.frame_times
                     && let Some(s) = wb.frames.last
                 {
                     let ms = |v: f32| crate::ai::decimal(f64::from(v), 1, t);
@@ -1160,6 +1160,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         .on_hover_text(fill(
                             t.macro_recording,
                             &[&wb
+                                .config
                                 .keymap
                                 .label(CommandId::ToggleMacroRecording)
                                 .unwrap_or_default()],
@@ -1201,7 +1202,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         if room(ui) > 60.0 {
                             ui.label(small(t.ready.to_owned(), colors.text_muted));
                         }
-                        if let Some(keys) = wb.keymap.label(CommandId::ShowGuide)
+                        if let Some(keys) = wb.config.keymap.label(CommandId::ShowGuide)
                             && room(ui) > 90.0
                         {
                             let hint = fill(t.guide_help_hint, &[&keys]);
@@ -1224,7 +1225,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     ui.spacing_mut().item_spacing.x = 16.0;
                     let small = |s: String| RichText::new(s).size(11.5).color(colors.text_muted);
                     // The time of work, and the rest for the eyes.
-                    let comfort = &wb.settings.comfort;
+                    let comfort = &wb.config.settings.comfort;
                     let minutes = wb.comfort.minutes(wb.now);
                     let every = comfort.break_every;
                     ui.horizontal(|ui| {
@@ -1255,7 +1256,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     });
                     // The model that helps, and the language: one click to
                     // change either.
-                    let entry = vyron_ai::find(&wb.settings.ai.provider);
+                    let entry = vyron_ai::find(&wb.config.settings.ai.provider);
                     let r = ui
                         .add(
                             Button::new(small(format!(
@@ -1269,7 +1270,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     if r.clicked() {
                         open_ai_settings = true;
                     }
-                    let current = wb.settings.locale();
+                    let current = wb.config.settings.locale();
                     ui.menu_button(
                         small(format!(
                             "{}  {}",
@@ -1400,7 +1401,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
         wb.run(CommandId::ToggleReadOnly);
     }
     if open_editor_settings {
-        wb.preferences = Some(Preferences::new(&wb.user).on(Category::Editor));
+        wb.config.preferences = Some(Preferences::new(&wb.config.user).on(Category::Editor));
     }
     if let Some(mode) = open_mode {
         wb.open_palette(mode);
@@ -1457,13 +1458,13 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                 r.on_hover_text(name)
             };
             for (view, icon, name) in views {
-                let selected = wb.left == view && wb.settings.layout.left_sidebar;
+                let selected = wb.left == view && wb.config.settings.layout.left_sidebar;
                 if activity(ui, icon, name, selected).clicked() {
                     if selected {
                         wb.queue.push(CommandId::ToggleLeftSidebar);
                     } else {
                         wb.left = view;
-                        if !wb.settings.layout.left_sidebar {
+                        if !wb.config.settings.layout.left_sidebar {
                             wb.queue.push(CommandId::ToggleLeftSidebar);
                         }
                     }
@@ -1471,7 +1472,7 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
             }
             ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
                 ui.add_space(4.0);
-                let open = wb.preferences.is_some();
+                let open = wb.config.preferences.is_some();
                 if activity(ui, icons::SETTINGS, t.settings_title, open).clicked() {
                     wb.queue.push(CommandId::OpenSettings);
                 }
@@ -1783,8 +1784,8 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 active: active.as_deref(),
                 picked: wb.compare.picked.as_deref(),
                 clip: wb.explorer.file_clip.as_ref(),
-                expand: wb.settings.explorer.file_nesting.expand,
-                compact: wb.settings.explorer.compact_folders,
+                expand: wb.config.settings.explorer.file_nesting.expand,
+                compact: wb.config.settings.explorer.compact_folders,
                 t,
                 colors,
             };
@@ -2772,7 +2773,7 @@ fn bottom_panel(
         .show_collapsible(ui, open, |ui| {
             ui.horizontal(|ui| {
                 let (e, w) = wb.lsp.counts();
-                let problems = format!("{} ({})", t.problems, wb.problems.len() + e + w);
+                let problems = format!("{} ({})", t.problems, wb.config.problems.len() + e + w);
                 tab_strip(
                     ui,
                     &mut wb.bottom,
@@ -2847,7 +2848,7 @@ fn bottom_panel(
 
 /// The options of the editor, from the settings.
 fn editor_options(wb: &Workbench) -> editor::Options {
-    let settings = &wb.settings;
+    let settings = &wb.config.settings;
     editor::Options {
         strings: Some(wb.strings()),
         font_size: settings.appearance.editor_font_size,
@@ -2938,7 +2939,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         rect
     };
     let mut left = ui.new_child(egui::UiBuilder::new().max_rect(editor_rect));
-    let blame = wb.settings.editor.inline_blame;
+    let blame = wb.config.settings.editor.inline_blame;
     let doc = &mut wb.docs[index];
     crate::git::update_hunks(doc);
     crate::git::update_blame(doc, blame, t);
@@ -3931,7 +3932,7 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         let t = wb.strings();
         let open = wb.preview.open;
         let name = t.command(CommandId::MarkdownPreview);
-        let label = match wb.keymap.label(CommandId::MarkdownPreview) {
+        let label = match wb.config.keymap.label(CommandId::MarkdownPreview) {
             Some(keys) => format!("{name}  ({keys})"),
             None => name.to_owned(),
         };
@@ -4003,7 +4004,7 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                         .color(colors.text_muted),
                 );
                 ui.add_space(6.0);
-                let keys = wb.keymap.label(CommandId::ShowGuide).unwrap_or("F1");
+                let keys = wb.config.keymap.label(CommandId::ShowGuide).unwrap_or("F1");
                 let guide = ui.add(
                     Button::new(
                         RichText::new(format!(
@@ -4066,8 +4067,8 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
 /// The language of the interface and the model that helps everywhere, at
 /// first sight: one click to change either.
 fn language_and_ai(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let current = wb.settings.locale();
-    let entry = vyron_ai::find(&wb.settings.ai.provider);
+    let current = wb.config.settings.locale();
+    let entry = vyron_ai::find(&wb.config.settings.ai.provider);
     let mut ai = fill(t.wl_ai, &[&crate::ai::provider_name(entry, t)]);
     if entry.free {
         ai = format!("{ai} · {}", t.ai_free);
@@ -4168,7 +4169,7 @@ fn start_tiles(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                     strong(13.5),
                     colors.text,
                 );
-                if let Some(keys) = wb.keymap.label(command) {
+                if let Some(keys) = wb.config.keymap.label(command) {
                     painter.text(
                         rect.right_top() + vec2(-14.0, 22.0),
                         Align2::RIGHT_CENTER,
@@ -4272,7 +4273,7 @@ fn closed_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui.horizontal(|ui| {
             let all = CommandId::ReopenAllClosedTabs;
             let mut button = ui.button(format!("{}  {}", icons::HISTORY, t.command(all)));
-            if let Some(keys) = wb.keymap.label(all) {
+            if let Some(keys) = wb.config.keymap.label(all) {
                 button = button.on_hover_text(keys);
             }
             if button.clicked() {
@@ -4312,8 +4313,9 @@ fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         });
         ui.data_mut(|d| d.insert_temp(id, filter));
         ui.add_space(8.0);
-        let current = wb.settings.appearance.theme.clone();
+        let current = wb.config.settings.appearance.theme.clone();
         let themes: Vec<_> = wb
+            .config
             .themes
             .all()
             .iter()
@@ -4457,7 +4459,12 @@ fn tips(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) 
         ui.horizontal(|ui| {
             if ui
                 .button(format!("{}  {}", icons::BOOK, t.guide_open))
-                .on_hover_text(wb.keymap.label(CommandId::ShowGuide).unwrap_or_default())
+                .on_hover_text(
+                    wb.config
+                        .keymap
+                        .label(CommandId::ShowGuide)
+                        .unwrap_or_default(),
+                )
                 .clicked()
             {
                 wb.queue.push(CommandId::ShowGuide);
@@ -4496,7 +4503,7 @@ fn focus_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
             );
             let exit = Rect::from_min_size(full.right_top() + vec2(-44.0, 6.0), vec2(30.0, 30.0));
             let mut exit_ui = ui.new_child(egui::UiBuilder::new().max_rect(exit));
-            let label = match wb.keymap.label(CommandId::ToggleFocus) {
+            let label = match wb.config.keymap.label(CommandId::ToggleFocus) {
                 Some(keys) => format!("{}  ({keys})", t.focus_exit),
                 None => t.focus_exit.to_owned(),
             };
@@ -4741,14 +4748,14 @@ fn palette_items(
         Mode::Commands => {
             // The commands of VYRON and those of the extensions, together,
             // the latter found by the name of their extension too.
-            let added = wb.extensions.commands(wb.settings.locale());
+            let added = wb.extensions.commands(wb.config.settings.locale());
             let mut all: Vec<(
                 String,
                 Option<&crate::extensions::ExtCommand>,
                 Option<CommandId>,
             )> = CommandId::ALL
                 .iter()
-                .filter(|c| wb.settings.layout.security_tools || !c.is_security())
+                .filter(|c| wb.config.settings.layout.security_tools || !c.is_security())
                 .map(|c| (t.command(*c).to_owned(), None, Some(*c)))
                 .collect();
             // Nothing typed: the commands chosen lately come first.
@@ -4786,7 +4793,7 @@ fn palette_items(
                         } else {
                             String::new()
                         },
-                        keys: wb.keymap.label(c).map(str::to_owned),
+                        keys: wb.config.keymap.label(c).map(str::to_owned),
                         choice: Choice::Command(c),
                     }),
                 })
@@ -5726,18 +5733,24 @@ impl Rows<'_> {
 }
 
 fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    let Some(mut prefs) = wb.preferences.take() else {
+    let Some(mut prefs) = wb.config.preferences.take() else {
         return;
     };
-    if prefs.base != wb.user {
+    if prefs.base != wb.config.user {
         let (category, search) = (prefs.category, prefs.search.clone());
-        prefs = Preferences::new(&wb.user);
+        prefs = Preferences::new(&wb.config.user);
         prefs.category = category;
         prefs.search = search;
     }
     let mut open = true;
     let mut open_file = false;
-    let themes: Vec<String> = wb.themes.all().iter().map(|t| t.name.clone()).collect();
+    let themes: Vec<String> = wb
+        .config
+        .themes
+        .all()
+        .iter()
+        .map(|t| t.name.clone())
+        .collect();
     let has_paths = wb.paths.is_some();
     let nvim_found = wb.nvim_program().map(|p| p.display().to_string());
     wb.key_entry_before(&prefs.draft.ai);
@@ -5918,14 +5931,14 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     if prefs.draft != prefs.base {
         let draft = prefs.draft.clone();
         wb.change_settings(|s| *s = draft);
-        prefs.base = wb.user.clone();
-        prefs.draft.clone_from(&wb.user);
+        prefs.base = wb.config.user.clone();
+        prefs.draft.clone_from(&wb.config.user);
     }
     if open_file {
         wb.queue.push(CommandId::OpenSettingsFile);
     }
     if open {
-        wb.preferences = Some(prefs);
+        wb.config.preferences = Some(prefs);
     }
 }
 

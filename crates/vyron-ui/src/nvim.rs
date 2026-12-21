@@ -69,15 +69,15 @@ impl Workbench {
                 .unwrap_or_default();
             self.nvim_find();
         }
-        self.nvim.font_size = self.settings.appearance.editor_font_size;
-        self.nvim.pending = self.settings.neovim.enabled;
+        self.nvim.font_size = self.config.settings.appearance.editor_font_size;
+        self.nvim.pending = self.config.settings.neovim.enabled;
     }
 
     /// Looks for `nvim` again, with the settings in effect.
     pub(crate) fn nvim_find(&mut self) {
         if self.paths.is_some() {
             self.nvim.found =
-                vyron_nvim::find_program(&self.settings.neovim.path, &self.nvim.neovide);
+                vyron_nvim::find_program(&self.config.settings.neovim.path, &self.nvim.neovide);
         }
     }
 
@@ -107,7 +107,7 @@ impl Workbench {
     fn start_nvim(&mut self) {
         self.nvim.pending = false;
         let t = self.strings();
-        let neovim = self.settings.neovim.clone();
+        let neovim = self.config.settings.neovim.clone();
         let server = Some(neovim.server.trim().to_owned()).filter(|s| !s.is_empty());
         let wsl = cfg!(windows) && (neovim.wsl || self.nvim.neovide.wsl);
         let program = if server.is_some() {
@@ -295,13 +295,19 @@ impl Workbench {
         let wanted = self.nvim.view.as_ref().map(|view| {
             let (families, size) = view.font(
                 &self.nvim.neovide,
-                self.settings.appearance.editor_font_size,
+                self.config.settings.appearance.editor_font_size,
             );
             self.nvim.font_size = size.clamp(4.0, 96.0);
             families
         });
-        let editor = self.settings.appearance.editor_font.trim().to_owned();
-        let editor_changed = self.editor_font.as_deref() != Some(editor.as_str());
+        let editor = self
+            .config
+            .settings
+            .appearance
+            .editor_font
+            .trim()
+            .to_owned();
+        let editor_changed = self.config.editor_font.as_deref() != Some(editor.as_str());
         if force || editor_changed || (wanted.is_some() && wanted != self.nvim.fonts) {
             let loaded = wanted
                 .as_deref()
@@ -328,7 +334,7 @@ impl Workbench {
             }
             ctx.set_fonts(crate::look::fonts_with(loaded, editor_font));
             self.nvim.fonts = wanted;
-            self.editor_font = Some(editor);
+            self.config.editor_font = Some(editor);
         }
     }
 

@@ -13,7 +13,7 @@ impl Workbench {
     /// Keeps the spell checker in step with the settings: its languages,
     /// read in the background, and one's own words.
     pub(crate) fn spell_sync(&mut self) {
-        let langs = languages(&self.settings);
+        let langs = languages(&self.config.settings);
         if self.spell_langs == langs {
             return;
         }
@@ -55,7 +55,7 @@ impl Workbench {
 
     /// Turns the spell checker on or off.
     pub(crate) fn toggle_spell_check(&mut self) {
-        let on = !self.settings.editor.spell_check;
+        let on = !self.config.settings.editor.spell_check;
         self.change_settings(|s| s.editor.spell_check = on);
         let t = self.strings();
         self.say(
@@ -71,7 +71,7 @@ impl Workbench {
         if !(typed.is_whitespace() || ".,;:!?)»”".contains(typed)) {
             return;
         }
-        if !self.settings.editor.spell_check || !self.settings.editor.autocorrect {
+        if !self.config.settings.editor.spell_check || !self.config.settings.editor.autocorrect {
             return;
         }
         let Some(doc) = self.docs.get_mut(index) else {

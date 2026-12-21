@@ -59,10 +59,10 @@ impl Workbench {
         );
         state.last_active = active;
         state.focused = focused;
-        match self.settings.files.auto_save {
+        match self.config.settings.files.auto_save {
             AutoSave::Off => {}
             AutoSave::AfterDelay => {
-                let delay = self.settings.files.auto_save_delay_ms as f64 / 1000.0;
+                let delay = self.config.settings.files.auto_save_delay_ms as f64 / 1000.0;
                 let mut wait: Option<f64> = None;
                 for i in 0..self.docs.len() {
                     if !self.can_auto_save(i) {
@@ -99,7 +99,7 @@ impl Workbench {
 
     /// Turns auto save on (after a delay) or off, and says so.
     pub(crate) fn toggle_auto_save(&mut self) {
-        let on = self.settings.files.auto_save == AutoSave::Off;
+        let on = self.config.settings.files.auto_save == AutoSave::Off;
         self.change_settings(|s| {
             s.files.auto_save = if on {
                 AutoSave::AfterDelay
@@ -109,7 +109,7 @@ impl Workbench {
         });
         let t = self.strings();
         let text = if on {
-            let ms = self.settings.files.auto_save_delay_ms;
+            let ms = self.config.settings.files.auto_save_delay_ms;
             let delay = if ms.is_multiple_of(1000) {
                 format!("{} s", ms / 1000)
             } else {

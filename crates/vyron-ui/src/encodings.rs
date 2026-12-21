@@ -49,7 +49,7 @@ impl Workbench {
                 // Worked out once, not at each frame of the palette.
                 self.encoding_guess = self.active.and_then(|i| {
                     let path = self.docs[i].path.as_deref()?;
-                    let limit = self.settings.files.large_file_mb * 1024 * 1024;
+                    let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
                     let bytes = vyron_filesystem::read_bytes(path, limit).ok()?;
                     Some(vyron_filesystem::text::guess(&bytes))
                 });
@@ -82,7 +82,7 @@ impl Workbench {
             self.say(Level::Warn, fill(t.enc_dirty, &[&name]));
             return;
         }
-        let limit = self.settings.files.large_file_mb * 1024 * 1024;
+        let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
         match vyron_filesystem::read_text_as(&path, limit, encoding) {
             Ok(decoded) => {
                 let d = &mut self.docs[i];

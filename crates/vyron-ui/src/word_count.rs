@@ -115,7 +115,7 @@ impl Workbench {
     /// counted; and what its selection holds, when something is selected.
     /// The document is counted again only once changed.
     pub(crate) fn word_stats(&mut self) -> Option<(Stats, Option<Stats>)> {
-        if !self.settings.editor.word_count {
+        if !self.config.settings.editor.word_count {
             return None;
         }
         let doc = self.active_document()?;

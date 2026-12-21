@@ -96,7 +96,7 @@ impl Workbench {
             }
         }
         let sources = self.fact_sources(&root);
-        let exclude = vyron_filesystem::Exclude::new(&self.settings.files.exclude);
+        let exclude = vyron_filesystem::Exclude::new(&self.config.settings.files.exclude);
         let left = facts.len();
         let done = vyron_panel::task::Task::spawn("vyron-ai-facts", &self.repaint, move |w| {
             for (i, fact) in facts {

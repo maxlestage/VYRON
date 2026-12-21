@@ -22,7 +22,7 @@ impl Workbench {
     /// Shows the extensions in the left sidebar.
     pub(crate) fn show_extensions(&mut self) {
         self.left = LeftView::Extensions;
-        if !self.settings.layout.left_sidebar {
+        if !self.config.settings.layout.left_sidebar {
             self.change_settings(|s| s.layout.left_sidebar = true);
         }
     }
@@ -175,7 +175,7 @@ impl Workbench {
             return;
         };
         let m = &package.manifest;
-        let name = m.name_in(code(self.settings.locale()));
+        let name = m.name_in(code(self.config.settings.locale()));
         match library.install(package) {
             Ok(Change::Updated(from)) => {
                 let text = fill(
@@ -200,7 +200,11 @@ impl Workbench {
         };
         let name = library
             .get(id)
-            .map(|e| e.manifest.name_in(code(self.settings.locale())).to_owned())
+            .map(|e| {
+                e.manifest
+                    .name_in(code(self.config.settings.locale()))
+                    .to_owned()
+            })
             .unwrap_or_default();
         match library.uninstall(id) {
             Ok(()) => self.say(Level::Info, fill(t.ext_done_removed, &[&name])),
@@ -241,7 +245,7 @@ impl Workbench {
         let runner = installed.runner(&library.sandbox);
         let name = installed
             .manifest
-            .name_in(code(self.settings.locale()))
+            .name_in(code(self.config.settings.locale()))
             .to_owned();
         let writes = installed.manifest.may(Permission::EditorWrite);
         let project = self
@@ -251,7 +255,7 @@ impl Workbench {
             .map(|tree| tree.root().to_path_buf());
         let mut request = Request {
             command: command.to_owned(),
-            locale: code(self.settings.locale()).into(),
+            locale: code(self.config.settings.locale()).into(),
             ..Request::default()
         };
         let mut target = None;
@@ -376,7 +380,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             }
         });
     });
-    let locale = code(wb.settings.locale());
+    let locale = code(wb.config.settings.locale());
     if wb.extensions.library.is_none() {
         ui.label(RichText::new(t.ext_no_place).color(colors.text_muted));
         return;
@@ -666,7 +670,7 @@ pub(crate) fn windows(
         return;
     };
     let m = &package.manifest;
-    let locale = code(wb.settings.locale());
+    let locale = code(wb.config.settings.locale());
     let mut answer = None;
     let modal = egui::Modal::new(Id::unique("vyron-extension-ask")).show(ctx, |ui| {
         ui.set_max_width(420.0);

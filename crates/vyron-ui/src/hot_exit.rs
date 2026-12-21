@@ -156,7 +156,7 @@ impl Workbench {
     /// False when it is turned off or could not be done: then the user is
     /// asked, as before.
     pub(crate) fn keep_unsaved(&mut self) -> bool {
-        if !self.settings.files.hot_exit {
+        if !self.config.settings.files.hot_exit {
             return false;
         }
         let Some(state) = self.paths.as_ref().map(|p| p.state.clone()) else {
@@ -205,7 +205,7 @@ impl Workbench {
                 ),
             }
         }
-        if !self.settings.files.hot_exit {
+        if !self.config.settings.files.hot_exit {
             return;
         }
         let Some(state) = self.paths.as_ref().map(|p| p.state.clone()) else {

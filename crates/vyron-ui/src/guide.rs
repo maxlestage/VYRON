@@ -619,7 +619,7 @@ fn row(
             *run = Some(command);
         }
         ui.add_space(6.0);
-        match wb.keymap.label(command) {
+        match wb.config.keymap.label(command) {
             Some(keys) => {
                 Frame::new()
                     .fill(mix(colors.surface_alt, colors.background, 0.4))
@@ -748,10 +748,17 @@ fn content(
         let mut found: Vec<CommandId> = CommandId::ALL
             .iter()
             .copied()
-            .filter(|&c| matches(&state.query, t.command(c), c.id(), wb.keymap.label(c)))
+            .filter(|&c| {
+                matches(
+                    &state.query,
+                    t.command(c),
+                    c.id(),
+                    wb.config.keymap.label(c),
+                )
+            })
             .collect();
         // What starts with the words comes first.
-        found.sort_by_key(|&c| rank(&state.query, t.command(c), wb.keymap.label(c)));
+        found.sort_by_key(|&c| rank(&state.query, t.command(c), wb.config.keymap.label(c)));
         ScrollArea::vertical()
             .id_salt("vyron-guide-all")
             .auto_shrink(false)

@@ -36,7 +36,7 @@ impl Workbench {
     /// none.
     pub(crate) fn show_terminal(&mut self) {
         self.bottom = BottomView::Terminal;
-        if !self.settings.layout.bottom_panel {
+        if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
         if self.running.terminal.tabs.is_empty() {
@@ -54,7 +54,7 @@ impl Workbench {
     /// The shell of new terminals, from the preferences; the system's when
     /// none is set.
     pub(crate) fn default_shell(&self) -> Option<Shell> {
-        let program = self.settings.terminal.shell.trim();
+        let program = self.config.settings.terminal.shell.trim();
         if program.is_empty() {
             return None;
         }
@@ -64,7 +64,7 @@ impl Workbench {
         Some(Shell {
             name: known.map_or_else(|| shells::program_name(program), |s| s.name.clone()),
             program: program.to_owned(),
-            args: self.settings.terminal.args.clone(),
+            args: self.config.settings.terminal.args.clone(),
         })
     }
 
@@ -164,7 +164,7 @@ impl Workbench {
         self.running.terminal.active = self.running.terminal.tabs.len() - 1;
         self.running.terminal.closed = false;
         self.bottom = BottomView::Terminal;
-        if !self.settings.layout.bottom_panel {
+        if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
         self.running.terminal.focus = true;
@@ -190,7 +190,7 @@ impl Workbench {
         }
         t.closed = false;
         self.bottom = BottomView::Terminal;
-        if !self.settings.layout.bottom_panel {
+        if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
         self.running.terminal.focus = true;
@@ -292,7 +292,7 @@ impl Workbench {
     /// `Ctrl+\``: to the terminal, or back to the code when it already
     /// has the keyboard.
     pub(crate) fn terminal_toggle(&mut self) {
-        let shown = self.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
+        let shown = self.config.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
         if shown && self.running.terminal.focused {
             self.change_settings(|s| s.layout.bottom_panel = false);
             self.focus_editor = self.active.is_some();
@@ -389,7 +389,7 @@ impl Workbench {
     /// copied, asked about, or left.
     fn terminal_copy_asked(&mut self, ctx: &egui::Context, terminal: String, text: String) {
         use vyron_settings::ClipboardWrite;
-        match self.settings.terminal.clipboard_write {
+        match self.config.settings.terminal.clipboard_write {
             ClipboardWrite::Always => self.terminal_copy(ctx, text),
             ClipboardWrite::Ask => {
                 self.running.terminal.clipboard_ask = Some((terminal, text));
@@ -483,7 +483,7 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     }
     if !wb.running.terminal.tabs.is_empty() {
         let open = wb.running.terminal.find.is_some();
-        let tip = match wb.keymap.label(vyron_core::CommandId::Find) {
+        let tip = match wb.config.keymap.label(vyron_core::CommandId::Find) {
             Some(keys) => format!("{} ({keys})", t.term_find),
             None => t.term_find.to_owned(),
         };
@@ -497,7 +497,7 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         }
         let split = wb.running.terminal.split.is_some();
         let tip = t.command(vyron_core::CommandId::SplitTerminal);
-        let tip = match wb.keymap.label(vyron_core::CommandId::SplitTerminal) {
+        let tip = match wb.config.keymap.label(vyron_core::CommandId::SplitTerminal) {
             Some(keys) => format!("{tip} ({keys})"),
             None => tip.to_owned(),
         };
@@ -664,7 +664,7 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
 fn shell_menu(wb: &mut Workbench, button: &egui::Response, t: &Strings) {
     egui::Popup::menu(button).show(|ui| {
         ui.set_min_width(200.0);
-        let default = wb.settings.terminal.shell.trim().to_owned();
+        let default = wb.config.settings.terminal.shell.trim().to_owned();
         let shells = installed_shells();
         for shell in shells {
             if ui.button(&shell.name).clicked() {
@@ -779,7 +779,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
         help_card(wb, ui, t, colors);
     }
     clipboard_ask(wb, ui, t, colors);
-    let size = wb.settings.appearance.editor_font_size;
+    let size = wb.config.settings.appearance.editor_font_size;
     let font = FontId::monospace(size);
     let italic = FontId::new(size, FontFamily::Name(MONO_ITALIC_FAMILY.into()));
     let (row_h, cell_w) = ui.fonts_mut(|f| (f.row_height(&font).ceil(), f.glyph_width(&font, '0')));

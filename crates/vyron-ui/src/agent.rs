@@ -91,9 +91,9 @@ impl Workbench {
         let task_root = root.clone();
         let language = t.agent_language.to_owned();
         let budget = self.context_limit();
-        let exclude = self.settings.files.exclude.clone();
+        let exclude = self.config.settings.files.exclude.clone();
         // Search by meaning, with the model of embeddings chosen.
-        let embeddings = self.settings.ai.embeddings.trim();
+        let embeddings = self.config.settings.ai.embeddings.trim();
         let semantic = (!embeddings.is_empty() && provider.entry.kind != vyron_ai::Kind::Anthropic)
             .then(|| {
                 let mut model = provider.clone();
@@ -105,7 +105,7 @@ impl Workbench {
                 vyron_agent::semantic::Semantic::new(model, file)
             });
         let sources = self.fact_sources(&task_root);
-        let review = self.settings.ai.agent_review;
+        let review = self.config.settings.ai.agent_review;
         let memory = (!self.understand.memory.memory.entries.is_empty())
             .then(|| self.understand.memory.memory.clone());
         let no_model = fill(

@@ -208,22 +208,15 @@ pub struct Workbench {
     pub(crate) paths: Option<Paths>,
     pub(crate) dialogs: Box<dyn Dialogs>,
     pub(crate) log: LogBuffer,
-    /// The user's own settings (defaults and their file), edited by the preferences.
-    pub(crate) user: Settings,
-    /// Whether the user's file could be read: if not, it is never overwritten.
-    pub(crate) user_ok: bool,
-    /// The settings in effect: the user's, then the project's.
-    pub(crate) settings: Settings,
-    pub(crate) problems: Vec<String>,
-    pub(crate) themes: ThemeSet,
+    /// The settings: the user's and the ones in effect, the themes, the keys,
+    /// the preferences window, the fonts in use.
+    pub(crate) config: crate::domains::config::Config,
     pub(crate) state: State,
     /// Whether a folder must be trusted before git and its language
     /// servers run.
     pub(crate) trust_folders: bool,
     /// The folder open is not trusted: nothing it holds runs.
     pub(crate) restricted: bool,
-    pub(crate) keymap: Keymap,
-    keymap_mac: Option<bool>,
     worker: Worker,
     pub(crate) repaint: Arc<OnceLock<egui::Context>>,
     /// The explorer: the tree of the folder, what it hides and nests, the
@@ -246,8 +239,6 @@ pub struct Workbench {
     /// The AI: the assistant, its changes and suggestions in the editor, the
     /// AI tools, their commands and windows.
     pub ai: crate::domains::ai::Ai,
-    /// The keys of the providers of the assistant.
-    pub(crate) keys: vyron_settings::Keys,
     pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
     /// The last copies made in VYRON, in memory only.
@@ -303,7 +294,6 @@ pub struct Workbench {
     pub(crate) open_url: Option<String>,
     /// The files of the session being opened again.
     pub(crate) restoring: Option<crate::session::Restoring>,
-    pub(crate) preferences: Option<crate::view::Preferences>,
     pub(crate) about: bool,
     pub(crate) confirm: Option<Confirm>,
     /// The tabs: closed, reopened, closed one after the other, `Ctrl+Tab`.
@@ -317,10 +307,6 @@ pub struct Workbench {
     close_sent: bool,
     pub(crate) message: Option<Message>,
     pub(crate) queue: Vec<CommandId>,
-    applied: Option<(String, f32)>,
-    fonts_set: bool,
-    /// The font of the editor in use, as the settings name it.
-    pub(crate) editor_font: Option<String>,
     title: String,
     pub(crate) focus_editor: bool,
     /// Whether the "Open Editors" part of the explorer is unfolded.
@@ -417,16 +403,10 @@ impl Workbench {
             paths: options.paths,
             dialogs: options.dialogs,
             log: options.log,
-            user: Settings::default(),
-            user_ok: true,
-            settings: Settings::default(),
-            problems: Vec::new(),
-            themes,
+            config: crate::domains::config::Config::new(themes, keys),
             state,
             trust_folders: options.trust_folders,
             restricted: false,
-            keymap: Keymap::default(),
-            keymap_mac: None,
             worker,
             repaint,
             explorer: Default::default(),
@@ -458,7 +438,6 @@ impl Workbench {
             studios: Default::default(),
             understand: Default::default(),
             everyday: Default::default(),
-            keys,
             bottom: BottomView::Output,
             palette: None,
             clipboard: crate::clipboard::History::default(),
@@ -469,7 +448,6 @@ impl Workbench {
             goto: None,
             open_url: None,
             restoring: None,
-            preferences: None,
             about: false,
             confirm: None,
             tabs: Default::default(),
@@ -480,9 +458,6 @@ impl Workbench {
             close_sent: false,
             message: None,
             queue: Vec::new(),
-            applied: None,
-            fonts_set: false,
-            editor_font: None,
             title: String::new(),
             focus_editor: false,
             split: None,
@@ -535,12 +510,12 @@ impl Workbench {
 
     /// The texts of the interface, in the language of the settings.
     pub fn strings(&self) -> &'static Strings {
-        self.settings.locale().strings()
+        self.config.settings.locale().strings()
     }
 
     /// The settings in effect.
     pub fn settings(&self) -> &Settings {
-        &self.settings
+        &self.config.settings
     }
 
     /// What VYRON remembers between two launches.
@@ -550,7 +525,7 @@ impl Workbench {
 
     /// The problems found in the settings and themes.
     pub fn problems(&self) -> &[String] {
-        &self.problems
+        &self.config.problems
     }
 
     /// The errors and warnings the language servers found, in every file.
@@ -687,7 +662,9 @@ impl Workbench {
 
     /// The theme in effect.
     pub fn theme(&self) -> &Theme {
-        self.themes.get_or_default(&self.settings.appearance.theme)
+        self.config
+            .themes
+            .get_or_default(&self.config.settings.appearance.theme)
     }
 
     /// The colors of the theme in effect.
@@ -708,27 +685,27 @@ impl Workbench {
         match &self.paths {
             Some(paths) => {
                 let user = Settings::load(paths, None);
-                self.user_ok = user.problems.is_empty();
-                self.user = user.settings;
+                self.config.user_ok = user.problems.is_empty();
+                self.config.user = user.settings;
                 let loaded = Settings::load(paths, project.as_deref());
                 problems.extend(loaded.problems);
-                self.settings = loaded.settings;
+                self.config.settings = loaded.settings;
             }
-            None => self.settings = self.user.clone(),
+            None => self.config.settings = self.config.user.clone(),
         }
-        let (settings, invalid) = self.settings.clone().validated();
+        let (settings, invalid) = self.config.settings.clone().validated();
         problems.extend(invalid);
-        self.settings = settings;
+        self.config.settings = settings;
         for p in &problems {
             tracing::warn!("{p}");
         }
-        self.problems = problems;
+        self.config.problems = problems;
         self.after_settings_change();
     }
 
     fn after_settings_change(&mut self) {
-        let exclude = Exclude::new(&self.settings.files.exclude);
-        let nest = &self.settings.explorer.file_nesting;
+        let exclude = Exclude::new(&self.config.settings.files.exclude);
+        let nest = &self.config.settings.explorer.file_nesting;
         let nesting = if nest.enabled {
             Nesting::new(&nest.patterns)
         } else {
@@ -744,16 +721,16 @@ impl Workbench {
         for i in 0..self.docs.len() {
             self.set_indent(i);
         }
-        self.keymap_mac = None;
+        self.config.keymap_mac = None;
         self.nvim_find();
     }
 
     /// Changes the user's settings, saves them, and applies them.
     pub fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
-        change(&mut self.user);
+        change(&mut self.config.user);
         if let Some(paths) = &self.paths {
-            if self.user_ok {
-                if let Err(e) = self.user.save(paths) {
+            if self.config.user_ok {
+                if let Err(e) = self.config.user.save(paths) {
                     let text = fill(self.strings().save_error, &[&paths.settings.display(), &e]);
                     self.say(Level::Error, text);
                 }
@@ -763,10 +740,10 @@ impl Workbench {
                 tracing::warn!("the settings file has a problem: the change is not saved");
             }
         }
-        if self.paths.is_some() && self.user_ok {
+        if self.paths.is_some() && self.config.user_ok {
             self.load_settings(Vec::new());
         } else {
-            self.settings = self.user.clone();
+            self.config.settings = self.config.user.clone();
             self.after_settings_change();
         }
     }
@@ -776,21 +753,21 @@ impl Workbench {
         let theme_problems = match &self.paths {
             Some(paths) => {
                 let (themes, problems) = ThemeSet::load(&paths.themes);
-                self.themes = themes;
+                self.config.themes = themes;
                 problems
             }
             None => Vec::new(),
         };
         self.load_settings(theme_problems);
-        let text = if self.problems.is_empty() {
+        let text = if self.config.problems.is_empty() {
             self.strings().settings_reloaded.to_owned()
         } else {
             fill(
                 self.strings().settings_problem,
-                &[&self.problems.join(" · ")],
+                &[&self.config.problems.join(" · ")],
             )
         };
-        let level = if self.problems.is_empty() {
+        let level = if self.config.problems.is_empty() {
             Level::Info
         } else {
             Level::Warn
@@ -912,7 +889,7 @@ impl Workbench {
     /// Opens or closes a folder of the explorer.
     pub fn toggle_folder(&mut self, dir: &Path) {
         if let Some(tree) = &mut self.explorer.tree {
-            let read = if self.settings.explorer.compact_folders {
+            let read = if self.config.settings.explorer.compact_folders {
                 tree.toggle_chain(dir)
             } else {
                 tree.toggle(dir).into_iter().collect()
@@ -939,8 +916,8 @@ impl Workbench {
 
     pub(crate) fn indent(&self) -> Indent {
         Indent {
-            tab_size: self.settings.editor.tab_size,
-            insert_spaces: self.settings.editor.insert_spaces,
+            tab_size: self.config.settings.editor.tab_size,
+            insert_spaces: self.config.settings.editor.insert_spaces,
         }
     }
 
@@ -956,7 +933,7 @@ impl Workbench {
                 tab_size: config.width(tabs).unwrap_or(settings.tab_size),
             };
         }
-        if !self.settings.editor.detect_indentation || doc.path.is_none() {
+        if !self.config.settings.editor.detect_indentation || doc.path.is_none() {
             return settings;
         }
         let rope = doc.buffer.rope();
@@ -981,7 +958,7 @@ impl Workbench {
     /// nothing without a file, or when the settings turn them off.
     pub(crate) fn editorconfig_of(&self, doc: &Document) -> vyron_filesystem::editorconfig::Props {
         match &doc.path {
-            Some(path) if self.settings.files.editorconfig => {
+            Some(path) if self.config.settings.files.editorconfig => {
                 vyron_filesystem::editorconfig::for_file(path)
             }
             _ => Default::default(),
@@ -1068,7 +1045,7 @@ impl Workbench {
             self.activate(i);
             return;
         }
-        if !self.settings.explorer.preview_tabs || path.is_dir() {
+        if !self.config.settings.explorer.preview_tabs || path.is_dir() {
             self.open_path(path);
             return;
         }
@@ -1146,7 +1123,7 @@ impl Workbench {
             return;
         }
         if self.opening.insert(path.clone()) {
-            let limit = self.settings.files.large_file_mb * 1024 * 1024;
+            let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
             self.worker.send(Request::Open { path, limit });
         }
     }
@@ -1181,10 +1158,10 @@ impl Workbench {
         if self.lsp.format_saves.contains_key(&id) {
             return true; // Already formatting, then saving.
         }
-        if self.settings.editor.format_on_save && self.json_format_before_save(index) {
+        if self.config.settings.editor.format_on_save && self.json_format_before_save(index) {
             return self.write(index, true);
         }
-        if self.settings.editor.format_on_save && self.lsp_format_before_save(index) {
+        if self.config.settings.editor.format_on_save && self.lsp_format_before_save(index) {
             return true;
         }
         self.write(index, true)
@@ -1214,7 +1191,7 @@ impl Workbench {
             return false;
         }
         let config = self.editorconfig_of(&self.docs[index]);
-        let files = &self.settings.files;
+        let files = &self.config.settings.files;
         let (trim, final_newline) = (
             tidy && config
                 .trim_trailing_whitespace
@@ -1226,7 +1203,7 @@ impl Workbench {
         let history = self
             .paths
             .as_ref()
-            .filter(|_| self.settings.files.local_history)
+            .filter(|_| self.config.settings.files.local_history)
             .map(|p| p.history.clone());
         // An older encoding that cannot write a character: nothing is lost
         // in silence.
@@ -1394,7 +1371,7 @@ impl Workbench {
     /// Past the limit of tabs, closes the tabs used the longest ago: never
     /// the one shown, the one aside, a pinned one or one with changes.
     pub(crate) fn keep_tab_limit(&mut self) {
-        let limit = self.settings.explorer.tab_limit;
+        let limit = self.config.settings.explorer.tab_limit;
         // While a session comes back, the limit waits for all its tabs.
         if limit == 0 || self.restoring.is_some() {
             return;
@@ -1787,7 +1764,7 @@ impl Workbench {
                         let mb = format!("{:.1}", size as f64 / 1_048_576.0);
                         let text = fill(
                             t.file_too_large,
-                            &[&name, &mb, &self.settings.files.large_file_mb],
+                            &[&name, &mb, &self.config.settings.files.large_file_mb],
                         );
                         self.say(Level::Warn, text);
                     }
@@ -1870,7 +1847,7 @@ impl Workbench {
     /// Runs a command.
     pub fn run(&mut self, command: CommandId) {
         tracing::debug!("command {command}");
-        if command.is_security() && !self.settings.layout.security_tools {
+        if command.is_security() && !self.config.settings.layout.security_tools {
             let t = self.strings();
             self.say(Level::Info, t.sl_disabled.to_owned());
             return;
@@ -1886,6 +1863,7 @@ impl Workbench {
             || self.run_explorer(command)
             || self.run_tabs(command)
             || self.run_guard(command)
+            || self.run_config(command)
             || self.run_everyday(command)
         {
             return;
@@ -2104,7 +2082,7 @@ impl Workbench {
                 }
             }
             CommandId::ToggleMacroRecording => {
-                let keys = |c| self.keymap.label(c).unwrap_or_default().to_owned();
+                let keys = |c| self.config.keymap.label(c).unwrap_or_default().to_owned();
                 if self.macros.is_recording() {
                     let n = self.macros.stop();
                     let text = fill(
@@ -2123,6 +2101,7 @@ impl Workbench {
                     self.focus_editor = true;
                 } else if !self.macros.is_recording() {
                     let keys = self
+                        .config
                         .keymap
                         .label(CommandId::ToggleMacroRecording)
                         .unwrap_or_default()
@@ -2178,7 +2157,7 @@ impl Workbench {
             }
             CommandId::ShowGit => {
                 crate::git::show_view(self);
-                if !self.settings.layout.left_sidebar {
+                if !self.config.settings.layout.left_sidebar {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }
             }
@@ -2268,7 +2247,7 @@ impl Workbench {
             }
             CommandId::ToggleReadOnly => self.toggle_read_only(),
             CommandId::ToggleWordWrap => {
-                let on = !self.settings.editor.word_wrap;
+                let on = !self.config.settings.editor.word_wrap;
                 self.change_settings(|s| s.editor.word_wrap = on);
             }
             CommandId::FindReferences => self.lsp_references(),
@@ -2301,6 +2280,16 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::ToggleTheme
+            | CommandId::ZoomIn
+            | CommandId::ZoomOut
+            | CommandId::ZoomReset
+            | CommandId::EditorZoomIn
+            | CommandId::EditorZoomOut
+            | CommandId::EditorZoomReset
+            | CommandId::OpenSettings
+            | CommandId::OpenSettingsFile
+            | CommandId::ReloadSettings => {}
             CommandId::ToggleAutoSave => {}
             CommandId::CloseTab
             | CommandId::CloseOtherTabs
@@ -2731,47 +2720,9 @@ impl Workbench {
                 self.change_settings(|s| s.layout.right_sidebar ^= true)
             }
             CommandId::ToggleBottomPanel => self.change_settings(|s| s.layout.bottom_panel ^= true),
-            CommandId::ToggleTheme => {
-                let dark = self.theme().kind == ThemeKind::Dark;
-                self.change_settings(|s| {
-                    s.appearance.theme = if dark {
-                        s.appearance.light_theme.clone()
-                    } else {
-                        s.appearance.dark_theme.clone()
-                    };
-                });
-            }
-            CommandId::ZoomIn => self.change_settings(|s| {
-                s.appearance.ui_scale = ((s.appearance.ui_scale + 0.1) * 10.0).round() / 10.0
-            }),
-            CommandId::ZoomOut => self.change_settings(|s| {
-                s.appearance.ui_scale =
-                    ((s.appearance.ui_scale - 0.1).max(0.5) * 10.0).round() / 10.0
-            }),
-            CommandId::ZoomReset => self.change_settings(|s| s.appearance.ui_scale = 1.0),
-            CommandId::EditorZoomIn => self.editor_zoom(1.0),
-            CommandId::EditorZoomOut => self.editor_zoom(-1.0),
-            CommandId::EditorZoomReset => self.editor_zoom(0.0),
-            CommandId::OpenSettings => {
-                if self.preferences.is_none() {
-                    self.preferences = Some(crate::view::Preferences::new(&self.user));
-                }
-            }
-            CommandId::OpenSettingsFile => {
-                if let Some(paths) = self.paths.clone() {
-                    if let Err(e) = Settings::create_if_missing(&paths) {
-                        let text =
-                            fill(self.strings().file_error, &[&paths.settings.display(), &e]);
-                        self.say(Level::Error, text);
-                    } else {
-                        self.open_path(paths.settings);
-                    }
-                }
-            }
-            CommandId::ReloadSettings => self.reload_settings(),
             CommandId::ShowOutline => {
                 self.right = RightView::Outline;
-                if !self.settings.layout.right_sidebar {
+                if !self.config.settings.layout.right_sidebar {
                     self.change_settings(|s| s.layout.right_sidebar = true);
                 }
             }
@@ -2814,7 +2765,7 @@ impl Workbench {
 
     /// Starts a break now.
     pub fn start_break(&mut self) {
-        let minutes = f64::from(self.settings.comfort.break_length.max(1));
+        let minutes = f64::from(self.config.settings.comfort.break_length.max(1));
         self.comfort.pause_until = Some(self.now + minutes * 60.0);
         self.comfort.ask = false;
         self.comfort.eye_until = None;
@@ -2873,7 +2824,7 @@ impl Workbench {
             }
             c.last_input = now;
         }
-        let settings = self.settings.comfort.clone();
+        let settings = self.config.settings.comfort.clone();
         let mut next = f64::INFINITY;
         if settings.break_every > 0 && !c.ask {
             let due =
@@ -2928,7 +2879,7 @@ impl Workbench {
         let Some(cpu) = self.frame_cpu.take() else {
             return;
         };
-        if !self.settings.layout.frame_times {
+        if !self.config.settings.layout.frame_times {
             self.frames = crate::frames::FrameTimes::default();
             return;
         }
@@ -3024,12 +2975,12 @@ impl Workbench {
     }
 
     fn apply_look(&mut self, ctx: &egui::Context) {
-        self.nvim_fonts(&ctx.clone(), !self.fonts_set);
-        self.fonts_set = true;
+        self.nvim_fonts(&ctx.clone(), !self.config.fonts_set);
+        self.config.fonts_set = true;
         let theme = self.theme().clone();
-        let scale = self.settings.appearance.ui_scale;
+        let scale = self.config.settings.appearance.ui_scale;
         let key = (theme.name.clone(), scale);
-        if self.applied.as_ref() != Some(&key) {
+        if self.config.applied.as_ref() != Some(&key) {
             let which = if theme.kind == ThemeKind::Dark {
                 egui::Theme::Dark
             } else {
@@ -3042,12 +2993,12 @@ impl Workbench {
             if (ctx.zoom_factor() - scale).abs() > f32::EPSILON {
                 ctx.set_zoom_factor(scale);
             }
-            self.applied = Some(key);
+            self.config.applied = Some(key);
         }
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
-        if self.keymap_mac != Some(mac) {
-            self.keymap = Keymap::new(&self.settings.shortcuts(), mac);
-            self.keymap_mac = Some(mac);
+        if self.config.keymap_mac != Some(mac) {
+            self.config.keymap = Keymap::new(&self.config.settings.shortcuts(), mac);
+            self.config.keymap_mac = Some(mac);
         }
     }
 
@@ -3099,6 +3050,7 @@ impl Workbench {
             return;
         }
         let skip: Vec<egui::KeyboardShortcut> = self
+            .config
             .keymap
             .bindings()
             .iter()
@@ -3121,7 +3073,7 @@ impl Workbench {
         let in_terminal = focused == Some(crate::terminal::focus_id());
         let in_nvim = self.nvim.view.is_some() && focused == Some(crate::nvim_view::screen_id());
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
-        let bindings = self.keymap.bindings().to_vec();
+        let bindings = self.config.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
             // Find, in the terminal or its search bar: the search of the terminal.
             if command == CommandId::Find

@@ -182,8 +182,8 @@ pub(crate) fn copy(wb: &mut Workbench) {
     let text = doc.buffer.rope().text();
     let look = Look {
         colors: &colors,
-        font: &wb.settings.appearance.editor_font,
-        size: wb.settings.appearance.editor_font_size,
+        font: &wb.config.settings.appearance.editor_font,
+        size: wb.config.settings.appearance.editor_font_size,
         tab_size: doc.buffer.indent.tab_size,
     };
     let html = html(&text, doc.language, &ranges, &look);

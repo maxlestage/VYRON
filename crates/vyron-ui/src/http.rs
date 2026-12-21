@@ -118,7 +118,7 @@ impl Workbench {
         self.http.note = None;
         self.http.asking = None;
         self.bottom = BottomView::Http;
-        if !self.settings.layout.bottom_panel {
+        if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
         let state = &mut self.http;
