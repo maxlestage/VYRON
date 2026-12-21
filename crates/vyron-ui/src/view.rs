@@ -2943,7 +2943,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::emmet::before_editor(wb, &mut left, index, options.pane);
     crate::markdown_tools::before_editor(wb, &mut left, index, options.pane);
     let mut options = options;
-    options.debug_line = wb.debug.line_in(&wb.docs[index]);
+    options.debug_line = wb.running.debug.line_in(&wb.docs[index]);
     let doc = &mut wb.docs[index];
     let label = doc.title();
     let doc_id = doc.id;
@@ -3103,7 +3103,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     crate::snippets::before_editor(wb, &mut side, other, options.pane);
     crate::emmet::before_editor(wb, &mut side, other, options.pane);
     crate::markdown_tools::before_editor(wb, &mut side, other, options.pane);
-    options.debug_line = wb.debug.line_in(&wb.docs[other]);
+    options.debug_line = wb.running.debug.line_in(&wb.docs[other]);
     let doc = &mut wb.docs[other];
     let label = doc.title();
     let doc_id = doc.id;
@@ -4806,7 +4806,7 @@ fn palette_items(
             (vec![item], None)
         }
         Mode::Tasks => {
-            let list = &wb.tasks.list;
+            let list = &wb.running.tasks.list;
             let titles: Vec<(usize, String)> = list.iter().map(Task::title).enumerate().collect();
             let items = filter(&state.query, &titles, |(_, title)| title.as_str())
                 .into_iter()
@@ -5634,7 +5634,7 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::InsertValue(v) => wb.insert_value(v),
             Choice::Extension(id, command) => wb.run_extension(&id, &command),
             Choice::Task(i) => {
-                if let Some(task) = wb.tasks.list.get(i).cloned() {
+                if let Some(task) = wb.running.tasks.list.get(i).cloned() {
                     wb.run_task(task);
                 }
             }

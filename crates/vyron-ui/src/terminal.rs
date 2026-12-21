@@ -38,10 +38,10 @@ impl Workbench {
         if !self.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
-        if self.terminal.tabs.is_empty() {
+        if self.running.terminal.tabs.is_empty() {
             self.terminal_new();
         }
-        self.terminal.focus = true;
+        self.running.terminal.focus = true;
     }
 
     /// Opens another terminal.
@@ -70,7 +70,7 @@ impl Workbench {
     /// The terminals to find again at the next launch; not those of tasks,
     /// run again on demand.
     pub(crate) fn terminal_session(&self) -> Vec<vyron_settings::OpenTerminal> {
-        let t = &self.terminal;
+        let t = &self.running.terminal;
         let default = self.default_shell();
         t.tabs
             .iter()
@@ -93,7 +93,7 @@ impl Workbench {
     /// Opens again the terminals of a session, when there are none: their
     /// shells start once they are shown.
     pub(crate) fn restore_terminals(&mut self, saved: &[vyron_settings::OpenTerminal]) {
-        if saved.is_empty() || !self.terminal.tabs.is_empty() {
+        if saved.is_empty() || !self.running.terminal.tabs.is_empty() {
             return;
         }
         let default = self.default_shell();
@@ -111,9 +111,9 @@ impl Workbench {
                 }),
                 None => default.clone(),
             };
-            self.terminal.tabs.push(tab);
+            self.running.terminal.tabs.push(tab);
         }
-        let t = &mut self.terminal;
+        let t = &mut self.running.terminal;
         t.active = saved.iter().position(|o| o.shown).unwrap_or(0);
         t.shown = t.active;
         t.split = saved
@@ -128,7 +128,7 @@ impl Workbench {
     /// Opens the whole text of the terminal shown, history included, in a
     /// new tab, where it can be searched, edited and saved.
     pub(crate) fn terminal_output_to_editor(&mut self) {
-        let t = &self.terminal;
+        let t = &self.running.terminal;
         let Some(session) = t.tabs.get(t.active).and_then(|tab| tab.session.as_ref()) else {
             return;
         };
@@ -146,7 +146,7 @@ impl Workbench {
     pub(crate) fn terminal_new_with(&mut self, shell: Shell) {
         let folder = self.terminal_folder();
         self.terminal_open(folder);
-        if let Some(tab) = self.terminal.tabs.last_mut() {
+        if let Some(tab) = self.running.terminal.tabs.last_mut() {
             tab.shell = Some(shell);
         }
     }
@@ -159,14 +159,14 @@ impl Workbench {
     fn terminal_open(&mut self, folder: Option<PathBuf>) {
         let mut tab = Tab::new(folder);
         tab.shell = self.default_shell();
-        self.terminal.tabs.push(tab);
-        self.terminal.active = self.terminal.tabs.len() - 1;
-        self.terminal.closed = false;
+        self.running.terminal.tabs.push(tab);
+        self.running.terminal.active = self.running.terminal.tabs.len() - 1;
+        self.running.terminal.closed = false;
         self.bottom = BottomView::Terminal;
         if !self.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
-        self.terminal.focus = true;
+        self.running.terminal.focus = true;
     }
 
     /// Runs a task in a terminal of its own, in the folder of the project:
@@ -176,7 +176,7 @@ impl Workbench {
         tab.shell = self.default_shell();
         tab.task = Some(title);
         tab.pending.push(command);
-        let t = &mut self.terminal;
+        let t = &mut self.running.terminal;
         match t.tabs.iter().position(|x| x.task == tab.task) {
             Some(i) => {
                 t.tabs[i] = tab;
@@ -192,18 +192,22 @@ impl Workbench {
         if !self.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
-        self.terminal.focus = true;
+        self.running.terminal.focus = true;
     }
 
     /// Opens the search bar of the terminal, or gives it the keyboard.
     pub(crate) fn terminal_find(&mut self) {
-        let find = self.terminal.find.get_or_insert_with(TermFind::default);
+        let find = self
+            .running
+            .terminal
+            .find
+            .get_or_insert_with(TermFind::default);
         find.focus = true;
     }
 
     /// Starts naming a terminal tab, in its place in the head of the panel.
     pub(crate) fn terminal_rename(&mut self, index: usize) {
-        let t = &mut self.terminal;
+        let t = &mut self.running.terminal;
         let Some(tab) = t.tabs.get(index) else {
             return;
         };
@@ -215,7 +219,7 @@ impl Workbench {
     /// Gives a terminal tab its name; an empty one gives back the name of
     /// its program.
     pub(crate) fn terminal_set_name(&mut self, index: usize, name: &str) {
-        if let Some(tab) = self.terminal.tabs.get_mut(index) {
+        if let Some(tab) = self.running.terminal.tabs.get_mut(index) {
             let name = name.trim();
             tab.label = (!name.is_empty()).then(|| name.to_owned());
         }
@@ -223,7 +227,7 @@ impl Workbench {
 
     /// Moves a terminal tab to another place, the one shown staying shown.
     pub fn terminal_move(&mut self, from: usize, to: usize) {
-        let t = &mut self.terminal;
+        let t = &mut self.running.terminal;
         if from == to || from >= t.tabs.len() || to >= t.tabs.len() {
             return;
         }
@@ -248,47 +252,47 @@ impl Workbench {
     /// Splits the terminal: another shell beside the one shown, in the
     /// same folder; again, the two are joined back into tabs.
     pub(crate) fn terminal_split(&mut self) {
-        if self.terminal.tabs.is_empty() {
+        if self.running.terminal.tabs.is_empty() {
             self.show_terminal();
             return;
         }
-        if self.terminal.split.take().is_some() {
-            self.terminal.focus = true;
+        if self.running.terminal.split.take().is_some() {
+            self.running.terminal.focus = true;
             return;
         }
-        let beside = self.terminal.active;
-        let folder = self.terminal.tabs[beside]
+        let beside = self.running.terminal.active;
+        let folder = self.running.terminal.tabs[beside]
             .directory
             .clone()
             .or_else(|| self.terminal_folder());
-        let shell = self.terminal.tabs[beside].shell.clone();
+        let shell = self.running.terminal.tabs[beside].shell.clone();
         self.terminal_open(folder);
-        if let Some(tab) = self.terminal.tabs.last_mut() {
+        if let Some(tab) = self.running.terminal.tabs.last_mut() {
             tab.shell = shell;
         }
-        self.terminal.split = Some(beside);
-        self.terminal.shown = self.terminal.active;
+        self.running.terminal.split = Some(beside);
+        self.running.terminal.shown = self.running.terminal.active;
     }
 
     /// Closes every terminal but one.
     pub(crate) fn terminal_close_others(&mut self, keep: usize) {
-        if keep >= self.terminal.tabs.len() {
+        if keep >= self.running.terminal.tabs.len() {
             return;
         }
-        let tab = self.terminal.tabs.swap_remove(keep);
-        self.terminal.tabs = vec![tab];
-        self.terminal.active = 0;
-        self.terminal.shown = 0;
-        self.terminal.split = None;
-        self.terminal.renaming = None;
-        self.terminal.focus = true;
+        let tab = self.running.terminal.tabs.swap_remove(keep);
+        self.running.terminal.tabs = vec![tab];
+        self.running.terminal.active = 0;
+        self.running.terminal.shown = 0;
+        self.running.terminal.split = None;
+        self.running.terminal.renaming = None;
+        self.running.terminal.focus = true;
     }
 
     /// `Ctrl+\``: to the terminal, or back to the code when it already
     /// has the keyboard.
     pub(crate) fn terminal_toggle(&mut self) {
         let shown = self.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
-        if shown && self.terminal.focused {
+        if shown && self.running.terminal.focused {
             self.change_settings(|s| s.layout.bottom_panel = false);
             self.focus_editor = self.active.is_some();
         } else {
@@ -298,11 +302,11 @@ impl Workbench {
 
     /// Closes a terminal, and stops its shell.
     pub(crate) fn terminal_close(&mut self, index: usize) {
-        if index >= self.terminal.tabs.len() {
+        if index >= self.running.terminal.tabs.len() {
             return;
         }
-        self.terminal.tabs.remove(index);
-        let t = &mut self.terminal;
+        self.running.terminal.tabs.remove(index);
+        let t = &mut self.running.terminal;
         t.renaming = None;
         t.split = match t.split {
             Some(j) if j == index => None,
@@ -327,7 +331,7 @@ impl Workbench {
 
     /// Empties the screen and the history of the terminal shown.
     pub(crate) fn terminal_clear(&mut self) {
-        let t = &mut self.terminal;
+        let t = &mut self.running.terminal;
         if let Some(s) = t.tabs.get(t.active).and_then(|tab| tab.session.as_ref()) {
             s.clear();
         }
@@ -359,7 +363,7 @@ impl Workbench {
     /// Shows the terminal and runs a command in it.
     pub(crate) fn terminal_run(&mut self, text: String) {
         self.show_terminal();
-        let t = &mut self.terminal;
+        let t = &mut self.running.terminal;
         let Some(tab) = t.tabs.get_mut(t.active) else {
             return;
         };
@@ -373,7 +377,7 @@ impl Workbench {
             Some(_) => {
                 let folder = tab.directory.clone();
                 self.terminal_open(folder);
-                let t = &mut self.terminal;
+                let t = &mut self.running.terminal;
                 t.tabs[t.active].pending.push(text);
             }
             None => tab.pending.push(text),
@@ -387,7 +391,7 @@ impl Workbench {
         match self.settings.terminal.clipboard_write {
             ClipboardWrite::Always => self.terminal_copy(ctx, text),
             ClipboardWrite::Ask => {
-                self.terminal.clipboard_ask = Some((terminal, text));
+                self.running.terminal.clipboard_ask = Some((terminal, text));
                 ctx.request_repaint();
             }
             ClipboardWrite::Never => {}
@@ -407,7 +411,7 @@ impl Workbench {
         copy: bool,
         always: bool,
     ) {
-        let Some((_, text)) = self.terminal.clipboard_ask.take() else {
+        let Some((_, text)) = self.running.terminal.clipboard_ask.take() else {
             return;
         };
         if always {
@@ -427,7 +431,7 @@ impl Workbench {
         let now = ctx.input(|i| i.time);
         let mut said = Vec::new();
         let mut copies = Vec::new();
-        for tab in &mut self.terminal.tabs {
+        for tab in &mut self.running.terminal.tabs {
             let name = tab.name();
             let Some(session) = &mut tab.session else {
                 continue;
@@ -468,29 +472,29 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         icons::QUESTION,
         t.term_help_button,
         24.0,
-        wb.terminal.help,
+        wb.running.terminal.help,
         colors,
     )
     .clicked()
     {
-        wb.terminal.help ^= true;
-        wb.terminal.focus = true;
+        wb.running.terminal.help ^= true;
+        wb.running.terminal.focus = true;
     }
-    if !wb.terminal.tabs.is_empty() {
-        let open = wb.terminal.find.is_some();
+    if !wb.running.terminal.tabs.is_empty() {
+        let open = wb.running.terminal.find.is_some();
         let tip = match wb.keymap.label(vyron_core::CommandId::Find) {
             Some(keys) => format!("{} ({keys})", t.term_find),
             None => t.term_find.to_owned(),
         };
         if icon_button(ui, icons::SEARCH, &tip, 24.0, open, colors).clicked() {
             if open {
-                wb.terminal.find = None;
-                wb.terminal.focus = true;
+                wb.running.terminal.find = None;
+                wb.running.terminal.focus = true;
             } else {
                 wb.terminal_find();
             }
         }
-        let split = wb.terminal.split.is_some();
+        let split = wb.running.terminal.split.is_some();
         let tip = t.command(vyron_core::CommandId::SplitTerminal);
         let tip = match wb.keymap.label(vyron_core::CommandId::SplitTerminal) {
             Some(keys) => format!("{tip} ({keys})"),
@@ -500,7 +504,7 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
             wb.terminal_split();
         }
         if icon_button(ui, icons::TRASH, t.term_kill, 24.0, false, colors).clicked() {
-            let i = wb.terminal.active;
+            let i = wb.running.terminal.active;
             wb.terminal_close(i);
         }
         if icon_button(ui, icons::CLEAR, t.term_clear, 24.0, false, colors).clicked() {
@@ -519,8 +523,13 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     if icon_button(ui, icons::ADD, t.term_new, 24.0, false, colors).clicked() {
         wb.terminal_new();
     }
-    let named = wb.terminal.tabs.iter().any(|tab| tab.label.is_some());
-    if wb.terminal.tabs.len() < 2 && !named && wb.terminal.renaming.is_none() {
+    let named = wb
+        .running
+        .terminal
+        .tabs
+        .iter()
+        .any(|tab| tab.label.is_some());
+    if wb.running.terminal.tabs.len() < 2 && !named && wb.running.terminal.renaming.is_none() {
         return;
     }
     ui.add_space(6.0);
@@ -530,23 +539,29 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     let mut rename = None;
     let mut moved = None;
     // Names cut to share the room left between the views and the buttons.
-    let count = wb.terminal.tabs.len().max(1) as f32;
+    let count = wb.running.terminal.tabs.len().max(1) as f32;
     let room = (ui.available_width() - 12.0).max(0.0);
     let longest = ((room / count - 44.0) / 7.0).clamp(6.0, 18.0) as usize;
-    for i in (0..wb.terminal.tabs.len()).rev() {
-        if wb.terminal.renaming.as_ref().is_some_and(|(r, _)| *r == i) {
+    for i in (0..wb.running.terminal.tabs.len()).rev() {
+        if wb
+            .running
+            .terminal
+            .renaming
+            .as_ref()
+            .is_some_and(|(r, _)| *r == i)
+        {
             name_field(wb, ui, i, t, colors);
             continue;
         }
-        let tab = &wb.terminal.tabs[i];
-        let active = i == wb.terminal.active;
+        let tab = &wb.running.terminal.tabs[i];
+        let active = i == wb.running.terminal.active;
         let ringing = now - tab.bell < 0.4;
         let mut name = tab.name();
         if name.chars().count() > longest {
             name = name.chars().take(longest - 1).collect::<String>() + "…";
         }
         let ended = tab.exited().is_some();
-        let beside = wb.terminal.split == Some(i);
+        let beside = wb.running.terminal.split == Some(i);
         let fill = if active {
             mix(colors.surface_alt, colors.accent, 0.14)
         } else if beside {
@@ -605,8 +620,8 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         }
         let r = r.on_hover_text(t.term_tab_hint);
         if r.clicked() {
-            wb.terminal.active = i;
-            wb.terminal.focus = true;
+            wb.running.terminal.active = i;
+            wb.running.terminal.focus = true;
         }
         if r.double_clicked() {
             rename = Some(i);
@@ -623,7 +638,7 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
             if ui.button(t.term_kill).clicked() {
                 close = Some(i);
             }
-            let alone = wb.terminal.tabs.len() < 2;
+            let alone = wb.running.terminal.tabs.len() < 2;
             if ui
                 .add_enabled(!alone, egui::Button::new(t.term_close_others))
                 .clicked()
@@ -687,7 +702,7 @@ fn shell_menu(wb: &mut Workbench, button: &egui::Response, t: &Strings) {
 /// The field naming a terminal tab, in its place: `Enter` or a click
 /// elsewhere keeps the name, `Escape` leaves it as it was.
 fn name_field(wb: &mut Workbench, ui: &mut Ui, index: usize, t: &Strings, colors: &Palette) {
-    let Some((_, text)) = wb.terminal.renaming.as_mut() else {
+    let Some((_, text)) = wb.running.terminal.renaming.as_mut() else {
         return;
     };
     let id = Id::unique("vyron-terminal-name");
@@ -723,7 +738,7 @@ fn name_field(wb: &mut Workbench, ui: &mut Ui, index: usize, t: &Strings, colors
             )
         });
     }
-    if std::mem::take(&mut wb.terminal.rename_focus) {
+    if std::mem::take(&mut wb.running.terminal.rename_focus) {
         r.request_focus();
         if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), id) {
             let all = egui::text::CCursorRange::two(
@@ -736,30 +751,30 @@ fn name_field(wb: &mut Workbench, ui: &mut Ui, index: usize, t: &Strings, colors
         return;
     }
     if escape {
-        wb.terminal.renaming = None;
+        wb.running.terminal.renaming = None;
     } else if enter || r.lost_focus() {
         let name = text.clone();
-        wb.terminal.renaming = None;
+        wb.running.terminal.renaming = None;
         wb.terminal_set_name(index, &name);
     } else {
         return;
     }
-    wb.terminal.focus = true;
+    wb.running.terminal.focus = true;
 }
 
 /// The terminal shown, filling the panel.
 pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
-    if wb.terminal.tabs.is_empty() {
-        if wb.terminal.closed {
+    if wb.running.terminal.tabs.is_empty() {
+        if wb.running.terminal.closed {
             empty(wb, ui, t, colors);
             return;
         }
         wb.terminal_new();
     }
-    if wb.terminal.active >= wb.terminal.tabs.len() {
-        wb.terminal.active = 0;
+    if wb.running.terminal.active >= wb.running.terminal.tabs.len() {
+        wb.running.terminal.active = 0;
     }
-    if wb.terminal.help {
+    if wb.running.terminal.help {
         help_card(wb, ui, t, colors);
     }
     clipboard_ask(wb, ui, t, colors);
@@ -772,13 +787,13 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     ui.allocate_rect(rect, Sense::hover());
     // Split: the other side is drawn as it is, and a click gives it the
     // keyboard.
-    wb.terminal.fix_split();
-    let rect = match wb.terminal.split {
+    wb.running.terminal.fix_split();
+    let rect = match wb.running.terminal.split {
         Some(other) if rect.width() > 24.0 * cell_w => {
             let half = (rect.width() / 2.0).floor();
             let left = Rect::from_min_size(rect.min, vec2(half - 1.0, rect.height()));
             let right = Rect::from_min_max(pos2(rect.left() + half + 1.0, rect.top()), rect.max);
-            let (mine, theirs) = if other < wb.terminal.active {
+            let (mine, theirs) = if other < wb.running.terminal.active {
                 (right, left)
             } else {
                 (left, right)
@@ -809,7 +824,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
 
     // Starts the shell of the tab once its size is known.
     let waker = wb.waker();
-    let tab = &mut wb.terminal.tabs[wb.terminal.active];
+    let tab = &mut wb.running.terminal.tabs[wb.running.terminal.active];
     if tab.session.is_none() && tab.error.is_none() {
         let start = tab.start();
         match Session::start(&start, grid, waker) {
@@ -826,14 +841,14 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     };
     session.resize(grid);
 
-    if std::mem::take(&mut wb.terminal.focus) {
+    if std::mem::take(&mut wb.running.terminal.focus) {
         response.request_focus();
     }
     if response.clicked() || response.drag_started() {
         response.request_focus();
     }
     let focused = response.has_focus();
-    wb.terminal.focused = focused;
+    wb.running.terminal.focused = focused;
 
     let mac = ui.ctx().os() == egui::os::OperatingSystem::Mac;
     let geometry = Geometry {
@@ -845,7 +860,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     };
     let restart = keyboard(wb, ui, focused, mac);
     if restart {
-        let t = &mut wb.terminal;
+        let t = &mut wb.running.terminal;
         if let Some(tab) = t.tabs.get_mut(t.active) {
             tab.session = None;
             tab.title = None;
@@ -862,12 +877,12 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
 
     let dark = wb.theme().kind == ThemeKind::Dark;
     let palette = ansi_colors(colors, dark);
-    let tab = &wb.terminal.tabs[wb.terminal.active];
+    let tab = &wb.running.terminal.tabs[wb.running.terminal.active];
     let Some(session) = tab.session.as_ref() else {
         return;
     };
     // The places found, made again each frame: the text moves.
-    if let Some(find) = wb.terminal.find.as_mut() {
+    if let Some(find) = wb.running.terminal.find.as_mut() {
         let key = (find.query.clone(), find.case, find.regex);
         let fresh = find.made.as_ref().is_none_or(|(k, _)| *k != key);
         if fresh {
@@ -893,7 +908,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
             find.current = find.found.len().checked_sub(1);
         }
     }
-    let (found, current) = match &wb.terminal.find {
+    let (found, current) = match &wb.running.terminal.find {
         Some(f) => (&f.found[..], f.current),
         None => (&[][..], None),
     };
@@ -902,10 +917,10 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     let offset = draw(
         session, &painter, &geometry, &palette, colors, &font, &italic, focused, found, current,
     );
-    if wb.terminal.find.is_some() {
+    if wb.running.terminal.find.is_some() {
         find_bar(wb, ui, rect, t, colors);
     }
-    let tab = &wb.terminal.tabs[wb.terminal.active];
+    let tab = &wb.running.terminal.tabs[wb.running.terminal.active];
     let Some(session) = tab.session.as_ref() else {
         return;
     };
@@ -940,7 +955,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
         painter.galley(pill.min + vec2(10.0, 5.0), galley, colors.text);
         if r.clicked() {
             session.scroll_to_bottom();
-            wb.terminal.focus = true;
+            wb.running.terminal.focus = true;
         }
     }
 
@@ -985,7 +1000,7 @@ fn other_side(
     let palette = ansi_colors(colors, dark);
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, color32(palette.background));
-    let Some(tab) = wb.terminal.tabs.get_mut(index) else {
+    let Some(tab) = wb.running.terminal.tabs.get_mut(index) else {
         return;
     };
     if tab.session.is_none() && tab.error.is_none() {
@@ -1021,9 +1036,9 @@ fn other_side(
     painter.rect_filled(rect, 0.0, colors.background.gamma_multiply(0.18));
     let r = ui.interact(rect, focus_id().with("other side"), Sense::click());
     if r.clicked() {
-        wb.terminal.active = index;
-        wb.terminal.focus = true;
-        wb.terminal.find = None;
+        wb.running.terminal.active = index;
+        wb.running.terminal.focus = true;
+        wb.running.terminal.find = None;
     }
 }
 
@@ -1070,7 +1085,7 @@ fn failed(wb: &mut Workbench, ui: &mut Ui, rect: Rect, error: &str, t: &Strings,
         retry = ui.button(t.term_retry).clicked();
     });
     if retry {
-        let t = &mut wb.terminal;
+        let t = &mut wb.running.terminal;
         if let Some(tab) = t.tabs.get_mut(t.active) {
             tab.error = None;
         }
@@ -1089,7 +1104,7 @@ fn help_card(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
                 ui.label(RichText::new(t.term_help_title).strong().color(colors.text));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if icon_button(ui, icons::CLOSE, t.close, 20.0, false, colors).clicked() {
-                        wb.terminal.help = false;
+                        wb.running.terminal.help = false;
                     }
                 });
             });
@@ -1120,7 +1135,7 @@ fn keyboard(wb: &mut Workbench, ui: &mut Ui, focused: bool, mac: bool) -> bool {
             },
         )
     });
-    let t = &mut wb.terminal;
+    let t = &mut wb.running.terminal;
     let Some(session) = t.tabs.get(t.active).and_then(|tab| tab.session.as_ref()) else {
         return false;
     };
@@ -1209,7 +1224,7 @@ fn mouse(
     mac: bool,
     t: &Strings,
 ) -> Option<Link> {
-    let state = &mut wb.terminal;
+    let state = &mut wb.running.terminal;
     let tab = state.tabs.get(state.active)?;
     let session = tab.session.as_ref()?;
     let (mode, offset) = {
@@ -1416,10 +1431,10 @@ fn mouse(
         Some(1) => wb.terminal_clear(),
         Some(2) => wb.terminal_new(),
         Some(3) => {
-            let i = wb.terminal.active;
+            let i = wb.running.terminal.active;
             wb.terminal_close(i);
         }
-        Some(4) => wb.terminal.help = true,
+        Some(4) => wb.running.terminal.help = true,
         Some(5) => {
             if let Some(text) = arboard::Clipboard::new()
                 .ok()
@@ -1427,7 +1442,7 @@ fn mouse(
             {
                 session.paste(&text);
             }
-            wb.terminal.focus = true;
+            wb.running.terminal.focus = true;
         }
         Some(6) => session.select_all(),
         Some(7) => wb.terminal_find(),
@@ -1444,9 +1459,10 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
         Link::File { path, line, column } => {
             let given = PathBuf::from(&path);
             let tab_dir = wb
+                .running
                 .terminal
                 .tabs
-                .get(wb.terminal.active)
+                .get(wb.running.terminal.active)
                 .and_then(|t| t.directory.clone());
             let candidates = if given.is_absolute() {
                 vec![given]
@@ -1472,7 +1488,7 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
 /// The search bar, at the top right of the terminal.
 /// A program asked to copy: what, and the answers.
 fn clipboard_ask(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
-    let Some((terminal, text)) = &wb.terminal.clipboard_ask else {
+    let Some((terminal, text)) = &wb.running.terminal.clipboard_ask else {
         return;
     };
     // The start of it, on one line: enough to know what it is.
@@ -1514,12 +1530,12 @@ fn clipboard_ask(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette)
 }
 
 fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &Palette) {
-    let Some(mut find) = wb.terminal.find.take() else {
+    let Some(mut find) = wb.running.terminal.find.take() else {
         return;
     };
     let width = 380.0_f32.min(rect.width() - 16.0);
     if width < 160.0 {
-        wb.terminal.find = Some(find);
+        wb.running.terminal.find = Some(find);
         return;
     }
     let mut step = None;
@@ -1639,7 +1655,7 @@ fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &P
             });
         });
     if close {
-        wb.terminal.focus = true;
+        wb.running.terminal.focus = true;
         ui.ctx().request_repaint();
         return;
     }
@@ -1653,9 +1669,10 @@ fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &P
             };
             find.current = Some(at);
             if let Some(session) = wb
+                .running
                 .terminal
                 .tabs
-                .get(wb.terminal.active)
+                .get(wb.running.terminal.active)
                 .and_then(|tab| tab.session.as_ref())
             {
                 session.reveal(find.found[at].start().line);
@@ -1663,7 +1680,7 @@ fn find_bar(wb: &mut Workbench, ui: &mut Ui, rect: Rect, t: &Strings, colors: &P
             ui.ctx().request_repaint();
         }
     }
-    wb.terminal.find = Some(find);
+    wb.running.terminal.find = Some(find);
 }
 
 #[cfg(all(test, unix))]
@@ -1687,8 +1704,8 @@ mod tests {
         let mut tab = Tab::new(None);
         tab.label = Some("serveur".into());
         tab.session = Some(Session::start(&start, size, || {}).unwrap());
-        wb.terminal.tabs.push(tab);
-        wb.terminal.active = wb.terminal.tabs.len() - 1;
+        wb.running.terminal.tabs.push(tab);
+        wb.running.terminal.active = wb.running.terminal.tabs.len() - 1;
     }
 
     /// Reads what the shells report until `done`, ten seconds at most.
@@ -1712,17 +1729,21 @@ mod tests {
 
         // Asked by default, with what it would copy; nothing copied yet.
         running(&mut wb, COPY);
-        until(&mut wb, &ctx, |wb| wb.terminal.clipboard_ask.is_some());
-        let asked = wb.terminal.clipboard_ask.clone();
+        until(&mut wb, &ctx, |wb| {
+            wb.running.terminal.clipboard_ask.is_some()
+        });
+        let asked = wb.running.terminal.clipboard_ask.clone();
         assert_eq!(asked, Some(("serveur".into(), "nora@example.com".into())));
         assert_eq!(copied(&wb), None);
         wb.terminal_clipboard_answer(&ctx, false, false);
         assert_eq!(copied(&wb), None, "denied");
         running(&mut wb, COPY);
-        until(&mut wb, &ctx, |wb| wb.terminal.clipboard_ask.is_some());
+        until(&mut wb, &ctx, |wb| {
+            wb.running.terminal.clipboard_ask.is_some()
+        });
         wb.terminal_clipboard_answer(&ctx, true, false);
         assert_eq!(copied(&wb).as_deref(), Some("nora@example.com"));
-        assert!(wb.terminal.clipboard_ask.is_none());
+        assert!(wb.running.terminal.clipboard_ask.is_none());
 
         // Never: left, and not asked.
         wb.clipboard = Default::default();
@@ -1733,14 +1754,14 @@ mod tests {
             wb.terminal_poll(&ctx);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(wb.terminal.clipboard_ask.is_none());
+        assert!(wb.running.terminal.clipboard_ask.is_none());
         assert_eq!(copied(&wb), None);
 
         // Always: copied without asking.
         wb.change_settings(|s| s.terminal.clipboard_write = vyron_settings::ClipboardWrite::Always);
         running(&mut wb, COPY);
         until(&mut wb, &ctx, |wb| copied(wb).is_some());
-        assert!(wb.terminal.clipboard_ask.is_none());
+        assert!(wb.running.terminal.clipboard_ask.is_none());
     }
 
     #[test]
@@ -1748,12 +1769,14 @@ mod tests {
         let mut wb = Workbench::new(crate::Options::default());
         let ctx = egui::Context::default();
         running(&mut wb, "exit 3");
-        until(&mut wb, &ctx, |wb| wb.terminal.tabs[0].exited().is_some());
+        until(&mut wb, &ctx, |wb| {
+            wb.running.terminal.tabs[0].exited().is_some()
+        });
         wb.terminal_run("echo Nora".into());
         // Not kept for the ended one, to be run when it starts again.
-        assert!(wb.terminal.tabs[0].pending.is_empty());
-        assert_eq!(wb.terminal.tabs.len(), 2);
-        assert_eq!(wb.terminal.active, 1);
-        assert_eq!(wb.terminal.tabs[1].pending, ["echo Nora"]);
+        assert!(wb.running.terminal.tabs[0].pending.is_empty());
+        assert_eq!(wb.running.terminal.tabs.len(), 2);
+        assert_eq!(wb.running.terminal.active, 1);
+        assert_eq!(wb.running.terminal.tabs[1].pending, ["echo Nora"]);
     }
 }

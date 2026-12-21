@@ -39,15 +39,15 @@ impl Workbench {
     pub(crate) fn debug_command(&mut self, command: CommandId) {
         match command {
             CommandId::StartDebugging => {
-                if self.debug.is_stopped() {
+                if self.running.debug.is_stopped() {
                     self.debug_step("continue");
-                } else if self.debug.run.is_none() {
+                } else if self.running.debug.run.is_none() {
                     self.start_debugging();
                 }
             }
             CommandId::StopDebugging => self.stop_debugging(),
             CommandId::RestartDebugging => {
-                let file = self.debug.run.as_ref().map(|r| r.file.clone());
+                let file = self.running.debug.run.as_ref().map(|r| r.file.clone());
                 self.stop_debugging();
                 if let Some(file) = file {
                     self.start_debugging_file(file);
@@ -56,7 +56,7 @@ impl Workbench {
                 }
             }
             CommandId::PauseDebugging => {
-                if let Some(run) = self.debug.run.as_mut()
+                if let Some(run) = self.running.debug.run.as_mut()
                     && run.phase == Phase::Running
                 {
                     // A thread that exists: the last one that stopped, or
@@ -86,7 +86,7 @@ impl Workbench {
                         d.breakpoints.dirty = true;
                     }
                 }
-                self.debug.closed.clear();
+                self.running.debug.closed.clear();
             }
             CommandId::ShowDebugger => self.show_debugger(),
             _ => {}
@@ -114,7 +114,7 @@ impl Workbench {
             program,
             args: Vec::new(),
         };
-        self.debug.adapter = Some((adapter, cwd, within));
+        self.running.debug.adapter = Some((adapter, cwd, within));
     }
 
     /// Debugs the active file.
@@ -122,7 +122,7 @@ impl Workbench {
         let t = self.strings();
         let Some(path) = self.active.and_then(|i| self.docs[i].path.clone()) else {
             self.show_debugger();
-            self.debug.say(Voice::Problem, t.dbg_no_file);
+            self.running.debug.say(Voice::Problem, t.dbg_no_file);
             return;
         };
         self.start_debugging_file(path);
@@ -136,26 +136,26 @@ impl Workbench {
             return;
         }
         self.show_debugger();
-        self.debug.console.clear();
-        self.debug.location = None;
+        self.running.debug.console.clear();
+        self.running.debug.location = None;
         self.save_all();
-        self.debug.run = Some(Run::new(file));
+        self.running.debug.run = Some(Run::new(file));
     }
 
     /// Ends the session.
     fn stop_debugging(&mut self) {
-        self.debug.values_dirty = true;
-        if self.debug.run.take().is_some() {
+        self.running.debug.values_dirty = true;
+        if self.running.debug.run.take().is_some() {
             let t = self.strings();
-            self.debug.say(Voice::Info, t.dbg_ended);
+            self.running.debug.say(Voice::Info, t.dbg_ended);
         }
-        self.debug.location = None;
+        self.running.debug.location = None;
     }
 
     /// Lets the program go on, or a step further.
     fn debug_step(&mut self, command: &str) {
-        self.debug.values_dirty = true;
-        let Some(run) = self.debug.run.as_mut() else {
+        self.running.debug.values_dirty = true;
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         let Phase::Stopped(thread, _) = run.phase else {
@@ -164,7 +164,7 @@ impl Workbench {
         run.ask(command, json!({ "threadId": thread }), Pending::Other);
         run.phase = Phase::Running;
         run.forget_stop();
-        self.debug.location = None;
+        self.running.debug.location = None;
     }
 
     /// Follows the session: the build, then what the debugger says.
@@ -176,8 +176,8 @@ impl Workbench {
         let saving = self.docs.iter().any(|d| d.saving.is_some());
         let top = self.tree.as_ref().map(|t| t.root().to_path_buf());
         let repaint = self.repaint.clone();
-        let chosen = self.debug.adapter.clone();
-        let Some(run) = self.debug.run.as_mut() else {
+        let chosen = self.running.debug.adapter.clone();
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         match run.phase {
@@ -214,7 +214,7 @@ impl Workbench {
             Phase::Building => self.debug_poll_build(),
             _ => self.debug_poll_session(),
         }
-        if std::mem::take(&mut self.debug.values_dirty) {
+        if std::mem::take(&mut self.running.debug.values_dirty) {
             self.update_inline_values();
         }
     }
@@ -226,10 +226,10 @@ impl Workbench {
         for d in &mut self.docs {
             d.view.inline_values.clear();
         }
-        let Some((path, stop)) = self.debug.location.clone() else {
+        let Some((path, stop)) = self.running.debug.location.clone() else {
             return;
         };
-        let Some(run) = self.debug.run.as_ref() else {
+        let Some(run) = self.running.debug.run.as_ref() else {
             return;
         };
         let mut shown: Vec<(String, String)> = Vec::new();
@@ -257,7 +257,7 @@ impl Workbench {
 
     fn debug_poll_build(&mut self) {
         let t = self.strings();
-        let Some(run) = self.debug.run.as_mut() else {
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         let Some(prep) = &mut run.prep else {
@@ -274,16 +274,21 @@ impl Workbench {
             said.extend(prep.items());
         }
         for line in said {
-            self.debug.say(Voice::Info, line);
+            self.running.debug.say(Voice::Info, line);
         }
         match end {
             Some(Prep::Ready(plan)) => {
                 let wake = self.waker();
-                let Some(run) = self.debug.run.as_mut() else {
+                let Some(run) = self.running.debug.run.as_mut() else {
                     return;
                 };
                 run.prep = None;
-                let within = self.debug.adapter.as_ref().map(|(_, _, within)| *within);
+                let within = self
+                    .running
+                    .debug
+                    .adapter
+                    .as_ref()
+                    .map(|(_, _, within)| *within);
                 match Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, wake) {
                     Ok(mut session) => {
                         if let Some(within) = within {
@@ -311,22 +316,26 @@ impl Workbench {
                             adapters::initialize_arguments(kind, locale),
                             Pending::Initialize,
                         );
-                        self.debug.say(Voice::Info, fill(t.dbg_starting, &[&label]));
+                        self.running
+                            .debug
+                            .say(Voice::Info, fill(t.dbg_starting, &[&label]));
                     }
                     Err(e) => {
-                        self.debug.run = None;
+                        self.running.debug.run = None;
                         let name = plan.adapter.program.display().to_string();
-                        self.debug.say(
+                        self.running.debug.say(
                             Voice::Problem,
                             fill(t.dbg_adapter_closed, &[&format!("{name}: {e}")]),
                         );
                     }
                 }
             }
-            Some(Prep::Failed(Problem::Cancelled)) => self.debug.run = None,
+            Some(Prep::Failed(Problem::Cancelled)) => self.running.debug.run = None,
             Some(Prep::Failed(problem)) => {
-                self.debug.run = None;
-                self.debug.say(Voice::Problem, problem_text(t, &problem));
+                self.running.debug.run = None;
+                self.running
+                    .debug
+                    .say(Voice::Problem, problem_text(t, &problem));
             }
             _ => {}
         }
@@ -344,11 +353,11 @@ impl Workbench {
             }
         }
         if all {
-            for (path, lines) in &self.debug.closed {
+            for (path, lines) in &self.running.debug.closed {
                 files.push((path.clone(), lines.clone()));
             }
         }
-        let Some(run) = self.debug.run.as_mut() else {
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         for (path, lines) in files {
@@ -365,7 +374,7 @@ impl Workbench {
     }
 
     fn launch(&mut self) {
-        let Some(run) = self.debug.run.as_mut() else {
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         if run.launched {
@@ -381,11 +390,11 @@ impl Workbench {
     }
 
     fn configure(&mut self) {
-        if self.debug.run.as_ref().is_none_or(|r| r.configured) {
+        if self.running.debug.run.as_ref().is_none_or(|r| r.configured) {
             return;
         }
         self.send_breakpoints(true);
-        let Some(run) = self.debug.run.as_mut() else {
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         run.configured = true;
@@ -399,7 +408,7 @@ impl Workbench {
             // The breakpoints are asked for already: they come first.
             self.launch();
         }
-        if let Some(run) = self.debug.run.as_mut() {
+        if let Some(run) = self.running.debug.run.as_mut() {
             run.ask("configurationDone", json!({}), Pending::Configured);
         }
     }
@@ -407,12 +416,17 @@ impl Workbench {
     fn debug_poll_session(&mut self) {
         let t = self.strings();
         // Breakpoints changed while the session runs.
-        if self.debug.run.as_ref().is_some_and(|r| r.configured)
+        if self
+            .running
+            .debug
+            .run
+            .as_ref()
+            .is_some_and(|r| r.configured)
             && self.docs.iter().any(|d| d.breakpoints.dirty)
         {
             self.send_breakpoints(false);
         }
-        let Some(run) = self.debug.run.as_mut() else {
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         let Some(session) = run.session.as_mut() else {
@@ -432,7 +446,7 @@ impl Workbench {
                     command,
                     result,
                 } => {
-                    let Some(run) = self.debug.run.as_mut() else {
+                    let Some(run) = self.running.debug.run.as_mut() else {
                         return;
                     };
                     let what = run.pending.remove(&request_seq).unwrap_or(Pending::Other);
@@ -444,12 +458,14 @@ impl Workbench {
                                 what,
                                 Pending::Launch | Pending::Initialize | Pending::Configured
                             ) {
-                                self.debug.say(Voice::Problem, format!("{command}: {e}"));
+                                self.running
+                                    .debug
+                                    .say(Voice::Problem, format!("{command}: {e}"));
                                 self.stop_debugging();
                                 return;
                             }
                             if matches!(what, Pending::Evaluate) {
-                                self.debug.say(Voice::Problem, e);
+                                self.running.debug.say(Voice::Problem, e);
                             } else {
                                 tracing::debug!("debugger: {command}: {e}");
                             }
@@ -461,7 +477,7 @@ impl Workbench {
                     command,
                     after,
                 } => {
-                    let Some(run) = self.debug.run.as_mut() else {
+                    let Some(run) = self.running.debug.run.as_mut() else {
                         return;
                     };
                     let what = run.pending.remove(&request_seq).unwrap_or(Pending::Other);
@@ -471,7 +487,8 @@ impl Workbench {
                     } else {
                         format!("{secs:.1}")
                     };
-                    self.debug
+                    self.running
+                        .debug
                         .say(Voice::Problem, fill(t.dbg_no_answer, &[&command, &secs]));
                     // Without an answer to these, the session cannot go on.
                     if matches!(
@@ -484,15 +501,22 @@ impl Workbench {
                 }
                 Incoming::Event { event, body } => self.debug_event(&event, body),
                 Incoming::Request { seq, command, .. } => {
-                    if let Some(s) = self.debug.run.as_mut().and_then(|r| r.session.as_mut()) {
+                    if let Some(s) = self
+                        .running
+                        .debug
+                        .run
+                        .as_mut()
+                        .and_then(|r| r.session.as_mut())
+                    {
                         s.respond(seq, &command, false, json!({}));
                     }
                 }
                 Incoming::Closed(why) => {
-                    if self.debug.run.is_some() {
+                    if self.running.debug.run.is_some() {
                         let why = why.lines().last().unwrap_or_default().to_owned();
                         if !why.is_empty() {
-                            self.debug
+                            self.running
+                                .debug
                                 .say(Voice::Problem, fill(t.dbg_adapter_closed, &[&why]));
                         }
                         self.stop_debugging();
@@ -507,13 +531,19 @@ impl Workbench {
         // The answer of an older stop, or of another frame: it is dropped.
         if let Pending::StackTrace(epoch) | Pending::Scopes(epoch) | Pending::Variables(epoch, _) =
             what
-            && self.debug.run.as_ref().is_none_or(|r| r.epoch != epoch)
+            && self
+                .running
+                .debug
+                .run
+                .as_ref()
+                .is_none_or(|r| r.epoch != epoch)
         {
             return;
         }
         match what {
             Pending::Initialize => {
                 let launches_last = self
+                    .running
                     .debug
                     .run
                     .as_ref()
@@ -524,7 +554,7 @@ impl Workbench {
                 }
             }
             Pending::Launch => {
-                if let Some(run) = self.debug.run.as_mut()
+                if let Some(run) = self.running.debug.run.as_mut()
                     && run.phase == Phase::Starting
                 {
                     run.phase = Phase::Running;
@@ -565,7 +595,7 @@ impl Workbench {
                     .as_array()
                     .map(|list| list.iter().filter_map(|t| t["id"].as_i64()).collect())
                     .unwrap_or_default();
-                let Some(run) = self.debug.run.as_mut() else {
+                let Some(run) = self.running.debug.run.as_mut() else {
                     return;
                 };
                 for &thread in threads.iter().rev() {
@@ -601,7 +631,7 @@ impl Workbench {
                     .iter()
                     .position(|f| f.path.as_ref().is_some_and(|p| p.is_file()))
                     .unwrap_or(0);
-                if let Some(run) = self.debug.run.as_mut() {
+                if let Some(run) = self.running.debug.run.as_mut() {
                     run.frames = frames;
                 }
                 self.choose_frame(first);
@@ -619,7 +649,7 @@ impl Workbench {
                             .collect()
                     })
                     .unwrap_or_default();
-                let Some(run) = self.debug.run.as_mut() else {
+                let Some(run) = self.running.debug.run.as_mut() else {
                     return;
                 };
                 // The first scope is open, the others when asked.
@@ -654,7 +684,7 @@ impl Workbench {
                             .collect()
                     })
                     .unwrap_or_default();
-                if let Some(run) = self.debug.run.as_mut() {
+                if let Some(run) = self.running.debug.run.as_mut() {
                     // The members of the variables of a scope, one level,
                     // to show a structure by its fields.
                     if run.scopes.iter().any(|s| s.reference == reference) {
@@ -670,18 +700,18 @@ impl Workbench {
                     }
                     run.variables.insert(reference, variables);
                 }
-                self.debug.values_dirty = true;
+                self.running.debug.values_dirty = true;
             }
             Pending::Evaluate => {
                 let result = body["result"].as_str().unwrap_or_default().to_owned();
-                self.debug.say(Voice::Value, result);
+                self.running.debug.say(Voice::Value, result);
             }
         }
     }
 
     /// Shows a frame of the call stack: its line in the editor, its variables.
     fn choose_frame(&mut self, index: usize) {
-        let Some(run) = self.debug.run.as_mut() else {
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         let Some(frame) = run.frames.get(index).cloned() else {
@@ -699,8 +729,8 @@ impl Workbench {
         );
         if let Some(path) = frame.path.filter(|p| p.is_file()) {
             let path = std::fs::canonicalize(&path).unwrap_or(path);
-            self.debug.location = Some((path.clone(), frame.line));
-            self.debug.values_dirty = true;
+            self.running.debug.location = Some((path.clone(), frame.line));
+            self.running.debug.values_dirty = true;
             self.open_at(path, frame.line, frame.column);
         }
     }
@@ -710,7 +740,7 @@ impl Workbench {
         match event {
             "initialized" => self.configure(),
             "stopped" => {
-                let Some(run) = self.debug.run.as_mut() else {
+                let Some(run) = self.running.debug.run.as_mut() else {
                     return;
                 };
                 // Without its thread (all stopped): the last one known.
@@ -731,17 +761,17 @@ impl Workbench {
                 if reason == "exception"
                     && let Some(text) = body["text"].as_str().or(body["description"].as_str())
                 {
-                    self.debug.say(Voice::Problem, text.to_owned());
+                    self.running.debug.say(Voice::Problem, text.to_owned());
                 }
                 self.show_debugger();
             }
             "continued" => {
-                self.debug.values_dirty = true;
-                if let Some(run) = self.debug.run.as_mut() {
+                self.running.debug.values_dirty = true;
+                if let Some(run) = self.running.debug.run.as_mut() {
                     run.phase = Phase::Running;
                     run.forget_stop();
                 }
-                self.debug.location = None;
+                self.running.debug.location = None;
             }
             "output" => {
                 let category = body["category"].as_str().unwrap_or("console");
@@ -753,7 +783,7 @@ impl Workbench {
                     "telemetry" => return,
                     _ => Voice::Info,
                 };
-                self.debug.say(kind, text);
+                self.running.debug.say(kind, text);
             }
             "breakpoint" => {
                 let b = &body["breakpoint"];
@@ -770,7 +800,7 @@ impl Workbench {
             }
             "thread" => {
                 if let (Some(run), Some(thread)) =
-                    (self.debug.run.as_mut(), body["threadId"].as_i64())
+                    (self.running.debug.run.as_mut(), body["threadId"].as_i64())
                 {
                     if body["reason"] == "exited" {
                         run.threads.retain(|&t| t != thread);
@@ -781,7 +811,9 @@ impl Workbench {
             }
             "exited" => {
                 let code = body["exitCode"].as_i64().unwrap_or(0);
-                self.debug.say(Voice::Info, fill(t.dbg_exited, &[&code]));
+                self.running
+                    .debug
+                    .say(Voice::Info, fill(t.dbg_exited, &[&code]));
             }
             "terminated" => self.stop_debugging(),
             _ => {}
@@ -790,13 +822,15 @@ impl Workbench {
 
     /// Evaluates what was typed in the console.
     fn evaluate(&mut self) {
-        let expression = self.debug.input.trim().to_owned();
+        let expression = self.running.debug.input.trim().to_owned();
         if expression.is_empty() {
             return;
         }
-        self.debug.input.clear();
-        self.debug.say(Voice::Asked, format!("› {expression}"));
-        let Some(run) = self.debug.run.as_mut() else {
+        self.running.debug.input.clear();
+        self.running
+            .debug
+            .say(Voice::Asked, format!("› {expression}"));
+        let Some(run) = self.running.debug.run.as_mut() else {
             return;
         };
         let frame = run.frames.get(run.frame).map(|f| f.id);
@@ -833,7 +867,7 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             Action::Command(c) => wb.run(c),
             Action::Frame(i) => wb.choose_frame(i),
             Action::Expand(reference) => {
-                if let Some(run) = wb.debug.run.as_mut() {
+                if let Some(run) = wb.running.debug.run.as_mut() {
                     run.open.insert(reference);
                     if !run.variables.contains_key(&reference) {
                         run.ask(
@@ -845,7 +879,7 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 }
             }
             Action::Collapse(reference) => {
-                if let Some(run) = wb.debug.run.as_mut() {
+                if let Some(run) = wb.running.debug.run.as_mut() {
                     run.open.remove(&reference);
                 }
             }
@@ -861,7 +895,7 @@ fn toolbar(
     colors: &Palette,
     actions: &mut Vec<Action>,
 ) {
-    let phase = wb.debug.run.as_ref().map(|r| r.phase.clone());
+    let phase = wb.running.debug.run.as_ref().map(|r| r.phase.clone());
     let stopped = matches!(phase, Some(Phase::Stopped(..)));
     let running = matches!(phase, Some(Phase::Running));
     let active = phase.is_some();
@@ -926,7 +960,13 @@ fn state_view(
         .id_salt("vyron-debug-state")
         .auto_shrink(false)
         .show(ui, |ui| {
-            let Some(run) = wb.debug.run.as_ref().filter(|r| !r.frames.is_empty()) else {
+            let Some(run) = wb
+                .running
+                .debug
+                .run
+                .as_ref()
+                .filter(|r| !r.frames.is_empty())
+            else {
                 ui.add_space(6.0);
                 ui.label(RichText::new(t.dbg_idle).color(colors.text_muted));
                 breakpoints_list(wb, ui, t, colors);
@@ -1024,7 +1064,7 @@ fn console(
                 .inner_margin(Margin::symmetric(8, 4))
                 .show(ui, |ui| {
                     ui.add(
-                        TextEdit::singleline(&mut wb.debug.input)
+                        TextEdit::singleline(&mut wb.running.debug.input)
                             .id(id)
                             .hint_text(t.dbg_evaluate)
                             .font(egui::TextStyle::Monospace)
@@ -1043,7 +1083,7 @@ fn console(
         .stick_to_bottom(true)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 1.0;
-            for said in &wb.debug.console {
+            for said in &wb.running.debug.console {
                 let color: Color32 = match said.kind {
                     Voice::Out => colors.text,
                     Voice::Err => mix(colors.text, colors.error, 0.55),
@@ -1082,9 +1122,9 @@ mod tests {
                 panic!("a bug while building")
             },
         ));
-        wb.debug.run = Some(run);
+        wb.running.debug.run = Some(run);
         let start = std::time::Instant::now();
-        while wb.debug.run.is_some() {
+        while wb.running.debug.run.is_some() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still getting ready"
@@ -1093,7 +1133,13 @@ mod tests {
             wb.debug_poll_build();
         }
         let t = wb.strings();
-        let said: Vec<&str> = wb.debug.console.iter().map(|s| s.text.as_str()).collect();
+        let said: Vec<&str> = wb
+            .running
+            .debug
+            .console
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect();
         assert!(said.contains(&"Compiling nora v0.1.0"), "{said:?}");
         let lost = fill(t.task_lost, &[&t.debug]);
         assert!(said.iter().any(|s| s.contains(&lost)), "{said:?}");

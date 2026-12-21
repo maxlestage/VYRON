@@ -288,7 +288,7 @@ impl Workbench {
 
     /// The last lines of the terminal shown.
     pub(crate) fn terminal_tail(&self) -> Option<String> {
-        let term = &self.terminal;
+        let term = &self.running.terminal;
         let text = term
             .tabs
             .get(term.active)
@@ -315,7 +315,7 @@ impl Workbench {
     /// Puts the command in the terminal shown, without running it.
     fn terminal_type(&mut self, text: &str) {
         self.show_terminal();
-        let term = &mut self.terminal;
+        let term = &mut self.running.terminal;
         if let Some(tab) = term.tabs.get_mut(term.active) {
             match &tab.session {
                 Some(s) if s.exited().is_none() => s.paste(text),

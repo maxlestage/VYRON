@@ -36,8 +36,8 @@ impl Workbench {
                 fill(t.tasks_file_problem, &[&tasks::USER_FILE, &problem]),
             );
         }
-        self.tasks.list = list;
-        if self.tasks.list.is_empty() {
+        self.running.tasks.list = list;
+        if self.running.tasks.list.is_empty() {
             self.say(Level::Info, t.tasks_none.to_owned());
             return false;
         }
@@ -60,7 +60,7 @@ impl Workbench {
         if !self.find_tasks() {
             return;
         }
-        match tasks::default_for(&self.tasks.list, group).cloned() {
+        match tasks::default_for(&self.running.tasks.list, group).cloned() {
             Some(task) => self.run_task(task),
             None => {
                 let t = self.strings();
@@ -76,7 +76,7 @@ impl Workbench {
 
     /// Runs the last task again, or lists them when none ran yet.
     pub(crate) fn rerun_task(&mut self) {
-        match self.tasks.last.clone() {
+        match self.running.tasks.last.clone() {
             Some(task) => self.run_task(task),
             None => self.open_tasks(),
         }
@@ -92,6 +92,6 @@ impl Workbench {
         }
         self.journal_record(vyron_insight::journal::Kind::Task, None, &task.title());
         self.terminal_task(task.title(), task.command.clone());
-        self.tasks.last = Some(task);
+        self.running.tasks.last = Some(task);
     }
 }

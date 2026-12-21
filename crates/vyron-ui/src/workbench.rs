@@ -253,8 +253,6 @@ pub struct Workbench {
     pub ai: crate::domains::ai::Ai,
     /// The keys of the providers of the assistant.
     pub(crate) keys: vyron_settings::Keys,
-    /// The debugger.
-    pub(crate) debug: crate::debug::Debugger,
     pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
     /// The last copies made in VYRON, in memory only.
@@ -368,8 +366,8 @@ pub struct Workbench {
     pub(crate) wheel_pass: Option<u64>,
     /// Git: the repository, its history, their commands and windows.
     pub git: crate::domains::git::Git,
-    /// The terminals of the bottom panel.
-    pub(crate) terminal: crate::terminal::TerminalState,
+    /// What runs: the terminals, the tasks of the project, the debugger.
+    pub(crate) running: crate::domains::running::Running,
     /// Saving without being asked.
     pub(crate) auto_save: crate::autosave::AutoSaveState,
     /// The files open, as last seen on the disk.
@@ -393,8 +391,6 @@ pub struct Workbench {
     pub(crate) trashing: Option<PathBuf>,
     /// Copies and trashings running on threads of their own.
     pub(crate) file_jobs: Vec<crate::files::FileJob>,
-    /// The tasks of the project.
-    pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
     /// JSON checked and formatted without a server.
@@ -515,7 +511,6 @@ impl Workbench {
             understand: Default::default(),
             everyday: Default::default(),
             keys,
-            debug: Default::default(),
             bottom: BottomView::Output,
             palette: None,
             clipboard: crate::clipboard::History::default(),
@@ -561,7 +556,7 @@ impl Workbench {
             word_stats_cache: None,
             wheel_pass: None,
             git: Default::default(),
-            terminal: Default::default(),
+            running: Default::default(),
             auto_save: Default::default(),
             disk: Default::default(),
             nav: Default::default(),
@@ -572,7 +567,6 @@ impl Workbench {
             tab_switcher: Default::default(),
             trashing: None,
             file_jobs: Vec::new(),
-            tasks: Default::default(),
             lsp: Default::default(),
             json: Default::default(),
             md_links: Default::default(),
@@ -702,18 +696,27 @@ impl Workbench {
 
     /// The names of the terminals, in their order, and the one shown.
     pub fn terminals(&self) -> (Vec<String>, usize) {
-        let names = self.terminal.tabs.iter().map(|t| t.name()).collect();
-        (names, self.terminal.active)
+        let names = self
+            .running
+            .terminal
+            .tabs
+            .iter()
+            .map(|t| t.name())
+            .collect();
+        (names, self.running.terminal.active)
     }
 
     /// The terminal shown beside the one with the keyboard, when split.
     pub fn terminal_beside(&self) -> Option<usize> {
-        self.terminal.split
+        self.running.terminal.split
     }
 
     /// Whether the terminal has the keyboard, and whether its search bar is open.
     pub fn terminal_focus(&self) -> (bool, bool) {
-        (self.terminal.focused, self.terminal.find.is_some())
+        (
+            self.running.terminal.focused,
+            self.running.terminal.find.is_some(),
+        )
     }
 
     /// Whether the window is closing.
@@ -1646,7 +1649,7 @@ impl Workbench {
 
     fn remove(&mut self, index: usize) {
         let doc = self.docs.remove(index);
-        self.debug.keep(&doc);
+        self.running.debug.keep(&doc);
         if let Some(path) = doc.path {
             let (line, column) = doc.buffer.caret_position();
             let group = match self.many_group {
@@ -1823,7 +1826,7 @@ impl Workbench {
                         let id = self.new_id();
                         self.state.remember_file(&path);
                         let mut doc = Document::from_file(id, path.clone(), decoded);
-                        doc.breakpoints = self.debug.restore(&path);
+                        doc.breakpoints = self.running.debug.restore(&path);
                         self.docs.push(doc);
                         self.set_indent(self.docs.len() - 1);
                         if self.preview_wanted.as_ref() == Some(&path) {
@@ -1938,6 +1941,7 @@ impl Workbench {
         }
         // The commands of a domain go to it.
         if self.run_ai(command)
+            || self.run_running(command)
             || self.run_git(command)
             || self.run_security(command)
             || self.run_studios(command)
@@ -2337,24 +2341,6 @@ impl Workbench {
             | CommandId::MarkdownTableMoveColumnRight
             | CommandId::MarkdownTableSortByColumn
             | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
-            CommandId::ToggleTerminal => self.terminal_toggle(),
-            CommandId::NewTerminal => self.terminal_new(),
-            CommandId::KillTerminal => {
-                let i = self.terminal.active;
-                self.terminal_close(i);
-            }
-            CommandId::ClearTerminal => self.terminal_clear(),
-            CommandId::SplitTerminal => self.terminal_split(),
-            CommandId::TerminalOutputToEditor => self.terminal_output_to_editor(),
-            CommandId::RenameTerminal => {
-                self.show_terminal();
-                self.terminal_rename(self.terminal.active);
-            }
-            CommandId::RunSelectionInTerminal => self.terminal_run_selection(),
-            CommandId::RunTask => self.open_tasks(),
-            CommandId::RunBuildTask => self.run_task_of(vyron_filesystem::tasks::Group::Build),
-            CommandId::RunTestTask => self.run_task_of(vyron_filesystem::tasks::Group::Test),
-            CommandId::RerunLastTask => self.rerun_task(),
             CommandId::TriggerSuggest => {
                 self.lsp.menu = None;
                 self.lsp_complete(None, true);
@@ -2440,6 +2426,28 @@ impl Workbench {
             CommandId::ShowTours => self.show_tours(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
             // Run by their domain, before this table.
+            CommandId::ToggleTerminal
+            | CommandId::NewTerminal
+            | CommandId::KillTerminal
+            | CommandId::ClearTerminal
+            | CommandId::SplitTerminal
+            | CommandId::TerminalOutputToEditor
+            | CommandId::RenameTerminal
+            | CommandId::RunSelectionInTerminal
+            | CommandId::RunTask
+            | CommandId::RunBuildTask
+            | CommandId::RunTestTask
+            | CommandId::RerunLastTask
+            | CommandId::StartDebugging
+            | CommandId::StopDebugging
+            | CommandId::RestartDebugging
+            | CommandId::PauseDebugging
+            | CommandId::StepOver
+            | CommandId::StepInto
+            | CommandId::StepOut
+            | CommandId::ToggleBreakpoint
+            | CommandId::RemoveAllBreakpoints
+            | CommandId::ShowDebugger => {}
             CommandId::ExplainWithAi
             | CommandId::DocumentWithAi
             | CommandId::TestsWithAi
@@ -2883,16 +2891,6 @@ impl Workbench {
                     self.focus_explorer(&ctx, here.or(self.explorer_keys.cursor.clone()));
                 }
             }
-            CommandId::StartDebugging
-            | CommandId::StopDebugging
-            | CommandId::RestartDebugging
-            | CommandId::PauseDebugging
-            | CommandId::StepOver
-            | CommandId::StepInto
-            | CommandId::StepOut
-            | CommandId::ToggleBreakpoint
-            | CommandId::RemoveAllBreakpoints
-            | CommandId::ShowDebugger => self.debug_command(command),
             CommandId::ShowOutline => {
                 self.right = RightView::Outline;
                 if !self.settings.layout.right_sidebar {
