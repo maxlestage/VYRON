@@ -11,11 +11,11 @@ use crate::workbench::{BottomView, Workbench};
 use egui::{Color32, ComboBox, FontId, Frame, Margin, RichText, ScrollArea, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use std::time::SystemTime;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_insight::http::{self, Context, Ready, Response, System, Unready};
+use vyron_panel::task::{self, Task};
 
 /// The most exchanges kept.
 const KEPT: usize = 30;
@@ -71,7 +71,7 @@ pub struct HttpState {
     /// The variables of the system allowed, each with the host it may go
     /// to, until VYRON is closed.
     allowed: HashSet<(String, String)>,
-    pending: Option<Receiver<Result<Response, String>>>,
+    pending: Option<Task<Result<Response, String>>>,
 }
 
 /// A request that would put variables of the system in what it sends.
@@ -189,12 +189,10 @@ impl Workbench {
         };
         match http::resolve(&request, &ctx) {
             Ok(ready) => {
-                let (tx, rx) = std::sync::mpsc::channel();
                 let sent = ready.clone();
-                std::thread::spawn(move || {
-                    let _ = tx.send(http::send(&sent));
-                });
-                state.pending = Some(rx);
+                state.pending = Some(Task::spawn("vyron-http", &self.repaint, move |_| {
+                    http::send(&sent)
+                }));
                 state.history.push(Exchange {
                     file: path,
                     name: request.handle().map(str::to_owned),
@@ -244,19 +242,21 @@ impl Workbench {
 
     /// Takes the response, when it came; sends what waited for it.
     pub(crate) fn http_poll(&mut self) {
+        let t = self.strings();
         let state = &mut self.http;
-        let Some(rx) = &state.pending else {
+        let Some(pending) = &mut state.pending else {
             return;
         };
-        let result = match rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => Err("…".into()),
+        let Some(ended) = pending.poll() else {
+            return;
         };
         state.pending = None;
         let Some(exchange) = state.history.last_mut() else {
             return;
         };
+        // A sending that stopped before its end says so, with its address.
+        let lost = format!("{} {}", exchange.ready.method, exchange.ready.url);
+        let result = task::done_or(ended, &fill(t.task_lost, &[&lost]));
         let ok = result.is_ok();
         if let (Ok(response), Some(name)) = (&result, &exchange.name) {
             state
@@ -587,12 +587,10 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         let ready = exchange.ready.clone();
         let state = &mut wb.http;
         if !state.sending() {
-            let (tx, rx) = std::sync::mpsc::channel();
             let sent = ready.clone();
-            std::thread::spawn(move || {
-                let _ = tx.send(http::send(&sent));
-            });
-            state.pending = Some(rx);
+            state.pending = Some(Task::spawn("vyron-http", &wb.repaint, move |_| {
+                http::send(&sent)
+            }));
             state.history.push(Exchange {
                 result: None,
                 at: SystemTime::now(),

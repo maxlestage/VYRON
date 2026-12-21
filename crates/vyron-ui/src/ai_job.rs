@@ -4,11 +4,9 @@
 pub use vyron_panel::ai_job::*;
 
 use crate::workbench::Workbench;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
-use std::sync::mpsc;
 use vyron_ai::{Event, Message, Role};
 use vyron_core::i18n::fill;
+use vyron_panel::task::Task;
 
 impl Workbench {
     /// Asks the model of the settings one question.
@@ -24,41 +22,28 @@ impl Workbench {
             Message::new(Role::User, question),
         ];
         crate::ai::fit(&mut messages, provider.entry.prompt_limit);
-        let (sender, events) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let repaint = self.repaint.clone();
         let no_model = t.ai_no_model;
         let provider_name = crate::ai::provider_name(provider.entry, t);
+        let lost = fill(t.task_lost, &[&provider_name]);
         let mut provider = provider;
-        let spawned = std::thread::Builder::new()
-            .name("vyron-ai-job".into())
-            .spawn(move || {
-                let send = |event: Event| {
-                    let _ = sender.send(event);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                };
-                if provider.model.is_empty() {
-                    let first = vyron_ai::models(&provider)
-                        .ok()
-                        .and_then(|list| list.into_iter().next())
-                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                    match first {
-                        Some(m) => provider.model = m.id,
-                        None => {
-                            send(Event::Error(fill(no_model, &[&provider_name])));
-                            return;
-                        }
+        let work = Task::spawn("vyron-ai-job", &self.repaint, move |w| {
+            let send = |event: Event| w.send(event);
+            if provider.model.is_empty() {
+                let first = vyron_ai::models(&provider)
+                    .ok()
+                    .and_then(|list| list.into_iter().next())
+                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                match first {
+                    Some(m) => provider.model = m.id,
+                    None => {
+                        send(Event::Error(fill(no_model, &[&provider_name])));
+                        return;
                     }
                 }
-                vyron_ai::stream(&provider, &messages, &stop, send);
-                send(Event::Done);
-            });
-        match spawned {
-            Ok(_) => AiJob::streaming(events, cancel),
-            Err(e) => AiJob::failed(e.to_string()),
-        }
+            }
+            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+            send(Event::Done);
+        });
+        AiJob::running(work, lost)
     }
 }

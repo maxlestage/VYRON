@@ -2,9 +2,7 @@
 //! Security Scanner…): one question, one answer written as it comes,
 //! without the assistant's conversation.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver};
+use crate::task::{Ended, Task};
 use vyron_ai::Event;
 
 /// A question being answered, or answered.
@@ -15,8 +13,10 @@ pub struct AiJob {
     pub error: Option<String>,
     /// Whether the answer is complete (or failed).
     pub done: bool,
-    events: Option<Receiver<Event>>,
-    cancel: Arc<AtomicBool>,
+    /// The work writing the answer; forgetting it stops it.
+    work: Option<Task<(), Event>>,
+    /// What to say if the work stops before the end of the answer.
+    lost: String,
 }
 
 impl AiJob {
@@ -26,19 +26,20 @@ impl AiJob {
             answer: String::new(),
             error: Some(error),
             done: true,
-            events: None,
-            cancel: Arc::new(AtomicBool::new(false)),
+            work: None,
+            lost: String::new(),
         }
     }
 
-    /// A job whose answer comes in `events`; setting `cancel` stops it.
-    pub fn streaming(events: Receiver<Event>, cancel: Arc<AtomicBool>) -> AiJob {
+    /// A job whose answer `work` sends as it comes; `lost` is what to say
+    /// if the work stops before the end of the answer.
+    pub fn running(work: Task<(), Event>, lost: String) -> AiJob {
         AiJob {
             answer: String::new(),
             error: None,
             done: false,
-            events: Some(events),
-            cancel,
+            work: Some(work),
+            lost,
         }
     }
 
@@ -48,64 +49,67 @@ impl AiJob {
             answer: text.to_owned(),
             error: None,
             done: true,
-            events: None,
-            cancel: Arc::new(AtomicBool::new(false)),
+            work: None,
+            lost: String::new(),
         }
     }
 
     /// Takes what came of the answer; true when something changed.
     pub fn poll(&mut self) -> bool {
-        let Some(events) = &self.events else {
+        let Some(work) = &mut self.work else {
             return false;
         };
+        let mut events = work.items();
+        let ended = work.poll();
+        if ended.is_some() {
+            // What it sent just before it ended.
+            events.extend(work.items());
+        }
         let mut changed = false;
-        loop {
-            match events.try_recv() {
-                Ok(Event::Text(piece)) => {
+        for event in events {
+            match event {
+                Event::Text(piece) => {
                     self.answer.push_str(&piece);
                     changed = true;
                 }
-                Ok(Event::Thinking(_) | Event::Usage(..)) => {}
-                Ok(Event::Done) => {
+                Event::Thinking(_) | Event::Usage(..) => {}
+                Event::Done => {
                     self.done = true;
                     changed = true;
                 }
-                Ok(Event::Error(e)) => {
+                Event::Error(e) => {
                     self.error = Some(e);
                     self.done = true;
                     changed = true;
                 }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    self.done = true;
-                    changed = true;
-                    break;
-                }
             }
         }
+        if let Some(ended) = ended {
+            // A work that stopped before the end of the answer says so,
+            // rather than pass a part of it for the whole.
+            if ended == Ended::Lost && !self.done {
+                self.error = Some(self.lost.clone());
+            }
+            self.done = true;
+            changed = true;
+        }
         if self.done {
-            self.events = None;
+            self.work = None;
         }
         changed
     }
 
     /// Stops the answer.
     pub fn stop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        // Forgotten, the work is told to stop.
+        self.work = None;
         self.done = true;
-        self.events = None;
     }
 
     /// The first fenced block of code of the answer (```sql … ```), or
     /// the whole answer when it has none.
     pub fn code(&self) -> String {
         first_code(&self.answer)
-    }
-}
-
-impl Drop for AiJob {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
     }
 }
 
@@ -137,6 +141,61 @@ pub fn first_code(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn wait(job: &mut AiJob) {
+        let start = std::time::Instant::now();
+        while !job.done {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still writing"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            job.poll();
+        }
+    }
+
+    #[test]
+    fn an_answer_comes_whole_even_what_was_sent_as_it_ended() {
+        let work = crate::task::Task::spawn("vyron-test-answer", &Default::default(), |w| {
+            for piece in ["Bonjour ", "Nora", "."] {
+                w.send(Event::Text(piece.into()));
+            }
+            w.send(Event::Done);
+        });
+        let mut job = AiJob::running(work, "lost".into());
+        wait(&mut job);
+        assert_eq!(job.answer, "Bonjour Nora.");
+        assert_eq!(job.error, None);
+    }
+
+    #[test]
+    fn an_answer_whose_work_stops_unexpectedly_is_not_taken_for_whole() {
+        let work = crate::task::Task::spawn("vyron-test-lost-answer", &Default::default(), |w| {
+            w.send(Event::Text("Bonjour".into()));
+            panic!("a bug while writing")
+        });
+        let mut job = AiJob::running(work, "« Pollinations » stopped".into());
+        wait(&mut job);
+        assert_eq!(job.answer, "Bonjour");
+        assert_eq!(job.error.as_deref(), Some("« Pollinations » stopped"));
+    }
+
+    #[test]
+    fn an_answer_stopped_stops_its_work() {
+        let (seen_tx, seen) = std::sync::mpsc::channel();
+        let work =
+            crate::task::Task::spawn("vyron-test-stop-answer", &Default::default(), move |w| {
+                while !w.stopped() {
+                    std::thread::sleep(std::time::Duration::from_millis(1));
+                }
+                let _ = seen_tx.send(());
+            });
+        let mut job = AiJob::running(work, String::new());
+        job.stop();
+        assert!(job.done && job.error.is_none());
+        seen.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap();
+    }
 
     #[test]
     fn finds_the_code_of_an_answer() {
