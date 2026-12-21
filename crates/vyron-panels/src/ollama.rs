@@ -2,10 +2,9 @@
 //! panel of the assistant.
 
 use egui::{RichText, TextEdit, Ui};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use vyron_core::Strings;
 use vyron_panel::look::Palette;
+use vyron_panel::task::Task;
 
 /// Models worth having, offered when none is typed.
 pub const SUGGESTED: &[&str] = &[
@@ -17,34 +16,19 @@ pub const SUGGESTED: &[&str] = &[
     "gpt-oss:20b",
 ];
 
-/// What a download, a removal, says to the panel.
-pub enum News {
-    /// Where the download is: its step, and how much is done.
-    Progress(String, Option<f32>),
-    /// The download, or the removal, is over.
-    Done(Result<(), String>),
-}
-
 /// A download, or a removal, under way.
 pub struct Work {
     /// The model.
     pub model: String,
     /// A removal, not a download.
     pub removing: bool,
-    /// What Ollama says as it goes.
-    pub news: mpsc::Receiver<News>,
-    /// Set to stop it.
-    pub cancel: Arc<AtomicBool>,
+    /// The work: what Ollama says as it goes (its step, and how much is
+    /// done), then how it ended. Forgetting it stops the download.
+    pub news: Task<Result<(), String>, (String, Option<f32>)>,
     /// The step of the download, as Ollama says it.
     pub status: String,
     /// How much of it is done.
     pub fraction: Option<f32>,
-}
-
-impl Drop for Work {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
 }
 
 /// The models of Ollama, as the panel handles them.

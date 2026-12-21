@@ -6,10 +6,9 @@ use crate::icons;
 use crate::look::Palette;
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, ProgressBar, RichText, Ui};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_panel::task::{self, Task};
 pub use vyron_panels::ollama::*;
 
 impl Workbench {
@@ -20,29 +19,12 @@ impl Workbench {
             return;
         }
         let provider = self.provider();
-        let (sender, news) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let repaint = self.repaint.clone();
         let name = model.clone();
-        let _ = std::thread::Builder::new()
-            .name("vyron-ollama-pull".into())
-            .spawn(move || {
-                let mut last = std::time::Instant::now();
-                let result = vyron_ai::ollama_pull(&provider, &name, &stop, |status, fraction| {
-                    let _ = sender.send(News::Progress(status.to_owned(), fraction));
-                    if last.elapsed().as_millis() > 100
-                        && let Some(ctx) = repaint.get()
-                    {
-                        last = std::time::Instant::now();
-                        ctx.request_repaint();
-                    }
-                });
-                let _ = sender.send(News::Done(result));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
+        let news = Task::spawn("vyron-ollama-pull", &self.repaint, move |w| {
+            vyron_ai::ollama_pull(&provider, &name, w.stop_flag(), |status, fraction| {
+                w.send((status.to_owned(), fraction));
+            })
+        });
         let o = &mut self.assistant.ollama;
         o.notice = None;
         o.confirm = None;
@@ -50,7 +32,6 @@ impl Workbench {
             model,
             removing: false,
             news,
-            cancel,
             status: String::new(),
             fraction: None,
         });
@@ -62,17 +43,10 @@ impl Workbench {
             return;
         }
         let provider = self.provider();
-        let (sender, news) = mpsc::channel();
-        let repaint = self.repaint.clone();
         let name = model.to_owned();
-        let _ = std::thread::Builder::new()
-            .name("vyron-ollama-delete".into())
-            .spawn(move || {
-                let _ = sender.send(News::Done(vyron_ai::ollama_delete(&provider, &name)));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
+        let news = Task::spawn("vyron-ollama-delete", &self.repaint, move |_| {
+            vyron_ai::ollama_delete(&provider, &name)
+        });
         let o = &mut self.assistant.ollama;
         o.notice = None;
         o.confirm = None;
@@ -80,7 +54,6 @@ impl Workbench {
             model: model.to_owned(),
             removing: true,
             news,
-            cancel: Arc::new(AtomicBool::new(false)),
             status: String::new(),
             fraction: None,
         });
@@ -92,33 +65,24 @@ impl Workbench {
         let Some(work) = &mut self.assistant.ollama.work else {
             return;
         };
-        let mut end = None;
-        loop {
-            match work.news.try_recv() {
-                Ok(News::Progress(status, fraction)) => {
-                    work.status = status;
-                    if fraction.is_some() {
-                        work.fraction = fraction;
-                    }
-                }
-                Ok(News::Done(result)) => {
-                    end = Some(result);
-                    break;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    end = Some(Ok(()));
-                    break;
-                }
+        for (status, fraction) in work.news.items() {
+            work.status = status;
+            if fraction.is_some() {
+                work.fraction = fraction;
             }
         }
-        let Some(result) = end else {
+        // A work that stopped before its end did not do it.
+        let Some(result) = work
+            .news
+            .poll()
+            .map(|ended| task::done_or(ended, &fill(t.task_lost, &[&work.model])))
+        else {
             return;
         };
         let Some(work) = self.assistant.ollama.work.take() else {
             return;
         };
-        let cancelled = work.cancel.load(Ordering::Relaxed);
+        let cancelled = work.news.stopping();
         match result {
             Ok(()) if work.removing => {
                 let removed = tagged(&work.model);
@@ -213,5 +177,47 @@ pub(crate) fn status(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     }
     if let Some(model) = remove {
         wb.delete_model(&model);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_download_that_stops_unexpectedly_is_not_told_as_done() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.assistant.ollama.work = Some(Work {
+            model: "nora-model".into(),
+            removing: false,
+            news: Task::spawn("vyron-test-lost-pull", &Default::default(), |w| {
+                w.send(("pulling manifest".to_owned(), Some(0.5)));
+                panic!("a bug while downloading")
+            }),
+            status: String::new(),
+            fraction: None,
+        });
+        let start = std::time::Instant::now();
+        while wb.assistant.ollama.work.is_some() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still running"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            wb.ollama_poll();
+        }
+        let t = wb.strings();
+        assert_eq!(
+            wb.assistant.ollama.notice,
+            Some(Err(fill(t.task_lost, &[&"nora-model"]))),
+            "not « downloaded »"
+        );
+        assert!(
+            !wb.settings
+                .ai
+                .models
+                .values()
+                .any(|m| m.contains("nora-model"))
+        );
     }
 }

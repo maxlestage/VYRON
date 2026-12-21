@@ -8,12 +8,12 @@ use crate::modal;
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke};
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_panel::task::{Ended, Task};
 use vyron_settings::UpdateChannel;
 use vyron_update::{Applied, Install, Update, UpdateError};
 
@@ -107,7 +107,7 @@ pub struct UpdatesState {
     next: Option<Instant>,
     /// Whether the person asked: the answer is shown, not only logged.
     asked: bool,
-    news: Option<mpsc::Receiver<News>>,
+    news: Option<Task<News>>,
     /// The program to start once VYRON has closed.
     pub(crate) restart: Option<PathBuf>,
 }
@@ -173,26 +173,17 @@ impl Workbench {
             return;
         }
         let channel = channel(self.settings.updates.channel);
-        let (sender, news) = mpsc::channel();
-        let repaint = self.repaint.clone();
-        let _ = std::thread::Builder::new()
-            .name("vyron-updates".into())
-            .spawn(move || {
-                let keys: Vec<&str> = config.keys.iter().map(String::as_str).collect();
-                let found = vyron_update::find(
-                    &config.current,
-                    channel,
-                    &platform,
-                    &config.url,
-                    &vyron_update::http_get,
-                    &keys,
-                );
-                let _ = sender.send(News::Found(found));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
-        self.updates.news = Some(news);
+        self.updates.news = Some(Task::spawn("vyron-updates", &self.repaint, move |_| {
+            let keys: Vec<&str> = config.keys.iter().map(String::as_str).collect();
+            News::Found(vyron_update::find(
+                &config.current,
+                channel,
+                &platform,
+                &config.url,
+                &vyron_update::http_get,
+                &keys,
+            ))
+        }));
         self.updates.status = Status::Checking;
         self.updates.next = Some(Instant::now() + EVERY);
     }
@@ -210,22 +201,15 @@ impl Workbench {
             self.updates.status = Status::Failed(UpdateError::NoFile.to_string());
             return;
         };
-        let (sender, news) = mpsc::channel();
-        let repaint = self.repaint.clone();
         let for_thread = update.clone();
-        let _ = std::thread::Builder::new()
-            .name("vyron-update-download".into())
-            .spawn(move || {
-                let applied = vyron_update::download(&for_thread, kind, &vyron_update::http_get)
-                    .and_then(|bytes| {
-                        vyron_update::apply(&config.install, &file, &bytes, &config.downloads)
-                    });
-                let _ = sender.send(News::Applied(applied));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
-        self.updates.news = Some(news);
+        let download = Task::spawn("vyron-update-download", &self.repaint, move |_| {
+            News::Applied(
+                vyron_update::download(&for_thread, kind, &vyron_update::http_get).and_then(
+                    |bytes| vyron_update::apply(&config.install, &file, &bytes, &config.downloads),
+                ),
+            )
+        });
+        self.updates.news = Some(download);
         let name = update
             .files
             .get(&kind)
@@ -260,15 +244,16 @@ impl Workbench {
                 ctx.request_repaint_after(next - Instant::now());
             }
         }
-        let Some(news) = &self.updates.news else {
+        let Some(news) = &mut self.updates.news else {
             return;
         };
-        let news = match news.try_recv() {
-            Ok(news) => news,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
+        let news = match news.poll() {
+            Some(Ended::Done(news)) => news,
+            None => return,
+            // The work stopped before the end.
+            Some(Ended::Lost) => {
                 self.updates.news = None;
-                self.updates.status = Status::Failed("stopped".into());
+                self.updates.status = Status::Failed(fill(t.task_lost, &[&t.up_title]));
                 return;
             }
         };
