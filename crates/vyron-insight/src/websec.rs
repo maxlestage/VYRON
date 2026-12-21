@@ -890,8 +890,11 @@ mod tests {
                 let mut buf = [0u8; 2048];
                 let n = s.read(&mut buf).unwrap();
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
+                // Each answer says it closes its connection, as this server
+                // does; otherwise the client may reuse it for the next request
+                // and meet a reset.
                 let answer = if req.starts_with("GET /old ") {
-                    "HTTP/1.1 301 Moved\r\nLocation: /new\r\nContent-Length: 0\r\n\r\n".to_owned()
+                    "HTTP/1.1 301 Moved\r\nLocation: /new\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()
                 } else {
                     let origin = req
                         .lines()
@@ -902,7 +905,7 @@ mod tests {
                         .unwrap_or("")
                         .to_owned();
                     format!(
-                        "HTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: 2\r\n\r\nok"
+                        "HTTP/1.1 200 OK\r\nX-Frame-Options: DENY\r\nAccess-Control-Allow-Origin: {origin}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
                     )
                 };
                 s.write_all(answer.as_bytes()).unwrap();
