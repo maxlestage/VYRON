@@ -11,8 +11,6 @@
 use egui::{FontId, RichText, Sense, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
@@ -22,6 +20,7 @@ use vyron_editor::Rope;
 use vyron_editor_view::debug::Breakpoints;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, strong};
+use vyron_panel::task::Task;
 
 /// A line of the console.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,10 +131,8 @@ pub enum Phase {
     Stopped(i64, String),
 }
 
-/// What the thread that gets ready says.
+/// How getting ready ended.
 pub enum Prep {
-    /// A line of what the build writes.
-    Line(String),
     /// What to run, and with which debugger.
     Ready(Box<Plan>),
     /// Why it cannot run.
@@ -150,8 +147,10 @@ pub struct Run {
     pub file: PathBuf,
     /// Its language.
     pub language: vyron_core::Language,
-    /// The thread that gets ready (builds, finds the debugger), while it works.
-    pub prep: Option<mpsc::Receiver<Prep>>,
+    /// The work that gets ready (builds, finds the debugger), while it
+    /// works: the lines the build writes, then how it ended. Forgetting it
+    /// (the session stops) stops the build.
+    pub prep: Option<Task<Prep, String>>,
     /// What runs, and with which debugger, once ready.
     pub plan: Option<Plan>,
     /// The connection to the debugger.
@@ -176,14 +175,6 @@ pub struct Run {
     pub epoch: u64,
     /// The threads of the program known, the last one stopped first.
     pub threads: Vec<i64>,
-    /// Set when the session stops: the build stops with it.
-    pub cancel: Arc<AtomicBool>,
-}
-
-impl Drop for Run {
-    fn drop(&mut self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
 }
 
 impl Run {
@@ -206,7 +197,6 @@ impl Run {
             open: HashSet::new(),
             epoch: 0,
             threads: Vec::new(),
-            cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 

@@ -17,13 +17,13 @@ use egui::{
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc;
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
 use vyron_dap::{Incoming, Session, Value, json};
 pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, moved_lines};
+use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::debug::*;
 
 impl Workbench {
@@ -175,7 +175,7 @@ impl Workbench {
         }
         let saving = self.docs.iter().any(|d| d.saving.is_some());
         let top = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        let wake = self.waker();
+        let repaint = self.repaint.clone();
         let chosen = self.debug.adapter.clone();
         let Some(run) = self.debug.run.as_mut() else {
             return;
@@ -186,39 +186,29 @@ impl Workbench {
                     return;
                 }
                 run.phase = Phase::Building;
-                let (sender, prep) = mpsc::channel();
                 let file = run.file.clone();
                 let language = run.language;
-                let cancel = run.cancel.clone();
-                let _ = std::thread::Builder::new()
-                    .name("vyron-debug-prepare".into())
-                    .spawn(move || {
-                        let tell = sender.clone();
-                        let woken = &wake;
-                        let mut say = |line: String| {
-                            let _ = tell.send(Prep::Line(line));
-                            woken();
-                        };
-                        let result = match chosen {
-                            Some((adapter, cwd, _)) => Ok(Plan {
-                                launch: adapters::launch_arguments(adapter.kind, &file, &cwd),
-                                adapter,
-                                cwd,
-                            }),
-                            None => adapters::prepare(
-                                &file,
-                                language,
-                                top.as_deref(),
-                                &mut say,
-                                &cancel,
-                            ),
-                        };
-                        let _ = sender.send(match result {
-                            Ok(plan) => Prep::Ready(Box::new(plan)),
-                            Err(p) => Prep::Failed(p),
-                        });
-                        wake();
-                    });
+                let prep = Work::spawn("vyron-debug-prepare", &repaint, move |w| {
+                    let mut say = |line: String| w.send(line);
+                    let result = match chosen {
+                        Some((adapter, cwd, _)) => Ok(Plan {
+                            launch: adapters::launch_arguments(adapter.kind, &file, &cwd),
+                            adapter,
+                            cwd,
+                        }),
+                        None => adapters::prepare(
+                            &file,
+                            language,
+                            top.as_deref(),
+                            &mut say,
+                            w.stop_flag(),
+                        ),
+                    };
+                    match result {
+                        Ok(plan) => Prep::Ready(Box::new(plan)),
+                        Err(p) => Prep::Failed(p),
+                    }
+                });
                 run.prep = Some(prep);
             }
             Phase::Building => self.debug_poll_build(),
@@ -270,19 +260,18 @@ impl Workbench {
         let Some(run) = self.debug.run.as_mut() else {
             return;
         };
-        let Some(prep) = &run.prep else {
+        let Some(prep) = &mut run.prep else {
             return;
         };
-        let mut said = Vec::new();
-        let mut end = None;
-        for message in prep.try_iter() {
-            match message {
-                Prep::Line(line) => said.push(line),
-                other => {
-                    end = Some(other);
-                    break;
-                }
-            }
+        let mut said = prep.items();
+        let end = prep.poll().map(|ended| match ended {
+            Ended::Done(prep) => prep,
+            // Getting ready stopped before its end: the session ends,
+            // saying so, rather than stay getting ready for ever.
+            Ended::Lost => Prep::Failed(Problem::Other(fill(t.task_lost, &[&t.debug]))),
+        });
+        if end.is_some() {
+            said.extend(prep.items());
         }
         for line in said {
             self.debug.say(Voice::Info, line);
@@ -1074,4 +1063,39 @@ fn console(
                 );
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_session_whose_getting_ready_stops_unexpectedly_ends_saying_so() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let mut run = Run::new(std::env::temp_dir().join("nora.rs"));
+        run.phase = Phase::Building;
+        run.prep = Some(Work::spawn(
+            "vyron-test-lost-prepare",
+            &Default::default(),
+            |w| {
+                w.send("Compiling nora v0.1.0".to_owned());
+                panic!("a bug while building")
+            },
+        ));
+        wb.debug.run = Some(run);
+        let start = std::time::Instant::now();
+        while wb.debug.run.is_some() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still getting ready"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.debug_poll_build();
+        }
+        let t = wb.strings();
+        let said: Vec<&str> = wb.debug.console.iter().map(|s| s.text.as_str()).collect();
+        assert!(said.contains(&"Compiling nora v0.1.0"), "{said:?}");
+        let lost = fill(t.task_lost, &[&t.debug]);
+        assert!(said.iter().any(|s| s.contains(&lost)), "{said:?}");
+    }
 }
