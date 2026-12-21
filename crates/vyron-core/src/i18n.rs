@@ -448,6 +448,8 @@ pub struct Strings {
     pub lsp_definitions: &'static str,
     /// The server stopped.
     pub lsp_failed: &'static str,
+    /// A work in the background stopped before its end (`{}`: what it was).
+    pub task_lost: &'static str,
     /// Message.
     pub lsp_formatted: &'static str,
     /// Message.

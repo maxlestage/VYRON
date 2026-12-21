@@ -7,12 +7,14 @@ pub mod ai_job;
 pub mod chrome;
 pub mod code_job;
 pub mod diff_view;
+pub mod fake;
 pub mod host;
 pub mod icons;
 pub mod kind;
 pub mod look;
 pub mod modal;
 pub mod spinner;
+pub mod task;
 pub mod tool;
 
 /// A time as shown: `340 ms`, `12 s`.

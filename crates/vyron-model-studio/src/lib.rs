@@ -8,7 +8,6 @@
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
@@ -19,6 +18,7 @@ use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::{icons, spinner};
 
 /// The tabs.
@@ -53,7 +53,7 @@ pub struct ModelStudioState {
     pub model_path: String,
     /// What it holds.
     pub model: Option<Result<Model, String>>,
-    model_job: Option<Receiver<Result<Model, String>>>,
+    model_job: Option<Task<Result<Model, String>>>,
     /// The parameters, as written (`8b`).
     pub params: String,
     /// The layers, the width, the share of key/value heads.
@@ -261,27 +261,19 @@ impl ModelStudioState {
         if path.as_os_str().is_empty() {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = app.repaint();
-        std::thread::Builder::new()
-            .name("vyron-model-studio".into())
-            .spawn(move || {
-                let _ = tx.send(models::inspect(&path));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.model_job = Some(rx);
+        self.model_job = Some(Task::spawn(
+            "vyron-model-studio",
+            &app.repaint(),
+            move |_| models::inspect(&path),
+        ));
         self.ai = None;
     }
 
     /// Takes what was read, and what the model answers.
-    pub fn poll(&mut self) {
+    pub fn poll(&mut self, t: &Strings) {
         let s = &mut *self;
-        if let Some(rx) = &s.model_job
-            && let Ok(m) = rx.try_recv()
-        {
+        if let Some(ended) = s.model_job.as_mut().and_then(Task::poll) {
+            let m = task::done_or(ended, &fill(t.task_lost, &[&t.ms_inspect]));
             s.model_job = None;
             if let Ok(model) = &m
                 && model.parameters() > 0

@@ -12,9 +12,6 @@
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::net::IpAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
@@ -25,6 +22,7 @@ use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Ended, Task};
 
 /// The tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -114,12 +112,12 @@ pub struct ToolkitState {
     /// What the model answers.
     pub ai: Option<AiJob>,
     focus: bool,
-    traces_job: Option<(String, Receiver<Result<traces::Report, String>>)>,
-    scan: Option<(Receiver<Tried>, Arc<AtomicBool>)>,
-    tls_job: Option<Receiver<Result<tls::Report, String>>>,
-    dns_job: Option<Receiver<Result<dns::Domain, String>>>,
-    names_job: Option<Receiver<Result<Names, String>>>,
-    pwned_job: Option<(String, Receiver<Result<u64, String>>)>,
+    traces_job: Option<(String, Task<Result<traces::Report, String>>)>,
+    scan: Option<Task<(), Tried>>,
+    tls_job: Option<Task<Result<tls::Report, String>>>,
+    dns_job: Option<Task<Result<dns::Domain, String>>>,
+    names_job: Option<Task<Result<Names, String>>>,
+    pwned_job: Option<(String, Task<Result<u64, String>>)>,
 }
 
 impl Default for ToolkitState {
@@ -614,23 +612,10 @@ fn read_end(path: &std::path::Path, limit: u64) -> std::io::Result<String> {
     Ok(text)
 }
 
-fn spawn<T: Send + 'static>(
-    name: &str,
-    repaint: &Arc<std::sync::OnceLock<egui::Context>>,
-    work: impl FnOnce() -> T + Send + 'static,
-) -> Receiver<T> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    let repaint = repaint.clone();
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let _ = tx.send(work());
-            if let Some(ctx) = repaint.get() {
-                ctx.request_repaint();
-            }
-        })
-        .ok();
-    rx
+/// What a job of the tab `tab` gave, or the error of one that stopped
+/// before its end.
+fn given<T>(ended: Ended<Result<T, String>>, app: &dyn Host, tab: &str) -> Result<T, String> {
+    task::done_or(ended, &fill(app.strings().task_lost, &[&tab]))
 }
 
 #[derive(Default)]
@@ -689,28 +674,22 @@ impl ToolkitState {
             workers: if toolkit::is_private(&host) { 64 } else { 24 },
             ..ports::Options::default()
         };
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = app.repaint();
-        std::thread::Builder::new()
-            .name("vyron-toolkit-ports".into())
-            .spawn(move || {
-                let tx = std::sync::Mutex::new(tx);
-                ports::scan(address, &host, &list, options, &flag, &|port, open| {
-                    if let Ok(tx) = tx.lock() {
-                        let _ = tx.send((port, open));
-                    }
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                });
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.scan = Some((rx, stop));
+        self.scan = Some(Task::spawn(
+            "vyron-toolkit-ports",
+            &app.repaint(),
+            move |w| {
+                ports::scan(
+                    address,
+                    &host,
+                    &list,
+                    options,
+                    w.stop_flag(),
+                    &|port, open| {
+                        w.send((port, open));
+                    },
+                );
+            },
+        ));
     }
 
     fn start_tls(&mut self, app: &mut dyn Host) {
@@ -722,9 +701,11 @@ impl ToolkitState {
         let port = toolkit::port_of(&s.target).unwrap_or(443);
         s.tls = None;
         s.ai = None;
-        s.tls_job = Some(spawn("vyron-toolkit-tls", &app.repaint(), move || {
-            tls::check(&host, port, Duration::from_secs(8))
-        }));
+        s.tls_job = Some(Task::spawn(
+            "vyron-toolkit-tls",
+            &app.repaint(),
+            move |_| tls::check(&host, port, Duration::from_secs(8)),
+        ));
     }
 
     fn start_dns(&mut self, app: &mut dyn Host) {
@@ -735,9 +716,11 @@ impl ToolkitState {
         }
         s.dns = None;
         s.ai = None;
-        s.dns_job = Some(spawn("vyron-toolkit-dns", &app.repaint(), move || {
-            dns::lookup(&host)
-        }));
+        s.dns_job = Some(Task::spawn(
+            "vyron-toolkit-dns",
+            &app.repaint(),
+            move |_| dns::lookup(&host),
+        ));
     }
 
     fn start_names(&mut self, app: &mut dyn Host) {
@@ -748,29 +731,33 @@ impl ToolkitState {
         }
         s.names = None;
         s.ai = None;
-        s.names_job = Some(spawn("vyron-toolkit-names", &app.repaint(), move || {
-            let names = subdomains::find(&host)?;
-            // Which still answer: a few at a time.
-            let names: Vec<String> = names.into_iter().take(400).collect();
-            let resolved: Names = std::thread::scope(|scope| {
-                let chunks: Vec<_> = names
-                    .chunks(names.len().div_ceil(16).max(1))
-                    .map(|chunk| {
-                        scope.spawn(move || {
-                            chunk
-                                .iter()
-                                .map(|n| (n.clone(), subdomains::resolve(n)))
-                                .collect::<Names>()
+        s.names_job = Some(Task::spawn(
+            "vyron-toolkit-names",
+            &app.repaint(),
+            move |_| {
+                let names = subdomains::find(&host)?;
+                // Which still answer: a few at a time.
+                let names: Vec<String> = names.into_iter().take(400).collect();
+                let resolved: Names = std::thread::scope(|scope| {
+                    let chunks: Vec<_> = names
+                        .chunks(names.len().div_ceil(16).max(1))
+                        .map(|chunk| {
+                            scope.spawn(move || {
+                                chunk
+                                    .iter()
+                                    .map(|n| (n.clone(), subdomains::resolve(n)))
+                                    .collect::<Names>()
+                            })
                         })
-                    })
-                    .collect();
-                chunks
-                    .into_iter()
-                    .flat_map(|h| h.join().unwrap_or_default())
-                    .collect()
-            });
-            Ok(resolved)
-        }));
+                        .collect();
+                    chunks
+                        .into_iter()
+                        .flat_map(|h| h.join().unwrap_or_default())
+                        .collect()
+                });
+                Ok(resolved)
+            },
+        ));
     }
 
     fn start_pwned(&mut self, app: &mut dyn Host) {
@@ -781,10 +768,10 @@ impl ToolkitState {
         let pw = s.password.clone();
         let key = passwords::sha1_hex(&pw);
         s.pwned = None;
-        let rx = spawn("vyron-toolkit-pwned", &app.repaint(), move || {
+        let job = Task::spawn("vyron-toolkit-pwned", &app.repaint(), move |_| {
             passwords::pwned(&pw)
         });
-        self.pwned_job = Some((key, rx));
+        self.pwned_job = Some((key, job));
     }
 
     fn checksum_file(&mut self, app: &mut dyn Host) {
@@ -839,69 +826,60 @@ impl ToolkitState {
         s.ai = None;
         s.traces.clear();
         s.traces_report = None;
-        let rx = spawn("vyron-toolkit-traces", &app.repaint(), move || {
+        let job = Task::spawn("vyron-toolkit-traces", &app.repaint(), move |_| {
             read_end(&path, LOG_LIMIT)
                 .map(|text| traces::analyse(&text))
                 .map_err(|e| format!("{}: {e}", path.display()))
         });
-        s.traces_job = Some((name, rx));
+        s.traces_job = Some((name, job));
     }
 
     /// Takes what the tools found, and what the model answers.
     pub fn poll(&mut self, app: &mut dyn Host) {
         let s = &mut *self;
-        let mut ended = false;
-        if let Some((rx, _)) = &s.scan {
-            loop {
-                match rx.try_recv() {
-                    Ok((_, open)) => {
-                        s.tried.0 += 1;
-                        if let Some(o) = open {
-                            s.open_ports.push(o);
-                            s.open_ports.sort_by_key(|o| o.port);
-                        }
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        ended = true;
-                        break;
-                    }
+        let t = app.strings();
+        if let Some(job) = &mut s.scan {
+            for (_, open) in job.items() {
+                s.tried.0 += 1;
+                if let Some(o) = open {
+                    s.open_ports.push(o);
+                    s.open_ports.sort_by_key(|o| o.port);
+                }
+            }
+            if let Some(ended) = job.poll() {
+                s.scan = None;
+                if ended == Ended::Lost {
+                    app.say(
+                        vyron_core::log::Level::Error,
+                        fill(t.task_lost, &[&t.tk_tab_ports]),
+                    );
                 }
             }
         }
-        if ended {
-            s.scan = None;
-        }
-        if let Some(rx) = &s.tls_job
-            && let Ok(r) = rx.try_recv()
-        {
-            s.tls = Some(r);
+        if let Some(ended) = s.tls_job.as_mut().and_then(Task::poll) {
+            s.tls = Some(given(ended, app, t.tk_tab_tls));
             s.tls_job = None;
         }
-        if let Some(rx) = &s.dns_job
-            && let Ok(r) = rx.try_recv()
-        {
-            s.dns = Some(r);
+        if let Some(ended) = s.dns_job.as_mut().and_then(Task::poll) {
+            s.dns = Some(given(ended, app, t.tk_tab_dns));
             s.dns_job = None;
         }
-        if let Some(rx) = &s.names_job
-            && let Ok(r) = rx.try_recv()
-        {
-            s.names = Some(r);
+        if let Some(ended) = s.names_job.as_mut().and_then(Task::poll) {
+            s.names = Some(given(ended, app, t.tk_tab_subdomains));
             s.names_job = None;
         }
-        if let Some((key, rx)) = &s.pwned_job
-            && let Ok(r) = rx.try_recv()
+        if let Some((key, job)) = &mut s.pwned_job
+            && let Some(ended) = job.poll()
         {
-            s.pwned = Some((key.clone(), r));
+            s.pwned = Some((key.clone(), given(ended, app, t.tk_tab_passwords)));
             s.pwned_job = None;
         }
-        if let Some((name, rx)) = &s.traces_job
-            && let Ok(r) = rx.try_recv()
+        if let Some((name, job)) = &mut s.traces_job
+            && let Some(ended) = job.poll()
         {
             let name = name.clone();
             s.traces_job = None;
-            match r {
+            match given(ended, app, t.tk_tab_traces) {
                 Ok(report) => s.traces_report = Some((name, report)),
                 Err(e) => app.say(vyron_core::log::Level::Error, e),
             }
@@ -982,9 +960,9 @@ pub fn window(
         state.start_scan(host);
     }
     if asked.stop
-        && let Some((_, flag)) = &state.scan
+        && let Some(job) = &state.scan
     {
-        flag.store(true, Ordering::Relaxed);
+        job.stop();
     }
     if asked.tls {
         state.start_tls(host);

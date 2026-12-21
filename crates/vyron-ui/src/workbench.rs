@@ -1893,7 +1893,7 @@ impl Workbench {
         self.poll_tool(|w| &mut w.security_lab);
         self.security_toolkit_poll();
         self.spell_sync();
-        self.model_studio.poll();
+        self.model_studio.poll(self.strings());
         self.poll_tool(|w| &mut w.secret_history);
         self.poll_tool(|w| &mut w.threat_model);
         self.game_studio.poll();

@@ -407,3 +407,45 @@ fn the_window_opens_on_the_machine_of_the_lab() {
     assert_eq!(s.target, "192.0.2.4");
     assert!(!s.busy());
 }
+
+#[test]
+fn a_job_that_stops_unexpectedly_says_so_and_frees_its_tab() {
+    let mut app = vyron_panel::fake::Fake::default();
+    let t = en();
+    let lost = || -> Result<tls::Report, String> { panic!("a bug in the check") };
+    let mut s = ToolkitState {
+        tls_job: Some(Task::spawn(
+            "vyron-test-lost-tls",
+            &Default::default(),
+            move |_| lost(),
+        )),
+        scan: Some(Task::spawn(
+            "vyron-test-lost-scan",
+            &Default::default(),
+            |w| {
+                w.send((22, None));
+                panic!("a bug in the scan");
+            },
+        )),
+        ..Default::default()
+    };
+    let start = std::time::Instant::now();
+    while s.busy() {
+        assert!(start.elapsed() < Duration::from_secs(10), "still busy");
+        std::thread::sleep(Duration::from_millis(5));
+        s.poll(&mut app);
+    }
+    // The check says it stopped, in its tab.
+    let Some(Err(e)) = &s.tls else { panic!() };
+    assert_eq!(e, &fill(t.task_lost, &[&t.tk_tab_tls]));
+    // The scan keeps what it tried, and says it stopped.
+    assert_eq!(s.tried.0, 1);
+    assert!(!s.scanning());
+    assert_eq!(
+        app.said,
+        [(
+            vyron_core::log::Level::Error,
+            fill(t.task_lost, &[&t.tk_tab_ports])
+        )]
+    );
+}

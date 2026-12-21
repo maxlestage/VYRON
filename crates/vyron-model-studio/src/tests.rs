@@ -4,9 +4,8 @@
 //! it, and the words shown.
 
 use super::*;
-use std::sync::{Arc, OnceLock};
 use vyron_core::Locale;
-use vyron_panel::host::{CodeView, MarkdownView};
+use vyron_panel::fake::Fake;
 
 const LOCALES: [Locale; 3] = [Locale::Fr, Locale::En, Locale::Es];
 
@@ -33,108 +32,6 @@ fn safetensors() -> Vec<u8> {
     bytes.extend_from_slice(header);
     bytes.extend(std::iter::repeat_n(0u8, 128));
     bytes
-}
-
-/// The host of the window: a project at `root`, and what it was asked.
-#[derive(Default)]
-struct Fake {
-    root: Option<PathBuf>,
-    active: Option<PathBuf>,
-    said: Vec<(Level, String)>,
-    opened: Vec<PathBuf>,
-    terminal: Vec<(String, String)>,
-}
-
-impl Host for Fake {
-    fn strings(&self) -> &'static Strings {
-        Locale::En.strings()
-    }
-    fn say(&mut self, level: Level, text: String) {
-        self.said.push((level, text));
-    }
-    fn ask_ai(&mut self, _: &str, _: String) -> AiJob {
-        unreachable!("no model in these tests")
-    }
-    fn pick_file(&mut self) -> Option<PathBuf> {
-        None
-    }
-    fn open_scratch(&mut self, _: &str, _: Language) {}
-    fn repaint(&self) -> Arc<OnceLock<egui::Context>> {
-        Arc::new(OnceLock::new())
-    }
-    fn answer_view(&self) -> AnswerView {
-        unreachable!()
-    }
-    fn markdown_view(&self) -> MarkdownView {
-        unreachable!()
-    }
-    fn code_view(&self) -> CodeView {
-        unreachable!()
-    }
-    fn root(&self) -> Option<PathBuf> {
-        self.root.clone()
-    }
-    fn active_path(&self) -> Option<PathBuf> {
-        self.active.clone()
-    }
-    fn kept_file(&self, _: &str) -> Option<PathBuf> {
-        None
-    }
-    fn journal_paused(&self) -> bool {
-        false
-    }
-    fn set_journal_paused(&mut self, _: bool) {}
-    fn excluded(&self) -> Vec<String> {
-        Vec::new()
-    }
-    fn exclude(&self) -> Arc<vyron_filesystem::Exclude> {
-        unreachable!()
-    }
-    fn open_project(&mut self, _: PathBuf) {}
-    fn open_file(&mut self, path: PathBuf, _: usize, _: usize) {
-        self.opened.push(path);
-    }
-    fn open_path(&mut self, path: PathBuf) {
-        self.opened.push(path);
-    }
-    fn selected_text(&self) -> Option<String> {
-        None
-    }
-    fn document_text(&self) -> Option<String> {
-        None
-    }
-    fn active_language(&self) -> Option<Language> {
-        None
-    }
-    fn active_title(&self) -> Option<String> {
-        None
-    }
-    fn find_in_file(&mut self, _: String, _: bool, _: bool) {}
-    fn focus_editor(&mut self) {}
-    fn document_version(&self, _: &Path) -> Option<(u64, u64)> {
-        None
-    }
-    fn document_text_of(&self, _: &Path) -> Option<String> {
-        None
-    }
-    fn replace_document_text(&mut self, _: &Path, _: &str) -> bool {
-        false
-    }
-    fn git_repo(&self) -> Option<vyron_git::Repo> {
-        None
-    }
-    fn history_dir(&self) -> Option<PathBuf> {
-        None
-    }
-    fn is_unsaved(&self, _: &Path) -> bool {
-        false
-    }
-    fn reload_from_disk(&mut self, _: &Path) {}
-    fn refresh_explorer(&mut self) {}
-    fn run_in_terminal(&mut self, title: String, command: String) {
-        self.terminal.push((title, command));
-    }
-    fn send_http_at_caret(&mut self) {}
 }
 
 #[test]
@@ -207,7 +104,7 @@ fn opening_the_window_reads_what_the_project_holds() {
     while s.reading() {
         assert!(start.elapsed() < std::time::Duration::from_secs(10));
         std::thread::sleep(std::time::Duration::from_millis(5));
-        s.poll();
+        s.poll(Locale::En.strings());
     }
     let Some(Ok(model)) = &s.model else { panic!() };
     assert_eq!(model.parameters(), 64);
@@ -374,4 +271,32 @@ fn faults_personal_data_and_curves_are_worded() {
         },
     );
     assert!(nan.contains("loss") && nan.contains('7'), "{nan}");
+}
+
+#[test]
+fn a_reading_that_stops_unexpectedly_says_so_and_may_start_again() {
+    let mut s = ModelStudioState {
+        model_job: Some(Task::spawn(
+            "vyron-test-lost-reading",
+            &Default::default(),
+            |_| -> Result<Model, String> { panic!("a bug while reading") },
+        )),
+        ..Default::default()
+    };
+    let start = std::time::Instant::now();
+    while s.reading() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        s.poll(Locale::En.strings());
+    }
+    let t = Locale::En.strings();
+    let Some(Err(e)) = &s.model else { panic!() };
+    assert_eq!(e, &fill(t.task_lost, &[&t.ms_inspect]));
+    // Not reading any more: the button reads again.
+    let dir = folder("lost");
+    let path = write(&dir, "model.safetensors", &safetensors());
+    s.model_path = path.display().to_string();
+    s.inspect_model(&Fake::default());
+    assert!(s.reading());
+    std::fs::remove_dir_all(&dir).unwrap();
 }
