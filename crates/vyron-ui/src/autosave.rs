@@ -33,7 +33,7 @@ impl Workbench {
     fn save_quietly(&mut self, index: usize, tidy: bool) {
         let id = self.docs[index].id;
         if self.write(index, tidy) {
-            self.auto_save.quiet.insert(id);
+            self.guard.auto_save.quiet.insert(id);
         }
     }
 
@@ -42,7 +42,7 @@ impl Workbench {
         let now = ctx.input(|i| i.time);
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
         let active = self.active.map(|i| self.docs[i].id);
-        let state = &mut self.auto_save;
+        let state = &mut self.guard.auto_save;
         state
             .seen
             .retain(|id, _| self.docs.iter().any(|d| d.id == *id));
@@ -69,6 +69,7 @@ impl Workbench {
                         continue;
                     }
                     let since = self
+                        .guard
                         .auto_save
                         .seen
                         .get(&self.docs[i].id)

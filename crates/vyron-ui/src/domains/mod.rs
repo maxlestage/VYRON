@@ -7,6 +7,7 @@ pub mod ai;
 pub mod everyday;
 pub mod explorer;
 pub mod git;
+pub mod guard;
 pub mod project;
 pub mod running;
 pub mod security;

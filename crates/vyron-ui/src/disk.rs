@@ -48,11 +48,11 @@ impl Workbench {
     pub(crate) fn stamp(&mut self, id: u64, path: &Path) {
         match Stamp::of(path) {
             Some(s) => {
-                self.disk.stamps.insert(id, s);
-                self.disk.gone.remove(&id);
+                self.guard.disk.stamps.insert(id, s);
+                self.guard.disk.gone.remove(&id);
             }
             None => {
-                self.disk.stamps.remove(&id);
+                self.guard.disk.stamps.remove(&id);
             }
         }
     }
@@ -60,22 +60,23 @@ impl Workbench {
     /// Looks at the files again at the next frame: git may have changed
     /// them.
     pub(crate) fn check_disk_soon(&mut self) {
-        self.disk.checked = f64::NEG_INFINITY;
+        self.guard.disk.checked = f64::NEG_INFINITY;
     }
 
     /// Every few seconds, and when the window comes back: what changed.
     pub(crate) fn check_disk(&mut self, ctx: &egui::Context) {
         let now = ctx.input(|i| i.time);
         let focused = ctx.input(|i| i.viewport().focused).unwrap_or(true);
-        let back = focused && !self.disk.focused;
-        self.disk.focused = focused;
+        let back = focused && !self.guard.disk.focused;
+        self.guard.disk.focused = focused;
         // No frame of its own: those of the window are enough, and coming
         // back to it is when files changed elsewhere.
-        if !back && now - self.disk.checked < EVERY {
+        if !back && now - self.guard.disk.checked < EVERY {
             return;
         }
-        self.disk.checked = now;
-        self.disk
+        self.guard.disk.checked = now;
+        self.guard
+            .disk
             .stamps
             .retain(|id, _| self.docs.iter().any(|d| d.id == *id));
         let t = self.strings();
@@ -86,23 +87,23 @@ impl Workbench {
                 continue;
             };
             let now_on_disk = Stamp::of(&path);
-            let before = self.disk.stamps.get(&id).copied();
+            let before = self.guard.disk.stamps.get(&id).copied();
             match (before, now_on_disk) {
                 (_, None) => {
-                    if self.disk.gone.insert(id) {
+                    if self.guard.disk.gone.insert(id) {
                         let name = self.docs[i].title();
                         self.say(Level::Warn, fill(t.disk_deleted, &[&name]));
                     }
                 }
                 (None, Some(s)) => {
                     // Not known yet, or back after being gone.
-                    self.disk.stamps.insert(id, s);
-                    if self.disk.gone.remove(&id) && !dirty {
+                    self.guard.disk.stamps.insert(id, s);
+                    if self.guard.disk.gone.remove(&id) && !dirty {
                         self.reload_and_say(i);
                     }
                 }
                 (Some(old), Some(new)) if old != new => {
-                    self.disk.stamps.insert(id, new);
+                    self.guard.disk.stamps.insert(id, new);
                     if dirty {
                         let name = self.docs[i].title();
                         self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));

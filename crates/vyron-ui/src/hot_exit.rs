@@ -177,7 +177,7 @@ impl Workbench {
                 }
             })
             .collect();
-        self.kept = signature(&self.docs);
+        self.guard.kept = signature(&self.docs);
         match write_newest(&state, next_writing(), &backups) {
             Ok(()) => true,
             Err(e) => {
@@ -193,8 +193,8 @@ impl Workbench {
     pub(crate) fn keep_unsaved_tick(&mut self, ctx: &egui::Context) {
         // The last keeping aside, once it has ended: what went wrong goes
         // to the log, as before.
-        if let Some(ended) = self.keeping.as_mut().and_then(Task::poll) {
-            self.keeping = None;
+        if let Some(ended) = self.guard.keeping.as_mut().and_then(Task::poll) {
+            self.guard.keeping = None;
             match ended {
                 Ended::Done(Ok(())) => {}
                 Ended::Done(Err(e)) => {
@@ -212,12 +212,12 @@ impl Workbench {
             return;
         };
         let now = signature(&self.docs);
-        if now == self.kept {
-            self.keep_since = None;
+        if now == self.guard.kept {
+            self.guard.keep_since = None;
             return;
         }
         let time = ctx.input(|i| i.time);
-        let since = *self.keep_since.get_or_insert(time);
+        let since = *self.guard.keep_since.get_or_insert(time);
         if time - since < KEEP_AFTER {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                 KEEP_AFTER - (time - since),
@@ -226,11 +226,11 @@ impl Workbench {
         }
         // One keeping aside at a time: the next starts when this one ends,
         // which wakes the window.
-        if self.keeping.is_some() {
+        if self.guard.keeping.is_some() {
             return;
         }
-        self.kept = now;
-        self.keep_since = None;
+        self.guard.kept = now;
+        self.guard.keep_since = None;
         let number = next_writing();
         // The texts are copied in the background: a rope is shared, not copied.
         let pending: Vec<_> = self
@@ -248,7 +248,7 @@ impl Workbench {
                 )
             })
             .collect();
-        self.keeping = Some(Task::spawn("vyron-hot-exit", &self.repaint, move |_| {
+        self.guard.keeping = Some(Task::spawn("vyron-hot-exit", &self.repaint, move |_| {
             let backups: Vec<Backup> = pending
                 .into_iter()
                 .map(|(path, name, rope, line, column)| Backup {
@@ -291,7 +291,7 @@ impl Workbench {
                     if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
                         put_back(&mut self.docs[i], &b);
                     } else {
-                        self.unsaved.insert(path.clone(), b);
+                        self.guard.unsaved.insert(path.clone(), b);
                         if !self.opening.contains(&path) {
                             self.open_path(path);
                         }
@@ -346,7 +346,7 @@ impl Workbench {
 
     /// A file just read: the text kept aside for it, if any, goes back.
     pub(crate) fn unsaved_read(&mut self, path: &Path) {
-        if let Some(b) = self.unsaved.remove(path)
+        if let Some(b) = self.guard.unsaved.remove(path)
             && let Some(d) = self.docs.iter_mut().find(|d| d.is_file(path))
         {
             put_back(d, &b);
@@ -416,7 +416,7 @@ mod tests {
         let doc = wb.docs.last_mut().expect("a new document");
         doc.buffer.insert("notes");
         assert!(doc.is_dirty());
-        wb.keeping = Some(Task::spawn(
+        wb.guard.keeping = Some(Task::spawn(
             "vyron-test-lost-keeping",
             &Default::default(),
             |_| -> std::io::Result<()> { panic!("a bug while keeping aside") },

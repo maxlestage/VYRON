@@ -5,7 +5,7 @@ use crate::document::Document;
 use crate::keys::Keymap;
 use crate::look;
 use crate::palette::PaletteState;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::i18n::fill;
@@ -234,14 +234,9 @@ pub struct Workbench {
     next_id: u64,
     pub(crate) untitled: usize,
     pub(crate) opening: HashSet<PathBuf>,
-    /// The documents with changes last kept aside (`hot_exit::signature`).
-    pub(crate) kept: u64,
-    /// Since when they differ from what was kept aside.
-    pub(crate) keep_since: Option<f64>,
-    /// The documents with changes being kept aside, in the background.
-    pub(crate) keeping: Option<vyron_panel::task::Task<std::io::Result<()>>>,
-    /// Texts kept aside at the last quit, waiting for their file to be read.
-    pub(crate) unsaved: HashMap<PathBuf, crate::hot_exit::Backup>,
+    /// What keeps the work safe: the changes kept aside, the saving without
+    /// being asked, the files as last seen on the disk.
+    pub(crate) guard: crate::domains::guard::Guard,
     /// The file being opened in a preview tab.
     pub(crate) preview_wanted: Option<PathBuf>,
     /// The list of a folder open under the breadcrumbs.
@@ -347,10 +342,6 @@ pub struct Workbench {
     pub git: crate::domains::git::Git,
     /// What runs: the terminals, the tasks of the project, the debugger.
     pub(crate) running: crate::domains::running::Running,
-    /// Saving without being asked.
-    pub(crate) auto_save: crate::autosave::AutoSaveState,
-    /// The files open, as last seen on the disk.
-    pub(crate) disk: crate::disk::DiskState,
     pub(crate) nav: crate::nav::NavState,
     /// The preview of Markdown, beside the text.
     pub(crate) preview: crate::markdown::Preview,
@@ -443,10 +434,7 @@ impl Workbench {
             active: None,
             next_id: 1,
             untitled: 0,
-            unsaved: HashMap::new(),
-            kept: crate::hot_exit::signature(&[]),
-            keep_since: None,
-            keeping: None,
+            guard: Default::default(),
             opening: HashSet::new(),
             preview_wanted: None,
             crumb_menu: None,
@@ -508,8 +496,6 @@ impl Workbench {
             wheel_pass: None,
             git: Default::default(),
             running: Default::default(),
-            auto_save: Default::default(),
-            disk: Default::default(),
             nav: Default::default(),
             preview: Default::default(),
             lsp: Default::default(),
@@ -1191,7 +1177,7 @@ impl Workbench {
         let path = self.docs[index].path.clone();
         self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
         let id = self.docs[index].id;
-        self.auto_save.quiet.remove(&id);
+        self.guard.auto_save.quiet.remove(&id);
         if self.lsp.format_saves.contains_key(&id) {
             return true; // Already formatting, then saving.
         }
@@ -1217,7 +1203,7 @@ impl Workbench {
         let path = self.docs[index].path.clone();
         self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
         let id = self.docs[index].id;
-        self.auto_save.quiet.remove(&id);
+        self.guard.auto_save.quiet.remove(&id);
         self.write(index, false)
     }
 
@@ -1831,7 +1817,7 @@ impl Workbench {
                         }
                         self.stamp(document, &path);
                         self.memory_saved(i);
-                        if !self.auto_save.quiet.remove(&document) {
+                        if !self.guard.auto_save.quiet.remove(&document) {
                             let title = self.docs[i].title();
                             self.say(Level::Info, fill(t.saved, &[&title]));
                         }
@@ -1899,6 +1885,7 @@ impl Workbench {
             || self.run_project(command)
             || self.run_explorer(command)
             || self.run_tabs(command)
+            || self.run_guard(command)
             || self.run_everyday(command)
         {
             return;
@@ -2314,6 +2301,7 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::ToggleAutoSave => {}
             CommandId::CloseTab
             | CommandId::CloseOtherTabs
             | CommandId::CloseSavedTabs
@@ -2735,7 +2723,6 @@ impl Workbench {
                     self.open_palette(crate::palette::Mode::Line);
                 }
             }
-            CommandId::ToggleAutoSave => self.toggle_auto_save(),
             CommandId::RevertFile => self.revert_document(),
             CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
