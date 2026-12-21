@@ -21,7 +21,7 @@ impl Workbench {
     fn note_tab_used(&mut self) {
         let active = self.active_document().map(|d| d.id);
         let docs = &self.docs;
-        let recent = &mut self.tab_switcher.recent;
+        let recent = &mut self.tabs.switcher.recent;
         if let Some(id) = active
             && recent.first() != Some(&id)
         {
@@ -35,7 +35,7 @@ impl Workbench {
     /// the order of their tabs.
     pub(crate) fn tabs_by_use(&mut self) -> Vec<u64> {
         self.note_tab_used();
-        let mut order = self.tab_switcher.recent.clone();
+        let mut order = self.tabs.switcher.recent.clone();
         for d in &self.docs {
             if !order.contains(&d.id) {
                 order.push(d.id);
@@ -46,14 +46,14 @@ impl Workbench {
 
     /// One step in the list, opening it at the first press.
     pub(crate) fn step_tabs(&mut self, forward: bool) {
-        if self.tab_switcher.open.is_none() {
+        if self.tabs.switcher.open.is_none() {
             let order = self.tabs_by_use();
             if order.is_empty() {
                 return;
             }
-            self.tab_switcher.open = Some((order, 0));
+            self.tabs.switcher.open = Some((order, 0));
         }
-        if let Some((order, at)) = &mut self.tab_switcher.open {
+        if let Some((order, at)) = &mut self.tabs.switcher.open {
             let n = order.len();
             *at = if forward {
                 (*at + 1) % n
@@ -65,12 +65,12 @@ impl Workbench {
 
     /// Whether the list is shown.
     pub fn tab_switcher_open(&self) -> bool {
-        self.tab_switcher.open.is_some()
+        self.tabs.switcher.open.is_some()
     }
 
     /// Closes the list, showing the document `id` if there is one.
     fn finish_tabs(&mut self, id: Option<u64>) {
-        self.tab_switcher.open = None;
+        self.tabs.switcher.open = None;
         if let Some(i) = id.and_then(|id| self.docs.iter().position(|d| d.id == id)) {
             self.activate(i);
         }
@@ -80,7 +80,7 @@ impl Workbench {
 /// Keeps the order of use, and draws the list while the keys are held.
 pub(crate) fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
     wb.note_tab_used();
-    let Some((order, mut at)) = wb.tab_switcher.open.clone() else {
+    let Some((order, mut at)) = wb.tabs.switcher.open.clone() else {
         return;
     };
     let mut keys = Vec::new();
@@ -103,7 +103,7 @@ pub(crate) fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
     for k in keys {
         match k {
             Key::Escape => {
-                wb.tab_switcher.open = None;
+                wb.tabs.switcher.open = None;
                 return;
             }
             Key::Enter => return wb.finish_tabs(order.get(at).copied()),
@@ -204,7 +204,7 @@ pub(crate) fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
     if let Some(id) = picked {
         return wb.finish_tabs(Some(id));
     }
-    if let Some((_, a)) = &mut wb.tab_switcher.open {
+    if let Some((_, a)) = &mut wb.tabs.switcher.open {
         *a = at;
     }
 }

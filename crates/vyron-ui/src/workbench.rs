@@ -311,28 +311,12 @@ pub struct Workbench {
     pub(crate) preferences: Option<crate::view::Preferences>,
     pub(crate) about: bool,
     pub(crate) confirm: Option<Confirm>,
-    closing_after_save: HashSet<u64>,
-    /// Tabs to close one after the other, asking about their changes.
-    close_queue: std::collections::VecDeque<u64>,
-    /// The tabs closed, the last one last.
-    pub(crate) closed: Vec<ClosedTab>,
-    /// When each tab was last shown, by its document: the tab used the
-    /// longest ago closes first past the limit of tabs.
-    tab_use: HashMap<u64, u64>,
+    /// The tabs: closed, reopened, closed one after the other, `Ctrl+Tab`.
+    pub(crate) tabs: crate::domains::tabs::Tabs,
     /// The time of the frames, with `layout.frame_times`.
     pub(crate) frames: crate::frames::FrameTimes,
     /// The processor time of the frame before, as the window told it.
     frame_cpu: Option<f32>,
-    /// The clock of `tab_use`.
-    use_clock: u64,
-    /// The number of the last closing: the tabs closed together share it.
-    pub(crate) close_group: u64,
-    /// The closing of several tabs under way, while it asks about changes.
-    many_group: Option<u64>,
-    /// The tabs being opened again, to put back in their place in turn.
-    reopen_queue: std::collections::VecDeque<ClosedTab>,
-    /// The tab to show once they are all back.
-    reopen_show: Option<PathBuf>,
     quit_after_save: bool,
     pub(crate) closing: bool,
     close_sent: bool,
@@ -374,8 +358,6 @@ pub struct Workbench {
     pub(crate) split: Option<crate::split::Split>,
     /// The side chosen: 0 the left one, 1 the right one.
     pub(crate) pane: usize,
-    /// `Ctrl+Tab`: the tabs in the order they were used.
-    pub(crate) tab_switcher: crate::tab_switcher::TabSwitcher,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
     /// JSON checked and formatted without a server.
@@ -502,17 +484,9 @@ impl Workbench {
             preferences: None,
             about: false,
             confirm: None,
-            closing_after_save: HashSet::new(),
-            close_queue: Default::default(),
-            closed: Vec::new(),
-            tab_use: HashMap::new(),
+            tabs: Default::default(),
             frames: crate::frames::FrameTimes::default(),
             frame_cpu: None,
-            use_clock: 0,
-            close_group: 0,
-            many_group: None,
-            reopen_queue: Default::default(),
-            reopen_show: None,
             quit_after_save: false,
             closing: false,
             close_sent: false,
@@ -538,7 +512,6 @@ impl Workbench {
             disk: Default::default(),
             nav: Default::default(),
             preview: Default::default(),
-            tab_switcher: Default::default(),
             lsp: Default::default(),
             json: Default::default(),
             md_links: Default::default(),
@@ -883,7 +856,7 @@ impl Workbench {
             self.remember_session();
         }
         // The tabs closed belong to the folder left.
-        self.closed.clear();
+        self.tabs.closed.clear();
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.explorer.tree = Some(tree);
@@ -1340,12 +1313,12 @@ impl Workbench {
     /// about each of the others in turn.
     pub fn close_many(&mut self, ids: Vec<u64>) {
         // The tabs closed here come back together.
-        self.close_group += 1;
-        self.many_group = Some(self.close_group);
+        self.tabs.close_group += 1;
+        self.tabs.many_group = Some(self.tabs.close_group);
         for id in ids {
             match self.index_of(id) {
                 Some(i) if !self.docs[i].is_dirty() => self.remove(i),
-                Some(_) => self.close_queue.push_back(id),
+                Some(_) => self.tabs.close_queue.push_back(id),
                 None => {}
             }
         }
@@ -1400,12 +1373,12 @@ impl Workbench {
     /// Opens again the last tab closed that is not open, and still there,
     /// with the tabs closed at the same time as it (Close Others…).
     pub fn reopen_closed(&mut self) {
-        while let Some(last) = self.closed.pop() {
+        while let Some(last) = self.tabs.closed.pop() {
             if !self.can_reopen(&last) {
                 continue;
             }
             let mut tabs = vec![last];
-            while let Some(next) = self.closed.pop_if(|t| t.group == tabs[0].group) {
+            while let Some(next) = self.tabs.closed.pop_if(|t| t.group == tabs[0].group) {
                 if self.can_reopen(&next) {
                     tabs.push(next);
                 }
@@ -1426,9 +1399,9 @@ impl Workbench {
         let Some(id) = self.active_document().map(|d| d.id) else {
             return;
         };
-        if self.tab_use.get(&id) != Some(&self.use_clock) {
-            self.use_clock += 1;
-            self.tab_use.insert(id, self.use_clock);
+        if self.tabs.tab_use.get(&id) != Some(&self.tabs.use_clock) {
+            self.tabs.use_clock += 1;
+            self.tabs.tab_use.insert(id, self.tabs.use_clock);
         }
     }
 
@@ -1451,7 +1424,7 @@ impl Workbench {
                 .filter(|(_, d)| {
                     !d.pinned && !d.is_dirty() && Some(d.id) != shown && Some(d.id) != aside
                 })
-                .min_by_key(|(_, d)| self.tab_use.get(&d.id).copied().unwrap_or(0))
+                .min_by_key(|(_, d)| self.tabs.tab_use.get(&d.id).copied().unwrap_or(0))
                 .map(|(i, _)| i);
             let Some(i) = oldest else {
                 return;
@@ -1459,7 +1432,7 @@ impl Workbench {
             self.remove(i);
         }
         let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
-        self.tab_use.retain(|id, _| open.contains(id));
+        self.tabs.tab_use.retain(|id, _| open.contains(id));
         self.remember_session();
     }
 
@@ -1506,7 +1479,7 @@ impl Workbench {
     /// place: the last one closed first, as many undos would.
     pub fn reopen_all_closed(&mut self) {
         let mut tabs: Vec<ClosedTab> = Vec::new();
-        while let Some(tab) = self.closed.pop() {
+        while let Some(tab) = self.tabs.closed.pop() {
             if self.can_reopen(&tab) && !tabs.iter().any(|t| t.path == tab.path) {
                 tabs.push(tab);
             }
@@ -1518,13 +1491,14 @@ impl Workbench {
 
     /// Forgets the tabs closed: none to open again.
     pub fn forget_closed(&mut self) {
-        self.closed.clear();
+        self.tabs.closed.clear();
         self.remember_session();
     }
 
     /// The tabs closed that can be opened again, the last one first.
     pub fn closed_tabs(&self) -> Vec<&ClosedTab> {
-        self.closed
+        self.tabs
+            .closed
             .iter()
             .rev()
             .filter(|t| self.can_reopen(t))
@@ -1533,8 +1507,8 @@ impl Workbench {
 
     /// Opens again one of the tabs closed, chosen by its file.
     pub fn reopen_closed_file(&mut self, path: &Path) {
-        if let Some(i) = self.closed.iter().rposition(|t| t.path == path) {
-            let tab = self.closed.remove(i);
+        if let Some(i) = self.tabs.closed.iter().rposition(|t| t.path == path) {
+            let tab = self.tabs.closed.remove(i);
             if self.can_reopen(&tab) {
                 self.reopen(vec![tab]);
             }
@@ -1544,10 +1518,10 @@ impl Workbench {
     /// Opens tabs again, the last one closed first: each goes back to its
     /// place, pinned if it was, its caret where it was.
     fn reopen(&mut self, tabs: Vec<ClosedTab>) {
-        self.reopen_show = tabs.first().map(|t| t.path.clone());
+        self.tabs.reopen_show = tabs.first().map(|t| t.path.clone());
         for tab in tabs {
             let path = tab.path.clone();
-            self.reopen_queue.push_back(tab);
+            self.tabs.reopen_queue.push_back(tab);
             self.open_path(path);
         }
         self.place_reopened();
@@ -1556,15 +1530,15 @@ impl Workbench {
     /// Puts the tabs opened again back in their place, in the order they
     /// were closed in, as they open; a file that did not open is passed.
     fn place_reopened(&mut self) {
-        while let Some(tab) = self.reopen_queue.front() {
+        while let Some(tab) = self.tabs.reopen_queue.front() {
             let Some(i) = self.docs.iter().position(|d| d.is_file(&tab.path)) else {
                 if self.opening.contains(&tab.path) {
                     return;
                 }
-                self.reopen_queue.pop_front();
+                self.tabs.reopen_queue.pop_front();
                 continue;
             };
-            let Some(tab) = self.reopen_queue.pop_front() else {
+            let Some(tab) = self.tabs.reopen_queue.pop_front() else {
                 return;
             };
             let id = self.docs[i].id;
@@ -1581,7 +1555,7 @@ impl Workbench {
                 d.view.scroll_to_caret = true;
             }
         }
-        if let Some(path) = self.reopen_show.take() {
+        if let Some(path) = self.tabs.reopen_show.take() {
             if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
                 self.activate(i);
             }
@@ -1592,14 +1566,14 @@ impl Workbench {
     /// Asks about the next document waiting to be closed.
     fn close_next(&mut self) {
         while self.confirm.is_none()
-            && let Some(id) = self.close_queue.pop_front()
+            && let Some(id) = self.tabs.close_queue.pop_front()
         {
             if let Some(i) = self.index_of(id) {
                 self.close(i);
             }
         }
         if self.confirm.is_none() {
-            self.many_group = None;
+            self.tabs.many_group = None;
         }
     }
 
@@ -1627,15 +1601,15 @@ impl Workbench {
         self.running.debug.keep(&doc);
         if let Some(path) = doc.path {
             let (line, column) = doc.buffer.caret_position();
-            let group = match self.many_group {
+            let group = match self.tabs.many_group {
                 Some(g) => g,
                 None => {
-                    self.close_group += 1;
-                    self.close_group
+                    self.tabs.close_group += 1;
+                    self.tabs.close_group
                 }
             };
-            self.closed.retain(|t| t.path != path);
-            self.closed.push(ClosedTab {
+            self.tabs.closed.retain(|t| t.path != path);
+            self.tabs.closed.push(ClosedTab {
                 path,
                 line,
                 column,
@@ -1643,8 +1617,8 @@ impl Workbench {
                 pinned: doc.pinned,
                 group,
             });
-            if self.closed.len() > 30 {
-                self.closed.remove(0);
+            if self.tabs.closed.len() > 30 {
+                self.tabs.closed.remove(0);
             }
         }
         self.active = match self.active {
@@ -1691,14 +1665,14 @@ impl Workbench {
         };
         match (question, answer) {
             (_, Answer::Cancel) => {
-                self.close_queue.clear();
-                self.many_group = None;
+                self.tabs.close_queue.clear();
+                self.tabs.many_group = None;
             }
             (Confirm::Close(id), Answer::Save) => {
                 if let Some(i) = self.index_of(id)
                     && self.save(i)
                 {
-                    self.closing_after_save.insert(id);
+                    self.tabs.closing_after_save.insert(id);
                 }
             }
             (Confirm::Close(id), Answer::DontSave) => {
@@ -1876,13 +1850,15 @@ impl Workbench {
                         };
                         self.read_dirs(changed.into_iter().collect());
                         self.git_refresh();
-                        if self.closing_after_save.remove(&document) && !self.docs[i].is_dirty() {
+                        if self.tabs.closing_after_save.remove(&document)
+                            && !self.docs[i].is_dirty()
+                        {
                             self.remove(i);
                         }
                         self.check_quit();
                     }
                     Err(e) => {
-                        self.closing_after_save.remove(&document);
+                        self.tabs.closing_after_save.remove(&document);
                         self.quit_after_save = false;
                         self.say(Level::Error, fill(t.save_error, &[&path.display(), &e]));
                     }
@@ -1922,6 +1898,7 @@ impl Workbench {
             || self.run_understand(command)
             || self.run_project(command)
             || self.run_explorer(command)
+            || self.run_tabs(command)
             || self.run_everyday(command)
         {
             return;
@@ -2021,69 +1998,6 @@ impl Workbench {
                     self.docs[i].view.scroll_lines += by;
                 }
             }
-            CommandId::CloseTab => {
-                if let Some(i) = active {
-                    self.close(i);
-                }
-            }
-            CommandId::CloseOtherTabs
-            | CommandId::CloseSavedTabs
-            | CommandId::CloseAllTabs
-            | CommandId::CloseTabsToRight
-            | CommandId::CloseTabsToLeft => {
-                let ids = self.tabs_to_close(command, active);
-                self.close_many(ids);
-            }
-            CommandId::TogglePinTab => {
-                if let Some(i) = active {
-                    self.toggle_pin(i);
-                }
-            }
-            CommandId::MoveTabLeft | CommandId::MoveTabRight => {
-                if let Some(i) = active {
-                    let to = if command == CommandId::MoveTabLeft {
-                        i.checked_sub(1)
-                    } else {
-                        Some(i + 1)
-                    };
-                    if let Some(to) = to {
-                        self.move_tab(i, to);
-                        self.remember_session();
-                    }
-                }
-            }
-            CommandId::GoToTab1
-            | CommandId::GoToTab2
-            | CommandId::GoToTab3
-            | CommandId::GoToTab4
-            | CommandId::GoToTab5
-            | CommandId::GoToTab6
-            | CommandId::GoToTab7
-            | CommandId::GoToTab8
-            | CommandId::GoToLastTab => {
-                let tabs = self.docs.len();
-                let place = match command {
-                    CommandId::GoToTab1 => 0,
-                    CommandId::GoToTab2 => 1,
-                    CommandId::GoToTab3 => 2,
-                    CommandId::GoToTab4 => 3,
-                    CommandId::GoToTab5 => 4,
-                    CommandId::GoToTab6 => 5,
-                    CommandId::GoToTab7 => 6,
-                    CommandId::GoToTab8 => 7,
-                    _ => tabs.saturating_sub(1),
-                };
-                if place < tabs {
-                    self.activate(place);
-                }
-            }
-            CommandId::ReopenClosedTab => self.reopen_closed(),
-            CommandId::ReopenAllClosedTabs => self.reopen_all_closed(),
-            CommandId::SortTabsByName | CommandId::SortTabsByFolder | CommandId::SortTabsByType => {
-                self.sort_tabs(command)
-            }
-            CommandId::ForgetClosedTabs => self.forget_closed(),
-            CommandId::ReopenClosedTabFrom => self.open_palette(crate::palette::Mode::Closed),
             CommandId::CloseFolder => self.close_folder(),
             CommandId::TrustFolder => self.trust_folder(),
             CommandId::Quit => self.quit(),
@@ -2400,6 +2314,33 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::CloseTab
+            | CommandId::CloseOtherTabs
+            | CommandId::CloseSavedTabs
+            | CommandId::CloseAllTabs
+            | CommandId::CloseTabsToRight
+            | CommandId::CloseTabsToLeft
+            | CommandId::TogglePinTab
+            | CommandId::MoveTabLeft
+            | CommandId::MoveTabRight
+            | CommandId::GoToTab1
+            | CommandId::GoToTab2
+            | CommandId::GoToTab3
+            | CommandId::GoToTab4
+            | CommandId::GoToTab5
+            | CommandId::GoToTab6
+            | CommandId::GoToTab7
+            | CommandId::GoToTab8
+            | CommandId::GoToLastTab
+            | CommandId::NextTab
+            | CommandId::PreviousTab
+            | CommandId::ReopenClosedTab
+            | CommandId::ReopenAllClosedTabs
+            | CommandId::SortTabsByName
+            | CommandId::SortTabsByFolder
+            | CommandId::SortTabsByType
+            | CommandId::ForgetClosedTabs
+            | CommandId::ReopenClosedTabFrom => {}
             CommandId::ShowExplorer | CommandId::RefreshExplorer => {}
             CommandId::GoToFile
             | CommandId::FindInProject
@@ -2824,17 +2765,6 @@ impl Workbench {
             CommandId::EditorZoomIn => self.editor_zoom(1.0),
             CommandId::EditorZoomOut => self.editor_zoom(-1.0),
             CommandId::EditorZoomReset => self.editor_zoom(0.0),
-            CommandId::NextTab | CommandId::PreviousTab => {
-                if let Some(i) = active {
-                    let n = self.docs.len();
-                    let next = if command == CommandId::NextTab {
-                        (i + 1) % n
-                    } else {
-                        (i + n - 1) % n
-                    };
-                    self.activate(next);
-                }
-            }
             CommandId::OpenSettings => {
                 if self.preferences.is_none() {
                     self.preferences = Some(crate::view::Preferences::new(&self.user));

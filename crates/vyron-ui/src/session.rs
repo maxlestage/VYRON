@@ -59,6 +59,7 @@ impl Workbench {
             terminals: self.terminal_session(),
             split,
             closed: self
+                .tabs
                 .closed
                 .iter()
                 .map(|t| vyron_settings::ClosedFile {
@@ -101,7 +102,7 @@ impl Workbench {
             return;
         };
         // The tabs closed last time can be opened again.
-        self.closed = session
+        self.tabs.closed = session
             .closed
             .iter()
             .map(|c| crate::workbench::ClosedTab {
@@ -113,7 +114,7 @@ impl Workbench {
                 group: c.group,
             })
             .collect();
-        self.close_group = self.closed.iter().map(|t| t.group).max().unwrap_or(0);
+        self.tabs.close_group = self.tabs.closed.iter().map(|t| t.group).max().unwrap_or(0);
         self.restore_terminals(&session.terminals);
         let mut restoring = Restoring::default();
         let mut paths = Vec::new();

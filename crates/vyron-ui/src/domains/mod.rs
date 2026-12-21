@@ -11,4 +11,5 @@ pub mod project;
 pub mod running;
 pub mod security;
 pub mod studios;
+pub mod tabs;
 pub mod understand;
