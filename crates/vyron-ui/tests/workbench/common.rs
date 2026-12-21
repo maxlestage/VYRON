@@ -496,7 +496,9 @@ pub(crate) fn chrono_now() -> String {
 pub(crate) fn database_answers(h: &mut Harness<'static, Workbench>) {
     let start = std::time::Instant::now();
     h.step();
-    while h.state().database.busy > 0 && start.elapsed() < std::time::Duration::from_secs(20) {
+    while h.state().studios.database.busy > 0
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
         h.step();
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
@@ -507,7 +509,7 @@ pub(crate) fn database_answers(h: &mut Harness<'static, Workbench>) {
 pub(crate) fn databases_found(h: &mut Harness<'static, Workbench>) {
     let start = std::time::Instant::now();
     h.step();
-    while h.state().database.finding.is_some()
+    while h.state().studios.database.finding.is_some()
         && start.elapsed() < std::time::Duration::from_secs(20)
     {
         h.step();

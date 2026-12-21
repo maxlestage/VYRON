@@ -346,16 +346,12 @@ pub struct Workbench {
     pub(crate) encoding_guess: Option<vyron_filesystem::Encoding>,
     /// Port Monitor: the ports listening and their processes.
     pub port_monitor: crate::port_monitor::PortMonitorState,
-    /// Database Studio: the databases of the project.
-    pub database: crate::database_studio::DatabaseStudioState,
     /// The security tools: their state, their commands, their windows.
     pub security: crate::domains::security::Security,
     /// The languages the spell checker was last set to.
     pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
-    /// The Model Studio window.
-    pub model_studio: crate::model_studio::ModelStudioState,
-    /// Game Studio.
-    pub game_studio: crate::game_studio::GameStudioState,
+    /// The studios: Database Studio, Model Studio, Game Studio.
+    pub studios: crate::domains::studios::Studios,
     /// The AI tools: commit message, AI Shell, AI Review, AI Translate.
     pub ai_tools: crate::ai_tools::AiToolsState,
     /// The search bar as it was closed, to open it again as it was.
@@ -595,11 +591,9 @@ impl Workbench {
             image_largest: 2048,
             encoding_guess: None,
             port_monitor: Default::default(),
-            database: Default::default(),
             security: Default::default(),
             spell_langs: Vec::new(),
-            model_studio: Default::default(),
-            game_studio: Default::default(),
+            studios: Default::default(),
             ai_tools: Default::default(),
             keys,
             debug: Default::default(),
@@ -1869,15 +1863,9 @@ impl Workbench {
         self.poll_tool(|w| &mut w.repo_weight);
         self.git_history_poll();
         self.poll_tool(|w| &mut w.port_monitor);
-        let mut database = std::mem::take(&mut self.database);
-        database.poll(self);
-        self.database = database;
         self.security_poll();
         self.spell_sync();
-        self.model_studio.poll(self.strings());
-        let mut game_studio = std::mem::take(&mut self.game_studio);
-        game_studio.poll(self);
-        self.game_studio = game_studio;
+        self.studios_poll();
         self.ai_tools_poll();
         self.read_only_poll();
         for response in self.worker.answers() {
@@ -2045,7 +2033,7 @@ impl Workbench {
             return;
         }
         // The commands of a domain go to it.
-        if self.run_security(command) {
+        if self.run_security(command) || self.run_studios(command) {
             return;
         }
         let active = self.active;
@@ -2578,9 +2566,10 @@ impl Workbench {
             CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.changelog),
             CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.repo_weight),
             CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
-            CommandId::ShowDatabaseStudio => self.show_database_studio(),
-            CommandId::ShowGameStudio => self.show_game_studio(),
             // Run by their domain, before this table.
+            CommandId::ShowDatabaseStudio
+            | CommandId::ShowModelStudio
+            | CommandId::ShowGameStudio => {}
             CommandId::ShowSecurityScanner
             | CommandId::ShowDecoder
             | CommandId::ShowWebSecurity
@@ -2588,7 +2577,6 @@ impl Workbench {
             | CommandId::ShowThreatModel
             | CommandId::ShowSecurityLab
             | CommandId::ShowSecurityToolkit => {}
-            CommandId::ShowModelStudio => self.show_model_studio(),
             CommandId::ExplainWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Explain),
             CommandId::DocumentWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Document),
             CommandId::TestsWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Tests),
@@ -3478,7 +3466,7 @@ impl Workbench {
                 || focused.is_none()
                 || self.ai_edit.is_some()
                 || self.playground.open
-                || self.database.open)
+                || self.studios.database.open)
             {
                 continue;
             }

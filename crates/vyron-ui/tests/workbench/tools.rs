@@ -2157,26 +2157,30 @@ fn database_studio_looks_for_the_databases_without_waiting() {
     settle(&mut h);
     // The window opens at once; the search runs on its own thread.
     h.state_mut().run(CommandId::ShowDatabaseStudio);
-    assert!(h.state().database.open);
-    assert!(h.state().database.finding.is_some());
+    assert!(h.state().studios.database.open);
+    assert!(h.state().studios.database.finding.is_some());
     databases_found(&mut h);
     // The folder Git ignores is left out, not the one whose files it ignores.
     let found: Vec<String> = h
         .state()
+        .studios
         .database
         .found
         .iter()
         .map(|(_, from)| from.to_string_lossy().replace('\\', "/"))
         .collect();
     assert_eq!(found, ["data/app.db"]);
-    assert_eq!(h.state().database.cut, None);
-    assert!(h.state().database.address.ends_with("app.db"), "proposed");
+    assert_eq!(h.state().studios.database.cut, None);
+    assert!(
+        h.state().studios.database.address.ends_with("app.db"),
+        "proposed"
+    );
     h.get_by_label("Databases found in the project");
     // Another folder: the search starts again, the older one stops.
-    h.state_mut().database.root = None;
+    h.state_mut().studios.database.root = None;
     h.state_mut().run(CommandId::ShowDatabaseStudio);
     databases_found(&mut h);
-    assert_eq!(h.state().database.found.len(), 1);
+    assert_eq!(h.state().studios.database.found.len(), 1);
 }
 
 #[test]
@@ -2212,18 +2216,25 @@ fn database_studio_compares_two_schemas_and_audits_the_data() {
     settle(&mut h);
     h.state_mut().run(CommandId::ShowDatabaseStudio);
     databases_found(&mut h);
-    assert_eq!(h.state().database.found.len(), 2);
+    assert_eq!(h.state().studios.database.found.len(), 2);
     h.get_by_role_and_label(Role::Button, "app.db").click();
     database_answers(&mut h);
-    assert_eq!(h.state().database.error, None);
+    assert_eq!(h.state().studios.database.error, None);
     // The audit: the passwords in clear, the e-mails, the foreign key
     // without an index and the table without a primary key.
-    h.state_mut().database.tab = Tab::Audit;
+    h.state_mut().studios.database.tab = Tab::Audit;
     h.run_steps(4);
     h.get_by_label_contains("Audit the database").click();
     database_answers(&mut h);
     {
-        let audit = h.state().database.audit.result.as_ref().expect("audited");
+        let audit = h
+            .state()
+            .studios
+            .database
+            .audit
+            .result
+            .as_ref()
+            .expect("audited");
         let kinds: Vec<_> = audit.issues.iter().map(|i| i.kind).collect();
         use vyron_db::audit::Kind;
         for k in [
@@ -2242,21 +2253,31 @@ fn database_studio_compares_two_schemas_and_audits_the_data() {
     h.get_by_label("users.password");
     h.get_by_label("Foreign key without an index");
     // A file has no connection to encrypt; every row can be read.
-    assert_eq!(h.state().database.security, None);
+    assert_eq!(h.state().studios.database.security, None);
     h.get_by_label("Rows read per table:");
-    h.state_mut().database.audit.sample = vyron_ui::database_tools::AUDIT_ALL;
+    h.state_mut().studios.database.audit.sample = vyron_ui::database_tools::AUDIT_ALL;
     h.run_steps(2);
     h.get_by_label_contains("reads all the rows of each table");
     h.get_by_label_contains("Audit the database").click();
     database_answers(&mut h);
-    assert_eq!(h.state().database.audit.result.as_ref().unwrap().rows, 4);
+    assert_eq!(
+        h.state()
+            .studios
+            .database
+            .audit
+            .result
+            .as_ref()
+            .unwrap()
+            .rows,
+        4
+    );
     // Compare with the other database of the project.
-    h.state_mut().database.tab = Tab::Compare;
+    h.state_mut().studios.database.tab = Tab::Compare;
     h.run_steps(4);
     h.get_by_label("In the project:");
     h.get_by_role_and_label(Role::Button, "next.db").click();
     let start = std::time::Instant::now();
-    while h.state().database.compare.tables.is_none()
+    while h.state().studios.database.compare.tables.is_none()
         && start.elapsed() < std::time::Duration::from_secs(20)
     {
         h.step();
@@ -2272,23 +2293,23 @@ fn database_studio_compares_two_schemas_and_audits_the_data() {
     h.get_by_label("2 added · 0 removed · 0 changed · 0 losing data");
     h.get_by_label_contains("Into the SQL editor").click();
     h.run_steps(4);
-    assert_eq!(h.state().database.tab, Tab::Sql);
-    let sql = h.state().database.sql.clone();
+    assert_eq!(h.state().studios.database.tab, Tab::Sql);
+    let sql = h.state().studios.database.sql.clone();
     assert!(
         sql.contains("ALTER TABLE \"users\" ADD COLUMN \"city\""),
         "{sql}"
     );
     assert!(sql.contains("CREATE INDEX \"visits_user\""), "{sql}");
     // Run as is, it brings this database up to the other.
-    h.state_mut().database.read_only = false;
+    h.state_mut().studios.database.read_only = false;
     h.get_by_label("Open").click();
     database_answers(&mut h);
-    h.state_mut().database.sql = sql;
-    h.state_mut().database.tab = Tab::Sql;
+    h.state_mut().studios.database.sql = sql;
+    h.state_mut().studios.database.tab = Tab::Sql;
     h.run_steps(4);
     h.get_by_label_contains("Run").click();
     database_answers(&mut h);
-    assert_eq!(h.state().database.error, None);
+    assert_eq!(h.state().studios.database.error, None);
     let mut c = Conn::open(&Source::Sqlite(file), true).unwrap();
     let other = Conn::open(&Source::Sqlite(next), true)
         .unwrap()
@@ -2322,12 +2343,12 @@ fn database_studio_reads_changes_and_guards_a_database() {
     h.state_mut().run(CommandId::ShowDatabaseStudio);
     databases_found(&mut h);
     // The file of the project is found and proposed.
-    assert_eq!(h.state().database.found.len(), 1);
+    assert_eq!(h.state().studios.database.found.len(), 1);
     h.get_by_label("Databases found in the project");
     h.get_by_role_and_label(Role::Button, "shop.db").click();
     database_answers(&mut h);
     {
-        let state = &h.state().database;
+        let state = &h.state().studios.database;
         assert_eq!(state.error, None);
         let names: Vec<&str> = state.tables.iter().map(|t| t.name.as_str()).collect();
         // The tables first, then the views.
@@ -2343,12 +2364,15 @@ fn database_studio_reads_changes_and_guards_a_database() {
     }
     h.get_by_label("shop.db · 3 tables");
     // Read only to start with: the rows cannot be changed.
-    h.state_mut().database.pick("customers");
+    h.state_mut().studios.database.pick("customers");
     database_answers(&mut h);
-    assert_eq!(h.state().database.page.as_ref().unwrap().rows.len(), 3);
-    assert!(!h.state().database.editable());
+    assert_eq!(
+        h.state().studios.database.page.as_ref().unwrap().rows.len(),
+        3
+    );
+    assert!(!h.state().studios.database.editable());
     h.get_by_label("rows 1–3 of 3");
-    h.state_mut().database.sql = "UPDATE customers SET city = 'Paris' WHERE id = 1".into();
+    h.state_mut().studios.database.sql = "UPDATE customers SET city = 'Paris' WHERE id = 1".into();
     h.get_by_label("SQL").click();
     h.run_steps(4);
     h.get_by_label("changes data");
@@ -2356,6 +2380,7 @@ fn database_studio_reads_changes_and_guards_a_database() {
     h.run_steps(4);
     assert!(
         h.state()
+            .studios
             .database
             .error
             .as_deref()
@@ -2363,15 +2388,15 @@ fn database_studio_reads_changes_and_guards_a_database() {
             .contains("open read only")
     );
     // Open it again to change it.
-    h.state_mut().database.read_only = false;
+    h.state_mut().studios.database.read_only = false;
     h.get_by_label("Open").click();
     database_answers(&mut h);
-    h.state_mut().database.pick("customers");
+    h.state_mut().studios.database.pick("customers");
     database_answers(&mut h);
-    assert!(h.state().database.editable());
+    assert!(h.state().studios.database.editable());
     // A cell changed and a row deleted, applied in one transaction.
     {
-        let state = &mut h.state_mut().database;
+        let state = &mut h.state_mut().studios.database;
         let page = state.page.as_ref().unwrap();
         let city = page.columns.iter().position(|c| c == "city").unwrap();
         let lino = page
@@ -2392,7 +2417,7 @@ fn database_studio_reads_changes_and_guards_a_database() {
     database_answers(&mut h);
     database_answers(&mut h);
     {
-        let state = &h.state().database;
+        let state = &h.state().studios.database;
         assert_eq!(state.error, None);
         let page = state.page.as_ref().unwrap();
         assert_eq!(page.rows.len(), 2);
@@ -2401,13 +2426,13 @@ fn database_studio_reads_changes_and_guards_a_database() {
     }
     // SQL: a query, then one that would empty a table asks first.
     h.get_by_label("SQL").click();
-    h.state_mut().database.sql =
+    h.state_mut().studios.database.sql =
         "SELECT name, count(o.id) AS n FROM customers c LEFT JOIN orders o ON o.customer = c.id GROUP BY name ORDER BY n DESC".into();
     h.run_steps(4);
     h.get_by_label_contains("Run").click();
     database_answers(&mut h);
     {
-        let state = &h.state().database;
+        let state = &h.state().studios.database;
         assert_eq!(state.results.len(), 1);
         assert_eq!(state.results[0].columns, ["name", "n"]);
         assert_eq!(
@@ -2419,23 +2444,24 @@ fn database_studio_reads_changes_and_guards_a_database() {
     h.get_by_label_contains("2 rows ·");
     h.get_by_label("Query plan").click();
     database_answers(&mut h);
-    assert!(!h.state().database.plan.as_ref().unwrap().is_empty());
-    h.state_mut().database.sql = "DELETE FROM orders".into();
+    assert!(!h.state().studios.database.plan.as_ref().unwrap().is_empty());
+    h.state_mut().studios.database.sql = "DELETE FROM orders".into();
     h.run_steps(4);
     h.get_by_label("DELETE without WHERE: every row");
     h.get_by_label_contains("Run").click();
     h.run_steps(4);
-    assert!(h.state().database.confirm.is_some());
+    assert!(h.state().studios.database.confirm.is_some());
     h.get_by_label("This statement touches every row or deletes data for good.");
     h.get_by_label("Cancel").click();
     h.run_steps(4);
-    assert!(h.state().database.confirm.is_none());
+    assert!(h.state().studios.database.confirm.is_none());
     assert_eq!(
-        h.state().database.table().map(|t| t.name.as_str()),
+        h.state().studios.database.table().map(|t| t.name.as_str()),
         Some("customers")
     );
     let orders = h
         .state()
+        .studios
         .database
         .tables
         .iter()
@@ -2699,7 +2725,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().game_studio.reading()
+        while h.state().studios.game.reading()
             && start.elapsed() < std::time::Duration::from_secs(20)
         {
             h.run_steps(1);
@@ -2708,7 +2734,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
         h.run_steps(2);
     };
     wait(&mut h);
-    assert!(h.state().game_studio.open);
+    assert!(h.state().studios.game.open);
     h.get_by_label("Game Studio");
     h.get_by_label_contains("No game engine found in this folder");
     // A new game, from the Pygame template.
@@ -2716,8 +2742,8 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     h.run_steps(2);
     h.get_by_label("Pygame").click();
     h.run_steps(2);
-    h.state_mut().game_studio.name = "Sky Fox".into();
-    h.state_mut().game_studio.folder = base.display().to_string();
+    h.state_mut().studios.game.name = "Sky Fox".into();
+    h.state_mut().studios.game.folder = base.display().to_string();
     h.run_steps(2);
     h.get_by_label_contains("sky-fox");
     h.get_by_label(&format!(
@@ -2735,7 +2761,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     );
     wait(&mut h);
     settle(&mut h);
-    let data = h.state().game_studio.data.clone().expect("the game read");
+    let data = h.state().studios.game.data.clone().expect("the game read");
     assert_eq!(data.engine, Some(vyron_insight::game::Engine::Pygame));
     assert_eq!(data.run.as_deref(), Some("python3 main.py"));
     h.get_by_label("Pygame");
@@ -2755,7 +2781,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     h.get_by_label("art/fox.png").click();
     h.run_steps(2);
     h.get_by_label("Sprite sheet animator");
-    h.state_mut().game_studio.grid = (4, 1);
+    h.state_mut().studios.game.grid = (4, 1);
     h.run_steps(2);
     h.get_by_label("Frame of 1 × 1 px · 4 frames");
     h.get_by_label_contains("1 unused");
@@ -2763,7 +2789,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     h.get_by_label("AI game designer").click();
     h.run_steps(2);
     h.get_by_label_contains("Describe a mechanic");
-    h.state_mut().game_studio.ai = Some((
+    h.state_mut().studios.game.ai = Some((
         vyron_ui::game_studio::Ask::Mechanic,
         vyron_ui::ai_job::AiJob::answered(
             "File: dash.py\n```python\ndef dash(player):\n    player.x += 40\n```\nCall it on Shift.",
@@ -2778,7 +2804,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
         std::fs::read_to_string(game.join("dash.py")).unwrap(),
         "def dash(player):\n    player.x += 40\n"
     );
-    assert!(!h.state().game_studio.open);
+    assert!(!h.state().studios.game.open);
     let _ = std::fs::remove_dir_all(&base);
 }
 
@@ -3061,7 +3087,7 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
     h.state_mut().run(CommandId::ShowModelStudio);
     h.run_steps(2);
     h.get_by_label("Model Studio");
-    let found = h.state().model_studio.found.clone();
+    let found = h.state().studios.model.found.clone();
     assert_eq!(found.0, [base.join("model.safetensors")]);
     assert!(
         found.1.contains(&base.join("data/train.jsonl")),
@@ -3072,12 +3098,13 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
     h.get_by_label("Read the model").click();
     let start = std::time::Instant::now();
     h.run_steps(2);
-    while h.state().model_studio.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+    while h.state().studios.model.reading() && start.elapsed() < std::time::Duration::from_secs(20)
+    {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run_steps(2);
-    let model = h.state().model_studio.model.clone().unwrap().unwrap();
+    let model = h.state().studios.model.model.clone().unwrap().unwrap();
     assert_eq!(model.parameters(), 128);
     h.get_by_label("safetensors");
     h.get_by_label_contains("Data only");
@@ -3089,11 +3116,11 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
     // The data.
     h.get_by_label("Data").click();
     h.run_steps(2);
-    h.state_mut().model_studio.data_path = base.join("data/train.jsonl").display().to_string();
+    h.state_mut().studios.model.data_path = base.join("data/train.jsonl").display().to_string();
     h.get_by_label("Check").click();
     h.run_steps(2);
     {
-        let (report, shared) = h.state().model_studio.data.clone().unwrap().unwrap();
+        let (report, shared) = h.state().studios.model.data.clone().unwrap().unwrap();
         assert_eq!(report.examples, 4);
         assert!(
             report
@@ -3114,7 +3141,7 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
     // A new project.
     h.get_by_label("New project").click();
     h.run_steps(2);
-    h.state_mut().model_studio.name = "Tiny Helper".into();
+    h.state_mut().studios.model.name = "Tiny Helper".into();
     h.run_steps(2);
     h.get_by_label_contains("tiny-helper/");
     h.get_by_label(&format!("{}  Create", vyron_ui::icons::ADD))

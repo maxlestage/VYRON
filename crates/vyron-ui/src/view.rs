@@ -262,10 +262,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::image_view::window(wb, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.hex, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.port_monitor, &ctx, t, &colors);
-    crate::tool_host::database_studio_window(wb, &ctx, t, &colors);
     crate::domains::security::windows(wb, &ctx, t, &colors);
-    crate::tool_host::model_studio_window(wb, &ctx, t, &colors);
-    crate::tool_host::game_studio_window(wb, &ctx, t, &colors);
+    crate::domains::studios::windows(wb, &ctx, t, &colors);
     crate::ai_tools::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
