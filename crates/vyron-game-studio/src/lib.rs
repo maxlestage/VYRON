@@ -7,9 +7,6 @@
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, TextureHandle, Ui};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -20,6 +17,7 @@ use vyron_panel::ai_job::{AiJob, first_code};
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::{icons, spinner};
 
 /// The tabs of the window.
@@ -89,7 +87,7 @@ pub struct GameStudioState {
     /// The question asked to the model, and its answer.
     pub ai: Option<(Ask, AiJob)>,
     textures: HashMap<PathBuf, Option<TextureHandle>>,
-    job: Option<(Receiver<Game>, Arc<AtomicBool>)>,
+    job: Option<Task<Game>>,
 }
 
 impl Default for GameStudioState {
@@ -202,43 +200,21 @@ impl GameStudioState {
 
     /// Reads the project again.
     fn read(&mut self, app: &dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // A reading still running stops: its answer is not wanted any more.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = Exclude::new(&app.excluded());
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = app.repaint();
-        std::thread::Builder::new()
-            .name("vyron-game-studio".into())
-            .spawn(move || {
-                let game = game::scan(&root, &exclude, &stop);
-                if stop.load(Ordering::Relaxed) {
-                    return;
-                }
-                let _ = tx.send(game);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-game-studio", &app.repaint(), move |w| {
+            game::scan(&root, &exclude, w.stop_flag())
+        }));
     }
 
-    /// Takes what the reading found, and what the model answers.
-    pub fn poll(&mut self) {
-        let mut done = None;
-        if let Some((rx, _)) = &self.job
-            && let Ok(game) = rx.try_recv()
-        {
-            done = Some(game);
-        }
-        if let Some(game) = done {
-            self.job = None;
+    /// Takes what the reading found, and what the model answers; a reading
+    /// that stopped unexpectedly is said through `app`.
+    pub fn poll(&mut self, app: &mut dyn Host) {
+        if let Some(game) = task::take(&mut self.job, app, |t| t.gm_title) {
             if let Some(engine) = game.engine
                 && game::template(engine).is_some()
             {
@@ -255,9 +231,8 @@ impl GameStudioState {
     /// Stops reading, and closes.
     fn close(&mut self) {
         self.open = false;
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // Dropped, the reading stops.
+        self.job = None;
     }
 
     /// Writes a new game from its template and opens it.

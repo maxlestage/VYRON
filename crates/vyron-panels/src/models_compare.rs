@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 use vyron_ai::{Event, Message, Price, Provider, Role};
+use vyron_panel::task::{Ended, Repaint, Task};
 
 /// The most models compared at once.
 pub const MOST: usize = 4;
@@ -48,6 +49,9 @@ pub struct Lane {
     /// Why it failed.
     pub error: Option<String>,
     events: Option<mpsc::Receiver<Event>>,
+    /// The task that asks the model, and what to say if it stops
+    /// unexpectedly: its answer is then not whole.
+    task: Option<(Task<()>, String)>,
     started: Instant,
 }
 
@@ -64,8 +68,16 @@ impl Lane {
             usage: None,
             error: None,
             events: Some(events),
+            task: None,
             started: Instant::now(),
         }
+    }
+
+    /// Watches the task that sends its events; `lost` is what it says if
+    /// that task stops unexpectedly.
+    pub fn watched(mut self, task: Task<()>, lost: String) -> Lane {
+        self.task = Some((task, lost));
+        self
     }
 
     /// Ends it at once, with why.
@@ -99,8 +111,22 @@ impl Lane {
                     self.thinking.push_str(&piece);
                 }
                 Ok(Event::Usage(i, o)) => self.usage = Some((i, o, false)),
-                Ok(Event::Done) | Err(mpsc::TryRecvError::Disconnected) => {
+                Ok(Event::Done) => {
                     end = true;
+                    break;
+                }
+                // Nothing more will come: how its task ended says whether
+                // the answer is whole.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    match self.task.as_mut().map(|(task, _)| task.poll()) {
+                        // Not known yet: its end wakes the window again.
+                        Some(None) => {}
+                        Some(Some(Ended::Lost)) => {
+                            self.error = self.task.take().map(|(_, lost)| lost);
+                            end = true;
+                        }
+                        Some(Some(Ended::Done(()))) | None => end = true,
+                    }
                     break;
                 }
                 Ok(Event::Error(e)) => {
@@ -156,15 +182,17 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    /// Sends `question` to each provider, each on a thread of its own,
+    /// Sends `question` to each provider, each in a task of its own,
     /// with `system` first; one that cannot be asked (`Err`: why) fails at
-    /// once. A provider without a model asks the first it offers. `wake`
-    /// is called when something came.
+    /// once. A provider without a model asks the first it offers. The
+    /// window is woken through `repaint` when something came; `lost` is
+    /// what an answer says when its task stops unexpectedly.
     pub fn start(
         &mut self,
         system: &str,
         providers: Vec<(Provider, Option<Price>, Result<(), String>)>,
-        wake: impl Fn() + Send + Clone + 'static,
+        repaint: &Repaint,
+        lost: &str,
     ) {
         self.stop();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -184,31 +212,29 @@ impl Comparison {
                 }
                 let cancel = cancel.clone();
                 let messages = messages.clone();
-                let wake = wake.clone();
-                let spawned = std::thread::Builder::new()
-                    .name("vyron-compare".into())
-                    .spawn(move || {
-                        let mut provider = provider;
-                        if provider.model.is_empty() {
-                            let first = vyron_ai::models(&provider)
-                                .ok()
-                                .and_then(|list| list.into_iter().next())
-                                .or_else(|| {
-                                    vyron_ai::usual_models(provider.entry).into_iter().next()
-                                });
-                            if let Some(m) = first {
-                                provider.model = m.id;
-                            }
+                let woken = repaint.clone();
+                let task = Task::spawn("vyron-compare", repaint, move |_| {
+                    let wake = || {
+                        if let Some(ctx) = woken.get() {
+                            ctx.request_repaint();
                         }
-                        vyron_ai::stream(&provider, &messages, &cancel, |e| {
-                            let _ = tx.send(e);
-                            wake();
-                        });
+                    };
+                    let mut provider = provider;
+                    if provider.model.is_empty() {
+                        let first = vyron_ai::models(&provider)
+                            .ok()
+                            .and_then(|list| list.into_iter().next())
+                            .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                        if let Some(m) = first {
+                            provider.model = m.id;
+                        }
+                    }
+                    vyron_ai::stream(&provider, &messages, &cancel, |e| {
+                        let _ = tx.send(e);
+                        wake();
                     });
-                if let Err(e) = spawned {
-                    lane.fail(e.to_string());
-                }
-                lane
+                });
+                lane.watched(task, lost.to_owned())
             })
             .collect();
         self.cancel = Some(cancel);
@@ -360,6 +386,40 @@ mod tests {
         e.poll(10);
         assert_eq!(e.error.as_deref(), Some("401: bad key"));
         assert!(!e.writing());
+    }
+
+    #[test]
+    fn an_answer_whose_task_stops_unexpectedly_is_not_taken_as_whole() {
+        let (tx, rx) = mpsc::channel();
+        let task = Task::spawn("vyron-test-lost-lane", &Repaint::default(), move |_| {
+            tx.send(Event::Text("Bonjour".into())).unwrap();
+            panic!("a bug while answering")
+        });
+        let mut p = Provider::new(vyron_ai::find("openai"));
+        p.model = "gpt-test".into();
+        let mut l = Lane::new(p, None, rx).watched(task, "lost".into());
+        let start = Instant::now();
+        while l.writing() {
+            assert!(start.elapsed() < Duration::from_secs(10), "still writing");
+            std::thread::sleep(Duration::from_millis(2));
+            l.poll(10);
+        }
+        assert_eq!(l.text, "Bonjour");
+        assert_eq!(l.error.as_deref(), Some("lost"));
+        // A task that ends as it should leaves no error.
+        let (tx, rx) = mpsc::channel();
+        let task = Task::spawn("vyron-test-lane", &Repaint::default(), move |_| {
+            tx.send(Event::Text("Bonjour".into())).unwrap();
+        });
+        let mut p = Provider::new(vyron_ai::find("openai"));
+        p.model = "gpt-test".into();
+        let mut l = Lane::new(p, None, rx).watched(task, "lost".into());
+        while l.writing() {
+            assert!(start.elapsed() < Duration::from_secs(10), "still writing");
+            std::thread::sleep(Duration::from_millis(2));
+            l.poll(10);
+        }
+        assert_eq!((l.text.as_str(), l.error.as_deref()), ("Bonjour", None));
     }
 
     #[test]

@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Sender;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -22,6 +22,7 @@ use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{Ended, Task};
 use vyron_panel::{icons, spinner};
 
 /// How many rows a page of a table has.
@@ -83,10 +84,11 @@ enum Reply {
     Audited(vyron_db::audit::Audit),
 }
 
-/// The thread that holds the connection.
+/// The task that holds the connection: it reads the jobs sent, and sends
+/// back a reply for each.
 struct Worker {
     jobs: Sender<Job>,
-    replies: Receiver<Reply>,
+    replies: Task<(), Reply>,
 }
 
 /// The search for the databases of the project, on a thread of its own:
@@ -375,57 +377,47 @@ impl DatabaseStudioState {
         };
         let read_only = self.read_only;
         let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
-        let (outbox, replies) = std::sync::mpsc::channel::<Reply>();
-        let repaint = app.repaint();
         let opened = source.clone();
-        std::thread::Builder::new()
-            .name("vyron-database".into())
-            .spawn(move || {
-                let tell = |r: Reply| {
-                    let _ = outbox.send(r);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                };
-                let (mut conn, security) = match Conn::open_secured(&opened, read_only) {
-                    Ok((c, security)) => {
-                        tell(Reply::Opened(Ok(security)));
-                        (c, security)
-                    }
-                    Err(e) => {
-                        tell(Reply::Opened(Err(e)));
-                        return;
-                    }
-                };
-                for job in inbox {
-                    let reply = match job {
-                        Job::Tables => Reply::Tables(conn.tables()),
-                        Job::Page(sql) => {
-                            let (mut rows, error) = conn.run(&sql, PAGE);
-                            Reply::Page(match error {
-                                Some(e) => Err(e),
-                                None => Ok(rows.pop().unwrap_or_default()),
-                            })
-                        }
-                        Job::Run(sql) => {
-                            let (rows, error) = conn.run(&sql, KEPT);
-                            Reply::Ran(rows, error)
-                        }
-                        Job::Plan(sql) => Reply::Plan(conn.plan(&sql)),
-                        Job::Apply(list) => Reply::Applied(conn.apply(&list)),
-                        Job::Audit(tables, sample) => {
-                            let mut audit = vyron_db::audit::audit(&mut conn, &tables, sample);
-                            // And the connection itself.
-                            if let Some(issue) = vyron_db::audit::link(&opened, security) {
-                                audit.add(issue);
-                            }
-                            Reply::Audited(audit)
-                        }
-                    };
-                    tell(reply);
+        let replies = Task::spawn("vyron-database", &app.repaint(), move |w| {
+            let tell = |r: Reply| w.send(r);
+            let (mut conn, security) = match Conn::open_secured(&opened, read_only) {
+                Ok((c, security)) => {
+                    tell(Reply::Opened(Ok(security)));
+                    (c, security)
                 }
-            })
-            .ok();
+                Err(e) => {
+                    tell(Reply::Opened(Err(e)));
+                    return;
+                }
+            };
+            for job in inbox {
+                let reply = match job {
+                    Job::Tables => Reply::Tables(conn.tables()),
+                    Job::Page(sql) => {
+                        let (mut rows, error) = conn.run(&sql, PAGE);
+                        Reply::Page(match error {
+                            Some(e) => Err(e),
+                            None => Ok(rows.pop().unwrap_or_default()),
+                        })
+                    }
+                    Job::Run(sql) => {
+                        let (rows, error) = conn.run(&sql, KEPT);
+                        Reply::Ran(rows, error)
+                    }
+                    Job::Plan(sql) => Reply::Plan(conn.plan(&sql)),
+                    Job::Apply(list) => Reply::Applied(conn.apply(&list)),
+                    Job::Audit(tables, sample) => {
+                        let mut audit = vyron_db::audit::audit(&mut conn, &tables, sample);
+                        // And the connection itself.
+                        if let Some(issue) = vyron_db::audit::link(&opened, security) {
+                            audit.add(issue);
+                        }
+                        Reply::Audited(audit)
+                    }
+                };
+                tell(reply);
+            }
+        });
         let state = self;
         state.worker = Some(Worker { jobs, replies });
         state.busy = 1;
@@ -448,10 +440,21 @@ impl DatabaseStudioState {
     pub fn poll(&mut self, app: &mut dyn Host) {
         let t = app.strings();
         let mut replies = Vec::new();
-        if let Some(w) = &self.worker {
-            while let Ok(r) = w.replies.try_recv() {
-                replies.push(r);
+        let mut lost = false;
+        if let Some(w) = &mut self.worker {
+            replies = w.replies.items();
+            // The connection's task ends when the database is left, or on a
+            // bug: then nothing will answer any more.
+            if let Some(ended) = w.replies.poll() {
+                replies.extend(w.replies.items());
+                lost = ended == Ended::Lost;
             }
+        }
+        if lost {
+            self.worker = None;
+            self.busy = 0;
+            self.audit.running = false;
+            self.error = Some(fill(t.task_lost, &[&t.db_title]));
         }
         for reply in replies {
             let state = &mut *self;
@@ -513,7 +516,7 @@ impl DatabaseStudioState {
                 }
             }
         }
-        self.compare.poll();
+        self.compare.poll(&fill(t.task_lost, &[&t.db_title]));
         let mut done = None;
         if let Some((purpose, job)) = &mut self.ai
             && job.poll()
@@ -1771,6 +1774,55 @@ fn relations_tab(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Polls until `done`, at most ten seconds.
+    fn until(mut done: impl FnMut() -> bool) {
+        let start = std::time::Instant::now();
+        while !done() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "too long"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    #[test]
+    fn a_connection_that_stops_unexpectedly_says_so_and_is_no_longer_busy() {
+        let (jobs, _inbox) = std::sync::mpsc::channel::<Job>();
+        let replies = Task::spawn("vyron-test-lost-database", &Default::default(), |_| {
+            panic!("a bug in the driver")
+        });
+        let mut state = DatabaseStudioState {
+            worker: Some(Worker { jobs, replies }),
+            busy: 1,
+            ..Default::default()
+        };
+        let mut app = vyron_panel::fake::Fake::default();
+        until(|| {
+            state.poll(&mut app);
+            state.worker.is_none()
+        });
+        let t = app.strings();
+        assert_eq!(state.busy, 0);
+        assert_eq!(state.error, Some(fill(t.task_lost, &[&t.db_title])));
+    }
+
+    #[test]
+    fn a_comparison_that_stops_unexpectedly_says_so() {
+        let mut state = tools::CompareState::default();
+        state.read(
+            Source::Sqlite(PathBuf::from("/nowhere/a.db")),
+            Default::default(),
+        );
+        // A read that stops on a bug, in place of the real one.
+        state.lose_for_tests();
+        until(|| {
+            state.poll("lost");
+            !state.reading()
+        });
+        assert_eq!(state.tables, Some(Err("lost".to_owned())));
+    }
 
     #[test]
     fn the_databases_come_when_the_search_is_over() {

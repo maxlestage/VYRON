@@ -52,14 +52,10 @@ impl Workbench {
                 (provider, price, ready)
             })
             .collect();
-        let repaint = self.repaint.clone();
+        let lost = fill(t.task_lost, &[&t.mc_title]);
         self.ai_tools
             .compare
-            .start(t.ai_system, providers, move || {
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
+            .start(t.ai_system, providers, &self.repaint, &lost);
     }
 
     /// The assistant uses the model of this answer from now on.

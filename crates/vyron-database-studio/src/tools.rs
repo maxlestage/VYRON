@@ -8,7 +8,6 @@
 
 use crate::{DatabaseStudioState, Purpose, Tab};
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_db::audit::{Audit, Kind, Severity};
@@ -17,6 +16,7 @@ use vyron_db::{Conn, Source, Table};
 use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::chip;
+use vyron_panel::task::{self, Task};
 use vyron_panel::{icons, spinner};
 
 /// The rows read in each table by the audit, unless more are asked.
@@ -43,7 +43,7 @@ pub struct CompareState {
     /// Whether the migration changes the open database (to match the
     /// other), rather than the other.
     pub to_other: bool,
-    job: Option<Receiver<Read>>,
+    job: Option<Task<Read>>,
 }
 
 impl CompareState {
@@ -58,30 +58,30 @@ impl CompareState {
         source: Source,
         repaint: std::sync::Arc<std::sync::OnceLock<egui::Context>>,
     ) {
-        let (tx, rx) = std::sync::mpsc::channel();
         let opened = source.clone();
-        std::thread::Builder::new()
-            .name("vyron-database-compare".into())
-            .spawn(move || {
-                let tables = Conn::open(&opened, true).and_then(|mut c| c.tables());
-                let _ = tx.send(tables);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
+        self.job = Some(Task::spawn("vyron-database-compare", &repaint, move |_| {
+            Conn::open(&opened, true).and_then(|mut c| c.tables())
+        }));
         self.other = Some(source);
         self.tables = None;
-        self.job = Some(rx);
     }
 
-    /// Takes the schema read.
-    pub fn poll(&mut self) {
-        if let Some(rx) = &self.job
-            && let Ok(tables) = rx.try_recv()
-        {
+    /// Puts a read that stops on a bug in place of the one running.
+    #[cfg(test)]
+    pub(crate) fn lose_for_tests(&mut self) {
+        self.job = Some(Task::spawn(
+            "vyron-test-lost-compare",
+            &Default::default(),
+            |_| panic!("a bug while reading"),
+        ));
+    }
+
+    /// Takes the schema read; `lost` says why there is none when reading
+    /// stopped unexpectedly.
+    pub fn poll(&mut self, lost: &str) {
+        if let Some(ended) = self.job.as_mut().and_then(Task::poll) {
             self.job = None;
-            self.tables = Some(tables);
+            self.tables = Some(task::done_or(ended, lost));
         }
     }
 }

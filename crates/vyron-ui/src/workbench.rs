@@ -1899,7 +1899,9 @@ impl Workbench {
         self.model_studio.poll(self.strings());
         self.poll_tool(|w| &mut w.secret_history);
         self.poll_tool(|w| &mut w.threat_model);
-        self.game_studio.poll();
+        let mut game_studio = std::mem::take(&mut self.game_studio);
+        game_studio.poll(self);
+        self.game_studio = game_studio;
         self.ai_tools_poll();
         self.read_only_poll();
         for response in self.worker.answers() {
