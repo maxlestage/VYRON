@@ -35,9 +35,11 @@ impl HealthState {
 impl Workbench {
     /// Opens the health of the project, read if it was not yet.
     pub(crate) fn show_health(&mut self) {
-        self.health.open = true;
+        self.understand.health.open = true;
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.health.root || (self.health.data.is_none() && !self.health.reading()) {
+        if root != self.understand.health.root
+            || (self.understand.health.data.is_none() && !self.understand.health.reading())
+        {
             self.read_health();
         }
     }
@@ -45,12 +47,12 @@ impl Workbench {
     /// Reads the project again, aside.
     pub(crate) fn read_health(&mut self) {
         // The reading before is told to stop.
-        self.health.job = None;
+        self.understand.health.job = None;
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.health.root {
-            self.health.data = None;
+        if root != self.understand.health.root {
+            self.understand.health.data = None;
         }
-        self.health.root = root.clone();
+        self.understand.health.root = root.clone();
         let Some(root) = root else {
             return;
         };
@@ -59,7 +61,7 @@ impl Workbench {
         let history = self.paths.as_ref().map(|p| {
             vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
         });
-        self.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
+        self.understand.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
             let runs = history.map(|h| h.read()).unwrap_or_default();
             vyron_insight::health::scan(&root, &exclude, findings, runs, w.stop_flag())
         }));
@@ -67,11 +69,11 @@ impl Workbench {
 
     /// Takes what the reading found.
     pub(crate) fn health_poll(&mut self) {
-        let mut job = self.health.job.take();
+        let mut job = self.understand.health.job.take();
         let data = task::take(&mut job, self, |t| t.ph_title);
-        self.health.job = job;
+        self.understand.health.job = job;
         if data.is_some() {
-            self.health.data = data;
+            self.understand.health.data = data;
         }
     }
 }
@@ -226,20 +228,21 @@ fn summary(ui: &mut Ui, h: &Health, t: &'static Strings, colors: &Palette) {
 
 /// The window.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.health.open {
+    if !wb.understand.health.open {
         return;
     }
     let mut asked = Asked::default();
     let name = wb
+        .understand
         .health
         .root
         .as_ref()
         .and_then(|r| r.file_name())
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let reading = wb.health.reading();
-    let has_root = wb.health.root.is_some();
-    let data = wb.health.data.as_ref();
+    let reading = wb.understand.health.reading();
+    let has_root = wb.understand.health.root.is_some();
+    let data = wb.understand.health.data.as_ref();
     let header = modal::show(
         ctx,
         "vyron-project-health",
@@ -296,15 +299,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.read_health();
     }
     if let Some((file, line)) = asked.open {
-        if let Some(root) = wb.health.root.clone() {
-            wb.health.open = false;
+        if let Some(root) = wb.understand.health.root.clone() {
+            wb.understand.health.open = false;
             wb.open_at(root.join(file), line, 0);
         }
     } else if let Some(command) = asked.command {
-        wb.health.open = false;
+        wb.understand.health.open = false;
         wb.queue.push(command);
     } else if header.close {
-        wb.health.open = false;
+        wb.understand.health.open = false;
         wb.focus_editor = true;
     }
 }
@@ -316,7 +319,10 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
         return;
     };
     let loading = wb.tree.as_ref().is_some_and(|t| t.is_loading());
-    if !loading && !wb.health.reading() && wb.health.root.as_ref() != Some(&root) {
+    if !loading
+        && !wb.understand.health.reading()
+        && wb.understand.health.root.as_ref() != Some(&root)
+    {
         wb.read_health();
     }
     let name = root
@@ -334,8 +340,8 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
             ui.horizontal(|ui| {
                 ui.label(RichText::new(crate::icons::PULSE).color(colors.accent));
                 ui.label(RichText::new(fill(t.ph_welcome, &[&name])).strong());
-                if let Some(h) = &wb.health.data
-                    && !wb.health.reading()
+                if let Some(h) = &wb.understand.health.data
+                    && !wb.understand.health.reading()
                 {
                     let grade = h.grade();
                     chip(
@@ -351,7 +357,7 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                     }
                 });
             });
-            match (&wb.health.data, wb.health.reading()) {
+            match (&wb.understand.health.data, wb.understand.health.reading()) {
                 (_, true) | (None, _) => {
                     ui.horizontal(|ui| {
                         ui.label(
@@ -403,13 +409,13 @@ mod tests {
     #[test]
     fn a_reading_that_stops_unexpectedly_says_so_and_may_start_again() {
         let mut wb = Workbench::new(crate::Options::default());
-        wb.health.job = Some(Task::spawn(
+        wb.understand.health.job = Some(Task::spawn(
             "vyron-test-lost-health",
             &Default::default(),
             |_| -> Health { panic!("a bug while reading") },
         ));
         let start = std::time::Instant::now();
-        while wb.health.reading() {
+        while wb.understand.health.reading() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still reading"
@@ -421,6 +427,6 @@ mod tests {
         let said = wb.message.as_ref().expect("it says so");
         assert_eq!(said.level, Level::Error);
         assert_eq!(said.text, fill(t.task_lost, &[&t.ph_title]));
-        assert!(wb.health.data.is_none());
+        assert!(wb.understand.health.data.is_none());
     }
 }

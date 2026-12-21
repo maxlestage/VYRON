@@ -49,7 +49,11 @@ impl Workbench {
         // What the team wrote down to keep in mind (Project Memory): about
         // the files worked on and what is asked first.
         let focus = self.memory_focus(&request, context.as_ref(), &mentions);
-        let mut extra = self.memory.memory.brief_for(MEMORY_BUDGET, &focus);
+        let mut extra = self
+            .understand
+            .memory
+            .memory
+            .brief_for(MEMORY_BUDGET, &focus);
         if !extra.is_empty() {
             extra.push('\n');
         }
@@ -102,7 +106,8 @@ impl Workbench {
             });
         let sources = self.fact_sources(&task_root);
         let review = self.settings.ai.agent_review;
-        let memory = (!self.memory.memory.entries.is_empty()).then(|| self.memory.memory.clone());
+        let memory = (!self.understand.memory.memory.entries.is_empty())
+            .then(|| self.understand.memory.memory.clone());
         let no_model = fill(
             t.ai_no_model,
             &[&crate::ai::provider_name(provider.entry, t)],

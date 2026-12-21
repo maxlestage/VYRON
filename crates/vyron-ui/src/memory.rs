@@ -133,7 +133,7 @@ fn now_ms() -> u64 {
 impl Workbench {
     /// Reads the memory of the project again.
     fn memory_load(&mut self) {
-        let state = &mut self.memory;
+        let state = &mut self.understand.memory;
         state.generation += 1;
         state.form = None;
         state.lost.clear();
@@ -157,7 +157,7 @@ impl Workbench {
 
     /// Writes the memory; the pins of the documents are put again.
     fn memory_write(&mut self) {
-        let state = &mut self.memory;
+        let state = &mut self.understand.memory;
         state.generation += 1;
         let (Some(root), None) = (state.root.clone(), &state.error) else {
             return;
@@ -175,26 +175,28 @@ impl Workbench {
     /// changes; the pins of the open documents.
     pub(crate) fn memory_poll(&mut self) {
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if root != self.memory.root {
-            self.memory.canonical = root.as_deref().and_then(|r| std::fs::canonicalize(r).ok());
-            self.memory.root = root;
+        if root != self.understand.memory.root {
+            self.understand.memory.canonical =
+                root.as_deref().and_then(|r| std::fs::canonicalize(r).ok());
+            self.understand.memory.root = root;
             self.memory_load();
-        } else if let Some(root) = &self.memory.root
+        } else if let Some(root) = &self.understand.memory.root
             && self
+                .understand
                 .memory
                 .checked
                 .is_none_or(|at| at.elapsed() > Duration::from_secs(2))
         {
             // Changed by git, or by hand.
-            self.memory.checked = Some(Instant::now());
-            if stamp(root) != self.memory.stamp {
+            self.understand.memory.checked = Some(Instant::now());
+            if stamp(root) != self.understand.memory.stamp {
                 self.memory_load();
             }
         }
-        let generation = self.memory.generation;
+        let generation = self.understand.memory.generation;
         for i in 0..self.docs.len() {
             if self.docs[i].pins.generation != generation {
-                let marks = self.memory.pins_of(&self.docs[i]);
+                let marks = self.understand.memory.pins_of(&self.docs[i]);
                 let doc = &mut self.docs[i];
                 let version = doc.buffer.version();
                 let rope = doc.buffer.rope().clone();
@@ -208,13 +210,14 @@ impl Workbench {
         let Some(doc) = self.docs.get(index) else {
             return;
         };
-        if doc.pins.marks.is_empty() || self.memory.error.is_some() {
+        if doc.pins.marks.is_empty() || self.understand.memory.error.is_some() {
             return;
         }
         let rope = doc.buffer.rope();
         let mut changed = false;
         for m in &doc.pins.marks {
             let Some(pin) = self
+                .understand
                 .memory
                 .memory
                 .get_mut(m.id)
@@ -236,16 +239,16 @@ impl Workbench {
 
     /// Opens Project Memory, on an entry if one is given.
     pub(crate) fn show_memory(&mut self, focus: Option<u64>) {
-        self.memory.open = true;
-        self.memory.focus = focus;
-        self.memory.scroll = focus.is_some();
-        self.memory.sure = None;
-        if let Some(root) = self.memory.root.clone()
-            && self.memory.error.is_none()
+        self.understand.memory.open = true;
+        self.understand.memory.focus = focus;
+        self.understand.memory.scroll = focus.is_some();
+        self.understand.memory.sure = None;
+        if let Some(root) = self.understand.memory.root.clone()
+            && self.understand.memory.error.is_none()
         {
-            let (moved, lost) = self.memory.memory.check(&root);
+            let (moved, lost) = self.understand.memory.memory.check(&root);
             // The lines of the open documents, maybe not saved, count too.
-            self.memory.lost = lost
+            self.understand.memory.lost = lost
                 .into_iter()
                 .filter(|id| {
                     !self
@@ -263,7 +266,7 @@ impl Workbench {
     /// Writes a new entry, pinned to the line of the caret.
     pub(crate) fn pin_note(&mut self) {
         let pin = self.active_document().and_then(|doc| {
-            let key = self.memory.key(doc.path.as_deref()?)?;
+            let key = self.understand.memory.key(doc.path.as_deref()?)?;
             let rope = doc.buffer.rope();
             let line = rope.char_to_line(doc.buffer.selection().head);
             Some(Pin {
@@ -273,7 +276,7 @@ impl Workbench {
             })
         });
         self.show_memory(None);
-        self.memory.form = Some(Form {
+        self.understand.memory.form = Some(Form {
             pin,
             ..Form::default()
         });
@@ -289,17 +292,17 @@ enum Ask {
 
 /// The window of Project Memory.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.memory.open {
+    if !wb.understand.memory.open {
         return;
     }
-    let subtitle = if wb.memory.root.is_some() && wb.memory.error.is_none() {
-        fill(t.pm_summary, &[&wb.memory.memory.entries.len()])
+    let subtitle = if wb.understand.memory.root.is_some() && wb.understand.memory.error.is_none() {
+        fill(t.pm_summary, &[&wb.understand.memory.memory.entries.len()])
     } else {
         String::new()
     };
     let mut asks = Vec::new();
     let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-    let state = &mut wb.memory;
+    let state = &mut wb.understand.memory;
     let header = modal::show(
         ctx,
         "vyron-memory",
@@ -333,9 +336,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     let mut close = header.close;
-    if escape && wb.memory.form.is_some() {
+    if escape && wb.understand.memory.form.is_some() {
         // Escape gives up the entry being written, not the window.
-        wb.memory.form = None;
+        wb.understand.memory.form = None;
         close = false;
     }
     if header.refresh {
@@ -346,12 +349,13 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         match ask {
             Ask::Save(form) => {
                 let author = wb
+                    .understand
                     .memory
                     .root
                     .as_deref()
                     .and_then(vyron_git::user_name)
                     .unwrap_or_default();
-                let m = &mut wb.memory.memory;
+                let m = &mut wb.understand.memory.memory;
                 let title = form.title.trim().to_owned();
                 let body = form.body.trim().to_owned();
                 match form.id.and_then(|id| m.get_mut(id)) {
@@ -372,32 +376,32 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             author,
                             time: now_secs(),
                         });
-                        wb.memory.focus = Some(id);
-                        wb.memory.scroll = true;
+                        wb.understand.memory.focus = Some(id);
+                        wb.understand.memory.scroll = true;
                     }
                 }
                 if let Some(id) = form.id {
-                    wb.memory.lost.remove(&id);
+                    wb.understand.memory.lost.remove(&id);
                 }
-                wb.memory.form = None;
+                wb.understand.memory.form = None;
                 wb.memory_write();
             }
             Ask::Delete(id) => {
-                wb.memory.memory.remove(id);
+                wb.understand.memory.memory.remove(id);
                 wb.memory_write();
             }
             Ask::Goto(file, line) => {
-                let root = wb.memory.root.clone().unwrap_or_default();
-                wb.memory.open = false;
+                let root = wb.understand.memory.root.clone().unwrap_or_default();
+                wb.understand.memory.open = false;
                 wb.open_at(root.join(file), line.saturating_sub(1), 0);
                 return;
             }
         }
     }
     if close {
-        wb.memory.open = false;
-        wb.memory.form = None;
-        wb.memory.focus = None;
+        wb.understand.memory.open = false;
+        wb.understand.memory.form = None;
+        wb.understand.memory.focus = None;
         wb.focus_editor = true;
     }
 }
@@ -711,7 +715,11 @@ impl Workbench {
         context: Option<&vyron_panels::ai::Context>,
         mentions: &[vyron_panels::ai::Context],
     ) -> memory::Focus {
-        let key = |d: &Document| d.path.as_deref().and_then(|p| self.memory.key(p));
+        let key = |d: &Document| {
+            d.path
+                .as_deref()
+                .and_then(|p| self.understand.memory.key(p))
+        };
         let mut files: Vec<String> = self.active_document().and_then(key).into_iter().collect();
         for k in self.documents().iter().filter_map(key) {
             if !files.contains(&k) {

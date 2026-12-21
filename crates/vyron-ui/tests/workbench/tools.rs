@@ -413,7 +413,7 @@ fn the_health_of_the_project_says_what_to_do_first() {
     settle(&mut h);
     h.run();
     assert!(
-        h.state().health.data.is_some(),
+        h.state().understand.health.data.is_some(),
         "read on the welcome screen"
     );
     assert!(h.query_all_by_label_contains("Health of").count() >= 1);
@@ -423,8 +423,8 @@ fn the_health_of_the_project_says_what_to_do_first() {
     h.run();
     settle(&mut h);
     h.run();
-    assert!(h.state().health.open);
-    let health = h.state().health.data.as_ref().unwrap();
+    assert!(h.state().understand.health.open);
+    let health = h.state().understand.health.data.as_ref().unwrap();
     // A secret (high) and tests never run (low).
     assert_eq!((health.score, health.grade()), (72, 'C'));
     h.get_by_label("72 / 100");
@@ -439,7 +439,7 @@ fn the_health_of_the_project_says_what_to_do_first() {
     h.get_by_label("config.toml:1").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().health.open);
+    assert!(!h.state().understand.health.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("config.toml"));
     // From the palette, the tool of a step.
@@ -448,7 +448,7 @@ fn the_health_of_the_project_says_what_to_do_first() {
     h.get_by_label_contains("Open Test Radar").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().health.open);
+    assert!(!h.state().understand.health.open);
 }
 
 #[test]
@@ -562,7 +562,7 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     assert_eq!(pins[0].line, 1);
     h.get_by_label("Start before the window");
     // The assistant is told about it, the warnings first.
-    let brief = h.state().memory.memory.brief(6000);
+    let brief = h.state().understand.memory.memory.brief(6000);
     assert!(
         brief.find("Warning: Never block").unwrap()
             < brief.find("Decision: Start before the window").unwrap()
@@ -577,7 +577,7 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::K);
     h.run();
     h.run();
-    assert!(h.state().memory.open);
+    assert!(h.state().understand.memory.open);
     h.get_by_value("Pinned to src/main.rs:1");
     h.event(Event::Text("Keep main small".into()));
     h.run();
@@ -589,7 +589,7 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     assert!(text.contains("\"code\": \"fn main() {\""), "{text}");
     // The search keeps what matches.
     h.get_by_value("3 entries · in .vyron/memory.json");
-    h.state_mut().memory.search = "engine".into();
+    h.state_mut().understand.memory.search = "engine".into();
     h.run();
     // In the window and at the end of its line; the other one only at
     // the end of its line.
@@ -597,7 +597,7 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     assert_eq!(h.get_all_by_label("Keep main small").count(), 1);
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().memory.open);
+    assert!(!h.state().understand.memory.open);
 
     // Lines come above: the pins follow, and are written where they are
     // once the file is saved.
@@ -638,7 +638,7 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     .unwrap();
     std::thread::sleep(std::time::Duration::from_millis(2100));
     h.run();
-    assert_eq!(h.state().memory.memory.entries.len(), 1);
+    assert_eq!(h.state().understand.memory.memory.entries.len(), 1);
     assert!(h.state().active_document().unwrap().pins.marks.is_empty());
 }
 

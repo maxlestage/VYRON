@@ -1,5 +1,5 @@
-//! Understanding the project: the tools that read it and show what they
-//! find (Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project
+//! Understanding the project: its health, its memory, and the tools that
+//! read it and show what they find (Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project
 //! Graph, Visual Pipeline, Performance Observatory, Build Flow, Knowledge
 //! Map, Test Radar, Changelog Writer, Repo Weight), what they keep, their
 //! commands and their windows.
@@ -12,6 +12,10 @@ use vyron_panel::look::Palette;
 /// What the tools that help understand the project keep.
 #[derive(Default)]
 pub struct Understand {
+    /// Project health: what the tools found, in order.
+    pub health: crate::health::HealthState,
+    /// Project Memory.
+    pub memory: crate::memory::MemoryState,
     /// Code Timeline: the versions of a file.
     pub timeline: crate::timeline::TimelineState,
     /// Dependency Guardian.
@@ -42,6 +46,8 @@ impl Workbench {
     /// Runs a command of the domain; false when it is not one.
     pub(crate) fn run_understand(&mut self, command: CommandId) -> bool {
         match command {
+            CommandId::ShowProjectHealth => self.show_health(),
+            CommandId::ShowMemory => self.show_memory(None),
             CommandId::ShowTimeline => self.show_tool(|w| &mut w.understand.timeline),
             CommandId::ShowDependencies => self.show_tool(|w| &mut w.understand.guardian),
             CommandId::ShowRadar => self.show_tool(|w| &mut w.understand.radar),
@@ -61,6 +67,8 @@ impl Workbench {
 
     /// Takes what the tools of the domain found.
     pub(crate) fn understand_poll(&mut self) {
+        self.health_poll();
+        self.memory_poll();
         self.poll_tool(|w| &mut w.understand.timeline);
         self.poll_tool(|w| &mut w.understand.guardian);
         self.poll_tool(|w| &mut w.understand.radar);
@@ -83,6 +91,8 @@ pub(crate) fn windows(
     t: &'static Strings,
     colors: &Palette,
 ) {
+    crate::health::window(wb, ctx, t, colors);
+    crate::memory::window(wb, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.timeline, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.guardian, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.radar, ctx, t, colors);

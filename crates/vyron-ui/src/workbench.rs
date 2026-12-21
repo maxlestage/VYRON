@@ -273,14 +273,10 @@ pub struct Workbench {
     pub(crate) extensions: crate::extensions::Extensions,
     /// Neovim as the editor, when the user asks for it.
     pub(crate) nvim: crate::nvim::NvimState,
-    /// Project health: what the tools found, in order.
-    pub health: crate::health::HealthState,
     /// A bug report for VYRON being written.
     pub bug_report: crate::bug_report::BugReportState,
     /// The updates of VYRON.
     pub updates: crate::updates::UpdatesState,
-    /// Project Memory.
-    pub memory: crate::memory::MemoryState,
     /// The HTTP client.
     pub http: crate::http::HttpState,
     /// Code Tours.
@@ -513,10 +509,8 @@ impl Workbench {
             snippets: Default::default(),
             extensions,
             nvim: Default::default(),
-            health: Default::default(),
             bug_report: Default::default(),
             updates: crate::updates::UpdatesState::new(options.updates.clone()),
-            memory: Default::default(),
             http: Default::default(),
             tours: Default::default(),
             workspaces: crate::workspaces::WorkspacesState {
@@ -756,7 +750,7 @@ impl Workbench {
             || self.understand.guardian.checking()
             || self.understand.radar.scanning()
             || self.understand.hotspots.reading()
-            || self.health.reading()
+            || self.understand.health.reading()
             || self.understand.project_graph.reading()
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
@@ -2472,13 +2466,12 @@ impl Workbench {
                 |w| &mut w.understand.guardian,
                 |g, host| g.export_sbom(host),
             ),
-            CommandId::ShowProjectHealth => self.show_health(),
-            CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::ShowTours => self.show_tours(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
             // Run by their domain, before this table.
+            CommandId::ShowProjectHealth | CommandId::ShowMemory => {}
             CommandId::ShowRegexLab
             | CommandId::OpenInHexViewer
             | CommandId::ShowLogLens
@@ -3131,8 +3124,6 @@ impl Workbench {
         self.poll();
         self.updates_poll();
         self.nvim_poll();
-        self.health_poll();
-        self.memory_poll();
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.notebook_tick(&ctx);

@@ -303,6 +303,7 @@ impl Workbench {
             None => self.memory_focus("", None, &[]),
         };
         let memory = self
+            .understand
             .memory
             .memory
             .brief_for(crate::agent::MEMORY_BUDGET, &focus);
