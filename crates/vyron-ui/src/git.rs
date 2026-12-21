@@ -794,7 +794,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         if ui.add_enabled(!busy, button).on_hover_text(help).clicked() {
             wb.git_commit();
         }
-        if busy || wb.ai_tools.commit.is_some() {
+        if busy || wb.ai.tools.commit.is_some() {
             crate::spinner::spinner(ui);
         } else if crate::chrome::icon_button(
             ui,

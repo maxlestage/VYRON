@@ -199,9 +199,9 @@ impl Workbench {
         };
         if action == CodeAction::Explain {
             self.ask_assistant();
-            self.assistant.agent = false;
-            self.assistant.attach = true;
-            self.assistant.input = t.ax_explain_question.to_owned();
+            self.ai.assistant.agent = false;
+            self.ai.assistant.attach = true;
+            self.ai.assistant.input = t.ax_explain_question.to_owned();
             self.send_question();
             return;
         }
@@ -256,19 +256,19 @@ impl Workbench {
             &[&style.trim(), &untracked.trim(), &cut(&diff, DIFF_LIMIT)],
         );
         let job = self.ask_ai(t.ax_commit_system, question);
-        self.ai_tools.commit = Some(job);
+        self.ai.tools.commit = Some(job);
     }
 
     /// Opens AI Shell.
     pub(crate) fn show_ai_shell(&mut self) {
-        self.ai_tools.shell.open = true;
-        self.ai_tools.shell.focus = true;
+        self.ai.tools.shell.open = true;
+        self.ai.tools.shell.focus = true;
     }
 
     /// Asks the command for what is wanted.
     fn ask_shell_command(&mut self) {
         let t = self.strings();
-        let s = &mut self.ai_tools.shell;
+        let s = &mut self.ai.tools.shell;
         let wish = s.wish.trim().to_owned();
         if wish.is_empty() {
             return;
@@ -283,7 +283,7 @@ impl Workbench {
             .unwrap_or_default();
         let question = fill(t.ax_shell_question, &[&system(), &shell(), &folder, &wish]);
         let job = self.ask_ai(t.ax_shell_system, question);
-        self.ai_tools.shell.job = Some(job);
+        self.ai.tools.shell.job = Some(job);
     }
 
     /// The last lines of the terminal shown.
@@ -309,7 +309,7 @@ impl Workbench {
         };
         let question = fill(t.ax_terminal_question, &[&system(), &shell(), &tail]);
         let job = self.ask_ai(t.ax_terminal_system, question);
-        self.ai_tools.shell.explain = Some(job);
+        self.ai.tools.shell.explain = Some(job);
     }
 
     /// Puts the command in the terminal shown, without running it.
@@ -326,7 +326,7 @@ impl Workbench {
 
     /// Opens AI Review.
     pub(crate) fn show_ai_review(&mut self) {
-        let r = &mut self.ai_tools.review;
+        let r = &mut self.ai.tools.review;
         if r.base.is_empty() {
             r.base = "HEAD".into();
         }
@@ -340,7 +340,7 @@ impl Workbench {
             self.say(Level::Info, t.ax_no_repo.to_owned());
             return;
         };
-        let base = self.ai_tools.review.base.trim().to_owned();
+        let base = self.ai.tools.review.base.trim().to_owned();
         let base = if base.is_empty() {
             "HEAD".to_owned()
         } else {
@@ -360,12 +360,12 @@ impl Workbench {
             self.say(Level::Info, fill(t.ax_review_nothing, &[&base]));
             return;
         }
-        self.ai_tools.review.sent = Some(diff_size(&diff));
-        self.ai_tools.review.findings.clear();
-        self.ai_tools.review.read = false;
+        self.ai.tools.review.sent = Some(diff_size(&diff));
+        self.ai.tools.review.findings.clear();
+        self.ai.tools.review.read = false;
         let question = fill(t.ax_review_question, &[&base, &cut(&diff, DIFF_LIMIT)]);
         let job = self.ask_ai(t.ax_review_system, question);
-        self.ai_tools.review.job = Some(job);
+        self.ai.tools.review.job = Some(job);
     }
 
     /// Opens AI Translate with the selection, or the file.
@@ -382,7 +382,7 @@ impl Workbench {
             (fill(t.ax_selection_of, &[&doc.title()]), selected)
         };
         let language = doc.language.name().to_owned();
-        let tr = &mut self.ai_tools.translate;
+        let tr = &mut self.ai.tools.translate;
         // Not into the language it is written in.
         if TARGETS[tr.target].0 == language {
             tr.target = usize::from(tr.target == 0);
@@ -395,26 +395,26 @@ impl Workbench {
     /// Asks the translation.
     fn ask_translation(&mut self) {
         let t = self.strings();
-        let Some((_, from, text)) = &self.ai_tools.translate.source else {
+        let Some((_, from, text)) = &self.ai.tools.translate.source else {
             return;
         };
-        let to = TARGETS[self.ai_tools.translate.target].0;
+        let to = TARGETS[self.ai.tools.translate.target].0;
         let question = fill(
             t.ax_translate_question,
             &[from, &to, &cut(text, DIFF_LIMIT)],
         );
         let job = self.ask_ai(t.ax_translate_system, question);
-        self.ai_tools.translate.job = Some(job);
+        self.ai.tools.translate.job = Some(job);
     }
 
     /// Opens the translation in a new tab, in its language.
     fn open_translation(&mut self) {
-        let Some(job) = &self.ai_tools.translate.job else {
+        let Some(job) = &self.ai.tools.translate.job else {
             return;
         };
         let code = first_code(&job.answer);
-        let ext = TARGETS[self.ai_tools.translate.target].1;
-        self.ai_tools.translate.open = false;
+        let ext = TARGETS[self.ai.tools.translate.target].1;
+        self.ai.tools.translate.open = false;
         self.new_document();
         if let Some(doc) = self.active_document_mut() {
             doc.language = vyron_core::Language::from_path(Path::new(&format!("code.{ext}")));
@@ -426,7 +426,7 @@ impl Workbench {
     /// Takes what the model answers.
     pub(crate) fn ai_tools_poll(&mut self) {
         let t = self.strings();
-        let a = &mut self.ai_tools;
+        let a = &mut self.ai.tools;
         let mut message = None;
         if let Some(job) = &mut a.commit {
             job.poll();
@@ -459,13 +459,13 @@ impl Workbench {
         }
         match message {
             Some(Ok(m)) if !m.is_empty() => {
-                self.ai_tools.commit = None;
+                self.ai.tools.commit = None;
                 self.git.state.message = m;
                 self.say(Level::Info, t.ax_commit_written.to_owned());
             }
-            Some(Ok(_)) => self.ai_tools.commit = None,
+            Some(Ok(_)) => self.ai.tools.commit = None,
             Some(Err(e)) => {
-                self.ai_tools.commit = None;
+                self.ai.tools.commit = None;
                 self.say(Level::Error, e);
             }
             None => {}
@@ -523,12 +523,12 @@ pub fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
 
 /// AI Shell.
 fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.ai_tools.shell.open {
+    if !wb.ai.tools.shell.open {
         return;
     }
     let mut asked = Asked::default();
     let subtitle = format!("{} · {}", system(), shell());
-    let s = &mut wb.ai_tools.shell;
+    let s = &mut wb.ai.tools.shell;
     let header = modal::show(
         ctx,
         "vyron-ai-shell",
@@ -685,12 +685,12 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
     }
     if let Some(c) = asked.type_in {
         wb.terminal_type(&c);
-        wb.ai_tools.shell.open = false;
+        wb.ai.tools.shell.open = false;
         return;
     }
     if let Some(c) = asked.run {
         wb.terminal_run(c);
-        wb.ai_tools.shell.open = false;
+        wb.ai.tools.shell.open = false;
         return;
     }
     if let Some(c) = asked.copy {
@@ -698,7 +698,7 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         wb.say(Level::Info, t.gm_copied.to_owned());
     }
     if header.close {
-        wb.ai_tools.shell.open = false;
+        wb.ai.tools.shell.open = false;
         wb.focus_editor = true;
     }
 }
@@ -707,11 +707,11 @@ pub(crate) use vyron_tools::severity_colour;
 
 /// AI Review.
 fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.ai_tools.review.open {
+    if !wb.ai.tools.review.open {
         return;
     }
     let mut asked = Asked::default();
-    let r = &mut wb.ai_tools.review;
+    let r = &mut wb.ai.tools.review;
     let subtitle = match r.sent {
         Some((files, added, removed)) => fill(t.ax_review_sent, &[&files, &added, &removed]),
         None => String::new(),
@@ -829,12 +829,12 @@ fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, c
             .map(|r| r.root().to_path_buf())
             .or_else(|| wb.tree.as_ref().map(|t| t.root().to_path_buf()))
     {
-        wb.ai_tools.review.open = false;
+        wb.ai.tools.review.open = false;
         wb.open_at(root.join(path), line.saturating_sub(1), 0);
         return;
     }
     if header.close {
-        wb.ai_tools.review.open = false;
+        wb.ai.tools.review.open = false;
         wb.focus_editor = true;
     }
 }
@@ -846,11 +846,11 @@ fn translate_window(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    if !wb.ai_tools.translate.open {
+    if !wb.ai.tools.translate.open {
         return;
     }
     let mut asked = Asked::default();
-    let tr = &mut wb.ai_tools.translate;
+    let tr = &mut wb.ai.tools.translate;
     let subtitle = tr
         .source
         .as_ref()
@@ -930,7 +930,7 @@ fn translate_window(
         return;
     }
     if header.close {
-        wb.ai_tools.translate.open = false;
+        wb.ai.tools.translate.open = false;
         wb.focus_editor = true;
     }
 }

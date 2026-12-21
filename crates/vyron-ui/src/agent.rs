@@ -24,7 +24,7 @@ impl Workbench {
     ) {
         let t = self.strings();
         let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
-            self.assistant.error = Some(t.agent_no_folder.to_owned());
+            self.ai.assistant.error = Some(t.agent_no_folder.to_owned());
             return;
         };
         let Some(mut provider) = self.ready_provider() else {
@@ -34,7 +34,7 @@ impl Workbench {
         self.save_all();
         // What was said before, for a task that goes on from it.
         let mut before = String::new();
-        for turn in self.assistant.turns.iter().rev().take(6).rev() {
+        for turn in self.ai.assistant.turns.iter().rev().take(6).rev() {
             if turn.text.trim().is_empty() {
                 continue;
             }
@@ -81,13 +81,13 @@ impl Workbench {
         }
         let mut turn = Turn::new(Role::User, request.clone(), context);
         turn.mentions = mentions;
-        self.assistant.turns.push(turn);
+        self.ai.assistant.turns.push(turn);
         let level = provider.level;
         let most = vyron_agent::steps_for(level);
         let (answer, answers) = mpsc::channel();
         // The language servers answer the agent through the editor.
         let (lookup, asks) = vyron_agent::lookup::Lookup::new(LOOKUP_WITHIN);
-        self.agent_asks.clear();
+        self.ai.agent_asks.clear();
         let task_root = root.clone();
         let language = t.agent_language.to_owned();
         let budget = self.context_limit();
@@ -162,14 +162,14 @@ impl Workbench {
             lookups: Some(asks),
             tests: Vec::new(),
         }));
-        self.assistant.turns.push(turn);
+        self.ai.assistant.turns.push(turn);
     }
 
     /// Takes what came of the task under way.
     pub(crate) fn agent_poll(&mut self) {
         let t = self.strings();
         let lost = fill(t.task_lost, &[&t.agent]);
-        let Some(turn) = self.assistant.turns.last_mut() else {
+        let Some(turn) = self.ai.assistant.turns.last_mut() else {
             return;
         };
         let Some(run) = turn.run.as_deref_mut() else {
@@ -303,9 +303,9 @@ mod tests {
             lookups: None,
             tests: Vec::new(),
         }));
-        wb.assistant.turns.push(turn);
+        wb.ai.assistant.turns.push(turn);
         let start = std::time::Instant::now();
-        while wb.assistant.agent_running() {
+        while wb.ai.assistant.agent_running() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still at work"
@@ -314,7 +314,7 @@ mod tests {
             wb.agent_poll();
         }
         let t = wb.strings();
-        let run = wb.assistant.turns.last().unwrap().run.as_ref().unwrap();
+        let run = wb.ai.assistant.turns.last().unwrap().run.as_ref().unwrap();
         assert_eq!(run.step, 1);
         assert!(
             matches!(&run.outcome, Some(Outcome::Failed(why)) if *why == fill(t.task_lost, &[&t.agent])),

@@ -248,8 +248,9 @@ pub struct Workbench {
     pub crumb_menu: Option<crate::crumbs::Menu>,
     pub(crate) left: LeftView,
     pub(crate) right: RightView,
-    /// The assistant.
-    pub(crate) assistant: crate::ai::Assistant,
+    /// The AI: the assistant, its changes and suggestions in the editor, the
+    /// AI tools, their commands and windows.
+    pub ai: crate::domains::ai::Ai,
     /// The keys of the providers of the assistant.
     pub(crate) keys: vyron_settings::Keys,
     /// The debugger.
@@ -262,11 +263,6 @@ pub struct Workbench {
     pub macros: crate::macros::Macros,
     /// The search bar, while it is open.
     pub(crate) find: Option<crate::find::FindState>,
-    /// A change asked of the assistant, in the editor.
-    pub(crate) ai_edit: Option<crate::ai_edit::AiEdit>,
-    /// A suggestion of the assistant after the caret: waiting, asked or
-    /// shown.
-    pub(crate) inline: Option<crate::inline::Inline>,
     /// The snippets of the user and of the project, read again now and then.
     pub(crate) snippets: crate::snippets::Cache,
     /// The extensions: those installed, the catalog, a command running.
@@ -307,8 +303,6 @@ pub struct Workbench {
     pub understand: crate::domains::understand::Understand,
     /// The studios: Database Studio, Model Studio, Game Studio.
     pub studios: crate::domains::studios::Studios,
-    /// The AI tools: commit message, AI Shell, AI Review, AI Translate.
-    pub ai_tools: crate::ai_tools::AiToolsState,
     /// The search bar as it was closed, to open it again as it was.
     pub(crate) find_last: Option<crate::find::FindState>,
     /// The files of the project, for Go to File.
@@ -403,10 +397,6 @@ pub struct Workbench {
     pub(crate) tasks: crate::tasks::TasksState,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
-    /// The questions of the agent sent to a language server, by server
-    /// and request: where the answer goes, and whether they are symbols
-    /// (rather than uses).
-    pub(crate) agent_asks: HashMap<(usize, i64), (vyron_agent::lookup::Reply, bool)>,
     /// JSON checked and formatted without a server.
     pub(crate) json: crate::json_tools::JsonState,
     /// The links of Markdown checked without a server.
@@ -501,9 +491,7 @@ impl Workbench {
             crumb_menu: None,
             left: LeftView::Explorer,
             right: RightView::Outline,
-            assistant: Default::default(),
-            ai_edit: None,
-            inline: None,
+            ai: Default::default(),
             snippets: Default::default(),
             extensions,
             nvim: Default::default(),
@@ -526,7 +514,6 @@ impl Workbench {
             studios: Default::default(),
             understand: Default::default(),
             everyday: Default::default(),
-            ai_tools: Default::default(),
             keys,
             debug: Default::default(),
             bottom: BottomView::Output,
@@ -587,7 +574,6 @@ impl Workbench {
             file_jobs: Vec::new(),
             tasks: Default::default(),
             lsp: Default::default(),
-            agent_asks: HashMap::new(),
             json: Default::default(),
             md_links: Default::default(),
             guide: None,
@@ -1774,8 +1760,7 @@ impl Workbench {
         self.poll_project();
         self.git_poll();
         self.git_history_poll();
-        self.assistant_poll();
-        self.ai_edit_poll();
+        self.ai_poll();
         self.debug_poll();
         self.extensions_poll();
         self.http_poll();
@@ -1786,7 +1771,6 @@ impl Workbench {
         self.security_poll();
         self.spell_sync();
         self.studios_poll();
-        self.ai_tools_poll();
         self.read_only_poll();
         for response in self.worker.answers() {
             self.on_response(response);
@@ -1953,7 +1937,8 @@ impl Workbench {
             return;
         }
         // The commands of a domain go to it.
-        if self.run_git(command)
+        if self.run_ai(command)
+            || self.run_git(command)
             || self.run_security(command)
             || self.run_studios(command)
             || self.run_understand(command)
@@ -2455,6 +2440,23 @@ impl Workbench {
             CommandId::ShowTours => self.show_tours(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
             // Run by their domain, before this table.
+            CommandId::ExplainWithAi
+            | CommandId::DocumentWithAi
+            | CommandId::TestsWithAi
+            | CommandId::OptimizeWithAi
+            | CommandId::SimplifyWithAi
+            | CommandId::ProofreadWithAi
+            | CommandId::WriteCommitMessage
+            | CommandId::ShowAiShell
+            | CommandId::ShowAiReview
+            | CommandId::ShowAiTranslate
+            | CommandId::CompareModels
+            | CommandId::AskAssistant
+            | CommandId::EditWithAssistant
+            | CommandId::FixWithAssistant
+            | CommandId::AskAgent
+            | CommandId::ToggleInlineSuggestions
+            | CommandId::SuggestCode => {}
             CommandId::GitCommit
             | CommandId::GitStageAll
             | CommandId::GitRefresh
@@ -2504,20 +2506,7 @@ impl Workbench {
             | CommandId::ShowThreatModel
             | CommandId::ShowSecurityLab
             | CommandId::ShowSecurityToolkit => {}
-            CommandId::ExplainWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Explain),
-            CommandId::DocumentWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Document),
-            CommandId::TestsWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Tests),
-            CommandId::OptimizeWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Optimize),
-            CommandId::SimplifyWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Simplify),
-            CommandId::ProofreadWithAi => {
-                self.ai_code_action(crate::ai_tools::CodeAction::Proofread)
-            }
             CommandId::ToggleSpellCheck => self.toggle_spell_check(),
-            CommandId::WriteCommitMessage => self.ai_commit_message(),
-            CommandId::ShowAiShell => self.show_ai_shell(),
-            CommandId::ShowAiReview => self.show_ai_review(),
-            CommandId::ShowAiTranslate => self.show_ai_translate(),
-            CommandId::CompareModels => self.show_compare_models(),
             CommandId::AddTourStep => self.tour_add_step(),
             CommandId::ToggleBookmark => self.toggle_bookmark(),
             CommandId::NextBookmark => self.go_to_bookmark(true),
@@ -2894,15 +2883,6 @@ impl Workbench {
                     self.focus_explorer(&ctx, here.or(self.explorer_keys.cursor.clone()));
                 }
             }
-            CommandId::AskAssistant => self.ask_assistant(),
-            CommandId::EditWithAssistant => self.edit_with_assistant(),
-            CommandId::FixWithAssistant => self.fix_with_assistant(),
-            CommandId::AskAgent => {
-                self.assistant.agent = true;
-                self.ask_assistant();
-            }
-            CommandId::ToggleInlineSuggestions => self.toggle_inline(),
-            CommandId::SuggestCode => self.suggest_now(),
             CommandId::StartDebugging
             | CommandId::StopDebugging
             | CommandId::RestartDebugging
@@ -3357,7 +3337,7 @@ impl Workbench {
                 CommandId::InsertLineBelow | CommandId::InsertLineAbove
             ) && (focused != editor
                 || focused.is_none()
-                || self.ai_edit.is_some()
+                || self.ai.edit.is_some()
                 || self.everyday.playground.open
                 || self.studios.database.open)
             {

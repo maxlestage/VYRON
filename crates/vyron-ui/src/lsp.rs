@@ -1458,7 +1458,7 @@ impl Workbench {
         };
         match asked {
             Some(id) => {
-                self.agent_asks.insert((s, id), (reply, symbols));
+                self.ai.agent_asks.insert((s, id), (reply, symbols));
             }
             None => {
                 let _ = reply.send(None);
@@ -1469,7 +1469,7 @@ impl Workbench {
     /// Gives the agent the answer of a server: None if it failed.
     fn lsp_agent_answered(&mut self, s: usize, id: i64, answer: Option<Value>) {
         use vyron_agent::lookup::Place;
-        let Some((reply, symbols)) = self.agent_asks.remove(&(s, id)) else {
+        let Some((reply, symbols)) = self.ai.agent_asks.remove(&(s, id)) else {
             return;
         };
         let places = answer.map(|v| {

@@ -28,7 +28,7 @@ impl Workbench {
         if !self.settings.layout.right_sidebar {
             self.change_settings(|s| s.layout.right_sidebar = true);
         }
-        self.assistant.focus = true;
+        self.ai.assistant.focus = true;
         self.focus_editor = false;
     }
 
@@ -116,7 +116,7 @@ impl Workbench {
         let t = self.strings();
         let place = self.keys.place(&ai.provider);
         let saved = place.is_some();
-        let k = &mut self.assistant.key;
+        let k = &mut self.ai.assistant.key;
         if k.provider != ai.provider {
             *k = KeyEntry {
                 provider: ai.provider.clone(),
@@ -138,7 +138,7 @@ impl Workbench {
 
     /// After the key row is drawn: saves, forgets, tests, as asked.
     pub(crate) fn key_entry_after(&mut self, ai: &vyron_settings::AiSettings) {
-        let k = &mut self.assistant.key;
+        let k = &mut self.ai.assistant.key;
         let (save, forget) = (std::mem::take(&mut k.save), std::mem::take(&mut k.forget));
         if !save && !forget {
             return;
@@ -152,7 +152,7 @@ impl Workbench {
         } else {
             Ok(())
         };
-        let k = &mut self.assistant.key;
+        let k = &mut self.ai.assistant.key;
         k.result = None;
         if let Err(e) = written {
             k.result = Some(Err(e.to_string()));
@@ -162,9 +162,9 @@ impl Workbench {
         k.saved = place.is_some();
         k.in_keychain = place == Some(vyron_settings::Place::Keychain);
         // The models are asked again, with the key.
-        self.assistant.models = Models::Unknown;
-        self.assistant.missing_key = None;
-        self.assistant.error = None;
+        self.ai.assistant.models = Models::Unknown;
+        self.ai.assistant.missing_key = None;
+        self.ai.assistant.error = None;
         if forget {
             return;
         }
@@ -172,7 +172,7 @@ impl Workbench {
             model: String::new(),
             ..self.provider_of(ai)
         };
-        self.assistant.key.test = Some(Task::spawn(
+        self.ai.assistant.key.test = Some(Task::spawn(
             "vyron-assistant-test",
             &self.repaint,
             move |_| vyron_ai::models(&provider).map(|m| m.len()),
@@ -181,16 +181,16 @@ impl Workbench {
 
     /// Sends the question being written.
     pub(crate) fn send_question(&mut self) {
-        let question = self.assistant.input.trim().to_owned();
-        if question.is_empty() || self.assistant.is_answering() {
+        let question = self.ai.assistant.input.trim().to_owned();
+        if question.is_empty() || self.ai.assistant.is_answering() {
             return;
         }
-        let context = if self.assistant.attach {
+        let context = if self.ai.assistant.attach {
             self.assistant_context()
         } else {
             None
         };
-        self.assistant.input.clear();
+        self.ai.assistant.input.clear();
         let files = self.mention_files();
         let named = crate::ai_context::mentions(&question, &files);
         let mut mentions = self.mention_contexts(&named);
@@ -198,17 +198,17 @@ impl Workbench {
         if let Some(crate::ai_context::Asked { done, left }) =
             self.gather_facts(&named, &mut mentions)
         {
-            self.assistant.gathering = Some(Gathering {
+            self.ai.assistant.gathering = Some(Gathering {
                 question,
                 context,
                 mentions,
                 done,
                 left,
-                agent: self.assistant.agent,
+                agent: self.ai.assistant.agent,
             });
             return;
         }
-        self.ask_with(question, context, mentions, self.assistant.agent);
+        self.ask_with(question, context, mentions, self.ai.assistant.agent);
     }
 
     /// Asks the model, or gives the agent its task, with what goes with
@@ -226,14 +226,14 @@ impl Workbench {
         }
         let mut turn = Turn::new(Role::User, question, context);
         turn.mentions = mentions;
-        self.assistant.turns.push(turn);
+        self.ai.assistant.turns.push(turn);
         self.ask_model();
     }
 
     /// Takes the summaries of the tools of the project as they come; the
     /// question goes when they are all there.
     fn gathering_poll(&mut self) {
-        let Some(g) = self.assistant.gathering.as_mut() else {
+        let Some(g) = self.ai.assistant.gathering.as_mut() else {
             return;
         };
         for (i, text) in g.done.items() {
@@ -254,7 +254,7 @@ impl Workbench {
         if g.left > 0 {
             return;
         }
-        if let Some(g) = self.assistant.gathering.take() {
+        if let Some(g) = self.ai.assistant.gathering.take() {
             self.ask_with(g.question, g.context, g.mentions, g.agent);
         }
     }
@@ -264,17 +264,17 @@ impl Workbench {
     pub(crate) fn ready_provider(&mut self) -> Option<Provider> {
         let t = self.strings();
         let mut provider = self.provider();
-        self.assistant.error = None;
-        self.assistant.missing_key = None;
+        self.ai.assistant.error = None;
+        self.ai.assistant.missing_key = None;
         if provider.entry.needs_key && provider.key.is_none() {
             let entry = provider.entry;
-            self.assistant.error =
+            self.ai.assistant.error =
                 Some(fill(t.ai_key_missing, &[&entry.name, &entry.key_variable]));
-            self.assistant.missing_key = Some(entry);
+            self.ai.assistant.missing_key = Some(entry);
             return None;
         }
         if provider.model.is_empty()
-            && let Models::Known(_, Ok(list)) = &self.assistant.models
+            && let Models::Known(_, Ok(list)) = &self.ai.assistant.models
             && let Some(first) = list.first()
         {
             provider.model = first.id.clone();
@@ -293,6 +293,7 @@ impl Workbench {
         // What the team wrote down to keep in mind (Project Memory): about
         // the files worked on and the last question first.
         let focus = match self
+            .ai
             .assistant
             .turns
             .iter()
@@ -319,7 +320,8 @@ impl Workbench {
         let hint = t.ai_level_hints[provider.level.index()];
         let mut messages = vec![];
         messages.extend(
-            self.assistant
+            self.ai
+                .assistant
                 .turns
                 .iter()
                 .filter(|t| !t.text.trim().is_empty())
@@ -332,7 +334,7 @@ impl Workbench {
                 .sum::<usize>();
         let mut answer = Turn::new(Role::Assistant, String::new(), None);
         answer.model = provider.model.clone();
-        self.assistant.turns.push(answer);
+        self.ai.assistant.turns.push(answer);
         let no_model = t.ai_no_model;
         let name = provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&name]);
@@ -360,21 +362,23 @@ impl Workbench {
             fit(&mut messages, provider.entry.prompt_limit);
             vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
         });
-        self.assistant.answering = Some(Answering { work, lost, sent });
+        self.ai.assistant.answering = Some(Answering { work, lost, sent });
     }
 
     /// Asks again the last question.
     fn retry(&mut self) {
-        self.assistant.stop();
+        self.ai.assistant.stop();
         if self
+            .ai
             .assistant
             .turns
             .last()
             .is_some_and(|t| t.role == Role::Assistant)
         {
-            self.assistant.turns.pop();
+            self.ai.assistant.turns.pop();
         }
         if self
+            .ai
             .assistant
             .turns
             .last()
@@ -391,7 +395,7 @@ impl Workbench {
         self.agent_poll();
         self.inline_poll();
         let t = self.strings();
-        let a = &mut self.assistant;
+        let a = &mut self.ai.assistant;
         if let Models::Asking(endpoint, asking) = &mut a.models
             && let Some(ended) = asking.poll()
         {
@@ -468,7 +472,7 @@ impl Workbench {
     /// Asks the provider for its models, if it changed.
     pub(crate) fn ask_models(&mut self, again: bool) {
         let key = self.models_key();
-        let known = match &self.assistant.models {
+        let known = match &self.ai.assistant.models {
             Models::Unknown => None,
             Models::Asking(k, _) | Models::Known(k, _) => Some(k.clone()),
         };
@@ -482,7 +486,7 @@ impl Workbench {
         let asking = Task::spawn("vyron-assistant-models", &self.repaint, move |_| {
             vyron_ai::models(&provider)
         });
-        self.assistant.models = Models::Asking(key, asking);
+        self.ai.assistant.models = Models::Asking(key, asking);
     }
 
     /// Puts code at the caret of the active document.
@@ -583,7 +587,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                 .color(colors.text_muted)
                 .size(12.0),
         );
-        let (list, error) = match &wb.assistant.models {
+        let (list, error) = match &wb.ai.assistant.models {
             Models::Known(_, Ok(list)) if !list.is_empty() => (list.clone(), None),
             Models::Known(_, Ok(_)) => (vyron_ai::usual_models(provider.entry), None),
             Models::Known(_, Err(e)) => (vyron_ai::usual_models(provider.entry), Some(e.clone())),
@@ -615,7 +619,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                     ui.separator();
                 }
                 if list.is_empty() {
-                    if matches!(wb.assistant.models, Models::Asking(..)) {
+                    if matches!(wb.ai.assistant.models, Models::Asking(..)) {
                         crate::spinner::spinner(ui);
                     } else {
                         ui.label(fill(t.ai_no_model, &[&provider_name(provider.entry, t)]));
@@ -667,11 +671,15 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                         });
                     }
                 });
-                if ollama && !matches!(wb.assistant.models, Models::Known(_, Err(_))) {
+                if ollama && !matches!(wb.ai.assistant.models, Models::Known(_, Err(_))) {
                     let installed: Vec<String> = list.iter().map(|m| m.id.clone()).collect();
-                    if let Some(m) =
-                        crate::ollama::pull_row(&mut wb.assistant.ollama, &installed, ui, t, colors)
-                    {
+                    if let Some(m) = crate::ollama::pull_row(
+                        &mut wb.ai.assistant.ollama,
+                        &installed,
+                        ui,
+                        t,
+                        colors,
+                    ) {
                         pull = Some(m);
                         ui.close();
                     }
@@ -686,8 +694,8 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
     });
     if let Some(id) = chosen_provider {
         wb.change_settings(|s| s.ai.provider = id.to_owned());
-        wb.assistant.missing_key = None;
-        wb.assistant.error = None;
+        wb.ai.assistant.missing_key = None;
+        wb.ai.assistant.error = None;
     }
     if let Some(name) = choice {
         wb.change_settings(|s| {
@@ -699,7 +707,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
         wb.ask_models(true);
     }
     if let Some(model) = remove {
-        wb.assistant.ollama.confirm = Some(model);
+        wb.ai.assistant.ollama.confirm = Some(model);
     }
     if let Some(model) = pull {
         wb.pull_model(&model);
@@ -708,7 +716,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
         crate::ollama::status(wb, ui, t, colors);
     }
     if clear {
-        wb.assistant.clear();
+        wb.ai.assistant.clear();
     }
     if settings {
         crate::view::open_assistant_settings(wb);
@@ -727,11 +735,11 @@ fn conversation(
     let mut action = None;
     let mut retry = false;
     let mut add_key = false;
-    let answering = wb.assistant.is_answering();
+    let answering = wb.ai.assistant.is_answering();
     let entry = wb.provider().entry;
     let name = provider_name(entry, t);
     let entry_id = entry.id;
-    let a = &mut wb.assistant;
+    let a = &mut wb.ai.assistant;
     ScrollArea::vertical()
         .id_salt("vyron-ai-conversation")
         .auto_shrink(false)
@@ -865,7 +873,7 @@ fn conversation(
 /// sends it or stops the answer.
 fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     let context = wb.assistant_context();
-    let answering = wb.assistant.is_answering();
+    let answering = wb.ai.assistant.is_answering();
     let rules = wb.project_rules();
     let id = Id::unique("vyron-ai-question");
     let focused = ui.memory(|m| m.has_focus(id));
@@ -873,10 +881,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     // A click on a proposal takes the keyboard from the question: they
     // stay while the button is held.
     let clicking =
-        wb.assistant.proposing && ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+        wb.ai.assistant.proposing && ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
     // A name typed whole: Enter sends, Tab still completes it.
     let mut whole = false;
-    let proposals = match crate::ai_context::typing(&wb.assistant.input) {
+    let proposals = match crate::ai_context::typing(&wb.ai.assistant.input) {
         Some(name) if focused || clicking => {
             let name = name.to_owned();
             let files = wb.want_project_files().unwrap_or_default();
@@ -888,25 +896,26 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         }
         _ => Vec::new(),
     };
-    wb.assistant.proposing = !proposals.is_empty();
+    wb.ai.assistant.proposing = !proposals.is_empty();
     if proposals.is_empty() {
-        wb.assistant.pick = 0;
+        wb.ai.assistant.pick = 0;
     } else {
-        wb.assistant.pick = wb.assistant.pick.min(proposals.len() - 1);
+        wb.ai.assistant.pick = wb.ai.assistant.pick.min(proposals.len() - 1);
     }
     let mut chosen = None;
     if !proposals.is_empty() {
         ui.input_mut(|i| {
             if i.consume_key(Modifiers::NONE, Key::ArrowDown) {
-                wb.assistant.pick = (wb.assistant.pick + 1) % proposals.len();
+                wb.ai.assistant.pick = (wb.ai.assistant.pick + 1) % proposals.len();
             }
             if i.consume_key(Modifiers::NONE, Key::ArrowUp) {
-                wb.assistant.pick = (wb.assistant.pick + proposals.len() - 1) % proposals.len();
+                wb.ai.assistant.pick =
+                    (wb.ai.assistant.pick + proposals.len() - 1) % proposals.len();
             }
             if i.consume_key(Modifiers::NONE, Key::Tab)
                 || (!whole && i.consume_key(Modifiers::NONE, Key::Enter))
             {
-                chosen = Some(wb.assistant.pick);
+                chosen = Some(wb.ai.assistant.pick);
             }
         });
     }
@@ -936,30 +945,30 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 if let Some(c) = &context
-                    && chip(ui, &c.label, wb.assistant.attach, colors)
+                    && chip(ui, &c.label, wb.ai.assistant.attach, colors)
                         .on_hover_text(t.ai_context)
                         .clicked()
                 {
                     toggle = true;
                 }
-                let hint = if wb.assistant.agent {
+                let hint = if wb.ai.assistant.agent {
                     t.agent_placeholder
                 } else {
                     t.ai_placeholder
                 };
                 let r = ui.add(
-                    TextEdit::multiline(&mut wb.assistant.input)
+                    TextEdit::multiline(&mut wb.ai.assistant.input)
                         .id(id)
                         .hint_text(hint)
                         .desired_rows(3)
                         .desired_width(f32::INFINITY)
                         .frame(egui::Frame::NONE),
                 );
-                if std::mem::take(&mut wb.assistant.focus) {
+                if std::mem::take(&mut wb.ai.assistant.focus) {
                     r.request_focus();
                 }
                 for (i, p) in proposals.iter().enumerate() {
-                    let on = i == wb.assistant.pick;
+                    let on = i == wb.ai.assistant.pick;
                     let text = RichText::new(format!("@{}", p.insert))
                         .size(12.0)
                         .color(if on { colors.text } else { colors.text_muted });
@@ -1000,7 +1009,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                             icons::SEND,
                             t.ai_send,
                             26.0,
-                            !wb.assistant.input.trim().is_empty(),
+                            !wb.ai.assistant.input.trim().is_empty(),
                             colors,
                         );
                         if r.clicked() {
@@ -1011,7 +1020,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         if let Some(l) = level_menu(ui, current_level, t, colors) {
                             level = Some(l);
                         }
-                        let on = wb.assistant.agent;
+                        let on = wb.ai.assistant.agent;
                         let text = RichText::new(format!("{}  {}", icons::ROCKET, t.agent))
                             .size(11.5)
                             .color(if on { colors.text } else { colors.text_muted });
@@ -1052,12 +1061,12 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if let Some(i) = chosen
         && let Some(p) = proposals.get(i)
     {
-        wb.assistant.input = crate::ai_context::complete(&wb.assistant.input, &p.insert);
-        wb.assistant.pick = 0;
-        wb.assistant.focus = true;
+        wb.ai.assistant.input = crate::ai_context::complete(&wb.ai.assistant.input, &p.insert);
+        wb.ai.assistant.pick = 0;
+        wb.ai.assistant.focus = true;
         // The caret after what was chosen.
         let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
-        let end = egui::text::CCursor::new(wb.assistant.input.chars().count());
+        let end = egui::text::CCursor::new(wb.ai.assistant.input.chars().count());
         state
             .cursor
             .set_char_range(Some(egui::text::CCursorRange::one(end)));
@@ -1067,22 +1076,22 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         wb.change_settings(|s| s.ai.level = l.id().to_owned());
     }
     if toggle {
-        wb.assistant.attach = !wb.assistant.attach;
+        wb.ai.assistant.attach = !wb.ai.assistant.attach;
     }
     if agent {
-        wb.assistant.agent = !wb.assistant.agent;
-        wb.assistant.focus = true;
+        wb.ai.assistant.agent = !wb.ai.assistant.agent;
+        wb.ai.assistant.focus = true;
     }
     if review {
         wb.change_settings(|s| s.ai.agent_review = !s.ai.agent_review);
-        wb.assistant.focus = true;
+        wb.ai.assistant.focus = true;
     }
     if stop {
-        wb.assistant.stop();
+        wb.ai.assistant.stop();
     }
     if send || enter {
         wb.send_question();
-        wb.assistant.focus = true;
+        wb.ai.assistant.focus = true;
     }
 }
 
@@ -1094,7 +1103,7 @@ mod tests {
     #[test]
     fn an_answer_whose_work_stops_unexpectedly_says_so() {
         let mut wb = Workbench::new(crate::Options::default());
-        let a = &mut wb.assistant;
+        let a = &mut wb.ai.assistant;
         a.turns
             .push(Turn::new(Role::User, "Bonjour ?".into(), None));
         a.turns
@@ -1108,7 +1117,7 @@ mod tests {
             sent: 0,
         });
         let start = std::time::Instant::now();
-        while wb.assistant.answering.is_some() {
+        while wb.ai.assistant.answering.is_some() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still answering"
@@ -1117,8 +1126,8 @@ mod tests {
             wb.assistant_poll();
         }
         // What came stays; the answer is not taken for whole.
-        assert_eq!(wb.assistant.turns.last().unwrap().text, "Bonjour Nora");
-        assert_eq!(wb.assistant.error.as_deref(), Some("« Nora » stopped"));
+        assert_eq!(wb.ai.assistant.turns.last().unwrap().text, "Bonjour Nora");
+        assert_eq!(wb.ai.assistant.error.as_deref(), Some("« Nora » stopped"));
     }
 
     #[test]
@@ -1130,7 +1139,7 @@ mod tests {
             s.ai.addresses
                 .insert("custom".into(), "http://127.0.0.1:9/v1".into());
         });
-        wb.assistant.gathering = Some(Gathering {
+        wb.ai.assistant.gathering = Some(Gathering {
             question: "Is it safe to change? @hotspots".into(),
             context: None,
             mentions: Vec::new(),
@@ -1141,7 +1150,7 @@ mod tests {
             agent: false,
         });
         let start = std::time::Instant::now();
-        while wb.assistant.gathering.is_some() {
+        while wb.ai.assistant.gathering.is_some() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still waiting"
@@ -1151,7 +1160,8 @@ mod tests {
         }
         // It does not wait for ever: the question goes, without them.
         assert!(
-            wb.assistant
+            wb.ai
+                .assistant
                 .turns
                 .iter()
                 .any(|t| t.role == Role::User && t.text == "Is it safe to change? @hotspots")

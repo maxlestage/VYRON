@@ -242,7 +242,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::domains::everyday::windows(wb, &ctx, t, &colors);
     crate::domains::security::windows(wb, &ctx, t, &colors);
     crate::domains::studios::windows(wb, &ctx, t, &colors);
-    crate::ai_tools::windows(wb, &ctx, t, &colors);
+    crate::domains::ai::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);
     crate::extensions::windows(wb, &ctx, t, &colors);
     if let Some(at) = wb
@@ -5736,7 +5736,7 @@ fn preferences(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, col
     let has_paths = wb.paths.is_some();
     let nvim_found = wb.nvim_program().map(|p| p.display().to_string());
     wb.key_entry_before(&prefs.draft.ai);
-    let key = &mut wb.assistant.key;
+    let key = &mut wb.ai.assistant.key;
     let screen = ctx.content_rect();
     let size = vec2(
         (screen.width() - 80.0).clamp(360.0, 960.0),

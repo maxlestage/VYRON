@@ -156,7 +156,7 @@ impl Workbench {
         let on = !self.settings.ai.inline;
         self.change_settings(|s| s.ai.inline = on);
         if !on {
-            self.inline = None;
+            self.ai.inline = None;
         }
         let t = self.strings();
         self.say(
@@ -173,7 +173,7 @@ impl Workbench {
         if !fits(&self.docs[index]) {
             return;
         }
-        self.inline = Some(self.waiting(index, true, f64::NEG_INFINITY));
+        self.ai.inline = Some(self.waiting(index, true, f64::NEG_INFINITY));
         self.ask_inline(index);
         self.focus_editor = true;
     }
@@ -201,9 +201,9 @@ impl Workbench {
     fn ask_inline(&mut self, index: usize) {
         let t = self.strings();
         let mut provider = self.provider();
-        let asked = self.inline.as_ref().is_some_and(|s| s.asked);
+        let asked = self.ai.inline.as_ref().is_some_and(|s| s.asked);
         if provider.entry.needs_key && provider.key.is_none() {
-            self.inline = None;
+            self.ai.inline = None;
             if asked {
                 let entry = provider.entry;
                 self.say(
@@ -214,7 +214,7 @@ impl Workbench {
             return;
         }
         if provider.model.is_empty()
-            && let crate::ai::Models::Known(_, Ok(list)) = &self.assistant.models
+            && let crate::ai::Models::Known(_, Ok(list)) = &self.ai.assistant.models
             && let Some(first) = list.first()
         {
             provider.model = first.id.clone();
@@ -257,7 +257,7 @@ impl Workbench {
             }
             vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
         });
-        if let Some(s) = self.inline.as_mut() {
+        if let Some(s) = self.ai.inline.as_mut() {
             s.state = State::Asking {
                 work,
                 lost,
@@ -268,7 +268,7 @@ impl Workbench {
 
     /// Takes what the model wrote.
     pub(crate) fn inline_poll(&mut self) {
-        let Some(s) = self.inline.as_mut() else {
+        let Some(s) = self.ai.inline.as_mut() else {
             return;
         };
         let State::Asking { work, lost, text } = &mut s.state else {
@@ -304,7 +304,7 @@ impl Workbench {
         }
         if let Some(e) = error {
             let asked = s.asked;
-            self.inline = None;
+            self.ai.inline = None;
             if asked {
                 self.say(Level::Warn, e);
             }
@@ -313,7 +313,7 @@ impl Workbench {
         if end {
             let shown = clean(text, &s.before, &s.after);
             if shown.is_empty() {
-                self.inline = None;
+                self.ai.inline = None;
             } else {
                 s.state = State::Shown(shown);
             }
@@ -322,7 +322,7 @@ impl Workbench {
 
     /// Puts the suggestion in the document, the caret after it.
     fn take_inline(&mut self, index: usize) {
-        let Some(s) = self.inline.take() else {
+        let Some(s) = self.ai.inline.take() else {
             return;
         };
         let doc = &mut self.docs[index];
@@ -344,6 +344,7 @@ impl Workbench {
 pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
     let doc = &wb.docs[index];
     let shown = wb
+        .ai
         .inline
         .as_ref()
         .and_then(|s| s.shown(doc.id, doc.buffer.version(), doc.buffer.selection().head))
@@ -380,7 +381,7 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
     if take {
         wb.take_inline(index);
     } else if leave {
-        wb.inline = None;
+        wb.ai.inline = None;
     }
     wb.docs[index].view.ghost = if take || leave { None } else { shown };
 }
@@ -391,7 +392,7 @@ pub(crate) fn after_editor(wb: &mut Workbench, ui: &Ui, index: usize, out: &crat
     let now = ui.input(|i| i.time);
     let doc = &wb.docs[index];
     let (id, version, caret) = (doc.id, doc.buffer.version(), doc.buffer.selection().head);
-    if let Some(s) = wb.inline.as_mut()
+    if let Some(s) = wb.ai.inline.as_mut()
         && s.doc == id
         && (s.version != version || s.at != caret)
     {
@@ -415,25 +416,25 @@ pub(crate) fn after_editor(wb: &mut Workbench, ui: &Ui, index: usize, out: &crat
             s.len = rope.len_chars();
             s.at = caret;
         } else {
-            wb.inline = None;
+            wb.ai.inline = None;
         }
     }
-    if out.focused && wb.inline.as_ref().is_some_and(|s| s.doc != id) {
-        wb.inline = None;
+    if out.focused && wb.ai.inline.as_ref().is_some_and(|s| s.doc != id) {
+        wb.ai.inline = None;
     }
-    if wb.inline.is_none()
+    if wb.ai.inline.is_none()
         && wb.settings.ai.inline
         && out.changed
         && out.focused
-        && wb.ai_edit.is_none()
+        && wb.ai.edit.is_none()
         && fits(&wb.docs[index])
     {
-        wb.inline = Some(wb.waiting(index, false, now));
+        wb.ai.inline = Some(wb.waiting(index, false, now));
     }
     if let Some(Inline {
         state: State::Waiting { since },
         ..
-    }) = wb.inline
+    }) = wb.ai.inline
     {
         let left = PAUSE - (now - since);
         if left > 0.0 {
@@ -493,9 +494,9 @@ mod tests {
             lost: "« Nora » stopped".into(),
             text: String::new(),
         };
-        wb.inline = Some(inline);
+        wb.ai.inline = Some(inline);
         let start = std::time::Instant::now();
-        while wb.inline.is_some() {
+        while wb.ai.inline.is_some() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still asking"

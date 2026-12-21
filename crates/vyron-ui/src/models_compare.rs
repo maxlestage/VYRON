@@ -15,20 +15,20 @@ impl Workbench {
     /// Opens the comparison, with the question being written in the
     /// assistant if there is one.
     pub(crate) fn show_compare_models(&mut self) {
-        let c = &mut self.ai_tools.compare;
+        let c = &mut self.ai.tools.compare;
         c.open = true;
         if c.picks.is_empty() {
             c.picks = first_picks(&self.settings.ai);
         }
         if c.question.trim().is_empty() {
-            c.question = self.assistant.input.trim().to_owned();
+            c.question = self.ai.assistant.input.trim().to_owned();
         }
     }
 
     /// Sends the question to every model chosen.
     pub(crate) fn compare_send(&mut self) {
         let t = self.strings();
-        let picks = self.ai_tools.compare.picks.clone();
+        let picks = self.ai.tools.compare.picks.clone();
         let providers = picks
             .iter()
             .map(|pick| {
@@ -39,7 +39,7 @@ impl Workbench {
                 let provider = self.provider_of(&ai);
                 let entry = provider.entry;
                 let models = if self.settings.ai.provider == pick.provider {
-                    &self.assistant.models
+                    &self.ai.assistant.models
                 } else {
                     &vyron_panels::ai::Models::Unknown
                 };
@@ -53,14 +53,15 @@ impl Workbench {
             })
             .collect();
         let lost = fill(t.task_lost, &[&t.mc_title]);
-        self.ai_tools
+        self.ai
+            .tools
             .compare
             .start(t.ai_system, providers, &self.repaint, &lost);
     }
 
     /// The assistant uses the model of this answer from now on.
     fn compare_use(&mut self, lane: usize) {
-        let Some(l) = self.ai_tools.compare.lanes.get(lane) else {
+        let Some(l) = self.ai.tools.compare.lanes.get(lane) else {
             return;
         };
         let provider = l.provider.entry.id.to_owned();
@@ -101,12 +102,12 @@ struct Asked {
 
 /// The window.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.ai_tools.compare.open {
+    if !wb.ai.tools.compare.open {
         return;
     }
-    wb.ai_tools.compare.poll();
+    wb.ai.tools.compare.poll();
     let mut asked = Asked::default();
-    let c = &mut wb.ai_tools.compare;
+    let c = &mut wb.ai.tools.compare;
     let header = modal::show(
         ctx,
         "vyron-compare-models",
@@ -211,7 +212,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.compare_send();
     }
     if asked.stop {
-        wb.ai_tools.compare.stop();
+        wb.ai.tools.compare.stop();
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
@@ -221,8 +222,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.compare_use(i);
     }
     if header.close {
-        wb.ai_tools.compare.stop();
-        wb.ai_tools.compare.open = false;
+        wb.ai.tools.compare.stop();
+        wb.ai.tools.compare.open = false;
         wb.focus_editor = true;
     }
 }

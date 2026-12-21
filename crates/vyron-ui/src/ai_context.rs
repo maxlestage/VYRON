@@ -29,7 +29,7 @@ impl Workbench {
     /// The rules of the project open, if it has some.
     pub(crate) fn project_rules(&mut self) -> Option<Rules> {
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf())?;
-        let cache = &mut self.assistant.rules;
+        let cache = &mut self.ai.assistant.rules;
         let fresh = cache
             .read
             .as_ref()

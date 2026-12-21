@@ -144,7 +144,7 @@ impl Workbench {
             rope.line_to_char(first_line)..end
         };
         let original = rope.slice(range.start, range.end).to_string();
-        self.ai_edit = Some(AiEdit {
+        self.ai.edit = Some(AiEdit {
             doc: doc.id,
             version: doc.buffer.version(),
             range,
@@ -200,7 +200,7 @@ impl Workbench {
         let end = rope.line_to_char(last) + rope.line_len(last);
         doc.buffer.select(start, end);
         self.edit_with_assistant();
-        if let Some(edit) = self.ai_edit.as_mut() {
+        if let Some(edit) = self.ai.edit.as_mut() {
             edit.instruction = fill(t.ai_fix_instruction, &[&message]);
             edit.focus = false;
         }
@@ -211,7 +211,7 @@ impl Workbench {
     /// says, at once: the change is shown, to accept or reject.
     pub(crate) fn edit_with_instruction(&mut self, instruction: String) {
         self.edit_with_assistant();
-        if let Some(edit) = self.ai_edit.as_mut() {
+        if let Some(edit) = self.ai.edit.as_mut() {
             edit.instruction = instruction;
             edit.focus = false;
         }
@@ -232,7 +232,7 @@ impl Workbench {
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
-        let Some(edit) = self.ai_edit.as_mut() else {
+        let Some(edit) = self.ai.edit.as_mut() else {
             return;
         };
         if edit.instruction.trim().is_empty() {
@@ -308,7 +308,7 @@ impl Workbench {
 
     /// Takes what came of the change being written.
     pub(crate) fn ai_edit_poll(&mut self) {
-        let Some(edit) = self.ai_edit.as_mut() else {
+        let Some(edit) = self.ai.edit.as_mut() else {
             return;
         };
         let Phase::Writing {
@@ -350,7 +350,7 @@ impl Workbench {
     /// Puts the change in the document, as one step.
     fn accept_edit(&mut self) {
         let t = self.strings();
-        let Some(mut edit) = self.ai_edit.take() else {
+        let Some(mut edit) = self.ai.edit.take() else {
             return;
         };
         let Some(index) = self.index_of(edit.doc) else {
@@ -359,7 +359,7 @@ impl Workbench {
         let doc = &mut self.docs[index];
         if doc.buffer.version() != edit.version {
             edit.phase = Phase::Failed(t.ai_edit_changed.to_owned(), false);
-            self.ai_edit = Some(edit);
+            self.ai.edit = Some(edit);
             return;
         }
         let new = edit.replacement();
@@ -373,7 +373,7 @@ impl Workbench {
 
     /// Leaves the document as it was.
     fn reject_edit(&mut self) {
-        self.ai_edit = None;
+        self.ai.edit = None;
         self.focus_editor = true;
     }
 }
@@ -400,7 +400,7 @@ pub(crate) fn bar(
         return;
     };
     let doc_id = wb.docs[index].id;
-    let Some(edit) = wb.ai_edit.as_mut() else {
+    let Some(edit) = wb.ai.edit.as_mut() else {
         return;
     };
     if edit.doc != doc_id {
@@ -569,7 +569,7 @@ pub(crate) fn bar(
             });
         });
     if asked.stop
-        && let Some(edit) = wb.ai_edit.as_mut()
+        && let Some(edit) = wb.ai.edit.as_mut()
         && let Phase::Writing { work, .. } = &edit.phase
     {
         work.stop();
@@ -584,7 +584,7 @@ pub(crate) fn bar(
         wb.accept_edit();
     } else if asked.send {
         wb.ask_edit();
-        if let Some(edit) = wb.ai_edit.as_mut() {
+        if let Some(edit) = wb.ai.edit.as_mut() {
             edit.focus = true;
         }
     }
@@ -653,7 +653,7 @@ mod tests {
         let caret = wb.docs[0].buffer.rope().line_to_char(1) + 2;
         wb.docs[0].buffer.set_caret(caret, false);
         wb.fix_with_assistant();
-        let edit = wb.ai_edit.as_ref().unwrap();
+        let edit = wb.ai.edit.as_ref().unwrap();
         assert_eq!(edit.original, "    let x: u8 = \"1\";\n");
         assert_eq!(
             edit.instruction,
@@ -662,10 +662,10 @@ mod tests {
         assert!(matches!(edit.phase, Phase::Writing { .. }));
 
         // No problem on the line: the bar, the change to describe.
-        wb.ai_edit = None;
+        wb.ai.edit = None;
         wb.docs[0].buffer.set_caret(0, false);
         wb.fix_with_assistant();
-        let edit = wb.ai_edit.as_ref().unwrap();
+        let edit = wb.ai.edit.as_ref().unwrap();
         assert!(edit.instruction.is_empty());
         assert!(matches!(edit.phase, Phase::Asking));
     }
@@ -676,7 +676,7 @@ mod tests {
         wb.new_document();
         wb.docs[0].buffer.insert("fn main() {}\n");
         wb.edit_with_assistant();
-        let edit = wb.ai_edit.as_mut().unwrap();
+        let edit = wb.ai.edit.as_mut().unwrap();
         edit.phase = Phase::Writing {
             work: Task::spawn("vyron-test-lost-edit", &Default::default(), |w| {
                 w.send(Event::Text("```rust\nfn main() {\n    let".into()));
@@ -686,7 +686,7 @@ mod tests {
             thinking: false,
         };
         let start = std::time::Instant::now();
-        while matches!(wb.ai_edit.as_ref().unwrap().phase, Phase::Writing { .. }) {
+        while matches!(wb.ai.edit.as_ref().unwrap().phase, Phase::Writing { .. }) {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still writing"
@@ -694,7 +694,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
             wb.ai_edit_poll();
         }
-        let edit = wb.ai_edit.as_ref().unwrap();
+        let edit = wb.ai.edit.as_ref().unwrap();
         // Half a function is not offered to put in the code.
         assert!(
             matches!(&edit.phase, Phase::Failed(why, false) if why == "« Nora » stopped"),

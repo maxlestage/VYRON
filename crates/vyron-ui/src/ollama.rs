@@ -15,7 +15,7 @@ impl Workbench {
     /// Downloads a model into Ollama.
     pub(crate) fn pull_model(&mut self, model: &str) {
         let model = model.trim().to_owned();
-        if model.is_empty() || self.assistant.ollama.busy() {
+        if model.is_empty() || self.ai.assistant.ollama.busy() {
             return;
         }
         let provider = self.provider();
@@ -25,7 +25,7 @@ impl Workbench {
                 w.send((status.to_owned(), fraction));
             })
         });
-        let o = &mut self.assistant.ollama;
+        let o = &mut self.ai.assistant.ollama;
         o.notice = None;
         o.confirm = None;
         o.work = Some(Work {
@@ -39,7 +39,7 @@ impl Workbench {
 
     /// Removes a model from Ollama.
     pub(crate) fn delete_model(&mut self, model: &str) {
-        if self.assistant.ollama.busy() {
+        if self.ai.assistant.ollama.busy() {
             return;
         }
         let provider = self.provider();
@@ -47,7 +47,7 @@ impl Workbench {
         let news = Task::spawn("vyron-ollama-delete", &self.repaint, move |_| {
             vyron_ai::ollama_delete(&provider, &name)
         });
-        let o = &mut self.assistant.ollama;
+        let o = &mut self.ai.assistant.ollama;
         o.notice = None;
         o.confirm = None;
         o.work = Some(Work {
@@ -62,7 +62,7 @@ impl Workbench {
     /// Takes what came of the download, or the removal.
     pub(crate) fn ollama_poll(&mut self) {
         let t = self.strings();
-        let Some(work) = &mut self.assistant.ollama.work else {
+        let Some(work) = &mut self.ai.assistant.ollama.work else {
             return;
         };
         for (status, fraction) in work.news.items() {
@@ -79,7 +79,7 @@ impl Workbench {
         else {
             return;
         };
-        let Some(work) = self.assistant.ollama.work.take() else {
+        let Some(work) = self.ai.assistant.ollama.work.take() else {
             return;
         };
         let cancelled = work.news.stopping();
@@ -98,8 +98,8 @@ impl Workbench {
             Ok(()) if cancelled => {}
             Ok(()) => {
                 let model = tagged(&work.model);
-                self.assistant.ollama.notice = Some(Ok(fill(t.ai_pull_done, &[&model])));
-                self.assistant.ollama.input.clear();
+                self.ai.assistant.ollama.notice = Some(Ok(fill(t.ai_pull_done, &[&model])));
+                self.ai.assistant.ollama.input.clear();
                 self.change_settings(|s| {
                     let provider = s.ai.provider.clone();
                     s.ai.models.insert(provider, model);
@@ -107,7 +107,7 @@ impl Workbench {
                 self.ask_models(true);
             }
             Err(_) if cancelled => {}
-            Err(e) => self.assistant.ollama.notice = Some(Err(e)),
+            Err(e) => self.ai.assistant.ollama.notice = Some(Err(e)),
         }
     }
 }
@@ -117,7 +117,7 @@ impl Workbench {
 pub(crate) fn status(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let mut stop = false;
     let mut remove = None;
-    let o = &mut wb.assistant.ollama;
+    let o = &mut wb.ai.assistant.ollama;
     if let Some(work) = &o.work {
         Frame::new()
             .inner_margin(Margin::symmetric(0, 4))
@@ -187,7 +187,7 @@ mod tests {
     #[test]
     fn a_download_that_stops_unexpectedly_is_not_told_as_done() {
         let mut wb = Workbench::new(crate::Options::default());
-        wb.assistant.ollama.work = Some(Work {
+        wb.ai.assistant.ollama.work = Some(Work {
             model: "nora-model".into(),
             removing: false,
             news: Task::spawn("vyron-test-lost-pull", &Default::default(), |w| {
@@ -198,7 +198,7 @@ mod tests {
             fraction: None,
         });
         let start = std::time::Instant::now();
-        while wb.assistant.ollama.work.is_some() {
+        while wb.ai.assistant.ollama.work.is_some() {
             assert!(
                 start.elapsed() < std::time::Duration::from_secs(10),
                 "still running"
@@ -208,7 +208,7 @@ mod tests {
         }
         let t = wb.strings();
         assert_eq!(
-            wb.assistant.ollama.notice,
+            wb.ai.assistant.ollama.notice,
             Some(Err(fill(t.task_lost, &[&"nora-model"]))),
             "not « downloaded »"
         );
