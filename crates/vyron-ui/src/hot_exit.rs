@@ -17,6 +17,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_panel::task::{Ended, Task};
 
 /// A document kept aside.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -190,6 +191,20 @@ impl Workbench {
     /// are kept aside in the background, and the file goes once they are
     /// all saved.
     pub(crate) fn keep_unsaved_tick(&mut self, ctx: &egui::Context) {
+        // The last keeping aside, once it has ended: what went wrong goes
+        // to the log, as before.
+        if let Some(ended) = self.keeping.as_mut().and_then(Task::poll) {
+            self.keeping = None;
+            match ended {
+                Ended::Done(Ok(())) => {}
+                Ended::Done(Err(e)) => {
+                    tracing::warn!("could not keep the unsaved documents aside: {e}")
+                }
+                Ended::Lost => tracing::warn!(
+                    "could not keep the unsaved documents aside: the writing stopped unexpectedly"
+                ),
+            }
+        }
         if !self.settings.files.hot_exit {
             return;
         }
@@ -207,6 +222,11 @@ impl Workbench {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                 KEEP_AFTER - (time - since),
             ));
+            return;
+        }
+        // One keeping aside at a time: the next starts when this one ends,
+        // which wakes the window.
+        if self.keeping.is_some() {
             return;
         }
         self.kept = now;
@@ -228,7 +248,7 @@ impl Workbench {
                 )
             })
             .collect();
-        std::thread::spawn(move || {
+        self.keeping = Some(Task::spawn("vyron-hot-exit", &self.repaint, move |_| {
             let backups: Vec<Backup> = pending
                 .into_iter()
                 .map(|(path, name, rope, line, column)| Backup {
@@ -239,10 +259,8 @@ impl Workbench {
                     column,
                 })
                 .collect();
-            if let Err(e) = write_newest(&state, number, &backups) {
-                tracing::warn!("could not keep the unsaved documents aside: {e}");
-            }
-        });
+            write_newest(&state, number, &backups)
+        }));
     }
 
     /// Quitting with nothing to keep, or without keeping it: what was kept
@@ -382,5 +400,47 @@ mod tests {
         write(&state, &[]).unwrap();
         assert!(take(&state).is_empty());
         write(&state, &[]).unwrap();
+    }
+
+    #[test]
+    fn a_keeping_aside_that_stops_unexpectedly_does_not_stop_the_next() {
+        let dir = std::env::temp_dir().join(format!("vyron-hot-exit-lost-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paths = vyron_settings::Paths::under(&dir, &dir);
+        let state = paths.state.clone();
+        let mut wb = Workbench::new(crate::Options {
+            paths: Some(paths),
+            ..crate::Options::default()
+        });
+        wb.run(vyron_core::CommandId::NewFile);
+        let doc = wb.docs.last_mut().expect("a new document");
+        doc.buffer.insert("notes");
+        assert!(doc.is_dirty());
+        wb.keeping = Some(Task::spawn(
+            "vyron-test-lost-keeping",
+            &Default::default(),
+            |_| -> std::io::Result<()> { panic!("a bug while keeping aside") },
+        ));
+        let ctx = egui::Context::default();
+        let start = std::time::Instant::now();
+        let mut time = 0.0;
+        while !file_of(&state).exists() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "never kept aside"
+            );
+            time += 0.5;
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(input, |ctx| wb.keep_unsaved_tick(ctx));
+            out.textures_delta.clear();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let kept = take(&state);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].text, "notes");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

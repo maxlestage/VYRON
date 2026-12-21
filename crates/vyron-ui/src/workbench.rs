@@ -238,6 +238,8 @@ pub struct Workbench {
     pub(crate) kept: u64,
     /// Since when they differ from what was kept aside.
     pub(crate) keep_since: Option<f64>,
+    /// The documents with changes being kept aside, in the background.
+    pub(crate) keeping: Option<vyron_panel::task::Task<std::io::Result<()>>>,
     /// Texts kept aside at the last quit, waiting for their file to be read.
     pub(crate) unsaved: HashMap<PathBuf, crate::hot_exit::Backup>,
     /// The file being opened in a preview tab.
@@ -554,6 +556,7 @@ impl Workbench {
             unsaved: HashMap::new(),
             kept: crate::hot_exit::signature(&[]),
             keep_since: None,
+            keeping: None,
             opening: HashSet::new(),
             preview_wanted: None,
             crumb_menu: None,
