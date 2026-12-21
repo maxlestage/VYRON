@@ -7,13 +7,13 @@ use crate::look::Palette;
 use crate::modal;
 use crate::workbench::Workbench;
 use std::path::PathBuf;
-use std::sync::mpsc::channel;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::project::Job;
 use vyron_git::Repo;
 use vyron_git::worktree::{self, Worktree};
+use vyron_panel::task::{Ended, Task};
 pub use vyron_panels::workspaces::*;
 
 impl Workbench {
@@ -68,22 +68,21 @@ impl Workbench {
             state.base = repo.current_branch().unwrap_or_default();
         }
         // Each state in the background: a large repository is slow.
-        let (tx, rx) = channel();
         let paths: Vec<PathBuf> = state
             .list
             .iter()
             .filter(|w| !w.bare && w.prunable.is_none())
             .map(|w| w.path.clone())
             .collect();
-        std::thread::spawn(move || {
+        state.reading = Some(Task::spawn("vyron-workspaces", &self.repaint, move |w| {
             for path in paths {
-                let result = worktree::state(&path).map_err(|e| e.to_string());
-                if tx.send((path, result)).is_err() {
+                if w.stopped() {
                     break;
                 }
+                let result = worktree::state(&path).map_err(|e| e.to_string());
+                w.send((path, result));
             }
-        });
-        state.reading = Some(rx);
+        }));
     }
 
     /// Takes the states read; goes to the workspace waiting for its
@@ -107,20 +106,17 @@ impl Workbench {
             self.workspace_done(working.work, result);
         }
         let state = &mut self.workspaces;
-        let Some(rx) = &state.reading else {
+        let Some(reading) = &mut state.reading else {
             return;
         };
-        loop {
-            match rx.try_recv() {
-                Ok((path, result)) => {
-                    state.states.insert(path, result);
-                }
-                Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    state.reading = None;
-                    return;
-                }
-            }
+        state.states.extend(reading.items());
+        let Some(ended) = reading.poll() else {
+            return;
+        };
+        state.reading = None;
+        if ended == Ended::Lost {
+            let t = self.strings();
+            self.say(Level::Error, fill(t.task_lost, &[&t.pw_title]));
         }
     }
 

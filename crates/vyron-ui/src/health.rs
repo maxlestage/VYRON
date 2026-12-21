@@ -7,13 +7,11 @@ use crate::modal::{self, chip};
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
 use vyron_insight::health::{Health, Item, Kind, Step, Tool};
+use vyron_panel::task::{self, Task};
 
 /// The health of the project, and its reading.
 #[derive(Default)]
@@ -24,7 +22,7 @@ pub struct HealthState {
     pub root: Option<PathBuf>,
     /// What was found.
     pub data: Option<Health>,
-    job: Option<(Receiver<Health>, Arc<AtomicBool>)>,
+    job: Option<Task<Health>>,
 }
 
 impl HealthState {
@@ -46,9 +44,8 @@ impl Workbench {
 
     /// Reads the project again, aside.
     pub(crate) fn read_health(&mut self) {
-        if let Some((_, cancel)) = self.health.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The reading before is told to stop.
+        self.health.job = None;
         let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
         if root != self.health.root {
             self.health.data = None;
@@ -62,31 +59,19 @@ impl Workbench {
         let history = self.paths.as_ref().map(|p| {
             vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
         });
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
-        std::thread::Builder::new()
-            .name("vyron-health".into())
-            .spawn(move || {
-                let runs = history.map(|h| h.read()).unwrap_or_default();
-                let health = vyron_insight::health::scan(&root, &exclude, findings, runs, &stop);
-                let _ = tx.send(health);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.health.job = Some((rx, cancel));
+        self.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
+            let runs = history.map(|h| h.read()).unwrap_or_default();
+            vyron_insight::health::scan(&root, &exclude, findings, runs, w.stop_flag())
+        }));
     }
 
     /// Takes what the reading found.
     pub(crate) fn health_poll(&mut self) {
-        if let Some((rx, _)) = &self.health.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.health.job = None;
-            self.health.data = Some(data);
+        let mut job = self.health.job.take();
+        let data = task::take(&mut job, self, |t| t.ph_title);
+        self.health.job = job;
+        if data.is_some() {
+            self.health.data = data;
         }
     }
 }
@@ -407,5 +392,35 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
         });
     if open {
         wb.queue.push(CommandId::ShowProjectHealth);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vyron_core::log::Level;
+
+    #[test]
+    fn a_reading_that_stops_unexpectedly_says_so_and_may_start_again() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.health.job = Some(Task::spawn(
+            "vyron-test-lost-health",
+            &Default::default(),
+            |_| -> Health { panic!("a bug while reading") },
+        ));
+        let start = std::time::Instant::now();
+        while wb.health.reading() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still reading"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            wb.health_poll();
+        }
+        let t = wb.strings();
+        let said = wb.message.as_ref().expect("it says so");
+        assert_eq!(said.level, Level::Error);
+        assert_eq!(said.text, fill(t.task_lost, &[&t.ph_title]));
+        assert!(wb.health.data.is_none());
     }
 }

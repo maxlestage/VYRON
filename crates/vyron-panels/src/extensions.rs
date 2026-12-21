@@ -5,7 +5,6 @@
 use egui::{RichText, Ui};
 use std::collections::{HashMap, VecDeque};
 use std::ops::Range;
-use std::sync::mpsc::Receiver;
 use vyron_core::i18n::{Locale, Strings, fill};
 use vyron_extensions::{
     Entry, Index, InstallError, Library, Manifest, Package, Permission, Reply, RunError,
@@ -14,6 +13,7 @@ use vyron_filesystem::project::Job;
 use vyron_panel::chrome;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
+use vyron_panel::task::Task;
 
 /// The most text an extension is given: past it, the document is not.
 pub const MOST_TEXT: usize = 4 << 20;
@@ -62,7 +62,7 @@ pub struct Running {
     /// replaces.
     pub target: Option<(u64, u64, Range<usize>)>,
     /// Its answer and what it logged, once it ends.
-    pub answer: Receiver<(Result<Reply, RunError>, Vec<String>)>,
+    pub answer: Task<(Result<Reply, RunError>, Vec<String>)>,
 }
 
 /// A command an extension adds, for the palette.

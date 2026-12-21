@@ -7,7 +7,6 @@ use crate::icons;
 use crate::look::{Palette, mix};
 use crate::workbench::{LeftView, Workbench};
 use egui::{Id, RichText, Ui, WidgetInfo};
-use std::sync::mpsc;
 use std::time::Duration;
 use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
@@ -16,6 +15,7 @@ use vyron_extensions::{
     API, Change, Entry, Index, Package, Permission, Request, RunError, catalog, online,
 };
 use vyron_filesystem::project::Job;
+use vyron_panel::task::{Ended, Task};
 pub use vyron_panels::extensions::*;
 
 impl Workbench {
@@ -279,9 +279,8 @@ impl Workbench {
             });
             target = Some((doc.id, buffer.version(), range));
         }
-        let (tx, answer) = mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(runner.run_logged(project.as_deref(), request));
+        let answer = Task::spawn("vyron-extension", &self.repaint, move |_| {
+            runner.run_logged(project.as_deref(), request)
         });
         self.extensions.running = Some(Running {
             id: id.to_owned(),
@@ -294,15 +293,13 @@ impl Workbench {
     /// Takes the answer of the command running, if it came.
     pub(crate) fn extensions_poll(&mut self) {
         self.extensions_compiled();
-        let Some(running) = &self.extensions.running else {
+        let Some(running) = &mut self.extensions.running else {
             return;
         };
-        let (result, logs) = match running.answer.try_recv() {
-            Ok(answer) => answer,
-            Err(mpsc::TryRecvError::Empty) => return,
-            Err(mpsc::TryRecvError::Disconnected) => {
-                (Err(RunError::Crashed("panic".into())), Vec::new())
-            }
+        let (result, logs) = match running.answer.poll() {
+            Some(Ended::Done(answer)) => answer,
+            None => return,
+            Some(Ended::Lost) => (Err(RunError::Crashed("panic".into())), Vec::new()),
         };
         let Some(running) = self.extensions.running.take() else {
             return;

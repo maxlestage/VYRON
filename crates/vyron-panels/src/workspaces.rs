@@ -6,7 +6,6 @@
 use egui::{Align, FontId, Frame, Layout, Margin, RichText, ScrollArea, TextEdit, Ui, Widget};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_filesystem::project::Job;
@@ -14,6 +13,10 @@ use vyron_git::Repo;
 use vyron_git::worktree::{self, State, Worktree};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::chip;
+use vyron_panel::task::Task;
+
+/// The state of a workspace, read in the background, with its folder.
+pub type Read = (PathBuf, Result<State, String>);
 
 /// The Parallel Workspaces window.
 #[derive(Default)]
@@ -45,7 +48,7 @@ pub struct WorkspacesState {
     /// The repository of the project, once opened.
     pub repo: Option<Repo>,
     /// Where the workspaces stand, being read on a thread.
-    pub reading: Option<Receiver<(PathBuf, Result<State, String>)>>,
+    pub reading: Option<Task<(), Read>>,
     /// A workspace being made or removed: Git writes or deletes every
     /// file of the project, which takes seconds on a large one.
     pub working: Option<Working>,

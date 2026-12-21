@@ -11,10 +11,10 @@ use crate::workbench::Workbench;
 use egui::{Color32, Key, Modifiers, Rect, RichText, Sense, TextureHandle, Vec2, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_panel::task::{Ended, Task};
 
 /// The extensions of the pictures VYRON shows.
 const EXTENSIONS: [&str; 10] = [
@@ -80,7 +80,7 @@ pub enum Backdrop {
 pub struct ImageState {
     /// The picture shown.
     pub path: Option<PathBuf>,
-    loading: Option<Receiver<Result<Decoded, String>>>,
+    loading: Option<Task<Result<Decoded, String>>>,
     /// The picture, once read.
     pub image: Option<Decoded>,
     texture: Option<TextureHandle>,
@@ -152,16 +152,15 @@ impl Workbench {
     /// Shows a picture.
     pub fn image_open(&mut self, path: PathBuf) {
         let largest = self.image_largest;
-        let (send, receive) = channel();
         let read = path.clone();
-        std::thread::spawn(move || {
-            let _ = send.send(decode(&read, largest));
+        let loading = Task::spawn("vyron-image", &self.repaint, move |_| {
+            decode(&read, largest)
         });
         let backdrop = self.image.backdrop;
         let neighbors = self.image.neighbors.take();
         self.image = ImageState {
             path: Some(path),
-            loading: Some(receive),
+            loading: Some(loading),
             backdrop,
             neighbors,
             ..Default::default()
@@ -170,16 +169,17 @@ impl Workbench {
 
     /// Takes the picture once it is read.
     fn image_poll(&mut self, ctx: &egui::Context) {
-        let Some(receive) = &self.image.loading else {
+        let Some(loading) = &mut self.image.loading else {
             return;
         };
-        let result = match receive.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => {
+        let result = match loading.poll() {
+            Some(Ended::Done(result)) => result,
+            None => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
                 return;
             }
-            Err(TryRecvError::Disconnected) => Err(String::new()),
+            // Its reading stopped before the end.
+            Some(Ended::Lost) => Err(fill(self.strings().task_lost, &[&self.image_name()])),
         };
         self.image.loading = None;
         match result {
