@@ -15,11 +15,11 @@ use crate::workbench::{RightView, Workbench};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_panel::task::{self, Ended, Task};
 pub use vyron_panels::ai::*;
 
 impl Workbench {
@@ -114,6 +114,7 @@ impl Workbench {
     /// Before the key row of the settings is drawn: for the provider of
     /// `ai`, what is saved, and how the test went.
     pub(crate) fn key_entry_before(&mut self, ai: &vyron_settings::AiSettings) {
+        let t = self.strings();
         let place = self.keys.place(&ai.provider);
         let saved = place.is_some();
         let k = &mut self.assistant.key;
@@ -125,11 +126,14 @@ impl Workbench {
         }
         k.saved = saved;
         k.in_keychain = place == Some(vyron_settings::Place::Keychain);
-        if let Some(rx) = &k.test
-            && let Ok(result) = rx.try_recv()
+        if let Some(test) = &mut k.test
+            && let Some(ended) = test.poll()
         {
             k.test = None;
-            k.result = Some(result);
+            k.result = Some(task::done_or(
+                ended,
+                &fill(t.task_lost, &[&t.ai_key_save_test]),
+            ));
         }
     }
 
@@ -169,17 +173,11 @@ impl Workbench {
             model: String::new(),
             ..self.provider_of(ai)
         };
-        let (sender, rx) = mpsc::channel();
-        let repaint = self.repaint.clone();
-        let _ = std::thread::Builder::new()
-            .name("vyron-assistant-test".into())
-            .spawn(move || {
-                let _ = sender.send(vyron_ai::models(&provider).map(|m| m.len()));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
-        self.assistant.key.test = Some(rx);
+        self.assistant.key.test = Some(Task::spawn(
+            "vyron-assistant-test",
+            &self.repaint,
+            move |_| vyron_ai::models(&provider).map(|m| m.len()),
+        ));
     }
 
     /// Sends the question being written.
@@ -337,56 +335,34 @@ impl Workbench {
         let mut answer = Turn::new(Role::Assistant, String::new(), None);
         answer.model = provider.model.clone();
         self.assistant.turns.push(answer);
-        let (sender, events) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let repaint = self.repaint.clone();
         let no_model = t.ai_no_model;
         let name = provider_name(provider.entry, t);
-        let spawned = std::thread::Builder::new()
-            .name("vyron-assistant".into())
-            .spawn(move || {
-                let send = |event: Event| {
-                    let _ = sender.send(event);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                };
-                if provider.model.is_empty() {
-                    let first = vyron_ai::models(&provider)
-                        .ok()
-                        .and_then(|list| list.into_iter().next())
-                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                    match first {
-                        Some(m) => provider.model = m.id,
-                        None => {
-                            send(Event::Error(fill(no_model, &[&name])));
-                            return;
-                        }
+        let lost = fill(t.task_lost, &[&name]);
+        let work = Task::spawn("vyron-assistant", &self.repaint, move |w| {
+            let send = |event: Event| w.send(event);
+            if provider.model.is_empty() {
+                let first = vyron_ai::models(&provider)
+                    .ok()
+                    .and_then(|list| list.into_iter().next())
+                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                match first {
+                    Some(m) => provider.model = m.id,
+                    None => {
+                        send(Event::Error(fill(no_model, &[&name])));
+                        return;
                     }
                 }
-                // A model with no setting of its own is told in words.
-                if !hint.is_empty() && !provider.thinks_natively() {
-                    system.push_str("\n\n");
-                    system.push_str(hint);
-                }
-                messages.insert(0, Message::new(Role::System, system));
-                fit(&mut messages, provider.entry.prompt_limit);
-                vyron_ai::stream(&provider, &messages, &stop, send);
-            });
-        match spawned {
-            Ok(_) => {
-                self.assistant.answering = Some(Answering {
-                    events,
-                    cancel,
-                    sent,
-                })
             }
-            Err(e) => {
-                self.assistant.turns.pop();
-                self.assistant.error = Some(e.to_string());
+            // A model with no setting of its own is told in words.
+            if !hint.is_empty() && !provider.thinks_natively() {
+                system.push_str("\n\n");
+                system.push_str(hint);
             }
-        }
+            messages.insert(0, Message::new(Role::System, system));
+            fit(&mut messages, provider.entry.prompt_limit);
+            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+        });
+        self.assistant.answering = Some(Answering { work, lost, sent });
     }
 
     /// Asks again the last question.
@@ -416,47 +392,54 @@ impl Workbench {
         self.gathering_poll();
         self.agent_poll();
         self.inline_poll();
+        let t = self.strings();
         let a = &mut self.assistant;
-        if let Models::Asking(endpoint, rx) = &a.models
-            && let Ok(list) = rx.try_recv()
+        if let Models::Asking(endpoint, asking) = &mut a.models
+            && let Some(ended) = asking.poll()
         {
+            let list = task::done_or(ended, &fill(t.task_lost, &[&t.ai_model]));
             a.models = Models::Known(endpoint.clone(), list);
         }
-        let Some(answering) = &a.answering else {
+        let Some(answering) = &mut a.answering else {
             return;
         };
+        let mut events = answering.work.items();
+        let ended = answering.work.poll();
+        if ended.is_some() {
+            // What it sent just before it ended.
+            events.extend(answering.work.items());
+        }
         let mut end = None;
-        loop {
-            match answering.events.try_recv() {
-                Ok(Event::Text(piece)) => {
+        for event in events {
+            if end.is_some() {
+                break;
+            }
+            match event {
+                Event::Text(piece) => {
                     if let Some(turn) = a.turns.last_mut() {
                         turn.text.push_str(&piece);
                     }
                 }
-                Ok(Event::Thinking(piece)) => {
+                Event::Thinking(piece) => {
                     if let Some(turn) = a.turns.last_mut() {
                         turn.thinking.push_str(&piece);
                     }
                 }
-                Ok(Event::Usage(input, output)) => {
+                Event::Usage(input, output) => {
                     if let Some(turn) = a.turns.last_mut() {
                         turn.usage = Some((input, output, false));
                     }
                 }
-                Ok(Event::Done) => {
-                    end = Some(None);
-                    break;
-                }
-                Ok(Event::Error(e)) => {
-                    end = Some(Some(e));
-                    break;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    end = Some(None);
-                    break;
-                }
+                Event::Done => end = Some(None),
+                Event::Error(e) => end = Some(Some(e)),
             }
+        }
+        // An answer whose work stopped before its end says so, rather than
+        // pass a part of it for the whole.
+        match ended {
+            Some(Ended::Lost) if end.is_none() => end = Some(Some(answering.lost.clone())),
+            Some(_) if end.is_none() => end = Some(None),
+            _ => {}
         }
         if let Some(error) = end {
             let sent = answering.sent;
@@ -498,17 +481,10 @@ impl Workbench {
             model: String::new(),
             ..self.provider()
         };
-        let (sender, rx) = mpsc::channel();
-        let repaint = self.repaint.clone();
-        let _ = std::thread::Builder::new()
-            .name("vyron-assistant-models".into())
-            .spawn(move || {
-                let _ = sender.send(vyron_ai::models(&provider));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
-        self.assistant.models = Models::Asking(key, rx);
+        let asking = Task::spawn("vyron-assistant-models", &self.repaint, move |_| {
+            vyron_ai::models(&provider)
+        });
+        self.assistant.models = Models::Asking(key, asking);
     }
 
     /// Puts code at the caret of the active document.
@@ -1109,5 +1085,41 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if send || enter {
         wb.send_question();
         wb.assistant.focus = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vyron_panels::ai::{Answering, Turn};
+
+    #[test]
+    fn an_answer_whose_work_stops_unexpectedly_says_so() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let a = &mut wb.assistant;
+        a.turns
+            .push(Turn::new(Role::User, "Bonjour ?".into(), None));
+        a.turns
+            .push(Turn::new(Role::Assistant, String::new(), None));
+        a.answering = Some(Answering {
+            work: Task::spawn("vyron-test-lost-answer", &Default::default(), |w| {
+                w.send(Event::Text("Bonjour Nora".into()));
+                panic!("a bug while answering")
+            }),
+            lost: "« Nora » stopped".into(),
+            sent: 0,
+        });
+        let start = std::time::Instant::now();
+        while wb.assistant.answering.is_some() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still answering"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.assistant_poll();
+        }
+        // What came stays; the answer is not taken for whole.
+        assert_eq!(wb.assistant.turns.last().unwrap().text, "Bonjour Nora");
+        assert_eq!(wb.assistant.error.as_deref(), Some("« Nora » stopped"));
     }
 }

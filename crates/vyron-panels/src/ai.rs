@@ -16,6 +16,7 @@ use vyron_core::Strings;
 use vyron_markdown::{self as markdown, Placed};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, icon, mix, strong};
+use vyron_panel::task::Task;
 
 /// The most text of a file sent with a question; around the caret beyond.
 pub const FILE_LIMIT: usize = 48_000;
@@ -103,17 +104,18 @@ pub enum Models {
     /// Not asked yet.
     Unknown,
     /// Asked, of this provider at this address.
-    Asking(String, mpsc::Receiver<Result<Vec<Model>, String>>),
+    Asking(String, Task<Result<Vec<Model>, String>>),
     /// Known, for this provider at this address.
     Known(String, Result<Vec<Model>, String>),
 }
 
 /// An answer being written.
 pub struct Answering {
-    /// What the provider sends, piece by piece.
-    pub events: mpsc::Receiver<Event>,
-    /// Set to stop the answer.
-    pub cancel: Arc<AtomicBool>,
+    /// The work: what the provider sends, piece by piece. Forgetting it
+    /// stops the answer.
+    pub work: Task<(), Event>,
+    /// What to say if the work stops before the end of the answer.
+    pub lost: String,
     /// The characters sent, to estimate the tokens when the provider does
     /// not count them.
     pub sent: usize,
@@ -135,7 +137,7 @@ pub struct KeyEntry {
     /// Asked: forget the key saved.
     pub forget: bool,
     /// The test under way.
-    pub test: Option<mpsc::Receiver<Result<usize, String>>>,
+    pub test: Option<Task<Result<usize, String>>>,
     /// How the last test went: the number of models, or why it failed.
     pub result: Option<Result<usize, String>>,
 }
@@ -244,9 +246,8 @@ impl Assistant {
             self.input = g.question;
             return;
         }
-        if let Some(a) = self.answering.take() {
-            a.cancel.store(true, Ordering::Relaxed);
-        }
+        // Forgotten, the answer is told to stop.
+        self.answering = None;
         // The task ends at the next moment it can, its changes kept to
         // review.
         if let Some(run) = self.turns.last().and_then(|t| t.run.as_ref()) {
