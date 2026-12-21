@@ -4,15 +4,13 @@
 use egui::{Color32, RichText, ScrollArea, Ui};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::radar::{Kind, Marker, Radar};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// Which list is shown.
@@ -34,7 +32,7 @@ pub struct RadarState {
     pub root: Option<PathBuf>,
     /// What was found.
     pub radar: Option<Radar>,
-    job: Option<(Receiver<Radar>, Arc<AtomicBool>)>,
+    job: Option<Task<Radar>>,
     /// Which list.
     pub tab: Tab,
     /// The kinds of notes hidden.
@@ -77,36 +75,20 @@ impl Tool for RadarState {
         }
         self.root = root.clone();
         self.open = true;
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = root else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-radar".into())
-            .spawn(move || {
-                let radar = vyron_insight::radar::scan(&root, &exclude, &stop);
-                let _ = tx.send(radar);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-radar", &host.repaint(), move |w| {
+            vyron_insight::radar::scan(&root, &exclude, w.stop_flag())
+        }));
     }
 
     /// Takes what the reading found.
-    fn poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(radar) = rx.try_recv()
-        {
-            self.job = None;
+    fn poll(&mut self, host: &mut dyn Host) {
+        if let Some(radar) = task::take(&mut self.job, host, |t| t.rd_title) {
             self.radar = Some(radar);
         }
     }
@@ -203,9 +185,8 @@ fn window(
         host.open_file(root.join(rel), line, 0);
     } else if header.close {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         closed = true;
     }
     closed

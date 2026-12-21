@@ -4,15 +4,13 @@
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::graph::Graph;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// Above this many files, the graph opens by folder.
@@ -172,7 +170,7 @@ pub struct GraphState {
     pub zoom: f32,
     fit: bool,
     dragging: Option<usize>,
-    job: Option<(Receiver<Graph>, Arc<AtomicBool>)>,
+    job: Option<Task<Graph>>,
 }
 
 impl Default for GraphState {
@@ -241,36 +239,20 @@ impl GraphState {
         }
         self.root = root.clone();
         self.open = true;
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = root else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-graph".into())
-            .spawn(move || {
-                let graph = vyron_insight::graph::build(&root, &exclude, &stop);
-                let _ = tx.send(graph);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-graph", &host.repaint(), move |w| {
+            vyron_insight::graph::build(&root, &exclude, w.stop_flag())
+        }));
     }
 
     /// Takes the graph read.
-    fn project_graph_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(graph) = rx.try_recv()
-        {
-            self.job = None;
+    fn project_graph_poll(&mut self, host: &mut dyn Host) {
+        if let Some(graph) = task::take(&mut self.job, host, |t| t.pg_title) {
             self.by_folder = graph.nodes.len() > MOST_FILE_NODES;
             self.files = Some(graph);
             self.lay_out();
@@ -410,9 +392,8 @@ fn window(
         }
     } else if header.close {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         closed = true;
     }
     if me.open && me.layout.as_ref().is_some_and(Layout::moving) {

@@ -3,9 +3,6 @@
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -14,6 +11,7 @@ use vyron_insight::repo_weight::{Advice, File, Share, Weight};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{Ended, Task};
 use vyron_panel::tool::Tool;
 
 /// The tabs of the window.
@@ -75,7 +73,7 @@ pub struct RepoWeightState {
     pub selected: Option<String>,
     /// What `.git` took before `git gc`.
     packing: Option<u64>,
-    job: Option<(Receiver<Read>, Arc<AtomicBool>)>,
+    job: Option<Task<(), Read>>,
 }
 
 impl RepoWeightState {
@@ -127,49 +125,44 @@ impl RepoWeightState {
 
     /// Reads the repository again; packs it first when `gc`.
     fn read_weight(&mut self, host: &mut dyn Host, gc: bool) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-repo-weight".into())
-            .spawn(move || {
+        self.job = Some(Task::spawn(
+            "vyron-repo-weight",
+            &host.repaint(),
+            move |w| {
                 if gc {
                     let done = match vyron_git::Repo::discover(&root) {
                         Some(repo) => repo.gc().map(|_| ()).map_err(|e| e.to_string()),
                         None => Err(String::new()),
                     };
-                    let _ = tx.send(Read::Packed(done));
+                    w.send(Read::Packed(done));
                 }
-                let read = match vyron_insight::repo_weight::scan(&root, &stop) {
-                    Some(w) => Read::Weight(Box::new(w)),
-                    None if stop.load(Ordering::Relaxed) => return,
+                let read = match vyron_insight::repo_weight::scan(&root, w.stop_flag()) {
+                    Some(weight) => Read::Weight(Box::new(weight)),
+                    None if w.stopped() => return,
                     None => Read::NoRepo,
                 };
-                let _ = tx.send(read);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+                w.send(read);
+            },
+        ));
     }
 
     /// Takes what the reading found.
     fn repo_weight_poll(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
         let mut done = Vec::new();
-        if let Some((rx, _)) = &self.job {
-            while let Ok(r) = rx.try_recv() {
-                done.push(r);
+        if let Some(job) = &mut self.job {
+            done = job.items();
+            if job.poll() == Some(Ended::Lost) {
+                self.job = None;
+                self.packing = None;
+                host.say(Level::Error, fill(t.task_lost, &[&t.rw_title]));
             }
         }
-        let t = host.strings();
         for r in done {
             match r {
                 Read::Packed(Err(e)) => {
@@ -323,9 +316,8 @@ fn window(
     }
     if header.close {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         closed = true;
     }
     closed

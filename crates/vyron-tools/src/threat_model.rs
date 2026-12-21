@@ -8,9 +8,6 @@
 use crate::severity_colour;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -22,6 +19,7 @@ use vyron_panel::chrome::primary;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The Threat Model window; `true` when the person closed it.
@@ -42,7 +40,7 @@ pub struct ThreatModelState {
     /// Whether the brief is shown.
     pub show_brief: bool,
     read: bool,
-    job: Option<(Receiver<Brief>, Arc<AtomicBool>)>,
+    job: Option<Task<Brief>>,
 }
 
 impl ThreatModelState {
@@ -82,27 +80,17 @@ impl ThreatModelState {
 
     /// Reads the project, then asks the model.
     fn build_threat_model(&mut self, host: &mut dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-threat-model".into())
-            .spawn(move || {
-                let _ = tx.send(threat::brief(&root, &exclude, &stop));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn(
+            "vyron-threat-model",
+            &host.repaint(),
+            move |w| threat::brief(&root, &exclude, w.stop_flag()),
+        ));
         self.ai = None;
         self.threats.clear();
         self.read = false;
@@ -110,10 +98,7 @@ impl ThreatModelState {
 
     /// Takes the brief (and sends it), and what the model answers.
     fn threat_model_poll(&mut self, host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(brief) = rx.try_recv()
-        {
-            self.job = None;
+        if let Some(brief) = task::take(&mut self.job, host, |t| t.tm_title) {
             let t = host.strings();
             let name = self
                 .root
@@ -329,9 +314,8 @@ fn window(
         return false;
     }
     if header.close {
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         me.open = false;
         closed = true;
     }

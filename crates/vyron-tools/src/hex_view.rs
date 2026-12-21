@@ -7,12 +7,12 @@
 use egui::{Color32, FontId, Key, Modifiers, RichText, Sense, TextEdit, pos2, vec2};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
+use vyron_panel::task::{Ended, Task};
 use vyron_panel::tool::Tool;
 
 /// Bytes on a row.
@@ -159,7 +159,7 @@ pub struct HexState {
     pub goto: String,
     /// What is searched.
     pub query: String,
-    searching: Option<Receiver<std::io::Result<Option<u64>>>>,
+    searching: Option<Task<std::io::Result<Option<u64>>>>,
     /// What the last search found, in words.
     pub note: Option<String>,
     /// The row to scroll to.
@@ -243,25 +243,26 @@ impl HexState {
             return;
         };
         let from = self.selected.map_or(0, |s| s + 1);
-        let (send, receive) = channel();
-        std::thread::spawn(move || {
-            let _ = send.send(find(&path, &needle, from));
-        });
-        self.searching = Some(receive);
+        self.searching = Some(Task::spawn("vyron-hex-find", &host.repaint(), move |_| {
+            find(&path, &needle, from)
+        }));
         self.note = Some(t.hex_searching.to_owned());
     }
 
     fn take_found(&mut self, host: &mut dyn Host, ctx: &egui::Context) {
-        let Some(receive) = &self.searching else {
+        let Some(job) = &mut self.searching else {
             return;
         };
         let t = host.strings();
-        match receive.try_recv() {
-            Err(TryRecvError::Empty) => {
+        match job.poll() {
+            None => {
                 ctx.request_repaint_after(std::time::Duration::from_millis(30));
             }
-            Err(TryRecvError::Disconnected) => self.searching = None,
-            Ok(result) => {
+            Some(Ended::Lost) => {
+                self.searching = None;
+                self.note = Some(fill(t.task_lost, &[&t.hex_title]));
+            }
+            Some(Ended::Done(result)) => {
                 self.searching = None;
                 match result {
                     Ok(Some(at)) => {

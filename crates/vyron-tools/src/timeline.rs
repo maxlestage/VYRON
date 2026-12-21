@@ -7,7 +7,6 @@
 use egui::{Align2, Color32, FontId, Frame, Id, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -17,6 +16,7 @@ use vyron_panel::diff_view::Stamp;
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// Commits read, at most, for one file.
@@ -111,7 +111,7 @@ struct Shown {
 pub struct TimelineState {
     /// The file shown; none when the window is closed.
     pub path: Option<PathBuf>,
-    loading: Option<Receiver<Vec<Version>>>,
+    loading: Option<Task<Vec<Version>>>,
     /// Its versions, the oldest first; the text now comes after them.
     pub versions: Vec<Version>,
     /// The version chosen: an index of `versions`, or its length for now.
@@ -148,31 +148,20 @@ impl TimelineState {
     pub fn show_timeline_of(&mut self, host: &mut dyn Host, path: PathBuf) {
         let repo = host.git_repo();
         let history = host.history_dir();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
         let file = path.clone();
-        std::thread::Builder::new()
-            .name("vyron-timeline".into())
-            .spawn(move || {
-                let versions = read_versions(&file, repo.as_ref(), history.as_deref());
-                let _ = tx.send(versions);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
+        let job = Task::spawn("vyron-timeline", &host.repaint(), move |_| {
+            read_versions(&file, repo.as_ref(), history.as_deref())
+        });
         *self = TimelineState {
             path: Some(path),
-            loading: Some(rx),
+            loading: Some(job),
             ..Default::default()
         };
     }
 
     /// Takes the versions read; puts back a version once its file is open.
     fn timeline_poll(&mut self, host: &mut dyn Host) {
-        if let Some(rx) = &self.loading
-            && let Ok(versions) = rx.try_recv()
-        {
+        if let Some(versions) = task::take(&mut self.loading, host, |t| t.tl_title) {
             // The last version that differs from the text now.
             let now = self
                 .path

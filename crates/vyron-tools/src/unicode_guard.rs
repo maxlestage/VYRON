@@ -4,9 +4,6 @@
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -14,6 +11,7 @@ use vyron_insight::unicode::{Finding, Guard, Kind, Severity};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The Unicode Guard window.
@@ -27,7 +25,7 @@ pub struct UnicodeGuardState {
     pub data: Option<Guard>,
     /// Only the findings of this severity, or all.
     pub only: Option<Severity>,
-    job: Option<(Receiver<Guard>, Arc<AtomicBool>)>,
+    job: Option<Task<Guard>>,
 }
 
 impl UnicodeGuardState {
@@ -71,36 +69,20 @@ impl UnicodeGuardState {
     }
 
     fn read_unicode(&mut self, host: &mut dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-unicode".into())
-            .spawn(move || {
-                let data = vyron_insight::unicode::scan(&root, &exclude, &stop);
-                let _ = tx.send(data);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-unicode", &host.repaint(), move |w| {
+            vyron_insight::unicode::scan(&root, &exclude, w.stop_flag())
+        }));
     }
 
     /// Takes what the reading found.
-    fn unicode_guard_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn unicode_guard_poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.ug_title) {
             self.data = Some(data);
         }
     }
@@ -299,9 +281,8 @@ fn window(
     }
     if header.close && asked.goto.is_none() {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         closed = true;
     }
     if !asked.fix.is_empty() {

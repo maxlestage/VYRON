@@ -7,7 +7,6 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -15,6 +14,7 @@ use vyron_insight::journal::{self, Commit, Day, Event, Journal, Kind};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// How many days the window shows.
@@ -42,7 +42,7 @@ pub struct WorkJournalState {
     pub versions: HashMap<u64, u64>,
     /// The document and the minute of the last edit written down.
     pub last_edit: Option<(u64, i64)>,
-    job: Option<Receiver<Read>>,
+    job: Option<Task<Read>>,
 }
 
 impl WorkJournalState {
@@ -83,62 +83,51 @@ impl WorkJournalState {
     fn read_journal(&mut self, host: &mut dyn Host) {
         let journal = self.journal(host);
         let root = host.root();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-journal".into())
-            .spawn(move || {
-                let tz = TimeZone::system();
-                let today = today(&tz);
-                let first = today.checked_sub((SHOWN_DAYS - 1).days()).unwrap_or(today);
-                // From the Monday, for the week of the first day.
-                let from = journal::start_of(journal::monday_of(first), &tz);
-                let now = jiff::Timestamp::now().as_second();
-                let events = journal.map(|j| j.read(from, now)).unwrap_or_default();
-                let mut projects: BTreeSet<String> = events
-                    .iter()
-                    .filter(|e| !e.project.is_empty())
-                    .map(|e| e.project.clone())
-                    .collect();
-                if let Some(r) = root {
-                    projects.insert(r.to_string_lossy().into_owned());
-                }
-                let mut commits = Vec::new();
-                for project in projects {
-                    let dir = PathBuf::from(&project);
-                    let Some(repo) = dir
-                        .is_dir()
-                        .then(|| vyron_git::Repo::discover(&dir))
-                        .flatten()
-                    else {
-                        continue;
-                    };
-                    let Some(email) = vyron_git::user_email(&dir) else {
-                        continue;
-                    };
-                    commits.extend(repo.commits_by(&email, from).into_iter().map(|c| Commit {
-                        at: c.when,
-                        project: project.clone(),
-                        hash: c.hash,
-                        subject: c.subject,
-                    }));
-                }
-                let days = journal::days(&events, &commits, &tz);
-                let _ = tx.send((days, tz));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some(rx);
+        let job = Task::spawn("vyron-journal", &host.repaint(), move |_| {
+            let tz = TimeZone::system();
+            let today = today(&tz);
+            let first = today.checked_sub((SHOWN_DAYS - 1).days()).unwrap_or(today);
+            // From the Monday, for the week of the first day.
+            let from = journal::start_of(journal::monday_of(first), &tz);
+            let now = jiff::Timestamp::now().as_second();
+            let events = journal.map(|j| j.read(from, now)).unwrap_or_default();
+            let mut projects: BTreeSet<String> = events
+                .iter()
+                .filter(|e| !e.project.is_empty())
+                .map(|e| e.project.clone())
+                .collect();
+            if let Some(r) = root {
+                projects.insert(r.to_string_lossy().into_owned());
+            }
+            let mut commits = Vec::new();
+            for project in projects {
+                let dir = PathBuf::from(&project);
+                let Some(repo) = dir
+                    .is_dir()
+                    .then(|| vyron_git::Repo::discover(&dir))
+                    .flatten()
+                else {
+                    continue;
+                };
+                let Some(email) = vyron_git::user_email(&dir) else {
+                    continue;
+                };
+                commits.extend(repo.commits_by(&email, from).into_iter().map(|c| Commit {
+                    at: c.when,
+                    project: project.clone(),
+                    hash: c.hash,
+                    subject: c.subject,
+                }));
+            }
+            let days = journal::days(&events, &commits, &tz);
+            (days, tz)
+        });
+        self.job = Some(job);
     }
 
     /// Takes what the reading found.
-    fn work_journal_poll(&mut self, _host: &mut dyn Host) {
-        if let Some(rx) = &self.job
-            && let Ok((days, tz)) = rx.try_recv()
-        {
-            self.job = None;
+    fn work_journal_poll(&mut self, host: &mut dyn Host) {
+        if let Some((days, tz)) = task::take(&mut self.job, host, |t| t.jn_title) {
             self.days = days;
             self.tz = Some(tz);
         }

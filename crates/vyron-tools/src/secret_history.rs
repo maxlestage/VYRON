@@ -6,9 +6,6 @@
 
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -19,6 +16,7 @@ use vyron_panel::chrome::primary;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// What a reading of the history gives.
@@ -37,7 +35,7 @@ pub struct SecretHistoryState {
     pub only_history: bool,
     /// What the model answers.
     pub ai: Option<AiJob>,
-    job: Option<(Receiver<Reading>, Arc<AtomicBool>)>,
+    job: Option<Task<Reading>>,
 }
 
 impl SecretHistoryState {
@@ -99,35 +97,22 @@ impl SecretHistoryState {
     }
 
     fn read_secret_history(&mut self, host: &mut dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-secret-history".into())
-            .spawn(move || {
-                let _ = tx.send(secret_history::scan(&root, &stop));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn(
+            "vyron-secret-history",
+            &host.repaint(),
+            move |w| secret_history::scan(&root, w.stop_flag()),
+        ));
         self.ai = None;
     }
 
     /// Takes what the reading found, and what the model answers.
-    fn secret_history_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn secret_history_poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.sh_title) {
             self.data = Some(data);
         }
         if let Some(job) = &mut self.ai {

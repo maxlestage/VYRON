@@ -7,13 +7,13 @@ use egui::{
     TextEdit, Ui, pos2, vec2,
 };
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::data::{Column, Data, Kind, Table};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The height of a row.
@@ -56,8 +56,8 @@ pub struct DataViewerState {
     rows: Option<(String, Option<Sort>, Vec<usize>)>,
     /// What the column described holds.
     stats: Option<(usize, Column)>,
-    job: Option<Receiver<Loaded>>,
-    scan: Option<Receiver<Vec<PathBuf>>>,
+    job: Option<Task<Loaded>>,
+    scan: Option<Task<Vec<PathBuf>>>,
 }
 
 impl DataViewerState {
@@ -147,37 +147,29 @@ impl DataViewerState {
             return;
         };
         let exclude = host.exclude();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-data-files".into())
-            .spawn(move || {
-                let stop = std::sync::atomic::AtomicBool::new(false);
-                let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
-                let mut found: Vec<PathBuf> = files
-                    .into_iter()
-                    .filter(|f| vyron_insight::data::is_data(f))
-                    .filter(|f| {
-                        // Not the files of tools: lock files, settings.
-                        let name = f.file_name().map(|n| n.to_string_lossy().to_lowercase());
-                        !name.is_some_and(|n| {
-                            n.ends_with("lock.json")
-                                || n == "package.json"
-                                || n == "tsconfig.json"
-                                || n.starts_with('.')
-                        })
+        let job = Task::spawn("vyron-data-files", &host.repaint(), move |_| {
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
+            let mut found: Vec<PathBuf> = files
+                .into_iter()
+                .filter(|f| vyron_insight::data::is_data(f))
+                .filter(|f| {
+                    // Not the files of tools: lock files, settings.
+                    let name = f.file_name().map(|n| n.to_string_lossy().to_lowercase());
+                    !name.is_some_and(|n| {
+                        n.ends_with("lock.json")
+                            || n == "package.json"
+                            || n == "tsconfig.json"
+                            || n.starts_with('.')
                     })
-                    .map(|f| root.join(f))
-                    .collect();
-                found.sort();
-                found.truncate(200);
-                let _ = tx.send(found);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.scan = Some(rx);
+                })
+                .map(|f| root.join(f))
+                .collect();
+            found.sort();
+            found.truncate(200);
+            found
+        });
+        self.scan = Some(job);
     }
 
     /// Reads a data file, in the background.
@@ -191,28 +183,17 @@ impl DataViewerState {
         state.cell = None;
         state.rows = None;
         state.stats = None;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-data-viewer".into())
-            .spawn(move || {
-                let data = vyron_insight::data::read(&path);
-                let _ = tx.send((path, data));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        state.job = Some(rx);
+        let job = Task::spawn("vyron-data-viewer", &host.repaint(), move |_| {
+            let data = vyron_insight::data::read(&path);
+            (path, data)
+        });
+        state.job = Some(job);
     }
 
     /// Takes what was read.
     fn data_viewer_poll(&mut self, host: &mut dyn Host) {
         let state = &mut *self;
-        if let Some(rx) = &state.scan
-            && let Ok(found) = rx.try_recv()
-        {
-            state.scan = None;
+        if let Some(found) = task::take(&mut state.scan, host, |t| t.dv_title) {
             state.candidates = found;
             if state.path.is_none()
                 && state.job.is_none()
@@ -223,23 +204,20 @@ impl DataViewerState {
             }
         }
         let state = &mut *self;
-        if let Some(rx) = &state.job
-            && let Ok((path, read)) = rx.try_recv()
+        if let Some((path, read)) = task::take(&mut state.job, host, |t| t.dv_title)
+            && state.path.as_ref() == Some(&path)
         {
-            state.job = None;
-            if state.path.as_ref() == Some(&path) {
-                match read {
-                    Ok(data) => {
-                        state.widths = match &data {
-                            Data::Table(t) => widths(t),
-                            Data::Tree(_) => Vec::new(),
-                        };
-                        state.data = Some(data);
-                    }
-                    Err(e) => {
-                        state.error = Some(e);
-                        state.data = None;
-                    }
+            match read {
+                Ok(data) => {
+                    state.widths = match &data {
+                        Data::Table(t) => widths(t),
+                        Data::Tree(_) => Vec::new(),
+                    };
+                    state.data = Some(data);
+                }
+                Err(e) => {
+                    state.error = Some(e);
+                    state.data = None;
                 }
             }
         }

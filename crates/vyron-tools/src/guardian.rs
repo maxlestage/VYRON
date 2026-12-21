@@ -4,9 +4,6 @@
 
 use egui::{Align2, Color32, Frame, Id, Margin, RichText, ScrollArea, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_deps::{Behind, Dependency, Findings, Sources};
@@ -14,6 +11,7 @@ use vyron_panel::chrome::icon_button;
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// Which dependencies are listed.
@@ -71,7 +69,7 @@ pub struct GuardianState {
     pub findings: Option<Findings>,
     /// When it was checked, in seconds since 1970.
     checked_at: i64,
-    checking: Option<(Receiver<Findings>, Arc<AtomicBool>)>,
+    checking: Option<Task<Findings>>,
     /// Which are listed.
     pub filter: Filter,
     /// Where the check asks (others in the tests).
@@ -110,21 +108,9 @@ impl GuardianState {
         }
         let deps = self.deps.clone();
         let sources = self.sources.clone().unwrap_or_default();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-guardian".into())
-            .spawn(move || {
-                let findings = vyron_deps::check(&deps, &sources, &stop);
-                let _ = tx.send(findings);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.checking = Some((rx, cancel));
+        self.checking = Some(Task::spawn("vyron-guardian", &host.repaint(), move |w| {
+            vyron_deps::check(&deps, &sources, w.stop_flag())
+        }));
     }
 
     /// Writes the software bill of materials of the project
@@ -181,11 +167,8 @@ impl GuardianState {
     }
 
     /// Takes the findings of the check.
-    fn guardian_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.checking
-            && let Ok(findings) = rx.try_recv()
-        {
-            self.checking = None;
+    fn guardian_poll(&mut self, host: &mut dyn Host) {
+        if let Some(findings) = task::take(&mut self.checking, host, |t| t.dg_title) {
             self.findings = Some(findings);
             self.checked_at = now_secs();
         }
@@ -444,8 +427,8 @@ fn window(
     if sbom {
         me.export_sbom(host);
     }
-    if stop && let Some((_, cancel)) = &me.checking {
-        cancel.store(true, Ordering::Relaxed);
+    if stop && let Some(job) = &me.checking {
+        job.stop();
     }
     if let Some(u) = url {
         ctx.open_url(egui::OpenUrl::new_tab(u));

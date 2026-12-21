@@ -3,7 +3,6 @@
 
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -11,6 +10,7 @@ use vyron_insight::changelog::{Bump, Entry, Options, Section, Web};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// What was read from Git.
@@ -41,7 +41,7 @@ pub struct ChangelogState {
     pub version: String,
     /// What the Markdown holds.
     pub options: Options,
-    job: Option<Receiver<Loaded>>,
+    job: Option<Task<Loaded>>,
 }
 
 impl ChangelogState {
@@ -141,26 +141,14 @@ impl ChangelogState {
         let Some(root) = self.root.clone() else {
             return;
         };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-changelog".into())
-            .spawn(move || {
-                let _ = tx.send(load(&root, since));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some(rx);
+        self.job = Some(Task::spawn("vyron-changelog", &host.repaint(), move |_| {
+            load(&root, since)
+        }));
     }
 
     /// Takes what was read.
-    fn changelog_poll(&mut self, _host: &mut dyn Host) {
-        if let Some(rx) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn changelog_poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.cw_title) {
             self.version =
                 vyron_insight::changelog::next_version(data.since.as_deref(), &data.entries);
             self.data = Some(data);

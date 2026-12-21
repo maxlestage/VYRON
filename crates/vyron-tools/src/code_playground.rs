@@ -5,9 +5,6 @@ use egui::text::LayoutJob;
 use egui::{Color32, Frame, Key, Margin, Modifiers, RichText, ScrollArea, Ui};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
@@ -15,6 +12,7 @@ use vyron_insight::playground::{self, Ended, Outcome};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// How long after the last change the code runs again, as you type.
@@ -53,7 +51,7 @@ pub struct PlaygroundState {
     /// When the code last changed (the time of egui), for running as you
     /// type.
     edited_at: Option<f64>,
-    job: Option<(Receiver<Outcome>, Arc<AtomicBool>, Language)>,
+    job: Option<(Task<Outcome>, Language)>,
 }
 
 impl Default for PlaygroundState {
@@ -178,47 +176,44 @@ impl PlaygroundState {
         let dir = std::env::temp_dir()
             .join(format!("vyron-playground-{}", std::process::id()))
             .join(runner.file.replace('.', "-"));
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-playground".into())
-            .spawn(move || {
-                let out = playground::execute(
-                    runner,
-                    (&way, &program),
-                    &code,
-                    &input,
-                    &dir,
-                    limit,
-                    &stop,
-                );
-                let _ = tx.send(out);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        p.job = Some((rx, cancel, p.language));
+        let job = Task::spawn("vyron-playground", &host.repaint(), move |w| {
+            playground::execute(
+                runner,
+                (&way, &program),
+                &code,
+                &input,
+                &dir,
+                limit,
+                w.stop_flag(),
+            )
+        });
+        p.job = Some((job, p.language));
         self.keep_snippet(host);
     }
 
     /// Stops the code running.
     fn stop_playground(&mut self) {
-        if let Some((_, cancel, _)) = &self.job {
-            cancel.store(true, Ordering::Relaxed);
+        if let Some((job, _)) = &self.job {
+            job.stop();
         }
     }
 
     /// Takes what the run gave.
-    fn playground_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _, language)) = &self.job
-            && let Ok(outcome) = rx.try_recv()
+    fn playground_poll(&mut self, host: &mut dyn Host) {
+        if let Some((job, language)) = &mut self.job
+            && let Some(ended) = job.poll()
         {
             let language = *language;
             let p = &mut *self;
             p.job = None;
+            let task::Ended::Done(outcome) = ended else {
+                let t = host.strings();
+                host.say(
+                    vyron_core::log::Level::Error,
+                    fill(t.task_lost, &[&t.cp_title]),
+                );
+                return;
+            };
             p.runs.insert(0, Run { language, outcome });
             p.runs.truncate(KEPT_RUNS);
         }

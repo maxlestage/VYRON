@@ -3,9 +3,13 @@
 //! there is something new. A task whose work panicked ends, lost, instead
 //! of seeming to run for ever with the window waiting on it.
 
+use crate::host::Host;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 
 /// What wakes the window: its context, once it is known.
 pub type Repaint = Arc<OnceLock<egui::Context>>;
@@ -77,7 +81,9 @@ impl<T: Send + 'static, P: Send + 'static> Task<T, P> {
             stop: stop.clone(),
             repaint: repaint.clone(),
         };
-        let spawned = std::thread::Builder::new()
+        // A thread that cannot start drops `work` and the sender of the
+        // result with it: the task then ends, lost.
+        let _ = std::thread::Builder::new()
             .name(name.into())
             .spawn(move || {
                 // Woken at the end, given or lost.
@@ -97,8 +103,7 @@ impl<T: Send + 'static, P: Send + 'static> Task<T, P> {
             items,
             result,
             stop,
-            // No thread: nothing will ever come.
-            ended: spawned.is_err(),
+            ended: false,
         }
     }
 }
@@ -142,6 +147,27 @@ impl<T, P> Drop for Task<T, P> {
     /// A task the window forgets is told to stop.
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// Takes what the task in `job` gave once it ended, and empties `job`. A
+/// task that was lost gives nothing: `host` says that `what` (the name of
+/// the tool, in the texts) stopped unexpectedly, and `job` is free to
+/// start again.
+pub fn take<T, P>(
+    job: &mut Option<Task<T, P>>,
+    host: &mut dyn Host,
+    what: fn(&'static Strings) -> &'static str,
+) -> Option<T> {
+    let ended = job.as_mut()?.poll()?;
+    *job = None;
+    match ended {
+        Ended::Done(value) => Some(value),
+        Ended::Lost => {
+            let t = host.strings();
+            host.say(Level::Error, fill(t.task_lost, &[&what(t)]));
+            None
+        }
     }
 }
 
@@ -223,5 +249,40 @@ mod tests {
         assert_eq!(ended, Ended::Lost);
         assert_eq!(done_or(ended, "lost"), Err("lost".to_owned()));
         assert_eq!(done_or(Ended::Done(Ok(3)), "lost"), Ok(3));
+    }
+
+    #[test]
+    fn take_gives_the_result_or_says_the_task_was_lost() {
+        let mut host = crate::fake::Fake::default();
+        let mut job = Some(Task::<u32>::spawn(
+            "vyron-test-take",
+            &Repaint::default(),
+            |_| 7,
+        ));
+        let start = Instant::now();
+        let value = loop {
+            if let Some(v) = take(&mut job, &mut host, |t| t.hs_title) {
+                break v;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        assert_eq!(value, 7);
+        assert!(job.is_none() && host.said.is_empty());
+        let mut job = Some(Task::<u32>::spawn(
+            "vyron-test-take-lost",
+            &Repaint::default(),
+            |_| panic!("a bug"),
+        ));
+        while job.is_some() {
+            assert!(start.elapsed() < Duration::from_secs(10));
+            assert_eq!(take(&mut job, &mut host, |t| t.hs_title), None);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let t = host.strings();
+        assert_eq!(
+            host.said,
+            [(Level::Error, fill(t.task_lost, &[&"Hotspots"]))]
+        );
     }
 }

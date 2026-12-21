@@ -5,7 +5,6 @@
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -15,6 +14,7 @@ use vyron_insight::ports::{Answer, Port, Wanted};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// How often the list is read again when live.
@@ -59,7 +59,7 @@ pub struct PortMonitorState {
     /// The process to stop once the click is confirmed.
     confirm: Option<u32>,
     last: Option<Instant>,
-    job: Option<Receiver<Read>>,
+    job: Option<Task<Read>>,
 }
 
 impl Default for PortMonitorState {
@@ -143,51 +143,40 @@ impl PortMonitorState {
         }
         let root = self.root.clone();
         let known: HashSet<Key> = self.answers.keys().copied().collect();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-ports".into())
-            .spawn(move || {
-                let ports = vyron_insight::ports::scan(root.as_deref());
-                let wanted = root
-                    .as_deref()
-                    .map(vyron_insight::ports::wanted)
-                    .unwrap_or_default();
-                let new: Vec<Key> = ports
+        let job = Task::spawn("vyron-ports", &host.repaint(), move |_| {
+            let ports = vyron_insight::ports::scan(root.as_deref());
+            let wanted = root
+                .as_deref()
+                .map(vyron_insight::ports::wanted)
+                .unwrap_or_default();
+            let new: Vec<Key> = ports
+                .iter()
+                .map(key)
+                .filter(|k| !known.contains(k))
+                .collect();
+            // Each port asked at once: a slow one does not hold the
+            // others up.
+            let answers = std::thread::scope(|s| {
+                let asks: Vec<_> = new
                     .iter()
-                    .map(key)
-                    .filter(|k| !known.contains(k))
+                    .map(|&k| s.spawn(move || (k, vyron_insight::ports::ask(k.0))))
                     .collect();
-                // Each port asked at once: a slow one does not hold the
-                // others up.
-                let answers = std::thread::scope(|s| {
-                    let asks: Vec<_> = new
-                        .iter()
-                        .map(|&k| s.spawn(move || (k, vyron_insight::ports::ask(k.0))))
-                        .collect();
-                    asks.into_iter().filter_map(|h| h.join().ok()).collect()
-                });
-                let _ = tx.send(Read {
-                    ports,
-                    wanted,
-                    answers,
-                });
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some(rx);
+                asks.into_iter().filter_map(|h| h.join().ok()).collect()
+            });
+            Read {
+                ports,
+                wanted,
+                answers,
+            }
+        });
+        self.job = Some(job);
         self.last = Some(Instant::now());
     }
 
     /// Takes what the reading found, and reads again when live.
     fn port_monitor_poll(&mut self, host: &mut dyn Host) {
         let state = &mut *self;
-        if let Some(rx) = &state.job
-            && let Ok(read) = rx.try_recv()
-        {
-            state.job = None;
+        if let Some(read) = task::take(&mut state.job, host, |t| t.pt_title) {
             state.read = true;
             state.answers.extend(read.answers);
             let live: HashSet<Key> = read.ports.iter().map(key).collect();

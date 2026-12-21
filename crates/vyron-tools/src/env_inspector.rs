@@ -3,9 +3,6 @@
 
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -13,6 +10,7 @@ use vyron_insight::env::{Inspection, Problem, is_secret};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The Env Inspector window.
@@ -28,7 +26,7 @@ pub struct EnvInspectorState {
     pub reveal: bool,
     /// The key chosen.
     pub selected: Option<String>,
-    job: Option<(Receiver<Inspection>, Arc<AtomicBool>)>,
+    job: Option<Task<Inspection>>,
 }
 
 impl EnvInspectorState {
@@ -61,36 +59,20 @@ impl EnvInspectorState {
     }
 
     fn read_env(&mut self, host: &mut dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-env".into())
-            .spawn(move || {
-                let data = vyron_insight::env::inspect(&root, &exclude, &stop);
-                let _ = tx.send(data);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-env", &host.repaint(), move |w| {
+            vyron_insight::env::inspect(&root, &exclude, w.stop_flag())
+        }));
     }
 
     /// Takes what the reading found.
-    fn env_inspector_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn env_inspector_poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.ei_title) {
             self.data = Some(data);
         }
     }
@@ -307,9 +289,8 @@ fn window(
     }
     if header.close && asked.goto.is_none() {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         closed = true;
     }
     me.act_on_env(host, asked);

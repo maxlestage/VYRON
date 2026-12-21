@@ -5,9 +5,6 @@
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -17,6 +14,7 @@ use vyron_panel::host::Host;
 use vyron_panel::host::MarkdownView;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// How many lines around a finding are sent to the model.
@@ -66,7 +64,7 @@ pub struct SecurityScannerState {
     pub selected: Option<usize>,
     /// What the model is answering.
     pub ai: Option<AiTask>,
-    job: Option<(Receiver<Report>, Arc<AtomicBool>)>,
+    job: Option<Task<Report>>,
 }
 
 impl SecurityScannerState {
@@ -253,36 +251,20 @@ impl SecurityScannerState {
     }
 
     fn read_security(&mut self, host: &mut dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-security".into())
-            .spawn(move || {
-                let data = vyron_insight::security::scan(&root, &exclude, &stop);
-                let _ = tx.send(data);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-security", &host.repaint(), move |w| {
+            vyron_insight::security::scan(&root, &exclude, w.stop_flag())
+        }));
     }
 
     /// Takes what the reading found, and what the model answers.
-    fn security_poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn security_poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.sc_title) {
             // Keep the finding picked if it is still there.
             let picked = self
                 .selected
@@ -595,9 +577,8 @@ fn window(
     if header.close && asked.goto.is_none() {
         let state = &mut *me;
         state.open = false;
-        if let Some((_, cancel)) = state.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        state.job = None;
         if let Some(task) = &mut state.ai {
             task.job.stop();
         }

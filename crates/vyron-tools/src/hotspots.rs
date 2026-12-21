@@ -3,15 +3,13 @@
 
 use egui::{Color32, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::hotspots::{FileHeat, Hotspots};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The Hotspots window.
@@ -24,7 +22,7 @@ pub struct HotspotsState {
     pub days: u32,
     /// What was found.
     pub data: Option<Hotspots>,
-    job: Option<(Receiver<Hotspots>, Arc<AtomicBool>)>,
+    job: Option<Task<Hotspots>>,
 }
 
 impl Default for HotspotsState {
@@ -48,29 +46,16 @@ impl HotspotsState {
 
 impl HotspotsState {
     fn read(&mut self, host: &dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The reading before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = host.exclude();
         let days = self.days;
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-hotspots".into())
-            .spawn(move || {
-                let data = vyron_insight::hotspots::scan(&root, &exclude, days, &stop);
-                let _ = tx.send(data);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-hotspots", &host.repaint(), move |w| {
+            vyron_insight::hotspots::scan(&root, &exclude, days, w.stop_flag())
+        }));
     }
 }
 
@@ -91,11 +76,8 @@ impl Tool for HotspotsState {
     }
 
     /// Takes what the reading found.
-    fn poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.hs_title) {
             self.data = Some(data);
         }
     }
@@ -274,9 +256,8 @@ fn window(
         host.open_path(root.join(rel));
     } else if header.close {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // Told to stop.
+        me.job = None;
         return true;
     }
     false

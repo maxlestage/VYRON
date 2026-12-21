@@ -6,7 +6,6 @@
 
 use crate::grade_colour;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level as LogLevel;
@@ -15,6 +14,7 @@ use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The Web Security Check window.
@@ -31,7 +31,7 @@ pub struct WebSecurityState {
     /// What the model answers.
     pub ai: Option<AiJob>,
     focus: bool,
-    job: Option<Receiver<Result<Report, String>>>,
+    job: Option<Task<Result<Report, String>>>,
 }
 
 impl WebSecurityState {
@@ -140,27 +140,17 @@ impl WebSecurityState {
         if url.is_empty() {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-web-security".into())
-            .spawn(move || {
-                let _ = tx.send(websec::check(&url));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some(rx);
+        self.job = Some(Task::spawn(
+            "vyron-web-security",
+            &host.repaint(),
+            move |_| websec::check(&url),
+        ));
         self.ai = None;
     }
 
     /// Takes what the check found, and what the model answers.
-    fn web_security_poll(&mut self, _host: &mut dyn Host) {
-        if let Some(rx) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn web_security_poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.ws_title) {
             self.data = Some(data);
         }
         if let Some(job) = &mut self.ai {

@@ -12,9 +12,6 @@
 
 use crate::security_scanner::grade_colour;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_insight::seclab::{self, Exchange, Issue, Severity, Strength, Tokens};
@@ -23,6 +20,7 @@ use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Ended, Task};
 use vyron_panel::tool::Tool;
 
 /// The tabs.
@@ -78,8 +76,8 @@ pub struct SecurityLabState {
     /// What the model answers.
     pub ai: Option<AiJob>,
     focus: bool,
-    job: Option<(Receiver<Exchange>, Arc<AtomicBool>)>,
-    token_job: Option<(Receiver<Vec<String>>, Arc<AtomicBool>)>,
+    job: Option<Task<(), Exchange>>,
+    token_job: Option<Task<Vec<String>>>,
     fresh: usize,
 }
 
@@ -265,8 +263,8 @@ impl Tool for SecurityLabState {
     }
 
     /// Takes what the visit found, and what the model answers.
-    fn poll(&mut self, _host: &mut dyn Host) {
-        self.take_found();
+    fn poll(&mut self, host: &mut dyn Host) {
+        self.take_found(host);
     }
 
     fn window(
@@ -300,25 +298,13 @@ impl SecurityLabState {
             probes: s.probes,
             ..seclab::Options::default()
         };
-        let stop = Arc::new(AtomicBool::new(false));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        let flag = stop.clone();
-        std::thread::Builder::new()
-            .name("vyron-security-lab".into())
-            .spawn(move || {
-                seclab::visit(&target, options, &flag, |ex| {
-                    let _ = tx.send(ex);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                });
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        s.job = Some((rx, stop));
+        s.job = Some(Task::spawn(
+            "vyron-security-lab",
+            &host.repaint(),
+            move |w| {
+                seclab::visit(&target, options, w.stop_flag(), |ex| w.send(ex));
+            },
+        ));
         s.tab = Tab::Issues;
     }
 
@@ -329,52 +315,39 @@ impl SecurityLabState {
             return;
         }
         let (url, name, n) = (s.target(), s.cookie.trim().to_owned(), s.samples);
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-security-lab-tokens".into())
-            .spawn(move || {
-                let _ = tx.send(seclab::collect(&url, &name, n, &flag));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        s.token_job = Some((rx, stop));
+        s.token_job = Some(Task::spawn(
+            "vyron-security-lab-tokens",
+            &host.repaint(),
+            move |w| seclab::collect(&url, &name, n, w.stop_flag()),
+        ));
     }
 
     /// Takes what the visit found, and what the model answers.
-    fn take_found(&mut self) {
+    fn take_found(&mut self, host: &mut dyn Host) {
         let s = self;
         let mut ended = false;
-        if let Some((rx, _)) = &s.job {
-            loop {
-                match rx.try_recv() {
-                    Ok(ex) => {
-                        s.exchanges.push(ex);
-                        s.fresh += 1;
-                    }
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        ended = true;
-                        break;
-                    }
+        if let Some(job) = &mut s.job {
+            for ex in job.items() {
+                s.exchanges.push(ex);
+                s.fresh += 1;
+            }
+            if let Some(end) = job.poll() {
+                ended = true;
+                s.job = None;
+                if end == Ended::Lost {
+                    let t = host.strings();
+                    host.say(
+                        vyron_core::log::Level::Error,
+                        fill(t.task_lost, &[&t.sl_title]),
+                    );
                 }
             }
-        }
-        if ended {
-            s.job = None;
         }
         if s.fresh > 0 && (ended || s.fresh >= 10) {
             s.fresh = 0;
             s.issues = seclab::analyse(&s.exchanges);
         }
-        if let Some((rx, _)) = &s.token_job
-            && let Ok(list) = rx.try_recv()
-        {
-            s.token_job = None;
+        if let Some(list) = task::take(&mut s.token_job, host, |t| t.sl_title) {
             s.tokens_text = list.join("\n");
             s.tokens = Some(seclab::measure(&list));
         }
@@ -482,9 +455,9 @@ fn window(
         me.start(host);
     }
     if asked.stop
-        && let Some((_, flag)) = &me.job
+        && let Some(job) = &me.job
     {
-        flag.store(true, Ordering::Relaxed);
+        job.stop();
     }
     if asked.collect {
         me.collect_tokens(host);

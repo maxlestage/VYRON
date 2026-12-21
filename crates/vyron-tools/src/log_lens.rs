@@ -7,7 +7,6 @@ use egui::{
     vec2,
 };
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -15,6 +14,7 @@ use vyron_insight::logs::{Entry, Level, Log, Tail};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// How often a followed file is read again.
@@ -65,8 +65,8 @@ pub struct LogLensState {
     pub selected: Option<usize>,
     /// The log files of the project.
     pub candidates: Vec<PathBuf>,
-    job: Option<Receiver<Loaded>>,
-    scan: Option<Receiver<Vec<PathBuf>>>,
+    job: Option<Task<Loaded>>,
+    scan: Option<Task<Vec<PathBuf>>>,
     last_read: Option<Instant>,
     shown: Shown,
 }
@@ -159,27 +159,19 @@ impl LogLensState {
             return;
         };
         let exclude = host.exclude();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-log-files".into())
-            .spawn(move || {
-                let stop = std::sync::atomic::AtomicBool::new(false);
-                let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
-                let mut logs: Vec<PathBuf> = files
-                    .into_iter()
-                    .filter(|f| vyron_insight::logs::is_log(f))
-                    .map(|f| root.join(f))
-                    .collect();
-                logs.sort();
-                logs.truncate(200);
-                let _ = tx.send(logs);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.scan = Some(rx);
+        let job = Task::spawn("vyron-log-files", &host.repaint(), move |_| {
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
+            let mut logs: Vec<PathBuf> = files
+                .into_iter()
+                .filter(|f| vyron_insight::logs::is_log(f))
+                .map(|f| root.join(f))
+                .collect();
+            logs.sort();
+            logs.truncate(200);
+            logs
+        });
+        self.scan = Some(job);
     }
 
     /// Reads a log file, in the background.
@@ -191,33 +183,22 @@ impl LogLensState {
         }
         self.path = Some(path.clone());
         self.error = None;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-log-lens".into())
-            .spawn(move || {
-                let read = Tail::open(&path)
-                    .map(|(tail, text)| {
-                        let log = Log::parse(&text, 0);
-                        (tail, log)
-                    })
-                    .map_err(|e| e.to_string());
-                let _ = tx.send((path, read));
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some(rx);
+        let job = Task::spawn("vyron-log-lens", &host.repaint(), move |_| {
+            let read = Tail::open(&path)
+                .map(|(tail, text)| {
+                    let log = Log::parse(&text, 0);
+                    (tail, log)
+                })
+                .map_err(|e| e.to_string());
+            (path, read)
+        });
+        self.job = Some(job);
     }
 
     /// Takes what was read; reads what the followed file gained.
     fn log_lens_poll(&mut self, host: &mut dyn Host) {
         let state = &mut *self;
-        if let Some(rx) = &state.scan
-            && let Ok(found) = rx.try_recv()
-        {
-            state.scan = None;
+        if let Some(found) = task::take(&mut state.scan, host, |t| t.ll_title) {
             state.candidates = found;
             if state.path.is_none()
                 && state.job.is_none()
@@ -228,23 +209,20 @@ impl LogLensState {
             }
         }
         let state = &mut *self;
-        if let Some(rx) = &state.job
-            && let Ok((path, read)) = rx.try_recv()
+        if let Some((path, read)) = task::take(&mut state.job, host, |t| t.ll_title)
+            && state.path.as_ref() == Some(&path)
         {
-            state.job = None;
-            if state.path.as_ref() == Some(&path) {
-                match read {
-                    Ok((tail, log)) => {
-                        state.tail = Some(tail);
-                        state.log = Some(log);
-                        state.shown = Shown::default();
-                        state.last_read = Some(Instant::now());
-                    }
-                    Err(e) => {
-                        state.error = Some(e);
-                        state.log = None;
-                        state.tail = None;
-                    }
+            match read {
+                Ok((tail, log)) => {
+                    state.tail = Some(tail);
+                    state.log = Some(log);
+                    state.shown = Shown::default();
+                    state.last_read = Some(Instant::now());
+                }
+                Err(e) => {
+                    state.error = Some(e);
+                    state.log = None;
+                    state.tail = None;
                 }
             }
         }

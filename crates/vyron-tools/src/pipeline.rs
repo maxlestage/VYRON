@@ -8,7 +8,6 @@ use egui::{
 };
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -17,6 +16,7 @@ use vyron_insight::runs::{Run, RunJob, State};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The width of a card.
@@ -47,7 +47,7 @@ pub enum Last {
     Failed(String),
 }
 
-type Fetch = (PathBuf, Receiver<Result<Option<Run>, String>>);
+type Fetch = (PathBuf, Task<Result<Option<Run>, String>>);
 
 /// The Visual Pipeline window.
 #[derive(Default)]
@@ -144,38 +144,24 @@ impl PipelineState {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let (owner, repo, branch) = (owner.clone(), repo.clone(), state.branch.clone());
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        let spawned = std::thread::Builder::new()
-            .name("vyron-pipeline-runs".into())
-            .spawn(move || {
-                let token = vyron_insight::runs::token();
-                let found = vyron_insight::runs::latest(
-                    (&owner, &repo),
-                    &name,
-                    branch.as_deref(),
-                    token.as_deref(),
-                );
-                let _ = tx.send(found);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            });
-        if spawned.is_ok() {
-            state
-                .runs
-                .entry(file.clone())
-                .or_insert((Last::Loading, Instant::now()));
-            state.fetch = Some((file, rx));
-        }
+        let job = Task::spawn("vyron-pipeline-runs", &host.repaint(), move |_| {
+            let token = vyron_insight::runs::token();
+            vyron_insight::runs::latest((&owner, &repo), &name, branch.as_deref(), token.as_deref())
+        });
+        state
+            .runs
+            .entry(file.clone())
+            .or_insert((Last::Loading, Instant::now()));
+        state.fetch = Some((file, job));
     }
 
     /// Takes the run read; reads it again while it is going.
     fn pipeline_poll(&mut self, host: &mut dyn Host) {
-        if let Some((file, rx)) = &self.fetch
-            && let Ok(found) = rx.try_recv()
+        if let Some((file, job)) = &mut self.fetch
+            && let Some(ended) = job.poll()
         {
-            let last = match found {
+            let t = host.strings();
+            let last = match task::done_or(ended, &fill(t.task_lost, &[&t.vp_title])) {
                 Ok(Some(run)) => Last::Found(run),
                 Ok(None) => Last::Never,
                 Err(e) => Last::Failed(e),

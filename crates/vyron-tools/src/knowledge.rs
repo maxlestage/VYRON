@@ -6,15 +6,13 @@
 use crate::hotspots::{group_by, squarify};
 use egui::{Color32, Frame, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_insight::knowledge::{FileKnowledge, KNOWS, Knowledge};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
+use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
 /// The people who get a colour of their own; the others share one.
@@ -31,7 +29,7 @@ pub struct KnowledgeState {
     pub data: Option<Knowledge>,
     /// The person whose knowledge is lit up.
     pub selected: Option<usize>,
-    job: Option<(Receiver<Knowledge>, Arc<AtomicBool>)>,
+    job: Option<Task<Knowledge>>,
 }
 
 impl KnowledgeState {
@@ -43,28 +41,15 @@ impl KnowledgeState {
 
 impl KnowledgeState {
     fn read(&mut self, host: &dyn Host) {
-        if let Some((_, cancel)) = self.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        self.job = None;
         let Some(root) = self.root.clone() else {
             return;
         };
         let exclude = host.exclude();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let repaint = host.repaint();
-        std::thread::Builder::new()
-            .name("vyron-knowledge".into())
-            .spawn(move || {
-                let data = vyron_insight::knowledge::scan(&root, &exclude, &stop);
-                let _ = tx.send(data);
-                if let Some(ctx) = repaint.get() {
-                    ctx.request_repaint();
-                }
-            })
-            .ok();
-        self.job = Some((rx, cancel));
+        self.job = Some(Task::spawn("vyron-knowledge", &host.repaint(), move |w| {
+            vyron_insight::knowledge::scan(&root, &exclude, w.stop_flag())
+        }));
     }
 }
 
@@ -86,11 +71,8 @@ impl Tool for KnowledgeState {
     }
 
     /// Takes what the reading found.
-    fn poll(&mut self, _host: &mut dyn Host) {
-        if let Some((rx, _)) = &self.job
-            && let Ok(data) = rx.try_recv()
-        {
-            self.job = None;
+    fn poll(&mut self, host: &mut dyn Host) {
+        if let Some(data) = task::take(&mut self.job, host, |t| t.km_title) {
             if self.selected.is_some_and(|p| p >= data.people.len()) {
                 self.selected = None;
             }
@@ -262,9 +244,8 @@ fn window(
         host.open_path(root.join(rel));
     } else if header.close {
         me.open = false;
-        if let Some((_, cancel)) = me.job.take() {
-            cancel.store(true, Ordering::Relaxed);
-        }
+        // The work before is told to stop.
+        me.job = None;
         return true;
     }
     false
