@@ -4220,7 +4220,7 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
 
 /// The bottom panel shows the problems.
 pub(crate) fn show_problems(wb: &mut Workbench) {
-    wb.bottom = BottomView::Problems;
+    wb.layout.bottom = BottomView::Problems;
     if !wb.settings().layout.bottom_panel {
         wb.queue.push(vyron_core::CommandId::ToggleBottomPanel);
     }

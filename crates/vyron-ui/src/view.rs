@@ -197,7 +197,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     // painted: the window is cleared to it (`Workbench::clear_color`). Nor
     // are the panels on it: painting the window again in the same colour
     // costs as much as a frame of text where there is no graphics card.
-    if wb.focus {
+    if wb.layout.focus {
         focus_view(wb, ui, t, &colors);
     } else {
         title_bar(wb, ui, t, &colors);
@@ -1226,7 +1226,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     let small = |s: String| RichText::new(s).size(11.5).color(colors.text_muted);
                     // The time of work, and the rest for the eyes.
                     let comfort = &wb.config.settings.comfort;
-                    let minutes = wb.comfort.minutes(wb.now);
+                    let minutes = wb.layout.comfort.minutes(wb.now);
                     let every = comfort.break_every;
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 6.0;
@@ -1292,7 +1292,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     )
                     .response
                     .on_hover_text(t.interface_language);
-                    if let Some(until) = wb.comfort.eye_until {
+                    if let Some(until) = wb.layout.comfort.eye_until {
                         let left = (until - wb.now).max(0.0).ceil() as u32;
                         ui.label(
                             RichText::new(format!("{}  {} · {left}", icons::EYE, t.eye_rest))
@@ -1458,12 +1458,12 @@ fn activity_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
                 r.on_hover_text(name)
             };
             for (view, icon, name) in views {
-                let selected = wb.left == view && wb.config.settings.layout.left_sidebar;
+                let selected = wb.layout.left == view && wb.config.settings.layout.left_sidebar;
                 if activity(ui, icon, name, selected).clicked() {
                     if selected {
                         wb.queue.push(CommandId::ToggleLeftSidebar);
                     } else {
-                        wb.left = view;
+                        wb.layout.left = view;
                         if !wb.config.settings.layout.left_sidebar {
                             wb.queue.push(CommandId::ToggleLeftSidebar);
                         }
@@ -1524,7 +1524,7 @@ fn left_sidebar(
         .min_size(190.0)
         .max_size(side_panel_max(ui, 190.0))
         .frame(island(colors.surface, colors, Margin::symmetric(8, 8)))
-        .show_collapsible(ui, open, |ui| match wb.left {
+        .show_collapsible(ui, open, |ui| match wb.layout.left {
             LeftView::Explorer => explorer(wb, ui, t, colors),
             LeftView::Search => {
                 sidebar_header(ui, t.search, colors, |_| {});
@@ -1846,7 +1846,7 @@ fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
     if r.hovered() {
         painter.rect_filled(rect, 6.0, mix(colors.surface, colors.text, 0.04));
     }
-    let shown = wb.open_editors;
+    let shown = wb.layout.open_editors;
     painter.text(
         rect.left_center() + vec2(10.0, 0.0),
         Align2::CENTER_CENTER,
@@ -1868,7 +1868,7 @@ fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
     );
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, shown, t.open_editors));
     if r.clicked() {
-        wb.open_editors = !shown;
+        wb.layout.open_editors = !shown;
     }
     if !shown {
         ui.add_space(4.0);
@@ -2659,7 +2659,7 @@ fn right_sidebar(
             ui.set_min_width(ui.available_width());
             let changed = tab_strip(
                 ui,
-                &mut wb.right,
+                &mut wb.layout.right,
                 &[
                     (RightView::Outline, icons::OUTLINE, t.outline.to_owned()),
                     (RightView::Ai, icons::SPARKLE, t.ai.to_owned()),
@@ -2670,11 +2670,11 @@ fn right_sidebar(
                 colors,
             );
             // Only the assistant takes the keyboard: the code keeps it.
-            if changed && wb.right != RightView::Ai {
+            if changed && wb.layout.right != RightView::Ai {
                 wb.focus_editor = wb.active.is_some();
             }
             ui.add_space(8.0);
-            match wb.right {
+            match wb.layout.right {
                 RightView::Ai => crate::ai::view(wb, ui, t, colors),
                 RightView::Docs => {
                     ui.label(RichText::new(t.docs_text).color(colors.text_muted));
@@ -2776,7 +2776,7 @@ fn bottom_panel(
                 let problems = format!("{} ({})", t.problems, wb.config.problems.len() + e + w);
                 tab_strip(
                     ui,
-                    &mut wb.bottom,
+                    &mut wb.layout.bottom,
                     &[
                         (BottomView::Terminal, icons::TERMINAL, t.terminal.to_owned()),
                         (BottomView::Problems, icons::WARNING, problems),
@@ -2792,18 +2792,18 @@ fn bottom_panel(
                     if icon_button(ui, icons::CLOSE, hide, 24.0, false, colors).clicked() {
                         wb.queue.push(CommandId::ToggleBottomPanel);
                     }
-                    if wb.bottom == BottomView::Output
+                    if wb.layout.bottom == BottomView::Output
                         && icon_button(ui, icons::CLEAR, t.clear, 24.0, false, colors).clicked()
                     {
                         wb.log.clear();
                     }
-                    if wb.bottom == BottomView::Terminal {
+                    if wb.layout.bottom == BottomView::Terminal {
                         crate::terminal::header(wb, ui, t, colors);
                     }
                 });
             });
             ui.add_space(4.0);
-            match wb.bottom {
+            match wb.layout.bottom {
                 BottomView::Terminal => crate::terminal::show(wb, ui, t, colors),
                 BottomView::Debug => crate::debug::view(wb, ui, t, colors),
                 BottomView::Problems => crate::lsp::problems_view(wb, ui, t, colors),
@@ -4536,14 +4536,14 @@ fn focus_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
 
 /// The suggestion of a break, the break itself, and its end.
 fn comfort(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if let Some(until) = wb.comfort.pause_until {
+    if let Some(until) = wb.layout.comfort.pause_until {
         pause_screen(wb, ctx, t, colors, until);
         return;
     }
-    if !wb.comfort.ask {
+    if !wb.layout.comfort.ask {
         return;
     }
-    let minutes = wb.comfort.minutes(wb.now);
+    let minutes = wb.layout.comfort.minutes(wb.now);
     egui::Area::new(Id::unique("vyron-break"))
         .order(Order::Foreground)
         .anchor(Align2::RIGHT_BOTTOM, vec2(-18.0, -40.0))

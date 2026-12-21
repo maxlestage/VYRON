@@ -234,12 +234,12 @@ pub struct Workbench {
     pub(crate) preview_wanted: Option<PathBuf>,
     /// The list of a folder open under the breadcrumbs.
     pub crumb_menu: Option<crate::crumbs::Menu>,
-    pub(crate) left: LeftView,
-    pub(crate) right: RightView,
+    /// The layout: the side bars, the bottom panel, the focus on the code,
+    /// the breaks.
+    pub layout: crate::domains::layout::Layout,
     /// The AI: the assistant, its changes and suggestions in the editor, the
     /// AI tools, their commands and windows.
     pub ai: crate::domains::ai::Ai,
-    pub(crate) bottom: BottomView,
     pub(crate) palette: Option<PaletteState>,
     /// The last copies made in VYRON, in memory only.
     pub clipboard: crate::clipboard::History,
@@ -309,12 +309,6 @@ pub struct Workbench {
     pub(crate) queue: Vec<CommandId>,
     title: String,
     pub(crate) focus_editor: bool,
-    /// Whether the "Open Editors" part of the explorer is unfolded.
-    pub(crate) open_editors: bool,
-    /// Only the code is shown.
-    pub focus: bool,
-    /// Breaks and rest for the eyes.
-    pub comfort: Comfort,
     /// The time of the frame being drawn, on egui's clock.
     pub(crate) now: f64,
     /// Control+scroll of a trackpad over the editor, gathered until it
@@ -418,8 +412,7 @@ impl Workbench {
             opening: HashSet::new(),
             preview_wanted: None,
             crumb_menu: None,
-            left: LeftView::Explorer,
-            right: RightView::Outline,
+            layout: Default::default(),
             ai: Default::default(),
             snippets: Default::default(),
             extensions,
@@ -438,7 +431,6 @@ impl Workbench {
             studios: Default::default(),
             understand: Default::default(),
             everyday: Default::default(),
-            bottom: BottomView::Output,
             palette: None,
             clipboard: crate::clipboard::History::default(),
             macros: crate::macros::Macros::default(),
@@ -462,9 +454,6 @@ impl Workbench {
             focus_editor: false,
             split: None,
             pane: 0,
-            open_editors: true,
-            focus: false,
-            comfort: Comfort::default(),
             now: 0.0,
             wheel_points: 0.0,
             word_stats_cache: None,
@@ -827,7 +816,7 @@ impl Workbench {
         self.state.remember_folder(&folder);
         self.save_state();
         self.load_settings(Vec::new());
-        self.left = LeftView::Explorer;
+        self.layout.left = LeftView::Explorer;
         self.restore_session(Some(&folder));
     }
 
@@ -1864,6 +1853,7 @@ impl Workbench {
             || self.run_tabs(command)
             || self.run_guard(command)
             || self.run_config(command)
+            || self.run_layout(command)
             || self.run_everyday(command)
         {
             return;
@@ -2280,6 +2270,12 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::ToggleLeftSidebar
+            | CommandId::ToggleRightSidebar
+            | CommandId::ToggleBottomPanel
+            | CommandId::ShowOutline
+            | CommandId::ToggleFocus
+            | CommandId::TakeBreak => {}
             CommandId::ToggleTheme
             | CommandId::ZoomIn
             | CommandId::ZoomOut
@@ -2715,18 +2711,6 @@ impl Workbench {
             CommandId::RevertFile => self.revert_document(),
             CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
-            CommandId::ToggleLeftSidebar => self.change_settings(|s| s.layout.left_sidebar ^= true),
-            CommandId::ToggleRightSidebar => {
-                self.change_settings(|s| s.layout.right_sidebar ^= true)
-            }
-            CommandId::ToggleBottomPanel => self.change_settings(|s| s.layout.bottom_panel ^= true),
-            CommandId::ShowOutline => {
-                self.right = RightView::Outline;
-                if !self.config.settings.layout.right_sidebar {
-                    self.change_settings(|s| s.layout.right_sidebar = true);
-                }
-            }
-            CommandId::ToggleFocus => self.focus = !self.focus,
             CommandId::MarkdownPreview => {
                 let markdown = self
                     .active_document()
@@ -2740,7 +2724,6 @@ impl Workbench {
             }
             CommandId::LivePreview => self.live_preview(),
             CommandId::StopLivePreview => self.live_stop(),
-            CommandId::TakeBreak => self.start_break(),
             CommandId::About => self.about = true,
             CommandId::ShowGuide => {
                 self.guide = match self.guide.take() {
@@ -2766,23 +2749,23 @@ impl Workbench {
     /// Starts a break now.
     pub fn start_break(&mut self) {
         let minutes = f64::from(self.config.settings.comfort.break_length.max(1));
-        self.comfort.pause_until = Some(self.now + minutes * 60.0);
-        self.comfort.ask = false;
-        self.comfort.eye_until = None;
+        self.layout.comfort.pause_until = Some(self.now + minutes * 60.0);
+        self.layout.comfort.ask = false;
+        self.layout.comfort.eye_until = None;
     }
 
     /// Asks again for a break in 10 minutes.
     pub fn snooze_break(&mut self) {
-        self.comfort.ask = false;
-        self.comfort.snooze = self.now + 600.0;
+        self.layout.comfort.ask = false;
+        self.layout.comfort.snooze = self.now + 600.0;
     }
 
     /// Ends the break: a new stretch of work starts.
     pub fn end_break(&mut self) {
-        self.comfort.pause_until = None;
-        self.comfort.since = Some(self.now);
-        self.comfort.eyes = self.now;
-        self.comfort.snooze = 0.0;
+        self.layout.comfort.pause_until = None;
+        self.layout.comfort.since = Some(self.now);
+        self.layout.comfort.eyes = self.now;
+        self.layout.comfort.snooze = 0.0;
         let text = self.strings().break_over.to_owned();
         self.say(Level::Info, text);
     }
@@ -2802,7 +2785,7 @@ impl Workbench {
             (i.time, active)
         });
         self.now = now;
-        let c = &mut self.comfort;
+        let c = &mut self.layout.comfort;
         if c.since.is_none() {
             c.since = Some(now);
             c.eyes = now;

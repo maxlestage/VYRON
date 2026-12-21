@@ -24,7 +24,7 @@ pub use vyron_panels::ai::*;
 impl Workbench {
     /// Opens the assistant, the keyboard in its question.
     pub(crate) fn ask_assistant(&mut self) {
-        self.right = RightView::Ai;
+        self.layout.right = RightView::Ai;
         if !self.config.settings.layout.right_sidebar {
             self.change_settings(|s| s.layout.right_sidebar = true);
         }

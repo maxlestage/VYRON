@@ -29,7 +29,7 @@ pub use vyron_panels::debug::*;
 impl Workbench {
     /// Shows the debugger in the bottom panel.
     pub(crate) fn show_debugger(&mut self) {
-        self.bottom = BottomView::Debug;
+        self.layout.bottom = BottomView::Debug;
         if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }

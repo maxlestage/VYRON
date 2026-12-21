@@ -34,7 +34,7 @@ impl Workbench {
     pub(crate) fn run_explorer(&mut self, command: CommandId) -> bool {
         match command {
             CommandId::ShowExplorer => {
-                self.left = LeftView::Explorer;
+                self.layout.left = LeftView::Explorer;
                 if !self.config.settings.layout.left_sidebar {
                     self.change_settings(|s| s.layout.left_sidebar = true);
                 }

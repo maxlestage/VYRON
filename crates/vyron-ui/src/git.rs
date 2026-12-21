@@ -1433,7 +1433,7 @@ pub fn hunk_card(
 
 /// Opens the Git view.
 pub fn show_view(wb: &mut Workbench) {
-    wb.left = LeftView::Git;
+    wb.layout.left = LeftView::Git;
 }
 
 /// The buttons in the title of the Git view, once a repository is read:

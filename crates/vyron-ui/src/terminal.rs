@@ -35,7 +35,7 @@ impl Workbench {
     /// Shows the terminal and gives it the keyboard; opens one if there is
     /// none.
     pub(crate) fn show_terminal(&mut self) {
-        self.bottom = BottomView::Terminal;
+        self.layout.bottom = BottomView::Terminal;
         if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
@@ -123,7 +123,7 @@ impl Workbench {
             .filter(|&i| i != t.active);
         t.closed = false;
         // The panel shows them, if it is open.
-        self.bottom = BottomView::Terminal;
+        self.layout.bottom = BottomView::Terminal;
     }
 
     /// Opens the whole text of the terminal shown, history included, in a
@@ -163,7 +163,7 @@ impl Workbench {
         self.running.terminal.tabs.push(tab);
         self.running.terminal.active = self.running.terminal.tabs.len() - 1;
         self.running.terminal.closed = false;
-        self.bottom = BottomView::Terminal;
+        self.layout.bottom = BottomView::Terminal;
         if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
@@ -189,7 +189,7 @@ impl Workbench {
             }
         }
         t.closed = false;
-        self.bottom = BottomView::Terminal;
+        self.layout.bottom = BottomView::Terminal;
         if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
@@ -292,7 +292,8 @@ impl Workbench {
     /// `Ctrl+\``: to the terminal, or back to the code when it already
     /// has the keyboard.
     pub(crate) fn terminal_toggle(&mut self) {
-        let shown = self.config.settings.layout.bottom_panel && self.bottom == BottomView::Terminal;
+        let shown =
+            self.config.settings.layout.bottom_panel && self.layout.bottom == BottomView::Terminal;
         if shown && self.running.terminal.focused {
             self.change_settings(|s| s.layout.bottom_panel = false);
             self.focus_editor = self.active.is_some();

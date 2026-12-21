@@ -117,7 +117,7 @@ impl Workbench {
         let path = d.path.clone();
         self.http.note = None;
         self.http.asking = None;
-        self.bottom = BottomView::Http;
+        self.layout.bottom = BottomView::Http;
         if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }

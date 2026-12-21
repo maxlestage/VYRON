@@ -21,7 +21,7 @@ pub use vyron_panels::extensions::*;
 impl Workbench {
     /// Shows the extensions in the left sidebar.
     pub(crate) fn show_extensions(&mut self) {
-        self.left = LeftView::Extensions;
+        self.layout.left = LeftView::Extensions;
         if !self.config.settings.layout.left_sidebar {
             self.change_settings(|s| s.layout.left_sidebar = true);
         }

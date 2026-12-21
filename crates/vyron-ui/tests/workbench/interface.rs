@@ -265,7 +265,7 @@ fn focus_mode_shows_only_the_code() {
     h.get_by_label("Cargo.toml");
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Z);
     h.run();
-    assert!(h.state().focus);
+    assert!(h.state().layout.focus);
     assert!(
         h.query_by_label("Cargo.toml").is_none(),
         "no explorer in focus mode"
@@ -273,7 +273,7 @@ fn focus_mode_shows_only_the_code() {
     h.get_by_role_and_label(Role::MultilineTextInput, "main.rs");
     h.get_by_label("Leave focus mode  (Ctrl+Alt+Z)").click();
     h.run();
-    assert!(!h.state().focus);
+    assert!(!h.state().layout.focus);
     h.get_by_label("Cargo.toml");
 }
 
@@ -282,23 +282,26 @@ fn breaks_are_suggested_then_taken() {
     let mut h = harness(Options::default(), vec![]);
     assert!(h.query_all_by_label("Take a Break").count() >= 2);
     // Fifty minutes of work have gone by.
-    h.state_mut().comfort.since = Some(-50.0 * 60.0);
+    h.state_mut().layout.comfort.since = Some(-50.0 * 60.0);
     h.run();
-    assert!(h.state().comfort.ask);
+    assert!(h.state().layout.comfort.ask);
     h.get_by_label("Time for a break");
     h.get_by_label("In 10 minutes").click();
     h.run();
-    assert!(!h.state().comfort.ask, "asked again later");
-    h.state_mut().comfort.snooze = 0.0;
+    assert!(!h.state().layout.comfort.ask, "asked again later");
+    h.state_mut().layout.comfort.snooze = 0.0;
     h.run();
     h.get_by_label("Take a break").click();
     h.run_steps(4);
-    assert!(h.state().comfort.pause_until.is_some());
+    assert!(h.state().layout.comfort.pause_until.is_some());
     h.get_by_label("Resume").click();
     h.run_steps(2);
-    assert!(h.state().comfort.pause_until.is_none());
+    assert!(h.state().layout.comfort.pause_until.is_none());
     assert_eq!(
-        h.state().comfort.minutes(h.state().comfort.since.unwrap()),
+        h.state()
+            .layout
+            .comfort
+            .minutes(h.state().layout.comfort.since.unwrap()),
         0
     );
     h.get_by_label("The break is over. Welcome back!");
