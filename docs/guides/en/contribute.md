@@ -24,7 +24,7 @@ cargo test --workspace
 cargo deny check
 ```
 
-Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy and the tests (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS. `scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files.
+Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy and the tests (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS. `scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
 
 ## Make a release
 

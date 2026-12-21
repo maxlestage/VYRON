@@ -58,7 +58,7 @@ Una guía corta por tarea.
 
 - `crates/`: VYRON, en Rust (edición 2024), con una interfaz dibujada por egui.
 - `site/`: su sitio web, escrito en [Rythme](https://github.com/maxlestage/Rythme) con [Facile](https://github.com/maxlestage/Facile).
-- `docs/`: estas guías y la [hoja de ruta](docs/feuille-de-route-2.0.md) (en francés).
+- `docs/`: estas guías, la [hoja de ruta](docs/feuille-de-route-3.0.md), la [arquitectura objetivo](docs/architecture-cible.md) y [las cifras del día](docs/chiffres.md) (en francés).
 
 Cada envío se formatea, se revisa y se prueba, y luego se compila para cada sistema; mira [Compilar VYRON y su sitio](docs/guides/es/contribute.md).
 

@@ -1,0 +1,137 @@
+# VYRON — audit crate par crate et architecture cible
+
+Fait le 21/12/2026 sur la branche `logiciel` (commit `5fadb9e`), à la demande du propriétaire, après [l'audit du 20/12](audit-2026-12.md) et pendant le point B-01 de [la feuille de route 3.0](feuille-de-route-3.0.md). L'audit du 20/12 regardait VYRON par axes (architecture, qualité, sécurité, positionnement) ; celui-ci le reprend **crate par crate** : ce que chacune fait, ce qui y va bien, ce qui y gêne, et où elle doit aller. Les chiffres viennent de `scripts/chiffres.sh` ([les chiffres du jour](chiffres.md)) et d'une lecture du code ; les points à faire sont reportés dans la feuille de route 3.0 (B-05 précisé, B-08 à B-11 ajoutés).
+
+## Les chiffres à jour
+
+Une analyse extérieure de VYRON, reçue le 21/12, citait 391 commits, 18 crates et une interface (`vyron-ui`) à 86 600 lignes, 54 % du code. Ce sont les chiffres du 13/12, ceux du tableau « Chiffres clés » de [la feuille de route 2.0](feuille-de-route-2.0.md), vers laquelle renvoyaient encore les trois README. Ce jour-là, ils étaient justes ; depuis, la 2.0 a sorti les outils, les studios, la vue de l'éditeur et les panneaux de `vyron-ui` (point A-20).
+
+| Mesure | 13/12 (2.0) | 20/12 (audit) | 21/12 |
+|---|---|---|---|
+| Commits | 391 | 469 | 509 |
+| Crates | 18 | 30 | 30 |
+| Lignes de Rust | 160 200 de code | 190 593 dans `src/`, 19 820 dans `tests/` | 192 293 de code, 21 937 de tests à part |
+| `vyron-ui` | 86 600 lignes, 54 % | 44 965 lignes | 45 503 lignes, 23 % |
+| Fonctions de test | 631 | 1 152 | 1 215 |
+| Fils lancés à la main | — | 95 | 48 |
+
+Désormais, les README renvoient à la feuille de route 3.0 et à [la page des chiffres](chiffres.md), refaite par `scripts/chiffres.sh` ; les audits et les feuilles de route gardent les chiffres de leur jour et le disent en tête de leur tableau.
+
+## Ce que dit l'ensemble
+
+**L'architecture tient.** Les couches basses (le texte, Git, les bases de données, l'IA, les mises à jour, le terminal, Neovim) ne dépendent de rien d'autre dans VYRON, ou de `vyron-core` seule. Le découpage d'A-20 a fait passer l'interface de 54 % à 23 % du code. Il ne faut pas tout reprendre, mais finir ce qui a été commencé.
+
+**Trois choses gênent encore**, et toutes trois sont des dépendances qui vont dans le mauvais sens ou des crates qui portent ce qui n'est pas à elles :
+
+1. **`vyron-insight` (32 847 lignes, 54 fichiers) sert à tout.** Elle porte le cœur du positionnement (santé, hotspots, Knowledge Map, mémoire du projet), et aussi la logique de la boîte à outils de sécurité (3 990 lignes), des studios de jeu et de modèles (environ 3 700 lignes et 160 Ko de modèles de projets), du laboratoire web, du client HTTP, du correcteur orthographique et de l'aperçu web. Huit crates en dépendent, dont **`vyron-editor-view`**, qui ne s'en sert que pour quatre petites choses (le correcteur, la mémoire, les requêtes `.http`, les couleurs). Résultat : toucher à un outil de sécurité recompile la vue de l'éditeur.
+2. **`vyron-ui` dépend des 27 autres crates** et garde le plan de travail (`Workbench`, 153 champs ; `Workbench::run`, 1 030 lignes), le dessin des menus, des préférences et de la palette (`view.rs`, 7 630 lignes), et les réponses des serveurs de langage (`lsp.rs`, 4 227 lignes). C'est le point B-03.
+3. **Quelques détours de dépendance** : `vyron-panel` (la brique commune des panneaux) tire le client IA ; `vyron-dap` tire tout le client des serveurs de langage pour une seule fonction (`servers::which`, trouver un programme) ; `vyron-database-studio` tire `vyron-git` pour trouver la racine du projet.
+
+**Ce qu'il manque pour que ça ne revienne pas** : une règle écrite des couches, et un test qui la vérifie à chaque envoi (B-08).
+
+## Crate par crate
+
+Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce qui va, ce qui gêne, et la cible. « Couche » renvoie au schéma de la partie suivante.
+
+### Le socle (couche 0)
+
+**`vyron-core`** · commandes, raccourcis, textes traduits, langages des fichiers, chemins, journal · 14 301 lignes, 63 tests.
+- Va bien : aucune dépendance interne ; les traductions sont dans un fichier par langue (A-21).
+- Gêne : `i18n.rs` fait encore 6 287 lignes (la déclaration de chaque texte, à tenir à la main en face des trois fichiers de langue) ; `command.rs` 1 893 (les 385 commandes en un seul `enum`). `regex_lab`, `emmet`, `json` et `tags` sont des outils plus que des fondations, partagés par l'éditeur, les outils et l'interface.
+- Cible : rester le socle. La déclaration des textes vérifiée contre les fichiers de langue (ou générée depuis eux) ; les commandes regroupées par domaine quand B-03 les répartit. Les outils peuvent rester tant qu'ils sont partagés : à revoir après B-05.
+
+**`vyron-editor`** · le moteur de texte : corde équilibrée, sélections, édition, annuler · 7 341 lignes, 83 tests.
+- Va bien : aucune dépendance ; tenu par des tests ; supporte une ligne de 58 millions de caractères depuis A-01.
+- Gêne : `buffer.rs` fait 5 467 lignes, dont un seul `impl Buffer` de 1 746 lignes, et 126 fonctions publiques : déplacements, édition, transformations (casse, tri, colonnes), recherche et annulation y sont mêlés.
+- Cible : `Buffer` garde l'état (texte, sélections, historique) ; le reste est réparti en modules par famille (déplacer, éditer, transformer, rechercher, annuler), chacun sous 1 000 lignes, sans changer l'API publique. C'est le nouveau point **B-09**.
+
+**`vyron-git`** · Git par le programme `git` du système · 3 688 lignes, 32 tests. Va bien : couche basse propre, mode restreint (A-06) appliqué à un seul endroit. Cible : inchangée.
+
+**`vyron-db`** · SQLite, PostgreSQL, MySQL et MariaDB · 3 659 lignes et 437 de tests, 24 tests, plus les vrais serveurs dans la CI. Va bien. Gêne : `lib.rs` fait 2 051 lignes pour trois pilotes. Cible : un module par pilote derrière ce qui leur est commun.
+
+**`vyron-ai`** · la conversation avec un modèle, en flux · 2 286 lignes, 24 tests. Va bien. Gêne : sa propre configuration HTTP. Cible : le client HTTP commun (B-02).
+
+**`vyron-update`** · mises à jour signées · 828 lignes et 622 de tests. Va bien : signature, expiration, clé de secours (A-07). Cible : inchangée, client HTTP commun (B-02).
+
+**`vyron-terminal`** (1 150 lignes), **`vyron-nvim`** (2 639 et 343 de tests), **`vyron-extension-sdk`** (460) : petites, sans dépendance interne, à garder telles quelles. `vyron-terminal` n'a que 10 tests pour un émulateur : les ajouts y passent par un test.
+
+### Les services (couche 1)
+
+**`vyron-settings`** · réglages en couches, thèmes, raccourcis · 2 585 lignes, 27 tests. Va bien : la couche projet ne peut plus toucher aux raccourcis ni aux mises à jour (A-01). Cible : inchangée.
+
+**`vyron-filesystem`** · arbre du projet, lecture et écriture, enregistrement atomique, travailleur de fond · 3 804 lignes, 45 tests. Va bien. Cible : son travailleur passe aux tâches communes (B-01, 3 fils).
+
+**`vyron-highlight`** · la coloration, un petit analyseur par langage · 4 951 lignes, 13 tests. Gêne : `syntax` est une table de 2 565 lignes en code (B-06) ; 13 tests pour 70 langages. Cible : la table en données ; un test par famille de langages.
+
+**`vyron-lsp`** · le protocole des serveurs de langage · 4 209 lignes et 745 de tests. Gêne : `servers::for_language` est une table de 816 lignes (B-06) ; `which` (trouver un programme) y vit alors que `vyron-dap` en a besoin. Cible : la table en données ; `which` dans `vyron-core` (B-10).
+
+**`vyron-dap`** · le protocole des débogueurs · 1 009 lignes et 572 de tests. Gêne : dépend de `vyron-lsp` pour `which` seulement ; 7 fils écrits à la main. Cible : ne dépend plus que de `vyron-core` (B-10) ; ses fils passent aux tâches communes (B-01).
+
+**`vyron-deps`** · dépendances, versions, vulnérabilités · 1 818 lignes, 10 tests. Cible : client HTTP commun (B-02).
+
+**`vyron-extensions`** · le bac à sable WebAssembly, le catalogue · 2 031 lignes et 1 082 de tests. Va bien : c'est l'un des points forts de VYRON (permissions déclarées, index signé). Dépend de `vyron-update` pour vérifier les signatures : la vérification pourrait vivre dans une petite crate commune, mais le gain est faible, à garder ainsi.
+
+**`vyron-agent`** · l'agent, ses outils confinés, la relecture · 4 869 lignes et 527 de tests, 42 tests. Va bien : les garde-fous d'A-04 et A-05 sont testés. Gêne : dépend de `vyron-insight` pour le résumé du projet, Test Radar, la mémoire et le masquage des secrets. Cible : ne dépend que de la future crate « comprendre » (B-05).
+
+**`vyron-insight`** · tout ce que VYRON apprend en lisant un projet · 32 847 lignes, 209 tests, 17 fils écrits à la main. C'est la crate la plus grosse après l'interface et la seule dont le contenu ne suit pas le positionnement. Cible (B-05, précisé) :
+- **`vyron-understand`** (« comprendre ») : `health`, `hotspots`, `knowledge`, `graph`, `memory`, `radar`, `test_radar`, `brief`, `tours`, `journal`, `pipeline`, `build_flow`, `release`, `changelog`, `observatory`, `repo_weight` — ce que les vues de l'étape C utiliseront.
+- **`vyron-security`** : `security`, `secrets`, `secret_history`, `threat`, `websec`, `seclab`, `decoder`, `unicode`, et `toolkit`, qui part dans `vyron-security-toolkit`.
+- **les studios emportent leur logique** : `game` et `game_templates` dans `vyron-game-studio` ; `models`, `ml_data`, `ml_runs` et `model_templates` dans `vyron-model-studio`.
+- **le reste là où il sert** : `spell` et `colors` dans `vyron-editor-view` ; `http` et `runs` dans le client HTTP commun (B-02) ; `live`, `notebook`, `ports`, `logs`, `data`, `env`, `playground`, `assist`, `bug_report` auprès de leurs vues (`vyron-tools`, `vyron-panels`) ou de l'application.
+Une étape par groupe, sans rien changer pour l'utilisateur ; à la fin, `vyron-insight` n'existe plus.
+
+### Les briques d'interface (couche 2)
+
+**`vyron-panel`** · ce que partagent les panneaux : couleurs, icônes, cadre d'un outil, tâches de fond · 1 898 lignes, 13 tests. Va bien : le module `task` de B-01 y vit, avec un faux hôte pour les tests. Gêne : dépend de `vyron-ai` pour `ai_job` (une question au modèle). Cible : `ai_job` passe dans `vyron-panels` ou derrière l'hôte (`Host`), et `vyron-panel` ne dépend plus que du socle (B-05).
+
+**`vyron-editor-view`** · ce que l'éditeur calcule et dessine hors du plan de travail · 12 811 lignes, 85 tests. Gêne : `editor::show` fait 1 753 lignes (B-04) ; dépend de `vyron-insight` pour quatre usages et de dix crates en tout. Cible : `editor::show` découpé (B-04) ; plus de `vyron-insight` (B-10) ; les réponses des serveurs de langage qui sont encore dans `vyron-ui/src/lsp.rs` (4 227 lignes) y descendent avec B-03.
+
+**`vyron-markdown`** (1 611 lignes, 4 tests) et **`vyron-nvim-view`** (1 762 lignes, 4 tests) : bien placées ; peu de tests pour leur taille (B-11).
+
+### Les vues (couche 3)
+
+**`vyron-tools`** · les outils qui lisent un projet, chacun dans sa fenêtre · 20 175 lignes, 29 fichiers, **26 tests** : la plus grosse crate avec le moins de tests par ligne. Va bien : chaque outil est derrière le même `Tool`, ses fils passent par les tâches communes (B-01). Cible : au moins un test par outil sur ce qu'il montre, avec le faux hôte de `vyron-panel` (B-11) ; ne dépend plus que de `vyron-understand`, `vyron-security` et du socle.
+
+**`vyron-panels`** · Git, historique, terminal, débogueur, assistant, agent, extensions · 5 963 lignes, 16 tests, 15 crates en dépendance. Cible : un test par panneau sur ce qu'il garde (B-11) ; les dépendances suivent B-05.
+
+**Les studios** : **`vyron-database-studio`** (2 471 lignes, **2 tests**), **`vyron-game-studio`** (1 396, **2 tests**), **`vyron-model-studio`** (1 624 et 302 de tests), **`vyron-security-toolkit`** (2 100 et 451 de tests). Cible : chacun porte toute sa logique (B-05) et a au moins un test par écran (B-11) ; `vyron-database-studio` ne dépend plus de `vyron-git` (B-10).
+
+### L'assemblage (couche 4)
+
+**`vyron-ui`** · la fenêtre, le plan de travail, les menus, la palette, les préférences · 45 503 lignes et 16 575 de tests, 364 tests, 27 crates en dépendance. Va bien : les tests de l'interface sont rangés par domaine (A-22). Cible : B-03, `Workbench` en domaines (documents, projet, Git, IA, outils, réglages, langage), chacun avec son état et sa table de commandes ; `view.rs` en morceaux (`settings_rows` 645 lignes, `palette_items` 588) ; `lsp.rs` dans `vyron-editor-view`. Mesure : champs de `Workbench`, lignes de `run`, temps de compilation après une modification de `view.rs`.
+
+**`vyron-app`** · le programme · 504 lignes. Cible : inchangée.
+
+## L'architecture cible
+
+Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en dessous ; dans la même couche, seulement si le schéma le dit.
+
+```
+4  assemblage   vyron-app ─▶ vyron-ui (plan de travail par domaines)
+                   │
+3  vues         vyron-tools · vyron-panels · studios (database, game, model, security-toolkit)
+                   │
+2  briques      vyron-panel (sans IA) · vyron-editor-view · vyron-markdown · vyron-nvim-view
+                   │
+1  services     vyron-understand · vyron-security · vyron-agent · vyron-lsp · vyron-dap
+                vyron-extensions · vyron-deps · vyron-filesystem · vyron-settings · vyron-highlight
+                   │
+0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
+                vyron-terminal · vyron-nvim · vyron-extension-sdk · client HTTP commun (B-02)
+```
+
+Trois règles qui vont avec :
+
+1. **Les couches sont vérifiées** (B-08) : un test lit les `Cargo.toml` des crates et refuse toute dépendance vers une couche au-dessus. Les écarts d'aujourd'hui (`vyron-panel` → `vyron-ai`, `vyron-editor-view` → `vyron-insight`, `vyron-dap` → `vyron-lsp`…) sont listés dans le test comme exceptions ; la liste ne peut que raccourcir, et chaque point qui en retire une le note au journal.
+2. **Une seule façon de faire les choses communes** : les tâches de fond (`vyron_panel::task`, B-01), le client HTTP (B-02), l'hôte des panneaux (`Host`) pour parler à la fenêtre.
+3. **Une crate se juge à ce qu'elle sert** : comprendre le code (`vyron-understand`), le garder sûr (`vyron-security`), l'écrire (`vyron-editor`, `vyron-editor-view`, `vyron-lsp`, `vyron-agent`) ; ce qui n'en relève pas va dans un studio ou un outil, qui pourront devenir des extensions un jour sans rien changer au reste.
+
+## Ce que cela ajoute à la feuille de route
+
+- **B-05 précisé** : la répartition de `vyron-insight` ci-dessus, une étape par groupe (studios, boîte à outils, sécurité, comprendre, le reste) ; `vyron-panel` sans `vyron-ai`.
+- **B-08 · Les couches vérifiées** : le test des couches, avec ses exceptions qui ne peuvent que diminuer.
+- **B-09 · Le moteur de texte rangé** : `buffer.rs` (5 467 lignes) en modules par famille, aucun au-dessus de 1 000 lignes, la même API et les mêmes tests.
+- **B-10 · Les détours supprimés** : `which` dans `vyron-core`, `vyron-dap` sans `vyron-lsp`, `vyron-editor-view` sans `vyron-insight`, `vyron-database-studio` sans `vyron-git`.
+- **B-11 · Des tests à la mesure des vues** : au moins un test par outil de `vyron-tools`, par panneau de `vyron-panels` et par écran de studio, sur ce qu'il montre, avec le faux hôte.
+
+L'analyse extérieure proposait aussi de pousser l'intelligence du projet, un agent plus autonome, des extensions stables et un écosystème. C'est déjà l'objet des étapes C (comprendre le code) et D (s'ouvrir), dans cet ordre, une fois l'architecture consolidée.

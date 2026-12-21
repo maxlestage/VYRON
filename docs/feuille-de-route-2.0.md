@@ -18,6 +18,8 @@ Aujourd'hui, ces outils existent mais ne se parlent pas. Seule Project Memory no
 
 ## Chiffres clés
 
+*Chiffres du 13/12/2026, gardés tels quels. Ceux d'aujourd'hui sont dans [chiffres.md](chiffres.md) ; la suite du travail, dans [la feuille de route 3.0](feuille-de-route-3.0.md).*
+
 | Mesure | Valeur |
 |---|---|
 | Commits | 391 |
