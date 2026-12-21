@@ -348,24 +348,12 @@ pub struct Workbench {
     pub port_monitor: crate::port_monitor::PortMonitorState,
     /// Database Studio: the databases of the project.
     pub database: crate::database_studio::DatabaseStudioState,
-    /// Security Scanner: the weaknesses of the project's code.
-    pub security: crate::security_scanner::SecurityScannerState,
-    /// The Decoder.
-    pub decoder: crate::decoder::DecoderState,
-    /// The Web Security Check.
-    pub web_security: crate::web_security::WebSecurityState,
-    /// The Security Lab window.
-    pub security_lab: crate::security_lab::SecurityLabState,
-    /// The Security Toolkit window.
-    pub security_toolkit: crate::security_toolkit::ToolkitState,
+    /// The security tools: their state, their commands, their windows.
+    pub security: crate::domains::security::Security,
     /// The languages the spell checker was last set to.
     pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
     /// The Model Studio window.
     pub model_studio: crate::model_studio::ModelStudioState,
-    /// Secret History: the secrets of the Git history.
-    pub secret_history: crate::secret_history::SecretHistoryState,
-    /// Threat Model: the STRIDE threat model written by the model.
-    pub threat_model: crate::threat_model::ThreatModelState,
     /// Game Studio.
     pub game_studio: crate::game_studio::GameStudioState,
     /// The AI tools: commit message, AI Shell, AI Review, AI Translate.
@@ -609,14 +597,8 @@ impl Workbench {
             port_monitor: Default::default(),
             database: Default::default(),
             security: Default::default(),
-            decoder: Default::default(),
-            web_security: Default::default(),
-            security_lab: Default::default(),
-            security_toolkit: Default::default(),
             spell_langs: Vec::new(),
             model_studio: Default::default(),
-            secret_history: Default::default(),
-            threat_model: Default::default(),
             game_studio: Default::default(),
             ai_tools: Default::default(),
             keys,
@@ -841,8 +823,8 @@ impl Workbench {
             || self.hotspots.reading()
             || self.health.reading()
             || self.project_graph.reading()
-            || self.secret_history.reading()
-            || self.threat_model.reading()
+            || self.security.secret_history.reading()
+            || self.security.threat_model.reading()
             || self.lsp.renaming_file()
             || !self.file_jobs.is_empty()
             || self.workspaces.working()
@@ -1890,15 +1872,9 @@ impl Workbench {
         let mut database = std::mem::take(&mut self.database);
         database.poll(self);
         self.database = database;
-        self.poll_tool(|w| &mut w.security);
-        self.poll_tool(|w| &mut w.decoder);
-        self.poll_tool(|w| &mut w.web_security);
-        self.poll_tool(|w| &mut w.security_lab);
-        self.security_toolkit_poll();
+        self.security_poll();
         self.spell_sync();
         self.model_studio.poll(self.strings());
-        self.poll_tool(|w| &mut w.secret_history);
-        self.poll_tool(|w| &mut w.threat_model);
         let mut game_studio = std::mem::take(&mut self.game_studio);
         game_studio.poll(self);
         self.game_studio = game_studio;
@@ -2066,6 +2042,10 @@ impl Workbench {
         if command.is_security() && !self.settings.layout.security_tools {
             let t = self.strings();
             self.say(Level::Info, t.sl_disabled.to_owned());
+            return;
+        }
+        // The commands of a domain go to it.
+        if self.run_security(command) {
             return;
         }
         let active = self.active;
@@ -2599,20 +2579,15 @@ impl Workbench {
             CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.repo_weight),
             CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
             CommandId::ShowDatabaseStudio => self.show_database_studio(),
-            CommandId::ShowSecurityScanner => self.show_tool(|w| &mut w.security),
-            CommandId::ShowDecoder => self.show_tool(|w| &mut w.decoder),
-            CommandId::ShowWebSecurity => self.show_tool(|w| &mut w.web_security),
-            CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.secret_history),
-            CommandId::ShowThreatModel => self.show_tool(|w| &mut w.threat_model),
             CommandId::ShowGameStudio => self.show_game_studio(),
-            CommandId::ShowSecurityLab => {
-                // The address checked in Web Security, when none was typed.
-                let web = self.web_security.url.trim();
-                if self.security_lab.url.is_empty() && !web.is_empty() {
-                    self.security_lab.url = web.to_owned();
-                }
-                self.show_tool(|w| &mut w.security_lab)
-            }
+            // Run by their domain, before this table.
+            CommandId::ShowSecurityScanner
+            | CommandId::ShowDecoder
+            | CommandId::ShowWebSecurity
+            | CommandId::ShowSecretHistory
+            | CommandId::ShowThreatModel
+            | CommandId::ShowSecurityLab
+            | CommandId::ShowSecurityToolkit => {}
             CommandId::ShowModelStudio => self.show_model_studio(),
             CommandId::ExplainWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Explain),
             CommandId::DocumentWithAi => self.ai_code_action(crate::ai_tools::CodeAction::Document),
@@ -2623,7 +2598,6 @@ impl Workbench {
                 self.ai_code_action(crate::ai_tools::CodeAction::Proofread)
             }
             CommandId::ToggleSpellCheck => self.toggle_spell_check(),
-            CommandId::ShowSecurityToolkit => self.show_security_toolkit(),
             CommandId::WriteCommitMessage => self.ai_commit_message(),
             CommandId::ShowAiShell => self.show_ai_shell(),
             CommandId::ShowAiReview => self.show_ai_review(),

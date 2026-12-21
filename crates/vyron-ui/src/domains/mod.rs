@@ -1,0 +1,6 @@
+//! The domains of the workbench (B-03 of the roadmap 3.0): each keeps the
+//! state of its part of VYRON, runs its commands, takes what its work found
+//! and draws its windows, so that the workbench assembles domains instead
+//! of holding everything itself.
+
+pub mod security;

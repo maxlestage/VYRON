@@ -186,39 +186,6 @@ fn markdown(ui: &mut egui::Ui, text: &str, t: &'static Strings, colors: &Palette
 }
 
 impl Workbench {
-    /// Opens the Security Toolkit.
-    pub(crate) fn show_security_toolkit(&mut self) {
-        self.security_toolkit.show(&self.security_lab.url);
-    }
-
-    /// Takes what the tools of the Security Toolkit found.
-    pub(crate) fn security_toolkit_poll(&mut self) {
-        // Its state is taken out while it works: the window is its host.
-        let mut state = std::mem::take(&mut self.security_toolkit);
-        state.poll(self);
-        self.security_toolkit = state;
-    }
-}
-
-/// The window of the Security Toolkit.
-pub(crate) fn security_toolkit_window(
-    wb: &mut Workbench,
-    ctx: &egui::Context,
-    t: &'static Strings,
-    colors: &Palette,
-) {
-    if !wb.security_toolkit.open {
-        return;
-    }
-    let mut state = std::mem::take(&mut wb.security_toolkit);
-    let closed = crate::security_toolkit::window(&mut state, wb, ctx, t, colors);
-    wb.security_toolkit = state;
-    if closed {
-        wb.focus_editor = true;
-    }
-}
-
-impl Workbench {
     /// Opens a new document with a text.
     pub(crate) fn open_scratch(&mut self, text: &str, language: Language) {
         self.new_document();

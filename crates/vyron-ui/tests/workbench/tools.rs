@@ -2470,14 +2470,15 @@ fn security_scanner_finds_explains_and_fixes_weaknesses() {
     h.state_mut().run(CommandId::ShowSecurityScanner);
     let start = std::time::Instant::now();
     h.run_steps(2);
-    while h.state().security.data.is_none() && start.elapsed() < std::time::Duration::from_secs(20)
+    while h.state().security.scanner.data.is_none()
+        && start.elapsed() < std::time::Duration::from_secs(20)
     {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run();
     {
-        let data = h.state().security.data.as_ref().unwrap();
+        let data = h.state().security.scanner.data.as_ref().unwrap();
         let ids: Vec<&str> = data.findings.iter().map(|f| f.rule.id).collect();
         assert_eq!(
             ids,
@@ -2496,17 +2497,23 @@ fn security_scanner_finds_explains_and_fixes_weaknesses() {
     // Only the misconfigurations.
     h.get_by_label("A05 Security Misconfiguration · 1").click();
     h.run();
-    assert_eq!(h.state().security.shown(h.state().strings()).len(), 1);
+    assert_eq!(
+        h.state().security.scanner.shown(h.state().strings()).len(),
+        1
+    );
     h.get_by_label("A05 Security Misconfiguration · 1").click();
     h.run();
     // Tests left out.
     h.get_by_label("Hide tests and examples").click();
     h.run();
-    assert_eq!(h.state().security.shown(h.state().strings()).len(), 4);
+    assert_eq!(
+        h.state().security.scanner.shown(h.state().strings()).len(),
+        4
+    );
     // A finding picked: why and how.
     h.get_by_label("SQL built from strings").click();
     h.run();
-    assert_eq!(h.state().security.selected, Some(0));
+    assert_eq!(h.state().security.scanner.selected, Some(0));
     h.get_by_label("CWE-89");
     h.get_by_label("OWASP A03 Injection");
     h.get_by_label_contains("Pass values as parameters");
@@ -2523,7 +2530,7 @@ fn security_scanner_finds_explains_and_fixes_weaknesses() {
     {
         let text = std::fs::read_to_string(dir.join("app.py")).unwrap();
         let lines: Vec<String> = text.lines().skip(2).take(2).map(str::to_owned).collect();
-        h.state_mut().security.ai = Some(vyron_ui::security_scanner::AiTask {
+        h.state_mut().security.scanner.ai = Some(vyron_ui::security_scanner::AiTask {
             finding: 0,
             fix: true,
             excerpt: vyron_ui::security_scanner::Excerpt {
@@ -2542,19 +2549,21 @@ fn security_scanner_finds_explains_and_fixes_weaknesses() {
     assert!(text.contains("name = ?\", (name,)"), "{text}");
     assert!(text.ends_with("+ host)\n"));
     let start = std::time::Instant::now();
-    while h.state().security.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+    while h.state().security.scanner.reading()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run();
-    let data = h.state().security.data.as_ref().unwrap();
+    let data = h.state().security.scanner.data.as_ref().unwrap();
     assert!(data.findings.iter().all(|f| f.rule.id != "sql_injection"));
     // The place opens in the editor.
     h.get_by_label("Command run through a shell").click();
     h.run();
     h.get_by_label("app.py:8:5").click();
     h.run();
-    assert!(!h.state().security.open);
+    assert!(!h.state().security.scanner.open);
     let doc = h.state().active_document().expect("app.py opened");
     assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 7);
 }
@@ -2564,19 +2573,19 @@ fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
     let mut h = harness(Options::default(), Vec::new());
     h.state_mut().run(CommandId::ShowDecoder);
     h.run();
-    assert!(h.state().decoder.open);
+    assert!(h.state().security.decoder.open);
     h.get_by_label("Decoder");
     // A token without a signature, expired, sent in a URL.
     // {"alg":"none","typ":"JWT"} and {"sub":"nora","exp":1000000000}.
     let token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJub3JhIiwiZXhwIjoxMDAwMDAwMDAwfQ.";
-    h.state_mut().decoder.input = format!("Bearer {token}");
+    h.state_mut().security.decoder.input = format!("Bearer {token}");
     h.run();
     h.get_by_label("JSON Web Token");
     h.get_by_label_contains("No signature (alg none)");
     h.get_by_label("Expired since 2001-09-09 01:46 (UTC).");
     h.get_by_label_contains("\u{a0}\u{a0}\"sub\": \"nora\"");
     // Encoded, then read back layer by layer.
-    h.state_mut().decoder.input = "hello".into();
+    h.state_mut().security.decoder.input = "hello".into();
     h.run();
     h.get_by_label("No encoding recognised: the text reads as it is.");
     h.get_by_label("Base64").click();
@@ -2585,7 +2594,7 @@ fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
     h.get_by_label("aGVsbG8=");
     h.get_by_label("Use as input").click();
     h.run();
-    assert_eq!(h.state().decoder.input, "aGVsbG8=");
+    assert_eq!(h.state().security.decoder.input, "aGVsbG8=");
     h.get_by_label("1. Base64");
     h.get_by_label("1 layers taken off");
     // The hashes of the input.
@@ -2593,24 +2602,24 @@ fn decoder_takes_off_layers_and_reads_tokens_and_hashes() {
     // A hash, and a date.
     h.get_by_label("Clear").click();
     h.run();
-    assert!(h.state().decoder.input.is_empty());
-    h.state_mut().decoder.input = "5f4dcc3b5aa765d61d8327deb882cf99".into();
+    assert!(h.state().security.decoder.input.is_empty());
+    h.state_mut().security.decoder.input = "5f4dcc3b5aa765d61d8327deb882cf99".into();
     h.run();
     h.get_by_label("Looks like a hash:");
     h.get_by_label("NTLM");
     h.get_by_label("too fast for passwords: use Argon2id or bcrypt");
-    h.state_mut().decoder.input = "1700000000".into();
+    h.state_mut().security.decoder.input = "1700000000".into();
     h.run();
     h.get_by_label("This number is a date: 2023-11-14 22:13:20 (UTC)");
     // What the model says about it.
-    h.state_mut().decoder.ai = Some(vyron_ui::ai_job::AiJob::answered(
+    h.state_mut().security.decoder.ai = Some(vyron_ui::ai_job::AiJob::answered(
         "A Unix time, **not sensitive**.",
     ));
     h.run();
     h.get_by_label_contains("not sensitive");
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().decoder.open);
+    assert!(!h.state().security.decoder.open);
 }
 
 #[test]
@@ -2633,13 +2642,13 @@ fn web_security_check_reads_a_site_and_writes_its_fix() {
     h.state_mut().run(CommandId::ShowWebSecurity);
     h.run();
     h.get_by_label("Web Security Check");
-    h.state_mut().web_security.url = format!("http://127.0.0.1:{port}/");
+    h.state_mut().security.web.url = format!("http://127.0.0.1:{port}/");
     h.run();
     h.get_by_label(&format!("{}  Check", vyron_ui::icons::SHIELD))
         .click();
     let start = std::time::Instant::now();
     h.run_steps(2);
-    while h.state().web_security.data.is_none()
+    while h.state().security.web.data.is_none()
         && start.elapsed() < std::time::Duration::from_secs(20)
     {
         h.run_steps(1);
@@ -2649,7 +2658,8 @@ fn web_security_check_reads_a_site_and_writes_its_fix() {
     {
         let report = h
             .state()
-            .web_security
+            .security
+            .web
             .data
             .as_ref()
             .unwrap()
@@ -2668,13 +2678,13 @@ fn web_security_check_reads_a_site_and_writes_its_fix() {
     h.get_by_label_contains("X-Frame-Options \"SAMEORIGIN\"\n");
     h.get_by_label_contains("-Server");
     // What the model says.
-    h.state_mut().web_security.ai =
+    h.state_mut().security.web.ai =
         Some(vyron_ui::ai_job::AiJob::answered("Start with the **CSP**."));
     h.run();
     h.get_by_label_contains("Start with the");
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().web_security.open);
+    assert!(!h.state().security.web.open);
 }
 
 #[test]
@@ -2822,7 +2832,7 @@ fn secret_history_finds_the_keys_deleted_from_the_code() {
     h.get_by_label_contains("Copied to the clipboard");
     h.key_press(Key::Escape);
     h.run_steps(2);
-    assert!(!h.state().secret_history.open);
+    assert!(!h.state().security.secret_history.open);
 }
 
 #[test]
@@ -2844,14 +2854,14 @@ fn threat_model_sorts_the_threats_into_stride_and_saves_them() {
         "{}  Build the threat model",
         vyron_ui::icons::SPARKLE
     ));
-    h.state_mut().threat_model.ai = Some(vyron_ui::ai_job::AiJob::answered(
+    h.state_mut().security.threat_model.ai = Some(vyron_ui::ai_job::AiJob::answered(
         "The API is the only door.\n\
          - [S] [high] Login — passwords can be tried without limit — limit the attempts per account and per address (src/server.js:1)\n\
          - [I] [medium] Errors — stack traces reach the client — answer with a generic message\n\
          - [D] [low] API — large bodies fill the memory — cap the body size\n",
     ));
     h.run_steps(3);
-    assert_eq!(h.state().threat_model.threats.len(), 3);
+    assert_eq!(h.state().security.threat_model.threats.len(), 3);
     h.get_by_label("Spoofing");
     h.get_by_label("passwords can be tried without limit");
     h.get_by_label("limit the attempts per account and per address");
@@ -2871,7 +2881,7 @@ fn threat_model_sorts_the_threats_into_stride_and_saves_them() {
     let saved = std::fs::read_to_string(dir.join("THREAT_MODEL.md")).unwrap();
     assert!(saved.contains("| S | Spoofing | 1 | 0 | 0 |"));
     assert!(saved.contains("Defence: cap the body size"));
-    assert!(!h.state().threat_model.open);
+    assert!(!h.state().security.threat_model.open);
     let doc = h.state().active_document().expect("the model opened");
     assert!(doc.path.as_ref().unwrap().ends_with("THREAT_MODEL.md"));
 }
@@ -2897,27 +2907,27 @@ fn security_lab_audits_a_site_of_ones_own() {
     h.run();
     h.get_by_label("Security Lab");
     // A site elsewhere waits for the user to say it is theirs.
-    h.state_mut().security_lab.url = "https://shop.example".into();
+    h.state_mut().security.lab.url = "https://shop.example".into();
     h.run();
     h.get_by_label_contains("This site is mine");
-    assert!(!h.state().security_lab.may_start());
-    h.state_mut().security_lab.allowed = true;
-    assert!(h.state().security_lab.may_start());
-    h.state_mut().security_lab.allowed = false;
+    assert!(!h.state().security.lab.may_start());
+    h.state_mut().security.lab.allowed = true;
+    assert!(h.state().security.lab.may_start());
+    h.state_mut().security.lab.allowed = false;
     // One's own, on this computer.
-    h.state_mut().security_lab.url = format!("{base}/");
+    h.state_mut().security.lab.url = format!("{base}/");
     h.run();
-    assert!(h.state().security_lab.may_start());
+    assert!(h.state().security.lab.may_start());
     h.get_by_label(&format!("{}  Start", vyron_ui::icons::SHIELD))
         .click();
     let start = std::time::Instant::now();
     h.run_steps(2);
-    while h.state().security_lab.running() && start.elapsed() < std::time::Duration::from_secs(30) {
+    while h.state().security.lab.running() && start.elapsed() < std::time::Duration::from_secs(30) {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run_steps(2);
-    let lab = &h.state().security_lab;
+    let lab = &h.state().security.lab;
     assert!(lab.exchanges.iter().all(|e| e.method == "GET"));
     assert!(
         lab.exchanges.iter().all(|e| !e.url.contains("logout")),
@@ -2946,7 +2956,7 @@ fn security_lab_audits_a_site_of_ones_own() {
     // Tokens that follow each other are guessed.
     h.get_by_label("Tokens").click();
     h.run_steps(2);
-    h.state_mut().security_lab.tokens_text = (1..=20)
+    h.state_mut().security.lab.tokens_text = (1..=20)
         .map(|n| format!("sess{n:04}"))
         .collect::<Vec<_>>()
         .join("\n");
@@ -2958,7 +2968,7 @@ fn security_lab_audits_a_site_of_ones_own() {
     h.get_by_label(&format!("{}  Report", vyron_ui::icons::SAVE))
         .click();
     h.run_steps(2);
-    assert!(!h.state().security_lab.open);
+    assert!(!h.state().security.lab.open);
     let text = h.state().active_document().unwrap().buffer.text();
     assert!(text.starts_with("# Security report"), "{text}");
     assert!(text.contains("Public .env file") && text.contains("CWE-538"));
@@ -2967,7 +2977,7 @@ fn security_lab_audits_a_site_of_ones_own() {
         .change_settings(|s| s.layout.security_tools = false);
     h.state_mut().run(CommandId::ShowSecurityLab);
     h.run_steps(2);
-    assert!(!h.state().security_lab.open);
+    assert!(!h.state().security.lab.open);
 }
 
 #[test]
@@ -3166,30 +3176,30 @@ fn security_toolkit_scans_measures_and_recognises() {
     h.run();
     h.get_by_label("Security Toolkit");
     // A machine elsewhere waits for the user to say it is theirs.
-    h.state_mut().security_toolkit.target = "server.example.com".into();
+    h.state_mut().security.toolkit.target = "server.example.com".into();
     h.run();
     h.get_by_label_contains("This site is mine");
-    assert!(!h.state().security_toolkit.may_scan());
-    h.state_mut().security_toolkit.allowed = true;
-    assert!(h.state().security_toolkit.may_scan());
-    h.state_mut().security_toolkit.allowed = false;
+    assert!(!h.state().security.toolkit.may_scan());
+    h.state_mut().security.toolkit.allowed = true;
+    assert!(h.state().security.toolkit.may_scan());
+    h.state_mut().security.toolkit.allowed = false;
     // This computer: no question asked.
-    h.state_mut().security_toolkit.target = "127.0.0.1".into();
-    h.state_mut().security_toolkit.ports = format!("{port},1");
+    h.state_mut().security.toolkit.target = "127.0.0.1".into();
+    h.state_mut().security.toolkit.ports = format!("{port},1");
     h.run();
-    assert!(h.state().security_toolkit.may_scan());
+    assert!(h.state().security.toolkit.may_scan());
     h.get_by_label(&format!("{}  Scan", vyron_ui::icons::SHIELD))
         .click();
     let start = std::time::Instant::now();
     h.run_steps(2);
-    while h.state().security_toolkit.scanning()
+    while h.state().security.toolkit.scanning()
         && start.elapsed() < std::time::Duration::from_secs(20)
     {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run_steps(2);
-    let open = &h.state().security_toolkit.open_ports;
+    let open = &h.state().security.toolkit.open_ports;
     assert_eq!(open.len(), 1, "{open:?}");
     assert_eq!(open[0].port, port);
     h.get_by_label("220 demo-ftpd ready");
@@ -3198,13 +3208,13 @@ fn security_toolkit_scans_measures_and_recognises() {
     // A password measured, never kept.
     h.get_by_label("Passwords").click();
     h.run();
-    h.state_mut().security_toolkit.password = "Soleil2024".into();
+    h.state_mut().security.toolkit.password = "Soleil2024".into();
     h.run();
     h.get_by_label("Very weak");
     h.get_by_label_contains("Contains a year");
     h.get_by_label("Password").click();
     h.run();
-    let made = h.state().security_toolkit.generated.clone();
+    let made = h.state().security.toolkit.generated.clone();
     assert_eq!(made.chars().count(), 20);
     h.get_by_label("Measure").click();
     h.run();
@@ -3213,13 +3223,13 @@ fn security_toolkit_scans_measures_and_recognises() {
     // Hashes recognised, checksums compared.
     h.get_by_label("Hashes").click();
     h.run();
-    h.state_mut().security_toolkit.hash = "5f4dcc3b5aa765d61d8327deb882cf99".into();
+    h.state_mut().security.toolkit.hash = "5f4dcc3b5aa765d61d8327deb882cf99".into();
     h.run();
     h.get_by_label("MD5");
     h.get_by_label_contains("never for passwords");
-    h.state_mut().security_toolkit.sums =
+    h.state_mut().security.toolkit.sums =
         Some((String::new(), vyron_insight::toolkit::hashes::sums(b"abc")));
-    h.state_mut().security_toolkit.expected =
+    h.state_mut().security.toolkit.expected =
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into();
     h.run();
     h.get_by_label_contains("Matches (SHA-256)");
@@ -3227,10 +3237,10 @@ fn security_toolkit_scans_measures_and_recognises() {
     // The tools can be turned off.
     h.state_mut()
         .change_settings(|s| s.layout.security_tools = false);
-    h.state_mut().security_toolkit.open = false;
+    h.state_mut().security.toolkit.open = false;
     h.state_mut().run(CommandId::ShowSecurityToolkit);
     h.run_steps(2);
-    assert!(!h.state().security_toolkit.open);
+    assert!(!h.state().security.toolkit.open);
 }
 
 #[test]
@@ -3252,7 +3262,7 @@ fn security_toolkit_reads_mail_headers_and_keys() {
             .into(),
     ));
     h.run();
-    let headers = h.state().security_toolkit.headers.clone().expect("read");
+    let headers = h.state().security.toolkit.headers.clone().expect("read");
     assert_eq!(headers.from, "alert@bank-secure.example");
     assert_eq!(headers.hops.len(), 1);
     h.get_by_label("The route of the message");
@@ -3262,7 +3272,7 @@ fn security_toolkit_reads_mail_headers_and_keys() {
     h.get_by_label("DMARC: fail");
     h.get_by_label("+10 s");
     let report =
-        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+        vyron_ui::security_toolkit::report(&h.state().security.toolkit, &vyron_core::i18n::EN);
     assert!(report.contains("pay@other.example"), "{report}");
 
     // A key without a passphrase: flagged, and forgotten on closing.
@@ -3275,17 +3285,17 @@ fn security_toolkit_reads_mail_headers_and_keys() {
         "-----BEGIN {label}-----\n{body}\n-----END {label}-----\n"
     )));
     h.run();
-    assert_eq!(h.state().security_toolkit.key_items.len(), 1);
+    assert_eq!(h.state().security.toolkit.key_items.len(), 1);
     h.get_by_label("A private key without a passphrase");
     let report =
-        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+        vyron_ui::security_toolkit::report(&h.state().security.toolkit, &vyron_core::i18n::EN);
     assert!(!report.contains(body), "the key itself is never sent");
     h.state_mut().run(CommandId::ShowSecurityToolkit);
     h.run();
     h.get_by_label("Close").click();
     h.run();
-    assert!(h.state().security_toolkit.keys.is_empty());
-    assert!(h.state().security_toolkit.key_items.is_empty());
+    assert!(h.state().security.toolkit.keys.is_empty());
+    assert!(h.state().security.toolkit.key_items.is_empty());
 }
 
 #[test]
@@ -3310,7 +3320,8 @@ fn security_toolkit_finds_attack_traces_in_logs() {
     h.run();
     let (_, report) = h
         .state()
-        .security_toolkit
+        .security
+        .toolkit
         .traces_report
         .clone()
         .expect("read");
@@ -3325,14 +3336,14 @@ fn security_toolkit_finds_attack_traces_in_logs() {
     let rules = vyron_insight::toolkit::traces::block_rules(&report);
     assert!(rules.contains("deny from 203.0.113.50"), "{rules}");
     let text =
-        vyron_ui::security_toolkit::report(&h.state().security_toolkit, &vyron_core::i18n::EN);
+        vyron_ui::security_toolkit::report(&h.state().security.toolkit, &vyron_core::i18n::EN);
     assert!(text.contains("198.51.100.9"), "{text}");
     // The rules, in the editor, to read before running them.
     h.get_by_label("Open in the editor").scroll_to_me();
     h.run();
     h.get_by_label("Open in the editor").click();
     h.run();
-    assert!(!h.state().security_toolkit.open);
+    assert!(!h.state().security.toolkit.open);
 }
 
 #[test]

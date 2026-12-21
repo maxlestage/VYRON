@@ -263,14 +263,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::tool_host::tool_window(wb, |w| &mut w.hex, &ctx, t, &colors);
     crate::tool_host::tool_window(wb, |w| &mut w.port_monitor, &ctx, t, &colors);
     crate::tool_host::database_studio_window(wb, &ctx, t, &colors);
-    crate::tool_host::tool_window(wb, |w| &mut w.security, &ctx, t, &colors);
-    crate::tool_host::tool_window(wb, |w| &mut w.decoder, &ctx, t, &colors);
-    crate::tool_host::tool_window(wb, |w| &mut w.web_security, &ctx, t, &colors);
-    crate::tool_host::tool_window(wb, |w| &mut w.security_lab, &ctx, t, &colors);
-    crate::tool_host::security_toolkit_window(wb, &ctx, t, &colors);
+    crate::domains::security::windows(wb, &ctx, t, &colors);
     crate::tool_host::model_studio_window(wb, &ctx, t, &colors);
-    crate::tool_host::tool_window(wb, |w| &mut w.secret_history, &ctx, t, &colors);
-    crate::tool_host::tool_window(wb, |w| &mut w.threat_model, &ctx, t, &colors);
     crate::tool_host::game_studio_window(wb, &ctx, t, &colors);
     crate::ai_tools::windows(wb, &ctx, t, &colors);
     crate::git::confirm_discard(wb, &ctx, t, &colors);

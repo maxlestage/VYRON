@@ -32,6 +32,7 @@ pub use vyron_tools::decoder;
 pub(crate) mod disk;
 pub use vyron_editor_view::document;
 pub use vyron_editor_view::editor;
+pub mod domains;
 mod editor_zoom;
 mod emmet;
 mod enclose;
