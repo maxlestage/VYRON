@@ -143,6 +143,15 @@ impl<T, P> Task<T, P> {
     }
 }
 
+impl<T, P> std::fmt::Debug for Task<T, P> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Task")
+            .field("ended", &self.ended)
+            .field("stopping", &self.stopping())
+            .finish()
+    }
+}
+
 impl<T, P> Drop for Task<T, P> {
     /// A task the window forgets is told to stop.
     fn drop(&mut self) {

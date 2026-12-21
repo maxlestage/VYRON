@@ -13,13 +13,12 @@ use egui::{
     TextEdit, Ui, vec2,
 };
 use std::ops::Range;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use vyron_ai::{Event, Message, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 pub(crate) use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
+use vyron_panel::task::{Ended, Task};
 
 /// Where the change is.
 #[derive(Debug)]
@@ -28,8 +27,10 @@ enum Phase {
     Asking,
     /// The model writes.
     Writing {
-        events: mpsc::Receiver<Event>,
-        cancel: Arc<AtomicBool>,
+        /// The work writing the change; forgetting it stops it.
+        work: Task<(), Event>,
+        /// What to say if the work stops before the end of the change.
+        lost: String,
         thinking: bool,
     },
     /// The change is there, to accept or reject.
@@ -60,14 +61,6 @@ pub(crate) struct AiEdit {
     phase: Phase,
     /// The diff, for the length of the answer it was made of.
     diff: Option<(usize, Vec<Row>)>,
-}
-
-impl Drop for AiEdit {
-    fn drop(&mut self) {
-        if let Phase::Writing { cancel, .. } = &self.phase {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }
 }
 
 /// The code of an answer: that of its first fenced block, even unfinished,
@@ -285,44 +278,31 @@ impl Workbench {
         crate::ai::fit(&mut messages, provider.entry.prompt_limit);
         edit.answer.clear();
         edit.diff = None;
-        let (sender, events) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let repaint = self.repaint.clone();
         let no_model = t.ai_no_model;
         let provider_name = crate::ai::provider_name(provider.entry, t);
+        let lost = fill(t.task_lost, &[&provider_name]);
         let mut provider = provider;
-        let spawned = std::thread::Builder::new()
-            .name("vyron-assistant-edit".into())
-            .spawn(move || {
-                let send = |event: Event| {
-                    let _ = sender.send(event);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                };
-                if provider.model.is_empty() {
-                    let first = vyron_ai::models(&provider)
-                        .ok()
-                        .and_then(|list| list.into_iter().next())
-                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                    match first {
-                        Some(m) => provider.model = m.id,
-                        None => {
-                            send(Event::Error(fill(no_model, &[&provider_name])));
-                            return;
-                        }
+        let work = Task::spawn("vyron-assistant-edit", &self.repaint, move |w| {
+            let send = |event: Event| w.send(event);
+            if provider.model.is_empty() {
+                let first = vyron_ai::models(&provider)
+                    .ok()
+                    .and_then(|list| list.into_iter().next())
+                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                match first {
+                    Some(m) => provider.model = m.id,
+                    None => {
+                        send(Event::Error(fill(no_model, &[&provider_name])));
+                        return;
                     }
                 }
-                vyron_ai::stream(&provider, &messages, &stop, send);
-            });
-        edit.phase = match spawned {
-            Ok(_) => Phase::Writing {
-                events,
-                cancel,
-                thinking: false,
-            },
-            Err(e) => Phase::Failed(e.to_string(), false),
+            }
+            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+        });
+        edit.phase = Phase::Writing {
+            work,
+            lost,
+            thinking: false,
         };
     }
 
@@ -332,28 +312,36 @@ impl Workbench {
             return;
         };
         let Phase::Writing {
-            events, thinking, ..
+            work,
+            lost,
+            thinking,
         } = &mut edit.phase
         else {
             return;
         };
+        let mut events = work.items();
+        let ended = work.poll();
+        if ended.is_some() {
+            // What it sent just before it ended.
+            events.extend(work.items());
+        }
         let mut end = None;
-        loop {
-            match events.try_recv() {
-                Ok(Event::Text(piece)) => edit.answer.push_str(&piece),
-                Ok(Event::Thinking(_)) => *thinking = true,
-                Ok(Event::Usage(..)) => {}
-                Ok(Event::Done) | Err(mpsc::TryRecvError::Disconnected) => {
-                    end = Some(Phase::Ready);
-                    break;
-                }
-                Ok(Event::Error(e)) => {
-                    end = Some(Phase::Failed(e, false));
-                    break;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
+        for event in events {
+            match event {
+                Event::Text(piece) => edit.answer.push_str(&piece),
+                Event::Thinking(_) => *thinking = true,
+                Event::Usage(..) => {}
+                Event::Done => end = end.or(Some(Phase::Ready)),
+                Event::Error(e) => end = end.or(Some(Phase::Failed(e, false))),
             }
         }
+        // A change whose work stopped before its end is not offered: a
+        // part of it would break the code.
+        let end = match ended {
+            Some(Ended::Lost) => end.or(Some(Phase::Failed(lost.clone(), false))),
+            Some(Ended::Done(())) => end.or(Some(Phase::Ready)),
+            None => end,
+        };
         if let Some(phase) = end {
             edit.phase = phase;
         }
@@ -582,9 +570,9 @@ pub(crate) fn bar(
         });
     if asked.stop
         && let Some(edit) = wb.ai_edit.as_mut()
-        && let Phase::Writing { cancel, .. } = &edit.phase
+        && let Phase::Writing { work, .. } = &edit.phase
     {
-        cancel.store(true, Ordering::Relaxed);
+        work.stop();
         edit.phase = Phase::Ready;
     }
     if asked.add_key {
@@ -680,5 +668,38 @@ mod tests {
         let edit = wb.ai_edit.as_ref().unwrap();
         assert!(edit.instruction.is_empty());
         assert!(matches!(edit.phase, Phase::Asking));
+    }
+
+    #[test]
+    fn a_change_whose_work_stops_unexpectedly_is_not_offered() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.new_document();
+        wb.docs[0].buffer.insert("fn main() {}\n");
+        wb.edit_with_assistant();
+        let edit = wb.ai_edit.as_mut().unwrap();
+        edit.phase = Phase::Writing {
+            work: Task::spawn("vyron-test-lost-edit", &Default::default(), |w| {
+                w.send(Event::Text("```rust\nfn main() {\n    let".into()));
+                panic!("a bug while writing")
+            }),
+            lost: "« Nora » stopped".into(),
+            thinking: false,
+        };
+        let start = std::time::Instant::now();
+        while matches!(wb.ai_edit.as_ref().unwrap().phase, Phase::Writing { .. }) {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still writing"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.ai_edit_poll();
+        }
+        let edit = wb.ai_edit.as_ref().unwrap();
+        // Half a function is not offered to put in the code.
+        assert!(
+            matches!(&edit.phase, Phase::Failed(why, false) if why == "« Nora » stopped"),
+            "{:?}",
+            edit.phase
+        );
     }
 }

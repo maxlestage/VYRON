@@ -8,12 +8,11 @@
 
 use crate::workbench::Workbench;
 use egui::{Event, Key, Modifiers, Ui};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use std::time::Duration;
 use vyron_ai::{Event as AiEvent, Level as Thinking, Message, Role};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_panel::task::{Ended, Task};
 
 /// How long after the last key the model is asked, in seconds.
 pub(crate) const PAUSE: f64 = 0.6;
@@ -40,8 +39,10 @@ enum State {
     Waiting { since: f64 },
     /// The model writes.
     Asking {
-        events: mpsc::Receiver<AiEvent>,
-        cancel: Arc<AtomicBool>,
+        /// The work writing it; forgetting it stops it.
+        work: Task<(), AiEvent>,
+        /// What to say if the work stops before its end.
+        lost: String,
         text: String,
     },
     /// What it proposes, shown after the caret.
@@ -67,14 +68,6 @@ pub(crate) struct Inline {
     before: String,
     after: String,
     state: State,
-}
-
-impl Drop for Inline {
-    fn drop(&mut self) {
-        if let State::Asking { cancel, .. } = &self.state {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    }
 }
 
 impl Inline {
@@ -244,45 +237,32 @@ impl Workbench {
             Message::new(Role::System, SYSTEM),
             Message::new(Role::User, question),
         ];
-        let (sender, events) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let repaint = self.repaint.clone();
         let no_model = t.ai_no_model;
         let provider_name = crate::ai::provider_name(provider.entry, t);
-        let spawned = std::thread::Builder::new()
-            .name("vyron-suggestion".into())
-            .spawn(move || {
-                let send = |event: AiEvent| {
-                    let _ = sender.send(event);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
+        let lost = fill(t.task_lost, &[&provider_name]);
+        let work = Task::spawn("vyron-suggestion", &self.repaint, move |w| {
+            let send = |event: AiEvent| w.send(event);
+            if provider.model.is_empty() {
+                let first = vyron_ai::models(&provider)
+                    .ok()
+                    .and_then(|list| list.into_iter().next())
+                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                match first {
+                    Some(m) => provider.model = m.id,
+                    None => {
+                        send(AiEvent::Error(fill(no_model, &[&provider_name])));
+                        return;
                     }
-                };
-                if provider.model.is_empty() {
-                    let first = vyron_ai::models(&provider)
-                        .ok()
-                        .and_then(|list| list.into_iter().next())
-                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                    match first {
-                        Some(m) => provider.model = m.id,
-                        None => {
-                            send(AiEvent::Error(fill(no_model, &[&provider_name])));
-                            return;
-                        }
-                    }
-                }
-                vyron_ai::stream(&provider, &messages, &stop, send);
-            });
-        match (spawned, self.inline.as_mut()) {
-            (Ok(_), Some(s)) => {
-                s.state = State::Asking {
-                    events,
-                    cancel,
-                    text: String::new(),
                 }
             }
-            _ => self.inline = None,
+            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+        });
+        if let Some(s) = self.inline.as_mut() {
+            s.state = State::Asking {
+                work,
+                lost,
+                text: String::new(),
+            }
         }
     }
 
@@ -291,34 +271,35 @@ impl Workbench {
         let Some(s) = self.inline.as_mut() else {
             return;
         };
-        let State::Asking {
-            events,
-            cancel,
-            text,
-        } = &mut s.state
-        else {
+        let State::Asking { work, lost, text } = &mut s.state else {
             return;
         };
+        let mut events = work.items();
+        let ended = work.poll();
+        if ended.is_some() {
+            // What it sent just before it ended.
+            events.extend(work.items());
+        }
         let mut end = false;
         let mut error = None;
-        loop {
-            match events.try_recv() {
-                Ok(AiEvent::Text(piece)) => text.push_str(&piece),
-                Ok(AiEvent::Thinking(_) | AiEvent::Usage(..)) => {}
-                Ok(AiEvent::Done) | Err(mpsc::TryRecvError::Disconnected) => {
-                    end = true;
-                    break;
-                }
-                Ok(AiEvent::Error(e)) => {
-                    error = Some(e);
-                    break;
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
+        for event in events {
+            match event {
+                AiEvent::Text(piece) if !end && error.is_none() => text.push_str(&piece),
+                AiEvent::Done => end = true,
+                AiEvent::Error(e) if !end => error = error.or(Some(e)),
+                _ => {}
             }
+        }
+        match ended {
+            // A suggestion whose work stopped before its end is not shown:
+            // a part of it would be wrong code.
+            Some(Ended::Lost) if !end && error.is_none() => error = Some(lost.clone()),
+            Some(_) => end = true,
+            None => {}
         }
         // Enough lines: the rest would not be shown.
         if !end && error.is_none() && text.lines().count() > MOST_LINES + 2 {
-            cancel.store(true, Ordering::Relaxed);
+            work.stop();
             end = true;
         }
         if let Some(e) = error {
@@ -466,7 +447,7 @@ pub(crate) fn after_editor(wb: &mut Workbench, ui: &Ui, index: usize, out: &crat
 
 #[cfg(test)]
 mod tests {
-    use super::clean;
+    use super::*;
 
     #[test]
     fn a_suggestion_is_only_what_is_missing() {
@@ -496,5 +477,36 @@ mod tests {
         // Nothing to propose.
         assert_eq!(clean("```\n\n```", "", ""), "");
         assert_eq!(clean("<CURSOR>", "x", ""), "");
+    }
+
+    #[test]
+    fn a_suggestion_whose_work_stops_unexpectedly_is_not_shown() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.new_document();
+        wb.docs[0].buffer.insert("fn main() {\n    ");
+        let mut inline = wb.waiting(0, true, 0.0);
+        inline.state = State::Asking {
+            work: Task::spawn("vyron-test-lost-suggestion", &Default::default(), |w| {
+                w.send(AiEvent::Text("let total = nora.".into()));
+                panic!("a bug while writing")
+            }),
+            lost: "« Nora » stopped".into(),
+            text: String::new(),
+        };
+        wb.inline = Some(inline);
+        let start = std::time::Instant::now();
+        while wb.inline.is_some() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still asking"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.inline_poll();
+        }
+        // Nothing shown; asked with the command, it says why.
+        assert_eq!(
+            wb.message.as_ref().map(|m| m.text.as_str()),
+            Some("« Nora » stopped")
+        );
     }
 }
