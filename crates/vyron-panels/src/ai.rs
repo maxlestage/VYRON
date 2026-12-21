@@ -9,8 +9,6 @@
 //! The conversation is sent on a thread of its own: the window never waits.
 
 use egui::{CollapsingHeader, Frame, Margin, RichText, Stroke, Ui};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
 use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
 use vyron_core::Strings;
 use vyron_markdown::{self as markdown, Placed};
@@ -192,12 +190,11 @@ pub struct Gathering {
     pub context: Option<Context>,
     /// What its mentions bring, those of the tools still empty.
     pub mentions: Vec<Context>,
-    /// Each summary of a tool when it is made: its place in `mentions`.
-    pub done: mpsc::Receiver<(usize, String)>,
+    /// The work: each summary of a tool when it is made, with its place in
+    /// `mentions`. Forgetting it stops the tools.
+    pub done: Task<(), (usize, String)>,
     /// The summaries still awaited.
     pub left: usize,
-    /// Set to stop the tools.
-    pub cancel: Arc<AtomicBool>,
     /// The question is a task for the agent.
     pub agent: bool,
 }
@@ -241,8 +238,8 @@ impl Assistant {
     /// Stops the answer being written; what came stays.
     pub fn stop(&mut self) {
         // The question waited for the tools: it is given back, unsent.
+        // Forgotten, the tools are told to stop.
         if let Some(g) = self.gathering.take() {
-            g.cancel.store(true, Ordering::Relaxed);
             self.input = g.question;
             return;
         }

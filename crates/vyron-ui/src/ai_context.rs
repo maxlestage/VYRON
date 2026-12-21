@@ -18,12 +18,11 @@ pub use vyron_panels::ai_context::*;
 
 /// The tools of the project at work for a question.
 pub(crate) struct Asked {
-    /// Each summary when it is made, with its place among the mentions.
-    pub done: std::sync::mpsc::Receiver<(usize, String)>,
+    /// The work: each summary when it is made, with its place among the
+    /// mentions. Forgetting it stops the tools.
+    pub done: vyron_panel::task::Task<(), (usize, String)>,
     /// How many are awaited.
     pub left: usize,
-    /// Set to stop them.
-    pub cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Workbench {
@@ -90,33 +89,24 @@ impl Workbench {
         }
         let sources = self.fact_sources(&root);
         let exclude = vyron_filesystem::Exclude::new(&self.settings.files.exclude);
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let stop = cancel.clone();
-        let (sender, done) = std::sync::mpsc::channel();
-        let repaint = self.repaint.clone();
         let left = facts.len();
-        let _ = std::thread::Builder::new()
-            .name("vyron-ai-facts".into())
-            .spawn(move || {
-                for (i, fact) in facts {
-                    if stop.load(std::sync::atomic::Ordering::Relaxed) {
-                        return;
-                    }
-                    let text = vyron_insight::brief::gather(
-                        fact,
-                        &root,
-                        &exclude,
-                        focus.as_deref(),
-                        &sources,
-                        &stop,
-                    );
-                    let _ = sender.send((i, text));
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
+        let done = vyron_panel::task::Task::spawn("vyron-ai-facts", &self.repaint, move |w| {
+            for (i, fact) in facts {
+                if w.stopped() {
+                    return;
                 }
-            });
-        Some(Asked { done, left, cancel })
+                let text = vyron_insight::brief::gather(
+                    fact,
+                    &root,
+                    &exclude,
+                    focus.as_deref(),
+                    &sources,
+                    w.stop_flag(),
+                );
+                w.send((i, text));
+            }
+        });
+        Some(Asked { done, left })
     }
 
     /// What the tools of the project read besides it: the runs of the

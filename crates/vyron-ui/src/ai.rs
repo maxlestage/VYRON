@@ -15,7 +15,6 @@ use crate::workbench::{RightView, Workbench};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
-use std::sync::mpsc;
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -196,7 +195,7 @@ impl Workbench {
         let named = crate::ai_context::mentions(&question, &files);
         let mut mentions = self.mention_contexts(&named);
         // The tools of the project run aside; the question waits for them.
-        if let Some(crate::ai_context::Asked { done, left, cancel }) =
+        if let Some(crate::ai_context::Asked { done, left }) =
             self.gather_facts(&named, &mut mentions)
         {
             self.assistant.gathering = Some(Gathering {
@@ -205,7 +204,6 @@ impl Workbench {
                 mentions,
                 done,
                 left,
-                cancel,
                 agent: self.assistant.agent,
             });
             return;
@@ -238,21 +236,20 @@ impl Workbench {
         let Some(g) = self.assistant.gathering.as_mut() else {
             return;
         };
-        loop {
-            match g.done.try_recv() {
-                Ok((i, text)) => {
-                    if let Some(m) = g.mentions.get_mut(i) {
-                        m.text = text;
-                    }
-                    g.left = g.left.saturating_sub(1);
-                }
-                Err(mpsc::TryRecvError::Empty) => break,
-                // The tools are gone: what came goes.
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    g.left = 0;
-                    break;
+        for (i, text) in g.done.items() {
+            if let Some(m) = g.mentions.get_mut(i) {
+                m.text = text;
+            }
+            g.left = g.left.saturating_sub(1);
+        }
+        // The tools are gone: what came goes.
+        if g.done.poll().is_some() {
+            for (i, text) in g.done.items() {
+                if let Some(m) = g.mentions.get_mut(i) {
+                    m.text = text;
                 }
             }
+            g.left = 0;
         }
         if g.left > 0 {
             return;
@@ -1121,5 +1118,42 @@ mod tests {
         // What came stays; the answer is not taken for whole.
         assert_eq!(wb.assistant.turns.last().unwrap().text, "Bonjour Nora");
         assert_eq!(wb.assistant.error.as_deref(), Some("« Nora » stopped"));
+    }
+
+    #[test]
+    fn a_question_whose_tools_stop_unexpectedly_still_goes() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| {
+            // Nowhere: the question fails at once, nothing leaves.
+            s.ai.provider = "custom".into();
+            s.ai.addresses
+                .insert("custom".into(), "http://127.0.0.1:9/v1".into());
+        });
+        wb.assistant.gathering = Some(Gathering {
+            question: "Is it safe to change? @hotspots".into(),
+            context: None,
+            mentions: Vec::new(),
+            done: Task::spawn("vyron-test-lost-facts", &Default::default(), |_| {
+                panic!("a bug in a tool")
+            }),
+            left: 1,
+            agent: false,
+        });
+        let start = std::time::Instant::now();
+        while wb.assistant.gathering.is_some() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still waiting"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.gathering_poll();
+        }
+        // It does not wait for ever: the question goes, without them.
+        assert!(
+            wb.assistant
+                .turns
+                .iter()
+                .any(|t| t.role == Role::User && t.text == "Is it safe to change? @hotspots")
+        );
     }
 }
