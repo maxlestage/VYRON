@@ -225,7 +225,7 @@ fn the_history_shows_branches_and_acts_on_a_commit() {
     h.get_by_label("Pick a commit to see its files and changes.");
 
     // Searching keeps what matches only.
-    h.state_mut().git_history.find = "door".into();
+    h.state_mut().git.history.find = "door".into();
     h.run();
     assert!(h.query_by_label("second on main").is_none());
     h.get_by_label("mend the door").click();
@@ -253,7 +253,7 @@ fn the_history_shows_branches_and_acts_on_a_commit() {
     assert!(dir.join("fix.txt").exists());
 
     // A branch where the commit is.
-    h.state_mut().git_history.branch_name = "door-again".into();
+    h.state_mut().git.history.branch_name = "door-again".into();
     h.run();
     h.get_by_label("Create branch").click();
     h.run_steps(2);
@@ -312,7 +312,8 @@ fn commits_are_rewritten_and_a_stopped_rebase_given_up() {
 
     // Swapped, the two changes of the same line meet: git stops.
     h.state_mut()
-        .git_history
+        .git
+        .history
         .plan
         .as_mut()
         .unwrap()
@@ -323,7 +324,7 @@ fn commits_are_rewritten_and_a_stopped_rebase_given_up() {
     h.run_steps(2);
     settle(&mut h);
     // The window gives way to the Git view, where the ways out are.
-    assert!(!h.state().git_history.open);
+    assert!(!h.state().git.history.open);
     h.get_by_label_contains("Rebase in progress: step 1 of 2");
     h.get_by_label_contains("One file in conflict");
     h.get_by_label("Abort").click();
@@ -342,7 +343,7 @@ fn commits_are_rewritten_and_a_stopped_rebase_given_up() {
     h.get_by_label("Rebase from here…").click();
     h.run();
     {
-        let plan = h.state_mut().git_history.plan.as_mut().unwrap();
+        let plan = h.state_mut().git.history.plan.as_mut().unwrap();
         plan.steps[0].kind = vyron_ui::git_history::Kind::Reword;
         plan.steps[0].message = "second, said better".into();
         plan.steps[1].kind = vyron_ui::git_history::Kind::Fixup;

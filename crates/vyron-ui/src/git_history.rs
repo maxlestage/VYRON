@@ -24,7 +24,7 @@ impl Workbench {
             self.say(Level::Info, t.git_no_folder.to_owned());
             return;
         };
-        let h = &mut self.git_history;
+        let h = &mut self.git.history;
         if h.repo.as_ref().is_some_and(|r| !root.starts_with(r.root())) {
             *h = GitHistoryState::default();
         }
@@ -33,9 +33,9 @@ impl Workbench {
     }
 
     fn git_history_read(&mut self, root: PathBuf) {
-        let only_head = self.git_history.only_head;
+        let only_head = self.git.history.only_head;
         let wake = self.waker();
-        self.git_history.job = Some(Job::start(
+        self.git.history.job = Some(Job::start(
             move |_| {
                 let Some(repo) = Repo::discover(&root) else {
                     return Err(String::new());
@@ -44,15 +44,15 @@ impl Workbench {
             },
             wake,
         ));
-        if self.git_history.repo.is_none() {
-            self.git_history.repo = self.git.repo.clone();
+        if self.git.history.repo.is_none() {
+            self.git.history.repo = self.git.state.repo.clone();
         }
     }
 
     /// Takes what the reading found; reads again after an action of Git.
     pub(crate) fn git_history_poll(&mut self) {
-        let h = &mut self.git_history;
-        if h.reload && self.git.action_running() {
+        let h = &mut self.git.history;
+        if h.reload && self.git.state.action_running() {
             return;
         }
         if h.reload {
@@ -81,7 +81,7 @@ impl Workbench {
                 h.rows = vyron_git::history::lay_out(&commits);
                 h.commits = commits;
                 if h.repo.is_none() {
-                    h.repo = self.git.repo.clone();
+                    h.repo = self.git.state.repo.clone();
                 }
                 // The commit chosen may be gone (another branch shown).
                 if let Some(hash) = &h.selected
@@ -96,7 +96,7 @@ impl Workbench {
 
     /// Chooses a commit: its message and its files are read.
     fn git_history_select(&mut self, hash: String) {
-        let h = &mut self.git_history;
+        let h = &mut self.git.history;
         h.confirm = None;
         let (Some(repo), Some(c)) = (&h.repo, h.commits.iter().find(|c| c.hash == hash)) else {
             return;
@@ -116,7 +116,7 @@ impl Workbench {
     /// the branch.
     fn git_history_plan(&mut self) {
         let t = self.strings();
-        let h = &mut self.git_history;
+        let h = &mut self.git.history;
         let (Some(repo), Some(from)) = (&h.repo, &h.selected) else {
             return;
         };
@@ -150,13 +150,13 @@ impl Workbench {
     /// Runs the interactive rebase prepared.
     fn git_history_rebase(&mut self) {
         let t = self.strings();
-        let Some(plan) = &self.git_history.plan else {
+        let Some(plan) = &self.git.history.plan else {
             return;
         };
         let Ok(steps) = plan.steps() else {
             return;
         };
-        if let Some(status) = &self.git.status {
+        if let Some(status) = &self.git.state.status {
             if status.operation.is_some() {
                 self.say(Level::Warn, t.rb_busy.to_owned());
                 return;
@@ -176,7 +176,7 @@ impl Workbench {
                 Err(e) => Err(e),
             },
         );
-        let h = &mut self.git_history;
+        let h = &mut self.git.history;
         h.plan = None;
         h.selected = None;
         h.detail = None;
@@ -185,7 +185,7 @@ impl Workbench {
 
     /// Shows the changes of a file of the commit chosen.
     fn git_history_diff(&mut self, path: PathBuf) {
-        let h = &mut self.git_history;
+        let h = &mut self.git.history;
         let (Some(repo), Some(detail)) = (&h.repo, &mut h.detail) else {
             return;
         };
@@ -213,12 +213,13 @@ impl Workbench {
     /// Runs an action on the commit chosen; the history is read again
     /// after it.
     fn git_history_act(&mut self, action: Risky) {
-        let Some(hash) = self.git_history.selected.clone() else {
+        let Some(hash) = self.git.history.selected.clone() else {
             return;
         };
         let t = self.strings();
         if self
             .git
+            .state
             .status
             .as_ref()
             .is_some_and(|s| !s.files.is_empty())
@@ -226,24 +227,24 @@ impl Workbench {
             self.say(Level::Warn, t.gh_dirty.to_owned());
             return;
         }
-        if self.git_history.confirm != Some(action) {
-            self.git_history.confirm = Some(action);
+        if self.git.history.confirm != Some(action) {
+            self.git.history.confirm = Some(action);
             return;
         }
-        self.git_history.confirm = None;
+        self.git.history.confirm = None;
         let short: String = hash.chars().take(7).collect();
         self.git_run(move |r| match action {
             Risky::Revert => r.revert(&hash).map(|_| fill(t.gh_reverted, &[&short])),
             Risky::CherryPick => r.cherry_pick(&hash).map(|_| fill(t.gh_picked, &[&short])),
         });
-        self.git_history.reload = true;
+        self.git.history.reload = true;
     }
 
     /// Makes a branch at the commit chosen, and checks it out.
     fn git_history_branch(&mut self) {
         let t = self.strings();
-        let name = self.git_history.branch_name.trim().to_owned();
-        let Some(hash) = self.git_history.selected.clone() else {
+        let name = self.git.history.branch_name.trim().to_owned();
+        let Some(hash) = self.git.history.selected.clone() else {
             return;
         };
         if !vyron_git::valid_branch_name(&name) {
@@ -255,18 +256,18 @@ impl Workbench {
             r.branch_at(&name, &hash)
                 .map(|_| fill(t.gh_branch_created, &[&name, &short]))
         });
-        self.git_history.branch_name.clear();
-        self.git_history.reload = true;
+        self.git.history.branch_name.clear();
+        self.git.history.reload = true;
     }
 }
 
 /// The window of Git History.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.git_history.open {
+    if !wb.git.history.open {
         return;
     }
     let mut asked = Asked::default();
-    let h = &mut wb.git_history;
+    let h = &mut wb.git.history;
     let branches: usize = h
         .commits
         .iter()
@@ -385,14 +386,14 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.git_history_read(root);
     }
     if let Some(path) = asked.open
-        && let Some(root) = wb.git_history.repo.as_ref().map(|r| r.root().to_path_buf())
+        && let Some(root) = wb.git.history.repo.as_ref().map(|r| r.root().to_path_buf())
     {
-        wb.git_history.open = false;
+        wb.git.history.open = false;
         wb.open_path(root.join(path));
         return;
     }
     if header.close {
-        wb.git_history.open = false;
+        wb.git.history.open = false;
         wb.focus_editor = true;
     }
 }

@@ -287,8 +287,6 @@ pub struct Workbench {
     pub(crate) notebooks: std::collections::HashMap<u64, crate::notebook::NotebookView>,
     /// The Live Preview, while it runs.
     pub(crate) live: Option<crate::live::Live>,
-    /// Git History: the commits of every branch, as a graph.
-    pub git_history: crate::git_history::GitHistoryState,
     /// The Compare window.
     pub compare: crate::compare::CompareState,
     /// The image viewer.
@@ -374,8 +372,8 @@ pub struct Workbench {
     pub(crate) word_stats_cache: Option<((u64, u64), crate::word_count::Stats)>,
     /// The frame the wheel last zoomed the editor in.
     pub(crate) wheel_pass: Option<u64>,
-    /// Git: the state of the repository.
-    pub(crate) git: crate::git::GitState,
+    /// Git: the repository, its history, their commands and windows.
+    pub git: crate::domains::git::Git,
     /// The terminals of the bottom panel.
     pub(crate) terminal: crate::terminal::TerminalState,
     /// Saving without being asked.
@@ -519,7 +517,6 @@ impl Workbench {
             },
             notebooks: Default::default(),
             live: None,
-            git_history: Default::default(),
             compare: Default::default(),
             image: Default::default(),
             image_largest: 2048,
@@ -741,8 +738,8 @@ impl Workbench {
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
         self.files_busy()
-            || self.git.is_busy()
-            || self.git_history.reading()
+            || self.git.state.is_busy()
+            || self.git.history.reading()
             || self.image.loading()
             || self.everyday.hex.searching()
             || self.search.is_busy()
@@ -970,7 +967,7 @@ impl Workbench {
 
     /// The branch of the repository of the folder, once git read it.
     pub fn git_branch(&self) -> Option<String> {
-        self.git.status.as_ref()?.branch.clone()
+        self.git.state.status.as_ref()?.branch.clone()
     }
 
     pub(crate) fn save_state(&mut self) {
@@ -1776,6 +1773,7 @@ impl Workbench {
     pub fn poll(&mut self) {
         self.poll_project();
         self.git_poll();
+        self.git_history_poll();
         self.assistant_poll();
         self.ai_edit_poll();
         self.debug_poll();
@@ -1783,7 +1781,6 @@ impl Workbench {
         self.http_poll();
         self.workspaces_poll();
         self.journal_tick();
-        self.git_history_poll();
         self.understand_poll();
         self.everyday_poll();
         self.security_poll();
@@ -1956,7 +1953,8 @@ impl Workbench {
             return;
         }
         // The commands of a domain go to it.
-        if self.run_security(command)
+        if self.run_git(command)
+            || self.run_security(command)
             || self.run_studios(command)
             || self.run_understand(command)
             || self.run_everyday(command)
@@ -2324,13 +2322,6 @@ impl Workbench {
                 self.show_extensions();
                 self.install_extension_from_folder();
             }
-            CommandId::GitCommit => self.git_commit(),
-            CommandId::GitStageAll => self.git_stage_all(),
-            CommandId::GitRefresh => self.git_refresh(),
-            CommandId::GitSwitchBranch => self.git_branches(),
-            CommandId::GitStash => self.git_stash_ask(),
-            CommandId::GitStashes => self.git_stash_list(),
-            CommandId::ShowGitHistory => self.show_git_history(),
             CommandId::CompareWithSaved => self.compare_with_saved(),
             CommandId::CompareWithClipboard => self.compare_with_clipboard(),
             CommandId::ReopenWithEncoding
@@ -2361,8 +2352,6 @@ impl Workbench {
             | CommandId::MarkdownTableMoveColumnRight
             | CommandId::MarkdownTableSortByColumn
             | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
-            CommandId::GitCreateBranch => self.git_new_branch(),
-            CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),
             CommandId::ToggleTerminal => self.terminal_toggle(),
             CommandId::NewTerminal => self.terminal_new(),
             CommandId::KillTerminal => {
@@ -2457,11 +2446,6 @@ impl Workbench {
                 }
             }
             CommandId::RestartLanguageServer => self.lsp_restart(),
-            CommandId::GitDiff => {
-                if let Some(path) = self.active_document().and_then(|d| d.path.clone()) {
-                    self.show_diff(path);
-                }
-            }
             CommandId::ExportSbom => self.with_tool(
                 |w| &mut w.understand.guardian,
                 |g, host| g.export_sbom(host),
@@ -2471,6 +2455,22 @@ impl Workbench {
             CommandId::ShowTours => self.show_tours(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
             // Run by their domain, before this table.
+            CommandId::GitCommit
+            | CommandId::GitStageAll
+            | CommandId::GitRefresh
+            | CommandId::GitSwitchBranch
+            | CommandId::GitStash
+            | CommandId::GitStashes
+            | CommandId::ShowGitHistory
+            | CommandId::GitCreateBranch
+            | CommandId::GitFetch
+            | CommandId::GitPull
+            | CommandId::GitPush
+            | CommandId::GitDiff
+            | CommandId::NextChange
+            | CommandId::PreviousChange
+            | CommandId::RevertChange
+            | CommandId::StageChange => {}
             CommandId::ShowProjectHealth | CommandId::ShowMemory => {}
             CommandId::ShowRegexLab
             | CommandId::OpenInHexViewer
@@ -2519,36 +2519,10 @@ impl Workbench {
             CommandId::ShowAiTranslate => self.show_ai_translate(),
             CommandId::CompareModels => self.show_compare_models(),
             CommandId::AddTourStep => self.tour_add_step(),
-            CommandId::NextChange => self.go_to_change(true),
-            CommandId::PreviousChange => self.go_to_change(false),
             CommandId::ToggleBookmark => self.toggle_bookmark(),
             CommandId::NextBookmark => self.go_to_bookmark(true),
             CommandId::PreviousBookmark => self.go_to_bookmark(false),
             CommandId::ClearBookmarks => self.clear_bookmarks(),
-            CommandId::RevertChange => {
-                if let Some(d) = self.active_document_mut() {
-                    crate::git::update_hunks(d);
-                    let (line, _) = d.buffer.caret_position();
-                    let hit = d.git.hunks.iter().position(|h| {
-                        h.new.contains(&line) || h.new.is_empty() && h.new.start == line
-                    });
-                    if let Some(i) = hit {
-                        crate::git::revert_hunk(d, i);
-                    }
-                }
-            }
-            CommandId::StageChange => {
-                let hit = self.active_document_mut().and_then(|d| {
-                    crate::git::update_hunks(d);
-                    let (line, _) = d.buffer.caret_position();
-                    d.git.hunks.iter().position(|h| {
-                        h.new.contains(&line) || h.new.is_empty() && h.new.start == line
-                    })
-                });
-                if let Some(i) = hit {
-                    self.stage_hunk(i);
-                }
-            }
             CommandId::SingleCaret => {
                 if let Some(d) = self.active_document_mut() {
                     d.buffer.single();

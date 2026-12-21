@@ -180,7 +180,7 @@ pub(crate) fn cut(text: &str, limit: usize) -> String {
 impl Workbench {
     /// The message of the next commit, as written in the Git panel.
     pub fn commit_message_draft(&self) -> &str {
-        &self.git.message
+        &self.git.state.message
     }
 
     /// The repository of the project.
@@ -460,7 +460,7 @@ impl Workbench {
         match message {
             Some(Ok(m)) if !m.is_empty() => {
                 self.ai_tools.commit = None;
-                self.git.message = m;
+                self.git.state.message = m;
                 self.say(Level::Info, t.ax_commit_written.to_owned());
             }
             Some(Ok(_)) => self.ai_tools.commit = None,

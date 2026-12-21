@@ -113,7 +113,7 @@ impl Host for Workbench {
     }
 
     fn git_repo(&self) -> Option<vyron_git::Repo> {
-        self.git.repo.clone()
+        self.git.state.repo.clone()
     }
 
     fn history_dir(&self) -> Option<PathBuf> {

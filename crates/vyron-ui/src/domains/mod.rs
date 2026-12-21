@@ -4,6 +4,7 @@
 //! of holding everything itself.
 
 pub mod everyday;
+pub mod git;
 pub mod security;
 pub mod studios;
 pub mod understand;

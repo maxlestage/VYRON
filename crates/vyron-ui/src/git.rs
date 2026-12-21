@@ -26,39 +26,42 @@ pub use vyron_panels::git::*;
 impl Workbench {
     /// Reads the repository again soon.
     pub(crate) fn git_refresh(&mut self) {
-        self.git.stale = true;
+        self.git.state.stale = true;
     }
 
     /// Starts reading the state of the repository, if it is time.
     pub(crate) fn git_tick(&mut self, focused: bool) {
         let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
-        if folder != self.git.folder {
+        if folder != self.git.state.folder {
             // Another folder: start again.
-            self.git.folder = folder.clone();
-            self.git.repo = None;
-            self.git.status = None;
-            self.git.marks.clear();
-            self.git.dirs.clear();
-            self.git.job = None;
-            self.git.stale = true;
+            self.git.state.folder = folder.clone();
+            self.git.state.repo = None;
+            self.git.state.status = None;
+            self.git.state.marks.clear();
+            self.git.state.dirs.clear();
+            self.git.state.job = None;
+            self.git.state.stale = true;
         }
         let Some(folder) = folder else {
             return;
         };
-        let due = focused && self.now - self.git.last > REFRESH_EVERY;
-        if self.git.job.is_some() || self.git.action.is_some() || !(self.git.stale || due) {
+        let due = focused && self.now - self.git.state.last > REFRESH_EVERY;
+        if self.git.state.job.is_some()
+            || self.git.state.action.is_some()
+            || !(self.git.state.stale || due)
+        {
             return;
         }
-        self.git.stale = false;
-        self.git.last = self.now;
-        let known = self.git.available;
+        self.git.state.stale = false;
+        self.git.state.last = self.now;
+        let known = self.git.state.available;
         let wanted: Vec<(PathBuf, Option<String>)> = self
             .docs
             .iter()
             .filter_map(|d| Some((d.path.clone()?, d.git.commit.clone())))
             .collect();
         let wake = self.waker();
-        self.git.job = Some(Job::start(
+        self.git.state.job = Some(Job::start(
             move |_| {
                 if known == Some(false) && !vyron_git::available() {
                     return Refreshed {
@@ -106,10 +109,10 @@ impl Workbench {
 
     /// Takes what git answered.
     pub(crate) fn git_poll(&mut self) {
-        if let Some(job) = &self.git.action
+        if let Some(job) = &self.git.state.action
             && let Some(result) = job.answer()
         {
-            self.git.action = None;
+            self.git.state.action = None;
             match result {
                 Ok(summary) if !summary.is_empty() => {
                     let t = self.strings();
@@ -118,52 +121,54 @@ impl Workbench {
                 Ok(_) => {}
                 Err(e) => {
                     let t = self.strings();
-                    self.git.error = Some(e.to_string());
+                    self.git.state.error = Some(e.to_string());
                     self.say(Level::Error, fill(t.git_failed, &[&e]));
                 }
             }
-            self.git.stale = true;
+            self.git.state.stale = true;
             // A pull, a stash, a switch of branch changed files.
             self.check_disk_soon();
-            if let Some(path) = self.git.reload.take() {
+            if let Some(path) = self.git.state.reload.take() {
                 self.reload_from_disk(&path);
             }
         }
-        let Some(job) = &self.git.job else {
+        let Some(job) = &self.git.state.job else {
             return;
         };
         let Some(r) = job.answer() else {
             return;
         };
-        self.git.job = None;
-        self.git.stashes = r.stashes;
+        self.git.state.job = None;
+        self.git.state.stashes = r.stashes;
         match r.status {
             Err(GitError::Missing(_)) => {
-                self.git.available = Some(false);
-                self.git.repo = None;
-                self.git.status = None;
+                self.git.state.available = Some(false);
+                self.git.state.repo = None;
+                self.git.state.status = None;
             }
             Err(e) => {
-                self.git.available = Some(true);
-                self.git.error = Some(e.to_string());
+                self.git.state.available = Some(true);
+                self.git.state.error = Some(e.to_string());
             }
             Ok(status) => {
-                self.git.available = Some(true);
-                self.git.repo = r.repo;
+                self.git.state.available = Some(true);
+                self.git.state.repo = r.repo;
                 let commit = status.commit.clone();
                 // What the explorer shows.
-                self.git.marks.clear();
-                self.git.dirs.clear();
-                if let Some(repo) = &self.git.repo {
+                self.git.state.marks.clear();
+                self.git.state.dirs.clear();
+                if let Some(repo) = &self.git.state.repo {
                     for f in &status.files {
                         let rel = f.path.to_string_lossy();
                         let rel = rel.strip_suffix('/').unwrap_or(&rel);
                         let path = repo.root().join(rel);
                         if let Some(c) = f.change() {
-                            self.git.marks.insert(path.clone(), c);
+                            self.git.state.marks.insert(path.clone(), c);
                         }
                         for dir in path.ancestors().skip(1) {
-                            if !dir.starts_with(repo.root()) || !self.git.dirs.insert(dir.into()) {
+                            if !dir.starts_with(repo.root())
+                                || !self.git.state.dirs.insert(dir.into())
+                            {
                                 break;
                             }
                         }
@@ -171,7 +176,7 @@ impl Workbench {
                 }
                 // The texts of the last commit of the open files.
                 for (path, text, blame) in r.heads {
-                    let untracked = self.git.mark(&path).is_some_and(|(c, dir)| {
+                    let untracked = self.git.state.mark(&path).is_some_and(|(c, dir)| {
                         !dir && matches!(c, Change::Untracked | Change::Added)
                     });
                     if let Some(d) = self
@@ -189,14 +194,14 @@ impl Workbench {
                         d.git.version = None;
                     }
                 }
-                if self.git.repo.is_none() {
+                if self.git.state.repo.is_none() {
                     for d in &mut self.docs {
                         if !matches!(d.git.base, Base::Unknown) {
                             d.git = Default::default();
                         }
                     }
                 }
-                self.git.status = Some(Arc::new(status));
+                self.git.state.status = Some(Arc::new(status));
             }
         }
     }
@@ -215,15 +220,15 @@ impl Workbench {
         &mut self,
         work: impl FnOnce(&Repo) -> Result<String, GitError> + Send + 'static,
     ) {
-        let Some(repo) = self.git.repo.clone() else {
+        let Some(repo) = self.git.state.repo.clone() else {
             return;
         };
-        if self.git.action.is_some() {
+        if self.git.state.action.is_some() {
             return;
         }
-        self.git.error = None;
+        self.git.state.error = None;
         let wake = self.waker();
-        self.git.action = Some(Job::start(move |_| work(&repo), wake));
+        self.git.state.action = Some(Job::start(move |_| work(&repo), wake));
     }
 
     /// Stages one changed block of the active document, and only it.
@@ -255,7 +260,7 @@ impl Workbench {
 
     /// Takes files out of the next commit.
     pub(crate) fn git_unstage(&mut self, paths: Vec<PathBuf>) {
-        let unborn = self.git.status.as_ref().is_some_and(|s| s.unborn);
+        let unborn = self.git.state.status.as_ref().is_some_and(|s| s.unborn);
         self.git_action(move |r| r.unstage(&paths, unborn).map(|_| String::new()));
     }
 
@@ -266,11 +271,12 @@ impl Workbench {
 
     /// Gives a file back its content of the last commit (or removes a new file).
     pub(crate) fn git_discard(&mut self, rel: PathBuf) {
-        let Some(repo) = self.git.repo.clone() else {
+        let Some(repo) = self.git.state.repo.clone() else {
             return;
         };
         let new = self
             .git
+            .state
             .marks
             .get(&repo.root().join(&rel))
             .is_some_and(|c| *c == Change::Untracked);
@@ -289,20 +295,20 @@ impl Workbench {
     /// Commits what is staged; with nothing staged, every change.
     pub(crate) fn git_commit(&mut self) {
         let t = self.strings();
-        let message = self.git.message.trim().to_owned();
-        if message.is_empty() && !self.git.amend {
+        let message = self.git.state.message.trim().to_owned();
+        if message.is_empty() && !self.git.state.amend {
             self.say(Level::Warn, t.git_message_empty.to_owned());
             return;
         }
-        let Some(status) = &self.git.status else {
+        let Some(status) = &self.git.state.status else {
             return;
         };
         let nothing_staged = status.staged().count() == 0;
-        if nothing_staged && status.files.is_empty() && !self.git.amend {
+        if nothing_staged && status.files.is_empty() && !self.git.state.amend {
             self.say(Level::Info, t.git_clean.to_owned());
             return;
         }
-        let amend = self.git.amend;
+        let amend = self.git.state.amend;
         self.git_action(move |r| {
             if nothing_staged {
                 r.stage_all()?;
@@ -314,8 +320,8 @@ impl Workbench {
             };
             r.commit(&message, amend)
         });
-        self.git.message.clear();
-        self.git.amend = false;
+        self.git.state.message.clear();
+        self.git.state.amend = false;
     }
 
     /// Lists the branches in the palette, to check one out.
@@ -333,7 +339,7 @@ impl Workbench {
             return;
         };
         match repo.branches() {
-            Ok(list) => self.git.branches = list,
+            Ok(list) => self.git.state.branches = list,
             Err(e) => {
                 let t = self.strings();
                 self.say(Level::Error, fill(t.git_failed, &[&e]));
@@ -351,7 +357,7 @@ impl Workbench {
     }
 
     fn git_repo_or_say(&mut self) -> Option<Repo> {
-        let repo = self.git.repo.clone();
+        let repo = self.git.state.repo.clone();
         if repo.is_none() {
             let t = self.strings();
             self.say(Level::Info, t.git_not_repo.to_owned());
@@ -361,7 +367,7 @@ impl Workbench {
 
     /// Checks out a branch of the list.
     pub(crate) fn git_switch(&mut self, index: usize) {
-        let Some(branch) = self.git.branches.get(index).cloned() else {
+        let Some(branch) = self.git.state.branches.get(index).cloned() else {
             return;
         };
         if branch.current {
@@ -467,15 +473,15 @@ impl Workbench {
         let Some(repo) = self.git_repo_or_say() else {
             return;
         };
-        let Some(op) = self.git.status.as_ref().and_then(|s| s.operation) else {
+        let Some(op) = self.git.state.status.as_ref().and_then(|s| s.operation) else {
             return;
         };
         let t = self.strings();
-        if step == OpStep::Abort && !self.git.confirm_abort {
-            self.git.confirm_abort = true;
+        if step == OpStep::Abort && !self.git.state.confirm_abort {
+            self.git.state.confirm_abort = true;
             return;
         }
-        self.git.confirm_abort = false;
+        self.git.state.confirm_abort = false;
         let unsaved: Vec<String> = self
             .docs
             .iter()
@@ -524,14 +530,14 @@ impl Workbench {
             return;
         };
         match repo.stashes() {
-            Ok(list) => self.git.stashes = list,
+            Ok(list) => self.git.state.stashes = list,
             Err(e) => {
                 let t = self.strings();
                 self.say(Level::Error, fill(t.git_failed, &[&e]));
                 return;
             }
         }
-        if self.git.stashes.is_empty() {
+        if self.git.state.stashes.is_empty() {
             let t = self.strings();
             self.say(Level::Info, t.git_stashes_none.to_owned());
             return;
@@ -541,7 +547,7 @@ impl Workbench {
 
     /// Applies a stash again, and takes it off the list when `drop`.
     pub(crate) fn git_stash_apply(&mut self, index: usize, drop: bool) {
-        let Some(stash) = self.git.stashes.get(index).cloned() else {
+        let Some(stash) = self.git.state.stashes.get(index).cloned() else {
             return;
         };
         let t = self.strings();
@@ -550,6 +556,7 @@ impl Workbench {
         let files = self.git_stash_files(index);
         let busy: Vec<String> = self
             .git
+            .state
             .status
             .iter()
             .flat_map(|s| &s.files)
@@ -573,14 +580,14 @@ impl Workbench {
 
     /// Deletes a stash, once the second click confirms it.
     pub(crate) fn git_stash_drop(&mut self, index: usize) {
-        let Some(stash) = self.git.stashes.get(index).cloned() else {
+        let Some(stash) = self.git.state.stashes.get(index).cloned() else {
             return;
         };
-        if self.git.confirm_drop.as_ref() != Some(&stash.hash) {
-            self.git.confirm_drop = Some(stash.hash);
+        if self.git.state.confirm_drop.as_ref() != Some(&stash.hash) {
+            self.git.state.confirm_drop = Some(stash.hash);
             return;
         }
-        self.git.confirm_drop = None;
+        self.git.state.confirm_drop = None;
         let t = self.strings();
         self.git_action(move |r| {
             r.stash_drop(&stash)
@@ -590,10 +597,12 @@ impl Workbench {
 
     /// The files a stash changes, read once.
     fn git_stash_files(&mut self, index: usize) -> Vec<(char, PathBuf)> {
-        let (Some(stash), Some(repo)) = (self.git.stashes.get(index), &self.git.repo) else {
+        let (Some(stash), Some(repo)) = (self.git.state.stashes.get(index), &self.git.state.repo)
+        else {
             return Vec::new();
         };
         self.git
+            .state
             .stash_files
             .entry(stash.hash.clone())
             .or_insert_with(|| repo.stash_files(stash))
@@ -602,7 +611,7 @@ impl Workbench {
 
     /// Makes the folder a repository.
     pub(crate) fn git_init(&mut self) {
-        let Some(folder) = self.git.folder.clone() else {
+        let Some(folder) = self.git.state.folder.clone() else {
             return;
         };
         match vyron_git::init(&folder) {
@@ -612,12 +621,12 @@ impl Workbench {
             }
             Err(e) => self.say(Level::Error, e.to_string()),
         }
-        self.git.stale = true;
+        self.git.state.stale = true;
     }
 
     /// Shows the differences of a file with its last commit.
     pub(crate) fn show_diff(&mut self, path: PathBuf) {
-        self.git.diff = Some(path);
+        self.git.state.diff = Some(path);
     }
 
     /// Goes to the next (or previous) changed block of the document.
@@ -659,12 +668,12 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         explain(ui, t.git_no_folder);
         return;
     }
-    if wb.git.available == Some(false) {
+    if wb.git.state.available == Some(false) {
         ui.label(RichText::new(t.git_missing).color(colors.warning));
         explain(ui, t.git_missing_help);
         return;
     }
-    let Some(status) = wb.git.status.clone() else {
+    let Some(status) = wb.git.state.status.clone() else {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             crate::spinner::spinner(ui);
@@ -672,7 +681,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         });
         return;
     };
-    let Some(repo) = wb.git.repo.clone() else {
+    let Some(repo) = wb.git.state.repo.clone() else {
         ui.add_space(6.0);
         ui.label(RichText::new(t.git_not_repo).strong());
         ui.add_space(4.0);
@@ -693,7 +702,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
 
     // The branch.
     ui.horizontal(|ui| {
-        let label = wb.git.branch_label().unwrap_or_default();
+        let label = wb.git.state.branch_label().unwrap_or_default();
         // A long name is cut short: the help keeps its room.
         let room = (ui.available_width() - 22.0 - ui.spacing().item_spacing.x).max(30.0);
         let down = egui::Layout::left_to_right(egui::Align::Center);
@@ -718,16 +727,16 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                 icons::QUESTION,
                 t.git_help_title,
                 22.0,
-                wb.git.help,
+                wb.git.state.help,
                 colors,
             )
             .clicked()
             {
-                wb.git.help = !wb.git.help;
+                wb.git.state.help = !wb.git.state.help;
             }
         });
     });
-    if wb.git.help {
+    if wb.git.state.help {
         Frame::new()
             .fill(mix(colors.surface, colors.accent, 0.08))
             .corner_radius(8)
@@ -748,7 +757,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     let unstaged: Vec<_> = status.unstaged().cloned().collect();
     let id = Id::unique("vyron-git-message");
     let r = ui.add(
-        TextEdit::multiline(&mut wb.git.message)
+        TextEdit::multiline(&mut wb.git.state.message)
             .hint_text(t.git_message_hint)
             .desired_rows(2)
             .desired_width(f32::INFINITY)
@@ -761,7 +770,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     }
     ui.add_space(4.0);
     ui.horizontal(|ui| {
-        let busy = wb.git.action.is_some();
+        let busy = wb.git.state.action.is_some();
         let label = if staged.is_empty() && !unstaged.is_empty() {
             t.git_commit_all
         } else {
@@ -800,12 +809,15 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             wb.ai_commit_message();
         }
     });
-    ui.checkbox(&mut wb.git.amend, RichText::new(t.git_amend).size(12.0))
-        .on_hover_text(t.git_amend_help);
-    if wb.git.amend && wb.git.message.is_empty() {
+    ui.checkbox(
+        &mut wb.git.state.amend,
+        RichText::new(t.git_amend).size(12.0),
+    )
+    .on_hover_text(t.git_amend_help);
+    if wb.git.state.amend && wb.git.state.message.is_empty() {
         explain(ui, t.git_amend_keep);
     }
-    if let Some(e) = &wb.git.error {
+    if let Some(e) = &wb.git.state.error {
         ui.label(RichText::new(e).size(12.0).color(colors.error));
     }
     ui.add_space(8.0);
@@ -898,20 +910,20 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
                 wb.git_unstage(staged.iter().map(|f| f.path.clone()).collect())
             }
             FileAction::Unstage => wb.git_unstage(vec![rel]),
-            FileAction::Discard => wb.git.confirm_discard = Some(rel),
+            FileAction::Discard => wb.git.state.confirm_discard = Some(rel),
         }
     }
 }
 
 /// The changes put aside, each with what can be done with it.
 fn stashes(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    if wb.git.stashes.is_empty() {
+    if wb.git.state.stashes.is_empty() {
         return;
     }
     ui.horizontal(|ui| {
         section_title(
             ui,
-            &format!("{}  {}", t.git_stashes, wb.git.stashes.len()),
+            &format!("{}  {}", t.git_stashes, wb.git.state.stashes.len()),
             colors,
         );
     })
@@ -920,10 +932,10 @@ fn stashes(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
-    let busy = wb.git.action.is_some();
+    let busy = wb.git.state.action.is_some();
     let mut chosen: Option<(usize, u8)> = None;
-    for (i, s) in wb.git.stashes.clone().into_iter().enumerate() {
-        let confirming = wb.git.confirm_drop.as_ref() == Some(&s.hash);
+    for (i, s) in wb.git.state.stashes.clone().into_iter().enumerate() {
+        let confirming = wb.git.state.confirm_drop.as_ref() == Some(&s.hash);
         // An exact size, drawn by hand, as the lines of the files: the
         // panel never grows with it.
         let (rect, row) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
@@ -1045,7 +1057,7 @@ pub fn confirm_discard(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    let Some(rel) = wb.git.confirm_discard.clone() else {
+    let Some(rel) = wb.git.state.confirm_discard.clone() else {
         return;
     };
     let mut answer = None;
@@ -1072,32 +1084,32 @@ pub fn confirm_discard(
     });
     match answer {
         Some(true) => {
-            wb.git.confirm_discard = None;
+            wb.git.state.confirm_discard = None;
             wb.git_discard(rel.clone());
             // The open document of the file is read again once it is put back.
-            if let Some(root) = wb.git.repo.as_ref().map(|r| r.root().to_path_buf()) {
-                wb.git.reload = Some(root.join(rel));
+            if let Some(root) = wb.git.state.repo.as_ref().map(|r| r.root().to_path_buf()) {
+                wb.git.state.reload = Some(root.join(rel));
             }
         }
-        Some(false) => wb.git.confirm_discard = None,
+        Some(false) => wb.git.state.confirm_discard = None,
         None => {}
     }
 }
 
 /// The window of the differences of a file with its last commit.
 pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    let Some(path) = wb.git.diff.clone() else {
-        wb.git.diff_shown = None;
+    let Some(path) = wb.git.state.diff.clone() else {
+        wb.git.state.diff_shown = None;
         return;
     };
-    let commit = wb.git.status.as_ref().and_then(|s| s.commit.clone());
+    let commit = wb.git.state.status.as_ref().and_then(|s| s.commit.clone());
     let key = (path.clone(), commit.clone(), Stamp::of(wb, &path));
     // Found again only when the text or the commit changed.
-    let shown = match wb.git.diff_shown.clone() {
+    let shown = match wb.git.state.diff_shown.clone() {
         Some(shown) if shown.key == key => shown,
         _ => {
             let shown = Arc::new(find_differences(wb, key));
-            wb.git.diff_shown = Some(shown.clone());
+            wb.git.state.diff_shown = Some(shown.clone());
             shown
         }
     };
@@ -1131,20 +1143,23 @@ fn find_differences(wb: &mut Workbench, key: (PathBuf, Option<String>, Stamp)) -
     // The text of the last commit, read once for this file and this commit.
     let fresh = wb
         .git
+        .state
         .diff_head
         .as_ref()
         .is_some_and(|(p, c, _)| *p == path && *c == commit);
     if !fresh {
         let text = wb
             .git
+            .state
             .repo
             .as_ref()
             .and_then(|r| r.head_text(&path))
             .unwrap_or_default();
-        wb.git.diff_head = Some((path.clone(), commit, text));
+        wb.git.state.diff_head = Some((path.clone(), commit, text));
     }
     let old = wb
         .git
+        .state
         .diff_head
         .as_ref()
         .map(|(_, _, t)| t.clone())
@@ -1276,9 +1291,9 @@ fn show_differences(
     }
     if edit {
         wb.open_path(path.to_path_buf());
-        wb.git.diff = None;
+        wb.git.state.diff = None;
     } else if !open {
-        wb.git.diff = None;
+        wb.git.state.diff = None;
     }
 }
 
@@ -1424,7 +1439,7 @@ pub fn show_view(wb: &mut Workbench) {
 /// The buttons in the title of the Git view, once a repository is read:
 /// read again, send, bring, fetch, switch branch, history.
 pub fn header_actions(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    if wb.git.repo.is_none() || wb.git.status.is_none() {
+    if wb.git.state.repo.is_none() || wb.git.state.status.is_none() {
         return;
     }
     if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
@@ -1488,7 +1503,7 @@ fn operation_banner(
                 .color(colors.text_muted),
             );
             ui.add_space(4.0);
-            let busy = wb.git.action.is_some();
+            let busy = wb.git.state.action.is_some();
             ui.horizontal_wrapped(|ui| {
                 let go = egui::Button::new(
                     RichText::new(format!("{}  {}", icons::CHECK, t.op_continue))
@@ -1510,7 +1525,7 @@ fn operation_banner(
                 {
                     wb.git_operation(OpStep::Skip);
                 }
-                let abort = if wb.git.confirm_abort {
+                let abort = if wb.git.state.confirm_abort {
                     RichText::new(t.op_abort_confirm).color(colors.error)
                 } else {
                     RichText::new(t.op_abort)
@@ -1541,7 +1556,7 @@ mod tests {
         let path = dir.join("notes.txt");
         std::fs::write(&path, "a\nb\n").unwrap();
         let mut wb = Workbench::new(crate::Options::default());
-        wb.git.diff = Some(path.clone());
+        wb.git.state.diff = Some(path.clone());
         let t = vyron_core::Locale::En.strings();
         let themes = vyron_settings::ThemeSet::built_in();
         let colors = Palette::of(&themes.all()[0]);
@@ -1552,7 +1567,7 @@ mod tests {
             })
             .textures_delta
             .clear();
-            wb.git.diff_shown.clone().unwrap()
+            wb.git.state.diff_shown.clone().unwrap()
         };
         let first = frame(&mut wb);
         assert_eq!(
@@ -1579,13 +1594,13 @@ mod tests {
         assert_eq!(after.added, first.added + 1);
         assert!(Arc::ptr_eq(&after, &frame(&mut wb)));
         // The window closed: forgotten.
-        wb.git.diff = None;
+        wb.git.state.diff = None;
         ctx.run_ui(Default::default(), |ui| {
             diff_window(&mut wb, ui.ctx(), t, &colors)
         })
         .textures_delta
         .clear();
-        assert!(wb.git.diff_shown.is_none());
+        assert!(wb.git.state.diff_shown.is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

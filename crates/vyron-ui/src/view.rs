@@ -231,11 +231,11 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     confirm(wb, &ctx, t);
     crate::files::windows(wb, &ctx, t);
     crate::git::diff_window(wb, &ctx, t, &colors);
+    crate::git_history::window(wb, &ctx, t, &colors);
     crate::bug_report::window(wb, &ctx, t, &colors);
     crate::updates::window(wb, &ctx, t, &colors);
     crate::tours::window(wb, &ctx, t, &colors);
     crate::workspaces::window(wb, &ctx, t, &colors);
-    crate::git_history::window(wb, &ctx, t, &colors);
     crate::compare::window(wb, &ctx, t, &colors);
     crate::image_view::window(wb, &ctx, t, &colors);
     crate::domains::understand::windows(wb, &ctx, t, &colors);
@@ -1067,9 +1067,9 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         wb.queue.push(CommandId::ToggleNeovim);
                     }
                 }
-                match wb.git.branch_label() {
+                match wb.git.state.branch_label() {
                     Some(branch) => {
-                        let changes = wb.git.status.as_ref().map_or(0, |s| s.files.len());
+                        let changes = wb.git.state.status.as_ref().map_or(0, |s| s.files.len());
                         let text = if changes > 0 {
                             format!("{}  {branch}  ●{changes}", icons::BRANCH)
                         } else {
@@ -1779,7 +1779,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 cursor: cursor.as_deref(),
                 scroll,
                 tree,
-                git: &wb.git,
+                git: &wb.git.state,
                 active: active.as_deref(),
                 picked: wb.compare.picked.as_deref(),
                 clip: wb.file_clip.as_ref(),
@@ -4956,7 +4956,7 @@ fn palette_items(
             (items, None)
         }
         Mode::Branches => {
-            let list = &wb.git.branches;
+            let list = &wb.git.state.branches;
             let indexed: Vec<_> = list.iter().enumerate().collect();
             let mut items: Vec<Item> = filter(&state.query, &indexed, |(_, b)| b.name.as_str())
                 .into_iter()
@@ -5247,7 +5247,8 @@ fn palette_items(
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map_or(0, |d| d.as_secs() as i64);
-            let list: Vec<(usize, &vyron_git::Stash)> = wb.git.stashes.iter().enumerate().collect();
+            let list: Vec<(usize, &vyron_git::Stash)> =
+                wb.git.state.stashes.iter().enumerate().collect();
             let items = filter(&state.query, &list, |(_, s)| s.message.as_str())
                 .into_iter()
                 .map(|&(i, s)| {
@@ -7436,7 +7437,7 @@ mod tests {
             upstream: upstream.map(str::to_owned),
             when: 0,
         };
-        wb.git.branches = vec![
+        wb.git.state.branches = vec![
             branch("main", true, false, Some("origin/main")),
             branch("fix", false, false, None),
             branch("origin/feature", false, true, None),
