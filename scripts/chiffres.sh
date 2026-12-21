@@ -23,10 +23,23 @@ lines() { tr '\n' '\0' | xargs -0 cat 2>/dev/null | wc -l | tr -d ' '; }
 fr() { awk -v n="$1" 'BEGIN { s = ""; while (length(n) > 3) { s = " " substr(n, length(n) - 2) s; n = substr(n, 1, length(n) - 3) } print n s }'; }
 code_files() { find "$1" -name '*.rs' -not -path '*/tests/*' -not -name 'tests.rs'; }
 test_files() { find "$1" -name '*.rs' \( -path '*/tests/*' -o -name 'tests.rs' \); }
-# Threads started by hand, outside the tests: the measure of B-01.
+# Threads started by hand in the code of the program, the measure of B-01:
+# "all" of them, then those started by `thread::spawn`, which stops the
+# program when the system cannot start one. The tests are left out: their
+# files, and a module's `#[cfg(test)]` part, which ends its file.
 threads() {
-  grep -rn "thread::spawn\|thread::Builder::new()" "$1" --include='*.rs' \
-    | grep -v "/tests/" | grep -v "tests\.rs" | grep -c "thread::spawn\|thread::Builder::new()" || true
+  code_files "$1" | while read -r f; do
+    awk -v f="$f" '/^#\[cfg\(test\)\]/ { exit }
+      /^[[:space:]]*\/\// { next }
+      /thread::Builder::new\(\)/ { all++ }
+      /thread::spawn\(/ { all++; spawn++ }
+      END { print all + 0, spawn + 0 }' "$f"
+  done | awk '{ all += $1; spawn += $2 } END { print all + 0, spawn + 0 }'
+}
+# "<all> (<spawn> by thread::spawn)", or the number alone when it is 0.
+threads_said() {
+  read -r all spawn <<< "$(threads "$1")"
+  if [ "$spawn" -gt 0 ]; then printf '%s (%s par `thread::spawn`)' "$all" "$spawn"; else printf '%s' "$all"; fi
 }
 
 commit=$(git rev-parse --short HEAD)
@@ -62,7 +75,7 @@ Les lignes sont comptées comme \`wc -l\` les compte (lignes vides et commentair
 | Fonctions de test | $(fr "$fns"), dont $ignored marquées \`#[ignore]\` (vrais serveurs, lancées par la CI) |
 | Commandes | $commands |
 | \`Workbench\` | $fields champs ; \`Workbench::run\` fait $(fr "$run") lignes |
-| Fils lancés à la main (B-01) | $(threads crates) |
+| Fils lancés à la main dans le code du programme (B-01) | $(threads_said crates) |
 | Canaux \`mpsc\` hors tests | $channels |
 | Fichiers qui configurent un client HTTP (B-02) | $http |
 
@@ -80,7 +93,7 @@ for dir in crates/*/; do
   printf '| `%s` | %s | %s | %s | %s | %s | %s |\n' "$name" \
     "$(fr "$(code_files "$dir" | lines)")" "$(fr "$(test_files "$dir" | lines)")" \
     "$(grep -rn "#\[test\]" "$dir" --include='*.rs' | wc -l | tr -d ' ')" \
-    "$(code_files "$dir" | wc -l | tr -d ' ')" "$(threads "$dir")" "${deps:-—}"
+    "$(code_files "$dir" | wc -l | tr -d ' ')" "$(threads_said "$dir")" "${deps:-—}"
 done
 
 cat <<EOF

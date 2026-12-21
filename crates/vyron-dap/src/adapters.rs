@@ -307,17 +307,14 @@ pub fn run_build(
     };
     // Both outputs are read on threads: this one watches for `cancel`.
     let (sender, lines) = std::sync::mpsc::channel::<(bool, String)>();
-    let errors = sender.clone();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let _ = errors.send((true, line));
-        }
-    });
-    std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-            let _ = sender.send((false, line));
-        }
-    });
+    let read = read_lines("vyron-build-stderr", stderr, true, sender.clone())
+        .and_then(|()| read_lines("vyron-build-stdout", stdout, false, sender));
+    if let Err(e) = read {
+        // A computer that cannot start a thread: the build is not left
+        // running unread.
+        kill_tree(&mut child);
+        return Err(Problem::Other(e.to_string()));
+    }
     let mut out = Vec::new();
     let mut tail: Vec<String> = Vec::new();
     loop {
@@ -354,6 +351,26 @@ pub fn run_build(
         return Err(Problem::Build(tail.join("\n")));
     }
     Ok(out)
+}
+
+/// Sends each line of an output, marked as errors or not, from a thread
+/// of its own; an error when the system cannot start one.
+fn read_lines(
+    name: &str,
+    from: impl std::io::Read + Send + 'static,
+    errors: bool,
+    to: std::sync::mpsc::Sender<(bool, String)>,
+) -> std::io::Result<()> {
+    std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || {
+            for line in BufReader::new(from).lines().map_while(Result::ok) {
+                if to.send((errors, line)).is_err() {
+                    return;
+                }
+            }
+        })
+        .map(drop)
 }
 
 /// Stops a program and every program it started.
