@@ -423,7 +423,7 @@ pub(crate) fn crammed_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, color
         wb.focus_editor = true;
     }
     if table {
-        wb.show_tool(|w| &mut w.data_viewer);
+        wb.show_tool(|w| &mut w.everyday.data_viewer);
     }
     if dismiss && let Some(doc) = wb.active_document() {
         let id = doc.id;

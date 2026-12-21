@@ -767,13 +767,19 @@ fn regex_lab_tries_explains_and_hands_a_pattern_to_the_search() {
     h.run();
     // The open file is the text to try; the field of the pattern has the
     // keyboard.
-    assert!(h.state().regex_lab.open);
-    assert!(h.state().regex_lab.text.starts_with("Released 2024"));
+    assert!(h.state().everyday.regex_lab.open);
+    assert!(
+        h.state()
+            .everyday
+            .regex_lab
+            .text
+            .starts_with("Released 2024")
+    );
     h.event(Event::Text(r"(?P<year>\d{4})-(\d\d)-(\d\d)".into()));
     h.run();
     h.run();
     assert_eq!(
-        h.state().regex_lab.pattern,
+        h.state().everyday.regex_lab.pattern,
         r"(?P<year>\d{4})-(\d\d)-(\d\d)"
     );
     h.get_by_value("2 matches");
@@ -781,7 +787,7 @@ fn regex_lab_tries_explains_and_hands_a_pattern_to_the_search() {
     assert_eq!(h.get_all_by_value("Group 1 «year»").count(), 2);
     h.get_by_value("line 2, column 7");
     // The replacement, as it would be.
-    h.state_mut().regex_lab.replace = "$3/$2/${year}".into();
+    h.state_mut().everyday.regex_lab.replace = "$3/$2/${year}".into();
     h.run();
     h.get_by_value("After replacement");
     h.get_by_value("Released 15/01/2024.\nFixed 06/12/2026.\n");
@@ -796,18 +802,18 @@ fn regex_lab_tries_explains_and_hands_a_pattern_to_the_search() {
     h.run();
     h.get_by_value(r#"re.compile(r"(?P<year>\d{4})-(\d\d)-(\d\d)")"#);
     // Not a pattern: why.
-    h.state_mut().regex_lab.pattern = "(unclosed".into();
+    h.state_mut().everyday.regex_lab.pattern = "(unclosed".into();
     h.run();
-    assert!(matches!(h.state().regex_lab.trial(), Some(Err(_))));
+    assert!(matches!(h.state().everyday.regex_lab.trial(), Some(Err(_))));
     // To the search of the file, with its flags.
-    h.state_mut().regex_lab.pattern = r"^fixed \d+".into();
-    h.state_mut().regex_lab.flags.multi_line = true;
-    h.state_mut().regex_lab.flags.ignore_case = true;
+    h.state_mut().everyday.regex_lab.pattern = r"^fixed \d+".into();
+    h.state_mut().everyday.regex_lab.flags.multi_line = true;
+    h.state_mut().everyday.regex_lab.flags.ignore_case = true;
     h.run();
     h.get_by_value("1 match");
     h.get_by_label("\u{EA6D}  Find in the File").click();
     h.run();
-    assert!(!h.state().regex_lab.open);
+    assert!(!h.state().everyday.regex_lab.open);
     let find = h.state().find_bar().expect("the search bar is open");
     assert_eq!(find.query, r"(?m)^fixed \d+");
     assert!(find.regex && !find.case_sensitive);
@@ -1282,7 +1288,7 @@ fn log_lens_reads_groups_and_follows_a_log() {
     h.run();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        while (h.state().log_lens.reading() || h.state().log_lens.log.is_none())
+        while (h.state().everyday.log_lens.reading() || h.state().everyday.log_lens.log.is_none())
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run();
@@ -1291,7 +1297,7 @@ fn log_lens_reads_groups_and_follows_a_log() {
         h.run();
     };
     wait(&mut h);
-    assert!(h.state().log_lens.open);
+    assert!(h.state().everyday.log_lens.open);
     // Four entries: the stack trace stays with its error.
     h.get_by_label("Entries: 4 · lines: 6");
     h.get_by_label("ERROR 2");
@@ -1300,7 +1306,7 @@ fn log_lens_reads_groups_and_follows_a_log() {
     h.get_by_label("INFO 1").click();
     h.get_by_label("WARN 1").click();
     h.run();
-    assert_eq!(h.state_mut().log_lens.shown(), [1, 3]);
+    assert_eq!(h.state_mut().everyday.log_lens.shown(), [1, 3]);
     // Similar messages: the three timeouts are one.
     h.get_by_label("WARN 1").click();
     h.get_by_label("Similar messages").click();
@@ -1308,24 +1314,24 @@ fn log_lens_reads_groups_and_follows_a_log() {
     h.get_by_label("Timeout after <n>s on job <n>").click();
     h.run();
     assert_eq!(
-        h.state().log_lens.pattern.as_deref(),
+        h.state().everyday.log_lens.pattern.as_deref(),
         Some("Timeout after <n>s on job <n>")
     );
-    assert_eq!(h.state_mut().log_lens.shown(), [1, 2, 3]);
+    assert_eq!(h.state_mut().everyday.log_lens.shown(), [1, 2, 3]);
     // An entry, whole, then in the editor at its line.
-    h.state_mut().log_lens.selected = Some(1);
+    h.state_mut().everyday.log_lens.selected = Some(1);
     h.run();
     h.get_by_label("Open at line 2").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().log_lens.open);
+    assert!(!h.state().everyday.log_lens.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("logs/app.log"));
     // Followed: what the file gains comes in.
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::L);
     h.run();
     wait(&mut h);
-    h.state_mut().log_lens.follow = true;
+    h.state_mut().everyday.log_lens.follow = true;
     use std::io::Write;
     let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
     f.write_all(b"2024-05-01 12:00:04 FATAL out of memory\n")
@@ -1333,7 +1339,15 @@ fn log_lens_reads_groups_and_follows_a_log() {
     std::thread::sleep(std::time::Duration::from_millis(600));
     h.run();
     h.run();
-    let entries = h.state().log_lens.log.as_ref().unwrap().entries.len();
+    let entries = h
+        .state()
+        .everyday
+        .log_lens
+        .log
+        .as_ref()
+        .unwrap()
+        .entries
+        .len();
     assert_eq!(entries, 5);
 }
 
@@ -1361,7 +1375,7 @@ fn the_data_viewer_shows_a_csv_as_a_table_and_json_as_a_tree() {
     h.run();
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
-        while h.state().data_viewer.reading()
+        while h.state().everyday.data_viewer.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
@@ -1370,20 +1384,20 @@ fn the_data_viewer_shows_a_csv_as_a_table_and_json_as_a_tree() {
         h.run();
     };
     wait(&mut h);
-    assert!(h.state().data_viewer.open);
+    assert!(h.state().everyday.data_viewer.open);
     h.get_by_label("Rows: 3 · columns: 3");
     h.get_by_label("Separator: ;");
     h.get_by_label("Rows shown: 3 of 3");
     h.get_by_label("Click the name of a column to sort it and see what it holds.");
     // The amounts, sorted as numbers: the empty one last.
-    h.state_mut().data_viewer.click_column(1);
+    h.state_mut().everyday.data_viewer.click_column(1);
     h.run();
-    assert_eq!(h.state_mut().data_viewer.rows(), [1, 0, 2]);
+    assert_eq!(h.state_mut().everyday.data_viewer.rows(), [1, 0, 2]);
     h.get_by_label("numbers");
     h.get_by_label("Cells filled: 67 %");
     h.get_by_label("From 980 to 1200.5");
     // Filtered.
-    h.state_mut().data_viewer.filter = "paris".into();
+    h.state_mut().everyday.data_viewer.filter = "paris".into();
     h.run();
     h.get_by_label("Rows shown: 1 of 3");
     // JSON that is not a table: a tree.
@@ -1433,7 +1447,7 @@ fn the_env_inspector_compares_env_files_with_the_code() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().env_inspector.reading()
+        while h.state().everyday.env_inspector.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
@@ -1443,7 +1457,7 @@ fn the_env_inspector_compares_env_files_with_the_code() {
     };
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::V);
     wait(&mut h);
-    assert!(h.state().env_inspector.open);
+    assert!(h.state().everyday.env_inspector.open);
     h.get_by_label("Files: 2 · variables: 4");
     h.get_by_label(".env is not ignored by Git: its secrets would leave with the next commit.");
     h.get_by_label(".env lacks these keys of the example: LOG_LEVEL");
@@ -1453,7 +1467,7 @@ fn the_env_inspector_compares_env_files_with_the_code() {
     // The secret is masked, until asked.
     assert!(h.query_by_label("s3cr3t").is_none());
     h.get_all_by_label("••••••").next().unwrap();
-    h.state_mut().env_inspector.reveal = true;
+    h.state_mut().everyday.env_inspector.reveal = true;
     h.run();
     h.get_by_label("s3cr3t");
     // Where the code reads a key.
@@ -1537,7 +1551,7 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().work_journal.reading()
+        while h.state().everyday.work_journal.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
@@ -1547,14 +1561,14 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
     };
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::A);
     wait(&mut h);
-    assert!(h.state().work_journal.open);
+    assert!(h.state().everyday.work_journal.open);
     h.get_by_label("Files changed");
     h.get_by_label("src/app.txt");
     h.get_by_label("Start the app");
     h.get_by_label("Stand-up");
     h.get_by_label_contains("**Today**\n- Start the app\n- Worked on: app.txt (1 min)");
     // A note for today, in the day and in the stand-up.
-    h.state_mut().work_journal.note = "Ask about the API".into();
+    h.state_mut().everyday.work_journal.note = "Ask about the API".into();
     h.get_by_label("Add the note").click();
     wait(&mut h);
     wait(&mut h);
@@ -1605,7 +1619,8 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().playground.running() && start.elapsed() < std::time::Duration::from_secs(20)
+        while h.state().everyday.playground.running()
+            && start.elapsed() < std::time::Duration::from_secs(20)
         {
             h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1615,9 +1630,12 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
     // Nothing selected: the language of the file, and its example.
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
     h.run();
-    assert!(h.state().playground.open);
-    assert_eq!(h.state().playground.language, vyron_core::Language::Shell);
-    assert_eq!(h.state().playground.code, shell.example);
+    assert!(h.state().everyday.playground.open);
+    assert_eq!(
+        h.state().everyday.playground.language,
+        vyron_core::Language::Shell
+    );
+    assert_eq!(h.state().everyday.playground.code, shell.example);
     h.get_by_label("Ctrl+Enter runs the code.");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     wait(&mut h);
@@ -1626,19 +1644,20 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
     // Closed, then opened again with the whole file selected.
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
     h.run();
-    assert!(!h.state().playground.open);
+    assert!(!h.state().everyday.playground.open);
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.run();
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::X);
     h.run();
     assert!(
         h.state()
+            .everyday
             .playground
             .code
             .starts_with("echo \"hello $(cat)\"")
     );
     h.get_by_label("Taken from the selection in hello.sh.");
-    h.state_mut().playground.input = "Ada".into();
+    h.state_mut().everyday.playground.input = "Ada".into();
     h.get_by_label("Run").click();
     wait(&mut h);
     h.get_by_label("hello Ada");
@@ -1650,7 +1669,7 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
     // Opened in a tab, in its language.
     h.get_by_label("Open in a tab").click();
     h.run();
-    assert!(!h.state().playground.open);
+    assert!(!h.state().everyday.playground.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.buffer.text().starts_with("echo \"hello $(cat)\""));
     assert_eq!(doc.language, vyron_core::Language::Shell);
@@ -1674,7 +1693,7 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().unicode_guard.reading()
+        while h.state().everyday.unicode_guard.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
@@ -1684,7 +1703,7 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     };
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::I);
     wait(&mut h);
-    assert!(h.state().unicode_guard.open);
+    assert!(h.state().everyday.unicode_guard.open);
     h.get_by_label("4 odd characters in 3 files · 3 files read");
     h.get_by_label("U+202E RIGHT-TO-LEFT OVERRIDE");
     h.get_by_label("U+0430 CYRILLIC LETTER");
@@ -1694,7 +1713,7 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     // The place opens the file there.
     h.get_by_label("1:4").click();
     h.run();
-    assert!(!h.state().unicode_guard.open);
+    assert!(!h.state().everyday.unicode_guard.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
         Some(root.join("src/a.js").as_path())
@@ -1843,7 +1862,7 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().color_studio.reading()
+        while h.state().everyday.color_studio.reading()
             && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
@@ -1853,7 +1872,7 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     };
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::C);
     wait(&mut h);
-    assert!(h.state().color_studio.open);
+    assert!(h.state().everyday.color_studio.open);
     h.get_by_label("4 colours · 5 uses · 1 files read");
     h.get_by_label("Pick a colour to see where it is written.");
     h.get_by_label("#1e90ff").click();
@@ -1886,7 +1905,7 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     h.get_all_by_label("Fail").next().unwrap();
     h.get_by_label("src/app.css:7").click();
     h.run();
-    assert!(!h.state().color_studio.open);
+    assert!(!h.state().everyday.color_studio.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
         Some(root.join("src/app.css").as_path())
@@ -2093,12 +2112,14 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     let start = std::time::Instant::now();
     // The scan repaints until it is read: step rather than run.
     h.step();
-    while !h.state().port_monitor.read && start.elapsed() < std::time::Duration::from_secs(20) {
+    while !h.state().everyday.port_monitor.read
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
         h.step();
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run_steps(4);
-    let state = &h.state().port_monitor;
+    let state = &h.state().everyday.port_monitor;
     assert!(state.open && state.read);
     assert_eq!(state.wanted.len(), 2);
     assert_eq!(state.wanted[0].file, std::path::PathBuf::from(".env"));
@@ -2117,8 +2138,9 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
         h.get_by_label("held by the project");
     }
     // Something else holds the port the database asks for.
-    h.state_mut().port_monitor.live = false;
+    h.state_mut().everyday.port_monitor.live = false;
     h.state_mut()
+        .everyday
         .port_monitor
         .ports
         .push(vyron_insight::ports::Port {
@@ -2140,11 +2162,11 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
         "Port {taken} asked for by .env:2 is already taken by postgres (pid 4000000)."
     ));
     h.get_by_label("taken by postgres (pid 4000000)");
-    assert_eq!(h.state().port_monitor.clashes().len(), 1);
+    assert_eq!(h.state().everyday.port_monitor.clashes().len(), 1);
     // Stopping asks first.
     // (Found by what only this one has: a real PostgreSQL may well be
     // running on the machine of the tests.)
-    h.state_mut().port_monitor.find = "vyron-test-data".into();
+    h.state_mut().everyday.port_monitor.find = "vyron-test-data".into();
     h.run_steps(6);
     h.get_by_label("Stop").click();
     h.run_steps(6);
@@ -2152,7 +2174,7 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     // The line that asks for the port.
     h.get_by_role_and_label(Role::Button, ".env:2").click();
     settle(&mut h);
-    assert!(!h.state().port_monitor.open);
+    assert!(!h.state().everyday.port_monitor.open);
     let doc = h.state().active_document().expect("the .env opened");
     assert!(doc.path.as_ref().unwrap().ends_with(".env"));
     assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 1);
@@ -3586,40 +3608,40 @@ fn a_binary_file_is_shown_byte_by_byte() {
     settle(&mut h);
     h.state_mut().open_path(dir.join("program.bin"));
     settle(&mut h);
-    assert!(h.state().hex.is_open());
+    assert!(h.state().everyday.hex.is_open());
     h.get_by_label_contains("4096 bytes");
     h.get_by_label_contains("00000000  7F 45 4C 46");
     h.get_by_label_contains("Click a byte");
 
     // To an offset typed in hex.
-    h.state_mut().hex.goto = "0x1F0".into();
+    h.state_mut().everyday.hex.goto = "0x1F0".into();
     h.get_all_by_role(Role::TextInput).next().unwrap().click();
     h.run();
     h.key_press(Key::Enter);
     h.run();
-    assert_eq!(h.state().hex.selected, Some(0x1F0));
+    assert_eq!(h.state().everyday.hex.selected, Some(0x1F0));
     h.get_by_label("0x1F0  (496)");
     h.get_by_label("3735928559");
 
     // Bytes then text are found after the byte chosen.
-    h.state_mut().hex.selected = Some(0);
-    h.state_mut().hex.query = "DE AD BE EF".into();
+    h.state_mut().everyday.hex.selected = Some(0);
+    h.state_mut().everyday.hex.query = "DE AD BE EF".into();
     h.get_by_role_and_label(Role::Button, "Next").click();
     settle(&mut h);
-    assert_eq!(h.state().hex.selected, Some(0x1F0));
+    assert_eq!(h.state().everyday.hex.selected, Some(0x1F0));
     h.get_by_label("Found at 0x1F0");
-    h.state_mut().hex.query = "hello".into();
+    h.state_mut().everyday.hex.query = "hello".into();
     h.get_by_role_and_label(Role::Button, "Next").click();
     settle(&mut h);
-    assert_eq!(h.state().hex.selected, Some(0x300));
-    h.state_mut().hex.query = "nowhere".into();
+    assert_eq!(h.state().everyday.hex.selected, Some(0x300));
+    h.state_mut().everyday.hex.query = "nowhere".into();
     h.get_by_role_and_label(Role::Button, "Next").click();
     settle(&mut h);
     h.get_by_label("Not found in the file.");
     // The arrows move the byte chosen.
     h.key_press(Key::ArrowDown);
     h.run();
-    assert_eq!(h.state().hex.selected, Some(0x310));
+    assert_eq!(h.state().everyday.hex.selected, Some(0x310));
 
     // A text file can be opened in it too.
     std::fs::write(dir.join("notes.txt"), "abc").unwrap();

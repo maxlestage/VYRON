@@ -265,7 +265,7 @@ impl Workbench {
             ),
             FileAction::Compare(path) => self.compare_pick(path),
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
-            FileAction::Hex(path) => self.hex.open(path),
+            FileAction::Hex(path) => self.everyday.hex.open(path),
             FileAction::SearchIn(dir) => self.search_in_folder(&dir),
             FileAction::Copy(path) => self.file_clip = Some(FileClip { path, cut: false }),
             FileAction::Cut(path) => self.file_clip = Some(FileClip { path, cut: true }),

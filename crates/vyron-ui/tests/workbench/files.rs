@@ -62,10 +62,10 @@ fn refuses_binary_and_large_files() {
     h.state_mut().open_path(dir.join("data.bin"));
     settle(&mut h);
     assert!(h.state().documents().is_empty());
-    assert!(h.state().hex.is_open());
+    assert!(h.state().everyday.hex.is_open());
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().hex.is_open());
+    assert!(!h.state().everyday.hex.is_open());
     // A broken picture goes to the viewer, which says it cannot read it.
     h.state_mut().open_path(dir.join("image.png"));
     settle(&mut h);

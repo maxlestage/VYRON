@@ -3,6 +3,7 @@
 //! and draws its windows, so that the workbench assembles domains instead
 //! of holding everything itself.
 
+pub mod everyday;
 pub mod security;
 pub mod studios;
 pub mod understand;

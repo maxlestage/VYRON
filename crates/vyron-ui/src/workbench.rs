@@ -281,51 +281,33 @@ pub struct Workbench {
     pub updates: crate::updates::UpdatesState,
     /// Project Memory.
     pub memory: crate::memory::MemoryState,
-    /// Regex Lab.
-    pub regex_lab: crate::regex_lab::RegexLabState,
     /// The HTTP client.
     pub http: crate::http::HttpState,
     /// Code Tours.
     pub tours: crate::tours::ToursState,
     /// The Parallel Workspaces window.
     pub workspaces: crate::workspaces::WorkspacesState,
-    /// Log Lens.
-    pub log_lens: crate::log_lens::LogLensState,
-    /// The Data Viewer.
-    pub data_viewer: crate::data_viewer::DataViewerState,
     /// The notebooks open, by document.
     pub(crate) notebooks: std::collections::HashMap<u64, crate::notebook::NotebookView>,
     /// The Live Preview, while it runs.
     pub(crate) live: Option<crate::live::Live>,
-    /// The Env Inspector.
-    pub env_inspector: crate::env_inspector::EnvInspectorState,
-    /// The Work Journal.
-    pub work_journal: crate::work_journal::WorkJournalState,
-    /// The Code Playground.
-    pub playground: crate::code_playground::PlaygroundState,
-    /// Unicode Guard.
-    pub unicode_guard: crate::unicode_guard::UnicodeGuardState,
-    /// Color Studio.
-    pub color_studio: crate::color_studio::ColorStudioState,
     /// Git History: the commits of every branch, as a graph.
     pub git_history: crate::git_history::GitHistoryState,
     /// The Compare window.
     pub compare: crate::compare::CompareState,
     /// The image viewer.
     pub image: crate::image_view::ImageState,
-    /// The hex viewer.
-    pub hex: crate::hex_view::HexState,
     /// The largest side of a texture.
     pub(crate) image_largest: usize,
     /// The encoding the file of the shown document looks written in, worked
     /// out when "Reopen with Encoding" opens.
     pub(crate) encoding_guess: Option<vyron_filesystem::Encoding>,
-    /// Port Monitor: the ports listening and their processes.
-    pub port_monitor: crate::port_monitor::PortMonitorState,
     /// The security tools: their state, their commands, their windows.
     pub security: crate::domains::security::Security,
     /// The languages the spell checker was last set to.
     pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
+    /// The tools of every day: their state, their commands, their windows.
+    pub everyday: crate::domains::everyday::Everyday,
     /// The tools that help understand the project: their state, their
     /// commands, their windows.
     pub understand: crate::domains::understand::Understand,
@@ -535,33 +517,24 @@ impl Workbench {
             bug_report: Default::default(),
             updates: crate::updates::UpdatesState::new(options.updates.clone()),
             memory: Default::default(),
-            regex_lab: Default::default(),
             http: Default::default(),
             tours: Default::default(),
             workspaces: crate::workspaces::WorkspacesState {
                 open_new: true,
                 ..Default::default()
             },
-            log_lens: Default::default(),
-            data_viewer: Default::default(),
             notebooks: Default::default(),
             live: None,
-            env_inspector: Default::default(),
-            work_journal: Default::default(),
-            playground: Default::default(),
-            unicode_guard: Default::default(),
-            color_studio: Default::default(),
             git_history: Default::default(),
             compare: Default::default(),
             image: Default::default(),
-            hex: Default::default(),
             image_largest: 2048,
             encoding_guess: None,
-            port_monitor: Default::default(),
             security: Default::default(),
             spell_langs: Vec::new(),
             studios: Default::default(),
             understand: Default::default(),
+            everyday: Default::default(),
             ai_tools: Default::default(),
             keys,
             debug: Default::default(),
@@ -777,7 +750,7 @@ impl Workbench {
             || self.git.is_busy()
             || self.git_history.reading()
             || self.image.loading()
-            || self.hex.searching()
+            || self.everyday.hex.searching()
             || self.search.is_busy()
             || self.understand.timeline.loading()
             || self.understand.guardian.checking()
@@ -1815,17 +1788,10 @@ impl Workbench {
         self.extensions_poll();
         self.http_poll();
         self.workspaces_poll();
-        self.poll_tool(|w| &mut w.log_lens);
-        self.poll_tool(|w| &mut w.data_viewer);
-        self.poll_tool(|w| &mut w.env_inspector);
-        self.poll_tool(|w| &mut w.work_journal);
         self.journal_tick();
-        self.poll_tool(|w| &mut w.playground);
-        self.poll_tool(|w| &mut w.unicode_guard);
-        self.poll_tool(|w| &mut w.color_studio);
         self.git_history_poll();
-        self.poll_tool(|w| &mut w.port_monitor);
         self.understand_poll();
+        self.everyday_poll();
         self.security_poll();
         self.spell_sync();
         self.studios_poll();
@@ -1913,7 +1879,7 @@ impl Workbench {
                         );
                         self.say(Level::Warn, text);
                     }
-                    Err(ReadError::Binary) => self.hex.open(path.clone()),
+                    Err(ReadError::Binary) => self.everyday.hex.open(path.clone()),
                     Err(ReadError::Io(e)) => {
                         self.say(Level::Error, fill(t.file_error, &[&name, &e]))
                     }
@@ -1996,7 +1962,11 @@ impl Workbench {
             return;
         }
         // The commands of a domain go to it.
-        if self.run_security(command) || self.run_studios(command) || self.run_understand(command) {
+        if self.run_security(command)
+            || self.run_studios(command)
+            || self.run_understand(command)
+            || self.run_everyday(command)
+        {
             return;
         }
         let active = self.active;
@@ -2373,7 +2343,6 @@ impl Workbench {
             | CommandId::SaveWithEncoding
             | CommandId::ChangeLineEnding => self.encoding_command(command),
             CommandId::CompareWithFile => self.compare_with_file(),
-            CommandId::OpenInHexViewer => self.show_tool(|w| &mut w.hex),
             CommandId::MarkdownBold
             | CommandId::MarkdownItalic
             | CommandId::MarkdownStrikethrough
@@ -2506,19 +2475,20 @@ impl Workbench {
             CommandId::ShowProjectHealth => self.show_health(),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
-            CommandId::ShowRegexLab => self.show_tool(|w| &mut w.regex_lab),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::ShowTours => self.show_tours(),
             CommandId::ShowWorkspaces => self.show_workspaces(),
-            CommandId::ShowLogLens => self.show_tool(|w| &mut w.log_lens),
-            CommandId::ShowDataViewer => self.show_tool(|w| &mut w.data_viewer),
-            CommandId::ShowEnvInspector => self.show_tool(|w| &mut w.env_inspector),
-            CommandId::ShowWorkJournal => self.show_tool(|w| &mut w.work_journal),
-            CommandId::ShowCodePlayground => self.show_tool(|w| &mut w.playground),
-            CommandId::ShowUnicodeGuard => self.show_tool(|w| &mut w.unicode_guard),
-            CommandId::ShowColorStudio => self.show_tool(|w| &mut w.color_studio),
-            CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
             // Run by their domain, before this table.
+            CommandId::ShowRegexLab
+            | CommandId::OpenInHexViewer
+            | CommandId::ShowLogLens
+            | CommandId::ShowDataViewer
+            | CommandId::ShowEnvInspector
+            | CommandId::ShowWorkJournal
+            | CommandId::ShowCodePlayground
+            | CommandId::ShowUnicodeGuard
+            | CommandId::ShowColorStudio
+            | CommandId::ShowPortMonitor => {}
             CommandId::ShowTimeline
             | CommandId::ShowDependencies
             | CommandId::ShowRadar
@@ -3423,7 +3393,7 @@ impl Workbench {
             ) && (focused != editor
                 || focused.is_none()
                 || self.ai_edit.is_some()
-                || self.playground.open
+                || self.everyday.playground.open
                 || self.studios.database.open)
             {
                 continue;

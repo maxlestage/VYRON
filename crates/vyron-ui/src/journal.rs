@@ -48,7 +48,7 @@ impl Workbench {
             return;
         };
         let (id, version) = (doc.id, doc.buffer.version());
-        let before = self.work_journal.versions.insert(id, version);
+        let before = self.everyday.work_journal.versions.insert(id, version);
         if before.is_none_or(|v| v == version) {
             return;
         }
@@ -56,10 +56,10 @@ impl Workbench {
             return;
         };
         let minute = jiff::Timestamp::now().as_second().div_euclid(60);
-        if self.work_journal.last_edit == Some((id, minute)) {
+        if self.everyday.work_journal.last_edit == Some((id, minute)) {
             return;
         }
-        self.work_journal.last_edit = Some((id, minute));
+        self.everyday.work_journal.last_edit = Some((id, minute));
         self.journal_record(Kind::Edit, Some(&path), "");
     }
 }
