@@ -3,8 +3,7 @@
 
 use egui::{Frame, Layout, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use vyron_agent::review::{Piece, Written};
 use vyron_agent::{Act, Approval, Change, Outcome, Proposed, Update};
 use vyron_core::Strings;
@@ -13,6 +12,7 @@ use vyron_insight::test_radar::{Outcome as TestOutcome, Run as TestRun};
 use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
+use vyron_panel::task::Task;
 
 /// A step, as shown.
 pub enum Step {
@@ -123,10 +123,9 @@ pub struct Run {
     pub touched: Vec<PathBuf>,
     /// Where the person's yes or no to a command goes.
     pub answers: mpsc::Sender<Approval>,
-    /// What the agent says as it works.
-    pub updates: mpsc::Receiver<Update>,
-    /// Set to stop the task.
-    pub cancel: Arc<AtomicBool>,
+    /// The work: what the agent says as it works. Forgetting it stops the
+    /// task.
+    pub updates: Task<(), Update>,
     /// How it ended.
     pub outcome: Option<Outcome>,
     /// The files changed, once it ended.
@@ -180,13 +179,7 @@ impl Run {
 
     /// Asks it to stop; it ends at the next moment it can.
     pub fn stop(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
-    }
-}
-
-impl Drop for Run {
-    fn drop(&mut self) {
-        self.stop();
+        self.updates.stop();
     }
 }
 

@@ -4,11 +4,11 @@
 use crate::ai::{Context, Turn};
 use crate::workbench::Workbench;
 use std::path::PathBuf;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, mpsc};
+use std::sync::mpsc;
 use vyron_agent::{Outcome, Task, Update};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
+use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::agent::*;
 
 /// How long the agent waits for a language server.
@@ -84,30 +84,7 @@ impl Workbench {
         // The language servers answer the agent through the editor.
         let (lookup, asks) = vyron_agent::lookup::Lookup::new(LOOKUP_WITHIN);
         self.agent_asks.clear();
-        let (sender, updates) = mpsc::channel();
-        let cancel = Arc::new(AtomicBool::new(false));
-        let stop = cancel.clone();
-        let repaint = self.repaint.clone();
-        let mut turn = Turn::new(Role::Assistant, String::new(), None);
-        turn.model = provider.model.clone();
-        turn.run = Some(Box::new(Run {
-            steps: Vec::new(),
-            thinking: String::new(),
-            step: 0,
-            most,
-            pending: None,
-            touched: Vec::new(),
-            answers: answer,
-            updates,
-            cancel,
-            outcome: None,
-            files: Vec::new(),
-            root: root.clone(),
-            lookups: Some(asks),
-            tests: Vec::new(),
-        }));
-        self.assistant.turns.push(turn);
-        let task_root = root;
+        let task_root = root.clone();
         let language = t.agent_language.to_owned();
         let budget = self.context_limit();
         let exclude = self.settings.files.exclude.clone();
@@ -130,49 +107,63 @@ impl Workbench {
             t.ai_no_model,
             &[&crate::ai::provider_name(provider.entry, t)],
         );
-        let _ = std::thread::Builder::new()
-            .name("vyron-agent".into())
-            .spawn(move || {
-                let send = |u: Update| {
-                    let _ = sender.send(u);
-                    if let Some(ctx) = repaint.get() {
-                        ctx.request_repaint();
-                    }
-                };
-                if provider.model.is_empty() {
-                    let first = vyron_ai::models(&provider)
-                        .ok()
-                        .and_then(|list| list.into_iter().next())
-                        .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                    match first {
-                        Some(m) => provider.model = m.id,
-                        None => {
-                            send(Update::End(Outcome::Failed(no_model), Vec::new()));
-                            return;
-                        }
+        let model = provider.model.clone();
+        let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
+            let send = |u: Update| w.send(u);
+            if provider.model.is_empty() {
+                let first = vyron_ai::models(&provider)
+                    .ok()
+                    .and_then(|list| list.into_iter().next())
+                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
+                match first {
+                    Some(m) => provider.model = m.id,
+                    None => {
+                        send(Update::End(Outcome::Failed(no_model), Vec::new()));
+                        return;
                     }
                 }
-                let task = Task {
-                    provider,
-                    root: task_root,
-                    request,
-                    context: (!extra.is_empty()).then_some(extra),
-                    language,
-                    steps: most,
-                    budget,
-                    exclude,
-                    lookup: Some(lookup),
-                    semantic,
-                    sources,
-                    review,
-                    memory,
-                };
-                vyron_agent::run(task, &stop, &answers, send);
-            });
+            }
+            let task = Task {
+                provider,
+                root: task_root,
+                request,
+                context: (!extra.is_empty()).then_some(extra),
+                language,
+                steps: most,
+                budget,
+                exclude,
+                lookup: Some(lookup),
+                semantic,
+                sources,
+                review,
+                memory,
+            };
+            vyron_agent::run(task, w.stop_flag(), &answers, send);
+        });
+        let mut turn = Turn::new(Role::Assistant, String::new(), None);
+        turn.model = model;
+        turn.run = Some(Box::new(Run {
+            steps: Vec::new(),
+            thinking: String::new(),
+            step: 0,
+            most,
+            pending: None,
+            touched: Vec::new(),
+            answers: answer,
+            updates,
+            outcome: None,
+            files: Vec::new(),
+            root: root.clone(),
+            lookups: Some(asks),
+            tests: Vec::new(),
+        }));
+        self.assistant.turns.push(turn);
     }
 
     /// Takes what came of the task under way.
     pub(crate) fn agent_poll(&mut self) {
+        let t = self.strings();
+        let lost = fill(t.task_lost, &[&t.agent]);
         let Some(turn) = self.assistant.turns.last_mut() else {
             return;
         };
@@ -185,7 +176,18 @@ impl Workbench {
             .as_ref()
             .map(|a| a.try_iter().collect())
             .unwrap_or_default();
-        while let Ok(update) = run.updates.try_recv() {
+        let mut updates = run.updates.items();
+        let ended = run.updates.poll();
+        if ended.is_some() {
+            // What it said just before it ended.
+            updates.extend(run.updates.items());
+        }
+        // A task whose work stopped before its end ends, saying so: it
+        // does not stay at work for ever.
+        if ended == Some(Ended::Lost) && !updates.iter().any(|u| matches!(u, Update::End(..))) {
+            updates.push(Update::End(Outcome::Failed(lost), Vec::new()));
+        }
+        for update in updates {
             match update {
                 Update::Step(n) => {
                     run.step = n;
@@ -266,5 +268,53 @@ impl Workbench {
             Asked::Open(path) => self.open_path(path),
             Asked::Reload(paths) => self.follow_disk(&paths),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_whose_work_stops_unexpectedly_ends_saying_so() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let (answers, _approvals) = mpsc::channel();
+        let mut turn = Turn::new(Role::Assistant, String::new(), None);
+        turn.run = Some(Box::new(Run {
+            steps: Vec::new(),
+            thinking: String::new(),
+            step: 0,
+            most: 10,
+            pending: None,
+            touched: Vec::new(),
+            answers,
+            updates: Work::spawn("vyron-test-lost-agent", &Default::default(), |w| {
+                w.send(Update::Step(1));
+                panic!("a bug in the task")
+            }),
+            outcome: None,
+            files: Vec::new(),
+            root: std::env::temp_dir(),
+            lookups: None,
+            tests: Vec::new(),
+        }));
+        wb.assistant.turns.push(turn);
+        let start = std::time::Instant::now();
+        while wb.assistant.agent_running() {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "still at work"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.agent_poll();
+        }
+        let t = wb.strings();
+        let run = wb.assistant.turns.last().unwrap().run.as_ref().unwrap();
+        assert_eq!(run.step, 1);
+        assert!(
+            matches!(&run.outcome, Some(Outcome::Failed(why)) if *why == fill(t.task_lost, &[&t.agent])),
+            "{:?}",
+            run.outcome
+        );
     }
 }
