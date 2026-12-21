@@ -223,9 +223,10 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
     settle(&mut h);
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::G);
     h.run();
-    assert!(h.state().guardian.open);
+    assert!(h.state().understand.guardian.open);
     let names: Vec<&str> = h
         .state()
+        .understand
         .guardian
         .deps
         .iter()
@@ -237,7 +238,7 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
 
     // Checked against the small server, never the real registries.
     let address = registries();
-    h.state_mut().guardian.sources = Some(vyron_deps::Sources {
+    h.state_mut().understand.guardian.sources = Some(vyron_deps::Sources {
         crates: format!("{address}/crates"),
         npm: format!("{address}/npm"),
         pypi: format!("{address}/pypi"),
@@ -248,7 +249,7 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
     h.run_steps(2);
     settle(&mut h);
     h.run();
-    assert!(h.state().guardian.findings.is_some());
+    assert!(h.state().understand.guardian.findings.is_some());
     h.get_by_value("1 vulnerable · 2 to update · 0 up to date");
     h.get_by_value("1.0.228");
     h.get_by_value("0.9.2");
@@ -284,7 +285,7 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
     h.get_all_by_label("Vulnerable").next().unwrap().click();
     h.run();
     assert_eq!(
-        h.state().guardian.filter,
+        h.state().understand.guardian.filter,
         vyron_ui::guardian::Filter::Vulnerable
     );
     assert!(h.query_by_label("serde").is_none());
@@ -293,7 +294,7 @@ fn dependency_guardian_lists_the_dependencies_and_finds_what_to_update() {
     h.get_by_label("requests").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().guardian.open);
+    assert!(!h.state().understand.guardian.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("requirements.txt"));
 }
@@ -317,7 +318,7 @@ fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
     h.run_steps(2);
     settle(&mut h);
     h.run();
-    let radar = h.state().radar.radar.as_ref().expect("read");
+    let radar = h.state().understand.radar.radar.as_ref().expect("read");
     assert_eq!(radar.markers.len(), 2);
     h.get_by_label("Notes (2)");
     h.get_by_value("src/main.rs");
@@ -334,7 +335,7 @@ fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
     h.get_by_label("config.toml:1").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().radar.open);
+    assert!(!h.state().understand.radar.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("config.toml"));
 }
@@ -375,7 +376,7 @@ fn hotspots_draws_the_code_and_ranks_what_changes_most() {
     h.run();
     settle(&mut h);
     h.run();
-    let data = h.state().hotspots.data.as_ref().expect("read");
+    let data = h.state().understand.hotspots.data.as_ref().expect("read");
     assert_eq!(data.files.len(), 2);
     h.get_by_value("2 code files · 50 lines");
     h.get_by_value("Look here first");
@@ -386,12 +387,12 @@ fn hotspots_draws_the_code_and_ranks_what_changes_most() {
     h.get_by_label("30 days").click();
     h.run();
     settle(&mut h);
-    assert_eq!(h.state().hotspots.days, 30);
+    assert_eq!(h.state().understand.hotspots.days, 30);
     // A click opens the file.
     h.get_by_label("busy.rs").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().hotspots.open);
+    assert!(!h.state().understand.hotspots.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("busy.rs"));
 }
@@ -478,7 +479,13 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.run();
     settle(&mut h);
     h.run();
-    let layout = h.state().project_graph.layout.as_ref().expect("read");
+    let layout = h
+        .state()
+        .understand
+        .project_graph
+        .layout
+        .as_ref()
+        .expect("read");
     assert_eq!(layout.graph.nodes.len(), 4);
     assert_eq!(layout.graph.edges.len(), 4);
     h.get_by_value("4 files · 4 links");
@@ -500,6 +507,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.run();
     assert_eq!(
         h.state()
+            .understand
             .project_graph
             .layout
             .as_ref()
@@ -513,7 +521,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.run();
     h.run();
     // Another search; Open opens the file.
-    h.state_mut().project_graph.search.clear();
+    h.state_mut().understand.project_graph.search.clear();
     h.get_by_role(egui::accesskit::Role::TextInput).focus();
     h.event(Event::Text("lone".into()));
     h.run();
@@ -521,7 +529,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.get_by_label("Open").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().project_graph.open);
+    assert!(!h.state().understand.project_graph.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with("lone.js"));
 }
@@ -674,7 +682,7 @@ fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
     h.get_by_label("Open in the file").click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().pipeline.open);
+    assert!(!h.state().understand.pipeline.open);
     let doc = h.state().active_document().unwrap();
     assert!(doc.path.as_ref().unwrap().ends_with(".gitlab-ci.yml"));
 }
@@ -717,7 +725,7 @@ fn visual_pipeline_shows_how_the_last_run_went() {
         ],
     };
     {
-        let p = &mut h.state_mut().pipeline;
+        let p = &mut h.state_mut().understand.pipeline;
         p.github = Some(("acme".into(), "app".into()));
         p.runs.insert(
             std::path::PathBuf::from(".github/workflows/ci.yml"),
@@ -1029,15 +1037,15 @@ fn the_observatory_measures_a_command_and_compares_its_runs() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::E);
     h.run();
     // The build task of the project is the command to observe.
-    assert!(h.state().observatory.open);
-    assert_eq!(h.state().observatory.command, "echo observed");
+    assert!(h.state().understand.observatory.open);
+    assert_eq!(h.state().understand.observatory.command, "echo observed");
     h.get_by_value("Project tasks");
     h.get_by_value("greet");
     let wait = |h: &mut Harness<'static, Workbench>, runs: usize| {
         let start = std::time::Instant::now();
         while start.elapsed() < std::time::Duration::from_secs(15) {
             h.run();
-            let o = &h.state().observatory;
+            let o = &h.state().understand.observatory;
             if o.runs.len() == runs && !o.running() {
                 break;
             }
@@ -1048,7 +1056,7 @@ fn the_observatory_measures_a_command_and_compares_its_runs() {
     h.get_by_label_contains("Observe").click();
     wait(&mut h, 1);
     {
-        let o = &h.state().observatory;
+        let o = &h.state().understand.observatory;
         let run = &o.runs[0];
         assert!(run.summary.ok(), "{:?}", run.summary);
         assert_eq!(
@@ -1064,10 +1072,16 @@ fn the_observatory_measures_a_command_and_compares_its_runs() {
     // The other task: it fails, and the runs of the session are listed.
     h.get_by_value("fail").click();
     h.run();
-    assert_eq!(h.state().observatory.command, "echo broken && exit 4");
+    assert_eq!(
+        h.state().understand.observatory.command,
+        "echo broken && exit 4"
+    );
     h.get_by_label_contains("Observe").click();
     wait(&mut h, 2);
-    assert_eq!(h.state().observatory.runs[1].summary.code, Some(4));
+    assert_eq!(
+        h.state().understand.observatory.runs[1].summary.code,
+        Some(4)
+    );
     h.get_by_value("echo broken && exit 4 · failed (code 4)");
     h.get_by_value("Runs");
     // Back to the first run.
@@ -1076,7 +1090,7 @@ fn the_observatory_measures_a_command_and_compares_its_runs() {
     h.get_by_value("echo observed · succeeded");
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().observatory.open);
+    assert!(!h.state().understand.observatory.open);
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -1120,7 +1134,7 @@ const CPU_USAGE = [];
     settle(&mut h);
     h.state_mut().run(CommandId::ShowBuildFlow);
     h.run();
-    let flow = &h.state().build_flow;
+    let flow = &h.state().understand.build_flow;
     assert!(flow.open);
     let report = flow.report.as_ref().expect("the last report");
     assert_eq!(report.critical_path(), [1, 3, 0]);
@@ -1134,20 +1148,20 @@ const CPU_USAGE = [];
     // The slowest, and what one waited for.
     h.get_by_label("render").click();
     h.run();
-    assert_eq!(h.state().build_flow.selected, Some(3));
+    assert_eq!(h.state().understand.build_flow.selected, Some(3));
     h.get_by_value("Features: simd");
     h.get_by_value("The chain that leads to it (1):");
     h.get_by_label("↳ geometry").click();
     h.run();
-    assert_eq!(h.state().build_flow.selected, Some(1));
+    assert_eq!(h.state().understand.build_flow.selected, Some(1));
     // The up-to-date crates are hidden, unless asked for.
-    assert!(!h.state().build_flow.show_fresh);
+    assert!(!h.state().understand.build_flow.show_fresh);
     h.get_by_label("Up-to-date units").click();
     h.run();
-    assert!(h.state().build_flow.show_fresh);
+    assert!(h.state().understand.build_flow.show_fresh);
     h.key_press(Key::Escape);
     h.run();
-    assert!(!h.state().build_flow.open);
+    assert!(!h.state().understand.build_flow.open);
     std::fs::remove_dir_all(&dir).ok();
     std::fs::remove_dir_all(&plain).ok();
 }
@@ -1205,13 +1219,15 @@ fn the_knowledge_map_tells_who_knows_what() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::H);
     h.run();
     let start = std::time::Instant::now();
-    while h.state().knowledge.reading() && start.elapsed() < std::time::Duration::from_secs(10) {
+    while h.state().understand.knowledge.reading()
+        && start.elapsed() < std::time::Duration::from_secs(10)
+    {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run();
-    assert!(h.state().knowledge.open);
-    let data = h.state().knowledge.data.clone().unwrap();
+    assert!(h.state().understand.knowledge.open);
+    let data = h.state().understand.knowledge.data.clone().unwrap();
     assert!(data.in_git);
     let names: Vec<&str> = data.people.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["Ada", "Bob"]);
@@ -1232,12 +1248,12 @@ fn the_knowledge_map_tells_who_knows_what() {
     // Lighting up what Bob knows.
     h.get_all_by_label("Bob").next().unwrap().click();
     h.run();
-    assert_eq!(h.state().knowledge.selected, Some(1));
+    assert_eq!(h.state().understand.knowledge.selected, Some(1));
     // The lost file opens from the list.
     h.get_all_by_label("old.rs").last().unwrap().click();
     h.run();
     settle(&mut h);
-    assert!(!h.state().knowledge.open);
+    assert!(!h.state().understand.knowledge.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
         Some(root.join("src/old.rs").as_path())
@@ -1742,11 +1758,11 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     let root = std::fs::canonicalize(&app).unwrap();
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Q);
     h.run();
-    assert!(h.state().test_radar.open);
+    assert!(h.state().understand.test_radar.open);
     h.get_by_label("No run yet: run the tests.");
     h.get_by_label("No test command found in this project: write yours above.");
     // A test that fails one run in two.
-    h.state_mut().test_radar.command = "n=$(cat n 2>/dev/null || echo 0); echo $((n+1)) > n; \
+    h.state_mut().understand.test_radar.command = "n=$(cat n 2>/dev/null || echo 0); echo $((n+1)) > n; \
         echo '--- PASS: TestA (0.10s)'; \
         if [ $((n % 2)) -eq 1 ]; then echo '--- FAIL: TestB (0.20s)'; echo '    calc_test.go:3: wrong'; \
         else echo '--- PASS: TestB (0.20s)'; fi; echo 'ok    calc    0.3s'"
@@ -1755,7 +1771,8 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
         h.get_by_label_contains("Run the tests").click();
         h.run_steps(2);
         let start = std::time::Instant::now();
-        while h.state().test_radar.running() && start.elapsed() < std::time::Duration::from_secs(10)
+        while h.state().understand.test_radar.running()
+            && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1786,7 +1803,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     h.state_mut().run(CommandId::ShowTestRadar);
     h.run();
     h.get_by_label("2 tests · 4 runs kept");
-    assert!(h.state().test_radar.command.contains("TestA"));
+    assert!(h.state().understand.test_radar.command.contains("TestA"));
     h.get_all_by_label("Flaky").last().unwrap().click();
     h.run();
     assert!(h.query_by_label("TestA").is_none());
@@ -1794,7 +1811,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     h.run();
     h.get_by_label("calc_test.go:3").click();
     h.run();
-    assert!(!h.state().test_radar.open);
+    assert!(!h.state().understand.test_radar.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
         Some(root.join("calc_test.go").as_path())
@@ -1913,7 +1930,8 @@ fn changelog_writer_writes_the_notes_of_the_next_release() {
     let wait = |h: &mut Harness<'static, Workbench>| {
         let start = std::time::Instant::now();
         h.run_steps(2);
-        while h.state().changelog.reading() && start.elapsed() < std::time::Duration::from_secs(10)
+        while h.state().understand.changelog.reading()
+            && start.elapsed() < std::time::Duration::from_secs(10)
         {
             h.run_steps(1);
             std::thread::sleep(std::time::Duration::from_millis(10));
@@ -1922,7 +1940,7 @@ fn changelog_writer_writes_the_notes_of_the_next_release() {
     };
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Y);
     wait(&mut h);
-    assert!(h.state().changelog.open);
+    assert!(h.state().understand.changelog.open);
     h.get_by_label("4 commits since v1.2.0 · next version v1.3.0");
     h.get_by_label("minor: new features");
     h.get_by_label("ui: Dark theme");
@@ -1931,13 +1949,14 @@ fn changelog_writer_writes_the_notes_of_the_next_release() {
     // Maintenance is left out until ticked.
     assert!(
         !h.state()
+            .understand
             .changelog
             .markdown(h.state().strings())
             .contains("Cache the builds")
     );
     h.get_by_label("Crash on start").click();
     h.run();
-    let md = h.state().changelog.markdown(h.state().strings());
+    let md = h.state().understand.changelog.markdown(h.state().strings());
     assert!(md.starts_with("## [v1.3.0] - "));
     assert!(md.contains(
         "### Added\n\n- **ui:** Dark theme ([#4](https://github.com/shop/app/issues/4)) (["
@@ -1950,7 +1969,13 @@ fn changelog_writer_writes_the_notes_of_the_next_release() {
     let written = std::fs::read_to_string(root.join("CHANGELOG.md")).unwrap();
     assert_eq!(written, format!("# Changelog\n\n{md}"));
     // From the first commit, there is no version to start from.
-    h.state_mut().changelog.data.as_mut().unwrap().since = None;
+    h.state_mut()
+        .understand
+        .changelog
+        .data
+        .as_mut()
+        .unwrap()
+        .since = None;
     h.get_by_label("Since").click();
     h.run();
     h.get_by_label("the first commit").click();
@@ -2000,14 +2025,17 @@ fn repo_weight_finds_what_makes_the_repository_heavy() {
     h.state_mut().run(CommandId::ShowRepoWeight);
     let start = std::time::Instant::now();
     h.run_steps(2);
-    while h.state().repo_weight.reading() && start.elapsed() < std::time::Duration::from_secs(20) {
+    while h.state().understand.repo_weight.reading()
+        && start.elapsed() < std::time::Duration::from_secs(20)
+    {
         h.run_steps(1);
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     h.run();
-    assert!(h.state().repo_weight.open);
+    assert!(h.state().understand.repo_weight.open);
     let data = h
         .state()
+        .understand
         .repo_weight
         .data
         .clone()
@@ -2025,7 +2053,7 @@ fn repo_weight_finds_what_makes_the_repository_heavy() {
     h.get_by_label("Deleted").click();
     h.run();
     assert_eq!(
-        h.state().repo_weight.only,
+        h.state().understand.repo_weight.only,
         vyron_ui::repo_weight::Only::Gone
     );
     // Its row (a button and its text) is gone; the explorer keeps it.

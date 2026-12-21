@@ -1,0 +1,98 @@
+//! Understanding the project: the tools that read it and show what they
+//! find (Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project
+//! Graph, Visual Pipeline, Performance Observatory, Build Flow, Knowledge
+//! Map, Test Radar, Changelog Writer, Repo Weight), what they keep, their
+//! commands and their windows.
+
+use crate::tool_host::tool_window;
+use crate::workbench::Workbench;
+use vyron_core::{CommandId, Strings};
+use vyron_panel::look::Palette;
+
+/// What the tools that help understand the project keep.
+#[derive(Default)]
+pub struct Understand {
+    /// Code Timeline: the versions of a file.
+    pub timeline: crate::timeline::TimelineState,
+    /// Dependency Guardian.
+    pub guardian: crate::guardian::GuardianState,
+    /// Code Radar.
+    pub radar: crate::radar::RadarState,
+    /// Hotspots.
+    pub hotspots: crate::hotspots::HotspotsState,
+    /// Project Graph.
+    pub project_graph: crate::project_graph::GraphState,
+    /// Visual Pipeline.
+    pub pipeline: crate::pipeline::PipelineState,
+    /// The Performance Observatory window.
+    pub observatory: crate::observatory::ObservatoryState,
+    /// The Build Flow window.
+    pub build_flow: crate::build_flow::BuildFlowState,
+    /// The Knowledge Map.
+    pub knowledge: crate::knowledge::KnowledgeState,
+    /// Test Radar.
+    pub test_radar: crate::test_radar::TestRadarState,
+    /// Changelog Writer.
+    pub changelog: crate::changelog_writer::ChangelogState,
+    /// Repo Weight: what makes the Git repository heavy.
+    pub repo_weight: crate::repo_weight::RepoWeightState,
+}
+
+impl Workbench {
+    /// Runs a command of the domain; false when it is not one.
+    pub(crate) fn run_understand(&mut self, command: CommandId) -> bool {
+        match command {
+            CommandId::ShowTimeline => self.show_tool(|w| &mut w.understand.timeline),
+            CommandId::ShowDependencies => self.show_tool(|w| &mut w.understand.guardian),
+            CommandId::ShowRadar => self.show_tool(|w| &mut w.understand.radar),
+            CommandId::ShowHotspots => self.show_tool(|w| &mut w.understand.hotspots),
+            CommandId::ShowGraph => self.show_tool(|w| &mut w.understand.project_graph),
+            CommandId::ShowPipeline => self.show_tool(|w| &mut w.understand.pipeline),
+            CommandId::ShowObservatory => self.show_tool(|w| &mut w.understand.observatory),
+            CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.understand.build_flow),
+            CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.understand.knowledge),
+            CommandId::ShowTestRadar => self.show_tool(|w| &mut w.understand.test_radar),
+            CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.understand.changelog),
+            CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.understand.repo_weight),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Takes what the tools of the domain found.
+    pub(crate) fn understand_poll(&mut self) {
+        self.poll_tool(|w| &mut w.understand.timeline);
+        self.poll_tool(|w| &mut w.understand.guardian);
+        self.poll_tool(|w| &mut w.understand.radar);
+        self.poll_tool(|w| &mut w.understand.hotspots);
+        self.poll_tool(|w| &mut w.understand.project_graph);
+        self.poll_tool(|w| &mut w.understand.pipeline);
+        self.poll_tool(|w| &mut w.understand.observatory);
+        self.poll_tool(|w| &mut w.understand.build_flow);
+        self.poll_tool(|w| &mut w.understand.knowledge);
+        self.poll_tool(|w| &mut w.understand.test_radar);
+        self.poll_tool(|w| &mut w.understand.changelog);
+        self.poll_tool(|w| &mut w.understand.repo_weight);
+    }
+}
+
+/// The windows of the tools of the domain that are open.
+pub(crate) fn windows(
+    wb: &mut Workbench,
+    ctx: &egui::Context,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    tool_window(wb, |w| &mut w.understand.timeline, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.guardian, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.radar, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.hotspots, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.project_graph, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.pipeline, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.observatory, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.build_flow, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.knowledge, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.test_radar, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.changelog, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.repo_weight, ctx, t, colors);
+}

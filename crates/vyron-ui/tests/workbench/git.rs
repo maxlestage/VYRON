@@ -457,11 +457,11 @@ fn the_code_timeline_shows_each_version_and_puts_one_back() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::T);
     h.run();
     settle(&mut h);
-    let versions = &h.state().timeline.versions;
+    let versions = &h.state().understand.timeline.versions;
     assert_eq!(versions.len(), 3, "{versions:?}");
     // The last version that differs from the text now: the save is the
     // same, so the commit before it.
-    assert_eq!(h.state().timeline.selected, 1);
+    assert_eq!(h.state().understand.timeline.selected, 1);
     h.get_by_value("Code Timeline · notes.txt");
     h.get_by_value("Second line");
     h.key_press(Key::ArrowRight);
@@ -473,7 +473,7 @@ fn the_code_timeline_shows_each_version_and_puts_one_back() {
         h.key_press(Key::ArrowLeft);
         h.run();
     }
-    assert_eq!(h.state().timeline.selected, 0);
+    assert_eq!(h.state().understand.timeline.selected, 0);
     h.get_by_label("First notes");
     assert_eq!(
         h.state().active_document().unwrap().buffer.text(),
@@ -485,7 +485,7 @@ fn the_code_timeline_shows_each_version_and_puts_one_back() {
     h.get_by_label("Put this version back").click();
     h.run();
     h.run();
-    assert!(h.state().timeline.path.is_none(), "closed");
+    assert!(h.state().understand.timeline.path.is_none(), "closed");
     assert_eq!(h.state().active_document().unwrap().buffer.text(), "one\n");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree");
     h.key_press_modifiers(Modifiers::COMMAND, Key::Z);

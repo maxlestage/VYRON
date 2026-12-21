@@ -117,7 +117,7 @@ impl Workbench {
         });
         vyron_insight::brief::Sources {
             runs: history.as_ref().map(|h| h.read()).unwrap_or_default(),
-            findings: self.guardian.findings.clone(),
+            findings: self.understand.guardian.findings.clone(),
             history,
         }
     }

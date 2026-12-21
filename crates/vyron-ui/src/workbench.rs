@@ -273,40 +273,22 @@ pub struct Workbench {
     pub(crate) extensions: crate::extensions::Extensions,
     /// Neovim as the editor, when the user asks for it.
     pub(crate) nvim: crate::nvim::NvimState,
-    /// Code Timeline: the versions of a file.
-    pub timeline: crate::timeline::TimelineState,
-    /// Dependency Guardian.
-    pub guardian: crate::guardian::GuardianState,
-    /// Code Radar.
-    pub radar: crate::radar::RadarState,
-    /// Hotspots.
-    pub hotspots: crate::hotspots::HotspotsState,
     /// Project health: what the tools found, in order.
     pub health: crate::health::HealthState,
     /// A bug report for VYRON being written.
     pub bug_report: crate::bug_report::BugReportState,
     /// The updates of VYRON.
     pub updates: crate::updates::UpdatesState,
-    /// Project Graph.
-    pub project_graph: crate::project_graph::GraphState,
     /// Project Memory.
     pub memory: crate::memory::MemoryState,
-    /// Visual Pipeline.
-    pub pipeline: crate::pipeline::PipelineState,
     /// Regex Lab.
     pub regex_lab: crate::regex_lab::RegexLabState,
     /// The HTTP client.
     pub http: crate::http::HttpState,
     /// Code Tours.
     pub tours: crate::tours::ToursState,
-    /// The Performance Observatory window.
-    pub observatory: crate::observatory::ObservatoryState,
-    /// The Build Flow window.
-    pub build_flow: crate::build_flow::BuildFlowState,
     /// The Parallel Workspaces window.
     pub workspaces: crate::workspaces::WorkspacesState,
-    /// The Knowledge Map.
-    pub knowledge: crate::knowledge::KnowledgeState,
     /// Log Lens.
     pub log_lens: crate::log_lens::LogLensState,
     /// The Data Viewer.
@@ -323,14 +305,8 @@ pub struct Workbench {
     pub playground: crate::code_playground::PlaygroundState,
     /// Unicode Guard.
     pub unicode_guard: crate::unicode_guard::UnicodeGuardState,
-    /// Test Radar.
-    pub test_radar: crate::test_radar::TestRadarState,
     /// Color Studio.
     pub color_studio: crate::color_studio::ColorStudioState,
-    /// Changelog Writer.
-    pub changelog: crate::changelog_writer::ChangelogState,
-    /// Repo Weight: what makes the Git repository heavy.
-    pub repo_weight: crate::repo_weight::RepoWeightState,
     /// Git History: the commits of every branch, as a graph.
     pub git_history: crate::git_history::GitHistoryState,
     /// The Compare window.
@@ -350,6 +326,9 @@ pub struct Workbench {
     pub security: crate::domains::security::Security,
     /// The languages the spell checker was last set to.
     pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
+    /// The tools that help understand the project: their state, their
+    /// commands, their windows.
+    pub understand: crate::domains::understand::Understand,
     /// The studios: Database Studio, Model Studio, Game Studio.
     pub studios: crate::domains::studios::Studios,
     /// The AI tools: commit message, AI Shell, AI Review, AI Translate.
@@ -552,26 +531,17 @@ impl Workbench {
             snippets: Default::default(),
             extensions,
             nvim: Default::default(),
-            timeline: Default::default(),
-            guardian: Default::default(),
-            radar: Default::default(),
-            hotspots: Default::default(),
             health: Default::default(),
             bug_report: Default::default(),
             updates: crate::updates::UpdatesState::new(options.updates.clone()),
-            project_graph: Default::default(),
             memory: Default::default(),
-            pipeline: Default::default(),
             regex_lab: Default::default(),
             http: Default::default(),
             tours: Default::default(),
-            observatory: Default::default(),
-            build_flow: Default::default(),
             workspaces: crate::workspaces::WorkspacesState {
                 open_new: true,
                 ..Default::default()
             },
-            knowledge: Default::default(),
             log_lens: Default::default(),
             data_viewer: Default::default(),
             notebooks: Default::default(),
@@ -580,10 +550,7 @@ impl Workbench {
             work_journal: Default::default(),
             playground: Default::default(),
             unicode_guard: Default::default(),
-            test_radar: Default::default(),
             color_studio: Default::default(),
-            changelog: Default::default(),
-            repo_weight: Default::default(),
             git_history: Default::default(),
             compare: Default::default(),
             image: Default::default(),
@@ -594,6 +561,7 @@ impl Workbench {
             security: Default::default(),
             spell_langs: Vec::new(),
             studios: Default::default(),
+            understand: Default::default(),
             ai_tools: Default::default(),
             keys,
             debug: Default::default(),
@@ -811,12 +779,12 @@ impl Workbench {
             || self.image.loading()
             || self.hex.searching()
             || self.search.is_busy()
-            || self.timeline.loading()
-            || self.guardian.checking()
-            || self.radar.scanning()
-            || self.hotspots.reading()
+            || self.understand.timeline.loading()
+            || self.understand.guardian.checking()
+            || self.understand.radar.scanning()
+            || self.understand.hotspots.reading()
             || self.health.reading()
-            || self.project_graph.reading()
+            || self.understand.project_graph.reading()
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
             || self.lsp.renaming_file()
@@ -1846,10 +1814,7 @@ impl Workbench {
         self.debug_poll();
         self.extensions_poll();
         self.http_poll();
-        self.poll_tool(|w| &mut w.observatory);
-        self.poll_tool(|w| &mut w.build_flow);
         self.workspaces_poll();
-        self.poll_tool(|w| &mut w.knowledge);
         self.poll_tool(|w| &mut w.log_lens);
         self.poll_tool(|w| &mut w.data_viewer);
         self.poll_tool(|w| &mut w.env_inspector);
@@ -1857,12 +1822,10 @@ impl Workbench {
         self.journal_tick();
         self.poll_tool(|w| &mut w.playground);
         self.poll_tool(|w| &mut w.unicode_guard);
-        self.poll_tool(|w| &mut w.test_radar);
         self.poll_tool(|w| &mut w.color_studio);
-        self.poll_tool(|w| &mut w.changelog);
-        self.poll_tool(|w| &mut w.repo_weight);
         self.git_history_poll();
         self.poll_tool(|w| &mut w.port_monitor);
+        self.understand_poll();
         self.security_poll();
         self.spell_sync();
         self.studios_poll();
@@ -2033,7 +1996,7 @@ impl Workbench {
             return;
         }
         // The commands of a domain go to it.
-        if self.run_security(command) || self.run_studios(command) {
+        if self.run_security(command) || self.run_studios(command) || self.run_understand(command) {
             return;
         }
         let active = self.active;
@@ -2536,37 +2499,38 @@ impl Workbench {
                     self.show_diff(path);
                 }
             }
-            CommandId::ShowTimeline => self.show_tool(|w| &mut w.timeline),
-            CommandId::ShowDependencies => self.show_tool(|w| &mut w.guardian),
-            CommandId::ExportSbom => {
-                self.with_tool(|w| &mut w.guardian, |g, host| g.export_sbom(host))
-            }
-            CommandId::ShowRadar => self.show_tool(|w| &mut w.radar),
-            CommandId::ShowHotspots => self.show_tool(|w| &mut w.hotspots),
+            CommandId::ExportSbom => self.with_tool(
+                |w| &mut w.understand.guardian,
+                |g, host| g.export_sbom(host),
+            ),
             CommandId::ShowProjectHealth => self.show_health(),
-            CommandId::ShowGraph => self.show_tool(|w| &mut w.project_graph),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::PinNote => self.pin_note(),
-            CommandId::ShowPipeline => self.show_tool(|w| &mut w.pipeline),
             CommandId::ShowRegexLab => self.show_tool(|w| &mut w.regex_lab),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             CommandId::ShowTours => self.show_tours(),
-            CommandId::ShowObservatory => self.show_tool(|w| &mut w.observatory),
-            CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.build_flow),
             CommandId::ShowWorkspaces => self.show_workspaces(),
-            CommandId::ShowKnowledgeMap => self.show_tool(|w| &mut w.knowledge),
             CommandId::ShowLogLens => self.show_tool(|w| &mut w.log_lens),
             CommandId::ShowDataViewer => self.show_tool(|w| &mut w.data_viewer),
             CommandId::ShowEnvInspector => self.show_tool(|w| &mut w.env_inspector),
             CommandId::ShowWorkJournal => self.show_tool(|w| &mut w.work_journal),
             CommandId::ShowCodePlayground => self.show_tool(|w| &mut w.playground),
             CommandId::ShowUnicodeGuard => self.show_tool(|w| &mut w.unicode_guard),
-            CommandId::ShowTestRadar => self.show_tool(|w| &mut w.test_radar),
             CommandId::ShowColorStudio => self.show_tool(|w| &mut w.color_studio),
-            CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.changelog),
-            CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.repo_weight),
             CommandId::ShowPortMonitor => self.show_tool(|w| &mut w.port_monitor),
             // Run by their domain, before this table.
+            CommandId::ShowTimeline
+            | CommandId::ShowDependencies
+            | CommandId::ShowRadar
+            | CommandId::ShowHotspots
+            | CommandId::ShowGraph
+            | CommandId::ShowPipeline
+            | CommandId::ShowObservatory
+            | CommandId::ShowBuildFlow
+            | CommandId::ShowKnowledgeMap
+            | CommandId::ShowTestRadar
+            | CommandId::ShowChangelogWriter
+            | CommandId::ShowRepoWeight => {}
             CommandId::ShowDatabaseStudio
             | CommandId::ShowModelStudio
             | CommandId::ShowGameStudio => {}
@@ -3197,14 +3161,8 @@ impl Workbench {
         self.poll();
         self.updates_poll();
         self.nvim_poll();
-        self.poll_tool(|w| &mut w.timeline);
-        self.poll_tool(|w| &mut w.guardian);
-        self.poll_tool(|w| &mut w.radar);
-        self.poll_tool(|w| &mut w.hotspots);
         self.health_poll();
-        self.poll_tool(|w| &mut w.project_graph);
         self.memory_poll();
-        self.poll_tool(|w| &mut w.pipeline);
         self.terminal_poll(&ctx);
         self.lsp_tick(&ctx);
         self.notebook_tick(&ctx);

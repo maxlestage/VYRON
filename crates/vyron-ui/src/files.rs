@@ -260,7 +260,7 @@ impl Workbench {
             }
             FileAction::Terminal(dir) => self.terminal_new_in(dir),
             FileAction::Timeline(path) => self.with_tool(
-                |w| &mut w.timeline,
+                |w| &mut w.understand.timeline,
                 |t, host| t.show_timeline_of(host, path),
             ),
             FileAction::Compare(path) => self.compare_pick(path),

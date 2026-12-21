@@ -55,7 +55,7 @@ impl Workbench {
             return;
         };
         let exclude = self.exclude.clone();
-        let findings = self.guardian.findings.clone();
+        let findings = self.understand.guardian.findings.clone();
         let history = self.paths.as_ref().map(|p| {
             vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
         });
